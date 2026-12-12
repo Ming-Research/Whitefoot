@@ -952,9 +952,9 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     ∀ a ∈ cl.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
   children : ∀ z ∈ ids, (z, 0) ∈ m.store.acts ∧
-    ∃ (child : Strand P) key u, child.completed = true ∧ child.resultTo = none ∧
+    ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
-      ∀ i (cl : Cell), b.cells[i]? = some cl →
+      ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         let p := copyPlace (z, 0) i
         m.store.get? p = u.store.get? p ∧ cl.family.Holds (T cl.cell) (m.store.get? p) ∧
         (m.store.get? p = none ∨ ∃ v, m.store.get? p = some (.owned v) ∧ T cl.cell v)
@@ -986,7 +986,7 @@ structure JoinReduced (T : Place → Owned → Prop) (m : Machine P) (y : Strand
   dropped : ∀ z ∈ ids, ∀ name, next.store.root? (.binding (z, 0) name) = none
   unchanged : ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, p.overlaps (st.reached cl.cell) = false) → PlaceAgrees m.store next.store p
-  endpoint : ∀ i (cl : Cell), b.cells[i]? = some cl →
+  endpoint : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     let p := st.reached cl.cell
     ∀ last, cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids i) (m.store.get? p) last →
       next.store.get? p = last
@@ -1016,7 +1016,7 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
   counts : ∀ o, z <+: o → q.counts o = b.start.counts o
   arguments : (z, 0) ∈ q.store.acts ∧ ∀ name : String, name.startsWith copyPrefix = false →
     q.store.get? (Place.binding (z, 0) name) = varied.get? (Place.binding (z, 0) name)
-  copies : ∀ i (cl : Cell), b.cells[i]? = some cl →
+  copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     let p := b.starter.reached cl.cell
     q.store.placeExists p = true ∧ q.store.get? p = varied.get? (copyPlace (z, 0) i)
   places : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
@@ -1034,7 +1034,7 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   acts : ∀ a, a ∈ out.store.acts ↔ a ∈ q.store.acts ∧ a ≠ (z, 0)
   dropped : ∀ name, out.store.root? (.binding (z, 0) name) = none
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
-  targets : ∀ i (cl : Cell), b.cells[i]? = some cl →
+  targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
@@ -1063,7 +1063,7 @@ inductive JoinSegments [Code C P] (c : C) (env : Env) (T : Place → Owned → P
   | nil (q) : JoinSegments c env T m y st b [] q q
   | cons (z zs q out u) :
       StepsAlone c env.solo y (fun a => z <+: a.originOf y) q out →
-      (∀ i (cl : Cell), b.cells[i]? = some cl →
+      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         let p := st.reached cl.cell
         cl.family.Leaves (T cl.cell) cl.family.initialCopy (q.store.get? p)
           (m.store.get? (copyPlace (z, 0) i)) (out.store.get? p)) →
@@ -1076,12 +1076,12 @@ also covers enclosing aggregates and other protected places. -/
 structure JoinOrdered [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P)
     (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId)
     (start after next : Machine P) (t : Strand P) (u : Machine P) : Prop where
-  initial : ∀ i (cl : Cell), b.cells[i]? = some cl →
+  initial : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     m.store.get? (st.reached cl.cell) = after.store.get? (st.reached cl.cell)
   segments : JoinSegments c env T m y st b ids after u
   counts : ∀ o, y <+: o → m.counts o = u.counts o
   control : ∃ s, u.strand? y = some s ∧ MemberControl next u t s ∧
-    ((∀ i (cl : Cell), b.cells[i]? = some cl →
+    ((∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
       next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
     ∀ p, MemberStorage u s p → OutsidePreserves c env start next y p →
       PlaceAgrees next.store u.store p)
