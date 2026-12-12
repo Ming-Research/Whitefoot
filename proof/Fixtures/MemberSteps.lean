@@ -105,8 +105,8 @@ def common (own : Bool) : List (Member Path') :=
   [{ accesses := [{ wr ["C"] with own }] }, { accesses := [rd ["C"]] }]
 
 def claimedPrivate : Sites :=
-  { oneSite (common true) with place := fun _ _ _ q =>
-      if q == ["C"] then some (v ([], 0) "C") else none }
+  { oneSite (common true) with
+    place := fun _ _ _ q => if q == ["C"] then some (v ([], 0) "C") else none }
 
 #guard (pathJudges).runPermits (common true) && !(pathJudges).runPermits (common false)
 #guard prefixesOk pathJudges claimedPrivate changed takeAll 3
