@@ -900,6 +900,27 @@ statement with the bounds read from the store (`boundedIn` over
 `Query.holds`), which the statement as written follows from where the state's
 facts hold; this is read from the definitions and has no instance.
 
+### Block D's row at an atomic update
+
+For the two updates in "Instances found before block F's proofs", the
+running frame already disagrees immediately after the row, before control
+passes to the callee. On `2501460f9` the `proof` check (run 48946930979)
+passed the entry checks and failed the two assertions of no
+`RowEventsAgree` finding in `proof/Fixtures/OwnershipCounterexamples.lean`.
+The first findings were function 0 node 2 for `updateUnderRef` and function
+1 node 0 for `updateWhole`. The later findings at nodes 3 and 1 respectively
+do not by themselves test the implication, which requires agreement on entry.
+
+On `edf702753` (run 48947168606), `updateAgreement` took each of those first
+rows' actual results. Each row had exactly one consumption, at the call's
+pending destination. Keeping the output store, control, analysis and all
+other records fixed, agreement was false with that consumption in the trace
+and true with a write in its place. For these two rows this isolates the
+distinction in [REF-2] between consuming a target and writing it. [OP-12]
+gives the update the effect of a write. The comparison changes only what
+the frame sees in the trace, leaving the old value absent while the callee
+runs.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
