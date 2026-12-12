@@ -420,6 +420,54 @@ the target after launch with a sibling leaving it alone. Discard a proposed
 instance if the existing premises exclude that prefix or the expected
 conflict or join failure does not occur.
 
+Both assertions failed in [proof on ff6be2efa](https://github.com/Ming-Research/Whitefoot/actions/runs/48965729454).
+The specific witnesses and their controls passed in
+[proof on bd2cc4ad3](https://github.com/Ming-Research/Whitefoot/actions/runs/48965937691).
+
+* In `unresolvedGap` the writer's view uses `none` and has `own = false`.
+  The reader names its own parameter. The permission passes, and both
+  `coveredInB` and `memberCoveredB` accept the write whose resolved form
+  fails the cover. The execution is the racing `ownGap` of section 1.
+  `PermissionSeparates` takes no row-locality premise. In the non-owned
+  branch of `AccessCovered`, check that the concrete access root belongs
+  to no member of this site before splitting on the view's place. A
+  resolved covering place has this same root. An unresolved non-private
+  access can still cover a non-private root, as in `keptSites` below.
+* In `lostTarget` the root initializes C to 5 and launches two members.
+  The schedule `[], [], [0], [1], [0,0], [0,1]` launches the nested site
+  before `[1]` consumes C. Both children return with untouched identity
+  copies. Member `[0]` fails at the join with `a reduced cell that holds
+  no value`. Its solo execution makes no access to C. The checks cover
+  every trace prefix of this endpoint through six steps. The strand
+  step counts bound the path length, and appending events preserves the
+  prefix. Consuming before launch would give a different trace and fail
+  the launch check. In `keptTarget` the sibling leaves C alone, the join
+  writes back 5, and the next row executes. The view in `lostSites`
+  omits the write and fails to cover that successful reduction. Giving both
+  outer members their writes to C denies permission.
+
+**Proposed launch premise for #917.** At each taken nested site, derive
+the join's prospective target accesses from the cell list and the
+starter's reach [WAIT-2, PAR-4]. For each operation cell include a read
+and a write even with no contributions. For a mark account for the write
+when marked. Require the rows and outer footprints to cover these uses
+at each enclosing taken member [PAR-1], on the target reached through
+the starter's existing redirections, before adding child redirections.
+Use the post-row store for the cell's type and initial value
+(`CellsLawfulIn`), and the place and ownership facts for its existence,
+shape and admission under the starter's read and write holdings [EXEC-2,
+EXEC-5]. These are launch facts, independent of any successful join event.
+
+Carry those targets with the waiting starter in the prefix comparison.
+#1032 proves their stability against outside steps from launch to join
+using the outer permission and context and lifetime facts. #1034 accounts
+for the inner members through redirection to fresh copies and the
+accumulation dataflow restriction on overlapping accesses. It uses the
+protected target facts, also across earlier reductions in the same join,
+to establish that the concrete reads and writes succeed. #1035 carries
+the comparison across the intervening steps. Neither a successful solo
+access to the target nor a successful join is a premise.
+
 ### A local simulation for the member statement (proposal)
 
 Induct on the finite path to the machine in the conclusion. Keep a solo
@@ -744,7 +792,7 @@ names and leaves `X` open (section 8).
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
 
 **The five parts of #1031.** Item #917 corrects the premises of section 4,
-keeps the five instances, states the four component propositions in
+keeps the five instances and both further checks, states the four component propositions in
 `ConcurrencyLemmas.lean` and proves their composition. The other four
 parts can proceed together once those statements are in place. Each takes
 the other statements it needs as premises. These are the planned interfaces
@@ -753,7 +801,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | Item | File | Statement and use |
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
-| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement on the places needed by a prospective solo step from the comparison so far and the intervening outside steps, including the continued existence of the places. |
+| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
