@@ -19,7 +19,7 @@ private theorem find_counts (l : List (StrandId × Counts)) {a : StrandId} (ne :
   | cons h l ih =>
     by_cases e : h.1 = o
     · simp [e, Ne.symm ne, ih]
-    · simp only [List.filter_cons, bne_iff_ne, e, not_false_eq_true, ite_true, List.find?_cons, ih]
+    · simp only [List.filter_cons, bne_iff_ne, if_pos e, List.find?_cons, ih]
 
 theorem set_same (m : Machine P) (c : Counts) {a : StrandId} (ne : a ≠ o) :
     (m.setCounts o c).counts a = m.counts a := by
@@ -37,7 +37,7 @@ theorem count_growth {c : Counts} (eq : n.origins = (m.setCounts o c).origins)
     intro a
     by_cases h : a = o
     · subst a; rw [set_self]; exact le
-    · rw [set_same _ _ h]
+    · rw [set_same _ _ h]; exact Nat.le_refl _
   exact g.trans (.sameLists eq same)
 
 theorem issue (io : Issued m o)
@@ -148,13 +148,14 @@ theorem order_batch {fs : List (Frame P)} (io : Issued m o)
     let c := m.counts o
     let child := o ++ [c.started]
     let act : ActId := (child, 0)
-    let u := ({ m with store := bindArgs m.store act args,
-      members := m.members ++ [(child, { origin := o, site, index := k, taken := false })] } :
-      Machine P).setCounts o { c with started := c.started + 1 }
+    let u :=
+      ({ m with store := bindArgs m.store act args,
+                members := m.members ++ [(child, { origin := o, site, index := k, taken := false })] } :
+        Machine P).setCounts o { c with started := c.started + 1 }
     have add : Growth J V m u o ∧ Issued u child := by
       refine issue io rfl ?_
       intro y key mem taken
-      simp [u, Machine.setCounts, taken] at mem
+      simp [u, Machine.setCounts] at mem
       rcases mem with old | ⟨_, rfl⟩
       · exact .inl old
       · contradiction
@@ -177,7 +178,7 @@ theorem order_batch {fs : List (Frame P)} (io : Issued m o)
       · refine ⟨g.issued add.2, ⟨_, rfl⟩, fun new => ?_⟩
         obtain ⟨key, mem, taken⟩ := g.old add.2 new
         simp [u, Machine.setCounts] at mem
-        rcases mem with old | ⟨_, rfl⟩
+        rcases mem with old | rfl
         · exact fresh m o (seen _ ⟨key, old, taken⟩)
         · contradiction
       · exact hfs _ mem
