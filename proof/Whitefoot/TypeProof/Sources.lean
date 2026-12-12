@@ -35,7 +35,7 @@ def UsesRows (pr : Params) (inv : Inventory) : Prop :=
 at scope exit. Also include intermediate operands and unbound results. -/
 def ValueType (cx : TCtx) (t : Ty) : Prop :=
   (∃ place, (t, place) ∈ fnPlaces cx) ∨
-  ∃ i stmt, cx.sc.d.stmts[i]? = some stmt ∧
+  ∃ i : Nat, ∃ stmt, cx.sc.d.stmts[i]? = some stmt ∧
     ((∃ e ∈ stmt.exprs,
       (Id.run ((exprTy cx (some i) e).run {})).1 = some (.owned t) ∨
       ∃ a ∈ e.atoms, (Id.run ((atomTy cx (some i) a).run {})).1 = some (.owned t)) ∨

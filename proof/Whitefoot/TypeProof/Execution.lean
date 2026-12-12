@@ -58,7 +58,7 @@ def CheckedReports (pr : Params) (l3 : L3Params) (p : Program)
   let failures := (Modules.indexed vs).flatMap fun (k, pair) =>
     (chapter6InstanceCheck pr l3 (p.typed pr l3) pair.1).map fun r => (k, r)
   reports.length = failures.length ∧
-    ∀ j k bad, failures[j]? = some (k, bad) →
+    ∀ (j : Nat) k bad, failures[j]? = some (k, bad) →
       ∃ report, reports[j]? = some report ∧ ReportedAt pr l3 p vs k bad report
 
 /-- First-discovery order with the calling index recorded at insertion.
@@ -66,7 +66,7 @@ Replaying a prefix only asks for the written successors of its last call. -/
 def BreadthFirst (next : Inst → List Inst) (r : DeclRef) (vs : List (Inst × Option Nat)) : Prop :=
   vs.head? = some (⟨r, [], []⟩, none) ∧
   (vs.map Prod.fst).Nodup ∧
-  (∀ k i parent, vs[k]? = some (i, some parent) →
+  (∀ (k : Nat) i parent, vs[k]? = some (i, some parent) →
     parent < k ∧ ∃ j, (vs[parent]?).map Prod.fst = some j ∧ i ∈ next j ∧
       ∀ h x, h < parent → (vs[h]?).map Prod.fst = some x → i ∉ next x) ∧
   vs.drop 1 = (Modules.indexed vs).flatMap fun (k, v) =>

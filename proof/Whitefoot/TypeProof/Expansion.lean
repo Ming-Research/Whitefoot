@@ -143,9 +143,10 @@ def EncodingFaithful (enc : Encoding) : Prop :=
 
 def Numbering (ks : List Kind) : Prop :=
   (positions ks).length = ks.length ∧
-  (∀ i k, ks[i]? = some k →
-    (positions ks)[i]? = some ⟨i, k, (ks.take i).count k⟩) ∧
-  (∀ i k j, ordinal? ks k j = some i ↔ (positions ks)[i]? = some ⟨i, k, j⟩) ∧
+  (∀ (i : Nat) (k : Kind), ks[i]? = some k →
+    (positions ks)[i]? = some (Position.mk i k ((ks.take i).count k))) ∧
+  (∀ (i : Nat) (k : Kind) (j : Nat),
+    ordinal? ks k j = some i ↔ (positions ks)[i]? = some (Position.mk i k j)) ∧
   ∀ xs : List Argument, xs.map Argument.kind = ks →
     ∀ p ∈ positions ks, substitute xs (.formal p.kind p.index) = xs[p.ordinal]?
 

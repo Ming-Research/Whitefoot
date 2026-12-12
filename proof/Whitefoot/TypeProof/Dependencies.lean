@@ -25,11 +25,11 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
   let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
   match (Id.run ((resolveCallee cx (some i) c).run {})).1 with
   | some (.formal g) =>
-    ∃ k, (fnBinders sc)[k]? = some g.name ∧ target = .fnParam k
+    ∃ k : Nat, (fnBinders sc)[k]? = some g.name ∧ target = .fnParam k
   | some (.member r iface name) =>
-    ∃ gi g j mem k, memberApp sc r c = .ok (gi, g) ∧
-      iface.members[j]? = some mem ∧ mem.name = name ∧
-      (fnBinders sc)[k]? = some s!"#{gi}.{j} {mem.name}" ∧ target = .fnParam k
+    ∃ gi g, memberApp sc r c = .ok (gi, g) ∧
+      ∃ j k : Nat, ∃ mem, iface.members[j]? = some mem ∧ mem.name = name ∧
+        (fnBinders sc)[k]? = some s!"#{gi}.{j} {mem.name}" ∧ target = .fnParam k
   | some (.source m _ d) =>
     ∃ args, Expands sc (some i) c.site c.targs args ∧ target = .function (.decl m d.name) args
   | some (.prelude n) =>
@@ -120,7 +120,7 @@ def GraphDecides (op : GraphOps) (pr : Params) (l3 : L3Params) (p : Program) : P
     faults = (moduleStaged pr l3 p m).filter (fun x => x.2.rule == "FN-6") ∧
     (∀ e k, Invalid pr l3 p e k → (∃ n, e.src = .decl m n) →
       ∃ r, (Modules.Stage.semantic, r) ∈ faults ∧ ReportsChange pr l3 p e k r) ∧
-    ∀ x ∈ faults, x.1 = .semantic ∧ ∃ e k n, e.src = .decl m n ∧
+    ∀ x ∈ faults, x.1 = .semantic ∧ ∃ e : Dependency, ∃ k n, e.src = .decl m n ∧
       Invalid pr l3 p e k ∧ ReportsChange pr l3 p e k x.2
 
 def Formed (pr : Params) (l3 : L3Params) (p : Program) : Prop :=

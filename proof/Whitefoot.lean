@@ -206,6 +206,12 @@ import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
+import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.Sources
+import Whitefoot.TypeProof.Execution
+import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
 
