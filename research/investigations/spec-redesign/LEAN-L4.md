@@ -405,6 +405,15 @@ miss only `callsTyped`, with unchanged machines and selections. A check
 that also bars the ordinary formation through a valid holder in
 `slotAfterTake` would fail the control.
 
+For range kind, bind an empty slice and then its alias in the same
+node. Keep the element type fixed. Replace either the first declaration
+or both declarations with a window type, and separately replace just the
+alias declaration. If an ill-kinded alias passes `callsTyped` despite
+the checked formation and assignment, checking the root and the bound
+will not suffice. Compare the actual fit with the typed position even
+on these failing programs. The callee takes its array by value so all
+its nodes enter with the array present for the bound query.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

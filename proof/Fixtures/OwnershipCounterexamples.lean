@@ -6041,4 +6041,31 @@ def slotAtEntryFit (i : Nat) : Option Bool := do
 #eval expectEq "direct entry target outside the row" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
   [["callsTyped"], ["callsTyped"]]
 
+/-- An empty slice and a second name for it. A window type has an
+element type but cannot name the slice, even with no elements to check. -/
+def emptyAliasFit (first second : T) : Option (List String × Bool) := do
+  let L : Lowered := {
+    prog := [{ nodes := [
+      nd [.call 1 [.own (lit (full [u 7]))] [] none false] [1], nd [retStatus 0] []] },
+      { params := [("a", "Array<u64>", .own)], locals := [("r", first, .ref), ("s", second, .ref)],
+        nodes := [nd [.formRange "r" (B "a") 0 0, .formRef "s" (via "r")] [1], nd [retUnit] []] }]
+    facts := [(1, .le 0 0), (1, .leLen 0 (B "a"))] }
+  guard (judgedPremisesHold L && factsHoldAt L (fun _ => true) && realizedThroughout (checkRun L) &&
+    agreesIn L (1, 0) (fun _ s => s))
+  let (m, f, .ok s es _) ← stepAt L (1, 0) | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[1]?
+  let some out ← (analyzeBody cells (L.pr 1) b).pass.outs[0]? | none
+  let h ← out.holders.find? (·.name == "s")
+  let [loc] := h.targets | none
+  let w := Held.range (Place.binding f.act "a") []
+  guard (h.invalid.isNone && fitsIn cells s b f.act [] out &&
+    selectedIn cells id s (m.afterRow st.id s es).trace (frameTypes L st.frames) b f.act [] h ⟨w, [], loc⟩)
+  return (premisesMissed L, heldFits cells s [] b "s" w)
+
+#eval expectEq "empty slice and alias" (emptyAliasFit "Range<u64>" "Range<u64>") (some ([], true))
+#eval expectEq "window at alias" (emptyAliasFit "Range<u64>" "Slots<u64>") (some (["callsTyped"], false))
+#eval expectEq "window at formation" (emptyAliasFit "Slots<u64>" "Range<u64>") (some (["callsTyped"], true))
+#eval expectEq "window at both" (emptyAliasFit "Slots<u64>" "Slots<u64>") (some (["callsTyped"], false))
+
 end OwnCounter
