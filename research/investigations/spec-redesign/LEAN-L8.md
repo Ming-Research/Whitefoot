@@ -831,6 +831,24 @@ selection is defined. Replacing the selection by the referent's value
 loses that condition. The example uses equal stores with no named
 constants present and an empty context of type invariants.
 
+`heldAt_of_readsHeld` requires that a binding read by `valueReads` be
+distinct from a named constant. A clause may also use a constant outside
+the map. In `ShadowedConstant` a consumed binding named `N` is absent
+from the point frame. L7 can then read the folded constant `N`, while
+`valuesFor` reads the consumed binding. TYPE-6 excludes this shadowing
+in a program. The `WellFormed` check on node names does not exclude it
+in the states quantified over in the local invariant and header statements.
+
+Two further distinctions affect the frame at an exit.
+`RouteReads` compares the ordinary return frame with the frame extended
+by the selected route's payload binders. Only the second both supplies
+the reads of the routed obligation and matches the names of `onRoute`.
+`ExitVersionType` keeps the same entry content and changes the signature
+and the parameter's return entry together. `EntryKept` still compares
+equal contents, but the array length used by the exit view cannot be
+read at the record type. The entry version's type must agree with the
+signature as well.
+
 ## The table of conjuncts
 
 Each row is a statement, and each cell names what gives one conjunct of its

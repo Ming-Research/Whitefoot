@@ -36,8 +36,8 @@ pieces of the proofs".
 - A value's type range: a value of a type lies in its range
   (`inTypeRange_of_typed`), and in the frame of a well-formed state's values
   every type fact of every value holds (`typeFacts_hold`).
-- Reads that hold values: the reads `valueReads` makes reaching what a
-  covered arrival's point frame holds give `HeldAt` (`heldAt_of_readsHeld`).
+- When bindings do not shadow constants, the reads in `valueReads` reaching
+  a covered arrival's point frame give `HeldAt` (`heldAt_of_readsHeld`).
 - `DerivesSound` gives part L7's `DerivationSound` of the derivation whose
   states pair a state with the reads held (`derivesSound_derivationSound`).
 -/
@@ -2073,13 +2073,12 @@ theorem valueReads_of_mem {st : State σ} {xs : List String} {x : String} (hx : 
   subst hyx
   exact List.mem_flatMap.2 ⟨y, hx, hty⟩
 
-/-- Under a valuation that covers an arrival, the reads `valueReads` makes
-of names that are no named const reaching what the point frame holds give
-`HeldAt`: a name's root holds a content, and so does the place a reference
-of one path it holds names. A named const's name is read at its own place,
-so the reads say nothing of a name in scope of that name. -/
+/-- Under a covering valuation, if every read in `valueReads` succeeds in
+the point frame then the corresponding places hold contents. Only the
+bindings that `valueReads` reads must be distinct from constants. Otherwise
+the frame could read a constant in place of a consumed binding. -/
 theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} {xs : List String}
-    (hc : CoversUnder σ st a v) (hk : ∀ x ∈ xs, σ.constant x = none)
+    (hc : CoversUnder σ st a v) (hk : ∀ x, Term.name x ∈ st.valueReads xs → σ.constant x = none)
     (h : frameReads σ (pointFrame σ st v a) (st.valueReads xs) = true) : HeldAt σ st a xs := by
   obtain ⟨_, hplace, _, hroots, _⟩ := hc
   have hbound : (pointFrame σ st v a).bound = [] := rfl
@@ -2099,18 +2098,18 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       obtain ⟨p, hpa, hst, _, _⟩ := hroots (r, ver) (mem_of_lookup st.roots hv)
       have hpa' : a.place r = some p := hpa
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
-      have hnx : readHolds σ.toRelSetting (pointFrame σ st v a) (.name x) = true := by
-        apply hall
+      have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
         cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome <;>
           simp [State.valueReads, hl, hv, hsg]
       cases hs : a.store.get? p with
       | none =>
         exfalso
+        have hnx := hall _ hm
         have hco : contentIn (evalAll σ v st) ver = none := hst.symm.trans hs
         have hpe : pointEntry σ st v x = none := by simp [pointEntry, hl, hv, hvp, hco]
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
-        simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hx] at hnx
+        simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
       | some hd =>
         cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome with
         | false => simp [hv, hpa', hs, hsg]
