@@ -485,7 +485,7 @@ def rebindBeforeWrite : Lowered :=
         nd [retUnit] []] }] }
 
 /-- Replace only the rebinding's write with a claim at the same binding. -/
-def claimRebind : Lowered :=
+def waitingClaimRebind : Lowered :=
   { rebindBeforeWrite with patch := [((0, 3), fun row =>
       match row with
       | .write p h next => .claim p (fun _ => some h) (fun _ => next)
@@ -494,12 +494,12 @@ def claimRebind : Lowered :=
 #guard runPremises rebindBeforeWrite && cleanRun rebindBeforeWrite
 #eval expectEq "write beside rebound reference" (waitingAt rebindBeforeWrite (1, 0))
   (some (true, [(true, true)], []))
-#guard runPremises claimRebind
-#eval expectEq "write after a claim" (waitingAt claimRebind (1, 0))
+#guard runPremises waitingClaimRebind
+#eval expectEq "write after a claim" (waitingAt waitingClaimRebind (1, 0))
   (some (true, [(true, true)], ["function 0 node 5"]))
 
 /- At the write, the trace still describes x.0. The store holds y.0. -/
-#guard (match stepAt claimRebind (1, 0) with
+#guard (match stepAt waitingClaimRebind (1, 0) with
   | some (m, _, .ok store evs _) =>
     let r := Root.binding ([], 0) "r"
     let q := fun x => (Place.binding ([], 0) x).below [0]
@@ -543,7 +543,7 @@ def boundaryFailures (L : Lowered) : List String :=
 
 #eval expectEq "mismatched argument" (boundaryFailures otherBranchCall) ["argument at 0.5"]
 #eval expectEq "mismatched temporary" (boundaryFailures otherTemporary) ["argument at 1.1"]
-#eval expectEq "claim in place of a binding" (boundaryFailures claimRebind) ["claim at 0.3"]
+#eval expectEq "claim in place of a binding" (boundaryFailures waitingClaimRebind) ["claim at 0.3"]
 #eval expectNone "new conditions on unchanged calls"
   ([joinedCall, rebindAndCall, passBoth, updateWithWrite, callOnBackedge,
     rebindBeforeWrite, waitingUpdate, deepDelegate].flatMap boundaryFailures)
@@ -598,6 +598,15 @@ def transferMisfit := transferAfterWrite (strct [])
 #eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
   (some (true, [(true, true), (true, true)], []))
 #eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))
-  (some (true, [(true, true), (true, true)], []))
+  (some (true, [(true, true), (true, true)], ["function 0 node 2"]))
+
+/-- A transfer hands the arguments over in a step of its own [FN-10]. -/
+def separateTransfer (L : Lowered) : Bool :=
+  L.prog.all fun b => b.nodes.all fun n => !n.transfers || n.evs.length == 1
+
+#guard !separateTransfer transferGood && !separateTransfer transferMisfit
+#guard separateTransfer passBoth && separateTransfer subRangeTransfer.low
+#eval expectNone "transfer with other events in a transcribed case"
+  (labeled.filterMap fun (n, c) => if separateTransfer c.low then none else some n)
 
 end OwnTesting

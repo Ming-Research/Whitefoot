@@ -1752,7 +1752,7 @@ by a failure of the waiting caller would rule out relying on the last
 binding in the trace without accounting for claims.
 
 At `a1e87e01a` (proof run 48964013488), replacing the rebinding's
-`write` with a `claim` in `claimRebind` kept agreement before the
+`write` with a `claim` in the case now named `waitingClaimRebind` kept agreement before the
 callee's write and both write witnesses, but left the caller at node 5
 in disagreement. The same program with a normal write passed. The test
 of the same-node rebinding had a syntax error in this run. Compare the
@@ -1774,9 +1774,9 @@ rows in the altered runs and none in the controls or `acceptedRuns`.
 | --- | --- | --- |
 | `otherBranchCall` | argument at the call | 0, 5 |
 | `otherTemporary` | argument in the self-tail call's temporary | 1, 1 |
-| `claimRebind` | no claim among the accesses | 0, 3 |
+| `waitingClaimRebind` | no claim among the accesses | 0, 3 |
 
-At the write in `claimRebind`, `lastBind` gives x.0 and the store gives
+At the write in `waitingClaimRebind`, `lastBind` gives x.0 and the store gives
 y.0. The claim in `Step.lean` has the access kind of a write, which
 `accessesMatch` accepts, but omits the binding that `RowEvent.ofWrite`
 records. It would also prevent proving agreement of the last binding
@@ -1794,6 +1794,84 @@ Compare a value of its element type with a value of the wrong shape.
 If both realize the node, the latter leaves the waiting frame in
 disagreement and both pass the extra boundary checks, then checking
 the shape at the new entry and the argument boundary cannot suffice.
+
+The first versions omitted the exchange's two operand reads. Both
+failed realization at the transfer (run 48965761241, `7e08da7ee`).
+With those reads, run 48965983643 on `6cff52ad7` failed only on the
+waiting frame of `transferMisfit`, function 0 node 2. Both runs met
+`runPremises`, both writes had both witnesses and both passed the extra
+boundary checks. `transferGood` puts the word back. `transferMisfit`
+puts an empty struct there. The four transferred slots remain distinct
+and fit, and the fifth no longer fits. `fitsAfter` reads the entry
+binding *after* the transfer, by then the first page only. This is an
+artificial graph and row admitted by the model. An exchange with itself
+keeps the value [OP-11] and the handoff follows cleanup [FN-10].
+
+#### Corrections to check against the integrated definitions
+
+* In `CallAliasing`, allow the resume edge `k ∈ node'.succ ∨
+  node'.back = some k`, as in `controlMatches` and `waitsHeld`.
+  Keep the write witness in the current store. A proof by induction
+  over the run with the old premises fails even after the edge change
+  (`otherBranchCall`).
+* In realization, keep the static location and bound checks. Also
+  compare each reference argument with `resolvePlace` at the call,
+  using `Held.selects` for the place or the base and ordered slots.
+  Use the corresponding argument of the control for a call, skip the
+  first owned argument for an update and use the corresponding temporary
+  for a self-tail call. A copy from an arbitrary read in `refBindMatches`
+  is insufficient. The non-tail check overlaps the one in #930 and the
+  temporary check overlaps #920. Use one comparison per argument.
+* Require a transfer alone in its node in the program form, as tested
+  by `separateTransfer` and also investigated in #920. This excludes
+  both versions of the composite row. Checking declarations alone would
+  miss the bad write through the declared parameter. Allowing a prefix
+  would require a second check on the old entry targets before handoff.
+  Leave the other release-specific conditions of `tailCallsTransfer`
+  with release.
+* Prevent a claim substituting for a reference binding [SHARE-3, REF-1].
+  The no-claim probe is stronger than needed. A check on the value
+  written by a claim and on the binding it can replace can leave scalar
+  claims alone. Check the actual binding event even if the node ends its
+  scope. For [OP-12] distinguish only the update's taking of its target
+  from ordinary consumption when reading the trace for [REF-2]. Keep
+  the real hole and require the argument and destination to match the
+  take. Check `updateUnderRef`, `updateWhole` and `waitingUpdate` at
+  entry, during the update and after return. These two trace issues
+  also arise in block D. They do not explain either missing call witness.
+
+#### Proof obligations after those corrections
+
+For `SuspendedFramesAgree`, use `WritesUnderRow` before the events and
+pass the cover down the stack until the owning activation. Carry
+`ctl.pendingDest.toList` and append the destination of each frame above
+the next caller. The waiting frames have no pending releases here. Use
+the original root types and valuation. Prove preservation of a containing
+value by induction over relative paths and `fitsF`, with `exemptUnder`
+for pending holes. Take the fit of changed parts at the end of the
+whole row. Intermediate writes have no such guarantee. Prove separately
+that `typeUnder` still reads the same types, that a valid selection's
+binding, bounds and descriptor reads survive and that its last recorded
+binding still describes it. Check the liveness and no-owner conditions
+at old and new holes. `RowEventsAgree` gives the store-wide range
+condition for ordinary rows. A separate transfer changes only its own
+bindings, copying the earlier temporaries. Show it preserves distinct
+slots, and show that preparing those temporaries can only narrow the
+possible writes, using the substituted row and `tailArgsFromParams`.
+
+For `CallAliasing`, retain the originating call or update for each
+adjacent pair in an induction on `Reaches`. The call control gives
+the edge, `entryArgsMatch` and exact selection link the callee's entry
+to the actual argument, and `writesFromRows` gives its substituted
+path. Keep a cover for each relevant entry and prepared temporary
+through nested calls, releases, return and self transfer. Prove that
+the bindings and descriptor words needed to select that cover in the
+waiting caller survive. `CapturesKept` preserves only symbol values.
+Apply `FramesAgree` on run prefixes with its recording and race premises,
+then `WritesUnderRow` for the actual access. The induction would keep
+the extra evidence local to this proof. Adding it to `waitsHeld` would
+also change the obligations at call entry and every step that preserves
+the stack. The experiments establish neither preservation lemma.
 
 ## The shared lemmas
 
