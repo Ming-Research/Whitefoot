@@ -870,12 +870,13 @@ def changedCopy (otherRead otherValue : Bool) : Lowered :=
         | row => row
       | row => row)] }
 
-def copiedAtJoin (L : Lowered) (source : String) (n : Nat) : Bool := Id.run do
+def copiedAtJoin (L : Lowered) (source : String) (n : Nat) (target : String := "x") : Bool := Id.run do
   let some (m, f, .ok _ rows (.call (1, 0) [("a", .owned v), ("b", .owned w)] (some dest) (0, 6))) :=
     stepAt L (0, 5) | return false
   let some (.ref held) := m.store.root? (.binding f.act "r") | return false
   let [r, first, second] := RowEvent.accesses rows | return false
-  return held == Place.binding f.act "x" && dest == held && r.place == Place.binding f.act "r" &&
+  return held == Place.binding f.act "x" && dest == Place.binding f.act target &&
+    r.kind == .read && r.place == Place.binding f.act "r" && second.kind == .read &&
     first.kind == .read && !first.updateTarget && first.place == Place.binding f.act source &&
     second.place == Place.binding f.act "y" && decide (v = u n) && decide (w = u 2)
 
@@ -886,6 +887,15 @@ def copiedAtJoin (L : Lowered) (source : String) (n : Nat) : Bool := Id.run do
 #eval expectEq "wrong copy read, right value" (realizesAt (changedCopy true false) 5) (some false)
 #eval expectEq "right copy read, wrong value" (realizesAt (changedCopy false true) 5) (some false)
 #eval expectEq "copy the other target into x" (realizesAt (changedCopy true true) 5) (some false)
+
+/-- Read and pass x as before, changing only where the result lands. -/
+def otherCopyDest : Lowered :=
+  { copyAtJoin with patch := [((0, 5), patchRow (fun _ h => h) fun
+      | .call entry args _ resume => .call entry args (some (Place.binding ([], 0) "y")) resume
+      | ctl => ctl)] }
+
+#guard copiedAtJoin otherCopyDest "x" 1 "y"
+#eval expectEq "copy x and commit to y" (realizesAt otherCopyDest 5) (some false)
 
 /-- Keep the argument read and go straight to the resume point. The call
 row of the construct table requires entering the callee first. -/
@@ -925,11 +935,18 @@ def missingFirstBind : Lowered :=
       | .write p _ next => .write p (.owned (u 1)) next
       | row => row)] }
 
-def recordedPair (L : Lowered) (first : String) : Bool := Id.run do
-  let some (_, f, .ok store rows _) := stepAt L (0, 1) | return false
-  let [.access .., .refBind r [p] none, .access .., .refBind s [q] none] := rows | return false
+def recordedPair (L : Lowered) (first : String) (j : Nat := 1) (name : String := "r")
+    (source : Option String := none) : Bool := Id.run do
+  let some (_, f, .ok store rows _) := stepAt L (0, j) | return false
+  let writes ← match source with
+    | none => pure rows
+    | some x => do
+      let .access a _ :: rest := rows | return false
+      if a.kind != .read || a.place != Place.binding f.act x then return false
+      pure rest
+  let [.access .., .refBind r [p] none, .access .., .refBind s [q] none] := writes | return false
   let some (.ref last) := store.root? r | return false
-  return r == Root.binding f.act "r" && r == s && p == Place.binding f.act first &&
+  return r == Root.binding f.act name && r == s && p == Place.binding f.act first &&
     q == Place.binding f.act "y" && last == q
 
 #guard recordedPair bindTwice "x" && recordedPair bindLastTwice "y"
@@ -939,15 +956,43 @@ def recordedPair (L : Lowered) (first : String) : Bool := Id.run do
 
 /-- All three leave the right value in r. Compare each record against
 the static targets just after its own formation. -/
-def bindingChecks (L : Lowered) : Option (Bool × Bool) := do
-  let (m, f, .ok store rows _) ← stepAt L (0, 1) | none
-  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store rows _) ← stepAt L (0, j) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   return (refBindsMatch c id m.store f.act a node.evs rows,
     boundRefsHeld c id m.store f.act a node.evs store)
 
 #eval expectEq "binding records and final store"
-  ([bindTwice, bindLastTwice, missingFirstBind].map bindingChecks)
+  ([bindTwice, bindLastTwice, missingFirstBind].map (bindingChecks 1))
   [some (true, true), some (false, true), some (false, true)]
+
+/-- At the join both x and y are static targets of the first binding.
+Only x is the selection captured through r before s is rebound [REF-1]. -/
+def bindAtJoin : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  let binds := nd [.formRef "s" (via "r"), .formRef "s" (B "y")] [6]
+  let leave := nd [.scopeExit [["x", "y", "c", "r", "s"]]] [7]
+  { prog := [{ b with
+      locals := b.locals ++ [("s", "u64", .ref)]
+      nodes := (b.nodes.set 5 binds).set 6 leave }] }
+
+def bindOtherAtJoin : Lowered :=
+  { bindAtJoin with patch := [((0, 5), patchRow (fun _ _ => .ref (Place.binding ([], 0) "y")) id)] }
+
+def firstBindingChoices (L : Lowered) : Bool := Id.run do
+  let some (m, f, .ok _ _ _) := stepAt L (0, 5) | return false
+  let some (.ref held) := m.store.root? (.binding f.act "r") | return false
+  let some (c, a, node) := nodeAt? cells L.prog L.pr 0 5 | return false
+  let some ls := boundTargets c "s" a (node.evs.take 1) | return false
+  return held == Place.binding f.act "x" && ["x", "y"].all fun name =>
+    ls.any fun l => locHolds cells id m.store f.act l [Place.binding f.act name] none
+
+#guard firstBindingChoices bindAtJoin && recordedPair bindAtJoin "x" 5 "s" (some "r")
+#guard firstBindingChoices bindOtherAtJoin && recordedPair bindOtherAtJoin "y" 5 "s" (some "r")
+#eval expectEq "first capture through the joined reference" (realizesAt bindAtJoin 5) (some true)
+#eval expectEq "overwritten capture from the untaken arm" (realizesAt bindOtherAtJoin 5) (some false)
+#eval expectEq "joined binding records and final store" ([bindAtJoin, bindOtherAtJoin].map (bindingChecks 5))
+  [some (true, true), some (false, true)]
 
 /-- The first page has one element on entry and two at formation through
 the rebound r. Both lengths are below the fixture's page size [REF-4]. -/
