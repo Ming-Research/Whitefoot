@@ -58,4 +58,52 @@ private def projectedFlags (t : Ty) : Bool × Bool :=
 #guard projectedFlags (Ty.prelude "Shared" [Ty.u64]) == (false, true)
 #guard projectedFlags Ty.bool == (false, false)
 
+-- The release walk descends through map entries and array elements.
+-- A readonly measure and a borrowed entries view add no owned child.
+private def cells := actualCells (Inventory.of []) (fun _ => none)
+
+#guard ownedPartTypes cells (Ty.prelude "ConcurrentHashMap" [Ty.u64]) == [Ty.option Ty.u64]
+#guard ownedPartTypes cells (Ty.prelude "Array" [Ty.u8] [.lit 0]) == [Ty.u8]
+#guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
+#guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
+#guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+
+-- Check the definition itself, even when the inventory lists its signature.
+private def localErrors (second : String) : List String :=
+  let sig : Sig := { params := [{ name := "x", ty := tyP "u8" }, { name := second, ty := tyP "u64" }] }
+  let d := fnView "run" sig [] (cat 5 20)
+  let pub := { d with body := false, header := { sig with params := sig.params.take 1 } }
+  (recordLocalFaults fixtureParams l3Fixture [pub] d).map (·.rule)
+
+#guard localErrors "x" == ["TYPE-6"]
+#guard (localErrors "y").isEmpty
+#guard !emptyEntryHeader (mainView [] (cat 2 4) { generics := [{ name := "T" }] })
+#guard emptyEntryHeader (mainView [] (cat 2 4))
+
+-- The two missing or exchanged arguments would give the same Ty projection.
+private def wrapArgument (xs : List Argument) : Bool :=
+  let d : DeclView := { kind := .struct, name := "Wrap", site := cat 2 10,
+    header := { generics := [{ name := "T" }, { name := "act", kind := "fn", fnSig := some {} }] } }
+  let p := constructed [.decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  fullArgument sc (header sc) (.nominal (.prelude "Option") [.nominal (.program bundleModule "Wrap") xs])
+
+#guard wrapArgument [.unit, .fnParam 0]
+#guard !wrapArgument [.unit]
+#guard !wrapArgument [.fnParam 0, .unit]
+#guard !wrapArgument [.unit, .fnParam 1]
+
+-- The function mentions only Buffer<n>. The subtraction is in its field.
+private def bufferFaults (n : Nat) : List (String × Site) :=
+  let c : ConstW := { left := .name "n", op := some ("-", "", .num 1) }
+  let d : DeclView := { kind := .struct, name := "Buffer", site := cat 2 10,
+    header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+    fields := [{ name := "data", site := cat 12 25, ty := tyN "Array" [tyP "u8", [.const c]] }] }
+  let p := constructed [.decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  (constQuestions sc [.lit n]).map fun r => (r.rule, r.site)
+
+#guard bufferFaults 0 == [("CONST-1", cat 12 25)]
+#guard (bufferFaults 1).isEmpty
+
 end Kernel.Modules.Fixtures
