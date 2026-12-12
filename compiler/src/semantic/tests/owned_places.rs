@@ -178,9 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Prov6, |kind| {
-        matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. })
-    });
+    assert_partial_consume(source, "pair.kept", "Token");
 }
 
 /// A declaration's own consumption obligation survives even when moving
@@ -213,19 +211,23 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
+    assert_partial_consume(source, "outer.nested.value", "Outer");
+}
+
+fn assert_partial_consume(source: &[u8], place: &str, expected_obligation: &str) {
     with_semantics(source, |outcome| {
         let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a source rejection at outer.nested.value");
+            panic!("expected a source rejection at {place}");
         };
         assert_eq!(issue.rule(), SemanticRule::Prov6);
         let super::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-        assert_eq!(&source[start..end], b"outer.nested.value");
+        assert_eq!(&source[start..end], place.as_bytes());
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::LinearValuePartiallyConsumed { obligation, .. }
-                if obligation == "Outer"
+                if obligation == expected_obligation
         ));
     });
 }

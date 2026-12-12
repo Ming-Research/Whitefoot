@@ -117,7 +117,7 @@ fn main() -> status: ExitStatus pure {
         library: &[],
         rule: "PROV-6",
         sentences: &[
-            "\n  mechanical_fix: move the nodrop value whole into a consuming function provided by its module\n",
+            "\n  mechanical_fix: when its module provides a consuming function, move the nodrop value whole into it\n",
         ],
         repaired: &[&[
             GUARDED_INTERFACE,
