@@ -3806,9 +3806,12 @@ def forwarded : CallInfo stSetting :=
 
 def forwardOK (r : Bool) : Bool :=
   let t := callContinuation stSetting (after r) forwarded
-  let w := { v r with own := fun x =>
-    if x == "answer" then some (o 0) else
-    if (after r).has x then (v r).own x else some (.owned (arrV [3, 9])) }
+  let old := v r
+  let supply (x : String) :=
+    if x == "answer" then some (o 0)
+    else if State.has (after r) x then old.own x
+    else some (.owned (arrV [3, 9]))
+  let w := { old with own := supply }
   forwarded.formedIn (after r) && t.sameFormals (after r) &&
     (t.facts.any (·.id == "forward postcondition 0")) &&
     (t.facts.any (·.id == "forward postcondition 1")) &&
