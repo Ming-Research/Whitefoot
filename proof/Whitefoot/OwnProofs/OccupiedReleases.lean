@@ -913,6 +913,7 @@ private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
 private def take (a : AState Ty) (p : RPlace Ty) : SAccess Ty :=
   ⟨.consume, Kernel.resolve a p, false⟩
 
+omit [DecidableEq Ty] in
 private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
     staticTakes (leafAccesses c a l) = (moves [l]).map (take a) := by
   cases l with
@@ -920,6 +921,7 @@ private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
   | use p sp =>
     cases sp <;> simp only [leafAccesses, static_append, resolve_reads, List.nil_append] <;> rfl
 
+omit [DecidableEq Ty] in
 private theorem leaves_take (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     staticTakes (ls.flatMap (leafAccesses c a)) = (moves ls).map (take a) := by
   induction ls with
@@ -929,6 +931,7 @@ private theorem leaves_take (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     rw [show l :: ls = [l] ++ ls from rfl]
     simp only [moves, List.filterMap_append, List.map_append]
 
+omit [DecidableEq Ty] in
 private theorem args_take (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) :
     staticTakes (args.flatMap fun
       | .own l => leafAccesses c a l
@@ -1260,9 +1263,9 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
     have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) :
         FilledBy (resolveAccesses c a b ++ [r, s, t, u,
           ⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩]) dest := by
-      exact ⟨resolveAccesses c a b ++ [r, s, t, u],
-        [⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩],
-        (List.append_assoc ..).symm, .head _, rfl⟩
+      let post : List (SAccess Ty) := [⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩]
+      exact ⟨resolveAccesses c a b ++ [r, s, t, u], post,
+        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, .head _, rfl⟩
     exact writes _ _ _ _ _
 
 /-! ## Sources of temporary releases -/
