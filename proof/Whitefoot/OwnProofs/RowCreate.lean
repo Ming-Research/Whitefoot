@@ -1071,7 +1071,7 @@ theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good 
       · contradiction
 
 theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (ha : ArgRoots args)
-    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u act input tys args xs = true) :
+    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u v act input tys args xs = true) :
     ∀ x ∈ xs, Avoids o x := by
   induction args generalizing tys xs with
   | nil => cases tys <;> cases xs <;> simp [argsMatch] at hm ⊢
@@ -1089,7 +1089,8 @@ theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           cases x <;> simp [Avoids, Held.targets] at owned ⊢
         | ref p =>
-          have ⟨ref, rest⟩ := Bool.and_eq_true_iff.mp hm
+          have ⟨checks, rest⟩ := Bool.and_eq_true_iff.mp hm
+          have ref := (Bool.and_eq_true_iff.mp checks).1
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           intro ts ht
           simp only [ht] at ref
@@ -1140,7 +1141,7 @@ theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
 theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.Good OffState input)
     {nodeOf : P → Option (Nat × Nat)} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val input evs v act ctl = true)
-    (hm : callArgsMatch c prog val u act input evs rows ctl = true) : Passes o ctl := by
+    (hm : callArgsMatch c prog val u v act input evs rows ctl = true) : Passes o ctl := by
   cases ctl <;> try exact True.intro
   rename_i entry xs dest resume
   unfold controlMatches at hc
