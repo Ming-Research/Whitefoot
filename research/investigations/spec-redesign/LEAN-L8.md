@@ -851,12 +851,13 @@ signature as well.
 
 ## The table of conjuncts
 
-Each row is a statement, and each cell names what gives one conjunct of its
-conclusion, for every node and fact of the state it concludes of, those of a
-join's other inputs included: a premise of the statement, a law of
-`StateLaws`, a lemma of `StateProof/Basics.lean`, or a statement the row's
-piece may take by the table of "The pieces of the proofs". "prem" marks a
-premise. The block is the piece's number.
+Each row traces a statement's conjuncts to its premises, the laws of
+`StateLaws`, the lemmas of `StateProof/Basics.lean` and the statements
+allowed by "The pieces of the proofs". "prem" marks a premise. The block
+is the piece's number. The rows cover the nodes and facts of a join's
+other inputs too. The read map and frame tables below distinguish what
+the premises supply from what the examples in "Which reads the map must
+preserve" show is missing.
 
 For the statements that conclude that a state covers an arrival, the
 columns are the conjuncts of `CoversUnder` and the new state's
@@ -900,9 +901,28 @@ The statements with other conclusions:
 | | a join is well formed and extends each input the basis keeps | prem `joinFormed`, each input well formed |
 | `ReadMapMeans` (4) | a clause holds in a frame of names exactly where its form over values holds in the frame of values | prem `ReadMapAgrees`, the premises on the clause's names, `hasUnchanged = false`; `holds_roots`, `statedAgree_of_names`, `evalRel_roots` |
 
-Every statement a cell names is one its row's piece may take, by the table
-below, or, for the composition, any statement.
+### Read maps used for clause facts
 
+The `ReadMapMeans` cells rely on `ReadMapAgrees`. The source frame and
+the frame of values must use the same two stores and history, with empty
+bound environments. The remaining requirements concern each mapped name
+and each mapped referent. `ValuesForCovered` concludes equality of
+contents for the name map only. The following table separates the other
+requirements from that equality.
+
+| Clause | Mapped name and root | Referent at the point | Referent at entry | Reference validity |
+| --- | --- | --- | --- | --- |
+| Requirements and invariants in `EntryCovered` | `EntryArrival` supplies the parameter at its place. `ValuesForCovered` supplies its read. The invariant binder uses the parameter or its referent. | `EntryArrival` places and types the referent when the type names one | `EntryArrival` equates the stores | `EntryArrival` lacks the validity tested by `EntryValidity` |
+| `LocalInvariantHolds` and the batches of `HeaderCoversEveryIteration` | `pointEntry_spec`, the covering premise and `ValuesForCovered` for a held binding | `ReadsHeld` and `frameReads` give the selection and its type through `stepDeref` | Without an entry version `valuesFor` maps this selection to the current read. The covering premise allows the stores to differ. | `ReadsHeld` gives `refValid` for each successful selection at the actual root (`ReferenceRoot`) |
+| Postconditions and invariants in `CallContinuationCovered` | `ResultEntry` gives the result. `ReturnArgs` relates each supplied parameter to its argument. It does not require an entry for every argument. | `CallReturned` supplies the content after return at a single target | `CallReturned` supplies the content before the call | `ReturnArgs` equates contents and types only. Neither it nor `CallReturned` checks `refValid` on the parameter root. |
+| Written postconditions in `ExitDerivedGivesReturn` | `ExitReturnFrame` and `EntryKept` give the contents. See the parameter type and route distinctions below. | `frameReads` on the return frame for each owed selection | `frameReads` on the same frame at entry | `stepDeref` in `frameReads` for selections reached in that frame |
+
+`ReadMapAgrees` quantifies over the entire map even when the clause
+uses just one selection. Conversely, `callContinuation` puts a reference
+parameter in the referent maps but omits it from the name map. Even a
+clause that uses only its referent can fail the source-name premise of
+`ReadMapMeans`. The premises on names also leave the two changes of
+meaning tested by `UnmappedReferent` and `CapturedName` possible.
 
 ### Frames used by the derivation
 
@@ -986,6 +1006,11 @@ from swapped fields not describing the frame). Its guards also check that
 the probes' states and steps meet the formation premises, and decide each of
 the five statements the pieces take of one another at one instance where it
 holds and at one where a dropped hypothesis makes its conclusion fail.
+F3 checks `heldAt` and `frameReads` at both the base and next batch.
+The exchange checks the same two decisions on bindings. `Bump` checks
+the reference's selection and both stores at the call. `ExitView` and
+`OnRoute` check the return reads, the latter with its payload binders.
+All earlier expectations in this file are unchanged.
 
 ### The counterexamples
 
@@ -998,6 +1023,9 @@ run 48532055056 failed the converted guards for `ConditionalFact`,
 Run 48962819752 on `34e7dcd2d` also failed the guards for
 `ConsumedBinder`, `ExitResultContent`, `ConsumedNext`, `ReferenceRoot` and
 `ShadowedConstant` on the earlier model.
+Run 48963639384 on `29b9043c4` built `UnmappedReferent`, `CapturedName`
+and `EntryValidity` on the earlier model. Run 48964681451 on `48d467b73`
+built these examples and all the corrected guards together.
 
 ### The runs of the fragment over L2's rows
 
@@ -1038,15 +1066,14 @@ cache keys, with the same witness and root comparison as STATE-1. The
 postcondition monitor checks its root reads in its return frame. A failure
 is reported as an uncovered arrival or a failed postcondition.
 
-On run 48129845291 (the fast workflow at commit 9ceeafd22, a probe that
-prints the monitor's counts as a problem over commit 5449d8e5b, whose own
-run 48129837593 passed), the monitor ran 91 of the 91 run and accept cases
-and decided 10,000,493 arrivals, 9,999,992 of them by an earlier decision at
-their point, and decided the premises at 929 points in 20 ms, with no
-uncovered arrival and no premise failing. Run 48123602872 (commit
-f1ec1ef88) gave the same counts and three points whose transfer was not
-formed, which the next commit fixed (below). The roots' contents the
-monitor compared, by the transfer that made the version:
+Run 48964681451 on `48d467b73` passed with no uncovered arrival or
+failed premise. The timing probe in run 48964678968 on `a3e9a61db`
+printed the counts and timing as its only two problems. The monitor
+ran all 91 run and accept cases and decided STATE-1 at 10,000,493
+arrivals. It reused an earlier decision at the same point for 9,999,992
+of them. Order and formation checks covered 929 points in 17 ms.
+The following counts group the comparisons by the transfer that made
+each version.
 
 | Transfer | Contents compared |
 | --- | --- |
@@ -1062,7 +1089,7 @@ The facts it evaluated, by STATE-2's row:
 
 | Row | Facts evaluated |
 | --- | --- |
-| a value's type | 3,509 |
+| a value's type | 3,507 |
 | a read of a measure | 0 |
 | an application of an operation table row | 44 |
 | a branch's condition | 326 |
@@ -1074,6 +1101,13 @@ The facts it evaluated, by STATE-2's row:
 | a loop header | 149 |
 | a call | 93 |
 | a local invariant | 0 |
+
+Run 48129845291 on `9ceeafd22` counted 3,509 type facts before the
+join required an unconditional read on every remaining input. The old
+join read each joined integer binding and added both bounds of its
+type. Run 48964676620 on `eed46542b` identified
+`gram4-pos-nested-ordinary-label-break` as the only case comparing
+joined roots, with 481 type facts across its arrivals.
 
 The first model's monitor evaluated one join fact on these cases, and main's
 model after the revision of STATE-4 (item 787) evaluates none: a probe on
@@ -1103,6 +1137,12 @@ counted binder's edge. The fragment has no counted loop or reference
 argument. Those store and frame checks use the fixtures.
 
 ### Faults the runs caught
+
+Run 48964676620 removed the places from the witness and arrival passed
+to `checkReads` and the roots from the frame passed to the postcondition
+read check. All three checks reported the missing inputs (`heldAt`,
+`frameReads` at a point and `frameReads` at a return). These changes
+were confined to the probe.
 
 With `State.write` keeping the old version at the written place, the runs
 fail on the content conjunct: 59 problems in run 47990387193 (commit
@@ -1161,12 +1201,13 @@ for nearly all of the difference, 22,862 ms against 16,630 ms; the next,
 took more than 9 ms either way. On the long case the monitor costs about
 0.62 µs an arrival, against about 0.70 µs on the old fragment.
 
-The premises take little: their decision at the 929 points took 19 to 26 ms
-in the runs read, 20 ms on run 48129845291. The fast workflow's whole
-`proof` job, which builds the library, the fixtures and the runs and runs
-every stage, took 100 s on run 48044784234, before item 510's corrections
-and lemmas, and 147 s on run 48125376478 and 112 s on run 48129837593 with
-them; what made those two differ was not measured.
+Run 48964678968 timed two executions of each case in one process.
+Skipping the calls to `checkReads` took 26,093 ms in total. Running
+them took 27,566 ms, an increase of 1,473 ms in this pair. Both runs
+checked postcondition reads and had the same endings. These times cover
+`watchRun` and the conversion of its outcome. They exclude the separate
+order and formation checks, builds and other stages. The fast workflow's
+whole `proof` job took 125 s on run 48964681451.
 
 ## Density
 

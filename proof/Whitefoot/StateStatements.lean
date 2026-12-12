@@ -209,8 +209,8 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
 function's, in order, each of the parameter's type and holding what the
 activation's entry store holds at the parameter's place, and its result
 binder is the contract's, holding the content of the returned value `r`, of
-the type `r` has in the state and a value of it. With these the exit's view
-describes the frame. -/
+the type `r` has in the state and a value of it. The parameter types here
+come from the signature. `EntryKept` compares only contents. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
