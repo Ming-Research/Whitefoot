@@ -2710,6 +2710,59 @@ only if the repeated extent also satisfies the shared type premises.
 These are checks of named machine predicates, separate from proving
 `RealizesProgram` for all runs.
 
+The [repeat on 315e2c9ab](https://github.com/Ming-Research/Whitefoot/actions/runs/49018864600/job/150775412700)
+failed the same two checks. On `5e1a7b913`,
+[proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49018866794/job/150775420462)
+passed both unchanged single-segment checks. For the two arguments,
+`segmentEntries` checked that the literal inequality holds, the caller
+agrees at function 0 node 4, the call realizes and the entry bindings
+select the specified slots. Both tables passed these tests and the
+program checks. With the fixed table, the slots were 0 and 1, and
+`rowsApartHeld` and frame agreement both held at function 1 node 0.
+With `repeatedExtent`, both slots were 0 and both predicates failed.
+Lean proved `repeatedExtentLawful`. The only failed check was the
+requirement that this table fail `LawfulCells`.
+
+The two steps below the same cursor compare their segment numbers.
+Injectivity of the slot map separates different logical offsets, but
+two individually bounded, stable extents can share a logical offset.
+The boundaries built from lengths [OP-13] give each element at most
+one segment [REF-4]. Commit `a49c60f6a` adds that implication to the
+segmented cell's laws. It permits coincident empty extents. The former
+positive proof for the repeated extent would now imply that segment
+numbers 0 and 1 are equal. The fixture retains its proofs of the
+individual bounds and stability, and uses offset 0 of the two-element
+run to refute the new conjunction. The fixed and moving tables each
+satisfy uniqueness for any one value. Only the fixed one preserves
+the boundaries across element edits. In `CallSteps`, `segmentBound`
+uses the descriptor of the selected run for both formation and
+separation. `segmentSelectionsApart` uses uniqueness before applying
+`ov_slots_apart_one` to the two lists of logical offsets.
+
+The repeat on Xeon 6975P-C selected 105 of 330 modules, 12 changed,
+and took 98.4 s of 100 s. `OwnershipCounterexamples` took 18 s,
+`DerivationOrderTesting` 10 s and `CallSteps` 8.8 s. The run on
+`5e1a7b913` on EPYC 7763 selected 85 of 335 modules, 8 changed,
+and took 151.6 s of 125 s. `OwnershipCounterexamples` took 28 s,
+`DerivationOrderTesting` 16 s, `Cover` 14 s, `CallSteps` 12 s and
+`OwnershipTesting` 5.1 s. The rebuilds differ in their cache inputs
+and do not isolate the cost of the segment cases.
+
+#### Descriptor references after the access corrections
+
+Merge `4147406ab` brought in `4cd1c7b8f`. The event check
+`layoutTyped` and the specific argument and update checks both apply.
+The new `measuresKept` excludes a reference argument through a measure
+even when the parameter is only read. In `typeAtPath` a descriptor
+word now has no typed position. This conflicts with the earlier
+`ringLenArg` expectation of a fully agreeing call. Direct typing of
+the length as a word and execution of the read are separate checks.
+`CheckedCall.noMeasure` uses the location witnessed by `argsMatch`
+and the shared restriction at the last event. A measure written
+after an initial dereference remains in the resolved path or cover
+suffix. This excludes the measure branch of the argument induction
+without requiring a new hypothesis on the call theorem.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
