@@ -409,6 +409,17 @@ say nothing about an interleaving or the success of a join. Restrict this
 addition to the member statement, sharing the family definitions with
 the whole-execution proofs.
 
+**Two further checks on the proposed premises.** Does rejecting a private
+view as cover of a foreign location suffice when the writer's path is
+unresolved? Try `ownGap` with an unresolved non-private write, and check
+that an unresolved write can still cover a non-private target. Does
+checking a cell at launch and covering solo steps protect a nested join
+that has no contribution? Start an initialized operation cell, run two
+children that leave their copies untouched, and compare a sibling consuming
+the target after launch with a sibling leaving it alone. Discard a proposed
+instance if the existing premises exclude that prefix or the expected
+conflict or join failure does not occur.
+
 ### A local simulation for the member statement (proposal)
 
 Induct on the finite path to the machine in the conclusion. Keep a solo

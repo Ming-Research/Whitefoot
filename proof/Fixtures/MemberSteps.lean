@@ -168,4 +168,75 @@ def foreignSites : Sites :=
   let solo := foreignOrder.inOrder.unordered
   (stepBy foreignRead solo m [2]).isSome && !rowsStayLocalAt foreignRead solo m
 
+/-! ## Private bindings and a nested join's target -/
+
+def unresolvedWrite : Member Path' := { accesses := [{ use := .write, place := none }] }
+
+/-- Only the first member's path differs from the resolved ownGap view. -/
+def unresolvedGap : Sites :=
+  { ownGapSites with view := fun _ _ => .run (unresolvedWrite :: ownGapViews.drop 1) }
+
+#guard (unresolvedGap.view [] 0).permits pathJudges
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
+  sitesFaithfulAt pathJudges unresolvedGap ownGap m && !coveredInB ownGapSites m &&
+    coveredInB unresolvedGap m && memberCoveredB unresolvedGap m [0] rootFirst
+#guard !raceFree ownGap takeAll
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
+  !coveredInB unresolvedGap m && !memberCoveredB unresolvedGap m [0] rootFirst
+
+/-- The nested site accumulates C by addition. Its children contribute
+nothing. The outer sibling can consume C between launch and reduction. -/
+def noContribution (consume : Bool) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .finish (.overlap [((3, 0), []), ((3, 0), [])]
+          [{ cell := p, family := .op (u8 0) addCodes }] (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ],
+  [ fun a => if consume then
+      .read (v a "r") fun h =>
+        match h with
+        | .ref p => .consume p fun _ => .finish (.ret none)
+        | _ => .outside "not a reference"
+    else .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def joinSites (outer : List (Member Path')) : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then .run outer
+      else if o == [0] && n == 0 then .run [accumulatorView, accumulatorView]
+      else .run [],
+    place := fun _ _ _ q => if q == ["C"] then some (v ([], 0) "C") else none }
+
+def lostTarget := noContribution true
+def lostSites := joinSites [{ accesses := [] }, { accesses := [wr ["C"]] }]
+def readyJoin : List StrandId := [[], [], [0], [1], [0, 0], [0, 1]]
+
+#guard (lostSites.view [] 0).permits addJudge && (lostSites.view [0] 0).permits addJudge
+-- Each machine on any path to this endpoint has a prefix of its trace.
+-- Consuming C before the inner launch gives a different event order.
+#guard (afterSteps lostTarget takeAll readyJoin).any fun last =>
+  (machinesOf lostTarget takeAll readyJoin.length).all fun m =>
+    !m.trace.toList.isPrefixOf last.trace.toList ||
+      (sitesFaithfulAt addJudge lostSites lostTarget m && rowsStayLocalAt lostTarget takeAll m &&
+        handlesCountedAt m && cellsHoldAt lostTarget m && coveredInB lostSites m)
+#guard obligationsSoundB addJudge lostSites lostTarget takeAll readyJoin.length
+#guard failsAt lostTarget takeAll readyJoin [0] "a reduced cell that holds no value"
+#guard takenMembersDefined addJudge lostSites lostTarget takeAll readyJoin.length
+
+def keptTarget := noContribution false
+def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
+
+#guard (keptSites.view [] 0).permits addJudge && (keptSites.view [0] 0).permits addJudge
+#guard prefixesOk addJudge keptSites keptTarget takeAll 7
+#guard (afterSteps keptTarget takeAll (readyJoin ++ [[0]])).any fun m =>
+  heldSame (m.store.get? (v ([], 0) "C")) (some (.owned (u8 5))) &&
+    coveredInB keptSites m && memberCoveredB keptSites m [0] rootFirst &&
+    (stepBy keptTarget takeAll m [0]).isSome
+
 end Probe.MemberSteps
