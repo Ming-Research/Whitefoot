@@ -116,25 +116,18 @@ private theorem storePath {s : Store} {v : Owned} {r : Root} (hr : s.root? r = s
     (path : Path) : s.get? ⟨r, path⟩ = (v.at? path).map Held.owned := by
   cases path <;> simp [Store.get?, hr, Owned.at?]
 
-private theorem slot {a b : Option Held} (h : Shape a b) (i : Nat) :
-    (match a with
-     | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-     | _ => false) =
-    (match b with
-     | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-     | _ => false) := by
-  have ok : ∀ a : Option Held,
-      (match a with
-       | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-       | _ => false) = decide (i < arity a) := by
-    intro a
-    cases a with
-    | none => simp [arity]
-    | some h =>
-      cases h with
-      | owned v => cases v <;> simp [arity]
-      | _ => simp [arity]
-  rw [ok, ok, h.2]
+private def slot (i : Nat) (a : Option Held) : Bool :=
+  match a with
+  | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+  | _ => false
+
+private theorem slotArity (i : Nat) (a : Option Held) : slot i a = decide (i < arity a) := by
+  cases a with
+  | none => simp [slot, arity]
+  | some h =>
+    cases h with
+    | owned v => cases v <;> first | rfl | simp [slot, arity]
+    | _ => simp [slot, arity]
 
 private theorem pathsAgree {s t : Store} (existsRoot : s.rootExists p.root = t.rootExists p.root)
     (shape : ∀ q, q <+: p.path → Shape (s.get? ⟨p.root, q⟩) (t.get? ⟨p.root, q⟩))
@@ -150,7 +143,11 @@ private theorem pathsAgree {s t : Store} (existsRoot : s.rootExists p.root = t.r
       have pre : p.path.dropLast <+: p.path := by
         generalize p.path = l
         exact ⟨l.drop (l.length - 1), by rw [List.dropLast_eq_take, List.take_append_drop]⟩
-      simp only [slot (shape _ pre) i]
+      have eq : slot i (s.get? ⟨p.root, p.path.dropLast⟩) =
+          slot i (t.get? ⟨p.root, p.path.dropLast⟩) := by
+        rw [slotArity, slotArity, (shape _ pre).2]
+      exact congrArg (fun ok => (t.rootExists p.root &&
+        (List.range p.path.length).all (fun j => t.holds ⟨p.root, p.path.take j⟩)) && ok) eq
   · rintro ⟨r, path⟩ cover
     obtain ⟨root, prefixPath⟩ := ov_covers_iff.mp cover
     change r = p.root at root
@@ -225,6 +222,101 @@ private theorem bindApart {act : ActId} (s : Store) (args : List (String × Held
     have ne : act ≠ a := fun eq => apart name (eq.symm ▸ hp)
     simp [Store.rootExists, acts, ne, Ne.symm ne]
   | _ => rfl
+
+private theorem reserved (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).outsideCopies = false := by
+  have h : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  simp [copyPlace, Place.binding, Place.outsideCopies, h]
+
+private theorem differentRoots {q : Place} (plain : p.outsideCopies = true)
+    (copy : q.outsideCopies = false) : p.root ≠ q.root := by
+  intro e
+  unfold Place.outsideCopies at plain copy
+  rw [e, copy] at plain
+  contradiction
+
+private structure Redirects (r : List (Place × Place)) : Prop where
+  copies : ∀ x ∈ r, x.2.outsideCopies = false ∧ x.2.path = []
+  unique : ∀ x ∈ r, ∀ t ∈ r, x.2.root = t.2.root → x.1 = t.1
+
+private theorem suffix {x q : Place} (h : x.covers q = true) :
+    x.path ++ q.path.drop x.path.length = q.path := by
+  obtain ⟨_, tail, he⟩ := ov_covers_iff.mp h
+  rw [← he, List.drop_left]
+
+/-- Redirection to a given copy retains path order, including below a
+cell which was already redirected by the enclosing launch. -/
+private theorem original {q : Place} {r : List (Place × Place)} (ok : Redirects r)
+    (hp : p.outsideCopies = true) (hq : q.outsideCopies = true)
+    (cover : (p.redirectBy r).covers (q.redirectBy r) = true) : p.covers q = true := by
+  unfold Place.redirectBy at cover
+  cases a : r.find? (fun (x, _) => x.covers p) with
+  | none =>
+    rw [a] at cover
+    cases d : r.find? (fun (x, _) => x.covers q) with
+    | none => rw [d] at cover; exact cover
+    | some t =>
+      rw [d] at cover
+      exact (differentRoots hp (ok.copies t (List.mem_of_find?_eq_some d)).1
+        (ov_covers_iff.mp cover).1.symm).elim
+  | some x =>
+    rw [a] at cover
+    have hx := List.mem_of_find?_eq_some a
+    cases d : r.find? (fun (x, _) => x.covers q) with
+    | none =>
+      rw [d] at cover
+      exact (differentRoots hq (ok.copies x hx).1 (ov_covers_iff.mp cover).1).elim
+    | some t =>
+      rw [d] at cover
+      have ht := List.mem_of_find?_eq_some d
+      obtain ⟨root, sub⟩ := ov_covers_iff.mp cover
+      have same := ok.unique t ht x hx root
+      have xp : x.1.covers p = true := List.find?_some a
+      have tq : t.1.covers q = true := List.find?_some d
+      rw [same] at tq
+      simp only [(ok.copies x hx).2, (ok.copies t ht).2, List.nil_append, same] at sub
+      refine ov_covers_iff.mpr ⟨(ov_covers_iff.mp tq).1.trans (ov_covers_iff.mp xp).1.symm, ?_⟩
+      obtain ⟨l, eq⟩ := sub
+      exact ⟨l, by
+        calc
+          p.path ++ l = (x.1.path ++ p.path.drop x.1.path.length) ++ l :=
+            congrArg (· ++ l) (suffix xp).symm
+          _ = q.path := by rw [List.append_assoc, eq, suffix tq]⟩
+
+private theorem awayFromCells {r : List (Place × Place)} {q : Place} {cl : Cell}
+    (ok : Redirects r) (here : ∃ dest, (cl.cell, dest) ∈ r)
+    (plain : cl.cell.outsideCopies = true) : cl.cell.covers (q.redirectBy r) ≠ true := by
+  intro cover
+  unfold Place.redirectBy at cover
+  split at cover
+  · rename_i x dest found
+    exact differentRoots plain (ok.copies _ (List.mem_of_find?_eq_some found)).1
+      (ov_covers_iff.mp cover).1.symm
+  · rename_i miss
+    obtain ⟨dest, mem⟩ := here
+    have h := List.find?_eq_none.mp miss (cl.cell, dest) mem
+    simp [cover] at h
+
+private theorem belowTarget {r front : List (Place × Place)} {q : Place}
+    (ok : Redirects r) (hp : p.outsideCopies = true) (hq : q.outsideCopies = true)
+    (here : ∃ dest, (p, dest) ∈ front)
+    (fresh : ∀ x ∈ front, x.2.root ≠ (p.redirectBy r).root) :
+    (p.redirectBy r).covers (q.redirectBy (front ++ r)) ≠ true := by
+  intro cover
+  unfold Place.redirectBy at cover
+  rw [List.find?_append] at cover
+  cases d : front.find? (fun (x, _) => x.covers q) with
+  | none =>
+    rw [d] at cover
+    have h := original ok hp hq cover
+    obtain ⟨dest, mem⟩ := here
+    have miss := List.find?_eq_none.mp d (p, dest) mem
+    simp [h] at miss
+  | some t =>
+    rw [d] at cover
+    exact fresh t (List.mem_of_find?_eq_some d) (ov_covers_iff.mp cover).1
+
 
 private theorem emitMembers (m : Machine P) (s : StrandId) (es : List EvKind) :
     (m.emit s es).members = m.members := by
@@ -398,6 +490,7 @@ private theorem launchStep (launch : b.Occurs c env m) :
       have ran : execRow ({ b.starter with steps := b.starter.steps + 1 }).reach
           (Code.rowAt c b.frame.point b.frame.act) b.before.store [] =
           .ok b.store evs (.overlap b.entries b.cells b.next) := row
+      simp only [Strand.reach] at ran step
       rw [ran] at step
       have same : a.counts o = cs := Machine.afterRow_counts ..
       simp only [applyControl] at step
@@ -426,7 +519,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
   have mode := wait.waiting
   rw [eq] at mode
   have order : pair.2 = ids := (Mode.joining.inj mode).1
-  refine ⟨strand?_id wait.current, congrArg Strand.frames eq, congrArg Strand.reach eq, ?_⟩
+  refine ⟨strand?_id wait.current, by rw [eq], by rw [eq] <;> rfl, ?_⟩
   have born : Installed base pair.1 b.frame.origin (b.before.counts b.frame.origin).sites 0
       b.entries.length pair.2 := installed _ _ _ _ _ _ _ _
   rw [order] at born
