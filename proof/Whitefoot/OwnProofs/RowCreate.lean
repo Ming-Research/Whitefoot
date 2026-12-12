@@ -815,9 +815,8 @@ variable {tc : TypeCells Ty} {val : Valuation} {act : ActId} {b : Body Ty} {prog
 def OffState (r : SRoot) : Prop := ∀ x, r ≠ .state x
 
 theorem typed_event (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
-    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, evTyped tc prog fn b e = true := by
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
-  simpa only [hb, List.all_eq_true] using h
+    ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, evTyped tc prog fn b e = true :=
+  fun _ hn _ he => (callsTyped_at ht hb hn he).1
 
 omit [DecidableEq Ty] in
 theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : OffState p.root := by
@@ -1093,7 +1092,7 @@ theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           intro ts ht
           simp only [ht] at ref
-          exact h.argument (ha p List.mem_cons_self) hg ref
+          exact h.argument (ha p List.mem_cons_self) hg (Bool.and_eq_true_iff.mp ref).2
 
 theorem entry_copies {xs ys : List Held}
     (len : xs.length = ys.length) (same : (xs.zip ys).all (fun (a, b) => a.sameRef b) = true)
@@ -1339,7 +1338,7 @@ theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P
   have np : R.tc.primitive ty = false := by
     cases eq : R.tc.primitive ty with
     | false => rfl
-    | true => exact Bool.noConfusion (handle.symm.trans (lawful.2.2.2.2 ty eq))
+    | true => exact Bool.noConfusion (handle.symm.trans (lawful.primitive_not_handle ty eq))
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   have hinput := Realized.ins_of_stateAt hb hi
   obtain ⟨ex, pass⟩ := final_pass real.1 real.2.1 hb
@@ -1638,7 +1637,7 @@ theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act n
   | ref q => exact h.fit (p := q) (ha q List.mem_cons_self) _ _
   | range b es =>
     simp only [Held.sel?, selFitsExcept]
-    cases tc.elem ty with
+    cases tc.rangeElem? ty with
     | none => rfl
     | some e => exact own_all_congr (fun q hq => h.fit (p := q) (ha q hq) _ _)
 
