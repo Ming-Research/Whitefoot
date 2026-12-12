@@ -513,7 +513,7 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk
 
 /-! ## Valuations that agree on the symbols read -/

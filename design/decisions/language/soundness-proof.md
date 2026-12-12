@@ -122,3 +122,19 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
 The program form every part L4 block takes says scopes agree where edges meet and a share's, call's or update's result lands on a place that owns nothing or is of a primitive type.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
+
+### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
+Part L4's frame invariant says each reference parameter's entry target lies outside its activation and each range reference holds distinct slots of its base (`heldWellFormed`).
+- rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.
+
+### decision l4-cell-lawfulness-is-a-realization-premise
+Part L4 reads the type cells' lawfulness (`LawfulCells`: injective slot maps where ranges, pages or segments are formed) as one conjunct of `RealizesProgram`, which part L3 discharges.
+- rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
+
+### decision l4-overlap-judgment-overlaps-unformed-places
+Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
+- rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
+
+### decision lean-model-forms-pages-and-segments-only-over-their-storage
+The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
+- rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
