@@ -426,7 +426,7 @@ def prepareReads (states : Std.HashMap Fixture.SPt Fixture.SrcState) (i : Nat)
     return (st, (site.clauses.flatMap Stated.names).eraseDups, st.readsFor site.clauses)
   return { index := i, roots := (checks.flatMap fun (st, _, _) => st.roots.map (·.1)).eraseDups, checks }
 
-structure Edge where
+structure MonitorEdge where
   arrival : Fixture.Arrive
   owns : List (String × String)
   reads : Except String ReadBatch
@@ -436,7 +436,7 @@ structure Edge where
 the witness, each with the values of its own a header it passes gives and
 the root each is read from, and the point it arrives at. -/
 structure Hop where
-  cands : List Edge
+  cands : List MonitorEdge
   target : Option StateTarget
 
 /-- What the monitor knows of a case before it runs: its code, its
@@ -480,7 +480,7 @@ def Case.of (tree : Tree) : Case := Id.run do
   for ((s, d), xs) in sym.arrivals do
     let cands := xs.zipIdx.map fun (x, k) =>
       ({ arrival := x, owns := ownsOf x, reads := prepareReads states (i + 2 * k) x.reads,
-         afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : Edge)
+         afterHeader := prepareReads states (i + 2 * k + 1) x.afterHeader } : MonitorEdge)
     hops := hops.insert (s, d) { cands, target := targets[Fixture.SPt.of d]? }
     i := i + 2 * xs.length
   return {
