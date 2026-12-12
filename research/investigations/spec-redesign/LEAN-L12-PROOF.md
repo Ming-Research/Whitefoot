@@ -530,8 +530,14 @@ cleanup together with `StepsFaithful.counted`. Proving the transfer
 still belongs to #1033. Prospective reduction accesses always need
 `AccessCovered`, since they come from the launch and have no cleanup event.
 
-The same run demonstrates why this distinction needs a source for
-actual reads. In `bareRead` the second member reads the value by object
+`afterFrozenCleanup` exercises both release orders with the read path
+resolved to the same frozen value. A [coverage probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48978402330)
+treated every write in a trace containing an end of life as cleanup.
+Five checks caught it. They substitute a different strand, a write, a
+subpath or a binding for the release, or repeat the consumption.
+
+The original checks also show why actual reads need a handle source.
+In `bareRead` the second member reads the value by object
 identity after the last handle ends. The value is still present, the
 counts agree and the read races with the release. `FrozenSources` checks
 the live object and earlier handle reads in the executing row or guard,
