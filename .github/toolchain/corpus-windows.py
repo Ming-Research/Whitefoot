@@ -79,6 +79,7 @@ def self_test(workflow):
         (stage + spaced_stage, "expected one windows-corpus stage"),
         (stage.replace("<<'STAGE'", "<<STAGE"), "to open a quoted STAGE here-document"),
         (f"{marker}\n{command}\n", "has no closing STAGE line"),
+        (stage.replace("\nSTAGE\n", "\nSTAGE \n"), "has no closing STAGE line"),
         (f"{marker}\n{command}\n{command}\nSTAGE\n", "expected one cargo test command"),
         (stage.replace("--test corpus", "--lib"), "expected a literal cargo test --test corpus"),
         (stage.replace(" programs::one:: programs::two::", ""), "expected literal test module prefixes"),
