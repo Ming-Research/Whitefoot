@@ -21,10 +21,11 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`,
-  and the five statements `ConcurrencyProof/MemberPlaces.lean` uses to
-  derive the place component.
+- the four components of the member simulation, from which
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
+  `ConcurrencyProof/MemberPlaces.lean` composes five statements for place
+  protection and `ConcurrencyProof/MemberTransfer.lean` composes two for
+  ordinary steps.
 
 Host outcomes and termination belong to the class of rows. Each new
 constructor of `Control`, `Pending` or `Mode` needs a class.
@@ -763,12 +764,16 @@ def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
 
-/-- Keep protected frozen values across changes of frame until either
-execution records the end of the object's life. An unused reference can
-still select a handle in the isolated store after actual cleanup. -/
+/-- Neither execution has recorded the end of this object's life.
+A fresh creation can have no record yet on either side. -/
+def FrozenRetained (m n : Machine P) (o : ObjId) : Prop :=
+  (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
+
+/-- Keep protected frozen values across changes of frame. An unused
+reference can still select an isolated handle after actual cleanup. -/
 def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
-  | .frozen o => (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
+  | .frozen o => FrozenRetained m n o
   | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
@@ -1013,8 +1018,8 @@ def MemberOrdinaryPlaces : Prop :=
       (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
         b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
 
-/-- #1122. Follow the handle reads from the ordinary places of this
-position. The lifetime and confinement of the objects remain to be shown. -/
+/-- #1122. Follow handle reads from ordinary places. For frozen needs
+also pass the lifetime fact that makes the position's agreement apply. -/
 def MemberObjectPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -1022,7 +1027,8 @@ def MemberObjectPlaces : Prop :=
       MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
       OrdinaryNeedsAgree c env m n y →
       ∀ p, MemberNeeds c env n y p → (∃ o, p.root = .frozen o ∨ p.root = .word o) →
-        OutsidePreserves c env start m y p
+        OutsidePreserves c env start m y p ∧
+        ∀ o, p.root = .frozen o → FrozenRetained m n o
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. A child stepping inside the site is for #1034. -/

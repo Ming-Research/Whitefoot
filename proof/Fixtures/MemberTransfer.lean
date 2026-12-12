@@ -1110,7 +1110,7 @@ theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
   obtain ⟨t, _, _, agree⟩ := position.control
   apply different
   refine agree _ ?_ outside
-  simp only [MemberRetained, left, right]
+  simp only [MemberRetained, FrozenRetained, left, right]
   exact ⟨ha, hb⟩
 
 #print axioms protectedLive

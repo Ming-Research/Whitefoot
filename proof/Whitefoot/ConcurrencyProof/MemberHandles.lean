@@ -61,18 +61,12 @@ private theorem storedHandle {s : Store} {p : Place} {h : Held} {o : ObjId}
   obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp lookup
   exact ⟨x, List.mem_of_find?_eq_some found, mem⟩
 
-namespace MemberPosition
-
-variable {C P Q : Type} [Code C P] {c : C} {env : Env}
-  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
-  {m start n : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
-  {f : Frame P} {o : ObjId}
-
-private theorem frozenRetained {p : Place} (root : p.root = .frozen o)
+/-- The lifetime conclusion of object protection for a concrete handle read. -/
+theorem FrozenRetained.of_handle {P : Type} {m n : Machine P} {o : ObjId}
     (actual : ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles)
-    (solo : n.liveRoot o (.frozen o) = true) : MemberRetained m n t p := by
+    (solo : n.liveRoot o (.frozen o) = true) : FrozenRetained m n o := by
   obtain ⟨ob, found, live, _⟩ := actual
-  simp only [MemberRetained, root, found]
+  simp only [FrozenRetained, found]
   refine ⟨live, ?_⟩
   unfold Machine.liveRoot at solo
   cases h : n.obj? o with
@@ -80,6 +74,13 @@ private theorem frozenRetained {p : Place} (root : p.root = .frozen o)
   | some other =>
     change other.live = true
     cases live : other.live <;> simp [h, live] at solo ⊢
+
+namespace MemberPosition
+
+variable {C P Q : Type} [Code C P] {c : C} {env : Env}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {m start n : Machine P} {y : StrandId} {k : MemberKey} {st t : Strand P}
+  {f : Frame P} {o : ObjId}
 
 /-- Only the sources of the selection need protection. Each can be a
 subvalue, including a field of an intermediate frozen object. -/
@@ -121,7 +122,8 @@ theorem selectedHandle (pos : MemberPosition c env m y k st start n)
     have source := sources.1 before _ rest splitAt
     change HandleSource n t f before p at source
     simp only [HandleSource, root] at source
-    exact transfer read (frozenRetained root ih source.2) get has
+    refine transfer read ?_ get has
+    simpa only [MemberRetained, root] using FrozenRetained.of_handle ih source.2
 
 /-- The frozen accesses in the isolated row have the agreement required
 by `MemberNeeds`. Only reads before this access can justify it. -/
@@ -141,7 +143,8 @@ theorem frozenAccess (pos : MemberPosition c env m y k st start n)
   have actual := pos.selectedHandle facts here sources earlier
     (fun p read => outside p (earlier read)) source.1
   obtain ⟨u, _, _, agree⟩ := pos.control
-  exact agree _ (frozenRetained root actual source.2) safe
+  refine agree _ ?_ safe
+  simpa only [MemberRetained, root] using FrozenRetained.of_handle actual source.2
 
 /-- A share selects its argument through the full list of row reads. -/
 theorem shareSource (pos : MemberPosition c env m y k st start n)

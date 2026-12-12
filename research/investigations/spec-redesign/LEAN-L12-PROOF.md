@@ -1051,9 +1051,9 @@ or held state through intermediate frozen fields. Agreement at a source
 gives an actual stored handle. `MemberResources` gives a live object and
 `HandlesCountedIn` gives positive multiplicity. For `frozenAccess`,
 `HandleSources` supplies earlier reads and the isolated `liveRoot`.
-For `shareSource` the selection uses the whole row's reads. Protection
-of these places against outside writes remains a premise for #1032
-to establish.
+`FrozenRetained.of_handle` combines the two lifetime facts at each
+frozen link. For `shareSource` the selection uses the whole row's reads.
+The place proofs of section 7 supply protection against outside writes.
 
 **Obligations for the pending proof after #1033.** A release can end
 several handles of one object. Count occurrences in the walk, using its
@@ -1386,7 +1386,7 @@ Section 4 records which local implications Lean has already checked.
 | #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
@@ -1406,8 +1406,13 @@ solo execution. The strand lookups in `control` and `MemberNeeds` select
 the same strand. Applying #1121, #1118 and `control` gives
 `OrdinaryNeedsAgree`. This supplies the base reads for #1122.
 Intermediate frozen reads remain inside its handle induction.
-`agrees` applies `control` to the resulting object protection. No step of
-the actual member at the endpoint is assumed.
+For a frozen need, `agrees` uses both outside protection and the lifetime
+fact from #1122. Selection alone can survive cleanup as in section 4.
+At a read, the concrete handle and the isolated `liveRoot` give
+`FrozenRetained`. At a fresh creation this requires excluding an earlier
+end of that identity on either side, allowing absent records. For other
+roots `agrees` keeps the storage test from the need. No step of the
+actual member at the endpoint is assumed.
 
 At a `MemberWaiting`, extend the birth in `paused` through the launch and
 its suffix to obtain the starter's history at `m`. Give #1121 the launch
