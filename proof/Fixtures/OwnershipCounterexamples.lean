@@ -4664,9 +4664,10 @@ is a call or an update with a reference argument. -/
 def formsRef (e : Ev T) : Bool :=
   !e.boundRefs.isEmpty ||
     match e with
-    | .call _ args .. | .update _ _ args _ => args.any fun
-      | .ref _ => true
-      | .own _ => false
+    | .call _ args .. | .update _ _ args _ =>
+      args.any (fun a => match a with
+        | .ref _ => true
+        | .own _ => false)
     | _ => false
 
 /-- The nodes of a program, as points, with an event that forms a reference
