@@ -3071,6 +3071,17 @@ analysis that ran afresh had a key. The focused fallback test also detected
 [publication during the trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042625)
 and [a retry that hides its first write](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042443).
 
+The [follow-up comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49004990970/job/150730354098)
+used serial control `10120efcc` and candidate `ee949b443` on the same Xeon
+6975P-C host. Both used manifest SHA-256
+`5314c0741f91bc5eebc68276cccc8a17f1c017d496556130ccdc63e3de826777`,
+which contains 44 cases citing FORM-7. Their traces matched byte for byte,
+and the manifest independently confirmed all 3,240 eligible case IDs in
+reverse order and again in forward order. At the first pass boundary, both
+arms had reused 173,887 analyses, published 4,198 and missed 4,879. At the
+second boundary, they had reused 344,995, published 4,198 and missed 5,560.
+Every analysis that ran afresh had a key in both passes.
+
 | Job and CPU | Arm order | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
 |---|---|---:|---:|---:|
 | [Rest, Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042488) | Control first | 124.19 → 113.68 | 89.99 → 52.01 | 214.61 → 165.81 |
