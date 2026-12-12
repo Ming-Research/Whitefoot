@@ -107,7 +107,7 @@ def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
     evs.any fun
       | .refBind (.binding a _) _ _ => a != f.act
       | .refBind .. => true
-      | .access _ => false
+      | .access .. => false
   | _ => false
 
 /-- The first node at which a run's step does not realize its node. -/
@@ -3706,13 +3706,235 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
+/-! ## Block D's row obligations (#1010)
+
+### A claim in place of a reference binding
+
+Both rows leave the same reference in the store. Only the ordinary write
+records its formation. A claim of a one-word cell [SHARE-3] cannot realize
+this write to a reference variable [REF-1]. -/
+
+def rebindFromX (target : String) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "r" (B target)] [3],
+        nd [.scopeExit [["x", "y", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+def rebindXY : Lowered := rebindFromX "y"
+
+def claimRebind : Lowered :=
+  { rebindXY with
+    patch := [((0, 2), fun
+      | .write p v next => .claim p (fun _ => some v) (fun _ => next)
+      | row => row)] }
+
+/-- The holder changes from x to y. Does the row record the new binding? -/
+def rebindRecord (L : Lowered) : Option Bool := do
+  let (m, f, .ok store evs _) ← stepAt L (0, 2) | none
+  let root := Root.binding f.act "r"
+  let y := Place.binding f.act "y"
+  guard (heldTargets m.store root == [Place.binding f.act "x"] && heldTargets store root == [y])
+  let b ← L.prog[0]?
+  let pass := (analyzeBody cells (L.pr 0) b).pass
+  let some a ← pass.ins[2]? | none
+  let some o ← pass.outs[2]? | none
+  let some h := o.holders.find? (·.name == "r") | none
+  guard (h.invalid.isNone && !a.holders.contains h)
+  return evs.any fun
+    | .refBind r ts base => r == root && ts == [y] && base.isNone
+    | .access .. => false
+
+#guard premisesHold claimRebind && agreesIn claimRebind (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun rebindXY) && rebindRecord rebindXY == some true
+#guard rebindRecord claimRebind == some false
+#eval expectEq "claimRebind's first unrealized access" (firstUnrealized claimRebind)
+  (some "function 0 node 2")
+
+/- Forming `r = &x` again still requires a binding record [REF-1]. A
+claim that writes nothing leaves the right target in the store and
+passes the check on the claim's value. Only its destination rules it out. -/
+def claimKeepsRef : Lowered :=
+  { (rebindFromX "x") with
+    patch := [((0, 2), fun
+      | .write p _ next => .claim p (fun _ => none) (fun _ => next)
+      | row => row)] }
+
+#guard realizedThroughout (checkRun (rebindFromX "x"))
+#guard premisesHold claimKeepsRef && agreesIn claimKeepsRef (0, 2) (fun _ s => s)
+#guard (match stepAt claimKeepsRef (0, 2) with
+  | some (m, f, .ok store [.access a none] _) =>
+    let r := Place.binding f.act "r"
+    let x := Place.binding f.act "x"
+    match m.store.get? r, store.get? r with
+    | some (.ref p), some (.ref q) => a.claim && a.place == r && p == x && q == x
+    | _, _ => false
+  | _ => false)
+#eval expectEq "claim leaves the target unchanged without recording its formation"
+  (firstUnrealized claimKeepsRef) (some "function 0 node 2")
+
+/- A claim on the value written by an assignment has no reference to
+record. This checks the scope of the ownership premise alone [REF-1]. -/
+def scalarClaim (n : Nat) (result : Held → Option Held) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.assign (B "x") (.leaf (lit (u n))), .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun
+      | .read p k => .read p fun h =>
+        match k h with
+        | .write tmp old (.write q v next) => .write tmp old (.claim q (fun _ => result v) (fun _ => next))
+        | row => row
+      | row => row)] }
+
+def claimValue : Lowered := scalarClaim 2 some
+
+#guard premisesHold claimValue
+#guard (match stepAt claimValue (0, 1) with
+  | some (_, f, .ok store evs _) =>
+    let x := Place.binding f.act "x"
+    (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
+      (store.get? x).map natOf == some 2
+  | _ => false)
+#eval expectEq "claim outside a reference binding" (firstUnrealized claimValue) none
+
+/-- The scalar already holds the assigned value, so the claim can leave
+it unchanged without missing a reference formation. -/
+def claimKeepsValue : Lowered := scalarClaim 1 (fun _ => none)
+
+#guard premisesHold claimKeepsValue
+#guard (match stepAt claimKeepsValue (0, 1) with
+  | some (m, f, .ok store evs _) =>
+    let x := Place.binding f.act "x"
+    (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 1 &&
+      evs.any fun
+        | .access a none => a.claim && a.place == x
+        | _ => false
+  | _ => false)
+#guard (checkRun claimKeepsValue).exit == some 0
+#eval expectEq "claim leaves a scalar unchanged" (firstUnrealized claimKeepsValue) none
+
+/-! ### A claim just before scope exit
+
+The analysis has removed `x` from the live bindings, but the store still
+holds it until the control releases it. A claim writes a word [SHARE-3].
+It cannot put a reference there, even when no event forms one [REF-1]. -/
+
+def claimAtExit (value : Place → Held) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .assign (B "x") (.leaf (lit (u 2))),
+          .scopeExit [["x"]]] [1],
+        nd [retStatus 0] []] }],
+    patch := [((0, 0), fun
+      | .write init v (.read p k) => .write init v (.read p fun h =>
+        match k h with
+        | .write tmp old (.write x _ next) =>
+          .write tmp old (.claim x (fun _ => some (value x)) (fun _ => next))
+        | row => row)
+      | row => row)] }
+
+def claimRepeatedSlot : Lowered := claimAtExit fun b =>
+  let q := b.below [Layout.slots, 0]
+  .range b [q, q]
+
+#guard premisesHold claimRepeatedSlot && agreesIn claimRepeatedSlot (0, 0) (fun _ s => s)
+#guard (match stepAt claimRepeatedSlot (0, 0), claimRepeatedSlot.prog[0]? with
+  | some (_, f, .ok store evs ctl), some b =>
+    let x := Place.binding f.act "x"
+    let q := x.below [Layout.slots, 0]
+    let old := Place.binding f.act (tempName "old" 1)
+    match store.get? x, (analyzeBody cells (claimRepeatedSlot.pr 0) b).pass.outs[0]? with
+    | some (.range base es), some (some o) =>
+      base == x && es == [q, q] && (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
+        ctl.releasedPlaces == [old, x] && !o.live.contains "x" && fitsIn cells store b f.act [] o &&
+        entryTargetsOutside store f.act && !rangesWellFormed store && !heldWellFormed store f.act
+    | _, _ => false
+  | _, _ => false)
+#guard (let r := checkRun (claimAtExit fun _ => .owned (u 2))
+        r.exit == some 0 && realizedThroughout r && (r.of "RowEventsAgree").isEmpty)
+#eval expectEq "claim writes a range naming one slot twice" (firstUnrealized claimRepeatedSlot)
+  (some "function 0 node 0")
+#eval expectEq "claim writes a plain reference before release" (firstUnrealized (claimAtExit Held.ref))
+  (some "function 0 node 0")
+
+/-! ### An undeclared owner introduced on a return row
+
+With no successor, no later node can check that this live name has a
+declaration. The heap aggregate needs a release [EXEC-6, OWN-17]. -/
+
+def undeclaredOnReturn : Lowered :=
+  { prog := [{ nodes := [nd [.init "x" (.agg true 0 []), .ret none none] []] }] }
+
+#guard agreesIn undeclaredOnReturn (0, 0) (fun _ s => s)
+#guard realizedThroughout (checkRun undeclaredOnReturn)
+#guard (match stepAt undeclaredOnReturn (0, 0), undeclaredOnReturn.prog[0]? with
+  | some (_, f, .ok store _ (.ret none)), some b =>
+    match (analyzeBody cells (undeclaredOnReturn.pr 0) b).pass.outs[0]?, store.root? (.binding f.act "x") with
+    | some (some o), some v => o.live.contains "x" && v.releaseWork && !ownersLive store b f.act [] [] o
+    | _, _ => false
+  | _, _ => false)
+#eval expectEq "undeclaredOnReturn's program premises and unformed nodes"
+  (premisesHold undeclaredOnReturn, unformedNodes undeclaredOnReturn) (false, [(0, 0)])
+
+/-! ### The value and destination of an update -/
+
+/-- The update in `updateRuns` takes the old value of `cell` and then
+`extra`. Pass them in reverse order, keeping the names and destination.
+Both fit the first parameter's type, but only the first came from the
+target [OP-12]. -/
+def swappedUpdateArgs : Lowered :=
+  { updateRuns.low with
+    patch := [((0, 2), patchRow (fun _ v => v) fun ctl =>
+      match ctl with
+      | .call e ((x, a) :: (y, b) :: rest) d r => .call e ((x, b) :: (y, a) :: rest) d r
+      | c => c)] }
+
+#guard premisesHold swappedUpdateArgs
+#guard realizedThroughout (checkRun updateRuns.low)
+#eval expectEq "swappedUpdateArgs' first unrealized step" (firstUnrealized swappedUpdateArgs)
+  (some "function 0 node 2: what it leaves")
+
+/-- Keep the two real consumptions and their static locations fixed.
+Change only the marks, or only the destination supplied for comparison.
+The latter isolates this check from the control's location check. For the
+second access alone, use its own place as the destination so only its
+static role can rule out the mark. -/
+def updateAccessChecks : Option (List Bool × List Bool) := do
+  let (m, f, .ok _ evs ctl) ← stepAt updateRuns.low (0, 2) | none
+  let some (c, st, node) := nodeAt? cells updateRuns.low.prog updateRuns.low.pr 0 2 | none
+  let [a, b] := RowEvent.accesses evs | none
+  let expected := nodeAccesses c st node.evs
+  let [_, second] := expected | none
+  guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
+    a.place != b.place && ctl.pendingDest == some a.place)
+  let check := fun (x y : Bool) (dest : Option Place) =>
+    accessesMatch cells (valOf [] f.act) m.store f.act dest
+      [{ a with updateTarget := x }, { b with updateTarget := y }] expected
+  let ordinary := fun (mark : Bool) =>
+    accessMatches cells (valOf [] f.act) m.store f.act (some b.place) { b with updateTarget := mark } second
+  return ([check true false ctl.pendingDest, check false false ctl.pendingDest,
+    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)],
+    [ordinary false, ordinary true])
+
+#eval expectEq "update marks (row, ordinary access without and with mark)"
+  updateAccessChecks (some ([true, false, false, false, false], [true, false]))
+
 /-! ### An atomic update of a place a reference names
 
-`s = &x`, then `set x = f(move x)`. The analysis judges the update's commit a
-write of `x`, which ends the references below `x` and keeps `s` [OP-12]; the
-machine's step consumes `x`, and a consumption of a reference's place ends it
-by the trace (`refValid`) [REF-2]. While `f` runs, and after it returns, `s`
-is valid by the analysis and not by the trace. -/
+The update consumes the old value and leaves a hole while the callee
+runs. Its effect on references is a write [OP-12, REF-2]. -/
+
+def keepInner : Body T :=
+  { params := [("old", "Inner", .own)], result := some "Inner",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
 
 /-- `s = &x`, `set x = f(move x)`, then a read of `s^.0`. -/
 def updateUnderRef : Lowered :=
@@ -3725,14 +3947,44 @@ def updateUnderRef : Lowered :=
         nd [.read (via "s" [.field 0])] [4],
         nd [.scopeExit [["x", "s"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    keepInner] }
+
+/-- Both the waiting and resumed frames must agree. A stuck run cannot
+pass just by having no finding after the update. -/
+def checkUpdate (L : Lowered) : List String :=
+  let r := checkRun L
+  (if r.exit == some 0 then [] else ["did not finish"]) ++
+    r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"
 
 #guard premisesHold updateUnderRef
 #guard realizedThroughout (checkRun updateUnderRef)
-#eval expectEq "updateUnderRef's frames that do not agree" (((checkRun updateUnderRef).of "FrameAgrees").take 1)
-  ["function 0 node 3"]
-#guard !((checkRun updateUnderRef).of "StaticValidityIsRefValid").isEmpty
+#guard agreesIn updateUnderRef (0, 2) fun _ s => s
+#eval expectEq "updateUnderRef's rows, stack and trace" (checkUpdate updateUnderRef) []
+#guard (match stepAt updateUnderRef (1, 0) with
+  | some (m, _, _) => (m.store.get? (Place.binding ([], 0) "x")).isNone &&
+      refValid m.trace (.binding ([], 0) "s")
+  | none => false)
+
+/-- The first argument comes from a binding initialized earlier in the
+same row. The update writes a proper prefix of the place `part` names. -/
+def updateAfterInit : Lowered :=
+  { prog := [{
+      locals := [("x", "Inner", .own), ("part", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1]))), .formRef "part" (at_ "x" [.field 0]),
+          .update (B "x") 1 [] []] [1],
+        nd [.scopeExit [["x", "part"]]] [2],
+        nd [retStatus 0] []] },
+    keepInner] }
+
+#guard premisesHold updateAfterInit
+#guard realizedThroughout (checkRun updateAfterInit)
+#eval expectEq "updateAfterInit's rows, stack and trace" (checkUpdate updateAfterInit) []
+#guard (match stepAt updateAfterInit (1, 0) with
+  | some (m, _, _) =>
+    let r := Root.binding ([], 0) "part"
+    (lastBind m.trace r).isSome && !refValid m.trace r
+  | none => false)
 
 /-! ## The clause for waiting frames
 
@@ -3892,11 +4144,8 @@ def findingsRun (check : Lowered → Machine Pt → List String) (L : Lowered) :
 runs, `main`'s `o` holds no value and `bump`'s entry target is `o` itself.
 The clause for waiting frames and the one on selected places' types hold at
 each machine of the run: the place a reference selects is read for a value
-only below its root. `FramesAgree` does not hold of it, as of
-`updateUnderRef`: the update's step consumes `r^`, which ends by the trace
-the reference `r` itself holds, and the analysis keeps `r`, so `bump`'s frame
-does not agree while `keep` runs nor after it returns. Every program premise
-holds and every step realizes its node. -/
+only below its root. The reference `r` remains valid while `keep` runs
+and after it returns. -/
 
 /-- `main` calls `bump(&o)`; `bump` updates `r^` through `keep`, which
 returns what it was passed. -/
@@ -3912,13 +4161,12 @@ def updateWhole : Lowered :=
       nodes := [
         nd [.update (via "r") 2 [] []] [1],
         nd [retUnit] []] },
-    { params := [("old", "Inner", .own)], result := some "Inner",
-      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+    keepInner] }
 
 #guard premisesHold updateWhole
 #guard realizedThroughout (checkRun updateWhole)
-#eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees")
-  ["function 1 node 1", "function 1 node 1"]
+#guard agreesIn updateWhole (1, 0) fun _ s => s
+#eval expectEq "updateWhole's rows, stack and trace" (checkUpdate updateWhole) []
 #eval expectEq "updateWhole's machines the clauses on waiting frames and selected places' types refuse"
   (findingsRun typedWaitChecks updateWhole 400 (Machine.start updateWhole) []) ([] : List String)
 #guard (match stepAt updateWhole (2, 0) with
@@ -4009,8 +4257,9 @@ the entry function. No step creates an object. The derivation answers no
 query, and the valuation is constant. The cells' slot maps are the identity
 or addition modulo capacity, injective below capacity, and no type is
 segmented. The guards check the run through its return and the recorded
-write at the machine where the frame agrees. Only `rowsCover` excludes
-this graph, since a location it attributes must be resolved [EFF-2]. -/
+write at the machine where the frame agrees. The initialization of the
+undeclared `z` fails `nodeFormed` [OWN-17]. Independently, `rowsCover`
+requires the location it attributes to be resolved [EFF-2]. -/
 
 def unresolvedWrite : Lowered :=
   let x := Place.binding ([], 0) "x"
@@ -4031,7 +4280,21 @@ def unresolvedWrite : Lowered :=
         .write (Place.binding ([], 1) (tempName "old" 0)) old
           (.write x (.owned (u 7)) (.finish (.goto (1, 2)))))] }
 
-#guard judgedPremisesHold unresolvedWrite
+#guard
+  (let L := unresolvedWrite
+   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+     L.prog.all (·.edgesFormed) && scopesClosed cells L.pr L.prog &&
+     resultsLandDead cells L.pr L.prog && !programFormed cells L.pr L.prog)
+#eval expectEq "unresolvedWrite's unformed nodes" (unformedNodes unresolvedWrite) [(1, 0)]
+
+-- Declaring z fixes the node's form but leaves z^ unresolved. Compare the
+-- program premises only, since the scope exit now releases z before the write.
+#guard
+  (let L := unresolvedWrite
+   let callee := L.prog.getD 1 {}
+   let declared := { callee with locals := [("z", "u64", .own)] }
+   missesOnly { L with prog := L.prog.set 1 declared } ["rowsCover"])
+
 #guard entryTakesNothing unresolvedWrite.prog
 #guard realizedThroughout (checkRun unresolvedWrite) && (checkRun unresolvedWrite).exit == some 0
 #guard agreesIn unresolvedWrite (1, 1) fun _ s => s
@@ -4043,6 +4306,6 @@ def unresolvedWrite : Lowered :=
       (RowEvent.accesses evs).any (fun a => a.writes && a.place == x) &&
       (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 7
   | _, _ => false)
-#eval expectEq "the premise that excludes unresolvedWrite" (premisesMissed unresolvedWrite) ["rowsCover"]
+#eval expectEq "unresolvedWrite's missed L6 premises" (premisesMissed unresolvedWrite) ["rowsCover"]
 
 end OwnCounter
