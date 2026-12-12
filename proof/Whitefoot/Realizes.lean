@@ -325,6 +325,14 @@ def Ev.valueWrites : Ev Ty → List String
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | _ => []
 
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
+  | _ => true
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -337,7 +345,9 @@ a creation, a transfer or a branch. A reference variable is not storage
 [REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
 into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
 and the construct table never writes of a binding it initializes or binds.
-Every binding the state holds live on entry to the node is an own-mode
+Each event binding a reference has the referent step in the position
+resolution replaces, if present (`Ev.referentFormed`). Every binding
+the state holds live on entry to the node is an own-mode
 binding the body declares (`Body.isOwn`): the state's live bindings are
 own-mode bindings in scope [OWN-17], and a name the construct table binds is
 one the source declares. -/
@@ -349,6 +359,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
+    evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
