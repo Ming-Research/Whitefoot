@@ -1,6 +1,5 @@
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.LoweringNames
-import Lean
 import Std.Data.String.ToNat
 
 /-!
@@ -15,37 +14,6 @@ proofs", names every piece's statements and premises.
 namespace Kernel
 
 namespace LoweringProof
-
-section
-open Lean Elab Command
-
-elab "#ms " tag:ident " in " cmd:command : command => do
-  let start ← IO.monoMsNow
-  elabCommand cmd
-  let stop ← IO.monoMsNow
-  logError m!"{tag.getId} took {stop - start} ms"
-
-set_option Elab.async false
-
-#ms unique in
-example : (grammar.map Production.name).Nodup := by decide +kernel
-
-#ms separator in
-example : grammar.all (fun p => isProductionName p.name && cleanRefs p.rhs) = true := by decide +kernel
-
-run_cmd do
-  let env ← getEnv
-  let mut ns : List String := []
-  for (n, decl) in env.constants.toList do
-    if let .thmInfo _ := decl then
-      let s := n.toString
-      if ((s.startsWith "Nat." && (s.contains "repr" || s.contains "toDigits")) ||
-          (s.startsWith "String." && (s.contains "intercalate" || s.contains "repr" ||
-            s.contains "toList_inj"))) && !s.contains ".proof_" && !s.contains ".eq_" then
-        ns := s :: ns
-  for i in [:((ns.length + 3) / 4)] do
-    logError m!"{(ns.drop (4 * i)).take 4}"
-end
 
 /-! ## Names and production lookup -/
 
@@ -377,7 +345,92 @@ theorem to_lowered {m : String} {t : Tree} (h : Shapes (.ref m) [t]) :
   rw [lowerE] at hb
   exact one_tree (s := .n m) (hb ⟨known_nt m, by simp⟩)
 
-/-! ## A decision's place in the source grammar -/
+/-! ## A decision's place in the source grammar
+
+Split first at the production separator, then at the dots between child
+indices. Appending one dot to a nonempty path gives the same form at
+every step, including the last index.
+-/
+
+theorem split_field {c : Char} {u v : List Char} :
+    ∀ {a b : List Char}, c ∉ a → c ∉ b → a ++ c :: u = b ++ c :: v → a = b ∧ u = v
+  | [], [], _, _, h => ⟨rfl, (List.cons.inj h).2⟩
+  | [], _ :: _, _, hb, h =>
+    absurd (List.mem_cons.mpr (.inl (List.cons.inj h).1)) hb
+  | _ :: _, [], ha, _, h =>
+    absurd (List.mem_cons.mpr (.inl (List.cons.inj h).1.symm)) ha
+  | x :: xs, y :: ys, ha, hb, h => by
+    simp only [List.mem_cons, not_or] at ha hb
+    obtain ⟨e, he⟩ := List.cons.inj h
+    obtain ⟨rfl, rfl⟩ := split_field ha.2 hb.2 he
+    exact ⟨by rw [e], rfl⟩
+
+theorem no_dot (n : Nat) : '.' ∉ n.repr.toList := by
+  rw [Nat.toList_repr]
+  intro h
+  have hd : '.'.isDigit = true := Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
+  exact absurd hd (by decide)
+
+def dotted : List Nat → List Char
+  | [] => []
+  | i :: q => i.repr.toList ++ '.' :: dotted q
+
+theorem dotted_cons (i : Nat) (q : List Nat) :
+    dotted (i :: q) = (".".intercalate ((i :: q).map toString)).toList ++ ['.'] := by
+  induction q generalizing i with
+  | nil => simp only [dotted, List.map_cons, List.map_nil, String.intercalate_singleton] <;> rfl
+  | cons j q ih =>
+    rw [dotted, ih j]
+    simp only [List.map_cons, String.intercalate_cons_cons, String.toList_append,
+      show ".".toList = ['.'] by decide, List.append_assoc, List.cons_append, List.nil_append] <;> rfl
+
+theorem dotted_inj : ∀ {q r : List Nat}, dotted q = dotted r → q = r
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [dotted] at h
+  | _ :: _, [], h => by simp [dotted] at h
+  | i :: q, j :: r, h => by
+    rw [dotted, dotted] at h
+    obtain ⟨hn, ht⟩ := split_field (no_dot i) (no_dot j) h
+    have hij : i = j := Nat.repr_inj.mp (String.toList_injective hn)
+    rw [hij, dotted_inj ht]
+
+theorem dotted_ne_dot (i : Nat) (q : List Nat) : dotted (i :: q) ≠ ['.'] := by
+  intro h
+  rw [dotted] at h
+  have he := split_field (b := []) (v := []) (no_dot i) List.not_mem_nil h
+  have hempty : i.repr = "" := String.toList_injective he.1
+  exact Nat.repr_ne_empty hempty
+
+theorem path_inj {q r : List Nat}
+    (h : (".".intercalate (q.map toString)).toList = (".".intercalate (r.map toString)).toList) :
+    q = r := by
+  cases q with
+  | nil =>
+    cases r with
+    | nil => rfl
+    | cons j r => exact absurd (by rw [dotted_cons, ← h] <;> rfl) (dotted_ne_dot j r)
+  | cons i q =>
+    cases r with
+    | nil => exact absurd (by rw [dotted_cons, h] <;> rfl) (dotted_ne_dot i q)
+    | cons j r => exact dotted_inj (by rw [dotted_cons, dotted_cons, h])
+
+theorem no_hash {p : Production} (hp : p ∈ grammar) : '#' ∉ p.name.toList := by
+  intro h
+  have hc := (clean hp).1
+  rw [isProductionName, List.contains_iff_mem.mpr h] at hc
+  cases hc
+
+theorem decision_inj {p p' : Production} {q q' : List Nat}
+    (hp : p ∈ grammar) (hp' : p' ∈ grammar)
+    (h : decisionName p.name q = decisionName p'.name q') : p = p' ∧ q = q' := by
+  have he := congrArg String.toList h
+  simp only [decisionName, String.toList_append, show "#".toList = ['#'] by decide,
+    List.append_assoc, List.cons_append, List.nil_append] at he
+  obtain ⟨hn, hq⟩ := split_field (no_hash hp) (no_hash hp') he
+  have hn' : p.name = p'.name := String.toList_injective hn
+  have hl := lookup_prod hp
+  rw [hn', lookup_prod hp'] at hl
+  exact ⟨(Option.some.inj hl).symm, path_inj hq⟩
 
 def children : Ebnf → List Ebnf
   | .term _ | .ref _ => []
@@ -504,6 +557,204 @@ theorem read_forest (rules : SoundRules bnf) : ∀ (ks : List LTree) (ss : List 
     exact .cons (read_tree rules k s hw.1 hs.1) (read_forest rules ks ss hw.2 hs.2)
 end
 
+/-! ## Every emitted rule preserves the source reading
+
+Prove two facts together for each EBNF expression. Its contribution to
+the enclosing sequence reads as the expression, and each rule it emits
+preserves the reading of its own left side. For a choice the contribution
+of each arm is kept separate until the decision rules are formed.
+-/
+
+def Yields (x : Ebnf) (ss : List GramSym) : Prop := ∀ ts, Forest ss ts → Shapes x ts
+
+def Valid (x : Ebnf) (a : List GramSym × List Rule) : Prop :=
+  Yields x a.1 ∧ SoundRules a.2
+
+def Arms (xs : List Ebnf) (a : List (List GramSym) × List Rule) : Prop :=
+  (∀ ss ∈ a.1, ∃ x ∈ xs, Yields x ss) ∧ SoundRules a.2
+
+theorem no_rules : SoundRules [] := fun _ h => absurd h List.not_mem_nil
+
+theorem join_rules {rs us : List Rule} (h : SoundRules rs) (k : SoundRules us) :
+    SoundRules (rs ++ us) := by
+  intro r hr
+  exact (List.mem_append.mp hr).elim (h r) (k r)
+
+theorem read_decision {p : Production} {q : List Nat} {x : Ebnf} (loc : At p q x) :
+    Yields (body x) [.n (decisionName p.name q)] := by
+  intro ts hf
+  have h := single_read hf
+  rw [Reads] at h
+  exact h.2 p q x loc rfl
+
+theorem sound_arm {p : Production} {q : List Nat} {x : Ebnf} {ss : List GramSym}
+    (loc : At p q x) (hy : Yields (body x) ss) :
+    SoundRule ⟨decisionName p.name q, ss⟩ := by
+  intro ts hf
+  have hw : wrap (decisionName p.name q) ts = ts := by rw [wrap, decision_not_prod] <;> rfl
+  change Reads (.n (decisionName p.name q)) (wrap (decisionName p.name q) ts)
+  rw [hw, Reads]
+  constructor
+  · intro hc
+    rw [decision_not_prod] at hc
+    cases hc
+  · intro p' q' y loc' he
+    obtain ⟨hp, hq⟩ := decision_inj loc'.1 loc.1 he
+    subst p' q'
+    have ey := Option.some.inj (loc'.2.symm.trans loc.2)
+    rw [ey]
+    exact hy ts hf
+
+theorem two_arms {p : Production} {q : List Nat} {x : Ebnf} {ss : List GramSym}
+    (loc : At p q x) (hy : Yields (body x) ss) (exit : Shapes (body x) []) :
+    SoundRules [⟨decisionName p.name q, ss⟩, ⟨decisionName p.name q, []⟩] := by
+  intro r hr
+  rcases List.mem_cons.mp hr with rfl | hr
+  · exact sound_arm loc hy
+  · rw [List.mem_singleton.mp hr]
+    apply sound_arm loc
+    intro ts hf
+    cases hf
+    exact exit
+
+theorem seq_valid {x : Ebnf} {xs : List Ebnf} {a b : List GramSym × List Rule}
+    (hx : Valid x a) (ht : Valid (.seq xs) b) :
+    Valid (.seq (x :: xs)) (a.1 ++ b.1, a.2 ++ b.2) := by
+  refine ⟨?_, join_rules hx.2 ht.2⟩
+  intro ts hf
+  obtain ⟨u, v, rfl, hu, hv⟩ := split_forest (xs := a.1) (ys := b.1) hf
+  exact .seqCons (hx.1 u hu) (ht.1 v hv)
+
+theorem arms_cons {x : Ebnf} {xs : List Ebnf} {a : List GramSym × List Rule}
+    {b : List (List GramSym) × List Rule} (hx : Valid x a) (ht : Arms xs b) :
+    Arms (x :: xs) (a.1 :: b.1, a.2 ++ b.2) := by
+  refine ⟨?_, join_rules hx.2 ht.2⟩
+  intro ss hs
+  rcases List.mem_cons.mp hs with rfl | hs
+  · exact ⟨x, List.mem_cons_self, hx.1⟩
+  · obtain ⟨y, hy, h⟩ := ht.1 ss hs
+    exact ⟨y, List.mem_cons_of_mem _ hy, h⟩
+
+theorem alt_valid {p : Production} {q : List Nat} {xs : List Ebnf}
+    {a : List (List GramSym) × List Rule} (loc : At p q (.alt xs)) (h : Arms xs a) :
+    Valid (.alt xs) ([.n (decisionName p.name q)],
+      a.2 ++ a.1.map (fun ss => ⟨decisionName p.name q, ss⟩)) := by
+  refine ⟨read_decision loc, join_rules h.2 ?_⟩
+  intro r hr
+  obtain ⟨ss, hs, rfl⟩ := List.mem_map.mp hr
+  obtain ⟨y, hy, hbody⟩ := h.1 ss hs
+  exact sound_arm loc (fun ts hf => Shapes.alt hy (hbody ts hf))
+
+theorem opt_valid {p : Production} {q : List Nat} {x : Ebnf} {a : List GramSym × List Rule}
+    (loc : At p q (.opt x)) (h : Valid x a) :
+    Valid (.opt x) ([.n (decisionName p.name q)],
+      a.2 ++ [⟨decisionName p.name q, a.1⟩, ⟨decisionName p.name q, []⟩]) :=
+  ⟨read_decision loc, join_rules h.2 (two_arms loc (fun ts hf => Shapes.optSome (h.1 ts hf)) .optNone)⟩
+
+/-- The consuming arm of either repetition has exactly the reading of
+one or more occurrences. This also gives the parent sequence of a plus. -/
+theorem repeat_valid {p : Production} {q : List Nat} {e x : Ebnf} {a : List GramSym × List Rule}
+    (loc : At p q e) (he : body e = .star x) (h : Valid x a) :
+    Valid (.plus x) (a.1 ++ [.n (decisionName p.name q)],
+      a.2 ++ [⟨decisionName p.name q, a.1 ++ [.n (decisionName p.name q)]⟩,
+              ⟨decisionName p.name q, []⟩]) := by
+  have tail := read_decision loc
+  rw [he] at tail
+  have more : Yields (.plus x) (a.1 ++ [.n (decisionName p.name q)]) := by
+    intro ts hf
+    obtain ⟨u, v, rfl, hu, hv⟩ := split_forest hf
+    exact .plus (h.1 u hu) (tail v hv)
+  refine ⟨more, join_rules h.2 (two_arms loc ?_ ?_)⟩
+  · rw [he]
+    intro ts hf
+    cases more ts hf with
+    | plus hu hv => exact .starCons hu hv
+  · rw [he]
+    exact .starNil
+
+mutual
+theorem valid_expr (p : Production) : ∀ (q : List Nat) (x : Ebnf),
+    At p q x → cleanRefs x = true → Valid x (lowerE p.name q x)
+  | _, .term t, _, _ => by
+    rw [lowerE]
+    exact ⟨fun _ hf => single_read (s := .t t) hf, no_rules⟩
+  | _, .ref m, _, hc => by
+    rw [lowerE]
+    refine ⟨?_, no_rules⟩
+    intro ts hf
+    have h := single_read (s := .n m) hf
+    rw [Reads] at h
+    exact h.1 hc
+  | q, .seq xs, loc, hc => by
+    rw [lowerE]
+    exact valid_seq p q 0 xs (slots loc) hc
+  | q, .alt xs, loc, hc => by
+    rw [lowerE]
+    exact alt_valid loc (valid_alts p q 0 xs (slots loc) hc)
+  | q, .opt x, loc, hc => by
+    rw [lowerE]
+    exact opt_valid loc (valid_expr p (q ++ [0]) x (at_child loc rfl) hc)
+  | q, .star x, loc, hc => by
+    rw [lowerE]
+    have h := valid_expr p (q ++ [0]) x (at_child loc rfl) hc
+    exact ⟨read_decision loc, (repeat_valid loc rfl h).2⟩
+  | q, .plus x, loc, hc => by
+    rw [lowerE]
+    exact repeat_valid loc rfl (valid_expr p (q ++ [0]) x (at_child loc rfl) hc)
+
+theorem valid_seq (p : Production) : ∀ (q : List Nat) (i : Nat) (xs : List Ebnf),
+    Slots p q i xs → cleanList xs = true → Valid (.seq xs) (lowerSeq p.name q i xs)
+  | _, _, [], _, _ => by
+    rw [lowerSeq]
+    refine ⟨?_, no_rules⟩
+    intro ts hf
+    cases hf
+    exact .seqNil
+  | q, i, x :: xs, loc, hc => by
+    simp only [cleanList, Bool.and_eq_true] at hc
+    rw [lowerSeq]
+    obtain ⟨hx, ht⟩ := slots_cons loc
+    exact seq_valid (valid_expr p (q ++ [i]) x hx hc.1) (valid_seq p q (i + 1) xs ht hc.2)
+
+theorem valid_alts (p : Production) : ∀ (q : List Nat) (i : Nat) (xs : List Ebnf),
+    Slots p q i xs → cleanList xs = true → Arms xs (lowerAlts p.name q i xs)
+  | _, _, [], _, _ => by
+    rw [lowerAlts]
+    exact ⟨fun _ h => absurd h List.not_mem_nil, no_rules⟩
+  | q, i, x :: xs, loc, hc => by
+    simp only [cleanList, Bool.and_eq_true] at hc
+    rw [lowerAlts]
+    obtain ⟨hx, ht⟩ := slots_cons loc
+    exact arms_cons (valid_expr p (q ++ [i]) x hx hc.1) (valid_alts p q (i + 1) xs ht hc.2)
+end
+
+theorem sound_bnf : SoundRules bnf := by
+  intro r hr
+  unfold bnf at hr
+  obtain ⟨p, hp, hr⟩ := List.mem_flatMap.mp hr
+  obtain ⟨hn, hc⟩ := clean hp
+  have hv := valid_expr p [] p.rhs ⟨hp, rfl⟩ hc
+  rw [lowerProduction] at hr
+  rcases List.mem_cons.mp hr with rfl | hr
+  · intro ts hf
+    change Reads (.n p.name) (wrap p.name ts)
+    rw [wrap, ite_eq_left hn, Reads]
+    refine ⟨fun _ => .ref (lookup_prod hp) (hv.1 ts hf), ?_⟩
+    intro p' q x _ he
+    rw [← he, decision_not_prod] at hn
+    cases hn
+  · exact hv.2 r hr
+
 end LoweringProof
+
+open LoweringProof in
+theorem loweringExact : LoweringExact := by
+  intro m p t hp
+  refine ⟨to_lowered, ?_⟩
+  rintro ⟨lt, hw, hs, hf⟩
+  have h := read_tree sound_bnf lt (.n m) hw hs
+  rw [hf, Reads] at h
+  obtain ⟨hm, rfl⟩ := lookup_mem hp
+  exact h.1 (clean hm).1
 
 end Kernel
