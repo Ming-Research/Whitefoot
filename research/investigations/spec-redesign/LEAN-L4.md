@@ -208,8 +208,13 @@ or path, whose place the holder's facts do not type.
 word type at `w.head` is at a typed position. The elements of
 `coveredElement`'s ring are of the word type.
 
-The corrections proposed, each waiting for the owner's answers to item
-923's questions:
+The corrections item 923 makes. The architect answered its three questions
+for the owner on 2026-12-12: `split`, option 1, item 923 makes the
+corrections and merges first, and items 1136 (`RowSelectionKept`) and 1137
+(`RowHeldFit`) prove the two statements beside each other once it has;
+`who-proves-words`, option 1, part 5 (item 922) proves the new clause of
+`RowAccess.Keeps`; `descriptor-words`, option 1, a reference to a
+descriptor word is outside the model.
 
 1. Every step of a place an event names is of the layout its base's type
    has: a field step at a struct, a payload step at an enum, a measure as
@@ -218,20 +223,29 @@ The corrections proposed, each waiting for the owner's answers to item
    (`argumentLayoutTyped`, `argumentMeasuresTyped`).
 2. An access made through a reference variable is at what the variable
    holds when the access is made: the last reference the row's records
-   bound it to, or what it held on entry, then the remaining steps. The
-   redirected rows of `coveredElement`, and item 922's `writeCoverAnchor`,
-   then realize no node. Items 930 and 931 state the same of a reference
-   argument and of a binding.
-3. `RowAccess.Keeps` also says that the access writes none of the
-   descriptor words the selection is read from. Part 5 proves it with the
-   rest of the judgment's soundness, [TYPE-2]'s measures and [OP-10]'s end
-   take included, and part 6 becomes a statement about stores alone.
+   bound it to, or what it held on entry, then the remaining steps
+   (`resolvePlaceWith`, which item 931 merged for a binding and a
+   reference argument, read with the row's records in place of the
+   bindings the events give). The redirected rows of `coveredElement`, and
+   item 922's `writeCoverAnchor`, then realize no node.
+3. `RowAccess.Keeps` also says that the access writes neither the
+   holder's own binding nor a place the selection is read at: the binding
+   its location's root is read from and the descriptor words of each
+   storage a step of the location reads. Part 5 proves it with the rest of
+   the judgment's soundness, [TYPE-2]'s measures and [OP-10]'s end take
+   included, and part 6 becomes a statement about stores alone.
 4. `RowSelected` holds the typed position at every prefix, which a
    non-invalidating access keeps, and no longer holds `shapes`. The fit at
    the row's end is a statement of its own, `RowHeldFit`.
-5. A reference to a descriptor word is outside the model, or the invariant
-   says which references may be written through. Either gives that a
-   written place is a part.
+5. A reference to a descriptor word is outside the model: `typeAtPath`
+   gives no type at a storage's descriptor words, so a typed position is a
+   part, and `measuresKept` takes no reference argument through a measure,
+   as it takes no reference variable bound at one. A program that passes
+   `&w.len` to a parameter its callee only reads is left out. The two ways
+   that leave no program out, a conjunct of the invariant for the
+   references a frame may write through and a statement with an induction
+   of its own, were not taken. Item 930's branch types a measure a call
+   borrows (`argumentMeasuresTyped`), which this removes.
 
 Parts 4 and 5 need more than the skeleton's hypothesis gives them. A
 binding formed through another reference, and the soundness of a write
