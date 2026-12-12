@@ -99,6 +99,18 @@ The maximum was 4 s with both and 783 s without either. That queue was
 for the 19 s final gate job in
 [48544058185](https://github.com/Ming-Research/Whitefoot/actions/runs/48544058185).
 
+For the longest job in each round, break out the time before its
+creation, its own runner queue and the time from its completion until
+the last job finished. Break duration ties by earlier creation, then
+name. The last interval can include other concurrent jobs, dependent
+jobs and their queues. These are separate medians, so adding them to
+the median longest job need not give the median elapsed time.
+
+| I/O and sanitizers | Creation delay s | Own queue s | Time left s | Maximum time left s |
+|---|---:|---:|---:|---:|
+| both | 13 | 3 | 17 | 36 |
+| neither | 31 | 3 | 20 | 802 |
+
 An arithmetic bound on what one change could achieve, keeping all other
 job durations fixed, is to set a family's time to zero and take the
 maximum again. With unit free, only 16 of the 33 narrower rounds and
@@ -324,6 +336,28 @@ changed verdict. Do not add savings from separate experiments.
 These are small trials of feasibility. A successful screen still needs
 ordinary hosted jobs and both scopes of full rounds, with control and
 candidate order reversed and CPU models reported.
+
+### TSan part 1/3 on December 12
+
+[Run 48964751084](https://github.com/Ming-Research/Whitefoot/actions/runs/48964751084)
+used the temporary workflow at `71feabdff`. Both jobs ran the ordinary
+`test-corpus-tsan` recipe with the conformance filter and shard 1/3.
+Both passed. Job time runs from Actions start to completion, with a
+separate 3 s queue for each. Installation runs to the installer's status
+file timestamp, in whole seconds. Cargo and libtest report the two
+inner times.
+
+| Job ID | CPU | Install s | Wait s | Cargo build s | Tests s | Job s |
+|---|---|---:|---:|---:|---:|---:|
+| 150601870583, serial | 9V74 | 16 | 16 | 129 | 155.38 | 312 |
+| 150601870483, overlap | 7763 | 16 | 0 | 139 | 166.75 | 319 |
+
+The overlapping job waited for and checked the installer after the
+build. Cargo reported 0.01 s on the test command after the first build.
+The two wrapper stages took 139.91 and 166.87 s, already 306.78 s.
+Overlapping setup alone missed the target here. The different CPUs
+preclude attributing the 7 s job difference to the schedule. Only
+one of the eight sanitizer parts was exercised by this probe.
 
 ## Two different receipt checks
 
