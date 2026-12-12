@@ -32,9 +32,12 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     (pre post : List (Ev Ty)) (p : RPlace Ty) (he : node.evs = pre ++ (.read p :: post)) :
     accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p = none := by
   have h := event_not_rejected ha hn pre (.read p) post he
+  change (accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p).toList = [] at h
   cases hr : accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p with
   | none => rfl
-  | some r => simp [evStep, hr] at h
+  | some r =>
+    rw [hr] at h
+    cases h
 
 /-- The place `x^` followed by steps `s`, rooted at reference parameter `x`'s
 target. -/
