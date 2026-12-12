@@ -275,7 +275,7 @@ theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place
     | one p =>
       rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs with
         h | ⟨_, _, h⟩ | ⟨_, h, _⟩ <;> rw [h] at e <;> cases e
-      exact .inl ⟨p, ov_mem_one.mpr rfl, ov_covers_refl p⟩
+      exact .inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩
     | elems p ps =>
       rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
@@ -435,7 +435,7 @@ structure Holders (xs : List (Holder Ty)) : Prop where
 def Scoped (a : AState Ty) := ∀ x ∈ a.live, x ∈ a.scope
 
 structure Good (a : AState Ty) : Prop where
-  scoped : Scoped a
+  liveScope : Scoped a
   holders : Holders a.holders
 
 variable {xs ys : List (Holder Ty)} {a : AState Ty}
@@ -483,23 +483,23 @@ theorem empty_good : Good ({} : AState Ty) := ⟨by simp [Scoped], no_holders⟩
 theorem Good.bind (ha : Good a) (x : String) : Good (a.bind x) := by
   refine ⟨?_, ha.holders⟩
   intro y hy
-  have h := ha.scoped y
+  have h := ha.liveScope y
   by_cases hl : x ∈ a.live <;> by_cases hs : x ∈ a.scope <;>
     simp [AState.bind, hl, hs] at hy ⊢ <;> grind
 
 theorem Good.kill (ha : Good a) (x : String) : Good (a.kill x) :=
-  ⟨fun y h => ha.scoped y (List.mem_of_mem_erase h), ha.holders⟩
+  ⟨fun y h => ha.liveScope y (List.mem_of_mem_erase h), ha.holders⟩
 
 theorem Good.exit (ha : Good a) (ns : List String) : Good (a.exit ns) := by
   refine ⟨?_, ha.holders.filter _⟩
   intro x hx
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
-  exact List.mem_filter.mpr ⟨ha.scoped x hm, hn⟩
+  exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good a) (x : String) {ls : List (Loc Ty)} (hl : Paths ls) :
     Good (a.bindRef x ls) := by
-  refine ⟨ha.scoped, (ha.holders.filter _).append ?_ ?_⟩
-  · exact ⟨by simp, by simpa⟩
+  refine ⟨ha.liveScope, (ha.holders.filter _).append ?_ ?_⟩
+  · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
     have he := (List.mem_filter.mp hu).2
     rw [List.mem_singleton.mp hv]
@@ -517,7 +517,7 @@ variable [DecidableEq Ty]
 
 theorem Good.invalidate (ha : Good a) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
     Good (a.invalidate c e why) := by
-  refine ⟨ha.scoped, ha.holders.map ?_⟩
+  refine ⟨ha.liveScope, ha.holders.map ?_⟩
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
@@ -537,7 +537,7 @@ theorem Good.leaf (ha : Good a) (c : Ctx Ty) (l : Leaf Ty) : Good (useLeaf c a l
   cases l with
   | lit => exact ha
   | use p sp =>
-    unfold useLeaf
+    simp only [useLeaf]
     split
     · exact ha
     · cases sp with
@@ -617,7 +617,10 @@ theorem Good.resolve (ha : Good a) {c : Ctx Ty} {p : RPlace Ty}
       exact resolved_extend (ha.holders.paths g (List.mem_of_find?_eq_some hg) x hx) hnd
     · rename_i hg
       by_cases h : c.body.isRef r = true
-      · simp [accessRejection, holderOf, hr, he, h, hg] at hok
+      · unfold accessRejection at hok
+        split at hok
+        · contradiction
+        · simp [holderOf, hr, he, h, hg] at hok
       · have : .deref ∈ (writtenSteps c p).2 := by simp [writtenSteps, holderOf, hr, he, h]
         exact absurd rfl (nd _ this)
   · rename_i other
@@ -650,14 +653,19 @@ theorem Good.range (ha : Good a) {c : Ctx Ty} {p : RPlace Ty} (x : String) (lo h
   unfold formRange
   split
   · exact ha
-  · apply ha.form
+  · rename_i t ht
+    apply ha.form
     cases p with
     | mk root steps =>
       cases steps with
       | nil => cases root <;> simp [writtenSteps, holderOf, RPlace.extend]
       | cons first rest =>
-        cases root <;> cases first <;>
-          simpa [writtenSteps, holderOf, RPlace.extend, List.contains_append] using hd
+        have he : holderOf c (RPlace.extend ⟨root, first :: rest⟩ [.range t lo hi]) =
+            holderOf c ⟨root, first :: rest⟩ := by cases root <;> cases first <;> rfl
+        unfold writtenSteps at hd ⊢
+        rw [he]
+        cases hh : holderOf c ⟨root, first :: rest⟩ <;>
+          simpa [hh, RPlace.extend, List.contains_append] using hd
 
 theorem Good.event (ha : Good a) (c : Ctx Ty) (e : Ev Ty) (he : e.referentFormed c = true) :
     Good (evStep c a e).1 := by
@@ -674,12 +682,12 @@ theorem Good.event (ha : Good a) (c : Ctx Ty) (e : Ev Ty) (he : e.referentFormed
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
-  | swap => unfold evStep; split <;> first | exact ha | exact (ha.write _ _).write _ _
+  | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
   | read | test | storeRef | branch | transfer => exact ha
   | formRef => exact ha.form _ he
   | formRange => exact ha.range _ _ _ he
   | selectRef p v bs =>
-    unfold evStep
+    simp only [evStep]
     split
     · exact ha
     · rename_i hok
@@ -695,10 +703,164 @@ theorem Good.event (ha : Good a) (c : Ctx Ty) (e : Ev Ty) (he : e.referentFormed
     apply fold_inv Good (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret => exact ha.leaves _ _
+  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
+
+end Joins
+
+namespace Joins
+
+variable {Ty : Type} {xs ys : List (Holder Ty)} {x : Holder Ty}
+
+theorem absent {name : String} (h : xs.find? (·.name == name) = none) :
+    (!xs.any (·.name == name)) = true := by
+  have := List.find?_eq_none.mp h
+  simpa [List.any_eq_true] using this
+
+theorem Holders.keep (hx : Holders xs) (hy : Holders ys) : Holders (keepHolders xs ys) := by
+  let f := fun x : Holder Ty => (ys.find? (·.name == x.name)).getD x
+  have hf : ∀ x ∈ xs, (f x).name = x.name ∧ Paths (f x).targets := by
+    intro x hm
+    unfold f
+    cases h : ys.find? (·.name == x.name) with
+    | none => exact ⟨rfl, hx.paths _ hm⟩
+    | some y => exact ⟨eq_of_beq (List.find?_some h), hy.paths _ (List.mem_of_find?_eq_some h)⟩
+  apply (hx.map hf).append (hy.filter _)
+  intro u hu y hm he
+  obtain ⟨x, h, rfl⟩ := List.mem_map.mp hu
+  have ha : xs.any (·.name == y.name) = true :=
+    List.any_eq_true.mpr ⟨x, h, by rw [← he, (hf x h).1]; simp⟩
+  have := (List.mem_filter.mp hm).2
+  simp [ha] at this
+
+theorem kept (hy : Holders ys) (hm : x ∈ ys) : x ∈ keepHolders xs ys := by
+  unfold keepHolders
+  cases h : xs.find? (·.name == x.name) with
+  | none => exact List.mem_append.mpr (.inr (List.mem_filter.mpr ⟨hm, absent h⟩))
+  | some u =>
+    have he : u.name = x.name := eq_of_beq (List.find?_some h)
+    exact List.mem_append.mpr (.inl (List.mem_map.mpr
+      ⟨u, List.mem_of_find?_eq_some h, by simp only [he, hy.lookup hm, Option.getD_some]⟩))
+
+variable [DecidableEq Ty]
+
+theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
+  intro l p t h _ hp s hs
+  obtain ⟨tail, ht⟩ := hp
+  exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
+
+theorem Paths.add {ls : List (Loc Ty)} (hl : Paths ls) {l : Loc Ty} (h : Resolved l)
+    (t : Nat × String) : Paths (contribute t ls l) := by
+  unfold contribute
+  split
+  · exact hl
+  split
+  · intro z hz
+    rcases List.mem_append.mp hz with hm | hm
+    · exact hl z hm
+    · rwa [List.mem_singleton.mp hm]
+  split
+  · exact hl
+  · intro z hz
+    rcases List.mem_append.mp hz with hm | hm
+    · exact hl z (List.mem_filter.mp hm).1
+    · rw [List.mem_singleton.mp hm]
+      exact stable_resolved h (known_root l).symm (anchor_pre _ _).1
+
+theorem Paths.fold {ls rs : List (Loc Ty)} (hl : Paths ls) (hr : Paths rs) (t : Nat × String) :
+    Paths (rs.foldl (contribute t) ls) :=
+  fold_inv Paths hl (fun _ h x hx => h.add (hr x hx) t)
+
+theorem Holders.join (hx : Holders xs) (hy : Holders ys) : Holders (joinHolders xs ys) := by
+  let f := fun a : Holder Ty => match ys.find? (·.name == a.name) with
+    | some b => mergeHolder a b
+    | none => unboundOnEdge a
+  have hf : ∀ a ∈ xs, (f a).name = a.name ∧ Paths (f a).targets := by
+    intro a ha
+    unfold f
+    cases h : ys.find? (·.name == a.name) with
+    | none => exact ⟨rfl, hx.paths a ha⟩
+    | some b =>
+      refine ⟨rfl, ?_⟩
+      intro l hm
+      change l ∈ (a.targets ++ b.targets).eraseDups at hm
+      exact (List.mem_append.mp (List.mem_eraseDups.mp hm)).elim (hx.paths _ ha l)
+        (hy.paths b (List.mem_of_find?_eq_some h) l)
+  let p := fun g : Holder Ty => !xs.any (·.name == g.name)
+  have hys : Holders ((ys.filter p).map unboundOnEdge) :=
+    (hy.filter p).map (fun g h => ⟨rfl, hy.paths g (List.mem_filter.mp h).1⟩)
+  apply (hx.map hf).append hys
+  intro x h y g he
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp h
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp g
+  have ha : xs.any (·.name == w.name) = true :=
+    List.any_eq_true.mpr ⟨u, hu, by rw [← (hf u hu).1]; exact beq_iff_eq.mpr he⟩
+  have := (List.mem_filter.mp hw).2
+  simp [p, ha] at this
+
+theorem holders_join {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Holders xs) :
+    Holders (joinEdges es) := by
+  cases es with
+  | nil => exact no_holders
+  | cons xs es =>
+    exact fold_inv Holders (h xs (by simp)) (fun _ g ys hy => g.join (h ys (by simp [hy])))
+
+theorem Holders.enter (hx : Holders xs) (hy : Holders ys) (j : Nat) :
+    Holders (enterHolders j xs ys) := by
+  apply hx.map
+  intro e he
+  split
+  · rename_i g hg
+    exact ⟨rfl, (hx.paths e he).fold (hy.paths g (List.mem_of_find?_eq_some hg)) _⟩
+  · exact ⟨rfl, hx.paths e he⟩
+
+theorem Holders.header (hx : Holders xs) (hy : Holders ys) (j : Nat)
+    {bs : List (AState Ty)} (hb : ∀ b ∈ bs, Good b) : Holders (headerHolders xs ys j bs) := by
+  apply hy.map
+  intro g _
+  unfold summarizeHolder
+  apply fold_inv (fun acc : Holder Ty => acc.name = g.name ∧ Paths acc.targets)
+  · cases h : xs.find? (·.name == g.name) with
+    | none => exact ⟨rfl, by simp [Paths, unboundOnEdge]⟩
+    | some u => exact ⟨eq_of_beq (List.find?_some h), hx.paths u (List.mem_of_find?_eq_some h)⟩
+  · intro acc ha b hm
+    refine ⟨ha.1, ha.2.fold ?_ _⟩
+    intro l hl
+    have hl' := (List.mem_filter.mp hl).1
+    cases h : b.holders.find? (·.name == g.name) with
+    | none => simp [h, unboundOnEdge] at hl'
+    | some u =>
+      rw [h] at hl'
+      exact (hb b hm).holders.paths u (List.mem_of_find?_eq_some h) l hl'
+
+theorem scoped_join (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good a) :
+    Scoped (joinLive c ps).1 := by
+  cases ps with
+  | nil => exact empty_good.liveScope
+  | cons a ps =>
+    simp only [joinLive]
+    apply fold_inv (fun p : AState Ty × List OwnRejection => Scoped p.1) (h a (by simp)).liveScope
+    rintro ⟨s, rs⟩ hs b hb x hm
+    obtain ⟨hx, hy⟩ := List.mem_filter.mp hm
+    have hy' := (h b (by simp [hb])).liveScope x (by simpa using hy)
+    exact List.mem_filter.mpr ⟨hs x hx, by simpa using hy'⟩
+
+theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good a)
+    (hex : Holders xs) : Good (passInput c ps xs).1 := by
+  unfold passInput
+  split
+  · exact ⟨(entry_good _).liveScope, (entry_good _).holders.enter hex _⟩
+  · have hj : Holders (joinEdges (ps.map (·.holders))) := by
+      apply holders_join
+      intro ls hm
+      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
+      exact (h s hs).holders
+    refine ⟨scoped_join c h, ?_⟩
+    split
+    · exact hj.enter hex _
+    · exact hj
 
 end Joins
 

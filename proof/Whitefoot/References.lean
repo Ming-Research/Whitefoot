@@ -637,6 +637,20 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- The contribution of one backedge to one holder's summary. -/
+def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
+  let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
+  { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             invalid := match acc.invalid, g.invalid with
+               | some w, _ => some w
+               | none, none => b.invalid
+               | none, some _ => none }
+
+/-- Update the previous summary at the name of a holder at this head. -/
+def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
+  let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  backs.foldl (addBack g h) was
+
 -- spec REF-1 6de942247a5ca78e
 -- spec REF-1 21d4358c077a9688
 -- spec REF-2 ad60202307824531
@@ -653,15 +667,7 @@ variable has a description here. A rebound variable's cover has the current
 target identity `(h, name)`, distinct for the arbitrary iteration; equal
 covers alone establish neither equal nor disjoint targets. -/
 def headerHolders (old cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
-  cur.map fun g =>
-    let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
-    backs.foldl (fun acc s =>
-      let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
-      { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
-                 invalid := match acc.invalid, g.invalid with
-                   | some w, _ => some w
-                   | none, none => b.invalid
-                   | none, some _ => none }) was
+  cur.map (summarizeHolder old h backs)
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
