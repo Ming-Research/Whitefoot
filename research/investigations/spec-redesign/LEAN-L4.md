@@ -1346,15 +1346,17 @@ judge a write against a place cut to its depth (`takeLevels`), and the cut
 keeps a leading referent step, whose level is 0, so `rootsApartFor` sees it;
 `ContentWriteKeepsValidity` reads them on one root.
 
-`LawfulCells` (`proof/Whitefoot/Realizes.lean`) holds four clauses, each
-resting on cells of the property table (`proof/Whitefoot/PropertyTable.lean`)
-that are all `injective`: `LawfulSubscripts`; a type with a range kind has an
+`LawfulCells` (`proof/Whitefoot/Realizes.lean`) requires a slot bound for
+all storage with an element type, including non-injective cells
+([block G](#where-to-supply-the-missing-facts)). Four clauses concern the
+property table's injectivity and segment extents. `LawfulSubscripts` gives
+injectivity where declared. A type with a range kind has an
 injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
 `slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
-origin `run`); a type with a positive page size (`paged`); and a run of
-segments (`segments`), whose segment extents also lie within its `len`. It
-is a `Prop` over every type and value, so the fixtures' cells are not checked
-against it; `nonInjectiveRange`'s guard shows the clause `keyCells` breaks.
+origin `run`). So do a type with a positive page size (`paged`) and a run of
+segments (`segments`), whose segment extents also lie within its `len`.
+The fixture runner cannot enumerate this `Prop` over every type and value.
+`nonInjectiveRange`'s guard shows the clause `keyCells` breaks.
 
 What gives the range clause of conjunct 9 for each formation, from the
 judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
@@ -1509,11 +1511,11 @@ For the exits the program checks and every step's realization hold. All
 the places in each repeated list are occupied at row end. The instances
 have no positive queries, no calls and one strand. For each read the
 program and row checks use the indicated cells. The sole positive query
-holds at the read, the subscript is bounded, and `stepsTyped` accepts it.
+held at the read, the subscript was bounded, and `stepsTyped` accepted it.
 Both offset maps are injective and the test cells have no segments.
 `windowShapedExcept` checks the slots *in* the capacity, while
 `LawfulSubscripts` asks only about equal outputs. Independently,
-`stepsTyped` compares the step's tag with the base type but never asks
+`stepsTyped` then compared the step's tag with the base type but never asked
 whether the base has an element type [OP-4].
 
 Three further comparisons separate the premises. Does a tail call with
@@ -1632,14 +1634,14 @@ about whether a base has an element type or its slot map stays in bounds.
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's
-`split`, `slot-premises` and `edge-premises`. Part 1 supplies the common
+`split`, `slot-premises`, `edge-premises` and `operand-coverage`. Part 1 supplies the common
 interfaces. Parts 2 through 7 can then proceed together. Each imports
 part 1 and uses another concurrent part only through its statement.
-The files below are the planned division under `OwnProofs/`.
+The files below are under `OwnProofs/`.
 
 | Part | File | Result |
 | --- | --- | --- |
-| 1 (item 934) | `Consequences.lean` | Correct the premises in `Realizes.lean` and `OwnStatements.lean`, prove that successful `resolvePlace` agrees with `concretize`, state the first-event and release obligations and prove the two release clauses imply `ReleaseFixedPerEdge`. |
+| 1 (item 934) | `Consequences.lean` | Common corrections in `Realizes.lean` and `OwnStatements.lean`, `concretize_of_resolvePlace`, typed slot paths, indexed release correspondence, the first-event and release statements, and `releaseFixedPerEdge_of_parts`. |
 | 2 | `Resolution.lean` | Prove the shared first-event validity and liveness facts and `ResolveAgreesWithConcretize`, including return and share operands and substituted writes. |
 | 3 | `OccupiedSlots.lean` | Prove `NoHoleObserved` for the same first-event places using part 2's facts as a premise. |
 | 4 | `RangeLength.lean` | Prove both clauses of `RangeLenIsDifference`, including re-slicing and a partial last page. |
@@ -1647,48 +1649,73 @@ The files below are the planned division under `OwnProofs/`.
 | 6 | `OccupiedReleases.lean` | Prove that each such place holds a value after the row, before pending releases. |
 | 7 | `WalkOrder.lean` | Prove the recorded object walks follow their types and combine with `releaseWalkOrder_edges` for `ReleaseWalkOrder`. |
 
-Item 814 can supply part 2's result to part 3 and parts 5 and 6 to part 1's
-composition theorem. Item 933's [shared lemmas](#the-shared-lemmas) are
-already available. Apply `event_not_rejected` directly with an empty prefix
-in part 2 and with `dropLast` in part 4.
+Item 814 can supply part 2's `FirstEventReady` to part 3, then combine
+`DistinctReleases` and `OccupiedReleases` using part 1's composition
+theorem. `running_event_not_rejected` specializes item 933's
+[shared lemmas](#the-shared-lemmas) to these runs. Use an empty prefix
+in part 2 and `dropLast` in part 4. `FirstEventReady` quantifies over
+the entire first event's `Ev.places` even on a stuck row. It requires
+a valid holder through each reference and a live root for an owned
+projection. A whole binding may be reinitialized.
 
 ### Where to supply the missing facts
 
-The chosen division puts the slot guarantees in the shared premises
-and the new release obligations in `ReleaseFixedPerEdge` alone.
-The following proof strategies still need verification in Lean.
+In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)
+on `c6034d40b`, the negative typing guards failed for both versions of
+the three-word struct, including `tripleCells` with ordinary slot maps.
+The implicit range step on the struct passed, as did a direct parameter
+target absent from the row and a dereference of an owned window.
+The indexed release example also failed to type check. The result of
+`releasesMatch_at` lacked the concrete selection.
+
+Part 1 assigns the facts as follows.
+
+- L3 supplies `LawfulCells.slot_lt` in the shared `RealizesProgram`.
+  `slotOf_lt` in `PropertyTable.lean` proves both the identity and
+  modulo cases for offsets below capacity. The bound applies to all
+  element storage and leaves the separate injectivity conditions intact.
+  No extra traversal of a window is needed in `fitsTy`.
+- L6 supplies `callsTyped` for the listed paths and the implicit range
+  step of `formRange`. `stepsTyped_of_callsTyped`, `slot_path_typed`
+  and `slot_base_typed` give the root, prefix and storage checks.
+  Each slot base has an element type [OP-4, TYPE-12]. An index or slice
+  in already selected elements uses offsets. For a live owner use
+  `fitsIn`, for an ordinary reference `heldFits`, for a constant
+  `constantsHeld` and for a direct entry target the reached parameter
+  clause of `fitsIn`. Only this last form requires a row entry.
+- L2 supplies `EdgeInputs` for `ReleaseFixedPerEdge` and its two clauses.
+  `releaseInputsFormed` requires unique names across the scopes of an
+  exit, unique covered fields per consuming event, cleanup before reuse
+  of a projected move's root and no self-tail destination
+  [STOR-3, OWN-13, WIN-3, FN-10]. `afterCleanup` reuses the whole binding
+  in another row. `missingSibling` separates these structural conditions
+  from the fit of the owner at the move.
+- On successful cleanup rows, `edgeMovesFit` pairs takes with consumptions
+  in access order. For a projected move, `Row.beforeAccess` retains the
+  preceding reads and writes for `execRow`. In that store
+  `projectedMoveFits` checks the full value, actual field indices and
+  active variant. Later writes and consumptions must leave the root
+  alone, including through a cover. Whole moves already match their
+  binding through `accessesMatch`. For a window end take the concrete
+  consumption must be below the root, since a cover can include the
+  root itself. These conditions do not inspect the release list.
+
+For parts 5, 6 and 7, `releaseAt_running` gives the static location and
+type at the same index as a concrete release, its selection in the
+store left by the row, and the derived walk on any owned value there.
+It uses neither release clause. `releaseWalkOrder_edges` projects the
+walk result. An empty place can still match, so part 6 must establish
+occupancy from the ordered writes and preservation of the temporaries,
+remaining siblings and shell. Part 5 must separate their static origins
+and transfer separation to the selected places.
+
+The following proof strategies remain to be verified in the other parts.
 
 - For `ret` and `share`, use the first event's empty rejection list to
   obtain the successful check of each use in `useLeaves`. Earlier leaves
   can consume an owner or invalidate a holder. Show that they cannot
   establish liveness or validity, so these facts at a use hold on entry
   as well. A share binds its destination after checking its source.
-- Under OP-4 and TYPE-12 a subscript needs an element type and uses the
-  selected storage's cell. Extend the tag check with the structural
-  typing of the prefix and the element type, including at a local
-  formation. An offset into elements already selected needs no new
-  descriptor. Distinguish a reference binding, whose fit follows
-  from `heldFits`, from a direct access to an entry target, for which
-  `fitsIn` needs a reference parameter reached by the row. Give
-  `LawfulCells` the bound that a logical offset below capacity maps
-  inside capacity. The identity and modulo cases of `slotOf` in
-  `PropertyTable.lean` have this property. It is independent of
-  injectivity. Checking it once per cell avoids adding a second traversal
-  of the logical offsets to every window shape check.
-- For STOR-3, distinguish the list of places from the values in them.
-  Require the construct table to enumerate each exiting binding and
-  each covered field once, to finish cleanup of a projected move before
-  reusing the root, and to give a self-tail transfer no result destination
-  [OWN-13, WIN-3, FN-10]. Reinitializing a dead binding whole remains
-  possible. At a projected consumption the actual owner must fit its
-  type and the path must select fields of that value, including the active
-  variant. This fact concerns the store immediately before consumption.
-  `fitsAfter` sees only the live bindings left by the events. Neither it
-  nor the comparison of walks in `releasesMatch` checks that fact.
-  Use the ordered accesses of `execRow` to show what survives to the
-  exit. Keep the obligations that only this statement needs local to it.
-  Assuming the computed release list distinct or occupied would assume
-  its conclusions.
 - For both first-event statements, `callStep` checks reference arguments.
   Recover a recorded write from `writesFromRows` and `substRow`.
   `RowStep.toStepR` adds only fields, payloads and measures, so a leading

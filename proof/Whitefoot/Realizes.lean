@@ -493,20 +493,45 @@ place is of the parameter's type, or the argument forms a range
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
 
-/-- A step that selects by a storage descriptor names the type of the
-place it steps from (`Body.placeTy`) [OP-4, TYPE-12]. Within elements
-already selected by a range, page or segment, an index selects by offset
-alone [TYPE-8]. -/
+/-- The root of a path selecting slots [REF-1]. A written reference goes
+through its binding. The internal entry target is available directly only
+for a reference parameter reached by the row [EFF-1]. -/
+def slotRootTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root with
+  | .binding x => b.isOwn x || (b.isRef x && p.steps.head? == some .deref)
+  | .refParam x => b.inRow x && b.params.any fun (y, _, m) => x == y && m == .ref
+  | .constant x => b.consts.any (·.1 == x)
+  | .state _ => false
+
+/-- A field of a struct, or a payload field of the selected variant,
+with a declared type [TYPE-2]. -/
+def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
+  (tc.elem t).isNone && (stepTy tc t s).isSome &&
+    match s with
+    | .field _ => (tc.variants t).isEmpty
+    | .payload .. => true
+    | _ => false
+
+/-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
+The descriptor belongs to the actual base. Within elements already
+selected an index or a new range uses offsets alone [TYPE-8]. -/
+def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : Bool :=
+  let base := p.take n
+  match b.placeTy tc base, p.steps[n]? with
+  | some t, some s =>
+    match s with
+    | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
+    | .field _ | .payload .. => fieldStepTyped tc t s
+    | .measure _ => n + 1 == p.steps.length
+    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || t == u)
+    | .page u _ | .part u _ | .segAll u | .segment u _ => (tc.elem t).isSome && t == u
+  | _, _ => false
+
+/-- Slot paths have a typed root and every prefix leads to the type
+used by its next step. Other places need no slot judgment. -/
 def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    let belowElems : Bool :=
-      match (p.take n).steps.getLast? with
-      | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
-      | _ => false
-    match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t)
-    | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
-    | _ => true
+  !p.steps.any StepR.isSlot ||
+    (slotRootTyped b p && (List.range p.steps.length).all (slotStepTyped tc b p))
 
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
@@ -558,7 +583,9 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
-    | some (t, .ref), some tb => tyAgrees tc (base.extend [.range tb lo hi]) tb t
+    | some (t, .ref), some tb =>
+      let p := base.extend [.range tb lo hi]
+      stepsTyped tc b p && tyAgrees tc p tb t
     | _, _ => false
   | .selectRef p v bs =>
     match b.placeTy tc p with
@@ -1393,18 +1420,27 @@ def storedLen : Owned → Option Nat
   | _ => none
 
 /-- The cells of the type property table chapter 7 reads are lawful
-[TYPE-12]: the subscript cells (`LawfulSubscripts`); a type whose row gives a
-range kind, is paged or is a run of segments has an injective slot map, so
-that the elements a range, a page, a segment or `all` selects are distinct
-slots; and a segment's extent in a run of segments of [WIN-1]'s shape lies
-within its `len` [OP-4]. Part L3, which models the table, discharges it. -/
+[TYPE-12]: every offset within capacity maps inside it, even for a cell
+that promises no injectivity (`LawfulSubscripts` governs injectivity).
+A type whose row gives a range kind, is paged or is a run of segments
+has an injective slot map, so that the elements a range, a page, a
+segment or `all` selects are distinct slots. A segment's extent in a
+run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
+Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
+  (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     ∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
       ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n)
+
+omit [DecidableEq Ty] in
+/-- The capacity bound supplied by the type table, independent of injectivity. -/
+theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (he : (tc.elem t).isSome = true) (head cap i : Nat) (hi : i < cap) :
+    (tc.subscript t).slot head cap i < cap := h.2.1 t he head cap i hi
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges

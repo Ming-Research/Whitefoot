@@ -260,14 +260,125 @@ def ConsumedNotReused : Prop :=
     ∀ (a : AState Ty) (x : String), R.stateAt fn j = some a → x ∈ a.live →
       m.store.holds (Place.binding f.act x) = true
 
+/-! ## Inputs the construct table supplies for the releases on one edge -/
+
+section
+variable {Ty : Type}
+
+/-- An exit enumerates each binding once, and a consuming selection or
+destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
+transfer writes arguments only [FN-10]. A projected move leaves its root
+for cleanup [WIN-3], so the same event and the rest of this row cannot
+reinitialize it. A subsequent row may do so. -/
+def releaseEventsFormed : List (Ev Ty) → Bool
+  | [] => true
+  | e :: es =>
+    (match e with
+     | .scopeExit scopes => decide scopes.flatten.Nodup
+     | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+     | .call _ _ _ dest true => dest.isNone
+     | _ => true) &&
+    (e.operands.all fun
+      | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
+      | _ => true) &&
+    releaseEventsFormed es
+
+def releaseInputsFormed (prog : Program Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => releaseEventsFormed node.evs
+
+/-- Stop before access `n`, retaining the original continuations up to
+that point. Executing this prefix with `execRow` gives the store in
+which the operand is taken, even after writes in the same row. -/
+def Row.beforeAccess {P : Type} (point : P) : Nat → Row P → Row P
+  | 0, _ => .finish (.goto point)
+  | n + 1, .read p k => .read p fun v => beforeAccess point n (k v)
+  | n + 1, .consume p k => .consume p fun v => beforeAccess point n (k v)
+  | n + 1, .write p v next => .write p v (beforeAccess point n next)
+  | n + 1, .claim p u k => .claim p u fun v => beforeAccess point n (k v)
+  | _ + 1, row => row
+
+/-- Match the concrete indices to the written field steps down the
+actual value. Two variants can have identical payload types. -/
+def movePathMatches (tc : TypeCells Ty) : Ty → Owned → List (StepR Ty) → Path → Bool
+  | _, _, [], [] => true
+  | t, v, s :: ss, i :: is =>
+    let selected := match s, v with
+      | .field j, _ => i == j
+      | .payload k j, .agg _ tag _ => i == j && k == tag
+      | _, _ => false
+    selected && fieldStepTyped tc t s &&
+      match stepTy tc t s, v.at? [i] with
+      | some u, some w => movePathMatches tc u w ss is
+      | _, _ => false
+  | _, _, _, _ => false
+
+/-- The original owner fits immediately before the field move. Nothing
+later in the row can change its remaining parts, including through a
+reference whose static location is only a cover. -/
+def projectedMoveFits (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (store : Store)
+    (p : RPlace Ty) (q : Place) (later : List Access) : Bool :=
+  match p.root with
+  | .binding x =>
+    match b.decl? x, store.root? (.binding act x) with
+    | some (t, .own), some (.owned v) =>
+      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path &&
+        later.all fun a => !a.writes || a.place.root != q.root
+    | _, _ => false
+  | _ => false
+
+/-- Consumptions in operand order on a row ending in cleanup. An end
+take consumes a slot rather than a written operand. -/
+def Ev.edgeTakes (e : Ev Ty) : List (Option (RPlace Ty)) :=
+  match e with
+  | .pop .. => [none]
+  | _ => e.operands.filterMap fun
+    | .use p .move => some (some p)
+    | _ => none
+
+/-- At each projected move, use the corresponding consumption in the
+ordered accesses of the successful row [EXEC-5]. Whole moves already
+match their binding by `accessesMatch`. An end take must consume below
+the root even if the static location is a cover. -/
+def edgeMovesFit {P : Type} (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (reach : StrandReach)
+    (row : Row P) (point : P) (initial : Store) (es : List (Ev Ty)) (acc : List Access) : Bool :=
+  let takes := es.flatMap Ev.edgeTakes
+  let consumed := acc.zipIdx.filter fun a => a.1.kind == .consume
+  takes.length == consumed.length && (takes.zip consumed).all fun
+    | (none, a, _) => !a.place.path.isEmpty
+    | (some p, a, k) =>
+      match p.root, p.steps with
+      | .binding _, _ :: _ =>
+        match execRow reach (Row.beforeAccess point k row) initial [] with
+        | .ok before _ _ => projectedMoveFits tc b act before p a.place (acc.drop (k + 1))
+        | .stuck _ => false
+      | _, _ => true
+
+end
+
+/-- The extra facts about construction and execution needed for STOR-3
+on an edge. A control that ends its own step other than a scope exit has
+no releases by `nodeFormed`. These facts read no release list. -/
+def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  releaseInputsFormed R.prog = true ∧
+  ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
+    ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+      edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
+        node.evs (RowEvent.accesses evs) = true
+
+/-- A property of the store and releases immediately after a scope-exit
+row, before the pending releases. Part L2 supplies `EdgeInputs`. -/
+def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
+    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
+
 /-- STOR-3, line 1: the releases a scope exit carries are of distinct places,
 each holding a value at that step, so each runs once on its edge. -/
 def ReleaseFixedPerEdge : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
-      (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
+  OnReleaseEdge fun store rel => (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
 
 /-- The handles of object `o` a trace gives: its creation's, each share's and
 each atomic statement's, which counts as one until it completes. -/
