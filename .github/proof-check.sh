@@ -1,4 +1,60 @@
 #!/usr/bin/env bash
+set -eu
+python3 - "$0" <<'PROBE'
+from pathlib import Path
+import json, os, re, shutil, statistics, subprocess as sp, sys, tempfile, time
+
+root = Path.cwd()
+driver = Path(sys.argv[1]).read_text().split('\n# Proof driver\n', 1)[1]
+current = driver.split("<<'PERL' || true\n", 1)[1].split('\nPERL\n', 1)[0]
+old = 'use strict;\nuse warnings;\nuse Digest::SHA;\nuse File::Find;\nuse List::Util qw(max);\nuse Time::HiRes ();\nmy $mode = shift @ARGV;\nmy $record = \'proof/.lake/whitefoot-sources\';\nmy %sha;\nfind({\n    wanted => sub {\n        return if !-f $_ || !/\\.lean$/;\n        my $path = substr($File::Find::name, length(\'proof/\'));\n        return if $path eq \'lakefile.lean\';\n        open my $file, \'<:raw\', $_ or die "read $File::Find::name: $!\\n";\n        $sha{$path} = Digest::SHA->new(1)->addfile($file)->hexdigest;\n    },\n    preprocess => sub { grep { $_ ne \'.lake\' && $_ ne \'.\' && $_ ne \'..\' } @_ },\n    no_chdir => 0,\n}, \'proof\');\nif ($mode eq \'record\') {\n    -d \'proof/.lake\' or mkdir \'proof/.lake\' or die "make proof/.lake: $!\\n";\n    open my $out, \'>\', $record or die "write $record: $!\\n";\n    print {$out} "$sha{$_} $_\\n" for sort keys %sha;\n    close $out or die "write $record: $!\\n";\n    exit 0;\n}\n$mode eq \'classify\' or die "unknown mode $mode\\n";\nopen my $in, \'<\', $record or do { print "unknown\\n"; exit 0 };\nmy %kept;\nwhile (my $line = <$in>) {\n    $line =~ /^([0-9a-f]{40}) (.+)$/ or do { print "unknown\\n"; exit 0 };\n    $kept{$2} = $1;\n}\nsub module { my ($path) = @_; $path =~ s/\\.lean$//; $path =~ s{/}{.}g; return $path }\nmy %file = map { module($_) => $_ } keys %sha;\nmy (%imports, %importers);\nfor my $name (keys %file) {\n    open my $file, \'<\', "proof/$file{$name}" or die "read proof/$file{$name}: $!\\n";\n    while (my $line = <$file>) {\n        next if $line !~ /^\\s*(?:(?:public|private)\\s+)?import\\s+(?:all\\s+)?([^-]*)/;\n        for my $imported (split \' \', $1) {\n            next unless exists $file{$imported};\n            $imports{$name}{$imported} = 1;\n            $importers{$imported}{$name} = 1;\n        }\n    }\n}\nmy @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;\nmy %rebuilt = map { module($_) => 1 } @changed;\nmy @queue = keys %rebuilt;\nwhile (defined(my $name = shift @queue)) {\n    for my $importer (keys %{ $importers{$name} // {} }) {\n        next if $rebuilt{$importer};\n        $rebuilt{$importer} = 1;\n        push @queue, $importer;\n    }\n}\n\nsub estimate {\n    my %interval;\n    for my $name (keys %file) {\n        (my $stem = $file{$name}) =~ s/\\.lean$//;\n        my $setup = (Time::HiRes::stat("proof/.lake/build/ir/$stem.setup.json"))[9];\n        my $trace = (Time::HiRes::stat("proof/.lake/build/lib/lean/$stem.trace"))[9];\n        next unless defined $setup && defined $trace && $trace > $setup;\n        $interval{$name} = int(($trace - $setup) * 1000 + 0.5);\n    }\n    my @known = sort { $a <=> $b } values %interval;\n    return \'no positive previous module timings\' unless @known;\n    my $middle = int(@known / 2);\n    my $median = int(($known[$middle] + $known[int($#known / 2)]) / 2);\n\n    my $processors = qx(nproc 2>/dev/null);\n    chomp $processors;\n    return \'could not determine the available processor count\'\n        if $? != 0 || $processors !~ /\\A[1-9][0-9]*\\z/;\n\n    my %pending = map { $_ => scalar keys %{ $imports{$_} // {} } } keys %file;\n    my @ready = grep { !$pending{$_} } keys %file;\n    my (%chain, %rebuild_chain);\n    my ($work, $rebuild_work, $longest, $rebuild_longest, $visited) = (0, 0, 0, 0, 0);\n    while (defined(my $name = shift @ready)) {\n        my $weight = max(1000, $interval{$name} // $median);\n        my $rebuild_weight = $rebuilt{$name} ? $weight : 0;\n        my @parents = keys %{ $imports{$name} // {} };\n        $work += $weight;\n        $rebuild_work += $rebuild_weight;\n        $chain{$name} = $weight + max(0, @chain{@parents});\n        $rebuild_chain{$name} = $rebuild_weight + max(0, @rebuild_chain{@parents});\n        $longest = max($longest, $chain{$name});\n        $rebuild_longest = max($rebuild_longest, $rebuild_chain{$name});\n        ++$visited;\n        for my $importer (keys %{ $importers{$name} // {} }) {\n            push @ready, $importer if --$pending{$importer} == 0;\n        }\n    }\n    return \'the import graph has a cycle\' if $visited != keys %file;\n\n    # Compare the estimates scaled by the processor count to keep the exact\n    # one-third boundary in integer arithmetic.\n    my $full_score = max($work, $processors * $longest);\n    my $rebuild_score = max($rebuild_work, $processors * $rebuild_longest);\n    return (undef, $rebuild_score, $full_score, $processors, scalar @known);\n}\n\nmy $module_count = keys %file;\nmy $rebuild_count = keys %rebuilt;\nmy $wide_by_count = 3 * $rebuild_count > $module_count;\nmy ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();\nmy $wide_by_time = !defined $unavailable && 3 * $rebuild_score > $full_score;\nprintf "%d %d %d %s\\n", $rebuild_count, scalar(@changed), $module_count,\n    $wide_by_count || $wide_by_time ? \'wide\' : \'narrow\';\nif (defined $unavailable) {\n    print "using module count only; $unavailable\\n";\n} else {\n    my $reason = $wide_by_count ? \'wide by module count\'\n        : $wide_by_time ? \'wide by estimated time\' : \'narrow by count and estimated time\';\n    printf "estimated rebuild %.3f s of %.3f s (%d processors, %d of %d previous module timings); %s\\n",\n        $rebuild_score / ($processors * 1000), $full_score / ($processors * 1000),\n        $processors, $known_count, $module_count, $reason;\n}'
+assert os.environ.get('WHITEFOOT_PROOF_CACHE') == 'restored'
+samples = [[], []]
+for pair in range(12):
+    for arm in (0, 1) if pair % 2 == 0 else (1, 0):
+        begin = time.perf_counter()
+        output = sp.check_output(['perl', '-e', (old, current)[arm], 'classify'], text=True)
+        elapsed = (time.perf_counter() - begin) * 1000
+        if pair == 0:
+            print(f'Classifier {arm}: {output.strip()}', flush=True)
+            assert 'previous module timings' in output
+        else:
+            samples[arm].append(elapsed)
+for arm, arm_samples in zip(('before', 'after'), samples):
+    print(f'Header scanning {arm}, classifier wall ms: median={statistics.median(arm_samples):.2f}, '
+          f'range={min(arm_samples):.2f}..{max(arm_samples):.2f}', flush=True)
+print(f'Paired median change in classifier wall ms: {statistics.median(b-a for a,b in zip(*samples)):.2f}', flush=True)
+
+with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as scratch:
+    case = Path(scratch)
+    shutil.copy(root/'proof/lean-toolchain', case/'lean-toolchain')
+    (case/'lakefile.lean').write_text(
+        'import Lake\nopen Lake DSL\npackage header_probe\nlean_lib M01\nlean_lib M02\nlean_lib M03\n')
+    base = case/'M01.lean'
+    base.write_text('module\npublic def marker : Nat := 1\n')
+    (case/'M02.lean').write_text('module\npublic meta import M01\n')
+    (case/'M03.lean').write_text('/-\n/- Nested comment. -/\nimport M01\n-/\ndef exampleText := r#"\nimport M01\n"#\n')
+
+    def build():
+        command = ['perl', root/'.github/run-check.pl', 'proof-build', 'lake', 'build', 'M01', 'M02', 'M03']
+        log = sp.check_output(command, cwd=case, stderr=sp.STDOUT, text=True)
+        print(log, flush=True)
+        return re.findall(r'\bBuilt (M0[123]) \(', log)
+
+    assert set(build()) == {'M01', 'M02', 'M03'}
+    output = sp.check_output(['lean', '--deps-json', 'M02.lean', 'M03.lean'], cwd=case, text=True)
+    print(f'Lean dependencies: {output.strip()}', flush=True)
+    meta, commented = json.loads(output)['imports']
+    assert not meta['errors'] and not commented['errors']
+    assert 'M01' in json.dumps(meta['result']) and 'M01' not in json.dumps(commented['result'])
+    base.write_text('module\npublic def marker : Nat := 2\n')
+    rebuilt = build()
+    assert rebuilt == ['M01', 'M02'], rebuilt
+    print('Lake rebuilt M01 and its meta importer M02 in order and reused M03.', flush=True)
+PROBE
+exit $?
+# Proof driver
+#!/usr/bin/env bash
 # The six stages that check the Lean models of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
