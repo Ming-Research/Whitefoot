@@ -4028,6 +4028,38 @@ def headSwap : Lowered :=
 #eval expectEq "headSwap's frames that do not agree" (((checkRun headSwap).of "FrameAgrees").take 1)
   ["function 0 node 3"]
 
+/- The same exchange and the same machine code as headSwap, with a field
+step at the position of the head word in place of the measure step.
+The ring declares no such field [TYPE-2]. -/
+def headAsField : Lowered :=
+  let b := headSwap.prog.getD 0 {}
+  let node := nd [.swap (at_ "w" [.field Layout.head]) (B "x"), .scopeExit []] [3]
+  { headSwap with prog := [{ b with nodes := b.nodes.set 2 node }] }
+
+/-- Check the captured target against the same location on both sides of
+the exchange, independently of whether the trace ends the reference. -/
+def headSelection (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok s es _) ← stepAt L (0, 2) | none
+  let (st, _) ← rootFrame m
+  let r := Root.binding f.act "r"
+  let some (.ref q) := m.store.root? r | none
+  let some (.ref q') := s.root? r | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  guard (h.invalid.isNone && q == q' && s.placeExists q &&
+    refValid (m.afterRow st.id s es).trace r)
+  let selects := fun store => locHolds cells (valOf [] f.act) store f.act l [q] none
+  return (selects m.store, selects s)
+
+#guard headSelection headSwap == some (true, false)
+#guard headSelection headAsField == headSelection headSwap
+#guard agreesIn headAsField (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun headAsField) && ((checkRun headAsField).of "CapturesKept").isEmpty
+#eval expectEq "ring exchange through a field must preserve row agreement when admitted"
+  (if premisesHold headAsField then (checkRun headAsField).of "RowEventsAgree" else []) ([] : List String)
+
 /-- `s = &w[0]` on a full ring of two, then `r = &w.len` and a loop that
 binds `r = &w.head`, so that the loop head's description of `r` is a cover
 anchored at `w`, then `r^ = 1` after the loop: the write sets `w.head` to 1.
