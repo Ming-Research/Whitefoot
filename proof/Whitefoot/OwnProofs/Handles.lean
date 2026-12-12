@@ -91,7 +91,7 @@ private theorem emit_rows (hm : ReleaseTrace m) (s : StrandId) (es : List RowEve
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
   cases e <;> trivial
 
-private theorem lookup_set (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj) :
+theorem lookup_set (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj) :
     ((xs.map fun (i, x) => if i == o then (i, v) else (i, x)).find? (·.1 == q)).map (·.2) =
       ((xs.find? (·.1 == q)).map (·.2)).map (fun x => if q = o then v else x) := by
   induction xs with
@@ -106,7 +106,7 @@ private theorem lookup_set (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj) :
       simp only [List.map_cons, List.find?_cons, key, miss]
       exact ih
 
-private theorem outstanding_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
+theorem outstanding_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     (v : Obj) (q : ObjId) :
     (m.setObj o v).outstanding q = if q = o then v.handles else m.outstanding q := by
   have h : (m.setObj o v).obj? q = (m.obj? q).map (fun x => if q = o then v else x) :=
