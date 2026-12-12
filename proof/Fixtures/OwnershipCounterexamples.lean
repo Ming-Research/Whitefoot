@@ -5225,6 +5225,62 @@ def coveredIndexArg (i : Sym) : Lowered :=
 #eval expectEq "coveredIndexArg 1's first unrealized step" (firstUnrealized (coveredIndexArg 1))
   (some "function 0 node 4: what it leaves")
 
+/-! ### The saved destination of a copying update [OP-12]
+
+The loop can select either field of the pair. On its first iteration
+the call reads field zero and returns that word. Only the saved
+destination changes in the second run. The cover includes the whole
+pair, but replacing it with the word loses the other field. -/
+
+def coveredUpdate : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("more", "bool", .own), ("cur", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 3, u 5])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.update (via "cur") 1 [] []] [5],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (bare (B "v")))) none] []] }] }
+
+def redirectedUpdate : Lowered :=
+  { coveredUpdate with
+    patch := [((0, 4), patchRow (fun _ v => v) fun
+      | .call e args (some q) r => .call e args (some ⟨q.root, []⟩) r
+      | ctl => ctl)] }
+
+/-- Check the read and the saved destination separately, including
+the waiting stack just before the callee returns. -/
+def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
+  let x := Place.binding oneAct "x"
+  match stepAt L (0, 4), stepAt L (1, 0) with
+  | some (_, _, .ok _ evs (.call _ _ (some d) _)), some (m, f, .ok _ _ (.ret (some v))) =>
+    d == x.below path && f.dest == some d && natOf (.owned v) == 3 &&
+      ((RowEvent.accesses evs).any fun a => a.kind == .read && a.place == x.below [0]) &&
+      (match rootFrame m with
+       | some (st, _) => (stackChecks L [] m st.frames st.frames [] [] none).isEmpty
+       | none => false)
+  | _, _ => false
+
+#guard premisesHold coveredUpdate && coveredAt coveredUpdate 0 4 "cur"
+#guard updateReturnAt coveredUpdate [0]
+#guard realizedThroughout (checkRun coveredUpdate)
+#eval expectEq "covered field update's rows, stack and trace" (checkUpdate coveredUpdate) []
+#guard premisesHold redirectedUpdate && coveredAt redirectedUpdate 0 4 "cur"
+#guard updateReturnAt redirectedUpdate []
+#guard match stepAt redirectedUpdate (0, 5) with
+  | some (m, f, _) =>
+    (m.store.root? (.binding f.act "x")).any fun v => natOf v == 3
+  | _ => false
+#eval expectEq "redirected update's first frame disagreement"
+  ((checkRun redirectedUpdate).of "FrameAgrees").head? (some "function 0 node 5")
+#guard !selectionRealizes cells redirectedUpdate 4
+
 /-- Remove the last element, then select a reference argument in the same node. -/
 def popThenSelect (steps : List (StepR T)) : Lowered :=
   { prog := [{
