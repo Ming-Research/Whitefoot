@@ -53,7 +53,7 @@ private theorem entryName_inj {x y : String} (h : entryName x = entryName y) : x
   exact String.toList_inj.mp (List.append_cancel_left h)
 
 private theorem machineName_entry (x : String) : machineName (entryName x) = true := by
-  apply Bool.or_eq_true.mpr
+  rw [machineName, Bool.or_eq_true]
   left
   rw [entryName_eq, String.startsWith_string_iff, String.toList_append]
   exact ⟨['i', 'n'] ++ x.toList, rfl⟩
@@ -63,7 +63,9 @@ start with the reserved prefix, and only reference parameters get copies. -/
 theorem boundNames_nodup [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
     (h : namesFormed prog = true) (hb : b ∈ prog) : b.boundNames.Nodup := by
   unfold namesFormed at h
-  obtain ⟨hd, hn⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp h b hb)
+  have hbody := List.all_eq_true.mp h b hb
+  rw [Bool.and_eq_true] at hbody
+  obtain ⟨hd, hn⟩ := hbody
   have hnames : (b.params.map (·.1)).Nodup := of_decide_eq_true hd
   apply List.nodup_append.mpr
   refine ⟨hnames, ?_, ?_⟩
@@ -112,6 +114,77 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
       · intro y hy hxy
         cases hxy
         exact hd.1 hy
-    · exact ih _ hd.2 hm
+    · exact ih hd.2 hm _
+
+/-! ## The row and its control -/
+
+private theorem noteClaims_record (as : List Access) (m : Machine P) :
+    (m.noteClaims as).record = m.record := by
+  induction as generalizing m with
+  | nil => rfl
+  | cons a as ih =>
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
+
+private theorem afterRow_record {m : Machine P} (h : m.record = true) (s : StrandId) (store : Store)
+    (evs : List RowEvent) : (m.afterRow s store evs).record = true := by
+  unfold Machine.afterRow
+  rw [noteClaims_record]
+  simp [Machine.emit, h]
+
+section
+variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+  {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
+
+/-- A successful step with a defined row commits exactly the result of
+its control, after the row's writes and its recorded events. -/
+theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl) :
+    ∃ n e, applyControl R.env (m.afterRow st.id store evs) { st with steps := st.steps + 1 } f rest
+      ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
+        = .next n e ∧ m' = commit n e := by
+  obtain ⟨_, _, hst, hstep⟩ := h
+  obtain ⟨n, e, hss⟩ := stepBy_next hstep
+  refine ⟨n, e, ?_, ?_⟩
+  · obtain ⟨hend, ⟨st', hst', hc⟩, hx⟩ := stepStrand_next_shape hss
+    rw [hst] at hst'
+    cases hst'
+    rw [stepStrand_row hend hst hc hx hp hm] at hss
+    have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+    unfold Realized.result at hr
+    unfold rowStep at hss
+    rw [hreach] at hss
+    simpa only [Machine.afterRow, hs, hr] using hss
+  · unfold stepBy at hstep
+    rw [hss] at hstep
+    split at hstep
+    · exact (Option.some.inj hstep).symm
+    · cases hstep
+
+/-- A return from the last frame either ends execution or leaves the
+one strand with an empty stack. Neither case has a caller to restore. -/
+theorem returnAgrees_last {r : Option Owned} (h : R.StepFrom m s st m')
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = [f])
+    (hr : R.result m st f = .ok store evs (.ret r)) : R.AllAgree m' := by
+  obtain ⟨x, hxs, _, _⟩ := reached_shape h.1.1 h.1.2.2.1
+  have hsingle : m.strands = [st] := by rw [RunShape.strand_eq hxs h.2.2.1, hxs]
+  have hstr : (m.afterRow st.id store evs).strands = [st] := by
+    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands, hsingle]
+  have hrec := afterRow_record h.2.1.1 st.id store evs
+  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
+  simp only [applyControl] at hc
+  repeat' split at hc
+  all_goals cases hc
+  · simp [Realized.AllAgree, commit, Machine.emit, hrec]
+  · refine ⟨hrec, fun _ t u hu => ?_⟩
+    unfold Machine.strand? at hu
+    have hu' := List.mem_of_find?_eq_some hu
+    simp [commit, Machine.setStrand, hstr] at hu'
+    subst u
+    exact True.intro
+
+end
 
 end Kernel

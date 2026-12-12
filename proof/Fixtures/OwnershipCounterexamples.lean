@@ -4012,13 +4012,28 @@ def ringLenArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layou
 def ringSlotsArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layout.slots]
 def wordLenArg : Lowered := readArgument "u64" (u 1) [.measure Layout.len]
 
+/-- With no effect on the parameter, the callee's row has no entry
+target to check in `fitsAfter`. Its holder must still agree on entry. -/
+def unusedSlotsArg : Lowered :=
+  { ringSlotsArg with prog := ringSlotsArg.prog.set 1
+    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
+
 #guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
 #guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
 
-#guard judgedPremisesHold ringSlotsArg && realizedThroughout (checkRun ringSlotsArg)
+#guard judgedPremisesHold ringSlotsArg
+#guard paramMisfitAt ringSlotsArg (1, 0) "p" "u64"
+#eval expectEq "ringSlotsArg's first unrealized step" (firstUnrealized ringSlotsArg)
+  (some "function 1 node 0: what it leaves")
 #eval expectEq "ringSlotsArg's first frame disagreement"
   (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped"]
+
+#guard judgedPremisesHold unusedSlotsArg && realizedThroughout (checkRun unusedSlotsArg)
+#guard paramMisfitAt unusedSlotsArg (1, 0) "p" "u64"
+#eval expectEq "unusedSlotsArg's first frame disagreement"
+  (((checkRun unusedSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped"]
 
 #guard judgedPremisesHold wordLenArg && realizedThroughout (checkRun wordLenArg)
 #guard (checkRun wordLenArg).stuck wordLenArg
@@ -4059,5 +4074,29 @@ def coveredIndexArg (i : Sym) : Lowered :=
   (((checkRun (coveredIndexArg 1)).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "coveredIndexArg 1's first unrealized step" (firstUnrealized (coveredIndexArg 1))
   (some "function 0 node 4: what it leaves")
+
+/-- Both indices are in bounds on entry to node 1. After the removal
+only index 1 still selects an element when the call takes its argument. -/
+def popThenPass (i : Sym) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 5, u 6, u 7])))] [1],
+        nd [.pop (B "w") "x", .call 1 [.ref (at_ "w" [.index "Slots<u64>" i])] [] none false] [2],
+        nd [.scopeExit [["w", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+#guard premisesHold (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
+#guard realizedThroughout (checkRun (popThenPass 1))
+#guard ((checkRun (popThenPass 1)).of "FrameAgrees").isEmpty
+#guard (checkRun (popThenPass 1)).exit == some 0
+#guard premisesHold (popThenPass 2) && argSlotAt (popThenPass 2) 2 false
+#guard (checkRun (popThenPass 2)).stuck (popThenPass 2)
+#eval expectEq "popThenPass 2's first frame disagreement"
+  (((checkRun (popThenPass 2)).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "popThenPass 2's first unrealized step" (firstUnrealized (popThenPass 2))
+  (some "function 0 node 1: what it leaves")
 
 end OwnCounter
