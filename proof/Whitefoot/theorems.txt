@@ -46,13 +46,13 @@ IntegerMatchSelectsOne L2 open
 ConstructTableTotal L2 open
 
 # #867 SyntaxProof/Rounding.lean
-RoundBinaryExact L2 open
+RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
 GrammarDataLiteral L2 open
 
 # #872 SyntaxProof/Select.lean
-TablesClosed L2 open
+TablesClosed L2 proved tablesClosed
 
 # #873 SyntaxProof/Lowering.lean
 LoweringExact L2 open
