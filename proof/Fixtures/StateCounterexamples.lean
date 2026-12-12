@@ -3196,4 +3196,109 @@ def models (x : String) (s : St) (f : RelFrame stSetting.toRelSetting) :=
 
 end ExitRootRoles
 
+/-! ## Two selections of one length
+
+The machine holds the selected places in order. The two one-element
+references to xs have different reads on formation and after a leaf store.
+Giving formRef the base and the common extent produces a plain reference
+to the whole array. -/
+
+namespace EqualExtents
+
+def xs := arrV [3, 7]
+def a : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
+def later := storeOf [("xs", .owned (arrV [3, 9]))]
+def captured (lo : Nat) : Held := .range (pl "xs") [⟨rootOf "xs", [lo]⟩]
+def fieldFrame (lo : Nat) (s : Store) : RelFrame cx.toRelSetting :=
+  { now := s, entry := a.entry, history := a.history,
+    roots := [entryOf "r" (T.ref (T.arr u64)) (captured lo)] }
+def atOffset (i : Int) : Term := .index (deref "r") (lit i)
+def reads (f : RelFrame cx.toRelSetting) (z : Int) : Bool :=
+  evalInt cx.toRelSetting f (len (deref "r")) == some 1 &&
+    evalInt cx.toRelSetting f (atOffset 0) == some z &&
+    !(atOffset 1).definedIn cx.toRelSetting f
+
+#guard reads (fieldFrame 0 a.store) 3 && reads (fieldFrame 1 a.store) 7
+#guard reads (fieldFrame 0 later) 3 && reads (fieldFrame 1 later) 9
+#guard evalInt cx.toRelSetting (fieldFrame 1 later) (.index (.deref (.entry (n "r"))) (lit 0)) == some 7
+
+def base : Cx := ({} : Cx).applyAll [.lit "arr" xs (T.arr u64), .declare "xs" "xs" "arr" "xs0"]
+def recorded := base.perform (RetainedRead.form 1)
+def memo := evalAll cx (val a []) recorded
+def actual := frameOf cx recorded memo a.entry a.store a.history
+
+#guard (RetainedRead.form 1).formedIn base && recorded.WellFormed
+#guard sameHeld (contentIn memo "r") (some (.ref (pl "xs")))
+#guard evalInt cx.toRelSetting actual (len (deref "r")) == some 2
+#guard evalInt cx.toRelSetting actual (atOffset 0) == some 3
+#guard evalInt cx.toRelSetting actual (atOffset 1) == some 7
+#guard factBad recorded a (val a [])
+
+end EqualExtents
+
+/-! ## An entry selection whose index depends on a returned field
+
+The entry array has one slot, the exit array two. The returned field bt
+controls either the first range of a later bound or the index directly.
+The state describing the entry frame has no root for that field. -/
+
+namespace LaterIndex
+
+def arrayTy := T.ref (T.arr u64)
+def ctx : PlaceCtx stSetting.toRelSetting :=
+  { params := [("p", arrayTy)], written := ["p"], results := [("result", T.insn)] }
+def slot (i : String) : Term := .index (.deref (.entry (n "p"))) (n i)
+def ranges : Stated :=
+  .range
+    { name := "bounds"
+      binders := [{ var := "i", lo := lit 0, hi := n "bt" }, { var := "j", lo := lit 0, hi := slot "i" }]
+      guards := [], concl := [.cmp .le (lit 0) (n "j")] }
+def direct : Stated := .rel (.cmp .le (lit 0) (slot "bt"))
+def post (s : Stated) : Ensures := { route := some OnRoute.rRoute, body := s }
+def fSig (s : Stated) : EntrySig stSetting :=
+  { fn := "f", params := [("p", arrayTy, true)], ctx,
+    contract := { params := ["p"], result := "result", requires := [], ensures := [post s] } }
+def old := arrV [2]
+def a : ArrivalAt stSetting :=
+  { arrive [("p", .ref (pl "xs")), ("xs", .owned old)] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def v := witness a [("entry p^", old)]
+def enter (s : Stated) := entryFrame stSetting (fSig s) a
+def st (s : Stated) := stateAtEntry stSetting (fSig s)
+def addField (f : RelFrame stSetting.toRelSetting) (k : Int) : RelFrame stSetting.toRelSetting :=
+  { f with roots := entryOf "bt" u64 (o k) :: f.roots }
+def allocated (s : Stated) (index : String) : Bool :=
+  (owedAtEntry (fSig s).contract).any fun
+    | ([], .defined .postcondition 0 t) => t.beq (slot index) && !t.definedIn setting (enter s)
+    | _ => false
+def described (s : Stated) : Bool :=
+  (modelsProblems (st s) (enter s) v).isEmpty &&
+    (modelsProblems (st s) (addField (enter s) 1) v).contains "the name bt"
+
+#guard (routeFailure setting ctx OnRoute.rRoute).isNone
+#guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition ranges).isNone
+#guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition direct).isNone
+#guard described ranges && described direct
+#guard allocated ranges "i" && allocated direct "bt"
+#guard ((enter ranges).lookup "bt").isNone
+#guard decideStated setting (addField (enter ranges) 1) ranges
+#guard !decideStated setting (addField (enter ranges) 2) ranges
+#guard (slot "bt").definedIn setting (addField (enter direct) 0)
+#guard !(slot "bt").definedIn setting (addField (enter direct) 1)
+
+def now := storeOf [("p", .ref (pl "xs")), ("xs", .owned (arrV [5, 6]))]
+def returned (r : Owned) :=
+  returnFrame stSetting [entryOf "p" arrayTy (.ref (pl "xs"))] (entryOf "result" T.insn (.owned r))
+    a.entry now a.history
+def selected (s : Stated) (k : Int) : Bool :=
+  decideStated setting (returned (branch k 6)) ((post s).atResult "result").1
+
+#guard selected ranges 1 && !selected ranges 2
+#guard selected direct 0 && !selected direct 1
+#guard evalInt setting (returned (branch 2 6)) (.index (deref "p") (lit 1)) == some 6
+#guard evalRel setting (returned (jump 4)) (.isV (n "result") false "Branch") == some false
+#guard (owedAtExit (fSig ranges).contract { mayHold := some [0] } false (fun _ => some 1)).isEmpty
+
+end LaterIndex
+
 end StateCounter
