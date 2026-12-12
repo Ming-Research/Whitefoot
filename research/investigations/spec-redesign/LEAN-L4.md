@@ -786,6 +786,25 @@ emptied node the release meets it ends the handle of an object no value gave
 up; `ExitsWalkTheirType`'s first clause excludes it. Each instance's
 correction is the construct table's to give; none changes `spec/next/`.
 
+### Block F's cover (#929)
+
+Can a resolved write change roots in a realized run? [REF-1] replaces the
+referent step with the path the variable names before [EFF-2] attributes the
+access. In the model, `resolve` keeps the step in a binding's path when no
+holder has that name. At a whole binding `selStep` can then follow a stored
+reference. The question is whether that binding can hold such a reference
+when the machine reaches a write and the running frame agrees.
+
+`unresolvedWrite` in `proof/Fixtures/OwnershipCounterexamples.lean` tries a
+call with one read entry. The machine copies the reference it reads to a
+binding that leaves scope in that node, then writes through the binding in
+the next node. The comparison is between the step's recorded access and the
+declared row. Discard this instance if any program premise fails, any step
+fails to realize its node, the frame disagrees before the write, the run
+does not finish or the caller's binding is not written. A write there with
+those premises and no write entry would refute the shared statement for
+this model. The event graph is not an example of Whitefoot source.
+
 ### Block D's instances: captured symbols, the self transfer and what a node's events write
 
 Found by item 817's research into `RowEventsAgree`, `GotoStepAgrees` and
