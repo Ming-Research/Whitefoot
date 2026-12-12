@@ -3291,6 +3291,26 @@ make. The examples above still describe the uncorrected conditions.
   Check the pair independently of program admission, so rejecting the
   graph cannot mask an omitted protection in the invariant.
 
+In `OwnProofs/Interface.lean`, compute `writeEntryPlaces` once per frame
+of the pair. Check coverage, reference protection, liveness and destination
+separation together for each upper write. Keep the call witness, resume
+state lookup and absence of prepared references outside that traversal.
+The upper list can be empty, as in `interveningRead`. Keep each clause
+testable on its own, as in `Fixtures/OwnershipCounterexamples.lean`.
+
+The proposed helper for #1144 fixes the waiting activation, its row
+selections, live bindings, valid references with their targets and bases,
+and the saved destination with its return condition. If every new write
+is covered by some old write, all four checks should carry over. By
+`ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
+descendant has the same root and inherits coverage. If it were a strict
+prefix of a target, its ancestor would be one too (`machineRel` in
+`Interface/Relations.lean`). Coverage of a range base also propagates
+back to the ancestor, even for an empty range. `ov_apart_of_covers`
+preserves separation from the fixed destination. Prove this first for
+one write and then for the list. Establishing that a particular transfer
+meets these hypotheses still belongs to the step proof.
+
 Two parallel implementations exercise the same call boundary. In #930
 the [loop-cover comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48999746639)
 at `1ad2c5f24` let a field's parent receive the result. The
