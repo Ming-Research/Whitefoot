@@ -36,11 +36,13 @@ private theorem set_other (n : Machine P) (t : Strand P) (ne : s ≠ t.id) :
 private theorem set_self_lookup (h : n.strand? t.id = some x) :
     (n.setStrand t).strand? t.id = some t := by
   simp only [Machine.setStrand, Machine.strand?] at *
+  revert h
   induction n.strands with
-  | nil => contradiction
+  | nil => intro h; contradiction
   | cons b bs ih =>
+    intro h
     cases e : b.id == t.id with
-    | true => simp [e, List.find?_cons]
+    | true => simp only [List.map_cons, e, ite_true, List.find?_cons, beq_self_eq_true]
     | false =>
       simp only [List.map_cons, List.find?_cons, e, Bool.false_eq_true, ite_false] at h ⊢
       exact ih h
@@ -79,7 +81,7 @@ theorem Turn.install (a : Turn J V m x) {added : List (Strand P)}
         have hr := extended hs old
         rw [hr] at hb
         cases hb
-        exact .inl ⟨old, fun eq => e (eq.trans upd.id.symm)⟩
+        exact .inl ⟨rfl, fun eq => e (eq.trans upd.id.symm)⟩
 
 theorem Turn.put (a : Turn J V m x) (g : Growth J V m n x.origin)
     (life : Life m n) (hs : n.strands = m.strands)
@@ -112,7 +114,8 @@ theorem Turn.go (a : Turn J V m x) (q : Quiet m n) {pt : P}
   unfold Strand.goto
   split
   · rename_i f rest e
-    apply a.quiet q same within _ empty
+    refine a.quiet (t := { t with frames := { f with point := pt } :: rest })
+      q same within ?_ empty
     intro g hg
     have frames := a.loc.frames
     rw [← fs, e] at frames
