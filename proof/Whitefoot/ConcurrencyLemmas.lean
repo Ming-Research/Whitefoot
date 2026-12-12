@@ -22,7 +22,8 @@ join them:
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
 - the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`,
+  and the five inputs to the nested join in `ConcurrencyProof/MemberJoin.lean`.
 
 #494, the model of calls and effects, adds two steps of the host: the
 production of a host call's outcome, and the termination. When it merges they
@@ -846,6 +847,16 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     exact step ▸ keep turn
 
 end
+
+/-- A column of returned copies in member order, retaining absent marks.
+Each link uses exactly the two starts of the child's contribution proof.
+The first execution starts from the identity or absence, the other from
+the value left by the preceding member. -/
+def Family.CopyChain (T : Owned → Prop) (f : Family) :
+    List (Option Held) → Option Held → Option Held → Prop
+  | [], current, last => last = current
+  | copy :: rest, current, last =>
+    ∃ next, f.Leaves T f.initialCopy current copy next ∧ Family.CopyChain T f rest next last
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. A child stepping inside the site is for #1034. -/

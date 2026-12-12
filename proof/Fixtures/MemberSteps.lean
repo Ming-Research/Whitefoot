@@ -618,4 +618,24 @@ def copyAccesses (c : Script) (sched : List StrandId) (cl : Cell) : Bool :=
 
 end NestedField
 
+/-! ## Returned copies in member order -/
+
+example (w : Option Held) : Family.CopyChain u8Values addFamily [] w w := rfl
+
+example : Family.CopyChain u8Values (.mark (u8 1)) [none, some (.owned (u8 1)), none]
+    none (some (.owned (u8 1))) := by
+  exact ⟨none, Or.inr ⟨rfl, rfl⟩, some (.owned (u8 1)), Or.inl ⟨rfl, rfl⟩,
+    some (.owned (u8 1)), Or.inr ⟨rfl, rfl⟩, rfl⟩
+
+example : Family.CopyChain u8Values addFamily [some (.owned (u8 1)), some (.owned (u8 2))]
+    (some (.owned (u8 7))) (some (.owned (u8 10))) := by
+  exact ⟨some (.owned (u8 8)), ⟨u8 1, ⟨1, rfl⟩, rfl, rfl⟩,
+    some (.owned (u8 10)), ⟨u8 2, ⟨2, rfl⟩, rfl, rfl⟩, rfl⟩
+
+example : ¬ Family.CopyChain u8Values (.mark (u8 1)) [none] none (some (.owned (u8 1))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy]
+
+example : ¬ Family.CopyChain u8Values addFamily [none] (some (.owned (u8 7))) (some (.owned (u8 7))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy, addFamily]
+
 end Probe.MemberSteps
