@@ -1,26 +1,25 @@
-# Hosted cold-build pairs for #851. Remove after reading the pilot logs.
+# Hosted assignment comparison for #851. Removed after reading the logs.
 name: tmp-merge-jobs
 on:
   push:
     branches: ['work-*', 'wf-try/work-*/call/*']
+    paths: ['.github/workflows/tmp-merge-jobs.yml']
 permissions:
   contents: read
 env:
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
 jobs:
-  linux:
+  assignment:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {group: unit, shard: 3/4, order: 'base off'}
-          - {group: corpus, shard: receipts, order: 'off base'}
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare both cold builds
+      - name: Build once for both assignments
         run: |
           nproc
           grep -m 1 'model name' /proc/cpuinfo
@@ -29,43 +28,39 @@ jobs:
           sh .github/host-toolchain.sh start
           cargo fetch --locked --manifest-path compiler/Cargo.toml
           sudo sysctl -w kernel.core_pattern=core
+          make -C compiler test-build-unit
           sh .github/host-toolchain.sh wait
-      - name: Build and run the same part twice
+      - name: Use the gate's test runner with only the partition changed
         env:
-          GROUP: ${{ matrix.group }}
-          SHARD: ${{ matrix.shard }}
-          ORDER: ${{ matrix.order }}
+          PART: ${{ matrix.part }}
         run: |
           set -eu
-          for arm in $ORDER; do
-            echo "=== $GROUP $SHARD $arm ==="
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
+          original="$PWD/.github/shard-tests.pl"
+          grouped="$RUNNER_TEMP/grouped.pl"
+          sed '/^sub partition {$/,/^}$/d' "$original" > "$grouped"
+          cat >> "$grouped" <<'PERL'
+
+          sub partition {
+              my ($names, $index, $count) = @_;
+              die "expected four parts" unless $count == 4;
+              my @names = sort { $a cmp $b } @$names;
+              my @chosen;
+              for my $p (0 .. $#names) {
+                  my $name = $names[$p];
+                  my $part = 1 + $p % $count;
+                  $part = 1 if $name =~ /^driver::tests::(?:kernel_corpus|property_table|relation_formation|redundancy_corpus)::/;
+                  $part = 2 if $name =~ /^driver::pinned_repairs::/;
+                  push @chosen, $name if $part == $index;
+              }
+              return @chosen;
+          }
+          PERL
+          order="base grouped"
+          if (( PART % 2 == 0 )); then order="grouped base"; fi
+          for arm in $order; do
+            runner="$original"
+            if [ "$arm" = grouped ]; then runner="$grouped"; fi
+            echo "=== $PART $arm ==="
             export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot-$arm"
-            test ! -e "$CARGO_TARGET_DIR"
-            unset CARGO_PROFILE_GATE_LTO
-            if [ "$arm" = off ]; then export CARGO_PROFILE_GATE_LTO=off; fi
-            make check-group GROUP="$GROUP" SHARD="$SHARD"
-          done
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Compare the Windows corpus builds
-        shell: bash
-        run: |
-          set -eu
-          powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name"
-          rustc -vV
-          echo "Logical processors: $NUMBER_OF_PROCESSORS"
-          if [ "$NUMBER_OF_PROCESSORS" -le 2 ]; then exit 0; fi
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          for arm in all two; do
-            echo "=== Windows $arm ==="
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
-            test ! -e "$CARGO_TARGET_DIR"
-            unset CARGO_BUILD_JOBS
-            if [ "$arm" = two ]; then export CARGO_BUILD_JOBS=2; fi
-            perl .github/run-check.pl windows-corpus-build cargo test \
-              --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus --no-run
+            make -C compiler test-unit SHARD="$PART/4" SHARD_RUN="perl $runner"
           done
