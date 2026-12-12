@@ -1794,6 +1794,31 @@ struct and that a payload steps from a non-storage type. For the
 latter, the variant lookup in `stepTy` supplies the declared field and
 `Query.holds` requires an aggregate with the selected tag at the call.
 
+#### Call arguments with the atomic update record
+
+On `d6258a941`, which merged `25245cd16`, [proof and static passed](https://github.com/Ming-Research/Whitefoot/actions/runs/48979533611).
+The first unrealized step for `replaceThenPassPayload eitherWord` was
+what function 0, node 1 leaves. The same field still existed and the
+callee's first disagreement was unchanged. With `eitherWindow`, every
+step realized its node, the frames agreed and the exit was 0. All five
+ill-typed field projections above failed argument typing. The ordinary
+pair's field passed, and the ring's first word still had type `u64`.
+
+The merged `callArgsMatch` takes both stores and the row events.
+For a consuming update, `accessMatches` checks the mark and destination
+and `updateArgMatches` compares the first argument with the value
+recorded at the marked access. The remaining arguments use the same
+checks as an ordinary call. In both `updateUnderRef` and `updateWhole`,
+the target was empty while the callee ran. The runs realized every
+step and exited with 0. The row, stack and static validity checks
+reported no disagreement, including on return to the caller.
+
+Lean checked `checked_call`, `CheckedCall.values` and
+`EntryBindings.agree` together on this revision. Applying them still
+requires proving the actual reference selections satisfy `ReferenceAt`
+and the callee's row entries satisfy `rowsApartHeld`. Both
+`CallEntryAgrees` and `ReturnAgrees` remain open.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
@@ -2273,13 +2298,15 @@ it stay in agreement (`SuspendedFramesAgree`). The callee's frame agrees with
 its entry state: its activation is new, so it has no binding but its
 parameters and their entry bindings (a lemma that a strand's activation
 counter is above every activation the store holds); an owned argument fits
-its parameter's type (`callArgsMatch`); a reference argument selects, within
-its bounds (`locHolds`), a place that holds a value of the parameter's type
-at a typed position, from the caller's fit, `callsTyped` and the typed
-positions of the caller's own references, or, rooted at a named constant,
-from the constants premise and `callsTyped`, which also gives each reference
-parameter's own holder its fit (conjunct 6); the entries are apart
-(`refArgsApart`, `OverlapSound`). The clause for the caller as a waiting
+its parameter's type (`callArgsMatch`); a reference argument matches its
+static location (`locHolds`) and its exact selection, with bounds and
+new payload selections checked in the store at the call (`argsMatch`).
+To prove that each selected place exists, has the required type and
+holds a fitting value, use `callsTyped` with the caller's fit and the
+typed positions of its references, or with the constants premise for a
+named constant. A range needs these facts for each element and distinct
+slots of its base. Prove the entries apart using `refArgsApart` and the
+path argument of `OverlapSound`. The clause for the caller as a waiting
 frame: cover from `callArgsMatch`, `writesFromRows` and `rowsCover`;
 liveness from the analysis refusing an argument rooted at a binding it holds
 dead, and `programArgsApart` keeping a consumed argument apart from the
