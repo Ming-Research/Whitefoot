@@ -1322,6 +1322,212 @@ def wholeArgsApart (L : Lowered) : Bool :=
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
 
+/-! ## A loop head entered with a description a later round changed
+
+`StaticValidityIsRefValid`, `ValidReferenceExists`'s premise and the frame
+invariant, through the analysis. A loop head took its entering edges'
+description of a reference variable only in the first round of the header
+summaries; from the second round on, the summary of the round before stood
+in its place. So what an earlier loop's summary, or an enclosing loop's,
+added to the entering description after the first round never reached the
+head: an ended validity, or another target.
+
+`afterLoop`: `r = &w[1]`, a loop whose body takes the last element of `w`,
+which ends `r` [OP-10], then a second loop whose head reads `r^`. In the
+first round the first loop's head holds `r` valid, and so does the edge that
+leaves it for the second loop; the first loop's summary then ends `r`, and
+the second round's entering edge of the second loop holds `r` invalid, which
+the second loop's summary of the first round replaced. The program was
+accepted, and its run reads the slot the take emptied.
+
+`insideLoop`: `r = &a`, an outer loop whose body holds an inner loop that
+reads `r^` and then rebinds `r = &b`. The outer summary gains `b` in the
+first round; the inner head kept its first round's `a` alone. On the second
+arrival at the inner head `r` holds `b`, which no location of the head's
+description selects.
+
+A header's state now reads what its entering edges deliver in every round,
+and joins it with what its backedges added in the rounds before
+(`enterHolders`), which is all its summary keeps (`headerHolders`,
+`keepHolders`): `afterLoop` is refused at the read [REF-2], and `insideLoop`'s
+inner head holds both targets and its run is clean. -/
+
+/-- `r = &w[1]`; a loop that takes `w`'s last element once; a loop whose head
+reads `r^`. -/
+def afterLoop : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("more", "bool", .own), ("r", "u64", .ref), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 4 0 [some (u 1), some (u 2), none, none])))] [1],
+        nd [.init "more" (.leaf (lit (bool true))), .formRef "r" (at_ "w" [.index "Slots<u64>" 1])] [2],
+        nd [.branch (B "more")] [3, 4],
+        nd [.pop (B "w") "y", .assign (B "more") (.leaf (lit (bool false))), .scopeExit [["y"]]] [] (some 2),
+        nd [.read (via "r"), .branch (B "more")] [5, 6],
+        nd [] [] (some 4),
+        nd [.scopeExit [["w", "more", "r"]]] [7],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &a`; an outer loop, run twice, whose body holds an inner loop whose
+head reads `r^`, and then `r = &b`. -/
+def insideLoop : Lowered :=
+  { prog := [{
+      locals := [("a", "u64", .own), ("b", "u64", .own), ("more", "bool", .own), ("first", "bool", .own),
+        ("inner", "bool", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2)))] [1],
+        nd [.init "more" (.leaf (lit (bool true))), .init "first" (.leaf (lit (bool true))),
+            .init "inner" (.leaf (lit (bool false))), .formRef "r" (B "a")] [2],
+        nd [.branch (B "more")] [3, 8],
+        nd [.read (via "r"), .branch (B "inner")] [4, 5],
+        nd [] [] (some 3),
+        nd [.formRef "r" (B "b"), .branch (B "first")] [6, 7],
+        nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.scopeExit [["a", "b", "more", "first", "inner", "r"]]] [9],
+        nd [retStatus 0] []] }] }
+
+/-- The roots of the locations the analysis's state on entry to `pt` gives
+reference variable `x`. -/
+def rootsAt (L : Lowered) (pt : Pt) (x : String) : List String :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a =>
+      ((a.holders.find? (·.name == x)).map fun h => h.targets.map fun l =>
+        match l.root with
+        | .binding y => y
+        | .refParam y => "^" ++ y
+        | .constant y => "const " ++ y
+        | .state y => "state " ++ y).getD []
+    | none => []
+  | none => []
+
+/-- The model's rejections of a program, each as its rule and node. -/
+def rejectionsOf (L : Lowered) : List String :=
+  (checkOwnership cells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+#guard !validAt afterLoop 0 2 "r" && !validAt afterLoop 0 4 "r"
+#eval expectEq "afterLoop: the model's rejections" (rejectionsOf afterLoop) ["REF-2 at node 4"]
+#guard (unsettledIn cells afterLoop).isEmpty
+
+#guard premisesHold insideLoop
+#eval expectEq "insideLoop: the roots of r at the outer head" (rootsAt insideLoop (0, 2) "r") ["a", "b"]
+#eval expectEq "insideLoop: the roots of r at the inner head" (rootsAt insideLoop (0, 3) "r") ["a", "b"]
+#eval expectEq "insideLoop: its run's exit and findings"
+  (let r := checkRun insideLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+
+/-! ## A loop head at a body's entry node
+
+The frame invariant, through the analysis. The state on entry to node 0 was
+the entry state alone, whatever returned to it: a backedge to node 0
+delivered its description of a reference variable to no state. `walk(p, q)`
+branches on `p^` at its entry node, and its body rebinds `p = &q^` and
+continues. On the second arrival `p` holds `q`'s target, and the state there
+gave `p` its own entry target alone. The entry state is now joined with the
+summary of a header at node 0 as any header's entering description is
+(`enterHolders`): the state gives `p` both targets, and the run is clean. -/
+
+/-- `walk(&x, &y)`, where `walk(p, q)`'s entry node branches on `p^` and its
+body rebinds `p = &q^` and returns to it. -/
+def entryLoop : Lowered :=
+  { prog := [{
+      locals := [("x", "bool", .own), ("y", "bool", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (bool true))), .init "y" (.leaf (lit (bool false)))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "bool", .ref), ("q", "bool", .ref)], row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (via "p")] [1, 2],
+        nd [.formRef "p" (via "q")] [] (some 0),
+        nd [.scopeExit [["p", "q"]]] [3],
+        nd [retUnit] []] }] }
+
+#guard premisesHold entryLoop
+#eval expectEq "entryLoop: the roots of p at walk's entry node" (rootsAt entryLoop (1, 0) "p") ["^p", "^q"]
+#eval expectEq "entryLoop: its run's exit and findings"
+  (let r := checkRun entryLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+
+/-! ## The remaining node of an owner whose type lacks drop
+
+`NodropNeverReleased`. `b = move g.0` consumes the one field of `g: Guard`, a
+type that lacks drop. A consumption out of a field consumes the whole owner
+[WIN-3], and [PROV-7] refuses it only for a part it leaves that lacks drop;
+it leaves none here, so the program is accepted and its run is clean. The
+node's releases (`nodeReleases`) hold the owner's remaining node, of type
+`Guard`, which the statement as first written says has drop. The statement
+now excepts the remaining node of an owner a consumption out of a field
+consumes, the last of that consumption's releases (`siblingReleases`). -/
+
+/-- `g: Guard`, then `b = move g.0`. -/
+def shellOfLinear : Lowered :=
+  { prog := [{
+      locals := [("g", "Guard", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "g" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "b" (.leaf (mv (at_ "g" [.field 0]))), .scopeExit []] [2],
+        nd [.scopeExit [["g", "b"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The types of the releases node `pt` owes, in the state the analysis gives
+on entry to it. -/
+def releaseTypes (L : Lowered) (pt : Pt) : List T :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
+    | some a, some node => (nodeReleases (ctxAt cells (L.pr pt.1) b pt.2) a node.evs).1.map (·.2)
+    | _, _ => []
+  | none => []
+
+#guard premisesHold shellOfLinear
+#eval expectEq "shellOfLinear: its run's exit and findings"
+  (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+#eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
+#guard !cells.drop "Guard"
+
+/-- Whether each release node `pt` owes is of a type that has drop or is the
+remaining node of the owner of a consumption out of a field among its
+events' operands, the last of that consumption's releases
+(`siblingReleases`): `NodropNeverReleased`'s conclusion at the node. -/
+def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
+    | some a, some node =>
+      let c := ctxAt cells (L.pr pt.1) b pt.2
+      (nodeReleases c a node.evs).1.all fun lt =>
+        cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
+          match l with
+          | .use p .move => (siblingReleases c p).getLast? == some lt
+          | _ => false
+    | _, _ => false
+  | none => false
+
+#guard dropOrOwner shellOfLinear (0, 1)
+
+/-- `h: Keeper`, a type that lacks drop because its field 0 does, then
+`t = move h.0` and `t` destructured whole. The consumption leaves the box,
+which has drop, and the owner's remaining node is of type `Keeper`: the
+excepted release is not only that of an owner whose own declaration lacks
+drop. -/
+def shellOfKeeper : Lowered :=
+  { prog := [{
+      locals := [("h", "Keeper", .own), ("t", "Ticket", .own), ("n", "u64", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (strct [u 7]), lit (boxed (u 1))])] [1],
+        nd [.init "t" (.leaf (mv (at_ "h" [.field 0]))), .scopeExit []] [2],
+        nd [.destructure (mv (B "t")) [("n", 0)] [], .scopeExit []] [3],
+        nd [.scopeExit [["h", "t", "n"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold shellOfKeeper
+#eval expectEq "shellOfKeeper: its run's exit and findings"
+  (let r := checkRun shellOfKeeper; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+#eval expectEq "shellOfKeeper: the types node 1 releases" (releaseTypes shellOfKeeper (0, 1)) ["Box<u64>", "Keeper"]
+#guard !cells.drop "Keeper"
+#guard dropOrOwner shellOfKeeper (0, 1)
+
 /-! ## Places the overlap judgment separates that select overlapping storage
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
