@@ -39,9 +39,6 @@ def forceBool {α : Type} (b : Bool) (k : Bool → α) : α :=
   | true => k true
   | false => k false
 
-/-- Whether a set of the model holds the two-symbol string `(i, j)`. -/
-def T2 (f : F2) (i j : Nat) : Bool := (f.two.getD i 0).testBit j
-
 /-- A set of strings of at most two lookahead symbols as numbers: whether it
 holds the empty string, the mask of its one-symbol strings, its two-symbol
 strings, `(i, j)` at bit `w * i + j`, the one-symbol mask with bit `i` at bit

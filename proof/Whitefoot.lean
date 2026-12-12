@@ -34,6 +34,12 @@ import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
 import Whitefoot.SyntaxProof.GrammarData
 import Whitefoot.SyntaxProof.TablesCert
+import Whitefoot.SyntaxProof.TablesFirstCheck
+import Whitefoot.SyntaxProof.TablesFollowCheck
+import Whitefoot.SyntaxProof.TablesArmsCheck
+import Whitefoot.SyntaxProof.TablesBits
+import Whitefoot.SyntaxProof.TablesPacked
+import Whitefoot.SyntaxProof.TablesModel
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.Shape
 import Whitefoot.SyntaxProof.Select
