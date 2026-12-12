@@ -4178,6 +4178,94 @@ def tripleRange : Body T := {
 
 #guard !callsTyped tripleCells [tripleRange]
 
+/-! ## Selecting from a page and taking the last slot -/
+
+def pagePath (next : StepR T) : RPlace T :=
+  at_ "w" [.page "Paged<u64>" 0, next]
+
+def pageRead (next : StepR T) : Lowered :=
+  { prog := [{
+      locals := [("w", "Paged<u64>", .own)]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.read (pagePath next)] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The first page holds the initialized slot. An element index reaches
+it, but another page selection has no descriptor to read. -/
+def pageSelection (next : StepR T) (element : Bool) : Bool :=
+  let L := pageRead next
+  match L.prog[0]?, stepAt L (0, 1) with
+  | some b, some (m, f, res) =>
+    let q := (Place.binding f.act "w").below [Layout.slots, 0]
+    let page := at_ "w" [.page "Paged<u64>" 0]
+    selPlaces cells id m.store f.act page == [q] && m.store.holds q &&
+      match resolvePlace cells b id m.store f.act (pagePath next), res with
+      | some (.one p), .ok _ _ _ => element && p == q
+      | none, .stuck _ => !element
+      | _, _ => false
+  | _, _ => false
+
+#guard pageSelection (.index "Range<u64>" 0) true
+#guard pageSelection (.page "Paged<u64>" 0) false
+#guard premisesHold (pageRead (.index "Range<u64>" 0))
+#guard missesOnly (pageRead (.page "Paged<u64>" 0)) ["callsTyped"]
+
+def pagePathBody : Body T := { locals := [("w", "Paged<u64>", .own)] }
+
+#guard stepsTyped cells pagePathBody (pagePath (.index "Range<u64>" 0))
+#guard !stepsTyped cells pagePathBody (pagePath (.page "Paged<u64>" 0))
+#guard !stepsTyped cells pagePathBody (at_ "w" [.range "Paged<u64>" 0 1, .page "Paged<u64>" 0])
+
+-- The storage tag can agree even when the base lacks that selector.
+def slotsBody : Body T := { locals := [("w", "Slots<u64>", .own)] }
+
+#guard !stepsTyped cells slotsBody (at_ "w" [.page "Slots<u64>" 0])
+#guard !stepsTyped cells slotsBody (at_ "w" [.segment "Slots<u64>" 0])
+#guard !stepsTyped cells slotsBody (at_ "w" [.segAll "Slots<u64>"])
+#guard stepsTyped segCells slotsBody (at_ "w" [.segment "Slots<u64>" 0, .index "Range<u64>" 0])
+#guard stepsTyped segCells slotsBody (at_ "w" [.segAll "Slots<u64>"])
+#guard !stepsTyped segCells slotsBody (at_ "w" [.segAll "Slots<u64>", .segment "Slots<u64>" 0])
+
+def popBody (t : T) (p : RPlace T := B "w") : Body T :=
+  { locals := [("w", t, .own), ("x", "u64", .own)]
+    nodes := [nd [.pop p "x"] []] }
+
+/-- The same three descriptor words in a struct and a window. Only
+the window has the slot the lowered row tries to consume. -/
+def popResult (t : T) (v : Owned) (occupied : Bool) : Bool :=
+  let b := { popBody t with nodes := [
+    nd [.init "w" (.leaf (lit v))] [1],
+    nd [.pop (B "w") "x"] [2],
+    nd [.scopeExit [["w", "x"]]] [3],
+    nd [retStatus 0] []] }
+  let L : Lowered := { prog := [b] }
+  fitsTy tripleCells t v && accepted tripleCells L.pr L.prog &&
+    match stepAt L (0, 1) with
+    | some (m, f, res) =>
+      let w := Place.binding f.act "w"
+      let slot := w.below [Layout.slots, 0]
+      selPlaces tripleCells id m.store f.act (at_ "w" [.part t .last]) == [slot] &&
+        m.store.holds slot == occupied &&
+        match res with
+        | .stuck _ => !occupied
+        | .ok s _ _ => occupied && !s.holds slot && wordAt s w Layout.len == some 0 &&
+          (s.root? (.binding f.act "x")).any (fun h => natOf h == 7)
+    | none => false
+
+#guard popResult "Slots<u64>" (full [u 7]) true
+#guard popResult "Triple" (strct [u 1, u 1, u 0]) false
+#guard callsTyped tripleCells [popBody "Slots<u64>"]
+#guard callsTyped tripleCells [popBody "Ring<u64>"]
+#guard callsTyped tripleCells [popBody "Paged<u64>"]
+#guard callsTyped tripleCells [{ popBody "Slots<u64>" (at_ "w" [.deref]) with
+  locals := [("w", "Slots<u64>", .ref), ("x", "u64", .own)] }]
+#guard !callsTyped tripleCells [popBody "Triple"]
+#guard !callsTyped tripleCells [popBody "Array<u64>"]
+#guard !callsTyped tripleCells [popBody "Slots<u64>" (at_ "w" [.deref])]
+#guard !callsTyped tripleCells [popBody "Paged<u64>" (at_ "w" [.page "Paged<u64>" 0])]
+
 /-- Reaching through an ordinary parameter binding uses its held reference.
 The internal entry target instead needs the parameter's row entry. -/
 def entrySlotBody : Body T := { params := [("r", "Range<u64>", .ref)] }
