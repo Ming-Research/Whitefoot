@@ -1332,7 +1332,7 @@ cells and valuation. They do not prove the quantified run premises.
   passes the judgment and the fixture's program premises, and each step
   realizes its node. The check expecting `namesFormed` alone to exclude it
   found no missed premise (also on `8e3e593e7`, run 48963176620).
-  [TYPE-6] refuses a redeclaration in that parameter scope. The proposed
+  [TYPE-6] refuses a redeclaration in that parameter scope. The shared
   premise requires distinct parameter names within each body.
 * `passCoveredRange` passes a range described by a loop header's cover.
   Its steps realize their nodes and its frames agree. `repeatedRangeSlot`
@@ -1342,7 +1342,7 @@ cells and valuation. They do not prove the quantified run premises.
   two equal lists. The check expecting the step at function 0, node 4 to
   fail `stepLeaves` found no unrealized step. The callee's range violates
   `rangesWellFormed`. [REF-1] passes the reference the variable holds.
-  The proposed check keeps the location and bound tests and also compares
+  The call check keeps the location and bound tests and also compares
   the passed selection with the actual argument's base and ordered places,
   as `boundRefsHeld` does for a formation.
 
@@ -1360,7 +1360,7 @@ step's type to map an offset to a slot. Both steps yield the same element
 type, and checking the argument against the selection computed with that
 step would reproduce its slot choice. [OP-4] reads the base's Subscript
 cell [TYPE-12], whose map must select initialized storage [WIN-1].
-The proposed correction reuses `stepsTyped` when typing reference
+The call check reuses `stepsTyped` when typing reference
 arguments. An offset among elements a range step has already selected
 does not consult a storage descriptor.
 
@@ -1387,6 +1387,26 @@ checks, disagreed at function 1, node 0 and got stuck on the read.
   the field number. A word has no such field [MSR-1]. The control
   `ringLenArg` reads the ring's length and exits with 0. The proposed
   correction checks the measure and its base in call typing.
+
+On `d0d6b6a12` (run 48967446680), the guards for duplicate parameters,
+repeated and reversed range elements and the two ring subscript types
+gave their expected results, as did the rebinding and offset controls.
+The `proof` job still failed. The two calls above still passed the
+premises and step checks. Two further results distinguish the time of a
+check from the place it checks.
+
+* In `popThenPass`, a node removes the last element from a window of
+  length 3 and passes an element by reference. Index 1 still names an
+  occupied slot and the program exits with 0. Index 2 passes the bound
+  on entry to the node but names the vacated slot at the call. All
+  steps realized their nodes, the frame first disagreed at function 1,
+  node 0, and the read got stuck. The bound on the argument path needs
+  the store at the call, after the removal.
+* `ringSlotsArg` used the slot aggregate as a word measure. The program
+  missed no premise. The parameter already failed its type's shape at
+  callee entry. The first unrealized step was the callee's own step at
+  function 1, node 0, after the call. The separate case without a read
+  did not run in this job because its body update failed to parse.
 
 ## Block H's proofs: the method for item 942
 
