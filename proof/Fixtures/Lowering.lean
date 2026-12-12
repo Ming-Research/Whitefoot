@@ -41,6 +41,7 @@ structure TRow where
   ring : Bool := false
   rangeKind : Option RangeKind := none
   pageSize : Nat := 0
+  segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
   releaseAction : Bool := false
@@ -107,6 +108,7 @@ def cells : TypeCells T where
   rangeKind t := (row t).rangeKind
   pageSize t := (row t).pageSize
   segmentExtent _ _ _ := none
+  segmented t := (row t).segmented
   handle t := (row t).handle
   primitive t := (row t).primitive
   releaseAction t := (row t).releaseAction

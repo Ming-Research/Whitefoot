@@ -241,12 +241,30 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
 
+-- spec REF-4 2052a12aafd414e3
+-- spec REF-4 570895ebd6543f08
+/-- The bases of each segment index, selector `all` and page selection a
+formation newly writes: a segment index and `all` go over a run of segments
+(`segmented`), and a page selection over paged storage (a positive
+`pageSize`); a step over any other base is REF-4's rejection. -/
+def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (writtenSteps c p).2.findSome? fun
+    | .segment t _ | .segAll t =>
+      if c.tc.segmented t then none
+      else some (c.reject "REF-4" "a segment index or `all` over a base that is no run of segments")
+    | .page t _ =>
+      if 0 < c.tc.pageSize t then none
+      else some (c.reject "REF-4" "a page selection over a base that is not paged")
+    | _ => none
+
 /-- The checks of a formation of a reference to a written place, made
 wherever the formation is written, a call argument included [REF-4]: it names
 no reference variable as storage, its holder is valid and its root live, each
-newly written payload step has its variant fact, and each newly written range
-step its obligations. A bare reference variable written with its referent
-step, which passes that reference, is the formation of the same path. -/
+newly written payload step has its variant fact, each newly written range
+step its obligations, and each newly written segment index, `all` and page
+selection a base of its kind. A bare reference variable written with its
+referent step, which passes that reference, is the formation of the same
+path. -/
 def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   match refToRefRejection c p with
   | some x => some x
@@ -256,7 +274,10 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
     | none =>
       match payloadRejection c (resolve st p) p with
       | some x => some x
-      | none => rangeRejection c st p
+      | none =>
+        match rangeRejection c st p with
+        | some x => some x
+        | none => selectorRejection c p
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=

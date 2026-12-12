@@ -45,7 +45,10 @@ the type has no place under it [TYPE-1]; `releaseAction` says whether the
 type's own release action does work, apart from its owned parts: ending a
 handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
-from boundary `i` to boundary `i + 1` [OP-4]. -/
+from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
+type is such a run, whose Subscript value is `segment offset`, so that a segment
+index and the selector `all` go over it [REF-4]; a type is paged, so that a page
+selection goes over it, where its `pageSize` is positive. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   drop : Ty → Bool
@@ -57,6 +60,7 @@ structure TypeCells (Ty : Type) where
   rangeKind : Ty → Option RangeKind
   pageSize : Ty → Nat
   segmentExtent : Ty → Owned → Nat → Option (Nat × Nat)
+  segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
   releaseAction : Ty → Bool
