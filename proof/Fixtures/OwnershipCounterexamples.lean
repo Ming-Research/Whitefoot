@@ -3033,10 +3033,40 @@ def checkRebuild (what : String) (L : Lowered) (ends : List Nat) : IO Unit := do
 #eval checkRebuild "staged owner" stagedRebuild []
 #eval expectEq "frame agreement before and after releasing the old owner"
   (trailAt stagedRebuild (0, 2)) [(1, true), (0, true)]
+#guard (match stepAt stagedRebuild (0, 3) with
+  | some (m, f, _) => m.store.get? ⟨.binding f.act "h", [0]⟩ == some (.owned (boxed (u 1)))
+  | none => false)
 #eval checkRebuild "two staged owners" (rebuildTwice true) [0, 1, 2]
 #guard unformedNodes (rebuildTwice false) == [(0, 4)]
 #eval checkRebuild "nested, next row" (nestedRebuild true) [0, 1, 2, 3]
 #guard unformedNodes (nestedRebuild false) == [(0, 8)]
+
+/-- Only a write of the moved field's owner at or after the move conflicts
+with its pending release. A whole move leaves nothing to release. -/
+private def reuseAllowed (events : List (Ev T)) : Bool :=
+  let b : Body T := { locals := [("h", "Holder", .own), ("x", "Box<u64>", .own)], nodes := [] }
+  releasesBeforeReuse (ctxAt cells (fun _ _ => false) b 0) events
+
+#guard reuseAllowed [.init "h" (.agg false 0 [lit (boxed (u 1))]),
+  .init "x" (.leaf (mv (at_ "h" [.field 0])))]
+#guard reuseAllowed [.assign (B "h") (.leaf (mv (B "h")))]
+
+/-- The middle field's own remaining parts come between its siblings,
+also when the outer value is an enum. The last release is the owner. -/
+private def middleMoveOrder (payload : Bool) : Bool :=
+  let fields := ["Shared", "BoxHandle", "Shared"]
+  let tc : TypeCells T := { cells with
+    fields := fun t => if t == "Three" then fields else cells.fields t
+    variants := fun t => if t == "Choice" then [[], fields] else cells.variants t }
+  let t := if payload then "Choice" else "Three"
+  let b : Body T := { locals := [("h", t, .own)], nodes := [] }
+  let part : Nat → StepR T := if payload then StepR.payload 1 else StepR.field
+  siblingReleases (ctxAt tc (fun _ _ => false) b 0) (at_ "h" [part 1, .field 0]) ==
+    [(.path (at_ "h" [part 0]), "Shared"), (.path (at_ "h" [part 1, .field 1]), "Shared"),
+     (.path (at_ "h" [part 2]), "Shared"), (bindingLoc "h", t)]
+
+#guard middleMoveOrder false
+#guard middleMoveOrder true
 
 /-! ## A self transfer that goes on at a scope exit
 
