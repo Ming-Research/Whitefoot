@@ -584,7 +584,16 @@ def transferAfterWrite (v : Owned) : Lowered :=
 def transferGood := transferAfterWrite (u 4)
 def transferMisfit := transferAfterWrite (strct [])
 
-#guard runPremises transferGood && runPremises transferMisfit
+#eval expectNone "ownership at transfer" (rejectionsOf transferGood ++ premisesMissed transferGood)
+#eval expectEq "transfer node form" (unformedNodes transferGood) []
+#guard programFormed cells transferGood.pr transferGood.prog
+#guard programArgsApart cells transferGood.pr transferGood.prog
+#eval expectNone "ordinary transfer run" ((checkRun transferGood).findings.map Prod.snd)
+#eval expectNone "transfer realization" ((checkRun transferMisfit).of "realizes")
+#eval expectEq "transfer exits" ((checkRun transferGood).exit, (checkRun transferMisfit).exit)
+  (some 0, some 0)
+#guard runPremises transferGood
+#guard runPremises transferMisfit
 #eval expectNone "transfer with preceding writes" (boundaryFailures transferGood ++ boundaryFailures transferMisfit)
 #eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
   (some (true, [(true, true), (true, true)], []))
