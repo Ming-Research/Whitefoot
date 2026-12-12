@@ -70,12 +70,19 @@ def resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAcces
     | some (.part _ _) => [wordRead pre Layout.len, wordRead pre Layout.head, wordRead pre Layout.cap]
     | _ => []
 
-/-- The accesses of an operand: its resolution, then a read of a bare place
-or a consumption. -/
-def leafAccesses (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
+/-- The private owner of the remainder of binding x consumed at event k. -/
+def restName (k : Nat) (x : String) : String := s!"$rest{k}_{x}"
+
+/-- The accesses of an operand, including moving the remaining owner. -/
+def leafAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Leaf Ty → List (SAccess Ty)
   | .lit _ => []
   | .use p .bare => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
-  | .use p .move => resolveAccesses c st p ++ [⟨.consume, resolve st p⟩]
+  | .use p .move =>
+    let rest : List (SAccess Ty) :=
+      match ownRoot c p, p.steps with
+      | some x, _ :: _ => [⟨.consume, [bindingLoc x]⟩, ⟨.write, [bindingLoc (restName k x)]⟩]
+      | _, _ => []
+    resolveAccesses c st p ++ [⟨.consume, resolve st p⟩] ++ rest
 
 /-- The temporary a node's step puts a value in that its control releases. -/
 def tempName (kind : String) (i : Nat) : String := s!"${kind}{i}"
@@ -120,8 +127,10 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
   | _, _ => []
 
 /-- The parts the owner of a consumed operand leaves [WIN-3]. -/
-def leafSiblings (c : Ctx Ty) : Leaf Ty → List (Loc Ty × Ty)
-  | .use p .move => siblingReleases c p
+def leafSiblings (c : Ctx Ty) (k : Nat) : Leaf Ty → List (Loc Ty × Ty)
+  | .use p .move => (siblingReleases c p).map fun
+    | (.path ⟨.binding x, s⟩, t) => (.path ⟨.binding (restName k x), s⟩, t)
+    | other => other
   | _ => []
 
 /-- The releases a node's step owes besides an edge's: the parts a
@@ -133,10 +142,10 @@ arm's or destructuring's `..` covers [OWN-13]; each with its type. The event
 is the node's at index `k`, which names its temporaries, so no two events of
 a node fill one. -/
 def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc Ty × Ty)
-  | .init _ s => s.leaves.flatMap (leafSiblings c)
+  | .init _ s => s.leaves.flatMap (leafSiblings c k)
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
-    let parts := s.leaves.flatMap (leafSiblings c)
+    let parts := s.leaves.flatMap (leafSiblings c k)
     match targetJudgment c st' p, c.body.placeTy c.tc p with
     | .displaces, some t => parts ++ [(bindingLoc (tempName "old" k), t)]
     | _, _ => parts
@@ -146,21 +155,21 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
         let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
         cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
-    leafSiblings c l ++ covered
+    leafSiblings c k l ++ covered
   | .destructure l _ cov =>
     let covered : List (Loc Ty × Ty) :=
       if l.consumes then
         let fs := ((leafTy c l).map c.tc.fields).getD []
         cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
       else []
-    leafSiblings c l ++ covered
+    leafSiblings c k l ++ covered
   | .call _ args _ _ _ => args.flatMap fun
-    | .own l => leafSiblings c l
+    | .own l => leafSiblings c k l
     | .ref _ => []
-  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafSiblings c)
-  | .share _ s _ => s.leaves.flatMap (leafSiblings c)
+  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafSiblings c k)
+  | .share _ s _ => s.leaves.flatMap (leafSiblings c k)
   | .update _ _ args _ => args.flatMap fun
-    | .own l => leafSiblings c l
+    | .own l => leafSiblings c k l
     | .ref _ => []
   | _ => []
 
@@ -181,18 +190,18 @@ into its parameter, and a reference also into the binding that keeps the
 target the next activation is passed (`entryName`). The event is the node's
 at index `k`, which names its temporaries (`evTempReleases`). -/
 def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
-  | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
+  | .init x s => s.leaves.flatMap (leafAccesses c st k) ++ [⟨.write, [bindingLoc x]⟩]
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
     let old : List (SAccess Ty) :=
       match targetJudgment c st' p with
       | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" k)]⟩]
       | _ => []
-    s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
+    s.leaves.flatMap (leafAccesses c st k) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
   | .update p _ args _ =>
     resolveAccesses c st p ++ [⟨if targetConsumed c p then .consume else .read, resolve st p⟩] ++
       args.flatMap fun
-        | .own l => leafAccesses c st l
+        | .own l => leafAccesses c st k l
         | .ref q => resolveAccesses c st q
   | .swap p q =>
     resolveAccesses c st p ++ resolveAccesses c st q ++
@@ -207,17 +216,17 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
   | .branch p => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
   | .selectRef p _ bs => resolveAccesses c st p ++ bs.map fun (x, _) => ⟨.write, [bindingLoc x]⟩
   | .select l _ bs cov =>
-    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
+    leafAccesses c st k l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
       (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
   | .destructure l bs cov =>
-    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
+    leafAccesses c st k l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
       (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
   | .call _ args _ _ tail =>
     (args.flatMap fun
-      | .own l => leafAccesses c st l
+      | .own l => leafAccesses c st k l
       | .ref p => resolveAccesses c st p) ++
     (if tail then (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)]⟩ else [])
-  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafAccesses c st)
+  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafAccesses c st k)
   | .storeRef _ _ => []
   | .pop b x =>
     let ls := resolve st b
@@ -228,7 +237,7 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
          | some t => ls.map (·.extend [.part t .last])
          | none => []⟩,
        ⟨.write, [bindingLoc x]⟩, ⟨.write, ls.map (·.extend [.measure Layout.len])⟩]
-  | .share _ s _ => s.leaves.flatMap (leafAccesses c st)
+  | .share _ s _ => s.leaves.flatMap (leafAccesses c st k)
   | .scopeExit _ => []
   | .transfer _ n =>
     (List.range n).flatMap fun i =>

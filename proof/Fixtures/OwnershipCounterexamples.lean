@@ -1803,7 +1803,7 @@ def walkOnShell : Lowered :=
     patch := [((0, 3), patchRow (fun _ v => v) fun c =>
       match c with
       | .scopeExit ends rel n =>
-        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
+        .scopeExit ends (rel.map fun (q, w) => if q == Place.binding ([], 0) (restName 0 "r") then (q, walkOrFirst w) else (q, w)) n
       | c => c)] }
 
 #guard premisesHold walkOnShell
