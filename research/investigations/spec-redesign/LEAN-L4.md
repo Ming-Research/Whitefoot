@@ -493,10 +493,10 @@ statements read of code:
   gives (`stepLeaves`). For a reference it holds or passes, `locHolds`
   checks the [OP-4] and [REF-4] bounds of the location's known prefix.
   - every reference the step writes into a whole root belongs to its own
-    activation (`refBindsMatch`). Each reference formation and self-tail
-    argument capture matches both a static location and the exact selection
-    at the source read, including any earlier rebinding in the row
-    (`resolveInRow`). A loop head's cover alone would allow every place
+    activation (`refBindsMatch`). Each named formation has a matching
+    record in order, checked against the static locations of that event
+    and the selection at its source read, even when a later binding
+    replaces it (`formedRefs`, `bindingPrefix`). A loop head's cover alone would allow every place
     under its anchor without fixing a range's length or an index's bound.
     `formationStep` checks each storage index [OP-4] and each range end
     [REF-4] against the selection at that step. An index into a captured
@@ -504,13 +504,14 @@ statements read of code:
     For storage, [the writes around the formation](#a-storage-exchange-and-a-slice-in-one-row)
     determine which store supplies the descriptor.
     Only a transfer may copy a reference the step read or consumed unchanged.
-  - after the row, each self-tail reference temporary holds the selection
-    recorded for it in that row (`tailArgsHeld`) [REF-1, FN-10]. A join
+  - after the row, each self-tail reference temporary has a fresh record
+    and holds the selection resolved at capture (`tailArgsHeld`)
+    [REF-1, REF-4, FN-10]. A join
     can give the argument locations from both edges. The binding at capture
     determines which selection the run passed, including an empty range's
     base.
-  - each reference variable has a record for every formation and holds
-    its last recorded selection after the step (`boundRefsHeld`). A value
+  - every formation succeeds and each reference variable holds
+    its last selected reference after the step (`boundRefsHeld`). A value
     write in place of a reference records no binding, even when a later
     formation leaves the right reference in the store.
   - a call's or an update's argument values are owned values that fit their
@@ -1028,11 +1029,11 @@ formation. Their correction follows the recommendation of item 820's question
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
-| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` judges only the references recorded, and `fitsIn` judges own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
+| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` then judged only the references recorded, and `fitsIn` judged own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
-| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a formation or selection binds exactly what the formed place selects when read (`refBindMatches`, `resolveInRow`), and the variable keeps its last recorded selection (`boundRefsHeld`) [REF-1] |
+| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a formation or selection binds exactly what the formed place selects when read (`refBindsMatch`, `formedRefs`), and the variable keeps its last recorded selection (`boundRefsHeld`) [REF-1] |
 
 ### Block H's corrections
 
@@ -1986,13 +1987,12 @@ transfer (`tailCallsTransfer`).
 To distinguish matching a static location from matching the actual
 argument, `otherRangeBase` has two branches that bind `r` to different
 empty ranges before joining. Both bases are possible in the analysis.
-Only the one selected on this run may be captured. The corrected
-`refBindMatches` uses `capturedRef?` to identify the argument by its
-temporary and checks both the static location and the actual targets and
-base. The ordinary copy check still applies when a transfer moves a
-temporary into its parameter. The shared check in
-`stepActs` requires an ordinary write for the reference temporary and
-permits a claim on the scalar temporary in the same row.
+Only the one selected on this run may be captured. `refBindMatches`
+checks the static location. `tailArgsHeld` checks the actual targets
+and base. The ordinary copy check still applies when a transfer moves a
+temporary into its parameter. In `stepActs`, `capturedRef?` identifies
+the reference temporary that needs an ordinary write. A scalar temporary
+in the same row may still use a claim.
 
 #### A referent step in a call or update argument
 
@@ -2029,16 +2029,11 @@ capturing `q` failed the check of what function 1 node 4 left. Changing
 only the first argument temporary to hold `p` let every step through.
 The control that captured before rebinding passed.
 
-`refBindsMatchRev` walks the row backwards. At the write of an argument
-temporary, the remaining records are the preceding events, newest first.
-`rowSelection` finds the latest binding of the argument's reference
-variable there and uses its incoming value if the row has left it alone.
-Between reading that variable and writing the temporary, the call only
-writes other argument temporaries, whose names are reserved. A later
-rebinding cannot change the selection. At the end of the row, `tailArgsHeld`
-compares the temporary with its own recorded selection. It starts with no
-incoming binding for the temporary, so a previous capture cannot supply
-the record. Resolving the source again in the final store would instead
+`refsBefore` resolves the bindings preceding the call, newest first for
+lookup. `tailArgsHeld` resolves the argument against those selections,
+using the incoming binding for a name the row has yet to bind. It also
+compares the temporary with its own recorded selection. `recordedSelection`
+searches only this row, so a previous row cannot supply the record. Resolving the source again in the final store would instead
 see a later rebinding. To check that boundary,
 `rebindAtCapture false false` captures first and then rebinds `r`.
 It tests the shared premises alone, since `tailCallsTransfer` separately
@@ -2055,14 +2050,13 @@ accepted `a` for both plain references and empty ranges. Only the second
 formation was changed. In both runs the temporary matched `s`. Rebinding
 `r` again after forming `s` also caused a correct execution to fail.
 
-`formationAt?` pairs each binding record with the corresponding formation
-of that variable, using the number of earlier bindings of the same root.
-The static state there determines the possible locations. For the actual
-selection, `refBindMatches` skips the destination writes back to the source
-reads (`evAccesses`). This lets `r = &r^` read the old `r` and lets a later
-alias see the new one. The recorded selection includes the base even when
-both ranges have no elements. `boundRefsHeld` checks the number of records
-and compares the final value with the last record. The two formations of
+`formedRefs` pairs each formation's selection with the event prefix
+ending there. `boundTargets` uses this prefix to find its static
+locations. `eventRefs` resolves all the binders of one event against the
+same earlier selections, so `r = &r^` reads the old `r` and a later alias
+sees the new one. `refBindsMatch` consumes the named records in order
+and checks the base even when both ranges have no elements.
+`boundRefsHeld` compares the final value with the last selection. The two formations of
 `r` through `s` exercise a wrong first binding and a missing first record
 that the second write would otherwise hide.
 
@@ -2077,12 +2071,12 @@ used `lenOf` on the written `r^` in the incoming store, which reads
 `a.len`. The fixture checks the incoming length, the read of `b.len`,
 the captured base and the element count separately from the clause.
 
-`resolveInRow` follows the binding visible at formation. The page case
-of `selStep` takes the descriptor at that place and returns it as the
-range's base. `refBindMatches` checks that base and the selected elements,
-and `boundRefsHeld` checks the last binding against the resulting store.
-The page clause uses `capturedPageLength` at the captured base in the
-output store. The statement concerns a formation that ends the row.
+`formationBase` follows the bindings visible at the final formation.
+The page case of `selStep` takes the descriptor at that place and returns
+the place as the range's base. `refBindsMatch` checks that base and the
+selected elements, and `boundRefsHeld` checks the last selection against
+the resulting store. The page clause identifies the base through the
+preceding events and reads its length word in the output store. The statement concerns a formation that ends the row.
 Only the reference binding is written after the page read, so the
 descriptor there still gives the length at formation, including any
 [earlier exchange](#a-storage-exchange-and-a-slice-in-one-row).
@@ -2101,7 +2095,7 @@ to the row. At the second formation the source has only one element.
 anchor passes `locHolds`, yet the length is one where
 `RangeLenIsDifference` requires two.
 
-For each range step, `refBindMatches` and `argsMatch` use `resolveInRow`
+For each range step, named formations and arguments use `resolvePlaceWith`
 with `formationStep` to check the upper bound against the actual selection
 before applying `selStep` [REF-4]. `Sel.len?` reads the length of a
 range's captured list or the selected storage's length word. This also
@@ -2139,10 +2133,13 @@ In `directSliceAfterSwap` an exchange shortens the array from two
 elements to one. The literal slice `a[2..2]` has an exact path, so
 the failed bound is also visible to `frameAgrees` on the raw result.
 
-Counting accesses in that prefix locates the remaining accesses in
-execution order. If the prefix left the words alone, the input gives
-their values. Otherwise the output gives them when the suffix left
-them alone. A later exchange alone therefore cannot change a bound
+`refsBefore` counts the accesses of each preceding event with
+`evAccesses`. `accessesMatch` pairs them with the actual accesses in
+order. For a formation before the end of the row, if the prefix left
+the words alone, the input gives their values. Otherwise the output
+gives them when the suffix left them alone. A final formation writes
+only the reference bindings, so it can read the descriptor directly
+from the output. A later exchange alone therefore cannot change a bound
 already checked. An unrelated exchange leaves the selection unchanged.
 
 With a write on each side, both boundary lengths can be two and the
@@ -2468,13 +2465,10 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- For `RangeLenIsDifference`, the formation binds what `resolveInRow` selects
-  (`refBindMatches`, `boundRefsHeld`). A range over one place has `hi - lo`
-  elements by `selStep`. Over a range reference's elements use
-  [the bound at formation](#a-slice-formed-after-shortening-a-covered-range)
-  to show that `take` after `drop` gives all `hi - lo` elements.
-  For a page, use the output descriptor at the captured base in `selStep` to
-  obtain the length in [the page clause](#a-page-formed-after-rebinding-its-source).
+- `RangeLenIsDifference` uses the
+  [selection at formation](#which-binding-does-the-length-check-see-1078)
+  and the [descriptor after earlier writes](#a-storage-exchange-and-a-slice-in-one-row).
+  An entry fact about a reference can describe a longer selection.
 - `ResolveAgreesWithConcretize`: that lemma for the first event's places
   (`accessRejection`), an invariant of the analysis that every holder is a
   reference-declared variable, and lemmas of concretization over
@@ -2557,7 +2551,7 @@ on `6a5ab196f`.
   At that revision only the common prefix of length one realized the
   row. The machine took both elements for the longer prefix, but
   `boundRefsHeld` read the original store and refused the result.
-  With `resolveInRow`, both slices use the new binding and the guards
+  With `formedRefs`, both slices use the new binding and the guards
   require both runs to realize every step.
 - `ringFormation` uses offset zero with head one. Both tags meet the
   program and step checks. With the ring's tag the frames agree. With
@@ -2676,6 +2670,166 @@ in part 2 and `dropLast` in part 4. `FirstEventReady` quantifies over
 the entire first event's `Ev.places` even on a stuck row. It requires
 a valid holder through each reference and a live root for an owned
 projection. A whole binding may be reinitialized.
+
+### Which binding does the length check see? (#1078)
+
+In `sliceAfterRebind`, keep the actual result of node 2 and repeat
+`boundRefsHeld` and `stepLeaves` with just the input binding of `r`
+replaced by its value after the first formation. The second formation
+writes only `s`, so the output still supplies that value of `r`.
+If the old binding accounts for the disagreement, both checks will
+accept the one-element result with either input, and accept the
+two-element result only with the replacement. Any other answer rules
+out that explanation on this example. This comparison does not test
+whether replacing the input store would be correct for other events.
+
+In [48994868150](https://github.com/Ming-Research/Whitefoot/actions/runs/48994868150/job/150697587694)
+on `bc424deab`, both comparisons passed in
+`proof/Fixtures/OwnershipCounterexamples.lean` (`sliceChecks`). The original
+input binding of `r` accounts for the refusal of the two-element result
+in this row. The run failed only at the theorem table, which required the
+still absent `Kernel.rangeLenIsDifference`. The comparison is retired
+because the existing `sliceAfterRebind` guards already exercise both
+runs and the changed input is not the machine's entry store.
+
+That version of the example missed the realization premise of
+`RangeLenIsDifference`. With the binding order of `formedRefs` in
+`a579ff934`, the two-element example now has a positive realization
+guard. Does the length judgment also read the new binding?
+
+Compare page zero of a one-element window with page zero after rebinding
+the same reference to a two-element window. If the page clause reads
+the right length, both realized steps will have a result as long as the
+base it names (the fixture page size is four). For a loop-carried range
+described by a cover, shorten two elements to one and then request one
+or two elements in the same node. If the bound on the written base
+holds at formation, no realized step with true bounds can deliver one
+element for the second request. Check the program premises, the actual
+lowered steps, the queries at the node and the lengths independently.
+
+On `648c166df`, [48999424458](https://github.com/Ming-Research/Whitefoot/actions/runs/48999424458/job/150712339150)
+reported both disagreements in `proof/Fixtures/OwnershipCounterexamples.lean`.
+The program checks passed and `checkRun` reported no findings for either
+pair. The theorem table also reported the missing proof while its last
+formation argument was being adapted to the new binding order.
+
+- In `pageAfterRebind`, changing the target of the first binding from
+  `a` to `b` changed the page's size from one to two. The statement's
+  `lenOf` still gave one in both runs. The page clause in
+  `proof/Whitefoot/OwnStatements.lean` read the written base in the
+  node's entry store, before the rebinding.
+- In `sliceAfterShortening`, the two requests both returned one element.
+  The guards checked the cover at node 4 and the listed facts there.
+  `rangeRejection` asks about the written base for a cover. At entry
+  both upper bounds hold of `cur`, but after the first event only the
+  smaller one does. `ProvesHolds` in `proof/Whitefoot/Realizes.lean`
+  interprets queries at entry. In that run `Lowered.pr` supplied the
+  same facts even before `cur` was bound, so the fixture checked them
+  only at node 4. The [shared shortening fixture](#a-slice-formed-after-shortening-a-covered-range)
+  names the source `r`, gives the length queries at the nodes using them
+  and checks the facts throughout the run.
+
+To test whether a later binding hides an invalid formation, repeat both
+prefix requests with a final legal one-element binding of the same
+destination. Only the two-element requests should fail `boundRefsHeld`,
+with or without that last event. In
+[49001903397](https://github.com/Ming-Research/Whitefoot/actions/runs/49001903397/job/150720397380)
+on `311cc81c0`, both two-element requests passed that check and had no
+unrealized step. Both one-element controls passed. The page comparison
+again read one instead of two after the change of target.
+
+The shared formation check now uses `formationStep` before taking a
+slice of an element list. It compares the requested upper endpoint
+with the input length. `formedRefs` keeps each result, so requiring
+every formation to succeed also covers earlier bindings of the same
+name. The machine still takes the available elements. The fixture
+checks that a request for two produces one and fails realization at
+node 4. A premise local to the length theorem would have left that
+step admissible to other proofs.
+
+#### Empty slices and two bindings of the same name
+
+After shortening to one element, compare `[1..1]` with `[2..2]`.
+Both lower to empty lists. Only the first upper endpoint is in bounds
+[REF-4], so checking the output length alone would miss the second.
+
+In `pageAfterTwoBindings`, bind `r` first to `a`, then to `b`, then
+take its page in that same node. Change only the first write to put
+`b` in `r` both times. Both executions should leave the same two-element
+page and meet the final binding check. If the check on the recorded
+writes compares each of them with the last binding, it will refuse
+the faithful execution and admit the changed one [REF-1].
+
+On `6d9de44eb`, [the earlier model](https://github.com/Ming-Research/Whitefoot/actions/runs/49008409762/job/150741407042)
+admitted both empty slices at node 4. On `380c2428a`,
+[the formation check](https://github.com/Ming-Research/Whitefoot/actions/runs/49008412863/job/150741415360)
+admitted only `[1..1]`. Both machine results still had length zero.
+In that second run, both page executions satisfied `boundRefsHeld` and
+gave a page and base of length two. Only the changed execution passed
+`refBindsMatch`. The faithful one failed at node 3.
+
+`refBindsMatch` now pairs each named write with the event prefix ending
+at its formation. For the two writes of `r`, `boundTargets` therefore
+sees `a` and then `b`. The final store is still checked against the last
+binding. Self-tail argument temporaries and transfer copies use the full
+node, since neither has a named formation.
+
+#### Replaced writes through a cover
+
+Does checking each write against its own static location suffice when
+the location is a cover? In `coveredWrites`, node 4 starts with two
+elements of `a` in `r`. Bind `r` twice to its own slice `[0..2]`,
+then restore the two elements directly from `a`. Compare the faithful
+row with three changes to the first write alone. Keep only the first
+element, reverse the elements, or change the base under the same anchor.
+The second write should repeat the first selection and the last write
+should restore the original one. The combined fixture checks the facts
+throughout the run, including those used at node 4.
+
+If the record check already rejects the shorter write, the suspected
+omission for a covered re-slice is absent. The same-length comparisons
+test whether the record also preserves order and base [REF-1, REF-4].
+
+On `b2befae94`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49010567750/job/150748457231)
+failed because `refBindsMatch` accepted all four rows at node 4.
+In each row the second write repeated the first and the final store
+passed `boundRefsHeld`. The static cover admitted all three changes.
+
+`refBindsMatch` now keeps the selection of each formation alongside
+the event prefix used for its static check. Both the record check and
+the final store check use `eventRefs` to resolve each event against the
+preceding bindings. On `5bf345c80`, [the same four cases](https://github.com/Ming-Research/Whitefoot/actions/runs/49011294651/job/150750992073)
+passed. The faithful row realized every step. Each changed row first
+failed at node 4, including the two that kept the original length.
+All four final stores still passed `boundRefsHeld`.
+
+#### A slice written directly in an argument
+
+REF-4 includes a call argument. Would the bound still be checked if
+the slice were passed directly instead of being bound to a name?
+In `sliceArgument`, function 1 receives a two-element range. At node 4
+it shortens the covered range `cur` to one element and passes
+`cur^[0..hi]` to an ordinary call, an update or a self-tail call.
+Compare endpoints one and two. In each case check that the formation
+of `cur` succeeds and the lowered argument or argument temporary holds
+one element. The argument check should pass only for endpoint one.
+If it already rejects two in any case, that path does not exhibit the
+reported omission. This argument fixture checks the facts at the node
+under study only.
+
+On `16a0cea9f`, [49006151949](https://github.com/Ming-Research/Whitefoot/actions/runs/49006151949/job/150734116135)
+showed the same result for all three calls. The one-element controls
+passed. Each two-element request passed the argument check and left
+no unrealized step, although the argument held only one element.
+All six lowered programs returned status zero.
+
+`argsMatch` and `tailArgsHeld` use the same `formationStep` as named
+bindings. An ordinary call or update ends the node, so its output store
+holds the new `cur`. A self-tail call uses the bindings preceding the
+capture, since its source can be rebound later in that row. In both
+cases the upper endpoint is checked before selecting the elements.
+The static location checks in the input store and the comparison with
+the passed selection still apply.
 
 ### Where to supply the missing facts
 
@@ -2799,15 +2953,16 @@ a range's base. A cover contains each target and its descendants.
 A further referent step cannot leave that cover because the original
 targets hold owned values and no part of an owned value is a reference.
 
+For REF-4, `RangeLength.lean` recovers the last binding from
+`boundRefsHeld` and separates its final step from the base resolved
+after all preceding events. For both exact paths and covers, a range
+over storage has one place per offset. For a re-slice, the bound
+checked on the selected elements ensures that dropping `lo` leaves
+at least `hi - lo` elements. A page takes its extent from the length
+word of the descriptor of that same selected base.
+
 The following proof strategies remain to be verified in the other parts.
 
-- For REF-4, `rangeRejection` and `ProvesHolds` give the order of the
-  endpoints. For both exact paths and covers use the upper bound on the
-  [selection at formation](#a-slice-formed-after-shortening-a-covered-range)
-  from `refBindMatches`. The written base may have changed since row entry.
-  `boundRefsHeld` connects the last recorded binding to the resulting
-  store. For a page, `capturedPageLength` reads the output descriptor at
-  [the base captured by `selStep`](#a-page-formed-after-rebinding-its-source).
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
   `CreationsWalkTheirType` when a creation appends to `walks`. The
@@ -3411,7 +3566,7 @@ argument and resume-edge corrections.
   passed as storage, and the selection check with a range parameter
   receiving the storage instead of the page it holds.
   It also compares each reference with the selection in the store
-  the row leaves, using `resolveInRow` with `formationStep` for
+  the row leaves, using `resolvePlaceWith` with `formationStep` for
   [index bounds](#a-ring-index-after-an-exchange) and
   [range bounds](#a-slice-formed-after-shortening-a-covered-range)
   and `Held.selects` for the place or the base and ordered slots.
@@ -3420,9 +3575,9 @@ argument and resume-edge corrections.
   consumed during evaluation apart from each reference argument.
   `callArgsMatch` uses this comparison for ordinary calls and for the
   remaining arguments after the old value of an update.
-* For a self-tail call, `refBindMatches` checks the selection at capture
-  and `tailArgsHeld` checks that the temporary still holds the recorded
-  reference. `otherTemporary` first fails realization at function 1
+* For a self-tail call, `refBindMatches` checks the static location
+  and `tailArgsHeld` checks the selection at capture and the recorded
+  reference in the temporary. `otherTemporary` first fails realization at function 1
   node 1, when preparing the call. The shared `nodeFormed` requires a
   transfer alone in its node. Both composite programs have exactly one
   unformed node, function 1 node 2. Checking declarations alone would
@@ -3522,15 +3677,14 @@ binding resolution in the argument store only at nodes ending in a call
 or update. This tests whether `capturedCall` detects the later r being
 read when s is bound.
 
-In the combined model, `formationAt?` pairs each recorded binding with
-its formation. `refBindsMatch` checks each against its static location
-and the selection at the source read. `rowSelection` uses the preceding
-bindings, falling back to the entry store for references they have yet
-to bind. All payload binders of one event see the same preceding selections.
-`boundRefsHeld` checks the binding count and compares each final reference
-with its last recorded selection. The call checks its arguments against
-the references in the store left by the row. No intermediate machine
-state is needed.
+In the combined model, `formedRefs` gives each binding its event prefix
+and selection. `refBindsMatch` pairs each write with the corresponding
+binding. `resolvePlaceWith` uses preceding selections and reads the
+entry store for references they have yet to bind. All payload binders
+of one event see the same preceding selections. `boundRefsHeld` checks
+that every formation succeeded and compares each final reference with
+its last selection. The call checks its arguments against the references
+in the store left by the row.
 
 Run 48991535441 on `9f2343fbb` passed both proof and static. The same
 fixtures gave `(true, true)` for the ordinary row and `(false, true)` for

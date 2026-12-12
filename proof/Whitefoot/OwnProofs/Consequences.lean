@@ -288,7 +288,7 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
     | nil => exact h
     | cons step rest =>
       cases step <;> try exact h
-      simp only [resolvePlace, resolveInRow, rowSelection] at h
+      simp only [resolvePlace, resolvePlaceWith, List.find?] at h
       split at h
       · change rest.foldl (ovStep tc v s)
           (selStep tc v s (.one ⟨.binding act x, []⟩) .deref) = some sel
@@ -505,7 +505,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  obtain ⟨_, hx⟩ := refBindsMatch_mem (stepLeaves_parts hleaves).1 hmem
+  obtain ⟨_, hx⟩ := refBindsMatch_record (stepLeaves_parts hleaves).1 hmem
   cases r with
   | binding a x =>
     unfold refBindMatches at hx

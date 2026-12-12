@@ -503,44 +503,52 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
+/-- Every recorded binding passed the location check on a prefix of this
+node. Transfer copies still use the accesses of the entire row. -/
+theorem refBindsMatch_record {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {r : Root} {ts : List Place} {base : Option Place}
+    {refs : List PendingRef}
+    (h : refBindsMatch c val st act st0 evs rows refs = true) (hm : RowEvent.refBind r ts base ∈ rows) :
+    ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true := by
+  suffices ∀ (xs : List RowEvent) (pending : List PendingRef),
+      refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending xs = true →
+      RowEvent.refBind r ts base ∈ xs →
+      ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true by
+    unfold refBindsMatch at h
+    exact this rows _ h hm
+  intro xs
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    intro pending ok mem
+    cases x with
+    | access => exact ih pending ok (by simpa using mem)
+    | refBind =>
+      simp only [refWritesMatch] at ok
+      split at ok
+      · contradiction
+      · obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp ok
+        rcases List.mem_cons.mp mem with eq | later
+        · cases eq
+          exact ⟨_, here⟩
+        · exact ih _ rest later
+
 /-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
-    refBindsMatch c val st store act st0 node.evs evs = true ∧ boundRefsHeld store act node.evs evs = true ∧
+    let refs := formedRefs c val st store act st0 node.evs evs
+    refBindsMatch c val st act st0 node.evs evs refs = true ∧
+      boundRefsHeld c val st act st0 node.evs store refs = true ∧
       callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c store act st0 node.evs evs = true := by
+      tailArgsHeld c val st store act st0 node.evs evs = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
-
-/-- Each binding is checked with its preceding records and the row's
-accesses, which locate writes to the selected storage. -/
-theorem refBindsMatch_mem {c : Ctx Ty} {val : Valuation} {st store : Store} {act : ActId}
-    {st0 : AState Ty} {es : List (Ev Ty)} {rows : List RowEvent}
-    {r : Root} {ts : List Place} {base : Option Place}
-    (h : refBindsMatch c val st store act st0 es rows = true)
-    (hm : RowEvent.refBind r ts base ∈ rows) :
-    ∃ earlier, refBindMatches c val st store act st0 es (RowEvent.accesses rows) earlier r ts base = true := by
-  obtain ⟨later, earlier, he⟩ := List.append_of_mem (List.mem_reverse.mpr hm)
-  unfold refBindsMatch at h
-  rw [he] at h
-  clear he
-  refine ⟨earlier, ?_⟩
-  induction later with
-  | nil =>
-    rw [List.nil_append, refBindsMatchRev, Bool.and_eq_true] at h
-    exact h.1
-  | cons e later ih =>
-    rw [List.cons_append] at h
-    cases e with
-    | access _ _ => exact ih h
-    | refBind _ _ _ =>
-      rw [refBindsMatchRev, Bool.and_eq_true] at h
-      exact ih h.2
 
 /-- The conjunct of `RealizesProgram` that keeps the captured symbols the
 frames' agreement reads (`CapturesKept`). -/
