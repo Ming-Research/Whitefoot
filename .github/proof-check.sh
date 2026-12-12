@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+if [[ -n ${PROOF_CHECK:-} && ${WHITEFOOT_PROOF_CACHE_TEST_CHILD:-} != 1 ]]; then
+    WHITEFOOT_PROOF_CACHE_TEST_CHILD=1 bash .github/test-proof-cache.sh || exit "$?"
+fi
+
 # The six stages that check the Lean models of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
