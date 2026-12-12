@@ -2983,6 +2983,27 @@ resulting limit in a normal Windows I/O job. Record the reason if the
 40-second budget stays. The nightly run on main verifies the enforced
 verdict.
 
+The [December 12 comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442)
+ran the two workflow commands on fresh machines with runner image
+`20261207.335.1`. Both commands used the same pinned Clang and reported
+Rust 1.100.1.
+
+| Diagnostic | CPU model from the log | Stage time (s) |
+|---|---|---:|
+| [Original 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890483) | EPYC 9V45 | 10.61 |
+| [Original 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890574) | EPYC 9V45 | 11.76 |
+| [Reduced 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890239) | EPYC 7763 | 3.63 |
+| [Reduced 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890543) | EPYC 9V74 | 4.05 |
+
+Both reduced runs printed the CPU model and the Rust version. Their
+slowest time was 6.56 seconds below the fastest original run. The CPU
+models differ between arms, so the stage totals do not isolate the CPU
+effect. In both original runs the interval from the end of the Rust
+version output to the stage exit was over seven seconds. The reduced jobs
+finished that part in about half a second. The reduced maximum of 4.05
+seconds gives 5.0625 seconds at 1.25 times the maximum. Rounding up to
+5-second steps and applying the floor gives a budget of 10 seconds.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
