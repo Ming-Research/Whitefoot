@@ -1550,7 +1550,7 @@ the tree file.
 
 This piece proves its lexer lemma from `formAt`'s definition. The
 composition supplies the lexical and segmentation theorems from
-`Lexer.lean` to `renderParseInverse_of`.
+`Lexer.lean` to `RenderInv.renderParseInverse_of`.
 
 A run of a graph record's rows that holds no module row is no graph record
 on its own. The proof extends such a run until it holds one:

@@ -53,7 +53,7 @@ theorem renderLexes : RenderLexes :=
   renderLexes_of grammarDataLiteral grammarTablesBounded firstSound loweringExact
 
 theorem renderParseInverse : RenderParseInverse :=
-  renderParseInverse_of renderLexes lexShaped lexDeterministic segmentsPartition
+  RenderInv.renderParseInverse_of renderLexes lexShaped lexDeterministic segmentsPartition
     recognitionExact grammarUnambiguous
 
 theorem workedExampleCanonical : WorkedExampleCanonical :=
