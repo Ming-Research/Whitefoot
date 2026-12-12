@@ -1232,7 +1232,7 @@ example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCalle
   refine ⟨0, via "q" [.field 0], .path (rp "p"), by decide, by decide, ?_⟩
   split
   · exact ⟨via "q", .path (rp "q"), Place.binding ([], 0) "y",
-      by decide, by decide, by decide, by decide⟩
+      rfl, by decide, by decide, by decide⟩
   · rename_i h
     exact (h (by decide)).elim
 
