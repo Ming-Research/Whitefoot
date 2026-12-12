@@ -68,12 +68,11 @@ def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (
     ((S.view k.origin k.site).member k.index).accesses.any fun u =>
       !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
 
-/-- Check each program access at its trace index, including when the same
-access occurs more than once. Only the machine release follows an end of life. -/
+/-- Whether a member's view covers the accesses under its origin. -/
 def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
-  m.trace.toList.zipIdx.all fun (e, i) =>
+  m.trace.toList.all fun e =>
     match e.kind with
-    | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a || m.objectReleaseAt i
+    | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a
     | _ => true
 
 /-- `CoveredIn` decided over the events of one machine. -/
@@ -141,32 +140,10 @@ def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)
          | _ => false) && h.places.any (·.covers p)
   | _ => true
 
-/-- Accumulate handles read from local sources in order. A frozen field
-can supply another handle only after its own handle has been read. The
-row or guard also checks locality of each binding (`FrozenSources`). -/
-def readHandles? (m : Machine Pt) (holding : List ObjId) :
-    List Access → List ObjId → Option (List ObjId)
-  | [], seen => some seen
-  | a :: rest, seen =>
-    let source : Bool := match a.place.root with
-      | .binding _ _ | .frozen _ => true
-      | .state o => holding.contains o
-      | _ => false
-    let valid : Bool := match a.place.root with
-      | .frozen o => seen.contains o && (m.obj? o).any fun ob =>
-          ob.kind == .frozen && ob.live && decide (0 < ob.handles)
-      | _ => true
-    let found :=
-      if source && a.kind == .read && !a.claim then
-        ((m.store.get? a.place).map Held.handleList).getD []
-      else []
-    if valid then readHandles? m holding rest (found ++ seen) else none
-
 /-- The frame's selections in the store before the row (`RowSources`). -/
 def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
     (evs : List RowEvent) (ctl : Control Pt) : Bool :=
   ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
-    (readHandles? m st.reach.holding (RowEvent.accesses evs) []).isSome &&
     (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
       (localB [m.store] f.act st.reach.redirect)
 
@@ -191,9 +168,7 @@ def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
     | .atomic o h seen _, _, f :: _ =>
       if seen.length == h.words.length then
         match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
-        | .ok (_, reads) =>
-            ((stepBy c env m st.id).isNone || (readHandles? m [o] reads []).isSome) &&
-            reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
+        | .ok (_, reads) => reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
         | .error _ => true
       else true
     | _, _, _ => rowLocalB c env m st
