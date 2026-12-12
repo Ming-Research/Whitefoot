@@ -1303,12 +1303,15 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
 
-/-- A re-slice owes its upper bound against the elements selected at
+/-- An index into storage must be below its length even when a cover
+ends before the index [OP-4]. A re-slice owes its upper bound against the elements selected at
 formation [REF-4]. A cover's anchor and the node's entry reference can
 both be longer than this selection. -/
 def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
     (sel : Sel) (s : StepR Ty) : Option Sel :=
   match sel, s with
+  | .one q, .index _ i =>
+    if (descriptor st q).any (fun d => decide (val i < d.1)) then selStep tc val st sel s else none
   | .elems _ es, .range _ _ hi =>
     if val hi ≤ es.length then selStep tc val st sel s else none
   | _, _ => selStep tc val st sel s
