@@ -3098,7 +3098,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
       have hvp : v.place r = some p := by rw [hplace]; exact hpa'
       have hm : Term.name x ∈ st.valueReads xs := by
         apply valueReads_of_mem hx
-        cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome <;>
+        cases hsg : ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome <;>
           simp [State.valueReads, hl, hv, hsg]
       cases hs : a.store.get? p with
       | none =>
@@ -3109,7 +3109,7 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
         have hRl : (pointFrame σ st v a).lookup x = none := pointFrame_lookup_none hpe
         simp [readHolds, readAt, evalVal, constRead, hbound, hRl, hk x hm] at hnx
       | some hd =>
-        cases hsg : ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome with
+        cases hsg : ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome with
         | false => simp [hv, hpa', hs, hsg]
         | true =>
           cases hd with

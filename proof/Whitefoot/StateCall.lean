@@ -156,7 +156,7 @@ def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) :
       !ts.isEmpty && ts.all fun t =>
         st.capturePath t.root (t.path ++ row.path ++ row.suffix)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
-    (st.aliases.lookup info.result).isNone &&
+    !State.madeByTransfer (info.site ++ " ") &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")

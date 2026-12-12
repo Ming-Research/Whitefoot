@@ -40,14 +40,21 @@ inductive SStep where
 /-- A symbolic path: the steps from a root. -/
 abbrev SPath := List SStep
 
-/-- The text of a step, for the names of nodes. -/
+/-- Delimiters in a version or operand belong to that component. A
+payload step also has to be distinct from two successive field steps. -/
+def readComponent (x : String) : String :=
+  ((((x.replace "~" "~0").replace "." "~1").replace "@" "~2").replace "[" "~3").replace "]" "~4"
+
 def SStep.key : SStep → String
-  | .field f => "." ++ f
-  | .payload v f => "." ++ v ++ "." ++ f
-  | .index i => "[" ++ i ++ "]"
+  | .field f => "." ++ readComponent f
+  | .payload v f => "@" ++ readComponent v ++ "." ++ readComponent f
+  | .index i => "[" ++ readComponent i ++ "]"
 
 /-- The text of a path. -/
 def SPath.key (p : SPath) : String := String.join (p.map SStep.key)
+
+def versionReadName (ver : String) (p : SPath) : String :=
+  "v " ++ readComponent ver ++ SPath.key p
 
 /-- Resolve subscript aliases when the step takes its operands.
 The stored path then refers directly to the older value nodes. -/

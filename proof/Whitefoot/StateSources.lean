@@ -581,6 +581,13 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
           u.same a && st.positionsKept d req u u.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
+/-- A reserved read node identifies a version and canonical path.
+An alias can already occupy that spelling without being a node.
+In that case readVer can still reuse the value by structural lookup. -/
+def readKey (st : State σ) (ver : String) (p : SPath) : String :=
+  let key := versionReadName ver (p.canonical st.canon)
+  if (st.aliases.lookup key).isSome then st.unused ("read " ++ key) else key
+
 /-- Materialize one requested store version. An independent observation
 has a fresh name even when another observation used this same root
 version. Private vectors and proper selections give no whole-value
@@ -611,8 +618,9 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     let fresh := st.unused ("selection " ++ name)
     (st.addNode fresh (.val (.read ver t.path)) ty, m, some fresh)
   else
-    let st := st.readVer name ver t.path
-    (st, m, some (st.canon name))
+    let key := if activation then st.readKey ver t.path else st.unused name
+    let st := st.readVer key ver t.path
+    (st, m, some (st.canon key))
 
 /-- The two legs are independent. Only an explicit entry version
 can authorize an entry read. The length belongs to the capture. -/
@@ -646,7 +654,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
     | some r =>
       match st.rootVer r with
       | some ver => if !st.isVer ver then acc else
-        let vName := "v " ++ ver
+        let vName := st.readKey ver []
         let st := st.readInto vName r []
         let ref := st.canon vName
         let m := { m with name := fun y => if y == x then some ref else m.name y }
@@ -654,8 +662,8 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
         | some t =>
           match st.rootVer t.root with
           | some tv =>
-            let initial := (entryVers t.root).map fun ev => (ev, "v " ++ ev ++ SPath.key t.path)
-            st.mapSelections m x ref t initial ("v " ++ tv ++ SPath.key t.path) true
+            let initial := (entryVers t.root).map fun ev => (ev, versionReadName ev t.path)
+            st.mapSelections m x ref t initial (versionReadName tv t.path) true
           | none => (st, m)
         | none => (st, m)
       | none => acc
@@ -746,7 +754,7 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
     | some r =>
       match st.rootVer r with
       | some ver =>
-        if ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome then [.name x, .deref (.name x)]
+        if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then [.name x, .deref (.name x)]
         else [.name x]
       | none => []
     | none => []
@@ -779,7 +787,7 @@ def heldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List Str
       | some ver, some p =>
         match a.store.get? p with
         | some h =>
-          if ((st.readInto ("v " ++ ver) r []).singleTarget ("v " ++ ver)).isSome then
+          if ((st.readInto (st.readKey ver []) r []).singleTarget (st.readKey ver [])).isSome then
             match h with
             | .ref q => (a.store.get? q).isSome
             | _ => true
@@ -1119,7 +1127,7 @@ read of a version along a path, named by them. -/
 def readNamed {σ : StateSetting} (n : SNode σ) : Bool :=
   !n.name.startsWith "v " ||
     match n.kind with
-    | .val (.read ver p) => n.name == "v " ++ ver ++ SPath.key p
+    | .val (.read ver p) => n.name == versionReadName ver p
     | _ => false
 
 namespace State
@@ -1144,8 +1152,9 @@ def WellFormed (st : State σ) : Bool :=
       (f.stated.stable && (f.route.isNone || f.source == .call)))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
-        st.known.all fun (r, d) => !(st.names.any (·.2 == r)) &&
-          st.isVer (entryVerName r) && st.isVal d.capture))
+        (st.aliases.all (fun a => !st.has a.1) &&
+          st.known.all fun (r, d) => !(st.names.any (·.2 == r)) &&
+            st.isVer (entryVerName r) && st.isVal d.capture)))
 
 end State
 

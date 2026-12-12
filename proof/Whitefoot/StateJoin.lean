@@ -489,7 +489,7 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
             let ends := remaining.filterMap fun (i, s) =>
               ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
             if ends.length == remaining.length then
-              let vName := j ++ " " ++ r ++ " value"
+              let vName := st.unused (j ++ " " ++ r ++ " value")
               let st := st.readInto vName r []
               (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)], barred)
             else (st, bs, barred ++ x0.toList)
@@ -503,9 +503,9 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
             ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
               if s.readPlain y then some (i, y) else none
           if endsM.length == remaining.length then
-            let rName := j ++ " " ++ r ++ SPath.key p ++ " value"
+            let rName := st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")
             let st := st.readInto rName r p
-            let vm := rName ++ "." ++ m
+            let vm := st.unused (rName ++ "." ++ m)
             let st := st.measureRead vm rName m
             (st, bs ++ [({ x0 := atFork p m, v := st.canon vm, ends := endsM } : Bounded)], barred)
           else (st, bs, barred ++ (atFork p m).toList)) (st, bs, barred)
@@ -587,7 +587,9 @@ begins with the join's name. The join of no inputs is the fork, while
 STATE-4's join is a point two or more edges reach; one input is enough for
 every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
-  !inputs.isEmpty && inputs.all (fun s => s.sameFormals fork) &&
+  !inputs.isEmpty && !State.madeByTransfer (j ++ " ") &&
+    inputs.all (fun s => s.sameFormals fork && noRepeat (s.roots.map (·.1)) &&
+      s.aliases.all (fun a => !a.1.startsWith (j ++ " "))) &&
     inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
       fork.carried.all (fun c => s.carried.any fun d => c.id == d.id && c.rel.same d.rel) &&
       fork.joins.all (fun e => s.joins.contains e)) &&
@@ -596,7 +598,7 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
       s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all (Fact.same f)) &&
       s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (· == e)) &&
-      s.aliases.all (fun p => (t.aliases.lookup p.1).all (· == p.2)) &&
+      s.aliases.all (fun p => !t.has p.1 && (t.aliases.lookup p.1).all (· == p.2)) &&
       s.carried.all (fun c => (t.carried.find? (·.id == c.id)).all fun d => d.rel.same c.rel) &&
       s.roots.all (fun p => (t.rootVer p.1).all fun ver' =>
         s.isVer p.2 && t.isVer ver' &&
@@ -758,7 +760,12 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
     (h.counted.map (·.name != x)).getD true
   let names := (h.stated.flatMap Stated.names).eraseDups
-  entering.bindingsApart h.endpoints &&
+  let written := (h.writes.map (·.1)).eraseDups
+  let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
+  let batch := versions ++ h.summaries.map (fun p => h.summaryName p.1) ++
+    h.counted.toList.flatMap (fun b => [b.value, b.ver])
+  noRepeat batch && batch.all entering.fresh &&
+    entering.bindingsApart h.endpoints &&
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
       (nextBatchState s h).bindingsApart h.endpoints) &&
@@ -769,8 +776,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     (match h.counted with
      | some b =>
-       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome &&
-         entering.fresh b.value && entering.fresh b.ver
+       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome
      | none => true) &&
     entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
     nexts.all (fun s => entering.roots.all fun (r, ver) =>
