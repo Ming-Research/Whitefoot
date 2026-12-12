@@ -299,9 +299,9 @@ member is taken, that is a simulation of the inner site by its in-order
 execution, which the three pieces of section 6 state only of whole
 executions; and the places the member reads must be shown unwritten by
 strands outside its site, which race freedom gives only of the accesses a
-trace holds, while a step that is not defined holds none. Item 917 is that
-block (section 7). Item 822 joins its proof to the other blocks as in
-section 8.
+trace holds, while a step that is not defined holds none. Section 7 divides
+this proof into five parts under #1031. Block Z joins their proofs to the
+other blocks as in section 8.
 
 ### Testing the premise of the member statement
 
@@ -717,12 +717,29 @@ names and leaves `X` open (section 8).
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps`, `OrdersReadBack` | the frame statements, the invariants | no (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
-| Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and item 917's implication, with its premises proved by then | no |
+| Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
 
-Item 917 supplies the implication for `TakenMemberStepsDefined` (section 4).
-Item 839 amended PAR-1 and gave it its premise, `ObligationsSound`. Its row
-stays open in `theorems.txt` until the theorem has exactly the statement's
-type (section 8).
+**The five parts of #1031.** Item #917 corrects the premises of section 4,
+keeps the five instances, states the four component propositions in
+`ConcurrencyLemmas.lean` and proves their composition. The other four
+parts can proceed together once those statements are in place. Each takes
+the other statements it needs as premises. These are the planned interfaces
+and files under `proof/Whitefoot/ConcurrencyProof/`.
+
+| Item | File | Statement and use |
+| --- | --- | --- |
+| #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
+| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement on the places needed by a prospective solo step from the comparison so far and the intervening outside steps, including the continued existence of the places. |
+| #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to transfer an ordinary step, call, return or pending cleanup, giving definedness and the comparison needed after a successful step. |
+| #1034 | `MemberJoin.lean` | `MemberJoinTransfers` uses completed children's comparisons to justify a nested join, the in-order cell values and the first step after the join. It may use the place and step statements. |
+| #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
+
+The prefix comparison records the solo positions, pending work and
+completed child executions needed by the local lemmas. It must not assert
+that the actual next step is defined. This separates the induction over
+steps already taken from the final application to a step that may have no
+event. Block Z (#822) applies the implications to the proved statements
+and fills the exact-type rows under section 8.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
