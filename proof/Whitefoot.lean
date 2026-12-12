@@ -32,7 +32,18 @@ import Whitefoot.SyntaxProof.Lexer
 import Whitefoot.SyntaxProof.Spelling
 import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
+import Whitefoot.SyntaxProof.GrammarDataKernel
 import Whitefoot.SyntaxProof.GrammarData
+import Whitefoot.SyntaxProof.TablesCert
+import Whitefoot.SyntaxProof.TablesFirstAuxCheck
+import Whitefoot.SyntaxProof.TablesFollowAuxCheck
+import Whitefoot.SyntaxProof.TablesFirstCheck
+import Whitefoot.SyntaxProof.TablesFollowCheck
+import Whitefoot.SyntaxProof.TablesArmsCheck
+import Whitefoot.SyntaxProof.TablesBits
+import Whitefoot.SyntaxProof.TablesPacked
+import Whitefoot.SyntaxProof.TablesAux
+import Whitefoot.SyntaxProof.TablesModel
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.ShapeCert
 import Whitefoot.SyntaxProof.Shape
@@ -50,6 +61,7 @@ import Whitefoot.SyntaxProof.DeliveryLeaves
 import Whitefoot.SyntaxProof.DeliveryCore
 import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.SyntaxProof.Delivery
+import Whitefoot.SyntaxProof.RenderLexTables
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverseLex
 import Whitefoot.SyntaxProof.RenderInverseTree
@@ -155,6 +167,9 @@ import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
