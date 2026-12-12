@@ -4587,9 +4587,12 @@ and for the variant of `q^` when it is a cover, and only the latter is
 proved. In the first pass both formations of `x` are refused, so `x`
 reaches the second header invalid and its backedge brings `y`, which
 `addBack` keeps while the header holds `x` invalid. In the last pass
-`x` enters valid. Check whether the header then holds `x` valid with a
-location rooted at `y`, which is not live there. The machine takes the
-exit at both headers. -/
+`x` enters valid, and the settled summary still holds `y`, which is not
+live at the header. Without a rule against it the header held `x` valid
+there, and a write through `x^` redirected to `y` left a box in the dead
+binding with no release (`LEAN-L4.md`, block D's ownership after a
+row). A reference whose header summary names a binding not live at the
+header is not valid there. The machine takes the exit at both headers. -/
 
 def staleSummary : Lowered :=
   { prog := [{
@@ -4623,16 +4626,36 @@ def validTargetDead (L : Lowered) (j : Nat) (x y : String) : Bool × Bool :=
     (atHead, ((summaryAt ex j).find? (·.name == x)).any fun g => g.invalid.isNone && rooted g)
   | none => (false, false)
 
-#eval expectEq "a header holding a valid reference to a dead local from an earlier pass"
+/-- Whether node `j`'s entry state holds `x` valid. -/
+def validAt (L : Lowered) (j : Nat) (x : String) : Bool :=
+  match L.prog[0]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr 0) b).pass.ins[j]?).bind id with
+    | some a => a.holders.any fun h => h.name == x && h.invalid.isNone
+    | none => false
+  | none => false
+
+/-- The rule and node of each rejection of function 0. -/
+def rejectionsOf (L : Lowered) : List (String × Nat) :=
+  match L.prog[0]? with
+  | some b => (analyzeBody cells (L.pr 0) b).rejections.map fun r => (r.rule, r.node)
+  | none => []
+
+-- The summary still names `y`; the header holds `x` invalid, and nothing
+-- uses `x` before rebinding it.
+#eval expectEq "the header of the stale summary"
   (accepted cells staleSummary.pr staleSummary.prog, premisesHold staleSummary,
-    unformedNodes staleSummary, validTargetDead staleSummary 5 "x" "y", firstUnrealized staleSummary)
-  (true, true, [], (true, true), none)
+    unformedNodes staleSummary, validAt staleSummary 5 "x", validTargetDead staleSummary 5 "x" "y",
+    firstUnrealized staleSummary)
+  (true, true, [], false, (false, true), none)
 
 /-- The same loops over boxes, with an assignment through `x^` that opens
 the second body. The machine enters that body once. With `redirect`, the
-assignment's write goes to `y`, a location the header's description of
-`x` holds, instead of the payload `x` names. -/
-def staleWrite (redirect : Bool) : Lowered :=
+assignment's write goes to `y`, a location the header's summary of `x`
+holds, instead of the payload `x` names. With `both`, the derivation also
+proves the variant of `e.0`, so no pass refuses a formation and the
+summary never holds `y`. -/
+def staleWrite (redirect : Bool) (both : Bool := false) : Lowered :=
   let root := Place.binding ([], 0)
   let src := (root "e").below [0, 0]
   let rec move : Row Pt → Row Pt
@@ -4657,32 +4680,20 @@ def staleWrite (redirect : Bool) : Lowered :=
           .scopeExit [["y"]]] [] (some 5),
         nd [.scopeExit [["e", "y", "q", "x"]]] [9],
         nd [retStatus 0] []] }],
-    facts := [(0, .variant (via "q") 0)],
+    facts := (0, .variant (via "q") 0) :: (if both then [(0, .variant (at_ "e" [.field 0]) 0)] else []),
     patch := if redirect then [((0, 6), move)] else [] }
 
-/-- Whether the row at `pt` leaves the box at `y` with no release of `y`. -/
-def leftAtY (L : Lowered) (pt : Pt) : Bool :=
-  match stepAt L pt with
-  | some (_, f, .ok store _ ctl) =>
-    let y := Place.binding f.act "y"
-    let boxAt := match store.get? y with
-      | some (.owned v) => v == boxed (u 9)
-      | _ => false
-    boxAt && !ctl.releasedPlaces.any (·.root == y.root)
-  | _ => false
+-- The assignment uses `x`, which the header holds invalid.
+#eval expectEq "the assignment through x^ after the stale summary"
+  (rejectionsOf (staleWrite true), validAt (staleWrite true) 5 "x") ([("REF-2", 6)], false)
 
-#eval expectEq "the second header of the boxed loops"
-  (accepted cells (staleWrite true).pr (staleWrite true).prog, premisesHold (staleWrite true),
-    unformedNodes (staleWrite true), validTargetDead (staleWrite true) 5 "x" "y")
-  (true, true, [], (true, true))
-#eval expectEq "the frame on entry to the assignment through x^ and its realization"
-  (agreesIn (staleWrite true) (0, 6) (fun _ s => s),
-    ((checkRun (staleWrite true)).of "realizes").contains "function 0 node 6")
-  (true, false)
-#eval expectEq "ownership after the redirected and the ordinary assignment"
-  (rowOwnership (staleWrite true) (0, 6), rowOwnership (staleWrite false) (0, 6),
-    leftAtY (staleWrite true) (0, 6))
-  (some false, some true, true)
+-- With both variant facts the header holds `x` valid, its summary names
+-- no `y`, and the unredirected assignment keeps ownership.
+#eval expectEq "the same loops with the variant of e.0 proved"
+  (premisesHold (staleWrite false true), validAt (staleWrite false true) 5 "x",
+    validTargetDead (staleWrite false true) 5 "x" "y", rowOwnership (staleWrite false true) (0, 6),
+    ((checkRun (staleWrite false true)).of "realizes").contains "function 0 node 6")
+  (true, true, (false, false), some true, false)
 
 /-! ### The value and destination of an update -/
 
