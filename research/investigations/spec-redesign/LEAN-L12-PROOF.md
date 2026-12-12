@@ -1185,13 +1185,13 @@ and their composition. A single proof could share private lemmas directly
 but would tie the store argument to the last of the lifetime proofs.
 Section 4 records which local implications Lean has already checked.
 
-| Item | Open statement and proof file (add `.lean`) | What the composition uses |
+| Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
@@ -1213,6 +1213,22 @@ the same strand. Applying #1121, #1118 and `control` gives
 Intermediate frozen reads remain inside its handle induction.
 `agrees` applies `control` to the resulting object protection. No step of
 the actual member at the endpoint is assumed.
+
+In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
+tracks the creation event, the creating origin's count and the pending
+releases of one object. Its record persists after death. An outside step
+can change a frozen root only at creation or after the object has died,
+including a release queued by an earlier end of life. For a prospective
+creation, agreement on the member's counts rules out an existing record.
+For an existing object, `coverReads` starts with ordinary agreement and
+uses each earlier handle read to prove the next object's liveness in
+the actual store. The two runs need no agreement on handle counts.
+
+For a word, a row can also change the root by a claim. At that step
+`noClaim` uses the creation event and the unbarred member's boundary
+to recover confinement. Following the claimant's handle sources back
+through frozen containers would require a read of a private binding
+or a held object unavailable to the outside strand.
 
 At a `MemberWaiting`, extend the birth in `paused` through the launch and
 its suffix to obtain the starter's history at `m`. Give #1121 the launch
@@ -1539,8 +1555,10 @@ statement, or `open`. A block proves `X_of (h₁ : S₁) … : X` from the
 statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
-proofs fills nothing. A direct proof such as `memberFactsRestrict` fills
-its own row. Block Z (#822) fills the rows that depend on part L1's
-`ReachableWellFormed` once #777 proves it and the other premises hold. Block A
-groups the rows of part L12 by block under comment lines that name each
-block's item and file, as part L9's rows are grouped.
+proofs fills nothing, and the table's format does not change. Block Z
+(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
+once item 777 proves it and the other premises hold. A proof that discharges
+all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
+fills its row directly. Block A groups the rows of part L12 by block under
+comment lines that name each block's item and file, as part L9's rows
+are grouped.
