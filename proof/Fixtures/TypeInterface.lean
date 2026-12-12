@@ -225,26 +225,33 @@ private def pendingSign : Program :=
 
 -- Feed chosen schedules through the entry consumer. An empty report
 -- alone cannot distinguish skipping a successful visit from repeating it.
+private def bufferProgram : Program :=
+  constructed [.decl bufferScope.d, .decl (fnDef "make" constructedFile 30 60 [] []),
+    .decl (mainDef constructedFile 70 110 [fnCall "make" constructedFile 80 90])]
+
 private def bufferChecks (ns : List Nat) :=
-  entryChecks (fun _ _ _ _ => #[ns.map fun n => (bufferVisit 0 n (cat 40 50)).2])
-    fixtureParams l3Fixture bufferScope.p
+  let sc := NameScope.of fixtureParams l3Fixture bufferProgram bundleModule constructedFile bufferScope.d
+  let visits : List NominalDemand := ns.map fun n => ⟨sc, [.constant (.lit n)], cat 40 50⟩
+  entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture bufferProgram
 
 private def checkedBuffers (ns : List Nat) : List Ty :=
-  let run := runEntry fixtureParams (bufferChecks ns) bufferScope.p (.decl bundleModule "main")
+  let run := runEntry fixtureParams (bufferChecks ns) bufferProgram (.decl bundleModule "main")
   (visitKeys (inspectedNominals run)).filterMap typePart
 
-private def bufferReports (ns : List Nat) : List (String × Site) :=
-  let p := bufferScope.p
+private def bufferReports (ns : List Nat) : List Rejection :=
+  let p := bufferProgram
   match boundUnit p, namedEntries p with
   | .ok u, [e] =>
-    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied p u e).map fun x =>
-      (x.2.rule, x.2.site)
-  | _, _ => [("missing entry", default)]
+    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied p u e).map Prod.snd
+  | _, _ => [rej "missing entry" default []]
 
 #guard checkedBuffers [] == [] && (bufferReports []).isEmpty
 #guard checkedBuffers [1] == inferredBuffer 1 && (bufferReports [1]).isEmpty
 #guard checkedBuffers [1, 1] == inferredBuffer 1 ++ inferredBuffer 1 && (bufferReports [1, 1]).isEmpty
 #guard checkedBuffers [0, 1] == inferredBuffer 0 ++ inferredBuffer 1
-#guard bufferReports [0, 1] == [("CONST-1", cat 12 25)]
+#guard (bufferReports [0, 1]).map (fun r => (r.rule, r.site)) == [("CONST-1", cat 12 25)]
+#guard (bufferReports [0]).map (fun r => r.payload.reverse.take 4) ==
+  [[reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
+    reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text]]
 
 end Kernel.Modules.Fixtures
