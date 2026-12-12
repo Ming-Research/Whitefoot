@@ -2645,9 +2645,12 @@ def reinit : Lowered :=
 to `r` written with no referent step. The analysis judges the assignment as
 a store to a place of `r`'s referent type and keeps `r` valid; the step
 writes the value into `r`'s binding, which then holds no reference. Every
-step realizes its node. A formed node now writes no value into a reference
+step realized its node. A formed node now writes no value into a reference
 variable's binding (`nodeFormed`, `Ev.valueWrites`), so the program is not
-formed. -/
+formed. Since item 920 a step writes unchanged a reference it read only at a
+transfer's node (`refBindMatches`), and the assignment's step keeps the value
+it displaces, `r`'s reference, in a temporary (`$old`), so that step realizes
+no node either. -/
 
 /-- `r = &x`, then `set r = 2` with `r` written as a place. -/
 def valueIntoRefVar : Lowered :=
@@ -2661,7 +2664,8 @@ def valueIntoRefVar : Lowered :=
         nd [retStatus 0] []] }] }
 
 #guard !premisesHold valueIntoRefVar
-#eval expectEq "valueIntoRefVar's unrealized steps" ((checkRun valueIntoRefVar).of "realizes") []
+#eval expectEq "valueIntoRefVar's unrealized steps" ((checkRun valueIntoRefVar).of "realizes")
+  ["function 0 node 2: what it leaves"]
 #eval expectEq "valueIntoRefVar's frames that do not agree" ((checkRun valueIntoRefVar).of "FrameAgrees")
   ["function 0 node 3"]
 
@@ -2757,7 +2761,9 @@ row that reads both bindings and writes each with what the other held;
 `swapRefVarsUnlowered` is the program with no such row, whose run stops at
 that node. A formed node now writes no value into a reference variable's
 binding (`nodeFormed`, `Ev.valueWrites`), which refuses the node of the
-writing event in each of the four programs (`unformedNodes`, below). -/
+writing event in each of the four programs (`unformedNodes`, below). Since
+item 920 a step writes unchanged a reference it read only at a transfer's
+node (`refBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -2832,7 +2838,7 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
   (true, none, [])
 #eval expectEq "swapRefVars' premises, unrealized steps and frames that do not agree"
   (premisesHold swapRefVars, (checkRun swapRefVars).of "realizes", (checkRun swapRefVars).of "FrameAgrees")
-  (false, [], ["function 0 node 4"])
+  (false, ["function 0 node 3: what it leaves"], ["function 0 node 4"])
 
 /-! ## A self transfer that passes two references crosswise
 

@@ -1370,7 +1370,12 @@ first two to item 920 and keeps the exact match of a call's arguments.
    `copiedTailRange` not realized is the tail call's, what node 2 of `f`
    leaves; at the entry after it the temporary's reference already broke the
    invariant's conjunct 9 (below), so their frames now disagree first at
-   node 3.
+   node 3. The same clause refuses three instances other premises already
+   refuse, whose steps now realize no node: `valueIntoRefVar`'s assignment,
+   which keeps the reference it displaces in a temporary (`$old`), and
+   `swapRefVars`' exchange, both not formed, and `unresolvedWrite`'s copy,
+   which misses `rowsCover` (item 929's, "Block F's cover" above). No
+   transcribed case's run changed (`unclean`).
 3. A self-tail call's argument temporary of a reference argument holds
    exactly what the run-time resolution of the argument's place selects
    (`tailArgsHeld` in `stepLeaves`): the first step of
