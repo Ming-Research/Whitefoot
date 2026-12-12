@@ -1063,6 +1063,25 @@ these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
 
+### Can the induction recover a child's launch? (#1035)
+
+`MemberWaiting.children` needs a return from the starter's particular
+`b.start`. Both transfer conclusions quantify the subsequent position's
+start again. Does the machine identify it, or can a comparison be moved
+to a different start? Check this in `proof/Fixtures/MemberSteps.lean` on
+two paths with the **same machine**, including the trace and strand step
+counts. Move an event-free step of another strand across the launch.
+Different launch machines would rule out uniqueness alone.
+
+Compare the isolated returns themselves, including a child executing an
+inner site in order. Move a call that binds a parameter across the launch
+and let it return before the common endpoint. Test a child independent
+of the parameter and one that reads it. A missing isolated return at one
+start would rule out extracting the required position from just a return
+at the other start and reachability. Check locality and the isolated
+obligations separately. An example that fails either does not refute an
+implication that assumes `MemberFacts`.
+
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
 the modes of a strand that is joining, at a host call or in a begun atomic
