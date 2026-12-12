@@ -46,13 +46,13 @@ IntegerMatchSelectsOne L2 open
 ConstructTableTotal L2 open
 
 # #867 SyntaxProof/Rounding.lean
-RoundBinaryExact L2 open
+RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
 GrammarDataLiteral L2 open
 
 # #872 SyntaxProof/Select.lean
-TablesClosed L2 open
+TablesClosed L2 proved tablesClosed
 
 # #873 SyntaxProof/Lowering.lean
 LoweringExact L2 proved loweringExact
@@ -164,8 +164,10 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #817 OwnProofs/RowSteps.lean
+# #924 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+
+# #920 OwnProofs/RowNext.lean, block D, part 3
 GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
@@ -177,12 +179,19 @@ EdgeKeepsAgreement L4 open
 ScopeExitStepAgrees L4 open
 OwedStepAgrees L4 open
 
-# #819 OwnProofs/Calls.lean
-SuspendedFramesAgree L4 open
+# #819 OwnProofs/Calls.lean, block F's part 1
+OtherStepsAgree L4 proved otherStepsAgree
+
+# #929 OwnProofs/Cover.lean, block F's part 2
+WritesUnderRow L4 open
+EffectCover L4 open
+
+# #930 OwnProofs/CallSteps.lean, block F's part 3
 CallEntryAgrees L4 open
 ReturnAgrees L4 open
-OtherStepsAgree L4 open
-EffectCover L4 open
+
+# #931 OwnProofs/Waiting.lean, block F's part 4
+SuspendedFramesAgree L4 open
 CallAliasing L4 open
 
 # #820 OwnProofs/Consequences.lean
@@ -301,7 +310,8 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #839 amends PAR-1, which gives its premise; no block of part L12 proves it
+# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
+# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
@@ -347,8 +357,8 @@ ResultFactsSoundIntOther L5 open
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
-ResultsInResultType L5 open
-NanRuleAffectsOnlyNanBits L5 open
+ResultsInResultType L5 proved resultsInResultType
+NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 open
