@@ -43,10 +43,8 @@ example (join : MemberJoinTransfers) (facts : MemberFacts c env J V den T m)
 example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFamily c env m birth)
     (member : (y, k) ∈ m.members) (taken : k.taken = true)
     (current : m.strand? y = some st) (done : st.completed = true) :
-    ∃ u, MemberPosition c env m y k st (birth y k) u := by
-  have someStart : ∃ launch u, MemberPosition c env m y k st launch u :=
-    ⟨birth y k, family.completed member taken current done⟩
-  exact someStart
+    ∃ u, MemberPosition c env m y k st (birth y k) u :=
+  family.completed member taken current done
 end
 
 example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
@@ -534,23 +532,23 @@ def atParent (reads : Bool) (sched : List StrandId) :=
   afterSteps (launchOrder reads) takeAll (sched ++ throughChild)
 
 -- Commute the goto, then the call. Different starts, identical endpoints.
-#guard !(sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1], [0]])
-  (afterSteps (launchOrder false) takeAll [[], [0], [1]]))
-#guard !(!sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1]])
-  (afterSteps (launchOrder false) takeAll [[], [0], [1]]))
-#guard !([false, true].all fun reads =>
-  sameEndpoint (atParent reads [[], [0], [0], [1]]) (atParent reads [[], [0], [1], [0]]))
+#guard sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1], [0]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard !sameEndpoint (afterSteps (launchOrder false) takeAll [[], [1]])
+  (afterSteps (launchOrder false) takeAll [[], [0], [1]])
+#guard [false, true].all fun reads =>
+  sameEndpoint (atParent reads [[], [0], [0], [1]]) (atParent reads [[], [0], [1], [0]])
 
 -- Returning from an empty activation emits no event. The outside step
 -- between one launch and the other changes existence even without a value.
-#guard !(
+#guard
   let c := launchOrder false []
   let p := v ([0], 1) "x"
   let before := afterSteps c takeAll [[], [0], [0], [1]]
   let after := afterSteps c takeAll [[], [0], [0], [0], [1]]
   sameEndpoint (before.bind fun m => stepBy c takeAll m [0]) after &&
     before.any (fun m => m.originOf [0] == [0] && m.store.placeExists p && !m.store.holds p) &&
-    after.any fun m => !m.store.placeExists p && !m.store.holds p)
+    after.any fun m => !m.store.placeExists p && !m.store.holds p
 
 def readyParent (reads : Bool) : Bool :=
   (atParent reads [[], [0], [0], [1]]).any fun m =>
@@ -566,27 +564,27 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
     (alone c takeAll.solo y 4 start).any fun m =>
       (m.strand? y).any (·.completed) && (m.strand? [0]).any (·.steps == steps)
 
-#guard !(readyParent false && readyParent true)
-#guard !(isolatedChild false [[], [1]] 0)
-#guard !(isolatedChild false [[], [0], [1]] 1)
-#guard !(isolatedChild false [[], [0], [0], [1]] 2)
-#guard !(isolatedChild true [[], [0], [0], [1]] 2)
+#guard readyParent false && readyParent true
+#guard isolatedChild false [[], [1]] 0
+#guard isolatedChild false [[], [0], [1]] 1
+#guard isolatedChild false [[], [0], [0], [1]] 2
+#guard isolatedChild true [[], [0], [0], [1]] 2
 -- The other strand's parameter exists only after its call. The actual
 -- read succeeds on both schedules. In isolation it fails before the call,
 -- and even the successful isolated read violates the row's locality.
-#guard !(!isolatedChild true [[], [0], [1]] 1)
-#guard !((afterSteps (launchOrder true) takeAll [[], [0], [1]]).any fun start =>
+#guard !isolatedChild true [[], [0], [1]] 1
+#guard (afterSteps (launchOrder true) takeAll [[], [0], [1]]).any fun start =>
   (alone (launchOrder true) takeAll.solo [1, 0] 3 start).any fun m =>
     match stepStrand (launchOrder true) takeAll.solo m [1, 0] with
     | .stop (.stuck why) =>
       why == "a read of a place that does not exist, holds no value or does not admit it"
-    | _ => false)
+    | _ => false
 
-#guard !([false, true].all fun reads =>
+#guard [false, true].all fun reads =>
   (afterSteps (launchOrder reads) takeAll [[], [0], [0], [1]]).any fun start =>
     (alone (launchOrder reads) takeAll.solo [1, 0] 3 start).any fun m =>
       (m.strand? [1, 0]).any fun st =>
         st.frames.head?.any (·.point == (4, 1)) &&
-        soloLocations (launchOrder reads) takeAll.solo m st != reads)
+        soloLocations (launchOrder reads) takeAll.solo m st != reads
 
 end Probe.MemberSteps
