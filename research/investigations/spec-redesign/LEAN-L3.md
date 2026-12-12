@@ -372,12 +372,17 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- Each constructor in a const initializer has its own application.
-  #1059 proves `InitializersResolved` from the checked program, including
-  qualified lookup. #1050 proves `InitializerChecks` in `ApplicationChecks`.
-  The same `argumentReports` checks the constructor's expanded arity and
-  kinds for `ArgumentsPass` and `moduleStaged`. A malformed application
-  gets TYPE-5 condition 6. A well-shaped one can still fail CONST-1.
+- #1059 supplies `InitializersResolved` and `ArgumentNamesResolved` through
+  `TypedViewSources`, including qualified paths checked by MOD-5. #1050
+  proves `BindingApplication` and `InitializerChecks` in `ApplicationChecks`.
+  A binding checks the ordered expanded kinds against the interface
+  header even without members (FN-3 condition 3). Each entry checks its
+  selected function separately. A constructor in a const initializer
+  checks its own arguments under TYPE-5 condition 6. `NominalAt` locates
+  nested types for FN-2 condition 1 and `RawChecks` locates raw function
+  arguments for FN-3 condition 6. The same `argumentReports` supplies
+  `ArgumentsPass` and `moduleStaged`. A complete application can still
+  fail CONST-1.
 - #1057 proves `ConstArgumentSources` in `Sources.lean`. `ConstLookups`
   requires a resolution report for either missing operand independently
   of argument formation. `SuppliesConst` follows a direct token, forwarded

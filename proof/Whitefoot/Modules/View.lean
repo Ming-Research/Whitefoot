@@ -577,8 +577,9 @@ structure DeclView where
   entries : List BindEntry := []
   /-- Spans within a written site for raw function arguments [FN-3].
   Index the fn tokens in prefix order within each item, taking written
-  types, formal and member signatures, entry arguments and the binding
-  application in that order. A token sharing its item's site omits it. -/
+  types, formal and member signatures, entry arguments, the binding
+  application and initializer constructors in that order. A token
+  sharing its item's site omits it. -/
   rawArgSites : List (Nat × Site) := []
   /-- Written application or type number in `constRoots`, then token
   offset in prefix order. A separately stored application head occupies

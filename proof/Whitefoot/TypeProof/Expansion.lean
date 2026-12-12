@@ -44,9 +44,7 @@ def directHeader (sc : NameScope) (r : DeclRef) : Option (List Kind) :=
 def fitsNominal (sc : NameScope) (id : DeclId) (xs : List Argument) : Bool :=
   let ks := xs.map Argument.kind
   (nominalHeader sc id).any fun expected =>
-    ks == expected || (ks ++ [.const] == expected &&
-      (namedRow id []).any (·.placement == .cellContent) &&
-      (namedRow id [.lit 0]).any (·.storage.contains .inline))
+    ks == expected || (ks ++ [.const] == expected && hasRuntimeCapacity id)
 
 def constInScope (nc : Nat) : CArg → Bool
   | .param j => decide (j < nc)

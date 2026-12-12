@@ -61,33 +61,6 @@ def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Mo
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
-def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
-  (sig.params ++ sig.results).map (·.ty)
-
-def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
-  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
-
-/-- Inspect raw tokens before group expansion. A binding entry has a
-callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
-  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
-  d.writtenTypes ++ atSite d.site (formalTypes d) ++
-    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
-    d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
-    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
-
-private def rawIn (pt : Point) (s : Site) :
-    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
-  | [] => []
-  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
-  | _ :: rest => rawIn pt s rest
-
-def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
-  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
-  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
-    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
-
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
   (pt, w, s) ∈ rawItems sc.d ∨
     (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
@@ -133,12 +106,28 @@ def InitializersResolved (sc : NameScope) : Prop :=
   ∀ c ∈ sc.d.initializerCalls, ∃ id v,
     (Id.run ((resolveCallee cx none c).run {})).1 = some (.construct id v)
 
+def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
+  ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
+    scopeOf sc r i = some dst
+
+/-- MOD-5 supplies qualified lookups that have no chapter 6 report.
+These premises identify declarations without assuming argument kinds
+or the values of const arguments. -/
+def ArgumentNamesResolved (sc : NameScope) : Prop :=
+  (∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst, BindingTarget sc q dst) ∧
+  (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
+    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
+    groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
+  (∀ pt s q k rest, (pt, s, q, k, rest) ∈ rawTokens sc.d →
+    lookup sc (fnArgUse q pt s) ≠ .error .qualified) ∧
+  ∀ e ∈ sc.d.entries, lookup sc (fnArgUse e.fn none e.site) ≠ .error .qualified
+
 /-- Expansion can read other bindings, including their entry arguments. -/
 def ArgumentsPass (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m →
       let sc := NameScope.of pr l3 p m f d
-      InitializersResolved sc ∧ argumentFaults sc = []
+      InitializersResolved sc ∧ ArgumentNamesResolved sc ∧ argumentFaults sc = []
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
@@ -163,6 +152,18 @@ def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
         form = none ∧ ∃ r xs ks, Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r ∧
           Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
       partialArg
+
+/-- A binding applies the interface directly. Its arguments can expand
+to several positions before the first member. An empty member table
+still owes the complete header and the FN-3 rejection at its use. -/
+def BindingApplication (sc : NameScope) (errors : List Staged) : Prop :=
+  ∀ q items, sc.d.bindsTo = some (q, items) →
+    let site := (sc.d.sitesAt 0 0 sc.d.site).argument
+    (ArgumentsPass sc.pr sc.l3 sc.p → ∃ dst xs, BindingTarget sc q dst ∧
+      Expands sc none site items xs ∧ xs.map Argument.kind = header dst ∧
+      fullList sc (header sc) xs = true) ∧
+    ∀ dst xs, BindingTarget sc q dst → Expands sc none site items xs → xs.map Argument.kind ≠ header dst →
+      Cites errors site "FN-3" 3
 
 /-- A binding writes its selected instantiation at the entry. Its own
 FN-3 table and FN-4 refinement checks stay at the declaration, even if
@@ -194,9 +195,21 @@ def InitializerChecks (sc : NameScope) (errors : List Staged) : Prop :=
     (∀ bad ∈ result.2.staged, bad ∈ errors) ∧
     (ArgumentsPass sc.pr sc.l3 sc.p → ∃ id v xs,
       result.1 = some (.construct id v) ∧ Expands sc none c.site c.bare xs ∧
-      nominalHeader sc id = some (xs.map Argument.kind)) ∧
+      nominalHeader sc id = some (xs.map Argument.kind) ∧ fullList sc (header sc) xs = true) ∧
     ∀ id v xs ks, result.1 = some (.construct id v) → Expands sc none c.site c.bare xs →
       nominalHeader sc id = some ks → xs.map Argument.kind ≠ ks → Cites errors c.site "TYPE-5" 6
+
+/-- Locate a nominal in a written type or inside an argument list.
+The prefix selects the occurrence and the arity delimits its children.
+The enclosing application need not elaborate for this occurrence to
+have an FN-2 obligation. -/
+def NominalAt (sc : NameScope) (parent site : Site) (id : DeclId) (xs : List Argument) : Prop :=
+  ∃ root : Nat, ∃ pre : Modules.TyW, ∃ pt q k rest items tail,
+    sc.d.constRoots[root]? = some (pt, pre ++ (Modules.WTok.name q k :: rest), parent) ∧
+    (pre ≠ [] ∨ root < sc.d.constHeader.length) ∧ groupTarget sc pt parent q = none ∧
+    takeItems (rest.length + 1) k rest = some (items, tail) ∧
+    site = (sc.d.sitesAt root pre.length parent).argument ∧
+    Expands sc pt site [Modules.WTok.name q k :: items.flatten] [.nominal id xs]
 
 /-- The outer constructor is judged by TYPE-5. Nested applications,
 including its arguments, still owe FN-2. A missing introduction fails
@@ -216,11 +229,16 @@ def ApplicationChecks (sc : NameScope) : Prop :=
     ∀ r d, groupTarget sc pt s q = some (.iface r d) →
     ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
       introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3) ∧
-  DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingEntries sc errors ∧ InitializerChecks sc errors ∧
+  DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingApplication sc errors ∧
+  BindingEntries sc errors ∧ InitializerChecks sc errors ∧
+  (∀ bad ∈ errors, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m) ∧
+  (∀ parent site id xs, NominalAt sc parent site id xs →
+    (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false → Cites errors site "FN-2" 1) ∧
   ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false →
       (Construction sc s id xs ∧ a = .nominal id xs ∧ Cites errors s "TYPE-5" 6) ∨
-      (¬ (Construction sc s id xs ∧ a = .nominal id xs) ∧ Cites errors s "FN-2" 1)
+      (¬ (Construction sc s id xs ∧ a = .nominal id xs) ∧
+        (Cites errors s "FN-2" 1 ∨ ∃ site, NominalAt sc s site id xs ∧ Cites errors site "FN-2" 1))
 
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨

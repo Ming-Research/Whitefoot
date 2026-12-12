@@ -481,8 +481,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
 -- spec FN-3 39e8695b99254b5c
 -- spec FN-3 a7aace44203e02df
 -- spec FN-3 3953f7b50c0c9125
-/-- FN-3 on a binding declaration: its written interface application names
-an interface with as many arguments as its header parameters; for each
+/-- FN-3 on a binding declaration. The expanded arguments match the
+interface header in count and kind, even for an empty body. For each
 member in source order it writes one entry, in that order, with the
 member's name and an explicitly selected function: an entry that is
 unknown, repeated, extra or out of order is condition 4, at the entry, and a
@@ -492,13 +492,17 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
+    let site := (d.sitesAt 0 0 d.site).argument
     let use : NameUse := { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                           rule := "FN-3", cond := 1, point := none, site := d.site }
+                           rule := "FN-3", cond := 1, point := none, site }
     match lookup sc use with
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
     | .ok (.target (.decl _ i) _) =>
-      let n := (i.header.generics.filter (·.kind != "interface")).length
-      if args.length != n then [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{args.length} arguments", s!"{n} header parameters"])]
+      let ps := nominalParams sc q none
+      let (xs, errors) := expandArgs sc none site args
+      if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
+      else if !kindsAgree ps xs then
+        [(Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
       else
         let names := i.members.map (·.name)
         let entryFaults : List Staged := (indexed d.entries).filterMap fun (k, e) =>
@@ -545,6 +549,23 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
       some (Modules.Stage.semantic, condRej "FN-3" 7 d.site [d.name])
     else none
 
+/-- A binding entry instantiates the selected function at the entry,
+even when the member signature never mentions its parameters. -/
+def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
+  let use := fnArgUse e.fn none e.site
+  match lookup sc use with
+  | .error _ => [] -- bindingFaults reports the lookup
+  | .ok found =>
+    let ps := match found with
+      | .target (.prelude n _) _ =>
+        if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
+      | _ => functionParams sc use
+    let (xs, errors) := expandArgs sc none e.site e.targs
+    if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
+    else if kindsAgree ps xs then []
+    else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
+      [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
+
 -- spec FN-3 5b34dd31d0c3e0a8
 /-- A raw function argument: it denotes a fully instantiated ordinary
 function, every argument of its generic list supplied, or an in-scope
@@ -555,24 +576,33 @@ the complete written argument [TYPE-9]. -/
 def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
+  let items := ((takeItems (targs.length + 1) k targs).map Prod.fst).getD []
+  let (xs, errors) := expandArgs sc pt site items
+  let check (ps : List XParam) : List Staged :=
+    if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
+    else if xs.length != ps.length then
+      [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{xs.length} of {ps.length} arguments"])]
+    else if !kindsAgree ps xs then
+      [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
+    else []
   match lookup sc use with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
     else ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-  | .ok (.target (.decl r d) _) =>
-    let n := ((scopeOf sc r d).map fun dsc => (expandParams dsc d.header.generics).length).getD 0
-    let m := (expandArgs sc pt site (((takeItems (targs.length + 1) k targs).map (·.1)).getD [])).1.length
-    if n != m then [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{m} of {n} arguments"])] else []
   | .ok (.target (.prelude n _) _) =>
     if sc.l3.exchange n then
-      match elabTy sc pt site targs with
-      | .ok u =>
+      let faults := check [.ty "T" .none]
+      if !faults.isEmpty then faults else
+      match xs with
+      | [.ty u] =>
         ((judgeType9 (Inventory.ofProgram sc.pr sc.l3 sc.p) [⟨.value u, .exchangeOperand, .targ⟩]).toRejection
           site).toList.map fun r => (Modules.Stage.semantic, r)
-      | .error _ => []
-    else []
-  | .ok _ => []
+      | _ => []
+    else check (functionParams sc use)
+  | .ok (.local _) =>
+    if k == 0 then [] else [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "a function parameter"])]
+  | .ok _ => check (functionParams sc use)
 
 /-! ## FN-4: refinement -/
 
