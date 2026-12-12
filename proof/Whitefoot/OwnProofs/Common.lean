@@ -507,6 +507,45 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
   obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
 
+/-- Each binding record of a successful match came from a source
+formation in this row or from a checked transfer. -/
+theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+    {transfer : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
+    {rows : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
+    (h : matchRefRecords tc val st act transfer bs rows = true)
+    (hm : RowEvent.refBind r ts base ∈ rows) :
+    (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
+      transfer r ts base = true := by
+  induction rows generalizing bs with
+  | nil => cases hm
+  | cons row rows ih =>
+    cases row with
+    | access a v =>
+      simp only [matchRefRecords] at h
+      exact ih h (by simpa using hm)
+    | refBind root targets q =>
+      cases bs with
+      | nil =>
+        simp only [matchRefRecords, Bool.and_eq_true] at h
+        rcases List.mem_cons.mp hm with he | he
+        · cases he; exact .inr h.1
+        · exact ih h.2 he
+      | cons b bs =>
+        rw [matchRefRecords] at h
+        split at h
+        · rename_i eq
+          obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp h
+          rcases List.mem_cons.mp hm with he | he
+          · cases he
+            exact .inl ⟨b, List.mem_cons_self, beq_iff_eq.mp eq, here⟩
+          · rcases ih rest he with ⟨x, hx, hw⟩ | ht
+            · exact .inl ⟨x, List.mem_cons_of_mem _ hx, hw⟩
+            · exact .inr ht
+        · obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp h
+          rcases List.mem_cons.mp hm with he | he
+          · cases he; exact .inr here
+          · exact ih rest he
+
 /-- The conjunct of `RealizesProgram` that keeps the captured symbols the
 frames' agreement reads (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}

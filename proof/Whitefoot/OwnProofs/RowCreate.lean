@@ -991,22 +991,21 @@ theorem Checked.step {e : Ev Ty} (h : Checked c evs) (he : e ∈ evs) (hg : Join
 theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input) {x : String} {ls : List (Loc Ty)}
-    (hb : boundTargets c x input evs = some ls) : Paths OffState ls := by
-  induction evs generalizing input with
-  | nil => cases hb
+theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
+    {refs : List (String × Option Sel)} {cap : RefCapture Ty}
+    (hb : cap ∈ nodeCaptures c val u act input refs evs) : Paths OffState cap.targets := by
+  induction evs generalizing input refs with
+  | nil => simp [nodeCaptures] at hb
   | cons e es ih =>
     have hg' := h.step List.mem_cons_self hg
-    simp only [boundTargets] at hb
-    split at hb
-    · rename_i ys hy
-      cases hb
-      exact ih h.rest hg' hy
-    · split at hb
-      · obtain ⟨g, he, eq⟩ := Option.map_eq_some_iff.mp hb
-        rw [← eq]
-        exact hg'.holders.paths g (List.mem_of_find?_eq_some he)
-      · cases hb
+    rw [nodeCaptures] at hb
+    rcases List.mem_append.mp hb with here | later
+    · obtain ⟨⟨x, sel⟩, _, rfl⟩ := List.mem_map.mp here
+      cases he : (evStep c input e).1.holders.find? (·.name == x) with
+      | none => simp [he, Paths]
+      | some g =>
+        simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
+    · exact ih h.rest hg' later
 
 theorem Checked.tail (h : Checked c evs) (hg : Joins.Good OffState input) {sa : AState Ty}
     (ht : tailCallArgs c input evs = some (sa, args)) : Joins.Good OffState sa ∧ ArgRoots args := by
@@ -1040,34 +1039,30 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
   intro a ha x hx
   exact h.step (by rw [eq]; exact List.mem_append_left _ hx) ha
 
-theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
+theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
     {accs : List Access} {r : Root}
-    (hm : refBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
-  cases r <;> simp only [refBindMatches, Bool.false_eq_true] at hm
+    (hm : transferBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
+  cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
-  split at hs
-  · rename_i ls hb
-    obtain ⟨l, hl, ht⟩ := List.any_eq_true.mp hs
-    exact h.location (by rw [known_root]; exact (hc.bound hg hb l hl).2) ht
-  · rcases Bool.or_eq_true_iff.mp hs with tail | copied
-    · split at tail
-      · rename_i sa as he
-        obtain ⟨g, hr⟩ := hc.tail hg he
-        obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
-        have hi := (Bool.and_eq_true_iff.mp hit).2
-        split at hi
-        · rename_i p hp
-          exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
-        · contradiction
-      · contradiction
-    · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
+  rcases Bool.or_eq_true_iff.mp hs with tail | copied
+  · split at tail
+    · rename_i sa as he
+      obtain ⟨g, hr⟩ := hc.tail hg he
+      obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
       have hi := (Bool.and_eq_true_iff.mp hit).2
       split at hi
-      · rename_i x hx
-        simp only [Bool.and_eq_true, beq_iff_eq] at hi
-        rw [← hi.2]
-        exact h.at_place hx ts hi.1
+      · rename_i p hp
+        exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
       · contradiction
+    · contradiction
+  · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
+    have hi := (Bool.and_eq_true_iff.mp hit).2
+    split at hi
+    · rename_i x hx
+      simp only [Bool.and_eq_true, beq_iff_eq] at hi
+      rw [← hi.2]
+      exact h.at_place hx ts hi.1
+    · contradiction
 
 theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (ha : ArgRoots args)
     {tys : List Ty} {xs : List Held} (hm : argsMatch c val u v act input tys args xs = true) :
@@ -1194,7 +1189,12 @@ theorem origins {R : Realized C P Ty}
   intro e he
   cases e with
   | refBind r qs b =>
-    exact h.bound check hg (List.all_eq_true.mp hl.1 _ he)
+    have hr := hl.1
+    unfold refBindsMatch at hr
+    rcases matchRefRecords_origin hr he with ⟨cap, hb, _, hm⟩ | ht
+    · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
+      exact h.location (by rw [known_root]; exact (check.bound hg hb l hl).2) hit
+    · exact h.transferBind check hg ht
   | access acc x =>
     intro claim
     have hx := List.all_eq_true.mp acts.1.1 _ he

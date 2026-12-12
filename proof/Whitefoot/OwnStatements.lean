@@ -670,6 +670,15 @@ def NoReferenceInValues : Prop :=
       ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
+/-- The descriptor length read by a final page formation [REF-4]. Resolve
+the base with the bindings made before the formation, as in `Ev.captures`. -/
+def pageBaseLen {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
+    (evs : List (Ev Ty)) (base : RPlace Ty) : Option Nat :=
+  let refs := formedRefs c val st act evs.dropLast
+  match resolvePlaceWith c.tc c.body val st act refs base with
+  | some (.one q) => wordAt st q Layout.len
+  | _ => none
+
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
 captured extent `[k * B, min((k + 1) * B, len))`. -/
@@ -682,7 +691,7 @@ def RangeLenIsDifference : Prop :=
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
         ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
-          lenOf R.tc (R.val m f) m.store f.act base = some n ∧
+          pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store f.act node.evs base = some n ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds

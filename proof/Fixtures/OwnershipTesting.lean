@@ -1050,7 +1050,7 @@ def pageLengths : Option (Nat × Nat) := do
   let refs := formedRefs c id m.store f.act node.evs.dropLast
   let .one selected ← resolvePlaceWith cells c.body id m.store f.act refs (via "r") | none
   guard (selected == q && wordAt m.store selected Layout.len == some 2)
-  let n ← lenOf cells id m.store f.act (via "r")
+  let n ← pageBaseLen c id m.store f.act node.evs (via "r")
   return (es.length, min (cells.pageSize "Paged<u64>") n)
 
 #guard runPremises pageAfterRebind
