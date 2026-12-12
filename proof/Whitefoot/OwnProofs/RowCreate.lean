@@ -1083,7 +1083,7 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
 
 theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
     {accs : List Access} {earlier : List RowEvent} {r : Root}
-    (hm : refBindMatches c val u act input evs accs earlier r ts base = true) : Away o ts base := by
+    (hm : refBindMatches c val u v act input evs accs earlier r ts base = true) : Away o ts base := by
   cases r <;> simp only [refBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
   split at hs

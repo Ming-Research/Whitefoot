@@ -671,8 +671,9 @@ def NoReferenceInValues : Prop :=
         ∃ x, r = .binding f.act x
 
 /-- The extent of page `k` at the storage place `q` captured by the
-formation [REF-4]. `selStep` reads the descriptor there. Resolving the
-written base again on row entry can follow an earlier binding. -/
+formation [REF-4]. The last event writes only the reference, so the
+output store still has the descriptor it read. On entry both the
+binding and the descriptor at its target could have been different. -/
 def capturedPageLength (st : Store) (q : Place) (k size : Nat) : Option Nat :=
   (wordAt st q Layout.len).map fun n => min ((k + 1) * size) n - k * size
 
@@ -688,7 +689,7 @@ def RangeLenIsDifference : Prop :=
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧
-          capturedPageLength m.store q (R.val m f k) (R.tc.pageSize t) = some es.length)
+          capturedPageLength store q (R.val m f k) (R.tc.pageSize t) = some es.length)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds
 valid on entry to a node is valid there by the trace (`refValid`), the

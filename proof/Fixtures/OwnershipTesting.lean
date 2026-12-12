@@ -518,7 +518,7 @@ from r. Both lowerings pass what r holds. -/
 def chainChecks (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows ctl) ← stepAt L (0, 5) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
-  let bindings := refBindsMatch c id m.store f.act a node.evs rows && boundRefsHeld store f.act node.evs rows
+  let bindings := refBindsMatch c id m.store store f.act a node.evs rows && boundRefsHeld store f.act node.evs rows
   return (bindings,
     callArgsMatch c L.prog id m.store store f.act a node.evs rows ctl)
 

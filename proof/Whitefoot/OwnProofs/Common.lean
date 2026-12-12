@@ -497,7 +497,7 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
-    refBindsMatch c val st act st0 node.evs evs = true ∧ boundRefsHeld store act node.evs evs = true ∧
+    refBindsMatch c val st store act st0 node.evs evs = true ∧ boundRefsHeld store act node.evs evs = true ∧
       callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
@@ -507,14 +507,14 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
   obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
 
-/-- Each binding is checked against earlier records in the row,
-independently of all later bindings. -/
-theorem refBindsMatch_mem {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+/-- Each binding is checked with its preceding records and the row's
+accesses, which locate writes to the selected storage. -/
+theorem refBindsMatch_mem {c : Ctx Ty} {val : Valuation} {st store : Store} {act : ActId}
     {st0 : AState Ty} {es : List (Ev Ty)} {rows : List RowEvent}
     {r : Root} {ts : List Place} {base : Option Place}
-    (h : refBindsMatch c val st act st0 es rows = true)
+    (h : refBindsMatch c val st store act st0 es rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
-    ∃ earlier, refBindMatches c val st act st0 es (RowEvent.accesses rows) earlier r ts base = true := by
+    ∃ earlier, refBindMatches c val st store act st0 es (RowEvent.accesses rows) earlier r ts base = true := by
   obtain ⟨later, earlier, he⟩ := List.append_of_mem (List.mem_reverse.mpr hm)
   unfold refBindsMatch at h
   rw [he] at h

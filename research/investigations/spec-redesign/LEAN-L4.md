@@ -499,6 +499,8 @@ statements read of code:
     (`resolveInRow`). A loop head's cover alone would allow every place
     under its anchor without fixing a range's length. `formationStep`
     checks each range end against the selection at that step [REF-4].
+    For storage, [the writes around the formation](#a-storage-exchange-and-a-slice-in-one-row)
+    determine which store supplies the descriptor.
     Only a transfer may copy a reference the step read or consumed unchanged.
   - after the row, each self-tail reference temporary holds the selection
     recorded for it in that row (`tailArgsHeld`) [REF-1, FN-10]. A join
@@ -1205,7 +1207,7 @@ work adding the premise, and every section's guards ran green.
 `reinit` also overwrites a box that no step releases, which is
 `ReleasedExactlyOnce`'s, block H's.
 
-The fixtures' lowering gives an exchange no row (`evRow` in
+The fixtures' lowering gives an exchange of reference bindings no row (`evRow` in
 `proof/Fixtures/Lowering.lean`), and a step that is not defined realizes its
 node (`stepRealizes`), so the run of the exchange as lowered stops at its node
 with no finding (`swapRefVarsUnlowered`; on commit `febbd6099`, run
@@ -2081,10 +2083,13 @@ the captured base and the element count separately from the clause.
 of `selStep` takes the descriptor at that place and returns it as the
 range's base. `refBindMatches` checks that base and the selected elements,
 and `boundRefsHeld` checks the last binding against the resulting store.
-The page clause uses `capturedPageLength` to read the same descriptor in
-the row's input store at the captured base. The length still comes from
-the storage's `len` and the page bounds, independently of the number of
-elements the row wrote.
+The page clause uses `capturedPageLength` at the captured base in the
+output store. The statement concerns a formation that ends the row.
+Only the reference binding is written after the page read, so the
+descriptor there still gives the length at formation, including any
+[earlier exchange](#a-storage-exchange-and-a-slice-in-one-row).
+The storage's `len` and the page bounds give the required length
+independently of the number of elements the row wrote.
 
 #### A slice formed after shortening a covered range
 
@@ -2111,6 +2116,46 @@ range at the call. The fixtures give
 the length facts only at the nodes that use them and check those facts
 at every running frame. The machine still exposes the raw results, so
 the fixtures check their lengths separately from the step judgment.
+
+#### A storage exchange and a slice in one row
+
+In `sliceWithSwap` the loop joins `a.0` and `a.1` in the cover for
+`s`. At node 4, `s` names `a.0` and `r` names the two-element `c`.
+The row exchanges `s^` and `b` [OP-11], binds `r = &s^`, then forms
+`z = &r^[2..2]` [REF-4]. The bound on `r^` holds at row entry in
+both runs. Following the new binding gives the right place, `a.0`.
+Reading its entry descriptor would still give the wrong length.
+The exchange from one to two makes the slice legal, and the exchange
+from two to one puts it past the end. Both capture the same base and
+an empty list. The page variant reads the new length at `a.0` to form
+page zero.
+
+`RowEvent.ofWrite` records an ordinary write's place. Its value is
+available only through the stores at the boundaries of the row.
+For a step on one storage, `formationStore` checks the actual accesses
+for writes and consumptions overlapping its descriptor words
+(`Access.writes`, `Place.overlaps`). A segment extent can read the
+whole value. The full prefix includes writes immediately preceding
+the binding even when a literal slice required no machine read.
+In `directSliceAfterSwap` an exchange shortens the array from two
+elements to one. The literal slice `a[2..2]` has an exact path, so
+the failed bound is also visible to `frameAgrees` on the raw result.
+
+Counting accesses in that prefix locates the remaining accesses in
+execution order. If the prefix left the words alone, the input gives
+their values. Otherwise the output gives them when the suffix left
+them alone. A later exchange alone therefore cannot change a bound
+already checked. An unrelated exchange leaves the selection unchanged.
+
+With a write on each side, both boundary lengths can be two and the
+length at formation one. The execution graph must put a step boundary
+between the formation and one of the writes. The staged example moves
+the second exchange to node 5, keeping the rebinding and the legal
+slice together in node 4. This restriction applies to realization of
+the row. It leaves the source judgment and the
+machine's exchange unchanged. A captured list of elements supplies its
+own length. An ordinary call or update ends its row and `argsMatch`
+already checks the actual selection in the output store.
 
 ### Block B's corrections (#815)
 
@@ -2409,7 +2454,7 @@ had yet. For the node acceptance lemma used below, see
   elements by `selStep`. Over a range reference's elements use
   [the bound at formation](#a-slice-formed-after-shortening-a-covered-range)
   to show that `take` after `drop` gives all `hi - lo` elements.
-  For a page, use the descriptor at the captured base in `selStep` to
+  For a page, use the output descriptor at the captured base in `selStep` to
   obtain the length in [the page clause](#a-page-formed-after-rebinding-its-source).
 - `ResolveAgreesWithConcretize`: that lemma for the first event's places
   (`accessRejection`), an invariant of the analysis that every holder is a
@@ -2737,7 +2782,7 @@ The following proof strategies remain to be verified in the other parts.
   [selection at formation](#a-slice-formed-after-shortening-a-covered-range)
   from `refBindMatches`. The written base may have changed since row entry.
   `boundRefsHeld` connects the last recorded binding to the resulting
-  store. For a page, `capturedPageLength` reads the descriptor at
+  store. For a page, `capturedPageLength` reads the output descriptor at
   [the base captured by `selStep`](#a-page-formed-after-rebinding-its-source).
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
