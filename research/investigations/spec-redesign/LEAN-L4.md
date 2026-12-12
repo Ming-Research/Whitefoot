@@ -1364,6 +1364,30 @@ The proposed correction reuses `stepsTyped` when typing reference
 arguments. An offset among elements a range step has already selected
 does not consult a storage descriptor.
 
+The `proof` check on `337696d35` (run 48966599593) extended the comparison.
+`reversedRangeSlots` reverses the elements in both bindings, keeping
+them distinct. It passed the old step check at function 0, node 4.
+The controls passed too. In `rebindThenPass` the callee got `y`, the
+target assigned to the reference earlier in the call's node. In
+`rangeOffsetArg` offset 0 of the selected range reached array slot 1.
+These cases distinguish the order of the elements, the store in which
+to read the holder and a range offset from a descriptor lookup.
+
+Two more calls in that run met the fixture's program premises and step
+checks, disagreed at function 1, node 0 and got stuck on the read.
+
+* `coveredIndexArg 1` passes index 1 of a window of length 1 through a
+  loop-carried reference. Index 0 in the same program exits with 0 and
+  the frames agree. The loop summary keeps the common root of the two
+  windows. `Loc.boundedAt` checks only that known prefix, and `selStep`
+  maps the index to a slot without testing the length. The proposed
+  correction checks the bounds on the argument's own path at the call.
+* `wordLenArg` passes the length field of a word. `stepTy` returns the
+  word type for a measure regardless of its base, and `selStep` appends
+  the field number. A word has no such field [MSR-1]. The control
+  `ringLenArg` reads the ring's length and exits with 0. The proposed
+  correction checks the measure and its base in call typing.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
