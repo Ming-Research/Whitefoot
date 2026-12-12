@@ -30,3 +30,9 @@ in all three modes and requires strict index updates. It failed against the
 unrestricted installer at `baba0596ef68`. The hosted runtime run checks that
 the selected sources can supply the toolchain and that the C tests can run
 with it. [Regression check before the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/48990031433/job/150682218685).
+
+The source-selection self-test and runtime group passed on `71cda94bebaa`.
+This run used a self-hosted runner with LLVM already installed, so it checked
+the generated command and exercised the C tests. The hosted merge check
+exercises the install itself.
+[Fast CI after the fix](https://github.com/Ming-Research/Whitefoot/actions/runs/48996940194).
