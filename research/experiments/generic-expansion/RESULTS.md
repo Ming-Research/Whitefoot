@@ -40,3 +40,34 @@ input and output hashes, verdict, emission status, bytes and definitions.
 The timed command checks only the pilot source on one core without a
 program cache. Use a relative resolution of 0.2 for this first sample to
 inspect the spread of short checks. No speed comparison rests on it.
+
+## Existing controls
+
+Fast CI run `48991822208`, job `150687922212`, passed all 12 requested
+tests at `cb4d25c1e01d0fdd0c1fa25ee672c8210ce30c8c`. The expectations
+come from the [active manifest](../../../tests/conformance/manifest.jsonl)
+and the [draft ledger](../../../tests/conformance/next/ledger/t4.jsonl).
+
+| Cases | Expected result verified by the existing tests |
+| --- | --- |
+| `fn6-pos-closed-term-callback-cycle` | Exit 0 |
+| `fn6-neg-caller-parameter-in-cycle`, `fn6-neg-permuted-cycle`, `fn6-neg-growing-function-argument` | Reject under FN-6 |
+| `const1-pos-operation-value-inside-parameter-range`, `const1-neg-operation-value-outside-parameter-range` | Exit 0 and reject under CONST-1, respectively |
+| `stor8-pos-uncalled-supplied-actual`, `stor8-neg-called-allocating-actual` | Accept and reject under STOR-8 in the active cases, accept and reject under MOD-17 in the ledger |
+| `fn9-pos-recursive-cross-module-written` | Accept |
+| [Hash map program](../../../compiler/tests/programs/containers.rs) | Owned pairs preserved in both lowering modes |
+
+The two STOR-8 cases keep the generic function in the caller's own module.
+The [cross-module control](callback/common/modules.wfg) puts it in a
+separate module as in the FN-9 case. Copy `callback/common` into fresh
+scratch for each variant. Install [uncalled.wf](callback/uncalled.wf) or
+[called.wf](callback/called.wf) as `relay/relay.wf` in that copy.
+All other files are identical. The following are independent predictions
+for this pair. The 12 tests above do not check them.
+
+| Observation | Uncalled | Called |
+| --- | --- | --- |
+| Caller verdict under MOD-8 | Accept | Accept |
+| Component edge from main to allocate under FN-9 and draft CALL-6 | Present | Present |
+| Execution path from main through forward to allocate | Absent | Present |
+| Entry small under STOR-8 and draft MOD-17 | Accept | Reject at allocate |
