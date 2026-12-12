@@ -80,7 +80,7 @@ theorem Refs.set (refs : Refs m s) (val : ∀ h, w = some h → ValueAt m r h) :
   | some h =>
     rcases List.mem_cons.mp hv with e | he
     · cases e
-      exact val h rfl
+      exact val _ rfl
     · exact refs q v (List.mem_filter.mp he).1
 
 theorem Refs.drop (refs : Refs m s) (a : ActId) : Refs m (s.dropActivation a) :=
@@ -419,7 +419,7 @@ theorem row {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r 
 theorem write (h : Built m u st v new) {p : Place} {val : Held}
     (loc : Local m st.id p) (owned : val.targets = none)
     (run : lifecycleWrite v st.id st.writes p val = .ok t) : Built m u st t new := by
-  unfold lifecycleWrite at run
+  simp only [lifecycleWrite] at run
   split at run
   · rename_i store defined put
     cases run
@@ -472,8 +472,10 @@ theorem create (h : Built m u st v) {k : ObjKind} {w : Owned → List ObjId}
     {val : Owned} {p : Place} (fresh : u.obj? o = none)
     (loc : Local m st.id p) (run : Kernel.create v st.id st.writes o k w val p = .ok t) :
     Built m u st t (some o) := by
-  let next := { v with store := v.store.setRoot (k.root o) (some (.owned val)),
-    objects := v.objects ++ [(o, { kind := k, handles := 1 })], walks := v.walks ++ [(o, w)] }
+  let next := { v with
+    store := v.store.setRoot (k.root o) (some (.owned val))
+    objects := v.objects ++ [(o, { kind := k, handles := 1 })]
+    walks := v.walks ++ [(o, w)] }
   have old (q : ObjId) (ne : some o ≠ some q) : next.obj? q = v.obj? q := by
     have neq : o ≠ q := fun e => ne (congrArg some e)
     simp [next, Machine.obj?, List.find?_append, neq]
@@ -546,7 +548,7 @@ theorem endHandle (h : Built m u st v) {r : Option Place}
     (recv : ∀ p, r = some p → Writable m u st p)
     (run : Kernel.endHandle v st.id o r = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
-  unfold Kernel.endHandle at run
+  simp only [Kernel.endHandle] at run
   split at run
   · cases run
   rename_i ob found
@@ -593,10 +595,10 @@ private theorem finishEnds {os : List ObjId} (announce : Bool) (h : Built m u st
       · exact (initial h.refs).emit _ (by simp [Checks])
       · exact initial h.refs
     have step : (match Kernel.endHandle a st.id o none with
-      | .error e => .error e
+      | .error e => Except.error e
       | .ok (b, p) =>
         match (if announce then Kernel.completeStatement b st.id os else Kernel.endHandles b st.id os) with
-        | .error e => .error e
+        | .error e => Except.error e
         | .ok (c, q) => Except.ok (c, p ++ q)) = .ok (t, ps) := by
       cases announce <;> exact run
     split at step
@@ -624,7 +626,7 @@ theorem complete (h : Built m u st v) {os : List ObjId}
 theorem close (h : Built m u st v) {p d : Place} (handle : Local m st.id p)
     (dest : Local m st.id d) (run : Kernel.close v st.id st.writes p d = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
-  unfold Kernel.close at run
+  simp only [Kernel.close] at run
   split at run
   · rename_i o s defined admitted _ put
     obtain ⟨refs, acts⟩ := h.refs.put put (by simp)
@@ -666,7 +668,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
     (recv : ∀ p, r = some p → Writable m u st p)
     (run : Kernel.endOfLife v st.id o r = .ok (t, ps)) :
     Built m u st t ∧ ∀ x ∈ ps, Owed m t st x := by
-  unfold Kernel.endOfLife at run
+  simp only [Kernel.endOfLife] at run
   split at run
   · cases run
   rename_i ob found
@@ -676,6 +678,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
     (fun _ nz => (nz z).elim)).emit [.endOfLife o r.isSome] (by simp [Checks])
   cases r with
   | none =>
+    dsimp only at run
     split at run
     · cases run
       refine ⟨next, ?_⟩
@@ -684,6 +687,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
       exact Writable.object (next.zero o z) _
     · cases run
   | some d =>
+    dsimp only at run
     split at run
     · cases run
     split at run
@@ -699,7 +703,7 @@ theorem endOfLife (h : Built m u st v) {r : Option Place} (z : Zero u o)
       | owned => rfl
       | ref p | range p _ =>
         obtain ⟨a, n, eq, _⟩ := rootValue p (by simp [Held.places, Held.targets, Held.base])
-        cases ob.kind <;> cases eq
+        cases hk : ob.kind <;> rw [hk] at eq <;> cases eq
     have cut := next.refs.set (r := ob.kind.root o) (w := none) (by simp)
     obtain ⟨refs, acts⟩ := cut.put put (by
       intro _ _ eq
@@ -767,15 +771,19 @@ theorem results (h : Built m u st v) {ids : List StrandId}
     · rename_i x found
       have lookup : u.strand? i = some x := by
         simpa only [Machine.strand?, h.strands] using found
-      split at run
-      · rename_i d val dest result
-        obtain ⟨localDest, owned⟩ := loc i List.mem_cons_self x lookup d val dest result
-        split at run
-        · rename_i v' step
-          exact ih (h.write localDest owned step) tail run
-        · cases run
-      · cases run
-      · exact ih h tail run
+      cases dest : x.resultTo with
+      | none =>
+        cases result : x.result <;> simp only [dest, result] at run <;> exact ih h tail run
+      | some d =>
+        cases result : x.result with
+        | none => simp [dest, result] at run
+        | some val =>
+          simp only [dest, result] at run
+          obtain ⟨localDest, owned⟩ := loc i List.mem_cons_self x lookup d val dest result
+          split at run
+          · rename_i v' step
+            exact ih (h.write localDest owned step) tail run
+          · cases run
     · cases run
 
 end Built

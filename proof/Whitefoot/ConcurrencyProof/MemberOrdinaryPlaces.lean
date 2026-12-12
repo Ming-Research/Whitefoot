@@ -14,12 +14,6 @@ namespace Kernel.Ordinary
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private theorem appendPath {m n t : Machine P} (p : Reaches c env m n) (q : Reaches c env n t) :
-    Reaches c env m t := by
-  induction p with
-  | refl => exact q
-  | step _ _ _ _ step _ ih => exact .step _ _ _ _ step (ih q)
-
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. -/
 private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
