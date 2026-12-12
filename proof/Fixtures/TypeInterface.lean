@@ -598,6 +598,19 @@ private def groupedBindingShape (reverseOrder : Bool) (shape : List Staged) : Bo
 #guard groupedBindingShape true
   (wrongKinds "FN-3" 3 (cat 33 47) "J" ["const", "type"] ["type", "const"])
 
+-- The chosen member is a function instantiation at the entry. Its
+-- arguments are separate from the arguments of the interface.
+private def entryShape (arg : TyW) (shape : List Staged) : Bool :=
+  let i := ifaceView "I" [{ name := "run", site := cat 10 12, sig := {} }] (cat 2 9)
+  let f := fnView "pick" { generics := [{ name := "T" }] } [] (cat 15 20)
+  let b := bindingView "B" "I" []
+    [{ member := "run", fn := here "pick", site := cat 32 48, targs := [arg] }] (cat 21 30)
+  shapeReports (constructed [.decl i, .decl f, .decl b]) b shape
+
+#guard entryShape [.const { left := .num 1 }]
+  (wrongKinds "FN-2" 1 (cat 32 48) "pick" ["type"] ["const"])
+#guard entryShape (tyP "u8") []
+
 -- The declaration always supplies a valid type. Only the constructor's
 -- inner application changes. The optional wrapper pushes it down a level.
 private def innerShape (hdr : Sig) (good args : List TyW) (shape : List Staged)
