@@ -202,6 +202,12 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
 #guard (twoReaders.view [] 0).permits pathJudges
 #guard !(pathJudges).runPermits [readsObject, unresolvedWrite]
 #guard obligationsSoundB pathJudges twoReaders (frozenMembers true) takeAll 2
+#guard (afterSteps (frozenMembers true) takeAll [[], [], []]).any fun start =>
+  rowsStayLocalAt (frozenMembers true) takeAll start && handlesCountedAt start &&
+    [[0], [1]].all fun y =>
+      (alone (frozenMembers true) takeAll.solo y 4 start).any fun m =>
+        (m.strand? y).any (·.completed) && (m.obj? firstObject).any fun ob =>
+          ob.live && ob.handles == 1 && handlesCountedAt m
 #guard beforeRelease.any fun m =>
   coveredInB twoReaders m && handlesCountedAt m && (m.store.get? objectValue).isSome
 #guard afterRelease.any fun m =>
@@ -229,13 +235,16 @@ def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) take
 #guard afterRelease.any fun m => !coveredInB frozenReads m
 #guard (afterSteps (lastHandle false true) takeAll [[], [], [0], [0]]).any fun m =>
   !coveredInB twoReaders m
-#guard beforeRelease.any fun m =>
-  let emit := fun a => coveredInB twoReaders (m.emit [1] [.access a])
-  !coveredInB twoReaders (m.emit [0] [.access consumedObject]) &&
-    !emit { consumedObject with kind := .write } &&
-    !emit { consumedObject with place := { objectValue with path := [0] } } &&
-    !emit { consumedObject with place := v ([], 0) "a" }
+def rejectsInPlaceOfRelease (y : StrandId) (a : Access) := beforeRelease.any fun m =>
+  !coveredInB twoReaders (m.emit y [.access a])
+
+#guard rejectsInPlaceOfRelease [0] consumedObject
+#guard rejectsInPlaceOfRelease [1] { consumedObject with kind := .write }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with place := { objectValue with path := [0] } }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with place := v ([], 0) "a" }
 #guard afterRelease.any fun m => !coveredInB twoReaders (m.emit [1] [.access consumedObject])
+#guard (afterSteps (lastHandle false false) takeAll [[], [], [0], [0], [0], [0]]).any fun m =>
+  coveredInB (oneSite [{ accesses := [wr ["p"]] }, { accesses := [] }]) m
 
 -- The object can still be in the store after the last handle has ended.
 -- A row reading it by identity alone would race with the queued release.
@@ -254,6 +263,33 @@ def bareSites : Sites :=
   !rowsStayLocalAt (throughFrozen false) takeAll m
 #guard (afterSteps (throughFrozen true) takeAll [[], [], []]).any fun m =>
   rowsStayLocalAt (throughFrozen true) takeAll m
+
+-- A guard may read a frozen handle from the state it is testing.
+def frozenGuard (viaState : Bool) : Script := ⟨[[
+  fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "f") (0, 1)),
+  fun a => .consume (v a "f") fun h =>
+    match h with
+    | .owned x => .finish (.create .shared Owned.handles x (v a "s") (0, 2))
+    | _ => .outside "missing frozen handle",
+  fun a => .read (v a "s") (handleOf fun o =>
+    let readValue := fun t => Test.read ⟨.frozen t, []⟩ fun _ => .result true
+    .finish (.atomicBegin o { test := fun _ =>
+      if viaState then .read ⟨.state o, []⟩ fun h =>
+        match h with
+        | .owned (.handle t) => readValue t
+        | _ => .outside "missing state handle"
+      else readValue firstObject } (0, 3))),
+  fun _ => .finish (.atomicEnd (0, 4)),
+  fun _ => .finish (.ret (some (statusOwned 0)))
+]]⟩
+
+def guardSource (viaState : Bool) : Bool :=
+  let c := frozenGuard viaState
+  (afterSteps c {} [[], [], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == viaState
+
+#guard guardSource true
+#guard guardSource false
 
 /-! ## A private mark copy has no program name -/
 
