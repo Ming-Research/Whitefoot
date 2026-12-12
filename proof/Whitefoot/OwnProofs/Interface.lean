@@ -828,7 +828,7 @@ def EdgeKeepsAgreement : Prop :=
     R.stateAt fn k = some a → frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
     frameAgrees R.tc val store trace rootTy b act holes releasing a = true
 
-/-- Block F, part 4 (#931): a realized row step of a running frame that agrees
+/-- Block F, part 4 (#1082): a realized row step of a running frame that agrees
 keeps the frames that wait on calls in agreement, but at the place the
 step's control writes later. What the step writes outside its activation is
 under a place a `writes` entry of the running frame's row selects
