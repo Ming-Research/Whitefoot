@@ -1460,15 +1460,18 @@ node's releases (`nodeReleases`) hold the owner's remaining node, of type
 now excepts the remaining node of an owner a consumption out of a field
 consumes, the last of that consumption's releases (`siblingReleases`). -/
 
-/-- `g: Guard`, then `b = move g.0`. -/
-def shellOfLinear : Lowered :=
+/-- Move a projection of `g: Guard` into `b`. -/
+def guardProjection (steps : List (StepR T)) : Lowered :=
   { prog := [{
       locals := [("g", "Guard", .own), ("b", "Box<u64>", .own)],
       nodes := [
         nd [.init "g" (.agg false 0 [lit (boxed (u 1))])] [1],
-        nd [.init "b" (.leaf (mv (at_ "g" [.field 0]))), .scopeExit []] [2],
+        nd [.init "b" (.leaf (mv (at_ "g" steps))), .scopeExit []] [2],
         nd [.scopeExit [["g", "b"]]] [3],
         nd [retStatus 0] []] }] }
+
+/-- `g: Guard`, then `b = move g.0`. -/
+def shellOfLinear : Lowered := guardProjection [.field 0]
 
 /-- The types of the releases node `pt` owes, in the state the analysis gives
 on entry to it. -/
@@ -1485,6 +1488,15 @@ def releaseTypes (L : Lowered) (pt : Pt) : List T :=
   (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 #eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
 #guard !cells.drop "Guard"
+
+/-- The ownership judgment ranges over paths even when the final type
+cannot be resolved. A measure selects a word, which has no field 0. -/
+def unresolvedGuard : Lowered := guardProjection [.measure 0, .field 0]
+
+#eval expectEq "unresolvedGuard: first ownership rejection and accepted releases"
+  ((rejectionsOf unresolvedGuard).take 1,
+   if accepted cells unresolvedGuard.pr unresolvedGuard.prog then releaseTypes unresolvedGuard (0, 1) else [])
+  (["PROV-7 at node 1"], [])
 
 /-- Whether each release node `pt` owes is of a type that has drop or is the
 remaining node of the owner of a consumption out of a field among its

@@ -202,6 +202,43 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_rule_at(source, SemanticRule::Prov6, "guard.value");
 }
 
+/// Both proper ancestors have their own obligations. Report the outer
+/// declaration at the complete consumed place.
+#[test]
+fn a_field_move_reports_the_first_declared_nodrop_owner() {
+    let source = br#"nodrop struct Inner {
+  value: Box<u64>;
+}
+
+nodrop struct Outer {
+  nested: Inner;
+}
+
+fn take(outer: Outer) -> result: Box<u64> pure {
+  return move outer.nested.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    with_semantics(source, |outcome| {
+        let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a source rejection at outer.nested.value");
+        };
+        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        let super::SemanticLocation::SourceNode(_, coordinate) = issue.location();
+        let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+        let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+        assert_eq!(&source[start..end], b"outer.nested.value");
+        assert!(matches!(
+            issue.kind(),
+            SemanticIssueKind::LinearValuePartiallyConsumed { obligation, .. }
+                if obligation == "Outer"
+        ));
+    });
+}
+
 /// [PROV-6, WIN-3] the selected field leaves with its caller. Its linearity
 /// therefore imposes no drop obligation on an empty or affine residual.
 #[test]
