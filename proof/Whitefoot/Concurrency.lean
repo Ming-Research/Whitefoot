@@ -244,7 +244,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
     (m.store.roots.all fun (r, h) => !h.handleList.contains o ||
       match r with
       | .binding .. => ownRootB y r
-      | .state t | .frozen t | .word t => os.contains t
+      | .state _ | .frozen _ | .word _ => false
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
