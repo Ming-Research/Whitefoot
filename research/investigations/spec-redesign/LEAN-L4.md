@@ -448,8 +448,8 @@ construct table must give of the code it lowers a program to, and what the
 statements read of code:
 
 - each step of a running frame makes its node's accesses. A claim [SHARE-3]
-  cannot stand for a write to a reference binding formed by this node.
-  Each access is at a place a
+  cannot stand for a write to a reference binding formed by this node
+  or write a reference into any place. Each access is at a place a
   location of the node's access selects with each subscript below its base's
   `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
   and an update's marked consumption is at its destination [OP-12].
@@ -1218,8 +1218,7 @@ counterexamples at the points below.
   at the whole binding of a reference the node forms can hide that
   formation [REF-1]. Accordingly `stepActs` checks the concrete place
   against this activation's bindings named by `Ev.boundRefs` (a plain
-  reference, a range or a selection). Other claims still undergo the usual
-  access and control checks. The control `claimValue` uses a claim to
+  reference, a range or a selection). The control `claimValue` uses a claim to
   change an owned scalar from 1 to 2, where there is no binding record
   to require. On `c352b9cd6` (`proof` run 48960966614), the blanket
   exclusion of claims rejected this assignment at function 0 node 1.
@@ -1232,6 +1231,26 @@ counterexamples at the points below.
   name. `nodeFormed` now requires `Body.isOwn` for all of `Ev.valueWrites`.
   It refuses the writing node, function 0 node 0. This is a requirement on
   the construct table's graph, with no change to the source judgment.
+
+### Block D's claim before a release
+
+`claimRepeatedSlot` in `proof/Fixtures/OwnershipCounterexamples.lean`
+initializes a scalar `x`, assigns to it and leaves its scope in one node.
+The assignment's claim writes a range naming one slot twice. On
+`21d352f84` (`proof` run 48964744054), the program premises and entry
+agreement held. The row owed releases of `$old1` and `x` in that order.
+`x` was already absent from the live bindings, so `fitsIn` held while
+`rangesWellFormed` failed in the store before release. Every step still
+realized its node, contradicting `RowHeldWellFormed`. The same assignment
+of a plain reference also passed realization.
+
+No event in this node binds a reference. Checking the destination alone
+therefore misses both writes. A claim of a word [SHARE-3] can leave it
+alone or write an owned value. `execRow` keeps the actual result of the
+claim's update in its row access, and `stepActs` rejects a plain or range
+reference there. The trace still records just the access. The two changed
+assignments must fail at function 0 node 0 and the scalar assignment in
+the same row must still realize its node.
 
 ### Block E's corrections (#818)
 

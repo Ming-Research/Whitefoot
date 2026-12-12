@@ -63,13 +63,13 @@ theorem execRow_induction (r : StrandReach) (start : Row P) (initial final : Sto
       split at run
       · rename_i hu
         have move : RowAdvance r (.claim p u k) s _ _ (k old) s :=
-          .claim rfl hd hg (by rw [hu])
+          .claim rfl hd hg hu rfl
         exact ih old _ _ (.step path move) run (step path move run q)
       · rename_i v hu
         split at run
         · rename_i t hp
           have move : RowAdvance r (.claim p u k) s _ _ (k old) t :=
-            .claim rfl hd hg (by rw [hu]; exact hp)
+            .claim rfl hd hg hu hp
           exact ih old _ _ (.step path move) run (step path move run q)
         · cases run
     · cases run

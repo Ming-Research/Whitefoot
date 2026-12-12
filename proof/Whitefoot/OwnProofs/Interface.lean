@@ -590,11 +590,13 @@ inductive RowAdvance {P : Type} (r : StrandReach) :
       (ha : a = ({ kind := .write, place := p.redirectBy r.redirect } : Access))
       (hd : a.defined s r.writeHolding = true) (hp : s.put a.place (some v) = some t) :
       RowAdvance r (.write p v next) s a (RowEvent.ofWrite a a.place v) next t
-  | claim {p : Place} {u : Held → Option Held} {k : Held → Row P} {s : Store} {a : Access} {old : Held} {t : Store}
+  | claim {p : Place} {u : Held → Option Held} {k : Held → Row P} {s : Store} {a : Access}
+      {old : Held} {value : Option Held} {t : Store}
       (ha : a = ({ kind := .write, place := p.redirectBy r.redirect, claim := true } : Access))
       (hd : a.defined s r.writeHolding = true) (hg : s.get? a.place = some old)
-      (hp : (match u old with | none => some s | some v => s.put a.place (some v)) = some t) :
-      RowAdvance r (.claim p u k) s a [.access a none] (k old) t
+      (hu : u old = value)
+      (hp : (match value with | none => some s | some v => s.put a.place (some v)) = some t) :
+      RowAdvance r (.claim p u k) s a [.access a value] (k old) t
 
 /-- Execution from the original instruction and store, ending immediately
 before `row`, with precisely the records so far. -/

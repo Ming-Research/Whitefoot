@@ -1298,16 +1298,18 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
     | _, _ => none
 
 /-- Whether a step's own actions are its node's accesses and control,
-judged against the state `st0` on entry to the node. A claim records no
-reference binding, so it cannot write the binding of a reference formed
-by this node [REF-1, SHARE-3]. -/
+judged against the state `st0` on entry to the node. A claim [SHARE-3]
+cannot stand for a reference formation [REF-1] or write a reference.
+Check what it wrote even if the binding leaves scope in this row. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  let accs := RowEvent.accesses evs
-  (accs.all fun a => !a.claim ||
-    !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x)) &&
-    accessesMatch c.tc val st act ctl.pendingDest accs (nodeAccesses c st0 node.evs) &&
+  (evs.all fun
+    | .access a value =>
+      !a.claim || ((value.bind Held.targets).isNone &&
+        !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x))
+    | .refBind .. => true) &&
+    accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
 /-- Whether what a step leaves is what its node gives: the references it

@@ -154,11 +154,11 @@ def Access.defined (a : Access) (s : Store) (holding : List ObjId) : Bool :=
 /-- What a row's execution records, in order: each access it makes, and,
 after a write that puts a reference into a whole root, the places that
 reference selects [REF-1] and a range's base, which the trace keeps so that a
-reference's validity is read from it [REF-2]. Only a marked consumption
-retains its old value for comparison with the call's first argument [OP-12].
-The trace keeps the access alone. -/
+reference's validity is read from it [REF-2]. For realization the row
+keeps the value taken by a marked consumption [OP-12] or the value a
+claim wrote, if any [SHARE-3]. The trace keeps the access alone. -/
 inductive RowEvent where
-  | access (a : Access) (old : Option Held)
+  | access (a : Access) (value : Option Held)
   | refBind (r : Root) (targets : List Place) (base : Option Place)
 
 /-- The record of a write of `v` to place `p`: the access, then the places a
@@ -226,7 +226,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
       | none => execRow r (k old) s (acc ++ [.access a none])
       | some new =>
         match s.put a.place (some new) with
-        | some s' => execRow r (k old) s' (acc ++ [.access a none])
+        | some s' => execRow r (k old) s' (acc ++ [.access a (some new)])
         | none => .stuck "a claim of a place that names no part"
     | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why
