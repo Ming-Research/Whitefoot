@@ -3135,6 +3135,7 @@ def ordinary : RelFrame cx.toRelSetting :=
 #guard (statedFailure cx.toRelSetting { params := [("xs", T.arr u64)] } .postcondition (body 1)).isNone
 #guard decideStated cx.toRelSetting ordinary (body 1) && !decideStated cx.toRelSetting ordinary (body 2)
 #guard flat cx ordinary none
+#guard (owed none).all fun goal => frameReads cx ordinary goal.rootReads
 
 -- Here the field t of Branch is an array.
 def arrayPayload : T → String → String → Option (Nat × T)
@@ -3154,13 +3155,27 @@ def selected : RelFrame rel :=
 #guard decideStated rel selected (body 1) && !decideStated rel selected (body 2)
 #guard decideStated rel bare ((Ensures.mk (some rt) (body 1)).atResult "out").1
 #guard flat cfg selected (some rt)
+#guard (owed (some rt)).all fun goal => frameReads cfg selected goal.rootReads
+
+-- The field belongs to the route for both the bound's read and the body.
+def fSig : EntrySig cfg := { fn := "f", params := [], ctx, contract := contract (some rt) }
+def atExit : State cfg := (stateAtEntry cfg fSig).addValue "ret" .own T.insn
+#guard (owed (some rt)).all fun goal =>
+  ((exitState fSig atExit "ret" goal).names.lookup "xs").isSome
+
+-- An ordinary stepped read in the same payload has no preceding binder.
+def first : Stated := .rel (.cmp .le (.index (n "xs") (lit 0)) (lit 2))
+def firstSig : EntrySig cfg :=
+  { fSig with contract := { fSig.contract with ensures := [{ route := some rt, body := first }] } }
+#guard (owedAtExit firstSig.contract { mayHold := some [1] } false (fun _ => some 1)).all fun goal =>
+  ((exitState firstSig atExit "ret" goal).names.lookup "xs").isSome
 
 end EarlierBinder
 
 /-! ## The parameter named result and the result named out
 
-Changing only the parameter name to arg gives distinct roots in both
-views. The return frame always contains 3 and the returned Branch. -/
+Both spellings of the parameter must read 3 in both views. The result
+always reads the returned Branch. -/
 
 namespace ExitRootRoles
 
@@ -3188,11 +3203,25 @@ def models (x : String) (s : St) (f : RelFrame stSetting.toRelSetting) :=
 
 #guard covered (st "result") (a "result") (v "result")
 #guard [view "result", routed "result"].all fun s =>
-  reads "result" s "out" (.owned (branch 4 6)) && reads "result" s "result" (.owned (branch 4 6))
-#guard !models "result" (view "result") (ordinary "result") && !models "result" (routed "result") (selected "result")
+  reads "result" s "out" (.owned (branch 4 6)) && reads "result" s "result" (o 3)
+#guard models "result" (view "result") (ordinary "result") && models "result" (routed "result") (selected "result")
 #guard [view "arg", routed "arg"].all fun s =>
   reads "arg" s "out" (.owned (branch 4 6)) && reads "arg" s "arg" (o 3)
 #guard models "arg" (view "arg") (ordinary "arg") && models "arg" (routed "arg") (selected "arg")
+
+-- A payload temporary must avoid a pre-existing node and the temporary
+-- for the whole result created during this same extension.
+def payloadFrame := OnRoute.frame (branch 4 6) 4 6
+def payloadGoal := Obligation.routed 0 1 OnRoute.rBody
+#guard
+  let old := OnRoute.atExit.addValue "exit route 0 bt" (.lit (u 8)) u64
+  let s := exitState OnRoute.rSig old "ret" payloadGoal
+  (modelsProblems s payloadFrame OnRoute.v).isEmpty
+#guard
+  let old := (stateAtEntry stSetting OnRoute.rSig).addValue "bt" .own T.insn
+  let w := { OnRoute.v with own := fun x => if x == "bt" then some (.owned (branch 4 6)) else none }
+  let s := exitState OnRoute.rSig old "bt" payloadGoal
+  (modelsProblems s payloadFrame w).isEmpty
 
 end ExitRootRoles
 
@@ -3347,6 +3376,10 @@ def described (s : Stated) : Bool :=
 #guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition direct).isNone
 #guard described ranges && described direct
 #guard allocated ranges "i" && allocated direct "bt"
+#guard (owedAtEntry (fSig ranges).contract).any fun (_, goal) =>
+  (goal.rootReads.any fun t => t.beq (n "bt")) && !(goal.rootReads.any fun t => t.beq (n "i"))
+#guard (owedAtEntry (fSig direct).contract).any fun (_, goal) =>
+  goal.rootReads.any fun t => t.beq (n "bt")
 #guard ((enter ranges).lookup "bt").isNone
 #guard decideStated setting (addField (enter ranges) 1) ranges
 #guard !decideStated setting (addField (enter ranges) 2) ranges
@@ -3367,5 +3400,28 @@ def selected (s : Stated) (k : Int) : Bool :=
 #guard (owedAtExit (fSig ranges).contract { mayHold := some [0] } false (fun _ => some 1)).isEmpty
 
 end LaterIndex
+
+/-! ## A single typed argument per parameter -/
+
+namespace ArgumentKeys
+
+open StateProbe.Bump (before after bumpInfo)
+
+def good : CallInfo stSetting :=
+  { bumpInfo with ctx := { params := [("p", T.ref T.pair)], written := ["p"], results := [("result", u64)] } }
+
+#guard good.formedIn before
+#guard !({ good with refs := [] } : CallInfo stSetting).formedIn before
+#guard !({ good with refs := good.refs ++ good.refs } : CallInfo stSetting).formedIn before
+#guard !({ good with values := [("p", "S")] } : CallInfo stSetting).formedIn before
+#guard !({ good with refs := [("p", "S")] } : CallInfo stSetting).formedIn before
+#guard !({ good with contract := { good.contract with result := "p" } } : CallInfo stSetting).formedIn before
+
+-- A read of the updated pair supplies no entry read on its own.
+#guard
+  let m := (after.valuesFor ["r"]).2
+  (m.deref "r").isSome && (m.entryDeref "r").isNone
+
+end ArgumentKeys
 
 end StateCounter
