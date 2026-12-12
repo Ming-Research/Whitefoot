@@ -63,7 +63,7 @@ theorem Advance.origin (a : Advance c env last u v s) (h : State c env last u) :
   exact pre
 
 def Fork (c : C) (env : Env) (last m : Machine P) (x y : StrandId) : Prop :=
-  ∃ (b : MemberSite P) z w k l, b.Occurs c env last ∧ Reaches c env b.start m ∧
+  ∃ b : MemberSite P, ∃ z w k l, b.Occurs c env last ∧ Reaches c env b.start m ∧
     b.Starts z k ∧ b.Starts w l ∧ k.index ≠ l.index ∧
     (z, k) ∈ m.members ∧ (w, l) ∈ m.members ∧ z <+: x ∧ w <+: y
 

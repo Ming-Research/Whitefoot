@@ -26,7 +26,7 @@ theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
       · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
         have drop : (d.1 != o) = false := by simp [h]
         rw [List.filter_cons, if_neg (by simp [drop])]
-        rw [List.find?_cons, if_neg (by simp [miss])]
+        rw [List.find?_cons, miss]
         exact ih
       · have keep : (d.1 != o) = true := by simp [h]
         rw [List.filter_cons, if_pos keep]
@@ -249,7 +249,7 @@ theorem orderBatch {entries : List (P × List (String × Held))} {fs : List (Fra
         (fun e he => args e (List.mem_cons_of_mem _ he)) next
       have ns : (u.counts o).started = (m.counts o).started + 1 := by simp [u, countsSet]
       rw [ns] at all
-      refine ⟨Allocation.cons (.same rfl) initStore.2 rfl rfl alloc, same, ?_, ?_⟩
+      refine ⟨Allocation.cons (u := u) (.same rfl) initStore.2 rfl rfl alloc, same, ?_, ?_⟩
       · rw [List.map_cons, List.nodup_cons]
         refine ⟨?_, nd⟩
         intro mem

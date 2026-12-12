@@ -98,9 +98,10 @@ theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Loca
         intro q hq
         obtain rfl := List.mem_singleton.mp hq
         unfold Owed
-        split
-        · exact safe
-        · simp
+        intro p hp
+        split at hp
+        · exact safe p hp
+        · cases hp
       · cases run
         exact ⟨objEvent _ _ _ _ (.handleEnd obj) trivial,
           by simp [Queue]⟩
@@ -187,13 +188,12 @@ theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local 
       split at run
       · split at run
         · cases run
-        · cases run
           refine ⟨first, ?_⟩
           intro q hq
           obtain rfl := List.mem_singleton.mp hq
           exact Local.object _ _
-      · rename_i q eq
-        have localDest := safe q eq
+        · cases run
+      · have localDest := safe _ rfl
         split at run
         · cases run
         · split at run
@@ -203,7 +203,7 @@ theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local 
             · cases run
             · rename_i t put
               cases run
-              refine ⟨first.trans (.trans (.change ?_) (.emit _ _ _ ?_)), by simp [Queue]⟩
+              refine ⟨first.trans (.trans (.change (t := t) ?_) (.emit _ _ _ ?_)), by simp [Queue]⟩
               · intro h
                 have val := rootValue (kind := ob.kind) (obj := obj) h get
                 exact (h.set (r := ob.kind.root obj) (w := none) (by simp)).put put

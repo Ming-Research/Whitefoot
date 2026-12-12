@@ -39,7 +39,7 @@ theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machi
     simp [root]
   · intro t get _ z hz _
     obtain ⟨v, hv⟩ := hz
-    exact ⟨v, hv, by rw [only v (lookupSelf hv)]; rfl⟩
+    exact ⟨v, hv, by rw [only v (lookupSelf hv)]⟩
   · intro t get _ key tk
     exact False.elim (List.not_mem_nil tk.1)
 
@@ -124,13 +124,13 @@ theorem suffixTrans {α : Type} {xs ys zs : List α} (h : xs <:+ ys) (j : ys <:+
 /-- Find any enclosing taken launch, possibly several edges up. -/
 theorem State.ancestor (h : State c env last m) (get : m.strand? st.id = some st)
     (live : st.completed = false) (tk : Taken m x k) (pre : x <+: st.id) :
-    ∃ (t : Strand P) (b : MemberSite P) parent ids, m.strand? x = some t ∧
+    ∃ (t : Strand P) (b : MemberSite P), ∃ parent ids, m.strand? x = some t ∧
       t.completed = false ∧ b.Occurs c env last ∧ b.Starts x k ∧ Reaches c env b.start m ∧
       Waiting b m t parent ids ∧ t.redirect <:+ st.redirect := by
   obtain ⟨child, hc, member⟩ := h.taken _ _ tk
   revert pre
   refine h.climb (fun v => x <+: v.id →
-    ∃ (t : Strand P) (b : MemberSite P) parent ids, m.strand? x = some t ∧
+    ∃ (t : Strand P) (b : MemberSite P), ∃ parent ids, m.strand? x = some t ∧
       t.completed = false ∧ b.Occurs c env last ∧ b.Starts x k ∧ Reaches c env b.start m ∧
       Waiting b m t parent ids ∧ t.redirect <:+ v.redirect) ?_ ?_ st get live
   · intro v hv _ ctx sub

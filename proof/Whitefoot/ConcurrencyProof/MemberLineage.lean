@@ -1,7 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Access
-import Whitefoot.ConcurrencyProof.MemberLineage.Launch
-import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
 import Whitefoot.ConcurrencyProof.MemberLineage.History
+import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+import Whitefoot.ConcurrencyProof.MemberLineage.Rows
 
 /-! # Taken launches, joining ancestors and the lifetime of frame bindings (#1119)
 

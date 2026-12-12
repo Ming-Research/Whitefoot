@@ -33,7 +33,8 @@ structure Sound (m : Machine P) (st : Strand P) : Prop where
   finished : st.completed = true → st.frames = []
   pending : Queue st.origin st.pending
   host : ∀ d next, st.mode = .host d next → Local st.origin d
-  atomic : ∀ o h seen next, st.mode = .atomic o h seen next → st.member = false
+  atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
+    st.member = false ∧ seen.length ≤ h.words.length
   joining : ∀ js cells next, st.mode = .joining js cells next →
     (∀ j ∈ js, Child m st.origin j) ∧ (∀ cl ∈ cells, Local st.origin cl.cell)
 

@@ -20,10 +20,14 @@ private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
   | cons a xs ih =>
     rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
     by_cases same : a.id = t.id
-    · by_cases hit : t.id = x <;> simp [same, hit]
+    · by_cases hit : t.id = x
+      · simp [same, hit]
+      · have miss : (t.id == x) = false := by simp [hit]
+        simp [same, miss]
     · by_cases hit : a.id = x
       · subst x; simp [same]
-      · simp [same, hit]
+      · have miss : (a.id == x) = false := by simp [hit]
+        simp [same, miss]
 
 private theorem appended (x : StrandId) (xs ys : List (Strand P)) :
     ((xs ++ ys).find? (·.id == x)) =
@@ -34,7 +38,7 @@ private theorem appended (x : StrandId) (xs ys : List (Strand P)) :
   | nil => rfl
   | cons a xs ih =>
     rw [List.cons_append, List.find?_cons, ih, List.find?_cons]
-    by_cases hit : a.id = x <;> simp [hit]
+    cases hit : a.id == x <;> rfl
 
 /-- The only structural change to the strand list in a step that
 continues execution. -/
