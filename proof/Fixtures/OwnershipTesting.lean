@@ -982,15 +982,27 @@ namespace DescriptorBeside
 def fullRing : Owned := storage 2 2 0 [some (u 1), some (u 2)]
 def slotArg : RPlace T := at_ "w" [.index "Ring<u64>" 0]
 
-/-- `r = &w[0]`, then the head word assigned through a field step. -/
-def fieldHeadWrite : Lowered :=
+/-- `r = &w[0]`, then the head word assigned `head` through a field step. -/
+def fieldHeadSet (head : Nat) : Lowered :=
   { prog := [{
       locals := [("w", "Ring<u64>", .own), ("r", "u64", .ref)],
       nodes := [
         nd [.init "w" (.leaf (lit fullRing))] [1],
         nd [.formRef "r" slotArg] [2],
-        nd [.assign (at_ "w" [.field Layout.head]) (.leaf (lit (u 1))), .scopeExit []] [3],
+        nd [.assign (at_ "w" [.field Layout.head]) (.leaf (lit (u head))), .scopeExit []] [3],
         nd [.scopeExit [["w", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+def fieldHeadWrite : Lowered := fieldHeadSet 1
+
+/-- The same assignment with no reference into the ring. -/
+def fieldHeadAlone : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit fullRing))] [1],
+        nd [.assign (at_ "w" [.field Layout.head]) (.leaf (lit (u 1))), .scopeExit []] [2],
+        nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] }] }
 
 /-- The caller forms `r = &w[0]`, then calls function 1 with `args`,
@@ -1042,6 +1054,10 @@ def probe (L : Lowered) : Bool × List String × Bool × Bool :=
 
 #eval expectEq "a head word assigned through a field step in one frame"
   (probe fieldHeadWrite) (true, [], true, false)
+#eval expectEq "the head word assigned its own value while the slot reference is held"
+  (probe (fieldHeadSet 0)) (true, [], true, true)
+#eval expectEq "the head word assigned with no reference into the ring"
+  (probe fieldHeadAlone) (true, [], true, true)
 #eval expectEq "a head word assigned through a field step by a callee"
   (probe (callWith [.ref (B "w")] [at_ "w" [.field Layout.head]] headByField)) (true, [], true, false)
 #eval expectEq "a field entry beside the slot argument"
