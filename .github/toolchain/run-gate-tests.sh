@@ -14,8 +14,7 @@
 # command-line program's tests and every integration target, among them the
 # conformance adapter. The gate runs no corpus on Windows (the conformance
 # adapter is POSIX-only), whose evidence is the cases the Windows I/O host
-# check runs; the filter below is that check's (io-hosts.yml, "Construct and
-# run shared Windows program cases").
+# check runs. The selection is recorded in windows-corpus-filters.txt.
 #
 # Usage: run-gate-tests.sh MODE PACKAGE CHECKOUT LOGS
 #   MODE      linux, macos or windows
@@ -61,9 +60,12 @@ selectors=(--lib --bins --test '*')
 filters=()
 if [ "$mode" = windows ]; then
   selectors=(--test corpus)
-  filters=(programs::windows:: programs::network:: programs::file_replacement::
-    programs::stop_signals:: programs::driver_count:: programs::host_paths::
-    programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::)
+  mapfile -t filters < "$helpers/windows-corpus-filters.txt"
+  if [ "${#filters[@]}" -eq 0 ]; then
+    echo 'The Windows corpus filter list is empty' >&2
+    exit 1
+  fi
+  filters=("${filters[@]%$'\r'}")
 fi
 cargo test --manifest-path "$checkout/compiler/Cargo.toml" --profile gate --locked --no-run \
   --message-format=json "${selectors[@]}" > "$logs/test-build.json"
@@ -159,13 +161,7 @@ export WHITEFOOT_TEST_COMPILER="$package/bin/whitefootc$exe"
 # installed candidate's listing to check that every eligible test ran.
 check_windows_corpus_coverage() {
   local binary=$1 log=$2 listing
-  local -a expected_filters
-  mapfile -t expected_filters < "$helpers/windows-corpus-filters.txt" || return
-  if [ "${#expected_filters[@]}" -eq 0 ]; then
-    echo 'The Windows corpus filter list is empty' >&2
-    return 1
-  fi
-  listing=$("$binary" --list --format terse "${expected_filters[@]%$'\r'}") || return
+  listing=$("$binary" --list --format terse "${filters[@]}") || return
   awk '
     { sub(/\r$/, "") }
     FILENAME != "-" && /^test .* \.\.\. ok$/ { passed[$2] = 1 }
