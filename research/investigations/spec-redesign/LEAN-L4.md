@@ -1463,6 +1463,22 @@ after the creation's two writes with no exemption. Item 1082 proves it beside
 `createKeepsCallers` checks the instance `createBelowCaller`: the frame that
 waits agrees at the creation's step with its call's destination exempt.
 
+### A transfer that keeps an old reference without writing it (#1084)
+
+Can a claim that makes no update stand for the binding of a reference
+parameter after its scope ended? Compare three runs in
+`proof/Fixtures/OwnershipCounterexamples.lean`. In `twoKindsTransfer` the
+transfer writes the captured argument to `p`. In `claimedTransfer` a claim
+writes that same reference. In `claimKeepsParameter` the claim leaves the
+old value in place. All three should give the same target, but only the
+ordinary write establishes a fresh binding [FN-10, REF-2].
+
+The last run would show a gap in realization if every step realizes its
+node, the program meets the premises and its frames agree through the
+transfer's input, yet on re-entry the frame disagrees and `p` is invalid.
+If the claim already fails realization or the frame agrees on re-entry,
+this comparison gives no ground to change the transfer's checks.
+
 ### Block D's row at an atomic update
 
 For the two updates in "Instances found before block F's proofs", the

@@ -3033,18 +3033,18 @@ its write of `p` as a claim of the same value. A claim now writes no
 reference (`stepActs`, item 1010's correction) [SHARE-3, REF-1], so the
 transfer's step is the first not to realize its node. -/
 
-/-- A row with its first write of a binding named `p` made as a claim that
-writes the same value. -/
-def claimParameter : Row Pt → Row Pt
-  | .consume p k mark => .consume p (fun h => claimParameter (k h)) mark
+/-- Replace the first write of `p` by a claim, choosing its update from
+the reference the transfer would write. -/
+def claimParameter (update : Held → Option Held) : Row Pt → Row Pt
+  | .consume p k mark => .consume p (fun h => claimParameter update (k h)) mark
   | .write p v next =>
     match p.root with
-    | .binding _ "p" => .claim p (fun _ => some v) (fun _ => next)
-    | _ => .write p v (claimParameter next)
+    | .binding _ "p" => .claim p (fun _ => update v) (fun _ => next)
+    | _ => .write p v (claimParameter update next)
   | row => row
 
 def claimedTransfer : Lowered :=
-  { twoKindsTransfer with patch := [((1, 2), claimParameter)] }
+  { twoKindsTransfer with patch := [((1, 2), claimParameter some)] }
 
 #guard premisesHold claimedTransfer
 #guard ((checkRunUntil claimedTransfer (· == (1, 2))).of "FrameAgrees").isEmpty
@@ -3055,6 +3055,22 @@ def claimedTransfer : Lowered :=
   ((checkRun claimedTransfer).of "FrameAgrees").head? (some "function 1 node 0")
 #eval expectEq "claimedTransfer's invalid reference"
   ((checkRun claimedTransfer).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+
+/-- The old binding still holds the argument's target, but its scope ended.
+Keeping it without a write records no new binding at the transfer [FN-10,
+REF-2]. The program has no captured indices, creations or supplied facts. -/
+def claimKeepsParameter : Lowered :=
+  { twoKindsTransfer with patch := [((1, 2), claimParameter (fun _ => none))] }
+
+#guard premisesHold claimKeepsParameter
+#guard ((checkRunUntil claimKeepsParameter (· == (1, 2))).of "FrameAgrees").isEmpty
+#guard entryHeldAt claimKeepsParameter (1, 2) == some true
+#eval expectEq "unchanged parameter's first frame disagreement"
+  ((checkRun claimKeepsParameter).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "unchanged parameter's invalid reference"
+  ((checkRun claimKeepsParameter).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+#eval expectEq "a claim without an update cannot bind a reference parameter"
+  ((checkRun claimKeepsParameter).of "realizes") ["function 1 node 2"]
 
 /-! ## A tail argument copied from another reference the step read
 
