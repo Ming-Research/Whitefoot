@@ -42,6 +42,7 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
+import Fixtures.OwnershipHeaderTesting
 import Fixtures.LoweringWalks
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
