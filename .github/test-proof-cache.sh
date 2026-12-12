@@ -19,7 +19,7 @@ open Lake DSL
 package «whitefoot-proof»
 
 @[default_target] lean_lib Whitefoot where
-  roots := #[`Whitefoot, `«ModuleTrace.so»]
+  roots := #[`Whitefoot, `«whitefoot_x2dproof_Whitefoot_Absent.so», `«ModuleTrace.so»]
   precompileModules := true
   defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.sharedFacet]
 
@@ -40,6 +40,8 @@ printf 'def dotted := 2\n' > proof/Whitefoot/A.B.lean
 printf 'def kept := 3\n' > proof/Whitefoot/Keep.lean
 printf 'def gone := 4\n' > proof/Whitefoot/Keep.Gone.lean
 printf 'def moduleTrace := 5\n' > proof/ModuleTrace.so.lean
+# Its ordinary trace also names the plugin trace of Whitefoot.Absent.
+printf 'def liveTrace := 6\n' > proof/whitefoot_x2dproof_Whitefoot_Absent.so.lean
 for root in Theorems Conformance Runs Syntax; do
     printf 'def main : IO Unit := pure ()\n' > "proof/$root.lean"
 done
@@ -77,6 +79,7 @@ kept=(
     ir/Whitefoot/A.B.setup.json
     "lib/lean/whitefoot_x2dproof_Whitefoot_A_x2eB.$shared"
     "lib/lean/whitefoot_x2dproof_Whitefoot_A_x2eB.$shared.trace"
+    lib/lean/whitefoot_x2dproof_Whitefoot_Absent.so.trace
 )
 gone=(
     lib/lean/Whitefoot/Keep.Gone.olean
@@ -100,7 +103,7 @@ done
 mv proof/.lake/whitefoot-sources "$work/source-record"
 mv proof/Whitefoot/Keep.Gone.lean "$work/Keep.Gone.lean"
 mv proof/ModuleTrace.so.lean "$work/ModuleTrace.so.lean"
-sed '/^  roots := /d' proof/lakefile.lean > lakefile.lean
+sed 's/, `«ModuleTrace\.so»//' proof/lakefile.lean > lakefile.lean
 mv lakefile.lean proof/lakefile.lean
 sed '/^import Whitefoot\.«Keep\.Gone»$/d' proof/Whitefoot.lean > root.lean
 mv root.lean proof/Whitefoot.lean
