@@ -357,6 +357,7 @@ variable [DecidableEq Ty] {val : Valuation} {act : ActId} {l : Loc Ty}
 def ReadsSame (tc : TypeCells Ty) (val : Valuation) (act : ActId) (l : Loc Ty) (s t : Store) : Prop :=
   ∀ q ∈ selectionReads tc val s act l, SameHead (s.get? q) (t.get? q)
 
+omit [DecidableEq Ty] in
 theorem ReadsSame.root (h : ReadsSame tc val act l s t) :
     rootSel s act l.known.root = rootSel t act l.known.root := by
   cases hr : l.known.root with
@@ -677,7 +678,7 @@ theorem parts_fit {n k : Nat} (ih : Transport tc n) (holes : List Path)
     (old : partsFitF (fitsF tc n) holes start fs xs = true) (fuel : ys.size ≤ k) :
     partsFitF (fitsF tc k) holes start fs ys = true := by
   induction fs generalizing start xs ys with
-  | nil => cases xs <;> cases ys <;> simp_all only [Parts.length, partsFitF, reduceCtorEq, Nat.succ_ne_zero, Nat.zero_ne_add_one]
+  | nil => cases xs <;> cases ys <;> simp_all only [Parts.length, partsFitF, reduceCtorEq, Nat.succ_ne_zero]
   | cons u fs tail =>
     have head := rel 0 u rfl
     cases xs <;> cases ys <;> simp only [Parts.length, Nat.succ.injEq, Nat.zero_ne_add_one,
@@ -705,31 +706,33 @@ theorem slots_fit {n k : Nat} (ih : Transport tc n) (holes : List Path)
     (rel : ∀ i, Child tc e (pathsUnder holes (start + i)) (xs.get? i) (ys.get? i))
     (old : slotsFitF (fitsF tc n e) holes start xs = true) (fuel : ys.size ≤ k) :
     slotsFitF (fitsF tc k e) holes start ys = true := by
-  have head := rel 0
-  cases xs <;> cases ys <;> simp only [Parts.length, Nat.succ.injEq, Nat.zero_ne_add_one,
-    Nat.succ_ne_zero, slotsFitF, Bool.and_eq_true, Bool.false_eq_true] at len old ⊢ <;>
-    first | contradiction | rfl | skip
-  all_goals
-    simp only [Parts.size] at fuel
-    have ok := slots_fit ih holes (start + 1) e _ _ len (by
-      intro i
-      rw [show start + 1 + i = start + (i + 1) by omega]
-      exact rel (i + 1))
-      (by first | exact old.2 | exact old) (k := k) (by omega)
-    first
-    | exact ok
-    | refine ⟨?_, ok⟩
-      simp only [Child, Nat.add_zero, Parts.get?, reduceCtorEq, Option.some.injEq,
-        Bool.or_eq_true, or_false] at head old ⊢
+  generalize depth : xs.length = count
+  induction count generalizing start xs ys with
+  | zero => cases xs <;> cases ys <;> simp [Parts.length, slotsFitF] at depth len ⊢
+  | succ _ tail =>
+    have head := rel 0
+    cases xs <;> cases ys <;> simp only [Parts.length, Nat.succ.injEq, Nat.zero_ne_add_one,
+      Nat.succ_ne_zero, slotsFitF, Bool.and_eq_true] at len old depth ⊢ <;>
+      first | contradiction | rfl | skip
+    all_goals
+      simp only [Parts.size] at fuel
+      have ok := tail (start + 1) _ _ len (by
+        intro i
+        rw [show start + 1 + i = start + (i + 1) by omega]
+        exact rel (i + 1))
+        (by first | exact old.2 | exact old) (by omega) depth
       first
-      | exact .inl head
-      | rcases head with free | under
-        · exact .inl free
-        · rcases old.1 with free | fit
+      | exact ok
+      | refine ⟨?_, ok⟩
+        simp only [Child, Nat.add_zero, Parts.get?, reduceCtorEq, Option.some.injEq,
+          Bool.or_eq_true, or_false] at head old ⊢
+        first
+        | exact .inl head
+        | rcases head with free | under
           · exact .inl free
-          · exact .inr (ih _ _ _ _ under fit k (by omega))
-termination_by xs.length
-decreasing_by all_goals simp [Parts.length]
+          · rcases old.1 with free | fit
+            · exact .inl free
+            · exact .inr (ih _ _ _ _ under fit k (by omega))
 
 def storage (hp : Bool) (tag : Nat) (a b c : Owned) (sh : Bool) (st : Nat) (xs : Parts) : Owned :=
   .agg hp tag (.full a (.full b (.full c (.full (.agg sh st xs) .nil))))
@@ -1088,16 +1091,14 @@ theorem fit_held (x : RowAccess d) {held : Held}
     | owned => simp [Held.sel?, selFitsExcept] at fit
     | ref q => exact fit_place x (outside q (by simp [Held.targets])) typed fit
     | range base es =>
-      simp only [Held.sel?, selFitsExcept, TypeCells.rangeElem?] at fit ⊢
-      split at fit
-      · contradiction
-      · rename_i hn
-        rw [ite_eq_right hn]
-        cases he : d.R.tc.elem u with
-        | none => simp [he] at fit
-        | some e =>
-          simp only [he, List.all_eq_true] at typed fit ⊢
-          exact fun q mem => fit_place x (outside q mem) (typed q mem) (fit q mem)
+      cases he : d.R.tc.rangeElem? u with
+      | none => simp [Held.sel?, selFitsExcept, he] at fit
+      | some e =>
+        have elem : d.R.tc.elem u = some e := by
+          unfold TypeCells.rangeElem? at he
+          split at he <;> first | contradiction | exact he
+        simp only [Held.sel?, selFitsExcept, he, elem, List.all_eq_true] at typed fit ⊢
+        exact fun q mem => fit_place x (outside q mem) (typed q mem) (fit q mem)
   · contradiction
 
 theorem typed_held {b : Body Ty} {act : ActId} {held : Held}
@@ -1120,6 +1121,7 @@ theorem typed_held {b : Body Ty} {act : ActId} {held : Held}
         exact fun q mem => pres q mem e (old q mem)
   · rfl
 
+omit [DecidableEq Ty] in
 theorem protected_targets {a : Access} {strand origin : StrandId} (keep : keepsTests strand origin a w = true)
     (wr : a.writes = true) (mem : q ∈ w.targets) : Protected a.place q := by
   apply protect
