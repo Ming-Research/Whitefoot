@@ -737,7 +737,7 @@ variable {C P : Type} [Code C P]
 omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
 frame above moves to another node of its function: the clause reads only the
-frame above's function and activation (`waitsHeld`). -/
+frame above's function, activation and saved destination (`waitsHeld`). -/
 theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
