@@ -84,36 +84,39 @@ private theorem numeric_recovers (a : String) : recovers a.toList (numericShape 
   · exact True.intro
   · rename_i body suf hs
     have orig := suffix_eq hs
-    have hsign : ∃ (neg : Bool) (ds : List Char),
-        (match body with
-         | '-' :: rest => (true, rest)
-         | _ => (false, body)) = (neg, ds) ∧ body = sign neg ++ ds := by
-      split
-      · exact ⟨true, _, rfl, rfl⟩
-      · exact ⟨false, _, rfl, rfl⟩
-    obtain ⟨neg, ds, he, hb⟩ := hsign
+    let signed := match body with
+      | '-' :: rest => (true, rest)
+      | _ => (false, body)
+    have hb : body = sign signed.1 ++ signed.2 := by
+      dsimp only [signed]
+      split <;> rfl
     rw [hb] at orig
-    simp only [he]
+    simp only
     split
-    · split
+    · change recovers a.toList (if !signed.2.isEmpty && signed.2.all Char.isDigit then
+          some (.int signed.1 signed.2 suf) else none)
+      split
       · rename_i hd
         exact ⟨orig, by simpa using (Bool.and_eq_true_iff.mp hd).1, (Bool.and_eq_true_iff.mp hd).2⟩
       · exact True.intro
     · split
-      · let whole := ds.takeWhile (· != '.')
-        have hw : whole ++ ds.drop whole.length = ds := span_eq _ _
+      · let whole := signed.2.takeWhile (· != '.')
+        have hw : whole ++ signed.2.drop whole.length = signed.2 := span_eq _ _
         split
         · rename_i afterDot hd
+          change signed.2.drop whole.length = '.' :: afterDot at hd
           rw [hd] at hw
           let frac := afterDot.takeWhile Char.isDigit
           have hf : frac ++ afterDot.drop frac.length = afterDot := span_eq _ _
           rw [← hw, ← hf] at orig
-          -- The exponent parser accepts an empty tail, e-digits or e followed by digits.
+          -- An absent exponent consumes nothing. A present one retains its sign and digits.
           split
           · rename_i e hexp
             have tail : afterDot.drop frac.length = exponent e := by
               split at hexp <;> try split at hexp
               all_goals first | contradiction | (cases hexp; first | assumption | rfl)
+            change recovers a.toList (if noLeadingZero whole && !frac.isEmpty then
+                some (.float signed.1 whole frac e suf) else none)
             split
             · rw [tail] at orig
               simpa only [recovers, floatBody, List.append_assoc, List.cons_append] using orig
@@ -213,7 +216,9 @@ private theorem integer_data {a : String} {s : LiteralShape} {suf : String} {v :
     split at legal
     · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at legal
       have minus : ¬(neg = true ∧ decimal ds = 0) := by
-        simpa [decimal, step] using legal.1.1.2
+        have h : (!(neg && decimal ds == 0)) = true := legal.1.1.2
+        rintro ⟨rfl, hz⟩
+        simp [hz] at h
       refine ⟨ds, ?_, ne, digits, legal.1.1.1, ?_⟩
       · have hs : decide ((if neg then -(decimal ds : Int) else (decimal ds : Int)) < 0) = neg := by
           cases neg with
@@ -328,7 +333,8 @@ private theorem erase_bound (n : Nat) (xs : List Int) (h : xs.length ≤ n) :
       rw [List.eraseDups_cons, List.length_cons, List.length_cons]
       refine ⟨Nat.succ_le_succ (Nat.le_trans bound len), fun eq => ?_⟩
       have same : (xs.filter keep).eraseDups.length = xs.length := Nat.succ.inj eq
-      have all := List.length_filter_eq_length_iff.mp (Nat.le_antisymm len (Nat.le_trans same.ge bound))
+      rw [same] at bound
+      have all := List.length_filter_eq_length_iff.mp (Nat.le_antisymm len bound)
       have unchanged := List.filter_eq_self.mpr all
       rw [unchanged] at same nodup
       refine List.nodup_cons.mpr ⟨?_, nodup same⟩
@@ -459,7 +465,7 @@ private theorem form_choices {n : Tree} {form alt : String}
           exact .marked "spawn" hs
         · rename_i hs
           cases h
-          exact .call (by simpa using hm) (by simpa using hs)
+          exact .call (by simpa [Tree.kids] using hm) (by simpa [Tree.kids] using hs)
     · split at h
       · rename_i present
         cases h
@@ -500,7 +506,7 @@ private theorem excludes (unambiguous : GrammarUnambiguous) {ts : List Tok}
   obtain ⟨ka, ha, ea⟩ := ref_tree atom
   obtain ⟨kb, hb, eb⟩ := ref_tree derived
   have left : Shapes exprRhs [.node "atom" ka] :=
-    .alt (x := .seq [.ref "atom", .opt (.ref "infix_tail")]) (by simp [exprRhs])
+    .alt (x := .seq [.ref "atom", .opt (.ref "infix_tail")]) (by simp)
       (.seqCons (a := [.node "atom" ka]) (b := []) ha
         (.seqCons (a := []) (b := []) .optNone .seqNil))
   have right : Shapes exprRhs [.node name kb] := by
