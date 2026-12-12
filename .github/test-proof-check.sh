@@ -382,6 +382,34 @@ independent() {
 }
 timing_case independent
 
+meta_import() {
+    # Lean's module header accepts `public meta import`. Lake still builds
+    # the imported module first, so the two rebuilt modules form a chain.
+    timed_model 16
+    printf 'module\n' > "$tree/proof/M01.lean"
+    printf 'module\npublic meta import M01\n' > "$tree/proof/M02.lean"
+    keep_timed meta-import
+    edit_modules M01
+    check_estimate meta-import wide 2 1 16 \
+        'estimated rebuild 2.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); wide by estimated time'
+}
+timing_case meta_import
+
+commented_import() {
+    # Lean skips block comments. The old count rule kept this build narrow,
+    # and the example inside the comment cannot add a serial build step.
+    timed_model 16
+    printf '/-\nimport M01\n-/\ndef M02 := 1\n' > "$tree/proof/M02.lean"
+    keep_timed commented-import
+    edit_modules M01
+    run_model commented-import
+    grep -q '^proof-build-cached 0$' "$work/logs-commented-import/stages" \
+        || fail "a block comment widened the budget: $(grep '^proof-check:' "$work/commented-import.txt" | tr '\n' '|')"
+    grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/commented-import-record" \
+        || fail 'the build with a commented import did not record an overrun of the narrow budget'
+}
+timing_case commented_import
+
 full_chain() {
     local index predecessor name
     timed_model 12
