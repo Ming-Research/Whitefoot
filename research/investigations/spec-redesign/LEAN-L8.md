@@ -1167,9 +1167,15 @@ uses the original declarations, before two different positions can
 receive equal argument values. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
-arguments' row accesses. L6 must supply the complete row, value accesses
-and separate contract comparison. The physical consequences come from
-OWN-7 and REF-2 using L4 validity, realized targets and captured symbols
+arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
+bindings in source order and `boundRefsHeld` checks the selected place
+or the base and ordered slots against the last binding. At a call,
+`argsMatch` checks `Held.selects` on the resolved actual in addition
+to location membership. These are the L4 sources for the selection in
+`rangeAt` and the equal held argument in `ArgsBind`. L6 must supply
+the complete row, value accesses and separate contract comparison.
+The physical consequences come from OWN-7 and REF-2 using L4 validity,
+realized targets and captured symbols
 and the L3 layout laws. Internal slot distinctness gives no separation
 between arguments.
 
@@ -1241,7 +1247,12 @@ version and independent inputs for the two unprotected legs.
 [Run 48994346677](https://github.com/Ming-Research/Whitefoot/actions/runs/48994346677/job/150695912548)
 on `fd6f2851e` also failed the substitution and resulting content
 assertions for `setAt`. The declared position `i` names the caller's
-`position` at that call. `setSlice` separately supplies 88 at the
+`position` at that call.
+[Run 48997349090](https://github.com/Ming-Research/Whitefoot/actions/runs/48997349090/job/150705612955)
+on `6782a5972` failed six assertions before the corrections. They
+cover both kinds of forwarded reference, substitution of the position,
+the updated contents, the two inputs from the actual return frame and
+the missing or aliased position. `setSlice` separately supplies 88 at the
 first slot of the returned input for a write of the second alone.
 The recomposed version must keep 3 there.
 
