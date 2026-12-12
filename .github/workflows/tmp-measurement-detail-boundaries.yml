@@ -1,0 +1,319 @@
+# Temporary hosted boundary controls for item 1114.
+name: tmp-measurement-detail-boundaries
+on:
+  push:
+    branches: ['wf-try/work-1114-*/**']
+permissions:
+  contents: read
+jobs:
+  before:
+    if: contains(github.event.head_commit.message, 'verify-details-boundaries-1114')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [filename, hidden, deadline]
+    # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
+    # together, which no one slice passes.
+    timeout-minutes: ${{ matrix.probe == 'deadline' && 1 || 5 }}
+    env:
+      # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
+      # machine's interrupts do not favour as they do processor 0.
+      MEASURE_CORE: '2'
+      # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
+      # costs the disk nothing and is gone after the run.
+      SCRATCH_ROOT: /dev/shm
+      COMMIT: ${{ github.sha }}
+      BASE: ${{ github.sha }}
+      MEASURE: 'detail-probe'
+      ARGUMENTS: ${{ matrix.probe }}
+      FIRST: '1'
+      ROUNDS: '1'
+      PIECES: 'sample'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          # The base is a commit of main, and the commit a branch of its own.
+          fetch-depth: 0
+          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
+          persist-credentials: false
+      # The harness and the details collector, at the commit of this file.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          sparse-checkout: |
+            ci/measure.py
+            .github/stage-measurement-details.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
+      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
+      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
+      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
+      - name: Make the checkouts of the base and the scratch directory
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
+          if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
+          rm -rf "${scratch:?}"
+          mkdir -p "$scratch"
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+      - name: Use the previous collector
+        working-directory: candidate
+        run: git show cbb95a2eeeb1aa3f07f5a0ebd0a0e0fe7f8f458e:.github/stage-measurement-details.sh > ../harness/.github/stage-measurement-details.sh
+      - name: Write the probe measurement
+        working-directory: candidate
+        run: |
+          cat > measure/detail-probe <<'PROBE'
+          set -euo pipefail
+          details=$MEASURE_SCRATCH/../details
+          case "$MEASURE_PHASE" in
+            pieces) printf 'sample\n' > "$MEASURE_ROWS" ;;
+            prepare)
+              mkdir -p "$details"
+              if [[ "$MEASURE_ARGUMENTS" == hidden ]]; then
+                printf 'hidden\n' > "$details/.hidden.log"
+              else
+                printf '%s\t7\n' "$MEASURE_SIDE" >> "$details/counts.tsv"
+              fi
+              if [[ "$MEASURE_ARGUMENTS" == filename ]]; then
+                printf 'invalid name\n' > "$details/counts:legacy.tsv"
+              fi
+              ;;
+            time) printf 'wall,1\n' > "$MEASURE_ROWS" ;;
+          esac
+          PROBE
+      - name: Prepare the measurement
+        run: |
+          set -euo pipefail -f
+          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
+      - name: Time the measurement
+        id: time
+        run: |
+          set -euo pipefail -f
+          mkdir -p "$RUNNER_TEMP/measurement"
+          rm -f "$RUNNER_TEMP/measurement/measurement.csv"
+          python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
+            --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+      - name: Stage measurement details
+        id: details
+        if: ${{ steps.time.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [[ "$ARGUMENTS" == deadline ]]; then
+            echo 'Holding staging past the job deadline'
+            sleep 90
+          fi
+          if [[ "$ARGUMENTS" == hidden ]]; then
+            export BASH_ENV="$RUNNER_TEMP/dotglob-settings"
+            printf 'shopt -s dotglob\n' > "$BASH_ENV"
+          fi
+          staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
+      - name: Take the checkouts of the base and the scratch directory away
+        if: ${{ always() }}
+        working-directory: candidate
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+      # What it measured, for the engine to read; nothing where the step that times failed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measurement-before-${{ matrix.probe }}
+          path: ${{ runner.temp }}/measurement/measurement.csv
+          if-no-files-found: ignore
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.details.outputs.path != '' }}
+        continue-on-error: true
+        with:
+          name: measurement-details-before-${{ matrix.probe }}
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"
+      - name: Check the regression test with this collector
+        if: ${{ matrix.probe == 'filename' }}
+        working-directory: candidate
+        run: |
+          cp ../harness/.github/stage-measurement-details.sh .github/stage-measurement-details.sh
+          log="$RUNNER_TEMP/detail-regression.log"
+          status=0
+          perl .github/run-check.pl measurement-details bash .github/test-measurement-details.sh > "$log" 2>&1 || status=$?
+          cat "$log"
+          [[ "$status" -ne 0 && $(< "$log") == *'collection staged a different set of files'* ]]
+  after:
+    if: contains(github.event.head_commit.message, 'verify-details-boundaries-1114')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [filename, hidden, deadline]
+    # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
+    # together, which no one slice passes.
+    timeout-minutes: ${{ matrix.probe == 'deadline' && 1 || 5 }}
+    env:
+      # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
+      # machine's interrupts do not favour as they do processor 0.
+      MEASURE_CORE: '2'
+      # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
+      # costs the disk nothing and is gone after the run.
+      SCRATCH_ROOT: /dev/shm
+      COMMIT: ${{ github.sha }}
+      BASE: ${{ github.sha }}
+      MEASURE: 'detail-probe'
+      ARGUMENTS: ${{ matrix.probe }}
+      FIRST: '1'
+      ROUNDS: '1'
+      PIECES: 'sample'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          # The base is a commit of main, and the commit a branch of its own.
+          fetch-depth: 0
+          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
+          persist-credentials: false
+      # The harness and the details collector, at the commit of this file.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          sparse-checkout: |
+            ci/measure.py
+            .github/stage-measurement-details.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
+      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
+      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
+      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
+      - name: Make the checkouts of the base and the scratch directory
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
+          if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
+          rm -rf "${scratch:?}"
+          mkdir -p "$scratch"
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+      - name: Write the probe measurement
+        working-directory: candidate
+        run: |
+          cat > measure/detail-probe <<'PROBE'
+          set -euo pipefail
+          details=$MEASURE_SCRATCH/../details
+          case "$MEASURE_PHASE" in
+            pieces) printf 'sample\n' > "$MEASURE_ROWS" ;;
+            prepare)
+              mkdir -p "$details"
+              if [[ "$MEASURE_ARGUMENTS" == hidden ]]; then
+                printf 'hidden\n' > "$details/.hidden.log"
+              else
+                printf '%s\t7\n' "$MEASURE_SIDE" >> "$details/counts.tsv"
+              fi
+              if [[ "$MEASURE_ARGUMENTS" == filename ]]; then
+                printf 'invalid name\n' > "$details/counts:legacy.tsv"
+              fi
+              ;;
+            time) printf 'wall,1\n' > "$MEASURE_ROWS" ;;
+          esac
+          PROBE
+      - name: Prepare the measurement
+        run: |
+          set -euo pipefail -f
+          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
+      - name: Time the measurement
+        id: time
+        run: |
+          set -euo pipefail -f
+          mkdir -p "$RUNNER_TEMP/measurement"
+          rm -f "$RUNNER_TEMP/measurement/measurement.csv"
+          python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
+            --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+      # The engine reads this CSV. Upload it before spending time on optional details.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measurement-after-${{ matrix.probe }}
+          path: ${{ runner.temp }}/measurement/measurement.csv
+          if-no-files-found: ignore
+      - name: Stage measurement details
+        id: details
+        if: ${{ steps.time.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [[ "$ARGUMENTS" == deadline ]]; then
+            echo 'Holding staging past the job deadline'
+            sleep 90
+          fi
+          if [[ "$ARGUMENTS" == hidden ]]; then
+            export BASH_ENV="$RUNNER_TEMP/dotglob-settings"
+            printf 'shopt -s dotglob\n' > "$BASH_ENV"
+          fi
+          staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
+      - name: Take the checkouts of the base and the scratch directory away
+        if: ${{ always() }}
+        working-directory: candidate
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.details.outputs.path != '' }}
+        continue-on-error: true
+        with:
+          name: measurement-details-after-${{ matrix.probe }}
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"
+      - name: Check the regression test with this collector
+        if: ${{ matrix.probe == 'filename' }}
+        working-directory: candidate
+        run: |
+          cp ../harness/.github/stage-measurement-details.sh .github/stage-measurement-details.sh
+          log="$RUNNER_TEMP/detail-regression.log"
+          status=0
+          perl .github/run-check.pl measurement-details bash .github/test-measurement-details.sh > "$log" 2>&1 || status=$?
+          cat "$log"
+          [[ "$status" -eq 0 ]]
