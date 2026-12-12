@@ -6,9 +6,10 @@ import Whitefoot.OwnProofs.RowSteps
 /-!
 # Part L4, block G, part 6. Values before pending releases [STOR-3]
 
-`OccupiedReleases` follows the row's ordered accesses and the field
-moves in `EdgeInputs` for each origin identified by `releaseAt_running`.
-It supplies the second premise of `releaseFixedPerEdge_of_parts`.
+`occupiedReleases_of_framesAgree` starts from the live bindings in
+`FramesAgree` and follows the row's ordered accesses and the field moves
+in `EdgeInputs`. It establishes `OccupiedReleases` in the store returned
+by the row, supplying the second premise of `releaseFixedPerEdge_of_parts`.
 -/
 
 namespace Kernel
@@ -726,8 +727,7 @@ private theorem reinit {a : AState Ty} {p : RPlace Ty} {x : String}
     have he : ss = [] := by simpa using hs
     subst ss
     cases r <;> simp [ownRoot] at hy
-    split at hy <;> try contradiction
-    cases hy; rfl
+    simp [wholeOf, hy.2]
   · repeat first | contradiction | split at hr
 
 private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty) :
@@ -890,6 +890,7 @@ private theorem sym_reads (b : Body Ty) (i : Sym) : staticTakes (symRead b i) = 
   unfold symRead
   split <;> rfl
 
+omit [DecidableEq Ty] in
 private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     staticTakes (resolveAccesses c a p) = [] := by
   unfold resolveAccesses
@@ -899,8 +900,10 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   · split <;> rfl
   apply no_takes
   intro i
-  split <;> simp only [static_append, sym_reads, List.nil_append]
-  all_goals first | rfl | split <;> rfl
+  split <;> try rfl
+  all_goals
+    simp only [static_append, sym_reads, List.nil_append]
+    <;> first | rfl | split <;> rfl
 
 private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
   ls.filterMap fun
@@ -1251,13 +1254,16 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
     exact filled_binder bs _ _ (covered_writes k cov l.consumes) x hx
   case call f args ws d tail =>
     cases tail <;> cases d <;> simp [Ordinary, Ev.endsStep, releaseEventsFormed] at ho hf hx
-  case pop b =>
+  case pop b dest =>
     subst x
-    simp only [evAccesses]
-    refine ⟨resolveAccesses c a b ++ [_, _, _, _], [_, _], ?_, ?_, ?_⟩
-    · rw [List.append_assoc]; rfl
-    · exact .head _
-    · rfl
+    -- The element take precedes both the result write and the length update.
+    have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) :
+        FilledBy (resolveAccesses c a b ++ [r, s, t, u,
+          ⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩]) dest := by
+      exact ⟨resolveAccesses c a b ++ [r, s, t, u],
+        [⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩],
+        (List.append_assoc ..).symm, .head _, rfl⟩
+    exact writes _ _ _ _ _
 
 /-! ## Sources of temporary releases -/
 
@@ -1311,7 +1317,8 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
   by_cases hp : Pop e
   · obtain ⟨_, _, rfl⟩ := hp; exact empty
   have leaf : ∀ l ∈ e.operands, Full c val store act (leafSiblings c l) := by
-    apply leaf_full
+    intro l hl
+    refine leaf_full ?_ hl
     intro p hm
     apply parts
     rw [(event_takes c a k e ho hp).2]
@@ -1341,7 +1348,7 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     apply combine (leaf l (.head _))
     split
     · rename_i h
-      rw [if_pos h] at hw
+      rw [ite_eq_left h] at hw
       exact covered_full hw
     · exact empty
   case destructure l bs cov =>
@@ -1349,10 +1356,11 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     apply combine (leaf l (.head _))
     split
     · rename_i h
-      rw [if_pos h] at hw
+      rw [ite_eq_left h] at hw
       exact covered_full hw
     · exact empty
 
+omit [DecidableEq Ty] in
 private theorem scope_full {a : AState Ty} {scopes : List (List String)}
     (live : ∀ x ∈ a.live, present act store x) :
     Full c val store act ((edgeReleases c.body a scopes).map fun z => (bindingLoc z.1, z.2)) := by
