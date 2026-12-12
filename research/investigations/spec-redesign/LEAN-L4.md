@@ -1711,6 +1711,27 @@ program and step premises both hold while `rowOwnership` fails, matching
 the root of a resolved location alone cannot establish that it is
 owned by a live binding.
 
+On `a172ce96e` (`proof` run 48999326588) the earlier corrections and
+their controls passed. On `7bdf1e6ee` the only failure in
+[run 48999324257](https://github.com/Ming-Research/Whitefoot/actions/runs/48999324257/job/150712011412)
+was the expected exclusion of `coverWritesBinding`. The program premises
+held and every executed step realized its node. The frame agreed on
+entry to (0, 4). The exchange left the second field's handle at
+`pair`, which had held a reference to `slots`. The control owed no
+release there and ownership failed. Writing the field instead restored
+ownership. On the same machine row, adding the referent step to both
+backedges made (0, 4) the first failure of realization. With that step
+and a write to the field, the graph, execution and ownership all passed.
+
+In `Realizes.lean`, `Ev.referentFormed` excludes an extra referent step
+but allows a field projection that omits the required one. The
+`slotRootTyped` check in `stepsTyped` applies only to slot paths.
+The two projections then give the loop a cover anchored at the binding
+itself. A cover includes its anchor [REF-1], and `accessMatches`
+allows either alternative of the reference. The draft already requires
+the referent step before a field [TYPE-7, REF-1]. The counterexample
+concerns the model's premises on a graph and its code.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
