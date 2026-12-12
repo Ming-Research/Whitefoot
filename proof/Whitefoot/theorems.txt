@@ -55,7 +55,7 @@ GrammarDataLiteral L2 open
 TablesClosed L2 open
 
 # #873 SyntaxProof/Lowering.lean
-LoweringExact L2 open
+LoweringExact L2 proved loweringExact
 
 # #875 SyntaxProof/Delivery.lean
 DeliveryRecursionExact L2 open
