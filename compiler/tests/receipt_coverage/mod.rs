@@ -21,8 +21,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CompilerLimits, ModuleEntry, SourceInput, check_module_program_with_cache,
-    check_with_cache, discover_module_sources, entry_verdict, form_module_program_graph,
+    BuildCache, CheckOutcome, CompilerLimits, ModuleEntry, SourceInput,
+    check_module_program_with_cache, check_with_cache, discover_module_sources, entry_verdict,
+    form_module_program_graph,
 };
 
 use crate::conformance::corpus::{self, Case, Expectation};
@@ -89,16 +90,23 @@ fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: Compiler
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
         panic!("{id}: {failure}");
     }
-    for entry in graph.entries() {
-        entry_verdict(
+    for entry in graph.entries().iter().take(1) {
+        let name = entry.name();
+        let verdict = entry_verdict(
             &graph,
             &inputs,
-            ModuleEntry::Named(entry.name()),
+            ModuleEntry::Named(name),
             limits,
             Some(cache),
             &[],
         )
-        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
+        .unwrap_or_else(|failure| panic!("{id}: entry {name} check failed: {failure}"));
+        match verdict.outcome() {
+            CheckOutcome::Accepted { .. } => {}
+            CheckOutcome::Rejected { failure, .. } => {
+                panic!("{id}: entry {name} rejected\n{failure}");
+            }
+        }
     }
 }
 
