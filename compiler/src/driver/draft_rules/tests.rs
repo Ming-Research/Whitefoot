@@ -43,8 +43,11 @@ const STALE_TARGET: &str =
     include_str!("../../../../tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf");
 
 fn check_saved_projection(rules: RuleSet) {
+    let recording = crate::semantic::kernel::state::recording::Recording::with_sources_and_forms();
     let (failure, at) = rejected(STALE_TARGET, rules);
+    let (states, _) = recording.finish();
     assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
+    assert!(states.is_empty(), "state reached before rejection: {states:?}");
     assert_eq!(at, "y^", "{failure}");
 }
 
@@ -58,16 +61,31 @@ fn draft_rejects_a_stale_projection_on_a_new_loop_root() {
     check_saved_projection(RuleSet::Draft);
 }
 
-#[test]
-fn reading_the_projection_before_replacing_the_parent_is_valid() {
-    let early = STALE_TARGET.replace(
+fn read_before_write() -> String {
+    STALE_TARGET.replace(
         "    set x^[0_u64] = replacement;\n    let observed = y^;",
         "    let observed = y^;\n    set x^[0_u64] = replacement;",
-    );
+    )
+}
+
+#[test]
+fn reading_the_projection_before_replacing_the_parent_is_valid() {
+    let early = read_before_write();
     assert_ne!(early, STALE_TARGET);
     for rules in [RuleSet::Active, RuleSet::Draft] {
         assert_accepted(&early, rules);
     }
+}
+
+#[test]
+fn a_new_loop_root_gives_each_holder_its_own_cover() {
+    let recording = crate::semantic::kernel::state::recording::Recording::with_sources_and_forms();
+    assert_accepted(&read_before_write(), RuleSet::Draft);
+    let (states, forms) = recording.finish();
+    let main = forms.iter().find(|f| f.function.name == "main").expect("checked main");
+    let origins = &main.function.reference_origins;
+    let covered = origins.iter().filter(|paths| paths.iter().any(|p| p.has_descendant())).count();
+    assert_eq!(covered, 2, "origins of x and y: {origins:?}, states: {states:?}");
 }
 
 const MAIN: &str = "
