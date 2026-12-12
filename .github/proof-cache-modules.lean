@@ -1,5 +1,6 @@
 import Lake.CLI.Main
 import Lake.Config.InstallPath
+import Lake.DSL
 import Lake.Load.Package
 import Lean.Compiler.NameMangling
 import Lean.Util.Path

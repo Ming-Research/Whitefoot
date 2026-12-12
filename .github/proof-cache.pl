@@ -37,8 +37,20 @@ sub native_sources {
     my %sources;
     return %sources unless @names;
 
+    # The Lean executable does not link Lake's configuration loader. Load the
+    # shared library from the same toolchain before elaborating the helper.
+    open my $print_libdir, '-|', 'lean', '--print-libdir' or die "start lean --print-libdir: $!\n";
+    my $libdir = <$print_libdir>;
+    close $print_libdir or die "lean --print-libdir failed\n";
+    defined $libdir or die "Lean did not report its library directory\n";
+    chomp $libdir;
+    my $lake_lib = "$libdir/libLake_shared.so";
+    $lake_lib = "$libdir/libLake_shared.dylib" if $^O eq 'darwin';
+    $lake_lib = "$libdir/../../bin/libLake_shared.dll" if $^O eq 'MSWin32';
+
     # The helper reads all stems before returning the tagged JSON result.
-    my $pid = open2(my $out, my $in, 'lean', '--run', "$Bin/proof-cache-modules.lean");
+    my $pid = open2(my $out, my $in, 'lean', "--load-dynlib=$lake_lib",
+        '--run', "$Bin/proof-cache-modules.lean");
     print {$in} "$_\n" for @names;
     close $in or die "send module stems to Lean: $!\n";
     my $modules;
