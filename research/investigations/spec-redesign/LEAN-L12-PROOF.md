@@ -429,8 +429,10 @@ The specific witnesses and their controls passed in
   prefix. Consuming before launch would give a different trace and fail
   the launch check. In `keptTarget` the sibling leaves C alone, the join
   writes back 5, and the next row executes. The view in `lostSites`
-  omits the write and fails to cover that successful reduction. Giving both
-  outer members their writes to C denies permission.
+  omits both accesses. At the same launch of `lostTarget`, `readOnlyTarget`
+  covers the read of C but leaves the write uncovered, so the target check
+  fails. Giving both outer members their writes to C covers the target
+  and denies permission for the pair.
 
 **Launch premise for #917.** At each taken site, `MemberSite.Targets` uses
 `Cell.reductionAccesses` to derive prospective target accesses from the
@@ -541,9 +543,13 @@ failed the nine new assertions on cover, launch shape, host order and
 foreign selection. The [corrected check](https://github.com/Ming-Research/Whitefoot/actions/runs/48967551465)
 passed them. In the [probe of the two-start and target checks](https://github.com/Ming-Research/Whitefoot/actions/runs/48968315809)
 exactly the three assertions expecting the invalid cases to pass failed.
-`innerAdds` detects the overwrite, `outerTarget` the omitted write before
-any contribution and `targetAt` the missing initial value. Their positive
-controls exercise addition, marks, nested copies and an unchanged target.
+`innerAdds` detects the overwrite, `outerTarget` the missing target accesses
+before any contribution and `targetAt` the missing initial value. The
+controls exercise addition, marks and an unchanged target. In `nestedAdd`
+both sites use the operation of `addCodesLawful` on C. Each of the four
+members runs from its actual identity copy and from its sequential entry
+value. The inner join writes 3 to the outer member's copy while C still
+holds 7. Both choices return 13 after the sibling's contribution of 3.
 These are finite observations of the scripts, not proofs of the interfaces.
 
 The proof obligations divide as follows.

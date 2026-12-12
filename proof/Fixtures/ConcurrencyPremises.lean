@@ -66,7 +66,7 @@ def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (
     (m.members.all fun (z, l) =>
       !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
     ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-      !u.own && pathCoversB S k u a.place
+      !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
 
 /-- Whether a member's view covers the accesses under its origin. -/
 def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=

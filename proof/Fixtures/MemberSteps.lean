@@ -419,7 +419,7 @@ def readOnlyCovers (kind : AccessKind) :=
 /-- The family of `addCodesLawful`, expected at both sites. -/
 def addFamily := Family.op (u8 0) addCodes
 
-def nestedAdd := nestedAccumulationWith 7 (.op (u8 0) tens) accumulateX
+def nestedAdd := nestedAccumulationWith 7 addFamily (accumulateBy addCodes)
 
 def addSites := joinSites [accumulatorView, accumulatorView]
 
