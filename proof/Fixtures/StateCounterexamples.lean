@@ -933,6 +933,23 @@ def aN : ArrivalAt cx := arriveCx [(State.constRootName "N", o 8)]
 #guard covers st aN (val aN [])
 #guard covers st' aN (val aN [("K N", u 8)])
 
+-- The first read introduces a base version. A fresh assignment to
+-- that version must reach the read, even if the incoming valuation
+-- associated another in-range integer with the unused name.
+def other := val aN [("K N", u 7)]
+def again : Act cx := .constant "again" "N"
+def occupied := st.addValue "K N" .own u64
+def aliased := (st.addValue "other" .own u64).alias "K N" "other"
+def dangling := st.setRoot (State.constRootName "N") "missing"
+
+#guard covers st aN other && contentBad st' aN other
+#guard covers st' aN (other.supply [("K N", some (o 8))])
+#guard again.formedIn st && again.formedIn st' && (st'.perform again).WellFormed
+#guard occupied.WellFormed && aliased.WellFormed && dangling.WellFormed
+#guard !again.formedIn occupied
+#guard !again.formedIn aliased
+#guard !again.formedIn dangling
+
 end ConstantRoot
 
 /-! ## SourceFactsHold: a binding placed where another root is
@@ -4403,6 +4420,26 @@ def roots := (Summary.entering.addNode "z" (.ver .base) u64).setRoot "r summary"
 def both : HeaderInfo := { Summary.h1 with writes := [("r summary", [])] }
 #guard Summary.h1.formedIn roots []
 #guard !both.formedIn roots []
+
+-- The temporary itself is named v. Neither of the helper values
+-- for its extent may occupy the namespace of version reads.
+def extent : Act cx := .form "v" "xs" [] (T.ref (T.arr u64)) (some (lit 1))
+#guard extent.formedIn RetainedRead.base
+#guard (RetainedRead.base.perform extent).WellFormed
+#guard covers (RetainedRead.base.perform extent) RetainedRead.prior RetainedRead.w
+
+-- The first read already gave lo an alias. Reading it as the lower
+-- endpoint can allocate a second alias before the binder is created.
+def endpoints : Cx :=
+  let s := ({} : Cx).applyAll [.lit "one" (u 1) u64, .declare "lo" "lo" "one" "lo0",
+    .declare "hi" "hi" "one" "hi0"]
+  (s.valuesFor ["lo"]).1
+def counted : HeaderInfo :=
+  { Binder.h with counted := Binder.h.counted.map fun b => { b with value := "read v lo0" } }
+
+#guard endpoints.WellFormed && endpoints.canon "v lo0" == "one"
+#guard Binder.h.formedIn endpoints [] && (header cx never endpoints Binder.h).WellFormed
+#guard !counted.formedIn endpoints [] || (header cx never endpoints counted).WellFormed
 
 end ReadIdentity
 
