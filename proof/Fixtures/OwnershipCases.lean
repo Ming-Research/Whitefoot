@@ -1315,6 +1315,28 @@ a `u64`, which `Pair` does not take, it does not. -/
 #guard agreesAt disjointFields (1, 0) fun _ s => s
 #guard !agreesAt disjointFields (1, 0) fun _ s => s.setRoot (.binding ([], 0) "object") (some (.owned (u 1)))
 
+/-- At the first step of `c`'s run at `pt`, whether the root frame's store,
+with `edit` applied to it, holds what `frameAgrees` reads of its references
+(`heldWellFormed`). -/
+def heldAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m with
+  | some (_, f) => f.point == pt && heldWellFormed (edit f.act m.store) f.act
+  | none => false
+
+/- At the callee's entry in `disjointFields`, the targets its parameters were
+passed lie outside its activation; with the entry of `other` rewritten to the
+callee's own binding `frame`, they do not. In `arrayView`, the range `view`
+holds two distinct slots of `values`; rewritten to hold slot 0 twice, it does
+not. -/
+#guard heldAt disjointFields (1, 0) fun _ s => s
+#guard !heldAt disjointFields (1, 0) fun act s =>
+  s.setRoot (.binding act (entryName "other")) (some (.ref (Place.binding act "frame")))
+#guard heldAt arrayView (0, 3) fun _ s => s
+#guard !heldAt arrayView (0, 3) fun act s =>
+  let v := Place.binding act "values"
+  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
+
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/
 def stackAt (c : Case) (pt : Pt) (edit : Store → Store) : List Finding :=

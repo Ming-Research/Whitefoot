@@ -155,6 +155,7 @@ def hcells : TypeCells T where
   rangeKind t := (hrow t).rangeKind
   pageSize t := (hrow t).pageSize
   segmentExtent _ _ _ := none
+  segmented t := (hrow t).segmented
   handle t := (hrow t).handle
   primitive t := (hrow t).primitive
   releaseAction t := (hrow t).releaseAction
