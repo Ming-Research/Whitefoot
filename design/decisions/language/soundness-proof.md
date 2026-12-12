@@ -100,6 +100,10 @@ The draft's coverage list counts the lines under a heading before its first rule
 The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
+### decision update-target-is-marked-on-the-access
+The machine marks the consumption of an in-place update's target, checks its place and old value against the destination and first argument, and reads it as a write for reference validity.
+- rejected: an agent proposed a separate execution event for the take and its destination; the owner rejected it, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
+
 ### decision l4-release-premises-belong-to-the-release-statement
 `ReleasedExactlyOnce` alone takes the facts part L2's construct table owes on rows' handles, scope exits' walks, returns and tail calls, as premises beside the shared realization relation.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.

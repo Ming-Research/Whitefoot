@@ -845,14 +845,16 @@ def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState 
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
-the same kind, at a place one of the node's locations selects with each
+the same kind and update mark, a marked access at the pending destination
+[OP-12], at a place one of the node's locations selects with each
 subscript below its base's `len` and each range's end at most it, by the
 values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. -/
 def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place) :
     List Access → List (SAccess Ty) → Bool
   | [], [] => true
   | a :: as, s :: ss =>
-    a.kind == s.kind && s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act) &&
+    a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
+      s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act) &&
       accessesMatch tc val st act dest as ss
   | _, _ => false
 
@@ -1118,12 +1120,21 @@ def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
   let got := (args.drop n).map (·.2)
   got.length == want.length && (got.zip want).all fun (a, b) => a.sameRef b
 
+/-- The value taken at the marked access, even when the row changed
+the target earlier. A consuming update passes exactly that value [OP-12]. -/
+def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
+  match rows.filterMap (fun
+    | .access a old => if a.updateTarget then some old else none
+    | .refBind .. => none) with
+  | [some (.owned old)] => decide (v = old)
+  | _ => false
+
 /-- Whether the arguments a call or an update passes are its event's
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`). -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
-    (st0 : AState Ty) (evs : List (Ev Ty)) (ctl : Control P) : Bool :=
+    (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   let entries := fun (f : Nat) (args : List (String × Held)) =>
     match prog[f]? with
@@ -1133,9 +1144,11 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
   | .call _ args _ _, some (.call f eargs _ _ false) =>
     argsMatch c val st act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
-  | .call _ args _ _, some (.update _ f eargs _) =>
+  | .call _ args _ _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
-     | t :: ts, (_, .owned v) :: rest => fitsTy c.tc t v && argsMatch c val st act sa ts eargs (rest.map (·.2))
+     | t :: ts, (_, .owned v) :: rest =>
+       fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
+         argsMatch c val st act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | _, _ => true
 
@@ -1288,7 +1301,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
     boundRefsHeld c val st act st0 node.evs store &&
-    callArgsMatch c prog val st act st0 node.evs ctl &&
+    callArgsMatch c prog val st act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
