@@ -583,7 +583,7 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
-      stackChecksWith OwnFixture.cells L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+      stackChecksWith cells L vals m frames rest (holes ++ g.dest.toList) [] (some g)
 
 def stackChecks := stackChecksWith cells
 
