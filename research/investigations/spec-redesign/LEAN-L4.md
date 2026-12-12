@@ -383,7 +383,7 @@ index bound? Use `paramUnderParam` and bind a new reference to the
 second parameter's entry target, which the row does not reach. Vary
 only the offset passed by the caller. In both runs the variable loses
 validity after the other parameter writes the window. The entry copy
-still names a slot. #921's `directEntryTarget` (`60a349329`) instead
+still names a slot. #921's `directEntryTarget` (with its row in `a9810e912`) instead
 changes the enclosing variant, so its target no longer exists. If
 either run already fails a premise or loses the selection, or the
 second slot still fits, this pair does not establish the need to
@@ -413,6 +413,82 @@ the checked formation and assignment, checking the root and the bound
 will not suffice. Compare the actual fit with the typed position even
 on these failing programs. The callee takes its array by value so all
 its nodes enter with the array present for the bound query.
+
+**Result.** [Proof run 49021510195](https://github.com/Ming-Research/Whitefoot/actions/runs/49021510195/job/150784013593)
+passed on `56a9e20e3` with both changes. The ordinary formations at
+offset 0 still realize their nodes. Those at offset 1 fail realization
+at node 6 for both roots. Both direct uses of the unreached parameter's
+entry copy miss exactly `callsTyped`, even when the old slot still holds
+a value. The latter pair uses an explicit machine write of the expected
+selection because the lowering has no source form for that root.
+These examples concern the Lean model of the draft. They give no
+compiler verdict.
+
+In all four `emptyAliasFit` runs, the facts held, the row realized the
+node, the input agreed, and both `selectedIn` and `fitsIn` held.
+Only two range declarations together passed `callsTyped`. Fit for the
+alias held exactly when its own declaration was a range. A typed
+position alone therefore gives too little even for zero elements.
+The experiment found no missing range-kind check in these formations.
+`tyAgrees` checks the kind for an explicit slice. An alias through a
+referent inherits its type, so its proof needs the original selection's
+kind. A bound on a storage slice is a separate question from its kind.
+
+**Scope of the repairs.** `formationStep` checks the length at the base
+used by the actual selection, even below a cover [REF-1, OP-4]. Moving
+that test to `placeExists` would conflate an address with an initialized
+element and lose the distinction during an atomic update [OP-12].
+Applying `slotRootTyped` in `evTyped` for `formRef` and `selectRef` also
+checks roots without a subscript. The implicit slice in `formRange`
+already goes through `stepsTyped`. The trial admits a direct target of a
+reached parameter. The proposal in #921 (`09d6766b4`) goes further,
+reserving entry targets for resolved paths and requiring written paths
+to go through the variable. Both exclude the observed bypass. Use one
+check shared with that work. Its ordering of formations before storage
+edits and bound for a storage slice are outside this comparison.
+
+**Proof route to check in Lean.** In `OwnProofs/Interface.lean`,
+`RowSelected` has a typed position and the outside fit relaxed at
+`rowHoles`. Neither it nor `fitsIn` provides the following history.
+
+1. For the actual final binding obtain `heldFits` with no exemptions in
+   the node's input store. Use `frameAgrees` when it is inherited. For a
+   new binding, follow `formedRefs` through earlier bindings, using the
+   actual captured selection and the typed formation lemma needed by
+   #921. Prove the full initial fit here, including local selections.
+   `RowLastBinding` as stated gives only the relaxed conclusion. The
+   input store is appropriate only with the ordering condition above.
+2. Extend the induction of `rowSelected_at_finish` in `RowSteps.lean`
+   from that point. Keep presence for each selected place unless the
+   pending destination covers it. `keepsTests` rules out an unmarked
+   consumption of the place or an ancestor and any proper-prefix write.
+   A marked take is at the destination by `accessMatches`. An ordinary
+   write puts a value there or changes a descendant or a disjoint place.
+   A claim returning nothing keeps the store (`RowAdvance.claim`).
+   Presence suffices for the last slot of a path. Full fit at each
+   intermediate store would fail on `wholeDuringTake`.
+3. Project the final fit down from a live local owner or a reached
+   entry target using the typed suffix and presence. Require the
+   static fact that a valid local path has a live owner. For entries
+   show that the saved bindings are unchanged and use `RowEntriesTyped`
+   from the same composition as `RowEntryTargetsFit`. `fitsIn` supplies
+   shapes alone. The separate typing result aligns the two walks from
+   the common root. The counterexamples pass even this extra test.
+4. Where an external selection contains a reached target, use the
+   initial fit and `writesUnderRow` to preserve the surrounding shape.
+   Descend through unchanged tags, part counts and window descriptors
+   until reaching an outermost entry target. Use its final fit there,
+   leaving only the pending destination exempt. At a slot that is itself
+   an entry target, its initial presence follows from entry agreement,
+   hence the unchanged descriptor counts it as filled. This is exactly
+   the information missing in `windowAboveEntry`. Disjoint subtrees
+   and constants retain their input values. Handle targets per element
+   and the kind separately, including the empty list.
+
+These are proposed lemmas. The intended conclusion is the existing
+`RowHeldFit`. The proof can take parallel statements as implications
+until the join. No run premise should test the conclusion, and no use
+of `FramesAgree` is available to prove one of its own steps.
 
 ## The frame invariant
 

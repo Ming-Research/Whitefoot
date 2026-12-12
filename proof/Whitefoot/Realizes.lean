@@ -543,10 +543,10 @@ def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   if p.formsRange then (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
   else tp == tk
 
-/-- The root of a path selecting slots [REF-1]. A written reference goes
-through its binding. A direct entry target requires a parameter reached
-by the row [EFF-1]. Its mode must come from the same first declaration
-as its type in `Body.placeTy`. -/
+/-- The root of a slot path or a path binding a reference [REF-1].
+A written reference goes through its binding. A direct entry target
+requires a parameter reached by the row [EFF-1]. Its mode must come from
+the same first declaration as its type in `Body.placeTy`. -/
 def slotRootTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
   match p.root with
   | .binding x => b.isOwn x || (b.isRef x && p.steps.head? == some .deref)
@@ -1317,9 +1317,9 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | _ => none
 
 /-- An index into storage must be below its length even when a cover
-ends before the index [OP-4]. A re-slice owes its upper bound against the elements selected at
-formation [REF-4]. A cover's anchor and the node's entry reference can
-both be longer than this selection. -/
+ends before the index [OP-4]. A re-slice owes its upper bound against
+the elements selected at formation [REF-4]. A cover's anchor and the
+node's entry reference can both be longer than this selection. -/
 def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
     (sel : Sel) (s : StepR Ty) : Option Sel :=
   match sel, s with
