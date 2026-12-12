@@ -28,7 +28,7 @@ jobs:
       MEASURE_CORE: '2'
       # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
       # costs the disk nothing and is gone after the run.
-      SCRATCH_ROOT: ${{ runner.temp }}
+      SCRATCH_ROOT: /dev/shm
       COMMIT: ${{ github.sha }}
       BASE: ${{ github.sha }}
       MEASURE: 'detail-probe'
