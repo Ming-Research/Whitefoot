@@ -4280,6 +4280,159 @@ def clashes := sig [("p", T.ref u64, true), ("p^", u64, false)]
 
 end ArgumentKeys
 
+/-! ## A length word determines whether offset zero exists
+
+The word at path [0] is neither an ancestor nor a descendant of
+the selected element [1]. It still supports the index operation. -/
+namespace IndexSupport
+
+def lengthWord (a : Owned) : Option Int := do
+  let some (.int _ _ z) := a.at? [0] | none
+  return z
+
+def layout : StateSetting :=
+  { stSetting with
+    toRelSetting := { setting with
+      slot := fun _ a z => do
+        let k ← lengthWord a
+        guard (0 ≤ z ∧ z < k)
+        return z.toNat + 1
+      measure := fun _ m a => if m == "len" then lengthWord a else none }
+    measurePath := fun _ _ m => if m == "len" then some [0] else none }
+def initial : ArrivalAt layout :=
+  let s := storeOf [("xs", .owned (arrV [1, 3, 7])), ("p", .ref (pl "xs"))]
+  { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
+    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def finalStore (xs : List Int) : ArrivalAt layout :=
+  { initial with store := initial.store.setRoot (rootOf "xs") (some (.owned (arrV xs))) }
+def contents : SValuation :=
+  { base := fun _ => some (arrV [1, 3, 7]), own := fun _ => none, place := initial.place, took := initial.took }
+def st := entryRoots layout
+  { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
+    contract :=
+      { params := ["p"], result := "out", ensures := [],
+        requires := [.rel (.cmp .eq (.index (deref "p") (lit 0)) (lit 3))] } }
+def agrees (a : ArrivalAt layout) := (checkCovers layout st a contents (fun _ => "")).problems.isEmpty
+
+#guard agrees initial && agrees (finalStore [1, 3, 9])
+#guard storeTyped layout st (finalStore [0, 3, 7]) && !agrees (finalStore [0, 3, 7])
+#guard apart st initial "q^" ((pl "xs").below [2])
+#guard !apart st initial "q^" EqualExtents.p1
+#guard !apart st initial "q^" EqualExtents.p0
+
+end IndexSupport
+
+/-! ## The same printed path can name two different reads
+
+The field lo of the version x is 3. The whole version named x.lo
+contains 7. Both versions are genuine older nodes. -/
+namespace ReadIdentity
+
+def plain : St :=
+  let st := (({} : St).addNode "x" (.ver .base) T.pair).addNode "x.lo" (.ver .base) u64
+  { st with roots := [("r", "x.lo")], names := [("y", "r")] }
+def field := plain.readVer "v x.lo" "x" [.field "lo"]
+def a := arrive [("r", o 7)]
+def v := witness a [("x", pairV 3 4 5), ("x.lo", u 7)]
+
+#guard field.WellFormed && covered field a v && heldAt stSetting field a ["y"] && valueOf field v "v x.lo" == some 3
+#guard Interfaces.valuesForHolds plain ["y"] a v
+#guard Interfaces.valuesForHolds field ["y"] a v
+#guard
+  let (t, m) := field.valuesFor ["y"]
+  (m.name "y").any fun x => valueOf t v x == some 7 && valueOf t v "v x.lo" == some 3
+
+def fork := (stateAtEntry cx (sigOf [("r", u64, false)])).perform (.lit "one" (u 1) u64)
+def arm := fork.perform (.write "r" [] (.value "one") "changed")
+def loop (site : String) : HeaderInfo := { name := site, writes := [("r", [])] }
+def call (site : String) : CallInfo stSetting := { OverlappingActuals.nested with site }
+
+#guard joinFormed "J" fork [fork, arm] && (join cx "J" fork [fork, arm]).WellFormed
+#guard !joinFormed "v" fork [fork, arm] || (join cx "v" fork [fork, arm]).WellFormed
+#guard (loop "L").formedIn fork [] && (header cx never fork (loop "L")).WellFormed
+#guard !(loop "v").formedIn fork [] || (header cx never fork (loop "v")).WellFormed
+#guard
+  let st := entryRoots stSetting (OverlappingActuals.fSig false)
+  (call "C").formedIn st && (!(call "v").formedIn st || (callContinuation stSetting st (call "v")).WellFormed)
+-- Distinct roots can cause two allocations *in one header* to
+-- take the name L r summary, even with no collision in the input.
+def roots := (Summary.entering.addNode "z" (.ver .base) u64).setRoot "r summary" "z"
+def both : HeaderInfo := { Summary.h1 with writes := [("r summary", [])] }
+#guard Summary.h1.formedIn roots []
+#guard !both.formedIn roots []
+
+end ReadIdentity
+
+/-! ## A reachable join with a missing input
+
+The first edge reaches the join immediately. The omitted arm depends
+on itself, so closing the order only under *all* dependencies misses
+the join. The complete example uses an ordinary step for that arm. -/
+namespace PartialOrder
+
+inductive Point where
+  | start | arm | merge
+  deriving DecidableEq, BEq
+
+inductive Graph where
+  | cycle | complete
+
+instance : SymCode Graph Point cx where
+  into
+    | _, .start => .entry (sigOf [])
+    | .cycle, .arm => .step .arm []
+    | .complete, .arm => .step .start []
+    | _, .merge => .join "J" .start [(.start, []), (.arm, [])]
+  order
+    | .cycle => [.start]
+    | .complete => [.start, .arm, .merge]
+  nextInputs _ _ := []
+  formed _ _ := none
+
+def points : List Point := [.start, .arm, .merge]
+#guard (stateAt Graph.cycle never Point.start).isSome && (stateAt Graph.cycle never Point.merge).isNone
+#guard !SymCode.orderedOn Graph.cycle points
+#guard SymCode.orderedOn Graph.complete points && (stateAt Graph.complete never Point.merge).isSome
+
+end PartialOrder
+
+/-! ## An input with the fork's nodes but no fork facts or carried forms -/
+namespace ForkEvidence
+
+def bare : Cx := ({} : Cx).perform (.lit "three" (u 3) u64)
+def bound := Rel.cmp .le (n "three") (lit 4)
+def fact := bare.addFact "from fork" [] (.rel bound) .entry
+def carried : Cx := { bare with carried := [⟨"carried", bound⟩] }
+
+#guard [bare, fact, carried].all fun st => st.WellFormed && joinFormed "J" st [st, st]
+#guard !joinFormed "J" fact [fact, bare]
+#guard !joinFormed "J" carried [bare, carried]
+
+end ForkEvidence
+
+/-! ## Truth of a clause does not grant field access -/
+namespace ClauseAccess
+
+def testField (f : String) : Stated := .rel (.cmp .lt (.field (n "p") f) (lit 1))
+def entry (f : String) : EntrySig stSetting :=
+  { sig [("p", T.pair, false)] [testField f] with ctx := { params := [("p", T.pair)] } }
+def call (f : String) : CallInfo stSetting :=
+  { callee := "pair", result := "ret", resultTy := T.pair, values := [], site := "C",
+    ctx := { results := [("p", T.pair)] },
+    contract :=
+      { params := [], result := "p", requires := [],
+        ensures := [{ route := none, body := testField f }] } }
+def a := arrive [("p", .owned (pairV 0 0 0))]
+
+#guard ["lo", "secret"].all fun f => decideStated setting (entryFrame stSetting (entry f) a) (testField f)
+#guard (statedFailure setting (entry "secret").ctx .requirement (testField "secret")).isSome
+#guard (statedFailure setting (call "secret").ctx .postcondition (testField "secret")).isSome
+#guard (entry "lo").formed && (call "lo").formedIn {}
+#guard !(entry "secret").formed
+#guard !(call "secret").formedIn {}
+
+end ClauseAccess
+
 /-! ## A frozen position and the later read of the same expression
 
 Only slot zero is in p's entry footprint. Writing through r changes
@@ -4380,47 +4533,6 @@ def summaryValue (i : Nat) := other.supply [("L r summary", some (.range (pl "xs
 
 end CaptureStep
 
-/-! ## A length word determines whether offset zero exists
-
-The word at path [0] is neither an ancestor nor a descendant of
-the selected element [1]. It still supports the index operation. -/
-namespace IndexSupport
-
-def lengthWord (a : Owned) : Option Int := do
-  let some (.int _ _ z) := a.at? [0] | none
-  return z
-
-def layout : StateSetting :=
-  { stSetting with
-    toRelSetting := { setting with
-      slot := fun _ a z => do
-        let k ← lengthWord a
-        guard (0 ≤ z ∧ z < k)
-        return z.toNat + 1
-      measure := fun _ m a => if m == "len" then lengthWord a else none }
-    measurePath := fun _ _ m => if m == "len" then some [0] else none }
-def initial : ArrivalAt layout :=
-  let s := storeOf [("xs", .owned (arrV [1, 3, 7])), ("p", .ref (pl "xs"))]
-  { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
-    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
-def finalStore (xs : List Int) : ArrivalAt layout :=
-  { initial with store := initial.store.setRoot (rootOf "xs") (some (.owned (arrV xs))) }
-def contents : SValuation :=
-  { base := fun _ => some (arrV [1, 3, 7]), own := fun _ => none, place := initial.place, took := initial.took }
-def st := entryRoots layout
-  { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
-    contract := { params := ["p"], result := "out", ensures := [],
-      requires := [.rel (.cmp .eq (.index (deref "p") (lit 0)) (lit 3))] } }
-def agrees (a : ArrivalAt layout) := (checkCovers layout st a contents (fun _ => "")).problems.isEmpty
-
-#guard agrees initial && agrees (finalStore [1, 3, 9])
-#guard storeTyped layout st (finalStore [0, 3, 7]) && !agrees (finalStore [0, 3, 7])
-#guard apart st initial "q^" ((pl "xs").below [2])
-#guard !apart st initial "q^" EqualExtents.p1
-#guard !apart st initial "q^" EqualExtents.p0
-
-end IndexSupport
-
 /-! ## A root name without a version, and a value used as a version -/
 namespace MissingVersion
 
@@ -4463,115 +4575,5 @@ def wholeRef (ty : T) (extent : Option Term) : Act cx := .form "ref" "xs" [] ty 
 #guard !(.formRange "r" "size" "xs" [] (T.ref (T.arr u8)) left (lit 1) : Act cx).formedIn operands
 
 end TargetType
-
-/-! ## The same printed path can name two different reads
-
-The field lo of the version x is 3. The whole version named x.lo
-contains 7. Both versions are genuine older nodes. -/
-namespace ReadIdentity
-
-def plain : St :=
-  let st := (({} : St).addNode "x" (.ver .base) T.pair).addNode "x.lo" (.ver .base) u64
-  { st with roots := [("r", "x.lo")], names := [("y", "r")] }
-def field := plain.readVer "v x.lo" "x" [.field "lo"]
-def a := arrive [("r", o 7)]
-def v := witness a [("x", pairV 3 4 5), ("x.lo", u 7)]
-
-#guard field.WellFormed && covered field a v && heldAt stSetting field a ["y"] && valueOf field v "v x.lo" == some 3
-#guard Interfaces.valuesForHolds plain ["y"] a v
-#guard Interfaces.valuesForHolds field ["y"] a v
-#guard
-  let (t, m) := field.valuesFor ["y"]
-  (m.name "y").any fun x => valueOf t v x == some 7 && valueOf t v "v x.lo" == some 3
-
-def fork := (stateAtEntry cx (sigOf [("r", u64, false)])).perform (.lit "one" (u 1) u64)
-def arm := fork.perform (.write "r" [] (.value "one") "changed")
-def loop (site : String) : HeaderInfo := { name := site, writes := [("r", [])] }
-def call (site : String) : CallInfo stSetting := { OverlappingActuals.nested with site }
-
-#guard joinFormed "J" fork [fork, arm] && (join cx "J" fork [fork, arm]).WellFormed
-#guard !joinFormed "v" fork [fork, arm] || (join cx "v" fork [fork, arm]).WellFormed
-#guard (loop "L").formedIn fork [] && (header cx never fork (loop "L")).WellFormed
-#guard !(loop "v").formedIn fork [] || (header cx never fork (loop "v")).WellFormed
-#guard
-  let st := entryRoots stSetting (OverlappingActuals.fSig false)
-  (call "C").formedIn st && (!(call "v").formedIn st || (callContinuation stSetting st (call "v")).WellFormed)
--- Distinct roots can cause two allocations *in one header* to
--- take the name L r summary, even with no collision in the input.
-def roots := (Summary.entering.addNode "z" (.ver .base) u64).setRoot "r summary" "z"
-def both : HeaderInfo := { Summary.h1 with writes := [("r summary", [])] }
-#guard Summary.h1.formedIn roots []
-#guard !both.formedIn roots []
-
-end ReadIdentity
-
-/-! ## A reachable join with a missing input
-
-The first edge reaches the join immediately. The omitted arm depends
-on itself, so closing the order only under *all* dependencies misses
-the join. The complete example uses an ordinary step for that arm. -/
-namespace PartialOrder
-
-inductive Point where
-  | start | arm | merge
-  deriving DecidableEq, BEq
-
-inductive Graph where
-  | cycle | complete
-
-instance : SymCode Graph Point cx where
-  into
-    | _, .start => .entry (sigOf [])
-    | .cycle, .arm => .step .arm []
-    | .complete, .arm => .step .start []
-    | _, .merge => .join "J" .start [(.start, []), (.arm, [])]
-  order
-    | .cycle => [.start]
-    | .complete => [.start, .arm, .merge]
-  nextInputs _ _ := []
-  formed _ _ := none
-
-def points : List Point := [.start, .arm, .merge]
-#guard (stateAt Graph.cycle never Point.start).isSome && (stateAt Graph.cycle never Point.merge).isNone
-#guard !SymCode.orderedOn Graph.cycle points
-#guard SymCode.orderedOn Graph.complete points && (stateAt Graph.complete never Point.merge).isSome
-
-end PartialOrder
-
-/-! ## An input with the fork's nodes but no fork facts or carried forms -/
-namespace ForkEvidence
-
-def bare : Cx := ({} : Cx).perform (.lit "three" (u 3) u64)
-def bound := Rel.cmp .le (n "three") (lit 4)
-def fact := bare.addFact "from fork" [] (.rel bound) .entry
-def carried : Cx := { bare with carried := [⟨"carried", bound⟩] }
-
-#guard [bare, fact, carried].all fun st => st.WellFormed && joinFormed "J" st [st, st]
-#guard !joinFormed "J" fact [fact, bare]
-#guard !joinFormed "J" carried [bare, carried]
-
-end ForkEvidence
-
-/-! ## Truth of a clause does not grant field access -/
-namespace ClauseAccess
-
-def testField (f : String) : Stated := .rel (.cmp .lt (.field (n "p") f) (lit 1))
-def entry (f : String) : EntrySig stSetting :=
-  { sig [("p", T.pair, false)] [testField f] with ctx := { params := [("p", T.pair)] } }
-def call (f : String) : CallInfo stSetting :=
-  { callee := "pair", result := "ret", resultTy := T.pair, values := [], site := "C",
-    ctx := { results := [("p", T.pair)] },
-    contract := { params := [], result := "p", requires := [],
-      ensures := [{ route := none, body := testField f }] } }
-def a := arrive [("p", .owned (pairV 0 0 0))]
-
-#guard ["lo", "secret"].all fun f => decideStated setting (entryFrame stSetting (entry f) a) (testField f)
-#guard (statedFailure setting (entry "secret").ctx .requirement (testField "secret")).isSome
-#guard (statedFailure setting (call "secret").ctx .postcondition (testField "secret")).isSome
-#guard (entry "lo").formed && (call "lo").formedIn {}
-#guard !(entry "secret").formed
-#guard !(call "secret").formedIn {}
-
-end ClauseAccess
 
 end StateCounter
