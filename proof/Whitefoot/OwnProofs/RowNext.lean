@@ -1,16 +1,19 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.Joins
+import Whitefoot.RelProofs
 
 /-!
-# Part L4, block D, part 3: what a step to a node of its function and a creation share
+# Part L4, block D, part 3: steps within a function and data shared with creation
 
 Lemmas both block D's proof of `GotoStepAgrees` and its proof of
 `CreateStepAgrees` read: the machine a realized row step leaves, in terms of
 the machine just after its row (`Machine.afterRow`), after a step that goes
 on at a node (`goto_machine`) and after a creation (`create_machine`,
 `create_ok_store`), with its store, trace, record and one strand
-(`strands_after`, `strand?_after`); that no strand of a realized run
+(`strands_after`, `goto_after`, `create_after`); that no strand of a realized run
 redirects a place, so a creation's handle lands on the binding its node names
 (`reached_noRedirect`, `Strand.reached_nil`); the analysis's state at a
 running frame's node (`stateAt_running`); that the declared types of a
@@ -20,10 +23,8 @@ its function (`stackRootTy_point`, `waitsHeldAt_point`,
 `suspendedAgree_point`); and the valuations of the running and the waiting
 frames across the step (`frameAgreesAt_of_valued`, `suspendedAgree_after`).
 
-The proof of `GotoStepAgrees` is added to this file and that of
-`CreateStepAgrees` goes in `OwnProofs/RowCreate.lean`, each by an item of its
-own; `research/investigations/spec-redesign/LEAN-L4.md` gives block D's parts
-and what each may take as a premise.
+The transfer to node zero needs every populated root to exist. The same
+induction that rules out redirection proves this property of the store.
 -/
 
 namespace Kernel
@@ -230,6 +231,206 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
     all_goals exact False.elim hgo
   all_goals exact False.elim hgo
 
+/-! ## A populated binding belongs to an activation that still exists -/
+
+def RootsExist (s : Store) : Prop :=
+  ∀ r h, (r, h) ∈ s.roots → s.rootExists r = true
+
+namespace RootsExist
+
+variable {s t : Store} {r : Root} {w : Option Held} {p : Place}
+  {m m' : Machine P} {id : StrandId} {pend : List Pending}
+
+theorem set (hs : RootsExist s) (hr : ∀ h, w = some h → s.rootExists r = true) :
+    RootsExist (s.setRoot r w) := by
+  intro q v hv
+  cases w with
+  | none => exact hs q v (List.mem_filter.mp hv).1
+  | some h =>
+    rcases List.mem_cons.mp hv with e | hmem
+    · cases e
+      exact hr h rfl
+    · exact hs q v (List.mem_filter.mp hmem).1
+
+theorem put (hs : RootsExist s) (hr : s.rootExists p.root = true) (hp : s.put p w = some t) :
+    RootsExist t := by
+  have ok : ∀ w, RootsExist (s.setRoot p.root w) := fun _ => hs.set (fun _ _ => hr)
+  simp only [Store.put] at hp
+  split at hp
+  · cases hp; exact ok _
+  · split at hp
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hp; exact ok _
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hp; exact ok _
+    · cases hp
+
+theorem of_access {a : Access} {holding : List ObjId} (hs : RootsExist s)
+    (hd : a.defined s holding = true) (hp : s.put a.place w = some t) : RootsExist t := by
+  simp only [Access.defined, Store.placeExists, Bool.and_eq_true] at hd
+  exact hs.put hd.1.1.1.1 hp
+
+theorem row {reach : StrandReach} {start : Row P} {es : List RowEvent} {ctl : Control P}
+    (hs : RootsExist s) (h : execRow reach start s [] = .ok t es ctl) : RootsExist t := by
+  refine execRow_induction _ _ _ _ _ _ h (fun u _ => RootsExist u) hs ?_
+  intro row u acc a added next v _ ha _ hu
+  cases ha with
+  | read => exact hu
+  | consume _ hd _ hp => exact hu.of_access hd hp
+  | write _ hd hp => exact hu.of_access hd hp
+  | @claim _ _ _ _ _ _ value _ _ hd _ _ hp =>
+    cases value with
+    | none => simp only [Option.some.injEq] at hp; subst v; exact hu
+    | some _ => exact hu.of_access hd hp
+
+theorem bind (hs : RootsExist s) (a : ActId) (args : List (String × Held)) :
+    RootsExist (bindArgs s a args) := by
+  suffices ∀ u : Store, RootsExist u → a ∈ u.acts →
+      RootsExist (args.foldl (fun z nv => z.setRoot (.binding a nv.1) (some nv.2)) u) by
+    apply this (s.beginActivation a) _ (by simp [Store.beginActivation])
+    intro r v hv
+    have h := hs r v hv
+    cases r with
+    | binding b x =>
+      simp [Store.rootExists] at h
+      simp [Store.rootExists, Store.beginActivation, h]
+    | _ => rfl
+  induction args with
+  | nil => exact fun _ h _ => h
+  | cons nv tail ih =>
+    intro u hu ha
+    exact ih _ (hu.set (fun _ _ => by simp [Store.rootExists, ha])) ha
+
+theorem drop (hs : RootsExist s) (a : ActId) : RootsExist (s.dropActivation a) := by
+  intro r v hv
+  obtain ⟨hm, hne⟩ := List.mem_filter.mp hv
+  have h := hs r v hm
+  cases r with
+  | binding b x =>
+    simp [Store.rootExists] at h
+    simp at hne
+    simp [Store.rootExists, Store.dropActivation, h, hne]
+  | _ => rfl
+
+theorem lifecycle {holding : List ObjId} {v : Held}
+    (hs : RootsExist m.store) (h : lifecycleWrite m id holding p v = .ok m') : RootsExist m'.store := by
+  unfold lifecycleWrite at h
+  split at h
+  · rename_i t hd hp
+    cases h
+    rw [Machine.emit_store]
+    exact hs.of_access hd hp
+  · cases h
+
+theorem handles {os : List ObjId} (h : endHandles m id os = .ok (m', pend)) :
+    m'.store = m.store := by
+  induction os generalizing m m' pend with
+  | nil => simp only [endHandles, Except.ok.injEq, Prod.mk.injEq] at h; rw [← h.1]
+  | cons o os ih =>
+    unfold endHandles at h
+    split at h
+    · cases h
+    · rename_i m1 p h1
+      have e : m1.store = m.store := by
+        simp only [endHandle] at h1
+        repeat' split at h1
+        all_goals first | (cases h1; done) | (cases h1; rw [Machine.emit_store]; rfl)
+      split at h
+      · cases h
+      · rename_i m2 q h2
+        cases h
+        exact (ih h2).trans e
+
+theorem released {walk : Owned → List ObjId} (hs : RootsExist m.store)
+    (h : release walk m id p = .ok (m', pend)) : RootsExist m'.store := by
+  unfold release at h
+  split at h
+  · rename_i v t hg hp
+    have hr : m.store.rootExists p.root = true := by
+      cases he : m.store.root? p.root with
+      | some x => exact hs _ _ (ov_root?_mem he)
+      | none => simp [Store.get?, he] at hg
+    have ht := hs.put hr hp
+    repeat' split at h
+    all_goals first
+      | (rw [handles h]; simp only [Machine.emit_store]; exact ht)
+      | (cases h; rw [Machine.emit_store]; exact ht)
+  · cases h
+
+theorem life {o : ObjId} {recv : Option Place} (hs : RootsExist m.store)
+    (h : endOfLife m id o recv = .ok (m', pend)) : RootsExist m'.store := by
+  simp only [endOfLife, Machine.emit_store, Machine.setObj] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · split at h
+        · cases h; rw [Machine.emit_store]; exact hs
+        · cases h
+      · split at h
+        · cases h
+        · rename_i hex
+          simp [Store.placeExists] at hex
+          split at h
+          · cases h
+          · split at h
+            · cases h
+            · rename_i hp
+              cases h
+              rw [Machine.emit_store]
+              exact (hs.set (fun _ h => by cases h)).put hex.1.1 hp
+
+theorem pending {st : Strand P} {owed : Pending} {e : List Effect}
+    (hs : RootsExist m.store) (h : pendingStep m st owed = .next m' e) : RootsExist m'.store := by
+  cases owed <;> simp only [pendingStep] at h <;> split at h
+  all_goals first
+    | (cases h; done)
+    | (rename_i he; cases h; exact hs.released he)
+    | (rename_i he; cases h; exact hs.life he)
+
+theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
+    {eff e : List Effect} (hs : RootsExist m.store) (hgo : ControlGoesOn nodeOf ctl)
+    (h : applyControl env m st f callers ctl accs eff = .next m' e) : RootsExist m'.store := by
+  cases ctl
+  case goto => simp only [applyControl] at h; cases h; exact hs
+  case call =>
+    simp only [applyControl] at h
+    cases h
+    simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
+    exact hs.bind _ _
+  case ret =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; exact hs)
+      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
+      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs.drop _)
+      | (rename_i hw; cases h; apply RootsExist.lifecycle _ hw
+         simp only [Machine.emit_store]; exact hs.drop _)
+  case scopeExit =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
+  case create k =>
+    cases k
+    case shared =>
+      simp only [applyControl] at h
+      split at h
+      · rename_i hc
+        cases h
+        unfold create at hc
+        apply RootsExist.lifecycle _ hc
+        rw [Machine.emit_store]
+        exact hs.set (fun _ _ => rfl)
+      · cases h
+    all_goals exact False.elim hgo
+  all_goals exact False.elim hgo
+
+end RootsExist
+
 end
 
 section
@@ -239,16 +440,17 @@ variable {Ty : Type} [DecidableEq Ty]
 starts with one strand that redirects nothing, a step it owes keeps that, and
 a realized row step ends with a control that goes on at points of nodes
 (`controlMatches_goesOn`), which starts no member of an overlap site. -/
-theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m := by
-  refine reaches_invariant NoRedirect ?_ ?_ hr
-  · intro x hx
+    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m ∧ RootsExist m.store := by
+  refine reaches_invariant (fun u => NoRedirect u ∧ RootsExist u.store) ?_ ?_ hr
+  · refine ⟨?_, by simp [RootsExist, Machine.start]⟩
+    intro x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
     rfl
-  · intro m m' s hrm hnr hstep
+  · rintro m m' s hrm ⟨hnr, roots⟩ hstep
     obtain ⟨m'', e, hss⟩ := stepBy_next hstep
     have hm' : m' = commit m'' e := by
       unfold stepBy at hstep
@@ -257,13 +459,13 @@ theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : Typ
       · exact (Option.some.inj hstep).symm
       · cases hstep
     subst hm'
-    refine NoRedirect.of_strands (m := m'') rfl ?_
+    change NoRedirect m'' ∧ RootsExist m''.store
     obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
     have hst : st.redirect = [] := hnr st (List.mem_of_find?_eq_some hs)
     cases hp : st.pending with
     | cons p rest =>
       rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-      exact noRedirect_pendingStep hss hnr hst
+      exact ⟨noRedirect_pendingStep hss hnr hst, roots.pending hss⟩
     | nil =>
       obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hrm
       have hstx := RunShape.strand_eq hsts hs
@@ -286,8 +488,16 @@ theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : Typ
           simp only [Bool.and_eq_true] at hacts
           have hgo := controlMatches_goesOn hacts.2
           simp only [hfr, hex] at hss
-          refine noRedirect_applyControl hss ?_ hst hgo
-          exact NoRedirect.of_strands (by simp only [Machine.noteClaims_strands, Machine.emit_strands]) hnr
+          refine ⟨noRedirect_applyControl hss ?_ hst hgo, RootsExist.control ?_ hgo hss⟩
+          · exact NoRedirect.of_strands (by simp only [Machine.noteClaims_strands, Machine.emit_strands]) hnr
+          · simp only [Machine.noteClaims_store, Machine.emit_store]
+            exact roots.row hex
+
+theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m :=
+  (reached_noRedirect_roots hreal hr).1
 
 /-- The object a creation makes holds the value it receives at its root, and
 the handle it gives is written to its destination: the store of the machine
@@ -492,6 +702,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
 
 /-! ## The running frame moving within its function -/
 
+omit [DecidableEq Ty] in
 /-- The declared types of a stack's roots do not change when its running
 frame moves to another node of its function. -/
 theorem stackRootTy_point {P : Type} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
@@ -510,6 +721,7 @@ theorem stackRootTy_point {P : Type} {prog : Program Ty} {nodeOf : P → Option 
 section
 variable {C P : Type} [Code C P]
 
+omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
 frame above moves to another node of its function: the clause reads only the
 frame above's function and activation (`waitsHeld`). -/

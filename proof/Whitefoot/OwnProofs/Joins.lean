@@ -1272,6 +1272,17 @@ def ClosedAt (b : Body Ty) (po : PassOut Ty) (k : Nat) (a : AState Ty) : Prop :=
 variable [DecidableEq Ty] {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
   {b : Body Ty} {po : PassOut Ty} {extra : Summaries Ty} {j k : Nat}
 
+/-- A call or self transfer starts with the parameters' bindings. Where
+node zero is a loop head, its recorded input also reads the summary, which
+retains the entering locations of each holder that remains valid. -/
+theorem entry_transfer (hn : 0 < b.nodes.length)
+    (ha : (analyzeBody tc pr b).pass.ins[0]? = some (some a)) : Transfer (entryState b) a := by
+  change (settle tc pr b (summaryFuel b) []).1.ins[0]? = _ at ha
+  rw [settle_pass, (recorded tc pr b _ hn).before] at ha
+  rw [← Option.some.inj (Option.some.inj ha)]
+  simp [input, passInput, ctxAt]
+  exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
+
 theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
     (ha : (analyzeBody tc (ask fn) b).pass.ins[k]? = some (some a)) :
