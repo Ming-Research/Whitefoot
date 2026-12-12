@@ -6,18 +6,21 @@ import sys
 from pathlib import Path
 
 
-STAGE_START = "stage_script windows-corpus <<'STAGE'"
+STAGE_CALL = re.compile(r'''[ \t]*stage_script[ \t]+(?:windows-corpus|'windows-corpus'|"windows-corpus")(?=[ \t<]|$)''')
 FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
 IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts.yml"
 
 
 def windows_filters(workflow):
     lines = workflow.splitlines()
-    starts = [index for index, line in enumerate(lines) if line.strip() == STAGE_START]
-    if len(starts) != 1:
+    calls = [(index, call) for index, line in enumerate(lines) if (call := STAGE_CALL.match(line))]
+    if len(calls) != 1:
         raise ValueError("expected one windows-corpus stage in the I/O workflow")
+    index, call = calls[0]
+    if not re.fullmatch(r"[ \t]*<<[ \t]*'STAGE'[ \t]*", lines[index][call.end():]):
+        raise ValueError("expected the windows-corpus stage to open a quoted STAGE here-document")
     body = []
-    for line in lines[starts[0] + 1:]:
+    for line in lines[index + 1:]:
         if line.strip() == "STAGE":
             break
         body.append(line)
@@ -59,16 +62,22 @@ def self_test(workflow):
     for required in ("programs::process_exit::", "programs::open_read_paths::"):
         assert required in filters, f"the I/O workflow did not select {required}"
 
-    marker = STAGE_START
+    marker = "stage_script windows-corpus <<'STAGE'"
     command = "cargo test --test corpus -- programs::one:: programs::two::"
     stage = f"{marker}\n{command}\nSTAGE\n"
     assert windows_filters(stage) == ["programs::one::", "programs::two::"]
+    spaced_stage = stage.replace(marker, "stage_script\t\"windows-corpus\"<< 'STAGE'")
+    assert windows_filters(spaced_stage) == ["programs::one::", "programs::two::"]
+    second_stage = stage.replace(marker, "stage_script  windows-corpus <<'STAGE'").replace(
+        "programs::two::", "programs::three::"
+    )
 
     invalid = (
         (command, "expected one windows-corpus stage"),
         (stage + stage, "expected one windows-corpus stage"),
-        (stage + stage.replace("stage_script ", "stage_script  ", 1).replace("programs::two::", "programs::three::"),
-         "expected one windows-corpus stage"),
+        (stage + second_stage, "expected one windows-corpus stage"),
+        (stage + spaced_stage, "expected one windows-corpus stage"),
+        (stage.replace("<<'STAGE'", "<<STAGE"), "to open a quoted STAGE here-document"),
         (f"{marker}\n{command}\n", "has no closing STAGE line"),
         (f"{marker}\n{command}\n{command}\nSTAGE\n", "expected one cargo test command"),
         (stage.replace("--test corpus", "--lib"), "expected a literal cargo test --test corpus"),
