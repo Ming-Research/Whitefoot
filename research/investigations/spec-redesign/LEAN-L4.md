@@ -1472,19 +1472,31 @@ The equality gives C1. A release that frees allocations emits its consume
 and free together in that order on one strand. Appending such a pair or
 any list with no free preserves C3, including during pending work.
 
-The remaining arguments proposed for items 1037 to 1039 are as follows.
+Item 1037's `scopeAndReturn` uses `RowEventsAgree` at the successful row's
+result, before `stepInTurn` can prevent a commit. For C4 the exit removes
+each listed name from liveness and `scopesNameDeclared` rules out argument
+temporaries. Thus `ownersLive` puts a release at the binding's root.
+The walk of siblings left by a field move includes the whole binding after
+its parts. Induction over the release list and `releasesMatch` therefore
+gives membership of the whole binding in the machine's release list.
 
-- C4 and C5 speak of the row's result, and the machine after the step exists
-  only if `stepInTurn` allows it, so they need block D's `RowEventsAgree`
-  beside reachable frame agreement. C4 then follows from conjunct 7's first clause after
-  the row, with `releasing` the exit's places, `scopesNameDeclared`,
-  `releasesMatch` and `siblingReleases` (every release of a part of a binding
-  comes with the binding's own); C5 from that clause and the fit after the
-  row, with `programReleasesOwners`'s return clause.
-- C5 also needs an invariant of block H's own: a frame at a node that is not
-  a transfer's holds no value in an argument temporary. Only a self-tail call
-  writes one, its node goes on only to a transfer (`tailCallsTransfer`), and
-  the transfer consumes them all.
+For C5 a live own-mode binding fits a primitive type at return by
+`programReleasesOwners` and row agreement. Such a value has no release
+work. To exclude the argument temporaries that `ownersLive` also allows,
+an induction over execution prefixes keeps each occupied argument slot in
+the top frame at a transfer-only node, even during pending releases.
+The analysis pass preserves the exclusion of machine names from local
+reference roots. A reached reference parameter's entry binding belongs to
+a declared parameter, so its typed targets also exclude those names.
+This covers indirect writes and saved update destinations. Matching the
+recorded accesses to the events then leaves only a self-tail call able to
+write an argument slot. Its successors are transfers by `tailCallsTransfer`,
+and the transfer consumes every slot in the parameter range. This argument
+also covers the entry return, which ends execution without checking the
+activation for owners.
+
+The remaining proposals concern items 1038 and 1039.
+
 - C2 needs `HandlesCountedIn` for realized runs, the realized-run case of the
   count part L12's `StepsFaithful.counted` takes: rows by `RowsKeepHandles`,
   calls and creations by what the control carries, returns by the machine's
