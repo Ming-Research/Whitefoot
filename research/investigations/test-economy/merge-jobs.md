@@ -685,6 +685,28 @@ skips. In both arms the sorted union with multiplicities matched the
 unfiltered 3,723 names from job 150617848164 on the same compiler sources.
 Part 1 missed five minutes by 6 s.
 
+### Checks on the comparison
+
+The unit-part checks in `.github/shard-tests.pl` read libtest's own list
+and use exact names. On the old distribution the synthetic listing
+without a required reader was accepted
+([48969541040](https://github.com/Ming-Research/Whitefoot/actions/runs/48969541040))
+and the complete listing gave the wrong first part
+([48969535340](https://github.com/Ming-Research/Whitefoot/actions/runs/48969535340)).
+The longer cycle failed the selected distribution's second part
+([48970591375](https://github.com/Ming-Research/Whitefoot/actions/runs/48970591375)).
+The two compiler submakes both lacked the hosted setting before the
+change ([48969537837](https://github.com/Ming-Research/Whitefoot/actions/runs/48969537837)).
+Selecting by Actions and Linux alone also changed a self-hosted build
+([48970107363](https://github.com/Ming-Research/Whitefoot/actions/runs/48970107363)).
+
+[Run 48970870594](https://github.com/Ming-Research/Whitefoot/actions/runs/48970870594/job/150621142484)
+exercised seven deliberate changes to the checks' inputs or implementation.
+The tests detected three unit parts, the build setting reaching a whole
+unit group or the corpus group, accepting a duplicate, accepting short
+results, losing a failing child's status and moving new repair tests to
+part 3. Both unmodified checks passed in the same job.
+
 ## Can bounded parallel checks shorten the two shared initializations?
 
 Measure the corpus initializer and its case walk in part 1, the active
