@@ -1553,6 +1553,16 @@ alone, which checks that the return supplies a value, that the shared
 object's destination has a handle type and that the formed reference
 has the expected referent type. None checks the subscript's tag.
 
+In [48969566985](https://github.com/Ming-Research/Whitefoot/actions/runs/48969566985)
+on `0a161a76f`, the same three assertions passed. `callsTyped` now checks
+`stepsTyped` on every place in `Ev.places` alongside `evTyped`. The
+definition moved to `Realizes.lean` so the L6 premise and the WIN-1
+statement share it. The correctly tagged cases, the offset below a
+range and the accepted fixtures passed. The machine still got stuck
+on the two mistagged reads. The premise now excludes them from the
+runs the statements quantify over. Matching the tag alone says nothing
+about whether a base has an element type or its slot map stays in bounds.
+
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's
@@ -1564,8 +1574,8 @@ The files below are the planned division under `OwnProofs/`.
 | Part | File | Result |
 | --- | --- | --- |
 | 1 (item 934) | `Consequences.lean` | Correct the premises in `Realizes.lean` and `OwnStatements.lean`, prove that successful `resolvePlace` agrees with `concretize`, state the first-event and release obligations and prove the two release clauses imply `ReleaseFixedPerEdge`. |
-| 2 | `Resolution.lean` | Prove the shared first-event validity and liveness facts and `ResolveAgreesWithConcretize`, including substituted writes. |
-| 3 | `OccupiedSlots.lean` | Prove `NoHoleObserved` using part 2's first-event facts as a premise. |
+| 2 | `Resolution.lean` | Prove the shared first-event validity and liveness facts and `ResolveAgreesWithConcretize`, including return and share operands and substituted writes. |
+| 3 | `OccupiedSlots.lean` | Prove `NoHoleObserved` for the same first-event places using part 2's facts as a premise. |
 | 4 | `RangeLength.lean` | Prove both clauses of `RangeLenIsDifference`, including re-slicing and a partial last page. |
 | 5 | `DistinctReleases.lean` | Prove distinctness of the places of the machine's release list. |
 | 6 | `OccupiedReleases.lean` | Prove that each such place holds a value after the row, before pending releases. |
@@ -1582,10 +1592,16 @@ The chosen division puts the slot guarantees in the shared premises
 and the new release obligations in `ReleaseFixedPerEdge` alone.
 The following proof strategies still need verification in Lean.
 
+- For `ret` and `share`, use the first event's empty rejection list to
+  obtain the successful check of each use in `useLeaves`. Earlier leaves
+  can consume an owner or invalidate a holder. Show that they cannot
+  establish liveness or validity, so these facts at a use hold on entry
+  as well. A share binds its destination after checking its source.
 - Under OP-4 and TYPE-12 a subscript needs an element type and uses the
-  selected storage's cell. Check the typed steps of a slot path, including
-  at a local formation. An offset into elements already selected needs
-  no new descriptor. Distinguish a reference binding, whose fit follows
+  selected storage's cell. Extend the tag check with the structural
+  typing of the prefix and the element type, including at a local
+  formation. An offset into elements already selected needs no new
+  descriptor. Distinguish a reference binding, whose fit follows
   from `heldFits`, from a direct access to an entry target, for which
   `fitsIn` needs a reference parameter reached by the row. Give
   `LawfulCells` the bound that a logical offset below capacity maps
