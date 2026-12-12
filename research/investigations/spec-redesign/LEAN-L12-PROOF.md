@@ -1082,6 +1082,91 @@ a failed premise or a difference in the control would invalidate this
 witness. Check the finite runs separately from the argument about all
 paths to the same machine and the quantifiers of the shared statements.
 
+**Machine evidence.** In the [first check](https://github.com/Ming-Research/Whitefoot/actions/runs/49019203906/job/150776523607)
+only the assertion of equal frozen lookups after the sibling's release
+failed. The [second check](https://github.com/Ming-Research/Whitefoot/actions/runs/49019208055/job/150776537355)
+required `some false` there and passed. Neither a failed step nor a
+missing continuation counts as a difference. The guard checks the frame,
+point, return to running mode, empty queue and removal of the child
+activation. The Lean example derives the old `MemberStorage` selection
+from the reference and handle present in the isolated store.
+
+| At the inner continuation | Binding b | Frozen value |
+| --- | --- | --- |
+| Actual, sibling has not stepped | handle | 3 |
+| Actual, sibling ended b first | empty | empty |
+| Starter alone from its own launch | handle | 3 |
+
+**Argument about the statement at the time of the check.** The
+following is an analysis of the premises, not a Lean proof of their
+universal quantifiers. Take the outer launch itself as the starter's
+birth, pause and isolated position. The starter [0] moves h into
+[0,0] at the inner launch. After that launch [1] reads its own
+reference, queues the release of b and ends that handle. The child
+queues the release of h, ends the last handle, ends the object's life,
+releases its value and returns. Stop before [0] joins.
+
+* The outer run has two entries and the inner loop one. The only
+  non-private program access of a member is [1]'s consumption of b.
+  Use the single denotation in `JoinHandle.sites`. No pair needs a
+  disjointness proof. The release of the value is the child's
+  `objectReleaseAt` event. Both cell lists are empty, so each
+  `CopyStarts` store is the launch store and `Contributions` compares
+  each execution to itself. No row uses a reserved name, waits, starts
+  a context or accesses a word. The handle count follows creation,
+  share, two moves and the two ends. All walks are `Owned.handles`.
+* The trace fixes both launches and the order of the ends. In
+  particular [1]'s read follows the inner start event. Reordering a
+  step without an event cannot change the sources of either handle.
+  The isolated runs of each outer member and of the child return.
+  The child alone still has b in the store. At its completed position
+  the difference at b is unprotected because of [1]'s step. The
+  child's frames are empty, so the old frozen selection imposes no
+  comparison. The child's own binding is empty on both sides and the
+  activations still exist. The release and return change no origin
+  counts. This gives the child comparison needed at the ready join.
+* In isolation [0] launches one frame, queues the release, releases h
+  and returns from the frame. The remaining handle prevents cleanup.
+  The one-child replay here preserves the frozen value, agrees with
+  the child's isolated execution outside the dropped activation and
+  needs no copy links. The actual join drops that activation too. The
+  only isolated position matching the resumed frame is immediately
+  after the child's return. Earlier positions still have the child
+  frame and the next return completes [0].
+* On **every** path between this birth and the joined machine, the
+  outer root waits for [0] and [1] can only queue the release of b,
+  end its handle or return. The recorded handle ends and the child's
+  end of life exclude [1] ending the last handle. Thus every step
+  outside [0] preserves the frozen root, including all its subpaths.
+  In the isolated store [0]'s unused reference still selects b and
+  hence the object. The old comparison demands equality at the root
+  itself, contradicted by the table.
+
+This is a counterexample to the requested **endpoint** and to restoring
+the old position at this join. The actual step fixes the successor by
+`MemberStepResult.preserved` and `MemberResume` must work at this birth.
+`MemberJoinOrder` takes a universal theorem about replay on all code as
+an implication premise. Exhibiting the replay here does not prove that
+premise or formally negate the implication. The example exhibits no
+program read of a dead object and no defect in [PAR-1] or [EXEC-2].
+
+**Proposed comparison.** Keep a protected frozen value comparable
+while neither machine records that object's life as ended. Test
+`(m.obj? o).map Obj.live ≠ some false` on each side. Absence of a
+record is distinct from a recorded death, which matters at creation.
+Keep this condition even across temporarily inaccessible frames. A
+child can create a frozen value and hand on its handle before returning.
+Keep the selection test for prospective accesses. In particular, for
+an actual program read, the earlier handle reads in `HandleSources`
+must establish actual liveness using agreement and `MemberResources`,
+and the isolated read requires `liveRoot`. The cases `coverReads`,
+`byHandle` and `fresh` in `ConcurrencyProof/MemberObjectPlaces.lean`
+already use the corresponding liveness or absence facts. This is the
+same distinction needed by the ordinary transfer. It belongs in one
+comparison shared by positions and join results. Requiring just
+successor resource facts cannot exclude the table, since both remaining
+handle counts are correct in their respective executions.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).

@@ -697,7 +697,7 @@ def besideSites (readField : String) : Sites :=
     place := fun _ _ _ q => rootPlace q }
 
 #guard ((besideSites "2").view [0] 0).permits pathJudges
-#guard ((besideSites "1").view [0] 0).permits pathJudges
+#guard !((besideSites "1").view [0] 0).permits pathJudges
 #guard obligationsSoundB pathJudges (besideSites "2") besideMark takeAll 1
 #guard
   let S := besideSites "2"
@@ -708,13 +708,13 @@ def besideSites (readField : String) : Sites :=
 
 #guard (afterSteps besideMark takeAll ready).any fun m =>
   let absent := at' ([], 0) "A" 3
-  m.store.placeExists firstField == m.store.placeExists absent &&
+  m.store.placeExists firstField && !m.store.placeExists absent &&
     (m.store.get? firstField).isNone && (m.store.get? absent).isNone &&
     heldSame (m.store.get? whole) (some (recordValue none 9))
 
 #guard
   let matchesRecord := fun (m : Machine Pt) =>
-    resumes m && heldSame (m.store.get? whole) (some (recordValue (some (u8 1)) 4))
+    resumes m && heldSame (m.store.get? whole) (some (recordValue (some (u8 1)) 9))
   (afterSteps besideMark takeAll joined).any matchesRecord &&
     (afterSteps besideMark takeAll [[]]).any fun n =>
       (alone besideMark takeAll.solo [0] 3 n).getLast?.any matchesRecord
