@@ -80,7 +80,7 @@ private def localErrors (second : String) : List String :=
 #guard !emptyEntryHeader (mainView [] (cat 2 4) { generics := [{ name := "T" }] })
 #guard emptyEntryHeader (mainView [] (cat 2 4))
 
--- The two missing or exchanged arguments would give the same Ty projection.
+-- Omitting the function or exchanging the arguments preserves the Ty projection.
 private def wrapArgument (xs : List Argument) : Bool :=
   let d : DeclView := { kind := .struct, name := "Wrap", site := cat 2 10,
     header := { generics := [{ name := "T" }, { name := "act", kind := "fn", fnSig := some {} }] } }
@@ -92,6 +92,18 @@ private def wrapArgument (xs : List Argument) : Bool :=
 #guard !wrapArgument [.unit]
 #guard !wrapArgument [.fnParam 0, .unit]
 #guard !wrapArgument [.unit, .fnParam 1]
+
+-- Both sides of a function formal's signature contribute edges.
+-- Strip only the reference wrapper, retaining the nominal and its arguments.
+private def signatureWords : List TyW :=
+  let elem := tyN "Option" [tyP "u8"]
+  let sig : FnSigW := { params := [{ name := "a", kind := "&", ty := tyN "Run" [elem] }],
+    results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }] }
+  let d := fnView "apply" { generics := [{ name := "pick", kind := "fn", fnSig := some sig }] } [] (cat 2 9)
+  let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
+  (formalTypes d).map (referentBody sc none d.site)
+
+#guard signatureWords == [tyN "Option" [tyP "u8"], tyN "Box" [tyP "u8"]]
 
 -- The function mentions only Buffer<n>. The subtraction is in its field.
 private def bufferFaults (n : Nat) : List (String × Site) :=
