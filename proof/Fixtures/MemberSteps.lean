@@ -1,0 +1,127 @@
+import Fixtures.ConcurrencyLemmas
+
+/-! # Premises of the taken-member statement on the executable machine -/
+
+namespace Probe.MemberSteps
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas
+
+/-- Test the execution premises on every prefix up to the exhibited machine,
+including the cover at that machine even when it is not final. -/
+def prefixesOk (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat) : Bool :=
+  (machinesOf c env n).all (fun m =>
+    sitesFaithfulAt J S c m && rowsStayLocalAt c env m && handlesCountedAt m &&
+      cellsHoldAt c m && coveredInB S m) &&
+    obligationsSoundB J S c env n
+
+/-- The particular failed step, after the named successful steps. -/
+def failsAt (c : Script) (env : Env) (sched : List StrandId) (y : StrandId) (why : String) : Bool :=
+  match afterSteps c env sched with
+  | none => false
+  | some m =>
+    m.members.any (fun (s, k) => s == y && k.taken) &&
+      match stepStrand c env m y with
+      | .stop (.stuck msg) => msg == why
+      | _ => false
+
+def two : List (Member Path') := [{ accesses := [] }, { accesses := [] }]
+
+/-- The first member loops. The second member owns C and uses its value
+after an inner site. In order the inner writes leave 4. Overlapped, the
+copies hold 3 and 4 and the join adds them to 0. -/
+def innerWrites (body : ActId → Pt → Row Pt) (expected : Int) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("C", .owned (u8 0))])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.goto (1, 0)) ],
+  [ fun a => .finish (.overlap
+      [((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (2, 1)),
+    fun a => .read (v a "C") fun x =>
+      if heldSame (some x) (some (.owned (u8 expected))) then .finish (.ret none)
+      else .outside "unexpected sum" ],
+  [ fun a => body a (3, 1), fun _ => .finish (.ret none) ]
+]⟩
+
+def innerSites : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then .run two
+      else if o == [1] && n == 0 then .run [accumulatorView, accumulatorView]
+      else .run [],
+    place := fun o n _ q =>
+      if o == [1] && n == 0 && q == ["C"] then some (v ([1], 0) "C") else none }
+
+def addJudge := pathJudges (identities := ["add"])
+def badSum := innerWrites overwrite 4
+def goodSum := innerWrites (accumulateBy addCodes) 7
+def toJoin : List StrandId := [[], [1], [1, 0], [1, 0], [1, 1], [1, 1], [1]]
+
+#guard addJudge.runPermits [] && addJudge.runPermits two &&
+  addJudge.runPermits [accumulatorView, accumulatorView]
+#guard prefixesOk addJudge innerSites badSum takeAll 7
+#guard failsAt badSum takeAll toJoin [1] "unexpected sum"
+#guard (afterSteps badSum takeAll toJoin).any fun m =>
+  heldSame (m.store.get? (v ([1], 0) "C")) (some (.owned (u8 7)))
+#guard prefixesOk addJudge innerSites goodSum takeAll 7
+#guard (afterSteps goodSum takeAll toJoin).any fun m => (stepBy goodSum takeAll m [1]).isSome
+#guard takenMembersDefined addJudge innerSites badSum takeAll 7
+
+/-- The order lets the second member pass its nonwaiting host effect only
+after the first member takes its own. Alone it cannot get to the next row. -/
+def ordered : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (2, 1)), fun _ => .outside "after host" ]
+]⟩
+
+def inTurnOrder : Env := { memberOrder with overlap := fun _ _ => true }
+def privateSites : Sites := { oneSite two with place := fun _ _ _ _ => none }
+
+#guard (pathJudges).runPermits two && (pathJudges).runPermits []
+#guard prefixesOk pathJudges privateSites ordered inTurnOrder 3
+#guard failsAt ordered inTurnOrder [[], [0], [1]] [1] "after host"
+#guard !obligationsSoundB pathJudges privateSites ordered inTurnOrder.unordered 3
+#guard takenMembersDefined pathJudges privateSites ordered inTurnOrder 3
+
+/-- C belongs to the starter. The first member changes it before the
+second reads it. The failed row records no access. -/
+def changed : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => writeThrough a (.owned (u8 1)) (1, 1), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p fun x =>
+        if heldSame (some x) (some (.owned (u8 0))) then .finish (.ret none)
+        else .outside "changed C"
+      | _ => .outside "not a reference" ]
+]⟩
+
+def common (own : Bool) : List (Member Path') :=
+  [{ accesses := [{ wr ["C"] with own }] }, { accesses := [rd ["C"]] }]
+
+def claimedPrivate : Sites :=
+  { oneSite (common true) with place := fun _ _ _ q =>
+      if q == ["C"] then some (v ([], 0) "C") else none }
+
+#guard (pathJudges).runPermits (common true) && !(pathJudges).runPermits (common false)
+#guard prefixesOk pathJudges claimedPrivate changed takeAll 3
+#guard failsAt changed takeAll [[], [], [0]] [1] "changed C"
+#guard takenMembersDefined pathJudges claimedPrivate changed takeAll 3
+
+-- With no view entries the pair judgment compares nothing. Both actual
+-- members get the default view and neither has its obligations proved.
+def noProof := pathJudges (unproved := fun _ => true)
+def missing : Sites := { privateSites with view := fun _ _ => .run [] }
+
+#guard noProof.runPermits [] && !noProof.runPermits two
+#guard prefixesOk noProof missing lateStuck takeAll 1
+#guard failsAt lateStuck takeAll [[]] [1]
+  "a read of a place that does not exist, holds no value or does not admit it"
+#guard takenMembersDefined noProof missing lateStuck takeAll 1
+
+end Probe.MemberSteps

@@ -303,6 +303,21 @@ trace holds, while a step that is not defined holds none. Item 917 is that
 block (section 7), and item 822's condition, every row of the chapter
 filled, leaves this row out.
 
+### Testing the premise of the member statement
+
+Can the premises of `TakenMemberStepsDefined` hold up to a stuck step?
+Try the machine of `proof/Fixtures/MemberSteps.lean` on a nested accumulation
+whose members overwrite the cell, a nonwaiting host effect ordered behind
+another member's, a write to a common binding classified as private, and a
+site with a missing member view. Compare the nested case with true addition,
+the host case with open orders, the write with its actual ownership and the
+short view with both members present. Discard an instance if a premise
+already rules it out, its schedule fails, or the named step is defined.
+The scripts test the implication over machine code. A defect of that
+implication need not be a defect of the source rules.
+
+### The active rule at the time of the investigation
+
 The active specification reads the same way (read on 2026-12-07, not run).
 Its PAR-1 permits two adjacent statements by their paths alone and then says
 "every partial operation in the window has already been discharged by its
