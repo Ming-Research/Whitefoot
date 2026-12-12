@@ -1003,5 +1003,261 @@ theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.ro
   · rw [List.mem_singleton.mp hl]
     exact hp
 
+variable {evs : List (Ev Ty)} {args : List (Arg Ty)} {rows : List RowEvent}
+
+def ArgRoots (args : List (Arg Ty)) : Prop := ∀ p, .ref p ∈ args → OffState p.root
+
+def PassedRoots : Ev Ty → Prop
+  | .call _ as .. | .update _ _ as _ => ArgRoots as
+  | _ => True
+
+theorem typed_args {cb : Body Ty} {off : Nat} (h : argsTyped tc b cb args off = true) :
+    ArgRoots args := by
+  intro p hp
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
+  have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+  rw [hi] at hh
+  split at hh
+  · split at hh
+    · exact typed_root (b := b) (tc := tc) (p := p) (by assumption)
+    · contradiction
+  all_goals contradiction
+
+theorem passed_roots {e : Ev Ty} (h : evTyped tc prog fn b e = true) : PassedRoots e := by
+  cases e <;> try exact True.intro
+  case call =>
+    simp only [evTyped] at h
+    split at h
+    · exact typed_args (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+    · contradiction
+  case update =>
+    simp only [evTyped] at h
+    split at h
+    · exact typed_args (Bool.and_eq_true_iff.mp h).2
+    · contradiction
+
+def Checked (c : Ctx Ty) (evs : List (Ev Ty)) : Prop :=
+  ∀ e ∈ evs, e.referentFormed c = true ∧ FormationRoot e ∧ PassedRoots e
+
+theorem Checked.step {e : Ev Ty} (h : Checked c evs) (he : e ∈ evs) (hg : Good input True) :
+    Good (evStep c input e).1 True :=
+  hg.event _ _ (h e he).1 (fun _ => (h e he).2.1)
+
+theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
+  fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+theorem Checked.bound (h : Checked c evs) (hg : Good input True) {x : String} {ls : List (Loc Ty)}
+    (hb : boundTargets c x input evs = some ls) : Paths ls True := by
+  induction evs generalizing input with
+  | nil => cases hb
+  | cons e es ih =>
+    have hg' := h.step List.mem_cons_self hg
+    simp only [boundTargets] at hb
+    split at hb
+    · rename_i ys hy
+      cases hb
+      exact ih h.rest hg' hy
+    · split at hb
+      · obtain ⟨g, he, eq⟩ := Option.map_eq_some_iff.mp hb
+        rw [← eq]
+        exact hg'.holders.paths g (List.mem_of_find?_eq_some he)
+      · cases hb
+
+theorem Checked.tail (h : Checked c evs) (hg : Good input True) {sa : AState Ty}
+    (ht : tailCallArgs c input evs = some (sa, args)) : Good sa True ∧ ArgRoots args := by
+  induction evs generalizing input with
+  | nil => cases ht
+  | cons e es ih =>
+    have here := (h e List.mem_cons_self).2.2
+    have next := ih h.rest (h.step List.mem_cons_self hg)
+    cases e <;> try exact next ht
+    rename_i f as ws dest tail
+    cases tail
+    · exact next ht
+    · simp only [tailCallArgs, Option.some.injEq, Prod.mk.injEq] at ht
+      obtain ⟨rfl, rfl⟩ := ht
+      exact ⟨hg, here⟩
+
+theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast ++ [e] := by
+  induction evs with
+  | nil => cases he
+  | cons x xs ih =>
+    cases xs with
+    | nil => cases he; rfl
+    | cons => exact congrArg (List.cons x) (ih he)
+
+theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Good input True)
+    (he : evs.getLast? = some e) : Good (stateBeforeLast c input evs) True ∧ PassedRoots e := by
+  have eq := last_event he
+  refine ⟨?_, (h e (by rw [eq]; simp)).2.2⟩
+  apply fold_inv (fun a => Good a True) hg
+  intro a ha x hx
+  exact h.step (by rw [eq]; exact List.mem_append_left _ hx) ha
+
+theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Good input True)
+    {accs : List Access} {r : Root}
+    (hm : refBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
+  cases r <;> simp only [refBindMatches, Bool.false_eq_true] at hm
+  have hs := (Bool.and_eq_true_iff.mp hm).2
+  split at hs
+  · rename_i ls hb
+    obtain ⟨l, hl, ht⟩ := List.any_eq_true.mp hs
+    exact h.location ((hc.bound hg hb l hl).2 trivial) ht
+  · rcases Bool.or_eq_true_iff.mp hs with tail | copied
+    · split at tail
+      · rename_i sa as he
+        obtain ⟨g, hr⟩ := hc.tail hg he
+        obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
+        have hi := (Bool.and_eq_true_iff.mp hit).2
+        split at hi
+        · rename_i p hp
+          exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
+        · contradiction
+      · contradiction
+    · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
+      have hi := (Bool.and_eq_true_iff.mp hit).2
+      split at hi
+      · rename_i x hx
+        simp only [Bool.and_eq_true, beq_iff_eq] at hi
+        rw [← hi.2]
+        exact h.at_place hx ts hi.1
+      · contradiction
+
+theorem Tracked.arguments (h : Tracked o u t) (hg : Good input True) (ha : ArgRoots args)
+    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u act input tys args xs = true) :
+    ∀ x ∈ xs, Avoids o x := by
+  induction args generalizing tys xs with
+  | nil => cases tys <;> cases xs <;> simp [argsMatch] at hm ⊢
+  | cons arg as ih =>
+    have hr : ArgRoots as := fun p hp => ha p (List.mem_cons_of_mem _ hp)
+    cases tys with
+    | nil => cases arg <;> cases xs <;> simp [argsMatch] at hm
+    | cons ty tys =>
+      cases xs with
+      | nil => cases arg <;> simp [argsMatch] at hm
+      | cons x xs =>
+        cases arg with
+        | own =>
+          have ⟨owned, rest⟩ := Bool.and_eq_true_iff.mp hm
+          refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
+          cases x <;> simp [Avoids, Held.targets] at owned ⊢
+        | ref p =>
+          have ⟨ref, rest⟩ := Bool.and_eq_true_iff.mp hm
+          refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
+          intro ts ht
+          simp only [ht] at ref
+          exact h.argument (ha p List.mem_cons_self) hg ref
+
+theorem entry_copies {xs ys : List Held}
+    (len : xs.length = ys.length) (same : (xs.zip ys).all (fun (a, b) => a.sameRef b) = true)
+    (hs : ∀ y ∈ ys, Avoids o y) : ∀ x ∈ xs, Avoids o x := by
+  induction xs generalizing ys with
+  | nil => simp
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at len
+    | cons y ys =>
+      simp only [List.length_cons, Nat.succ.injEq] at len
+      simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at same
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl | tail
+      · have eq := same.1
+        simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at eq
+        intro ts ht
+        rw [eq.1.2] at ht
+        rw [eq.2]
+        exact hs y List.mem_cons_self ts ht
+      · exact ih len same.2 (fun a ha => hs a (List.mem_cons_of_mem _ ha)) z tail
+
+theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
+    (hs : ∀ x ∈ (xs.take b.params.length).map Prod.snd, Avoids o x) :
+    ∀ x ∈ xs, Avoids o x.2 := by
+  let n := b.params.length
+  unfold entryArgsMatch at he
+  simp only [Bool.and_eq_true, beq_iff_eq] at he
+  have tail : ∀ y ∈ (xs.drop n).map Prod.snd, Avoids o y := by
+    apply entry_copies he.1 he.2
+    intro y hy
+    obtain ⟨⟨p, name, h⟩, hm, eh⟩ := List.mem_filterMap.mp hy
+    split at eh
+    · cases eh
+      exact hs h (List.mem_map.mpr ⟨(name, h), (List.of_mem_zip hm).2, rfl⟩)
+    · cases eh
+  intro x hx
+  rw [← List.take_append_drop n xs] at hx
+  rcases List.mem_append.mp hx with hl | hr
+  · exact hs _ (List.mem_map.mpr ⟨x, hl, rfl⟩)
+  · exact tail _ (List.mem_map.mpr ⟨x, hr, rfl⟩)
+
+theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Good input True)
+    {nodeOf : P → Option (Nat × Nat)} {ctl : Control P}
+    (hc : controlMatches c fn prog nodeOf val input evs v act ctl = true)
+    (hm : callArgsMatch c prog val u act input evs rows ctl = true) : Passes o ctl := by
+  cases ctl <;> try exact True.intro
+  rename_i entry xs dest resume
+  unfold controlMatches at hc
+  generalize nodeReleases c input evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp hc).2
+  split at hk
+  · rename_i f as ws d he
+    obtain ⟨hs, ha⟩ := check.last hg he
+    cases hb : prog[f]? with
+    | none => simp [callArgsMatch, he, hb] at hm
+    | some cb =>
+      simp only [callArgsMatch, he, hb, paramTys, Option.map_some, Option.getD_some,
+        List.length_map, Bool.and_eq_true] at hm
+      exact entries hm.2 (h.arguments hs ha hm.1)
+  · rename_i p f as ws he
+    obtain ⟨hs, ha⟩ := check.last hg he
+    cases hb : prog[f]? with
+    | none => simp [callArgsMatch, he, hb] at hm
+    | some cb =>
+      simp only [callArgsMatch, he, hb, paramTys, Option.map_some, Option.getD_some,
+        List.length_map, Bool.and_eq_true] at hm
+      apply entries hm.2
+      have hd := hm.1
+      split at hd
+      · rename_i ty tys name x rest _ eq
+        rw [eq, List.map_cons]
+        intro z hz
+        rcases List.mem_cons.mp hz with rfl | tail
+        · simp [Avoids, Held.targets]
+        · exact h.arguments hs ha (Bool.and_eq_true_iff.mp hd).2 z tail
+      · contradiction
+  · contradiction
+
+/-- References in row events and in parameter bindings originate in a
+typed formation, a call argument or a value already read from the store. -/
+theorem origins {R : Realized C P Ty}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
+  intro m s st f store es ctl run res o h
+  obtain ⟨fn, j, _, rz⟩ := realizes_at real run
+  unfold Realized.result at res
+  rw [res] at rz
+  obtain ⟨ctx, a, nd, here, acts, leaves⟩ := stepRealizes_ok rz
+  obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some here
+  have ht := real.2.2.2.1
+  have hg := typed_input real.1 real.2.1 ht hb hi (List.getElem?_eq_some_iff.mp hn).1
+  have check : Checked (ctxAt R.tc (R.pr fn) b j) nd.evs := by
+    intro e he
+    have form := bindings_formed real.2.1 hb j (List.getElem?_eq_some_iff.mp hn).1
+    rw [hn] at form
+    exact ⟨form e he, formation_roots ht hb nd (List.mem_of_getElem? hn) e he,
+      passed_roots (typed_event ht hb nd (List.mem_of_getElem? hn) e he)⟩
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have hl := stepLeaves_parts leaves
+  refine ⟨?_, h.passes check hg acts.2 hl.2.2.1⟩
+  intro e he
+  cases e with
+  | refBind r qs b =>
+    exact h.bound check hg (List.all_eq_true.mp hl.1 _ he)
+  | access acc x =>
+    intro claim
+    have hx := List.all_eq_true.mp acts.1.1 _ he
+    simp [claim] at hx
+    exact hx.1
+
 end Creation
 end Kernel

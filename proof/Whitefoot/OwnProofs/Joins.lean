@@ -669,13 +669,13 @@ theorem Good.form (ha : Good a typed) {c : Ctx Ty} {p : RPlace Ty} (x : String)
       · assumption
 
 theorem Good.range (ha : Good a typed) {c : Ctx Ty} {p : RPlace Ty} (x : String) (lo hi : Sym)
-    (hd : (!(writtenSteps c p).2.contains .deref) = true) (root : typed → OffState p.root) :
+    (hd : (!(writtenSteps c p).2.contains .deref) = true) (hr : typed → OffState p.root) :
     Good (formRange c a x p lo hi).1 typed := by
   unfold formRange
   split
   · exact ha
   · rename_i t ht
-    refine ha.form _ ?_ root
+    refine ha.form _ ?_ hr
     cases p with
     | mk root steps =>
       cases steps with
@@ -883,7 +883,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
   unfold passInput
   split
   · exact ⟨(entry_good (typed := typed) _).liveScope, (entry_good (typed := typed) _).holders.enter hex _⟩
-  · have hj : Holders (joinEdges (ps.map (·.holders))) := by
+  · have hj : Holders (joinEdges (ps.map (·.holders))) typed := by
       apply holders_join
       intro ls hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
