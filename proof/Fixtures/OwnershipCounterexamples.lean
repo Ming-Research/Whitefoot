@@ -5195,6 +5195,59 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
 #guard firstUnrealized (sliceAfterRebind 2) == none
 
+/-- Page zero is selected through a reference rebound earlier in the row.
+The entry binding names a one-element window. -/
+def pageAfterRebind (target : String) : Lowered :=
+  { prog := [{
+      locals := [("a", "Paged<u64>", .own), ("b", "Paged<u64>", .own),
+        ("r", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1])))] [1],
+        nd [.init "b" (.leaf (lit (full [u 1, u 2])))] [2],
+        nd [.formRef "r" (B "a")] [3],
+        nd [.formRef "r" (B target), .formRef "s" (via "r" [.page "Paged<u64>" 0])] [4],
+        nd [.scopeExit [["a", "b", "r", "s"]]] [5],
+        nd [retStatus 0] []] }] }
+
+def pageBaseLen (l : Lowered) : Option Nat := do
+  let (m, f, _) ← stepAt l (0, 3)
+  lenOf cells id m.store f.act (via "r")
+
+#guard premisesHold (pageAfterRebind "a") && premisesHold (pageAfterRebind "b")
+#eval expectEq "page through the old binding" (checkRun (pageAfterRebind "a")).findings []
+#eval expectEq "page through the new binding" (checkRun (pageAfterRebind "b")).findings []
+#guard rangeLenAfter (pageAfterRebind "a") (0, 3) "s" == some 1
+#guard rangeLenAfter (pageAfterRebind "b") (0, 3) "s" == some 2
+#eval expectEq "page base with no change" (pageBaseLen (pageAfterRebind "a")) (some 1)
+#eval expectEq "page base after rebinding" (pageBaseLen (pageAfterRebind "b")) (some 2)
+
+/-- The loop gives cur a cover. Its entry length is two. The first
+formation shortens it to one before the second takes a prefix. -/
+def sliceAfterShortening (hi : Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
+        ("cur", "Range<u64>", .ref), ("view", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRange "cur" (B "a") 0 2] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") 0 hi] [5],
+        nd [.formRange "cur" (B "a") 0 1] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["a", "more", "cur", "view"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")), (0, .leLen 1 (B "a")),
+      (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
+
+#guard premisesHold (sliceAfterShortening 1) && premisesHold (sliceAfterShortening 2)
+#guard coveredAt (sliceAfterShortening 2) 0 4 "cur"
+#guard factsHoldAt (sliceAfterShortening 2) (· == 4)
+#eval expectEq "shortened range, common prefix" (checkRun (sliceAfterShortening 1)).findings []
+#eval expectEq "shortened range, longer prefix" (checkRun (sliceAfterShortening 2)).findings []
+#guard rangeLenAfter (sliceAfterShortening 1) (0, 4) "view" == some 1
+#eval expectEq "length of the longer prefix" (rangeLenAfter (sliceAfterShortening 2) (0, 4) "view") (some 2)
+
 /-! ## The subscript cell a reference formation uses
 
 At a head of 1 the first element is in slot 1. Only the tag of the

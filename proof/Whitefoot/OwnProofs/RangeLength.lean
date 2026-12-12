@@ -18,14 +18,16 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {v : Valuation}
 location selecting the reference left in the output store. -/
 private theorem last_reference {pre : List (Ev Ty)} {e : Ev Ty} {r : String} {p : RPlace Ty}
     (held : boundRefsHeld c v st act a (pre ++ [e]) store = true)
-    (hr : r ∈ e.boundRefs) (hp : e.formedPlace c r = some p) :
+    (hr : e.boundRefs = [r]) (hp : e.formedPlace c r = some p) :
     ∃ h ls sel, store.root? (.binding act r) = some h ∧
       boundTargets c r a (pre ++ [e]) = some ls ∧
       (∃ ts, h.targets = some ts ∧ ∃ l ∈ ls, locSelects c.tc v st act l ts h.base = true) ∧
-      concretize c.tc v st act p = some sel ∧ h.selects sel = true := by
-  have hf : formedAt c r (pre ++ [e]) = some p := by
-    simp [formedAt, List.filter_append, hr, hp]
-  have hx := List.all_eq_true.mp held r (List.mem_flatMap.mpr ⟨e, by simp, hr⟩)
+      resolvePlaceWith c.tc c.body v st act (formedRefs c v st act pre) p = some sel ∧
+      h.selects sel = true := by
+  have hf : (formedRefs c v st act (pre ++ [e])).lookup r =
+      some (resolvePlaceWith c.tc c.body v st act (formedRefs c v st act pre) p) := by
+    simp [formedRefs, List.foldl_append, hr, hp, List.lookup]
+  have hx := List.all_eq_true.mp held r (List.mem_flatMap.mpr ⟨e, by simp, by simp [hr]⟩)
   cases hout : store.root? (.binding act r) with
   | none => simp [hout] at hx
   | some h =>
@@ -34,10 +36,10 @@ private theorem last_reference {pre : List (Ev Ty)} {e : Ev Ty} {r : String} {p 
     | some ls =>
       simp only [hout, ht, hf, Bool.and_eq_true] at hx
       obtain ⟨hl, hs⟩ := hx
-      cases he : resolvePlace c.tc c.body v st act p with
+      cases he : resolvePlaceWith c.tc c.body v st act (formedRefs c v st act pre) p with
       | none => simp [he] at hs
       | some sel =>
-        refine ⟨h, ls, sel, rfl, rfl, ?_, concretize_of_resolvePlace he, by simpa [he] using hs⟩
+        refine ⟨h, ls, sel, rfl, rfl, ?_, rfl, by simpa [he] using hs⟩
         cases hts : h.targets with
         | none => simp [hts] at hl
         | some ts =>
@@ -216,67 +218,6 @@ private theorem page_length {p : RPlace Ty} {t : Ty} {k : Sym} {h : Held} {sel :
         simp only [lenOf, hc]
         exact (ov_desc_words hd).1
 
-/-- Pair each checked bound with the selection of the same base. The
-written selection is needed for a cover even if its anchor is a range. -/
-private theorem final_range {pre : List (Ev Ty)} {r : String} {p : RPlace Ty} {lo hi : Sym}
-    (held : boundRefsHeld c v st act a (pre ++ [.formRange r p lo hi]) store = true)
-    (ok : (evStep c (pre.foldl (fun s x => (evStep c s x).1) a) (.formRange r p lo hi)).2 = [])
-    (facts : ∀ x, c.proves x = true → x.holds c.tc v st act = true) :
-    ∃ q es, store.root? (.binding act r) = some (.range q es) ∧ es.length = v hi - v lo := by
-  let s := pre.foldl (fun s x => (evStep c s x).1) a
-  obtain ⟨t, ht, hstep, hcheck⟩ := accepted_range ok
-  have hr : r ∈ (Ev.formRange r p lo hi).boundRefs := by simp [Ev.boundRefs]
-  have hp : (Ev.formRange r p lo hi).formedPlace c r = some (p.extend [.range t lo hi]) := by
-    simp [Ev.formedPlace, ht]
-  obtain ⟨h, ls, sel, hout, hls, ⟨ts, hts, l, hl, hw⟩, he, hs⟩ := last_reference held hr hp
-  have htargets : boundTargets c r a (pre ++ [.formRange r p lo hi]) =
-      some (resolve s (p.extend [.range t lo hi])) := last_targets hr hstep
-  rw [resolve_range, hls] at htargets
-  rw [Option.some.inj htargets] at hl
-  obtain ⟨base, hm, rfl⟩ := List.mem_map.mp hl
-  have hb := facts _ (range_bound hcheck base hm)
-  rw [hout]
-  cases base with
-  | path q =>
-    obtain ⟨actual, ha, hs'⟩ := selects_path hts hw
-    obtain ⟨b, es, hh, hhLen⟩ := range_length hb ha hs'
-    exact ⟨b, es, congrArg some hh, hhLen⟩
-  | cover =>
-    obtain ⟨b, es, hh, hhLen⟩ := range_length hb he hs
-    exact ⟨b, es, congrArg some hh, hhLen⟩
-
 end
-
-/-- REF-4, lines 3 and 5, for the final formation of a realized row. -/
-theorem rangeLenIsDifference : RangeLenIsDifference := by
-  intro C P Ty _ _ R m st f fn j hr b node hb hn store evs ctl hres
-  obtain ⟨s, hrun⟩ := hr.2.1
-  obtain ⟨fn', j', hpt, hz⟩ := realizes_at (realizes_of_runs hr) hrun
-  rw [hr.2.2] at hpt
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpt)
-  unfold Realized.result at hres
-  rw [hres] at hz
-  obtain ⟨c, a, node', hat, _, hl⟩ := stepRealizes_ok hz
-  obtain ⟨b', hb', ha, hn', hc⟩ := nodeAt?_some hat
-  rw [hb] at hb'
-  cases Option.some.inj hb'
-  rw [hn] at hn'
-  cases Option.some.inj hn'
-  subst c
-  have held := (stepLeaves_parts hl).2.1
-  constructor
-  · intro r p lo hi hlast
-    obtain ⟨pre, he⟩ := List.getLast?_eq_some_iff.mp hlast
-    have ok := running_event_not_rejected hr hb hn (Realized.stateAt_of hb ha)
-      pre (.formRange r p lo hi) [] he
-    rw [he] at held
-    exact final_range held ok (ov_premises hr).2
-  · intro r p t k hlast
-    obtain ⟨pre, he⟩ := List.getLast?_eq_some_iff.mp hlast
-    rw [he] at held
-    obtain ⟨h, _, sel, hout, _, _, hsel, hs⟩ := last_reference held
-      (r := r) (p := p.extend [.page t k]) (by simp [Ev.boundRefs]) (by simp [Ev.formedPlace])
-    obtain ⟨q, es, n, hh, hlen, hext⟩ := page_length hsel hs
-    exact ⟨q, es, n, by rw [hout, hh], hlen, hext⟩
 
 end Kernel

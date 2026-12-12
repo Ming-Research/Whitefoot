@@ -2265,13 +2265,20 @@ still absent `Kernel.rangeLenIsDifference`. The comparison is retired
 because the existing `sliceAfterRebind` guards already exercise both
 runs and the changed input is not the machine's entry store.
 
-This example misses the realization premise of `RangeLenIsDifference`.
-For the final formation, `boundRefsHeld` checks both the location the
-analysis gives after processing the preceding events and the resolution
-of the written place in the entry store. An exact path gives its own
-bound through `locHolds`. A cover bounds only its anchor, but
-`rangeRejection` requires a bound on the written base in that case
-(`proof/Whitefoot/Realizes.lean` and `proof/Whitefoot/References.lean`).
+That version of the example missed the realization premise of
+`RangeLenIsDifference`. With the binding order of `formedRefs` in
+`a579ff934`, the two-element example now has a positive realization
+guard. Does the length judgment also read the new binding?
+
+Compare page zero of a one-element window with page zero after rebinding
+the same reference to a two-element window. If the page clause reads
+the right length, both realized steps will have a result as long as the
+base it names (the fixture page size is four). For a loop-carried range
+described by a cover, shorten two elements to one and then request one
+or two elements in the same node. If the bound on the written base
+holds at formation, no realized step with true bounds can deliver one
+element for the second request. Check the program premises, the actual
+lowered steps, the queries at the node and the lengths independently.
 
 ### Where to supply the missing facts
 
