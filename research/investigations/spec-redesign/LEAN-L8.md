@@ -1337,6 +1337,12 @@ passed, including all ten examples and both overlapping-argument proofs.
 Two more name allocations and the first read of a constant have
 separate controls. [Run 49011969880](https://github.com/Ming-Research/Whitefoot/actions/runs/49011969880/job/150753159502)
 on `d594f690a` failed six assertions in `ReadIdentity` and `ConstantRoot`.
+[Run 49013076503](https://github.com/Ming-Research/Whitefoot/actions/runs/49013076503/job/150756758350)
+on `cd1c56455` also failed the two guards for a retained node of type
+`u8` and a spurious activation-entry version. The proof of the old
+`ActTaken` with 7 for the stored 8 elaborated in that build.
+[Run 49013079151](https://github.com/Ming-Research/Whitefoot/actions/runs/49013079151/job/150756766580)
+on `ef72c3c48` passed all eight guards and both proofs below.
 
 - A temporary named `v` gave its length the reserved name `v length`.
   `formRef` puts the role first for both helper values. Reading the
