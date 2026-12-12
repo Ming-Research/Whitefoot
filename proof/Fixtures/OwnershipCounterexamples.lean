@@ -3777,9 +3777,9 @@ def otherRangeBase : Lowered :=
   (some "function 1 node 4: what it leaves")
 
 /-- At the join r still names p, and s can name p or q. This run took q.
-The capture must see the binding in effect when it reads r [REF-1, FN-10].
+The call must see the binding in effect when it reads its argument [REF-1, FN-10].
 For two empty ranges only their bases distinguish the bindings. -/
-def rebindAtCapture (ranges before : Bool) : Lowered :=
+def captureAtJoin (ranges : Bool) (events : List (Ev T)) : Lowered :=
   let entry : Body T := {
     locals := [("a", "u64", .own), ("b", "u64", .own)],
     nodes := [
@@ -3788,9 +3788,6 @@ def rebindAtCapture (ranges before : Bool) : Lowered :=
       nd [.scopeExit [["a", "b"]]] [3],
       nd [retStatus 0] []] }
   let t := if ranges then "Range<u64>" else "u64"
-  let bind := Ev.formRef "r" (via "s")
-  let capture : Ev T := .call 1 [.ref (via "r"), .ref (via "q"), .own (lit (bool false))] [] none true
-  let events := if before then [bind, capture] else [capture, bind]
   let loop : Body T := {
     params := [("p", t, .ref), ("q", t, .ref), ("more", "bool", .own)],
     locals := [("r", t, .ref), ("s", t, .ref)],
@@ -3806,21 +3803,38 @@ def rebindAtCapture (ranges before : Bool) : Lowered :=
   if ranges then { emptyRangeArgs with prog := emptyRangeArgs.prog.take 1 ++ [loop] }
   else { prog := [entry, loop] }
 
-def checkReboundCapture (ranges : Bool) : IO Unit := do
-  let L := rebindAtCapture ranges true
-  let label := if ranges then "empty range" else "plain reference"
+def captureVia (x : String) : Ev T :=
+  .call 1 [.ref (via x), .ref (via "q"), .own (lit (bool false))] [] none true
+
+def rebindAtCapture (ranges before : Bool) : Lowered :=
+  let bind := Ev.formRef "r" (via "s")
+  let capture := captureVia "r"
+  captureAtJoin ranges (if before then [bind, capture] else [capture, bind])
+
+def chainedCapture (ranges : Bool) : Lowered :=
+  captureAtJoin ranges [.formRef "r" (via "s"), .formRef "s" (via "r"), captureVia "s"]
+
+/-- Form r through s, then optionally s through the new r. In the latter
+case change just the second formation. The call reads s normally, so a
+wrong s and its captured argument agree with each other [REF-1]. -/
+def checkReboundCapture (ranges chain : Bool) : IO Unit := do
+  let L := if chain then chainedCapture ranges else rebindAtCapture ranges true
+  let label := (if ranges then "empty range" else "plain reference") ++
+    (if chain then " through a second alias" else "")
+  let changed := if chain then "s" else tempName "arg" 0
   let sel := fun x =>
     let q := Place.binding ([], 0) x
     if ranges then Sel.elems q [] else Sel.one q
   let stale : Lowered := { L with patch := [((1, 4), patchRow (fun q v =>
     match q with
-    | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then heldOf (sel "a") else v
+    | ⟨.binding _ x, []⟩ => if x == changed then heldOf (sel "a") else v
     | _ => v) id)] }
   let observed := fun (run : Lowered) (target : String) =>
     match stepAt run (1, 4) with
     | some (m, f, .ok store _ _) =>
       let holds := fun (st : Store) x y => (st.root? (.binding f.act x)).any (·.selects (sel y))
       holds m.store "r" "a" && holds m.store "s" "b" && holds store "r" "b" &&
+        holds store "s" (if chain then target else "b") &&
         holds store (tempName "arg" 0) target
     | _ => false
   expectEq (label ++ " before and after rebinding") (observed L "b", observed stale "a") (true, true)
@@ -3829,8 +3843,22 @@ def checkReboundCapture (ranges : Bool) : IO Unit := do
 
 #eval checkRebuild "plain reference captured after rebinding" (rebindAtCapture false true) []
 #eval checkRebuild "empty range captured after rebinding" (rebindAtCapture true true) []
-#eval checkReboundCapture false
-#eval checkReboundCapture true
+#eval checkRebuild "plain reference through a second alias" (chainedCapture false) []
+#eval checkRebuild "empty range through a second alias" (chainedCapture true) []
+#eval checkReboundCapture false false
+#eval checkReboundCapture true false
+#eval checkReboundCapture false true
+#eval checkReboundCapture true true
+
+-- Each formation reads its source before the write, even when rebinding
+-- itself. Rebinding that source later leaves the alias unchanged.
+#eval checkRebuild "r bound through itself"
+  (captureAtJoin false [.formRef "r" (via "r"), captureVia "r"]) []
+#eval checkRebuild "source rebound after forming the alias"
+  (captureAtJoin false [.formRef "r" (via "s"), .formRef "s" (via "p"), captureVia "r"]) []
+#eval checkRebuild "the middle alias keeps the first of two bindings of r"
+  (captureAtJoin false [.formRef "r" (via "s"), .formRef "s" (via "r"),
+    .formRef "r" (via "p"), captureVia "s"]) []
 
 -- A later binding cannot change a completed capture. The release theorem
 -- separately requires only scope exits after a self-tail call in its node.
