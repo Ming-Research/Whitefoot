@@ -1,6 +1,8 @@
 import Lake.CLI.Main
+import Lake.Config.InstallPath
 import Lake.Load.Package
 import Lean.Compiler.NameMangling
+import Lean.Util.Path
 
 open Lean System
 
@@ -11,15 +13,11 @@ private def isModuleName : Name → Bool
       (parent.isAnonymous || isModuleName parent)
   | _ => false
 
--- Read mangled file stems from stdin and print the recognized stems and their
--- source paths as JSON pairs. The Lake package configuration gives the prefix.
+-- Read mangled file stems from stdin. The Lake package configuration gives the
+-- prefix. Tag the JSON result so the caller can relay Lean's diagnostics.
 def main : IO Unit := do
   let input ← IO.getStdin
-  let mut stems := #[]
-  repeat
-    let line ← input.getLine
-    if line.isEmpty then break
-    stems := stems.push line.trimAscii.copy
+  let stems ← input.lines
 
   let (elanInstall?, leanInstall?, lakeInstall?) ← Lake.findInstall?
   let options : Lake.LakeOptions := { elanInstall?, leanInstall?, lakeInstall? }
@@ -28,9 +26,12 @@ def main : IO Unit := do
     | .error err => throw (IO.userError err.toString)
   let some pkg ← (Lake.loadPackage config).toBaseIO
     | throw (IO.userError "could not load the proof package configuration")
-  let prefix := mkModuleInitializationStem .anonymous pkg.id?
+  let packageStem := mkModuleInitializationStem .anonymous pkg.id?
+  let mut sources := #[]
   for stem in stems do
-    if let some name := (stem.dropPrefix? prefix).bind (Name.demangle? ·.copy) then
-      if isModuleName name then
-        let source := modToFilePath "." name "lean"
-        IO.println (toJson (stem, source)).compress
+    if let some moduleStem := stem.dropPrefix? packageStem then
+      if let some name := Name.demangle? moduleStem.copy then
+        if isModuleName name then
+          let source := modToFilePath "." name "lean"
+          sources := sources.push (stem, source.toString)
+  IO.println s!"modules {(toJson sources).compress}"

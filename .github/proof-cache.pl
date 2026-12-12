@@ -37,16 +37,25 @@ sub native_sources {
     my %sources;
     return %sources unless @names;
 
-    # The helper reads all stems before printing its source paths as JSON.
+    # The helper reads all stems before returning the tagged JSON result.
     my $pid = open2(my $out, my $in, 'lean', '--run', "$Bin/proof-cache-modules.lean");
     print {$in} "$_\n" for @names;
     close $in or die "send module stems to Lean: $!\n";
+    my $modules;
     while (my $line = <$out>) {
-        my ($stem, $source) = @{decode_json($line)};
-        $sources{$stem} = encode_utf8($source);
+        if ($line =~ s/\Amodules //) {
+            $modules = $line;
+        } else {
+            print STDERR $line;
+        }
     }
     close $out or die "read module paths from Lean: $!\n";
     waitpid($pid, 0) == $pid && $? == 0 or die "Lean could not decode the native module names\n";
+    defined $modules or die "Lean did not return the native module paths\n";
+    for my $entry (@{decode_json($modules)}) {
+        my ($stem, $source) = @$entry;
+        $sources{$stem} = encode_utf8($source);
+    }
     return %sources;
 }
 
