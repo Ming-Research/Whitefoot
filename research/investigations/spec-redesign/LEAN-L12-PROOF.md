@@ -472,9 +472,10 @@ launch to the current waiting position, even before a join is ready.
 #1034 accounts for the inner members through redirection to fresh copies and the
 accumulation dataflow restriction on overlapping accesses. It uses the
 protected target facts, also across earlier reductions in the same join,
-to establish that the concrete reads and writes succeed. #1035 carries
-the comparison across the intervening steps. Neither a successful solo
-access to the target nor a successful join is a premise.
+to establish that the concrete reads and writes succeed. #1135 carries
+positions across intervening steps. The induction in #1132 uses
+`MemberSuspension.waiting` to recover the comparison before a join.
+Neither a successful solo access to the target nor a successful join is a premise.
 
 ### Checking the origins of references, handles and copies
 
@@ -1164,13 +1165,13 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
-| #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
+| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
 on protection from outside writes. The latter retains the launch, the
 starter's prior position and the finished children's comparisons. The
-induction in #1035 may take #1032, #1033 and #1034 as premises. None of
+induction in #1132 may take #1032, #1033 and #1034 as premises. None of
 these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
@@ -1328,6 +1329,201 @@ statement waits for part L12"; `LEAN-L2.md`, the rows waited for), so
 fixture scripts alone, and the accurate scripts of
 `proof/Fixtures/Concurrency.lean` are the evidence block A has that a
 corrected premise is not too strong.
+
+### Can the induction recover a child's launch? (#1035)
+
+`MemberWaiting.children` needs a return from the starter's particular
+`b.start`. Both original transfer conclusions quantified the subsequent
+position's start again. Does the machine identify it, or can a comparison be moved
+to a different start? Check this in `proof/Fixtures/MemberSteps.lean` on
+two paths with the **same machine**, including the trace and strand step
+counts. Move an event-free step of another strand across the launch.
+Different launch machines would rule out uniqueness alone.
+
+Compare the isolated returns themselves, including a child executing an
+inner site in order. Move a call that binds a parameter across the launch
+and let it return before the common endpoint. Test a child independent
+of the parameter and one that reads it. A missing isolated return at one
+start would rule out extracting the required position from just a return
+at the other start and reachability. Check locality and the isolated
+obligations separately. An example that fails either does not refute an
+implication that assumes `MemberFacts`.
+
+**Result on the machine.** In the [first completed probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48995999427/job/150701223751)
+both deliberately contrary assertions failed. The launches separated
+by a `goto` differed, and the child that read the parameter did not
+return in isolation from before the call. In the [check with those
+outcomes asserted](https://github.com/Ming-Research/Whitefoot/actions/runs/48996719629/job/150703579367)
+the only reported error was the missing `memberPrefixesMatch_of` at the
+composition example. These are executable checks and an argument about
+the witnesses below. They do not prove a negation of a transfer in Lean.
+
+In `launchOrder`, the root starts [0] and [1]. Strand [0] takes a
+`goto`, calls a function with parameter x and returns from the call.
+Strand [1] starts [1,0] and [1,1]. Child [1,0] starts and joins two
+children itself, then returns. In isolation it executes those two as
+frames in order. At the common endpoint both children of [1] have
+returned and [1] can join. The step of [0] after its call visits an
+empty site. This puts its counts at the head of the list in both runs.
+`sameEndpoint` compares all the machine fields in order and checks that
+the endpoints contain no function-valued operations to compare.
+
+| Position of [0] when [1] launches | Steps of [0] at isolated return | Child independent of x | Child reading x |
+| --- | --- | --- | --- |
+| Before the call, after the goto | 1 | Returns | Stuck on the read |
+| Inside the call | 2 | Returns | Returns, fails locality |
+
+Moving only the `goto` also gives a common machine. The isolated
+returns of the independent child keep step counts 0 and 1 respectively
+for [0]. So even when both executions succeed, the **same** solo machine
+cannot serve at both starts. Only [1,0] steps in `StepsAlone`, its
+in-order site starts no strand and the completed child can step no
+further (`stepBy_completed`). The independent child does have another
+witness. The changed step count alone says nothing against that.
+
+Nor is `OutsidePreserves` independent of its left endpoint. Move the
+return of [0] with **no arguments** across the launch. The two machines
+coincide just after both steps. From the earlier launch this return
+itself refutes protection for the binding x of activation ([0],1).
+Its value is absent on both sides, but its existence changes. From the
+later launch the activation is gone and cannot be recreated in this
+script. The test checks the return, the common machine and the two
+existence bits. Extending a path on the right is different. Protection
+on the longer interval implies protection on the shorter one by
+extending each suffix in the definition.
+
+**What fails if only the comparison is used.** Take the child reading x
+and the two starts in the table. Each is a birth of the same member
+on a path to the common endpoint. From the second it has a completed
+position there. Its frames and pending work are empty, its reach is
+unchanged and its inner site advances the same origin counts under
+either choice. The isolated store retains [0]'s call. Every whole
+binding of that activation fails protection by [0]'s return. Strict
+subpaths are absent in both stores since x is scalar. The other
+activations and values agree, with the inner activations gone in both
+executions. From the first start no isolated machine can supply the
+completed position. The only solo path executes the site and the two
+returns, then has no step at the read. Thus a `MemberPosition` from
+some start and a `MemberStart` at the retained launch do not by
+themselves give a position from the latter, even with a fresh choice of
+solo endpoint. The missing read violates `ObligationsSound`. The
+successful read of [0]'s parameter violates `RowSources` since there
+is no reference to it. This example cannot refute the statements with
+their full premises or show a stuck accepted program.
+
+**Selected composition.** Keep the birth supplied to the ordinary
+transfer in its running or completed result. On suspension keep the
+input position at the row and identify the launch's before and after
+machines with this step's two machines. For the join, let a witness of
+`MemberWaiting.paused` select the birth in the successor position.
+The in-order suffix already relates the two solo endpoints. These are
+stronger preservation conclusions only. Forgetting the extra information
+must recover the old conclusions, including definedness before the turn
+test. No new condition on programs, schedule record or equality of
+arbitrary starts is needed.
+
+Keeping the existential results would require a separate replay argument
+using the semantic premises, including locality, across the whole
+isolated prefix. Allowing each child its own start at the join would put
+that argument into the use of `MemberSite.Contributions` and
+`MemberSite.CopyStarts`, both about the particular launch. Retaining
+the birth where the step is proved instead lets the induction use
+the same transfer for a child at any depth.
+
+### Five parts of the prefix proof
+
+The contracts are in `ConcurrencyLemmas.lean`. The projections and
+conditional composition are in `ConcurrencyProof/MemberPrefixes.lean`.
+The three machine facts below are independent proof obligations.
+None assumes the conclusion of the induction.
+
+1. **Interfaces and examples (#1035).** In `MemberStepTransfers`,
+   `MemberAdvance` keeps the input launch. Given the position from
+   `start` to `n`, the running or completed successor has a position
+   from `start`. A suspension returns a `MemberWaiting` with the same
+   `n`, an incomplete
+   starter and a site whose `before`, `starter` and `start` are the
+   input machine, input strand and committed successor. In
+   `MemberJoinTransfers`, `MemberResume` returns the resumed position
+   from each witness of the paused position at `n` along with the existing
+   in-order continuation facts. `MemberStepResult.comparison` forgets
+   the ordinary start and `MemberStepResult.resumed` chooses the witness
+   from `MemberWaiting.paused`. Both retain the raw step and effects.
+2. **Restriction (#1133, `MemberFactsRestrict`).** Given `MemberFacts`
+   at the endpoint and `PassesThrough` for an earlier machine, give
+   `MemberFacts` at that machine with all the same parameters.
+   This includes `CoveredIn`,
+   whose test for object cleanup reads the object record as well as
+   the trace. Extending a suffix suffices for the premises already
+   quantified over paths through the endpoint.
+3. **Birth (#1134, `MemberBirths`).** For a committed step on the path,
+   retain every old member pair. Each new taken pair has a fresh strand identity,
+   an incomplete running strand and a `MemberPosition` with both
+   machines of its isolated path equal to the committed successor.
+   At a taken launch every new pair is taken. In particular this
+   supplies the key's taken bit for each child of the new waiting
+   starter. Entries added in order have no such strand obligation.
+4. **Other strands (#1135, `MemberOtherSteps`).** On a committed step by a different
+   strand, retain the lookup of every existing taken member and
+   carry each of its `MemberPosition` witnesses to the successor
+   with the same birth and solo endpoint, including completed
+   positions. Use the source facts at both ends of the step. A waiting
+   starter needs the unchanged lookup and an extension of its launch
+   path. Its children can change, so part 5 rebuilds the child clause.
+5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
+   `MemberPlacesStable`, `MemberStepTransfers` and `MemberJoinTransfers`,
+   derive the family of positions below at each unended endpoint. Part 1 proves that
+   the family gives `MemberPrefixesMatch`. The same projection
+   supplies the waiting comparison at an intermediate join.
+
+**The family at one machine.** `MemberPrefixFamily` uses one function
+from member pairs to launch machines for the whole prefix. Only entries
+for taken pairs in the current machine matter. At a launch keep the previous entries
+and assign the committed successor to each new taken pair. The function
+is a proof witness. The machine records no new data.
+
+For each taken pair `(y, k)` give its current strand lookup and one of
+the following.
+
+* An ordinary or completed `MemberPosition` from the assigned launch.
+* A `MemberSuspension` with an incomplete starter, the `MemberWaiting`
+  **at the nested launch** `b.start` with this same strand record, and
+  a path from `b.start` to the current machine. Give the paused position at `b.before` from
+  the launch assigned to `(y, k)`, with the same solo endpoint as in
+  the saved waiting record. Each pair added by the nested launch
+  remains present, is taken and has `b.start` as its assigned launch.
+
+**Extracting the current comparison (#1035).** A completed strand
+cannot be in the second case. Its first case supplies a solo return
+from its assigned launch. For a waiting starter, extend the occurrence
+of the saved launch along the path and use the current lookup. For
+each id the saved child clause supplies a key newly added at that
+launch. Look up that pair in the family to obtain its current strand.
+If complete, apply the completed-strand result and substitute the
+assigned launch equality. This proves `MemberWaiting.children` at
+the current machine, including for a child that itself joined. It
+requires neither a return from a running child nor a recursive
+construction of its waiting comparison. Quantifying the family once
+outside the member lookup keeps these choices common to a parent and
+its children.
+
+The three machine facts concern the execution under consideration.
+Both step statements require unended endpoints, since an ended
+machine takes no further step and the prefix conclusion requires an
+unended endpoint. `takenMemberStepsDefined_of_induction` takes the
+induction as an explicit premise. Part 5 must discharge it and use
+the three machine proofs to leave only the original three local
+premises for `memberPrefixesMatch_of`. Section 8 applies throughout.
+
+**Checked connection.** The [interface check before the change](https://github.com/Ming-Research/Whitefoot/actions/runs/49000435341/job/150715626445)
+lacked both projections and the prefix statements. In the
+[negative control](https://github.com/Ming-Research/Whitefoot/actions/runs/49000917004/job/150717238681),
+forgetting which launch `MemberPrefixFamily.completed` returned gave
+a type mismatch at the assigned launch. All twelve contrary assertions
+on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
+passed with the assigned launch and the outcomes above. It checks the
+projection to `MemberPrefixesMatch` and the conditional endpoint.
+The three machine facts and the induction remain open.
 
 ## 8. The table
 
