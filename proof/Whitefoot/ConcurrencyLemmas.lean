@@ -742,10 +742,7 @@ def OutsidePreserves (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p
 the releases of program places [EXEC-2]. -/
 def Pending.programPlace (m : Machine P) : Pending → Bool
   | .endOfLife _ _ => false
-  | .release p _ =>
-    match p.root with
-    | .state o | .word o | .frozen o => ((m.obj? o).map (·.live)).getD true
-    | _ => true
+  | .release p _ => (m.cleanupObject? p).isNone
 
 /-- The running control, including the program releases still owed.
 Advance the solo side past any leading object cleanup. The actual

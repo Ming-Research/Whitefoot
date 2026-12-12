@@ -119,6 +119,16 @@ the check first excludes every sibling's roots, then looks for a non-private
 view access with sufficient write strength. An unresolved path still
 passes that last path test. A resolved path must cover the concrete place.
 
+The view covers program accesses. EXEC-2 also gives the machine a
+separate step to release the object after the last handle ends. STOR-8
+gives that release no effect entry. `Machine.objectReleaseAt` checks the
+event at its index. The strand's immediately preceding event must be
+`endOfLife o false` at the same origin, and the event must consume exactly
+the root of that dead object with zero handles. Other strands can run in
+between. This follows the pending queue in `Interpreter.lean`'s `pendingStep` and
+the release that `endOfLife` in `Objects.lean` puts first. The release of
+the binding that held the handle still needs ordinary cover.
+
 A taken member's access under a listed cell reaches its copy, a binding of
 its own activation, so it is `OwnRoot`. `SitesFaithfulIn` drops `.inOrder`
 from its two `Reaches`: it is a fact of the code's rows, whatever the choice.
@@ -261,7 +271,7 @@ another iteration establishes. The model's judgment reads that verdict
 `m` passed, a member whose obligations the derivation proves, run alone and
 overlapping nothing from the machine its site's step started it in, with
 orders open, has defined steps. Its frames select the places it uses and
-every enclosing taken view covers its accesses. The premise applies at
+every enclosing taken view covers its program accesses. The premise applies at
 the sites this execution passed. The derivation's facts hold of a site's
 store only where the steps before it have no race, so parts L4
 and L9 give it at each step of part L14's induction, as section 3 asks of a
@@ -500,6 +510,34 @@ frozen field, among the accesses in the solo extension. Each is covered
 by the enclosing views and compared by `MemberNeeds`. The view that
 includes the read of p conflicts with the sibling's unresolved write.
 
+**The last reader's cleanup.** In `MemberOrigins.frozenMembers true`
+two members receive separate handles of the same frozen object. Their
+read views permit overlap. Giving the second a write would deny it.
+Each member run alone leaves one handle. In the interleaving, the second
+member ends the last handle and releases the value. The first member
+writes a private binding between those two cleanup steps. Its earlier
+read conflicts with the consumption of the value. Each read precedes
+that reader's handle end, both ends precede the end of life, and that
+event precedes the release (EXEC-4). The trace has no race.
+
+The [original checks](https://github.com/Ming-Research/Whitefoot/actions/runs/48977427194)
+rejected cover after that release and rejected the solo obligation when
+only one reader received a handle. `CoveredIn` and `ObligationsSound`
+now use the same distinction from section 3. `Pending.programPlace`
+uses the same whole-root and object-record check before the event.
+`MemberResources` supplies the count, value and walk facts for pending
+cleanup together with `StepsFaithful.counted`. Proving the transfer
+still belongs to #1033. Prospective reduction accesses always need
+`AccessCovered`, since they come from the launch and have no cleanup event.
+
+The same run demonstrates why this distinction needs a source for
+actual reads. In `bareRead` the second member reads the value by object
+identity after the last handle ends. The value is still present, the
+counts agree and the read races with the release. `FrozenSources` checks
+the live object and earlier handle reads in the executing row or guard,
+as it does for the solo row. `throughFrozen` checks the intermediate
+handle too. Neither source check assumes an ordering between strands.
+
 **Private copies.** In `markCode` both the parameter and the direct write
 leave C at 0 in order. Overlapped, a parameter called `%copy0` fills a
 supposedly empty copy with 0. The direct write fills it with 1. Either
@@ -661,7 +699,7 @@ statement before block A's correction; section 1 gives each correction.
 | `FrozenNeverChanges` | true | root frame lemma; a frozen root admits reads only; `live` never returns to true; fresh identities | `ReachableWellFormed` | 300 |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`) | with `CoveredIn`: own storage of two members is apart by their origins; own against a view place by the last clause; two view places by `SeparationSound` and the site's permission; an accumulating pair cannot occur, a taken member's access under a listed cell being redirected | `ReachableWellFormed` | 700 |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles) | by the root of the two accesses: bindings by isolation, `PermissionSeparates` and the start and join orders; states by `AtomicExclusive` and the order from a statement's completion to the next statement's point; frozen values and words by the count of handles and the order from a handle's end to the end of life | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`) | the same simulation, on every prefix | the same | |
@@ -695,9 +733,11 @@ by construction (`Frame.origin`). The proof has three pieces.
    rearranged, by exchanging adjacent steps that do not depend on each
    other, into a serial execution followed by steps only of origins after a
    member that has not completed (`AfterIncomplete`, read at the
-   execution's last machine): the late steps. Two steps do not depend on
-   each other when they make no conflicting accesses (`PermissionSeparates`,
-   race freedom) and neither is started or joined by the other.
+   execution's last machine): the late steps. `PermissionSeparates`
+   separates program accesses. `StepLabel.Independent` still tests all
+   accesses, including object releases, and the dependencies between
+   handle ends, starts, joins and other effects. An ordered conflict
+   with cleanup cannot be exchanged on the strength of race freedom.
 3. **Late steps.** The late steps change nothing the three conclusions
    compare: they do not end the execution, they add to the history only
    host events of late origins, and they change the state of no object that

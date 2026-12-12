@@ -135,13 +135,34 @@ def AccessCovered {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) (
       (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧
         x.covers a.place = true)
 
-/-- A view covers the accesses its member made in the execution that reached
-`m` (the effect cover, parts L4 and L6): each access an origin under a
-member made is one the member's view covers (`AccessCovered`). -/
+/-- Only the whole root of an object whose life has ended can be owed
+as object cleanup [EXEC-2, EXEC-6]. A binding holding its handle is a
+program place. -/
+def Machine.cleanupObject? {P : Type} (m : Machine P) (p : Place) : Option ObjId :=
+  match p.root with
+  | .state o | .frozen o | .word o =>
+    if (m.obj? o).any (fun ob => !ob.live && ob.handles == 0 && p == ⟨ob.kind.root o, []⟩)
+    then some o else none
+  | _ => none
+
+/-- A non-receiving end of life queues the release at the head of this
+strand's pending steps. Its next event consumes the object's root. Other
+strands may run between the two events [EXEC-2, EXEC-4, STOR-8]. -/
+def Machine.objectReleaseAt {P : Type} (m : Machine P) (i : Nat) : Bool :=
+  match m.trace[i]? with
+  | some ⟨s, .access ⟨.consume, p, false⟩, origin⟩ =>
+    (m.cleanupObject? p).any fun o =>
+      ((m.trace.toList.take i).reverse.find? (·.strand == s)) ==
+        some ⟨s, .endOfLife o false, origin⟩
+  | _ => false
+
+/-- The effect cover (parts L4 and L6) applies to program accesses,
+including releases of bindings. The machine's own release after an end
+of life stays in the trace for [EXEC-4]. -/
 def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Prop :=
-  ∀ (e : Event) (a : Access) (y : StrandId) (k : MemberKey),
-    e ∈ m.trace.toList → e.kind = .access a → (y, k) ∈ m.members → y <+: e.origin →
-    AccessCovered V den m y k a
+  ∀ (i : Nat) (e : Event) (a : Access) (y : StrandId) (k : MemberKey),
+    m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
+    (y, k) ∈ m.members → y <+: e.origin → AccessCovered V den m y k a
 
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
@@ -293,12 +314,42 @@ def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
     | .word _ => true
     | _ => false
 
+/-- The handles of objects a held value is or holds. -/
+def Held.handleList : Held → List ObjId
+  | .owned v => v.handles
+  | _ => []
+
+/-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
+each link must be a concrete read, including the handle reached through
+a parameter and any intermediate frozen field. -/
+inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P)
+    (source : Place → Prop) : ObjId → Prop where
+  | selected {p h o} : source p → LocalTo [s] f.act st.reach.redirect p → s.get? p = some h →
+      o ∈ h.handleList → ((∃ a n, p.root = .binding a n) ∨
+        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle s st f source o
+  | frozen {t p h o} : SelectsHandle s st f source t → source p → p.root = .frozen t →
+      s.get? p = some h → o ∈ h.handleList → SelectsHandle s st f source o
+
+/-- A concrete read of a source place, subject to the same cover as the
+rest of the row, also in the successful isolated extension. -/
+def ReadIn (accesses : List Access) (p : Place) : Prop :=
+  { kind := .read, place := p : Access } ∈ accesses
+
+/-- Reading a frozen value uses its live handle [EXEC-2, SHARE-1].
+The value alone can remain in the store while its release is pending. -/
+def FrozenSources {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
+    (accesses : List Access) : Prop :=
+  ∀ (prior : List Access) (a : Access) rest o, accesses = prior ++ a :: rest →
+    a.place.root = .frozen o → SelectsHandle m.store st f (ReadIn prior) o ∧
+      ∃ ob, m.obj? o = some ob ∧ ob.kind = .frozen ∧ ob.live = true ∧ 0 < ob.handles
+
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
 selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
 def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Prop :=
   ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
+  FrozenSources m st f (RowEvent.accesses evs) ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
     LocalTo [m.store] f.act st.reach.redirect p
 
@@ -327,12 +378,8 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
     st.frames = f :: callers → seen.length = h.words.length →
     evalTest [o] (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
+    (StepTaken c env m m₀ st.id → FrozenSources m₀ { st with holding := [o] } f reads) ∧
     ∀ r ∈ reads, LocalTo [m₀.store] f.act st.reach.redirect r.place)
-
-/-- The handles of objects a held value is or holds. -/
-def Held.handleList : Held → List ObjId
-  | .owned v => v.handles
-  | _ => []
 
 /-- Whether a strand's mode is an atomic statement on `o` that has begun and
 not yet taken effect. -/
@@ -435,22 +482,6 @@ def EnclosingCover {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P)
     (y : StrandId) (a : Access) : Prop :=
   ∀ z k, (z, k) ∈ m.members → k.taken = true → z <+: y → AccessCovered V den m z k a
 
-/-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
-each link must be a concrete read, including the handle reached through
-a parameter and any intermediate frozen field. -/
-inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P)
-    (source : Place → Prop) : ObjId → Prop where
-  | selected {p h o} : source p → LocalTo [s] f.act st.reach.redirect p → s.get? p = some h →
-      o ∈ h.handleList → ((∃ a n, p.root = .binding a n) ∨
-        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle s st f source o
-  | frozen {t p h o} : SelectsHandle s st f source t → source p → p.root = .frozen t →
-      s.get? p = some h → o ∈ h.handleList → SelectsHandle s st f source o
-
-/-- These reads occur in the successful isolated extension, so both
-`EnclosingCover` and the prospective agreement apply to their places. -/
-def ReadIn (accesses : List Access) (p : Place) : Prop :=
-  { kind := .read, place := p : Access } ∈ accesses
-
 /-- The construct table gives operands at the source places [GRAM-13].
 Only the machine's redirection can turn one into a copy [WAIT-2]. -/
 def Place.outsideCopies (p : Place) : Bool :=
@@ -506,9 +537,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ctl.waits = false ∧
     RowSources env m st f evs ctl ∧
-    (∀ (prior : List Access) (a : Access) rest, RowEvent.accesses evs = prior ++ a :: rest →
-      ∀ o, a.place.root ≠ .word o ∧
-        (a.place.root = .frozen o → SelectsHandle m.store st f (ReadIn prior) o)) ∧
+    (∀ a ∈ RowEvent.accesses evs, ∀ o, a.place.root ≠ .word o) ∧
     match ctl with
     | .share o _ _ => SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs)) o
     | .atomicEnd _ => False
@@ -521,8 +550,8 @@ execution under `env` reaching `m` passed: where it derives each obligation
 of a member with no fact a member before it establishes [PAR-1], or of an
 iteration with no fact another iteration establishes [PAR-2], that member,
 executed alone with all orders open and overlapping nothing from the machine the site's step
-started it in, takes no step that is not defined and makes only accesses its
-view covers. The obligations are the domains of the member's partial
+started it in, takes no step that is not defined and makes only program
+accesses its view covers. The obligations are the domains of the member's partial
 operations and its calls' requirements, derived from the facts of the state
 before the first member, which is that machine's, and those the member itself
 establishes, so none rests on a step of another member. It is a fact of the
@@ -538,7 +567,8 @@ def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
       (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧
       SoloRow c env n y ∧ CopyNamesApart c n y ∧
-      ∀ e ∈ n.trace.toList, ∀ a, y <+: e.origin → e.kind = .access a → EnclosingCover V den n y a
+      ∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
+        e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a
 
 /-- What part L2 gives of each cell a site lists, from the construct table's
 dataflow [PAR-4], with `T` the values of each cell's type: a write of the
@@ -843,16 +873,17 @@ def MemberReordering {P : Type} (m : Machine P) (env env' : Env) : Prop :=
     ∀ o, swapped (env.inputs.handleEndOrder o) (env'.inputs.handleEndOrder o)
 
 -- spec PAR-1 2c5f21deeda384ab
-/-- [PAR-1]: under a permitted choice, no two accesses of different members
-of one taken site conflict, where the views cover the accesses the
-execution made and the sites it passed are the code's. -/
+/-- [PAR-1] separates program accesses of different members of a taken
+site. A conflict with object cleanup needs the handle order of [EXEC-4]
+in `ChapterTwelveRaceFree`. -/
 def PermissionSeparates : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
     SeparationSound J V den → PermittedChoice J V env →
     Reaches c env (Machine.start c) m → CoveredIn V den m → SitesFaithfulIn c J V den env m →
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
-      Apart m e.origin e'.origin → conflict m.trace i j = false
+      Apart m e.origin e'.origin → m.objectReleaseAt i = false → m.objectReleaseAt j = false →
+      conflict m.trace i j = false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 a53e44f372cd968a
