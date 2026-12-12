@@ -44,7 +44,7 @@ structure AtPoint (m u : Machine P) : Prop where
 the endpoint. A context may start or join a child whose own context
 differs, but no unfinished strand of that child is then running. -/
 structure During (m u v : Machine P) (s : StrandId) : Prop where
-  recorded : ∀ e ∈ stepEvents u v, e.origin = u.originOf s ∧ ∃ i, m.trace[i]? = some e
+  recorded : ∀ e ∈ stepEvents u v, e.origin = u.originOf s ∧ ∃ i : Nat, m.trace[i]? = some e
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) →
     u.originOf s <+: act.1 ∧ ∀ t ∈ u.strands, t.completed = false →
       Same m t.id act.1 → Same m t.id s
