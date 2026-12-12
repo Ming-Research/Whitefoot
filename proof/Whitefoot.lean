@@ -33,6 +33,7 @@ import Whitefoot.SyntaxProof.Spelling
 import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
 import Whitefoot.SyntaxProof.GrammarData
+import Whitefoot.SyntaxProof.TablesCert
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.Shape
 import Whitefoot.SyntaxProof.Select

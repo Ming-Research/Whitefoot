@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.SyntaxProof.TablesCert
 
 /-!
 # Checks of the grammar's table certificate
@@ -15,7 +15,7 @@ def firstOK (xs : List Nat) : Bool :=
   checkFirst nLaLit namesLit.length rulesNats xs
 
 def followOK (xs : List Nat) : Bool :=
-  checkFollow nLaLit rulesNats firstNats xs startsLit
+  checkFollow nLaLit namesLit.length rulesNats firstNats xs startsLit
 
 def armsOK (rules extra : List Nat) : Bool :=
   checkArms nLaLit rules firstNats followNats overlapLit extra
@@ -51,6 +51,7 @@ def twoArms (i j : Nat) : List Nat :=
 #guard armsOK (twoArms unitAtom (termIndex (.fixed "program"))) extraNats
 #guard !armsOK (twoArms unitAtom unitAtom) extraNats
 #guard !armsOK (twoArms unitAtom lit) extraNats
+#guard !armsOK (encodeRules [(0, [.t lit, .t unitAtom]), (0, [.t lit, .t lit])]) extraNats
 
 -- Drop only the directed overlap from "unit" to literal. The actual grammar
 -- has disjoint arms, so only the comparison with the masks can reject it.
@@ -62,5 +63,11 @@ def missingPair : List Nat :=
 -- With no rules the only failing condition is the range of the mask.
 #guard !checkFirst nLaLit 1 [] [0, bit nLaLit, 0]
 #guard !checkFirst nLaLit 1 [] [0, 0, bit (nLaLit * nLaLit)]
+
+-- A terminal cannot be SOURCE_END. A nonterminal index must name a set.
+#guard !checkFirst 2 1 (encodeRules [(0, [.t 1])]) [0, 2, 0]
+#guard !checkFirst 2 1 (encodeRules [(0, [.n 1])]) [0, 0, 0]
+#guard !checkFirst 2 1 [] [0, 0]
+#guard !checkFollow 2 1 [] [0, 0, 0] [0, 0, 0, 0] []
 
 end TablesChecks
