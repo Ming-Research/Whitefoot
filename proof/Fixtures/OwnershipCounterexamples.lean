@@ -2533,7 +2533,7 @@ def structArm : Lowered :=
 #guard premisesHold structArm
 #guard realizedThroughout (checkRun structArm)
 #eval expectEq "structArm's rows after which the frame does not agree"
-  ((checkRun structArm).of "RowEventsAgree") ["function 0 node 1"]
+  ((checkRun structArm).of "RowEventsAgree") ["function 0 node 1", "function 0 node 2"]
 
 /-! ## A transfer's node whose live binding is of a type that is primitive and holds a handle
 
@@ -2860,6 +2860,50 @@ def crossedTransfer : Lowered :=
   (some "function 1 node 2: what it leaves")
 #guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
 
+/-! ## Three conditions on a transfer's node compared
+
+`GotoStepAgrees`. `transferExtraOwner` and `transferCover` leave an owner in
+their activation at a transfer: the node of the transfer holds events before
+it. Three conditions on the graph that could refuse such a node are compared
+on the two, on the two clean runs with a transfer above and on every
+transcribed case: that each name live after a transfer's node is one the body
+declares; that each binding an event of a transfer's node writes with a value
+(`Ev.valueWrites`) is an own-mode binding the body declares; and that a
+transfer is its node's only event. -/
+
+/-- Whether each name live after a transfer's node is one its body declares. -/
+def transferLiveDeclared (L : Lowered) : Bool :=
+  (List.range L.prog.length).all fun fn =>
+    match L.prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody cells (L.pr fn) b
+      (List.range b.nodes.length).all fun j =>
+        match b.nodes[j]?, (an.pass.outs[j]?).bind id with
+        | some node, some o => !node.transfers || o.live.all fun x => (b.decl? x).isSome
+        | _, _ => true
+
+/-- Whether each binding an event of a transfer's node writes with a value is
+an own-mode binding its body declares. -/
+def transferWritesDeclared (L : Lowered) : Bool :=
+  L.prog.all fun b => b.nodes.all fun node =>
+    !node.transfers || node.evs.all fun e => e.valueWrites.all b.isOwn
+
+/-- Whether each transfer is its node's only event. -/
+def transfersAlone (L : Lowered) : Bool :=
+  L.prog.all fun b => b.nodes.all fun node => !node.transfers || node.evs.length == 1
+
+#eval expectEq "the conditions transferExtraOwner meets"
+  (transferLiveDeclared transferExtraOwner, transferWritesDeclared transferExtraOwner,
+    transfersAlone transferExtraOwner) (false, false, false)
+#eval expectEq "the conditions transferCover meets"
+  (transferLiveDeclared transferCover, transferWritesDeclared transferCover, transfersAlone transferCover)
+  (true, true, false)
+#guard transfersAlone releasingTransfer && transfersAlone twoKindsTransfer
+#eval expectNone "transcribed cases with a transfer's node that holds another event"
+  (labeled.filterMap fun (n, c) => if transfersAlone c.low then none else some n)
+#guard labeled.any fun (_, c) => c.low.prog.any (·.nodes.any Node.transfers)
+
 /-! ## A claim in place of a reference parameter's write
 
 `GotoStepAgrees` and `StaticValidityIsRefValid`. The tail call's scope exit
@@ -2900,10 +2944,12 @@ is how a transfer moves a temporary into a parameter. `copiedTailRef`'s tail
 call writes into `p`'s argument temporary the reference it read from `r`. The
 temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
 clause on temporaries holds up to the transfer, which leaves `p`'s entry
-target a binding of its own activation (`entryTargetsOutside`). -/
+target a binding of its own activation (`entryTargetsOutside`). `k` stays in
+scope to the return, so that the entry target holds a `u64` at every later
+step and each of them realizes its node (`fitsIn`). -/
 
 /-- `main` calls `f(true, &x, 5)`; `f` forms `r = &k` and transfers to
-`f(false, &p^, 7)`, leaving `k` in scope. -/
+`f(false, &p^, 7)`, leaving `k` in scope to its return. -/
 def ownParamTransfer : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)],
@@ -2922,7 +2968,7 @@ def ownParamTransfer : Lowered :=
           .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (u 7))] [] none true,
           .scopeExit [["r", "alias"], ["more", "p"]]] [3],
         nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "p", "k"]]] [5],
+        nd [.scopeExit [["more", "p"]]] [5],
         nd [retUnit] []] }] }
 
 /-- `ownParamTransfer` with its tail call writing into `p`'s argument
