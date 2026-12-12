@@ -528,6 +528,7 @@ with distinct names and never introduces a duplicate, even at a join. -/
 
 open Joins
 
+omit [DecidableEq Ty] in
 private theorem bind_live (a : AState Ty) (x : String) (h : a.live.Nodup) :
     (a.bind x).live.Nodup ∧ ∀ y ∈ (a.bind x).live, y ∈ a.live ∨ y = x := by
   simp only [AState.bind]
@@ -677,12 +678,14 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     rintro s rs (l | p)
     · exact ⟨_, rfl, fun h => use_one c s h l⟩
     · exact ⟨_, rfl, fun h => by simp [Used, f, h]⟩
-  have same (s : AState Ty) :
-      ((windowChanges c ws).foldl (fun b (x, w, k) =>
+  let afterWrites (s : AState Ty) :=
+      (windowChanges c ws).foldl (fun b (x, w, k) =>
         endWindowRefs c b x w fun xl t => match k with
           | .removes => false
           | .inserts => ((windowBound xl t).map c.after).getD false)
-        (ws.foldl (writeEffect c) s)).live = s.live := by
+        (ws.foldl (writeEffect c) s)
+  have same (s : AState Ty) : (afterWrites s).live = s.live := by
+    unfold afterWrites
     apply fold_inv (fun b : AState Ty => b.live = s.live)
     · exact fold_inv (fun b : AState Ty => b.live = s.live) rfl
         (fun b hb p _ => (write_live c b p).trans hb)
@@ -691,17 +694,18 @@ private theorem call_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
   generalize hargs : args.foldl _ (a, ([] : List OwnRejection)) = z
   have argFacts : Used c a.live e.operands z.1.live z.2 := by rw [← hargs]; exact hu
   obtain ⟨s, rs⟩ := z
-  have hs := same s
-  simp only at hs
+  let errs := rs ++ (countedRejection c c.counted ((ws.flatMap (Kernel.resolve s)).map Loc.root)).toList
   cases d with
   | none =>
-    simp only [hs]
+    change LiveStep c a e (afterWrites s).live errs
+    rw [same]
     apply from_used argFacts
     · exact argFacts.1
     · exact fun _ h => .inl h
     · exact fun h => (List.append_eq_nil_iff.mp h).1
   | some x =>
-    simp only [AState.bind, write_live, hs]
+    change LiveStep c a e ((writeEffect c (afterWrites s) (wholeOf x)).bind x).live errs
+    simp only [AState.bind, write_live, same]
     have hb := bind_live s x argFacts.1
     exact from_used argFacts hb.1 (by rw [hd]; simpa [AState.bind] using hb.2)
       (fun h => (List.append_eq_nil_iff.mp h).1)
@@ -712,24 +716,19 @@ private theorem reinit {a : AState Ty} {p : RPlace Ty} {x : String}
     (hr : targetJudgment c a p = .reinit x) : p = wholeOf x := by
   obtain ⟨r, ss⟩ := p
   simp only [targetJudgment] at hr
-  generalize (match c.body.placeTy c.tc ⟨r, ss⟩ with
-    | some t => !c.tc.drop t
-    | none => false) = bad at hr
   split at hr
   · rename_i y hy
     split at hr
-    · split at hr <;> contradiction
+    · repeat first | contradiction | split at hr
     split at hr <;> try contradiction
     rename_i hs
     cases hr
     have he : ss = [] := by simpa using hs
     subst ss
-    unfold ownRoot at hy
+    cases r <;> simp [ownRoot] at hy
     split at hy <;> try contradiction
-    split at hy <;> try contradiction
-    cases hy
-    rfl
-  · split at hr <;> contradiction
+    cases hy; rfl
+  · repeat first | contradiction | split at hr
 
 private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty) :
     LiveStep c a e (evStep c a e).1.live (evStep c a e).2 := by
@@ -866,23 +865,27 @@ private theorem analysis_unique {tc : TypeCells Ty} {pr : Nat → Query Ty → B
 
 private def staticTakes (xs : List (SAccess Ty)) := xs.filter fun z => z.kind == .consume
 
+omit [DecidableEq Ty] in
 private theorem static_append (xs ys : List (SAccess Ty)) :
-    staticTakes (xs ++ ys) = staticTakes xs ++ staticTakes ys := List.filter_append
+    staticTakes (xs ++ ys) = staticTakes xs ++ staticTakes ys := List.filter_append _ _
 
+omit [DecidableEq Ty] in
 private theorem static_map {α : Type} (xs : List α) (f : α → SAccess Ty)
     (h : ∀ x, (f x).kind ≠ .consume) : staticTakes (xs.map f) = [] := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
     unfold staticTakes at *
-    simp [List.filter_cons, h, ih]
+    simp [h, ih]
 
+omit [DecidableEq Ty] in
 private theorem no_takes {α : Type} (xs : List α) (f : α → List (SAccess Ty))
     (h : ∀ x, staticTakes (f x) = []) : staticTakes (xs.flatMap f) = [] := by
   induction xs with
   | nil => rfl
   | cons x xs ih => rw [List.flatMap_cons, static_append, h, ih]; rfl
 
+omit [DecidableEq Ty] in
 private theorem sym_reads (b : Body Ty) (i : Sym) : staticTakes (symRead b i) = [] := by
   unfold symRead
   split <;> rfl
@@ -896,7 +899,6 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   · split <;> rfl
   apply no_takes
   intro i
-  dsimp only
   split <;> simp only [static_append, sym_reads, List.nil_append]
   all_goals first | rfl | split <;> rfl
 
@@ -978,14 +980,16 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   cases e <;> try solve | simp [Ordinary, Ev.endsStep] at ho
   case pop => exact (np ⟨_, _, rfl⟩).elim
   all_goals
-    refine ⟨?_, by simp only [Ev.edgeTakes, eq]⟩
+    refine ⟨?_, by exact eq _⟩
     simp only [evAccesses, Ev.operands, static_append, resolve_reads, leaves_take, leaf_takes,
-      binder, covered, args_take, tail, List.append_nil, List.nil_append]
+      binder, covered, tail, List.append_nil, List.nil_append]
     <;> try rfl
+  case init => simp [staticTakes]
+  case call => exact args_take _ _ _
   case assign p s =>
     cases targetJudgment c (useLeaves c a s.leaves).1 p <;>
-      simp [staticTakes, List.filter_cons]
-  case formRange => split <;> simp only [static_append, resolve_reads, List.nil_append] <;> rfl
+      simp [staticTakes]
+  case formRange => split <;> first | rfl | simp only [static_append, resolve_reads, List.nil_append]; rfl
 
 private theorem take_count (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     (ho : Ordinary e) :
@@ -1037,6 +1041,7 @@ private theorem Matched.count (h : Matched c val initial act as ss) :
       simp only [List.filter_cons, hk]
       split <;> simp only [List.length_cons, ih ht]
 
+omit [DecidableEq Ty] in
 private theorem Takes.split {xs ys : List (Option (RPlace Ty))}
     (h : Takes (xs ++ ys) (as ++ bs)) (hl : as.length = xs.length) :
     Takes xs as ∧ Takes ys bs := by
@@ -1077,6 +1082,7 @@ private theorem Matched.taken (h : Matched c val initial act as ss)
         (List.mem_filter.mp hu).2⟩, rest⟩
 
 
+omit [DecidableEq Ty] in
 private theorem move_mem {ls : List (Leaf Ty)} {p : RPlace Ty} :
     p ∈ moves ls ↔ .use p .move ∈ ls := by
   constructor
@@ -1190,7 +1196,7 @@ private theorem Matched.writes {x : String} (h : Matched c val initial act as ss
         have eq : l = bindingLoc x := List.mem_singleton.mp hl
         subst l
         exact ⟨a, .head _, beq_iff_eq.mp hm.1.1.1.1, binding_eq (Bool.and_eq_true_iff.mp hc).1⟩
-      obtain ⟨z, hz, h⟩ := ih hm.2 ht
+      obtain ⟨z, hz, h⟩ := ih ht hm.2
       exact ⟨z, List.mem_cons_of_mem _ hz, h⟩
 
 private theorem Matched.fills {x : String} (h : Matched c val initial act as ss)
@@ -1210,6 +1216,7 @@ private theorem Matched.fills {x : String} (h : Matched c val initial act as ss)
   rw [he] at hsub
   contradiction
 
+omit [DecidableEq Ty] in
 private theorem filled_binder (bs : List (String × Nat)) (pre post : List (SAccess Ty))
     (hn : staticTakes post = []) (x : String) (hx : x ∈ bs.map Prod.fst) :
     FilledBy (pre ++ bs.map (fun z => ⟨.write, [bindingLoc z.1], false⟩) ++ post) x := by
@@ -1217,6 +1224,7 @@ private theorem filled_binder (bs : List (String × Nat)) (pre post : List (SAcc
   refine ⟨pre, _, List.append_assoc .., List.mem_append_left post (List.mem_map_of_mem hz), ?_⟩
   rw [static_append, static_map _ _ (by intros; simp), hn]; rfl
 
+omit [DecidableEq Ty] in
 private theorem covered_writes (k : Nat) (cov : List Nat) (b : Bool) :
     staticTakes (if b then cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ :
       SAccess Ty) else []) = [] := by
@@ -1243,12 +1251,276 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
     exact filled_binder bs _ _ (covered_writes k cov l.consumes) x hx
   case call f args ws d tail =>
     cases tail <;> cases d <;> simp [Ordinary, Ev.endsStep, releaseEventsFormed] at ho hf hx
-  case pop =>
+  case pop b =>
     subst x
     simp only [evAccesses]
-    refine ⟨_ ++ [_, _, _, _], [_, _], ?_, .head _, rfl⟩
+    refine ⟨resolveAccesses c a b ++ [_, _, _, _], [_, _], ?_, ?_, ?_⟩
+    · rw [List.append_assoc]; rfl
+    · exact .head _
+    · rfl
+
+/-! ## Sources of temporary releases -/
+
+omit [DecidableEq Ty] in
+private theorem reserved (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
+  have h (x : String) : ("$" ++ x).startsWith "$" = true := by
+    rw [String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  change machineName ("$" ++ kind ++ toString i) = true
+  rw [String.append_assoc]
+  simp [machineName, h]
+
+omit [DecidableEq Ty] in
+private theorem full_flat {α : Type} {xs : List α} {f : α → List (Loc Ty × Ty)}
+    (h : ∀ x ∈ xs, Full c val store act (f x)) : Full c val store act (xs.flatMap f) := by
+  intro l t hm
+  obtain ⟨x, hx, hl⟩ := List.mem_flatMap.mp hm
+  exact h x hx l t hl
+
+private def PartsPresent (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+    (xs : List (Option (RPlace Ty))) : Prop :=
+  ∀ p, some p ∈ xs → Full c val store act (siblingReleases c p)
+
+private theorem leaf_full {ls : List (Leaf Ty)} {l : Leaf Ty}
+    (h : ∀ p, .use p .move ∈ ls → Full c val store act (siblingReleases c p))
+    (hl : l ∈ ls) : Full c val store act (leafSiblings c l) := by
+  cases l with
+  | lit => exact empty
+  | use p sp => cases sp with
+    | bare => exact empty
+    | move => exact h p hl
+
+omit [DecidableEq Ty] in
+private theorem covered_full {k : Nat} {pre : List (SAccess Ty)}
+    {fields : List Ty} {cov : List Nat}
+    (h : ∀ x, machineName x = true → FilledBy
+      (pre ++ cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ : SAccess Ty)) x →
+        present act store x) :
+    Full c val store act (cov.filterMap fun i => (fields[i]?).map fun t => (bindingLoc (coverName k i), t)) := by
+  intro l t hm q hq
+  obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hm
+  obtain ⟨ty, _, eq⟩ := Option.map_eq_some_iff.mp he
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  rw [binding_eq hq]
+  exact h _ (reserved _ _) ⟨pre, _, rfl, List.mem_map_of_mem hi, covered_writes k cov true⟩
+
+private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
+    (ho : Ordinary e) (parts : PartsPresent c val store act e.edgeTakes)
+    (hw : ∀ x, machineName x = true → FilledBy (evAccesses c a k e) x → present act store x) :
+    Full c val store act (evTempReleases c a k e) := by
+  by_cases hp : Pop e
+  · obtain ⟨_, _, rfl⟩ := hp; exact empty
+  have leaf : ∀ l ∈ e.operands, Full c val store act (leafSiblings c l) := by
+    apply leaf_full
+    intro p hm
+    apply parts
+    rw [(event_takes c a k e ho hp).2]
+    exact List.mem_map_of_mem (move_mem.mpr hm)
+  cases e <;> try exact empty
+  all_goals try solve | simp [Ordinary, Ev.endsStep] at ho
+  case init => exact full_flat leaf
+  case assign p s =>
+    have h := full_flat (xs := s.leaves) leaf
+    simp only [evTempReleases]
+    split <;> try exact h
+    rename_i t hd ht
+    apply combine h
+    apply whole
+    apply hw _ (reserved _ _)
+    simp only [evAccesses, hd]
     rw [List.append_assoc]
-    rfl
+    exact ⟨_, _, rfl, by simp, rfl⟩
+  case call f args ws d tail =>
+    apply full_flat
+    intro arg ha
+    cases arg with
+    | ref => exact empty
+    | own l => exact leaf l (List.mem_filterMap.mpr ⟨_, ha, rfl⟩)
+  case select l v bs cov =>
+    simp only [evTempReleases, evAccesses] at *
+    apply combine (leaf l (.head _))
+    split
+    · rename_i h
+      rw [if_pos h] at hw
+      exact covered_full hw
+    · exact empty
+  case destructure l bs cov =>
+    simp only [evTempReleases, evAccesses] at *
+    apply combine (leaf l (.head _))
+    split
+    · rename_i h
+      rw [if_pos h] at hw
+      exact covered_full hw
+    · exact empty
+
+private theorem scope_full {a : AState Ty} {scopes : List (List String)}
+    (live : ∀ x ∈ a.live, present act store x) :
+    Full c val store act ((edgeReleases c.body a scopes).map fun z => (bindingLoc z.1, z.2)) := by
+  intro l t hm q hq
+  obtain ⟨⟨x, u⟩, hx, he⟩ := List.mem_map.mp hm
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  rw [binding_eq hq]
+  obtain ⟨sc, _, hsc⟩ := List.mem_flatMap.mp hx
+  obtain ⟨y, _, hy⟩ := List.mem_filterMap.mp hsc
+  split at hy <;> try contradiction
+  split at hy <;> try contradiction
+  rename_i h
+  cases hy
+  exact live _ (List.contains_iff_mem.mp h)
+
+/-! ## Induction over events of a successful cleanup row -/
+
+private def Clean (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) : Prop :=
+  ∀ pre e post, es = pre ++ e :: post →
+    (evStep c (pre.foldl (fun s z => (evStep c s z).1) a) e).2 = []
+
+private theorem node_full (c : Ctx Ty) (val : Valuation) (initial store : Store) (act : ActId)
+    (names : ∀ x, c.body.isOwn x = true → machineName x = false)
+    (a : AState Ty) (k : Nat) (es : List (Ev Ty)) (as : List Access) (live : String → Prop)
+    (nd : a.live.Nodup) (enter : ∀ x ∈ a.live, live x)
+    (clean : Clean c a es) (ord : ∀ e ∈ es, Ordinary e)
+    (formed : releaseEventsFormed es = true)
+    (hm : Matched c val initial act as (nodeAccessesFrom c k a es))
+    (ht : Takes (es.flatMap Ev.edgeTakes) (consumes as))
+    (hp : PartsPresent c val store act (es.flatMap Ev.edgeTakes))
+    (done : ∀ x, as.foldl (advance act) live x → present act store x) :
+    Full c val store act (nodeReleasesFrom c k a es).1 ∧
+      ∀ x, machineName x = true → live x → present act store x := by
+  induction es generalizing a k as live with
+  | nil =>
+    cases as with
+    | nil => exact ⟨empty, fun x _ h => done x h⟩
+    | cons =>
+      have h := hm.accesses
+      simp [nodeAccessesFrom, accessesMatch] at h
+  | cons e es ih =>
+    have ho := ord e (.head _)
+    have ok : (evStep c a e).2 = [] := clean [] e es rfl
+    obtain ⟨hn, he⟩ := event_live c a nd e
+    obtain ⟨movesOk, after⟩ := he ok
+    rw [nodeAccessesFrom] at hm
+    obtain ⟨xs, ys, rfl, hx, hy⟩ := hm.split
+    rw [List.flatMap_cons] at hp ht
+    rw [show consumes (xs ++ ys) = consumes xs ++ consumes ys from List.filter_append _ _] at ht
+    obtain ⟨htx, hty⟩ := ht.split (hx.count.trans (take_count c a k e ho))
+    rw [List.foldl_append] at done
+    have carries : ∀ x ∈ (evStep c a e).1.live, xs.foldl (advance act) live x := by
+      intro x h
+      rcases after x h with hb | ⟨old, safe⟩
+      · exact hx.fills (bound_filled ho formed hb) live
+      apply preserves (enter x old)
+      intro z hz eq
+      obtain ⟨_, p, hmove, hroot⟩ := killed ho hx htx movesOk hz eq
+      exact safe p hmove hroot
+    have tailClean : Clean c (evStep c a e).1 es :=
+      fun pre z post he => clean (e :: pre) z post (congrArg (List.cons e) he)
+    have tailFormed : releaseEventsFormed es = true :=
+      (Bool.and_eq_true_iff.mp (show _ && releaseEventsFormed es = true from formed)).2
+    obtain ⟨rest, keep⟩ := ih _ (k + 1) ys _ hn carries tailClean
+      (fun z hz => ord z (List.mem_cons_of_mem _ hz)) tailFormed hy hty
+      (fun p h => hp p (List.mem_append_right _ h)) done
+    have own := temp_full ho (fun p h => hp p (List.mem_append_left _ h))
+      (fun x hn hw => keep x hn (hx.fills hw live))
+    constructor
+    · have both := combine own rest
+      cases es with
+      | cons z zs => cases e <;> simp only [nodeReleasesFrom] <;> exact both
+      | nil =>
+        cases e <;> simp only [nodeReleasesFrom] <;> try exact both
+        apply scope_full
+        intro x h
+        have hxs := hx.accesses
+        have hys := hy.accesses
+        cases xs <;> cases ys <;> first | exact done x (enter x h) | contradiction
+    · intro x machine old
+      apply keep x machine
+      apply preserves old
+      intro z hz eq
+      have isOwn := (killed ho hx htx movesOk hz eq).1
+      exact Bool.noConfusion (machine.symm.trans (names x isOwn))
+
+
+omit [DecidableEq Ty] in
+private theorem end_or_earlier {α : Type} {xs : List α} {x : α} (h : x ∈ xs) :
+    x ∈ xs.dropLast ∨ xs.getLast? = some x := by
+  induction xs with
+  | nil => contradiction
+  | cons y ys ih =>
+    cases ys with
+    | nil => exact .inr (by rw [List.mem_singleton.mp h]; rfl)
+    | cons z zs =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact .inl (.head _)
+      exact (ih h).imp (fun hm => List.mem_cons_of_mem y hm) id
+
+private theorem ordinary_of_release {a : AState Ty} {es : List (Ev Ty)}
+    (hf : nodeFormed c a es = true) {pair : Loc Ty × Ty}
+    (h : pair ∈ (nodeReleases c a es).1) : ∀ e ∈ es, Ordinary e := by
+  unfold nodeFormed at hf
+  simp only [Bool.and_eq_true, and_assoc] at hf
+  intro e he ends
+  rcases end_or_earlier he with hm | hl
+  · have hnot := List.all_eq_true.mp hf.1 e hm
+    simp [ends] at hnot
+  have hn : (nodeReleases c a es).1.isEmpty = false := by
+    cases hr : (nodeReleases c a es).1 <;> simp_all only [List.not_mem_nil, List.isEmpty_cons]
+  have last := hf.2.1
+  rw [hl] at last
+  cases e <;> first | exact ⟨_, rfl⟩ | simp only [ends, hn] at last; contradiction
+
+omit [DecidableEq Ty] in
+private theorem own_names {prog : Program Ty} {b : Body Ty}
+    (hn : namesFormed prog = true) (hb : b ∈ prog) :
+    ∀ x, b.isOwn x = true → machineName x = false := by
+  intro x h
+  have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
+  unfold Body.isOwn Body.decl? at h
+  obtain ⟨_, hd, _⟩ := Option.map_eq_some_iff.mp (beq_iff_eq.mp h)
+  obtain ⟨p, hp, _⟩ := Option.map_eq_some_iff.mp hd
+  have hm : x ∈ (b.params ++ b.locals).map Prod.fst :=
+    List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some hp, by simpa using List.find?_some hp⟩
+  simpa using List.all_eq_true.mp hs x (List.mem_append_left _ (List.mem_append_left _ hm))
 
 end Occupancy
+
+open Occupancy in
+/-- STOR-3. The row leaves each listed value in place for cleanup. The
+separate distinctness clause is not needed to establish presence. -/
+theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedReleases := by
+  intro C P Ty _ _ R m st f fn j hr inputs store evs ends rel n run pw hm
+  obtain ⟨q, w⟩ := pw
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
+  have real := realizes_of_runs hr
+  obtain ⟨prem, ⟨strand, running⟩, point⟩ := hr
+  obtain ⟨fn', j', hpoint, step⟩ := realizes_at real running
+  rw [point] at hpoint
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpoint)
+  have runs : R.runs m st f fn j := ⟨prem, ⟨strand, running⟩, point⟩
+  unfold Realized.result at run
+  rw [run] at step
+  obtain ⟨ctx, a, node, atNode, acts, _⟩ := stepRealizes_ok step
+  obtain ⟨b, hb, ha, hn, rfl⟩ := nodeAt?_some atNode
+  have state := Realized.stateAt_of hb ha
+  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hb hn state i q w hi
+  have listed := List.mem_of_getElem? hl
+  obtain ⟨_, formed, _, _, _, rows, _, _, names, _⟩ := real
+  have ord := ordinary_of_release (nodeFormed_of_programFormed formed atNode) listed
+  have moves := inputs.2 m st f fn j runs b node hb hn ord store evs _ run
+  have bodyMem := List.mem_of_getElem? hb
+  have edge := List.all_eq_true.mp (List.all_eq_true.mp inputs.1 b bodyMem) node (List.mem_of_getElem? hn)
+  have nd := analysis_unique (tc := R.tc) (pr := R.pr fn) (b := b) (a := a) (j := j)
+    (List.getElem?_eq_some_iff.mp hn).choose (by rw [ha]; rfl)
+  let c := ctxAt R.tc (R.pr fn) b j
+  have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
+  have matched : Matched c (R.val m f) m.store f.act (RowEvent.accesses evs)
+      (nodeAccesses c a node.evs) := by
+    unfold stepActs at acts
+    exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp acts).1).2,
+      nodeAccessesUnderRow atNode rows⟩
+  have full := node_full c (R.val m f) m.store store f.act (own_names names bodyMem)
+    a 0 node.evs (RowEvent.accesses evs) (present f.act m.store) nd (fun x hx => live x state hx)
+    (running_event_not_rejected runs hb hn state) ord edge matched
+    (takes_of_fit (c := c) moves) (fun _ h => moved_parts run moves h) (run_present f.act run)
+  exact full.1 l t listed q hq
+
 end Kernel
