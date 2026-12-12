@@ -49,6 +49,25 @@ recorded second and the details upload took one second at the record's
 resolution. Both ran after timing. The compressed details artifact was 507
 bytes. These are observed costs for this hosted slice.
 
+## Failure controls
+
+The hosted controls ran the production workflow steps over one harness round
+with three sides and a fixed metric. Each row below compares the same input
+before and after isolating details errors from the timing verdict.
+
+| Injected condition | Earlier job | Revised job | Revised artifacts and warning |
+| --- | --- | --- | --- |
+| Unreadable file in the details directory | Failed with a timing CSV available | Passed | Valid timing CSV and staging warning |
+| Staged path moved before the details upload | Failed with a timing CSV available | Passed | Valid timing CSV and upload warning |
+| Nonnumeric timing metric | Failed | Failed | Timing error in the log |
+| Ordinary success | Passed | Passed | Both artifacts |
+
+Both revised CSVs from the details failure cases were downloaded and checked
+for three rows for round 1, one per side, with the expected `wall` value. The
+warning names the failed step, whose log records the underlying error.
+[Earlier run](https://github.com/Ming-Research/Whitefoot/actions/runs/49003864856) ·
+[Revised run](https://github.com/Ming-Research/Whitefoot/actions/runs/49004048456)
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
