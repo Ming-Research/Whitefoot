@@ -8,6 +8,7 @@
 #       The conformance walk, the one test that checks every manifest case,
 #       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
 #       beside it the verdict ledger's test over every N-th entry from the i-th.
+#       Walk 2/3 then runs the complete changed-path receipt coverage test.
 #   shard-tests.pl corpus receipts CARGO
 #       The proof-receipt test alone, over every case in one process.
 #   shard-tests.pl corpus rest CARGO
@@ -17,8 +18,8 @@
 # libtest has no shard option, so this uses its list and exact names. Every
 # shard checks that libtest reported as many results (passed, failed and
 # ignored) as it selected, so a name that matched no test, or one that matched
-# more, fails the shard instead of passing it with less coverage. The three
-# manifest-wide tests are named in full and must each be listed exactly once:
+# more, fails the shard instead of passing it with less coverage. The four
+# corpus-wide tests are named in full and must each be listed exactly once:
 # a renamed test stops the corpus parts instead of leaving them to run it twice
 # or not at all. A filter is always exact: a test whose name only contains one
 # of those names is neither skipped nor run by their parts.
@@ -37,6 +38,7 @@ my $usage = "usage: shard-tests.pl unit I/N CARGO | corpus walk-I/N CARGO | corp
 my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path';
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
 my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
+my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
 my @corpus_targets = ('--bins', '--test', '*');
 my @runner = ('--config', q{target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']});
 my @times = ('-Z', 'unstable-options', '--report-time');
@@ -186,20 +188,24 @@ sub run_corpus {
     my ($listing, $status) = $runner->(0, @test, '--', '--list', '--format', 'terse');
     return listing_failed($listing, $status) if $status;
     my @names = listed_names($listing);
-    for my $name ($walk, $receipts, $ledger) {
+    my @assigned = ($walk, $receipts, $ledger, $path_coverage);
+    for my $name (@assigned) {
         my $listed = grep { $_ eq $name } @names;
         $listed == 1 or die "test shards: corpus: the test '$name' is listed $listed times, expected once\n";
     }
     if ($part eq 'walk') {
-        return run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
+        my $walk_status = run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
             @test, '--', @times, '--exact', '--nocapture', $walk, $ledger);
+        return $walk_status if $walk_status || $index != 2 || $count != 3;
+        return run_selected($runner, 'corpus receipt path coverage', 1, undef,
+            @test, '--', @times, '--exact', $path_coverage);
     }
     if ($part eq 'receipts') {
         return run_selected($runner, 'corpus receipts', 1, undef,
             @test, '--', @times, '--exact', '--nocapture', $receipts);
     }
-    return run_selected($runner, 'corpus rest', scalar(@names) - 3, undef,
-        @test, '--', @times, '--exact', '--skip', $walk, '--skip', $receipts, '--skip', $ledger);
+    return run_selected($runner, 'corpus rest', scalar(@names) - scalar(@assigned), undef,
+        @test, '--', @times, '--exact', map { ('--skip', $_) } @assigned);
 }
 
 # The same orchestration against a stand-in for cargo and libtest, which
@@ -302,10 +308,9 @@ sub self_test {
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
 
-    # Corpus: the walk, receipt and ledger tests named in full, and a longer
-    # name that merely contains the walk's.
+    # Corpus-wide tests are assigned by exact name, including when another
+    # test name contains the assigned name.
     my $longer = "$walk" . '_with_more';
-    my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
     my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts", $path_coverage, "x::$path_coverage");
     %listing_of = (corpus => [@corpus]);
     @calls = ();

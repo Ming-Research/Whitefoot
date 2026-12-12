@@ -27,7 +27,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
@@ -138,6 +138,31 @@ impl BuildCache {
             self.receipts_missed.load(Ordering::Relaxed),
             self.receipts_keyless.load(Ordering::Relaxed),
         )
+    }
+
+    /// Keeps a batch's reads only if it had no receipts to publish.
+    pub(super) fn try_without_receipt_publication<T>(
+        &self,
+        check: impl FnOnce(&ReadOnlyProofReceipts<'_>) -> T,
+    ) -> Option<T> {
+        let receipts = ReadOnlyProofReceipts {
+            cache: self,
+            reused: AtomicU64::new(0),
+            missed: AtomicU64::new(0),
+            keyless: AtomicU64::new(0),
+            publication_attempted: AtomicBool::new(false),
+        };
+        let result = check(&receipts);
+        if receipts.publication_attempted.into_inner() {
+            return None;
+        }
+        self.receipts_reused
+            .fetch_add(receipts.reused.into_inner(), Ordering::Relaxed);
+        self.receipts_missed
+            .fetch_add(receipts.missed.into_inner(), Ordering::Relaxed);
+        self.receipts_keyless
+            .fetch_add(receipts.keyless.into_inner(), Ordering::Relaxed);
+        Some(result)
     }
 
     /// The payload of the complete record of `family` whose key material is
@@ -292,6 +317,38 @@ impl crate::semantic::ProofReceipts for BuildCache {
             self.receipts_missed.fetch_add(1, Ordering::Relaxed);
         } else {
             self.receipts_keyless.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Workers read the same receipts and keep their counts apart until they all
+/// finish. A worker cannot publish a receipt for another worker to read.
+pub(super) struct ReadOnlyProofReceipts<'cache> {
+    cache: &'cache BuildCache,
+    reused: AtomicU64,
+    missed: AtomicU64,
+    keyless: AtomicU64,
+    publication_attempted: AtomicBool,
+}
+
+impl crate::semantic::ProofReceipts for ReadOnlyProofReceipts<'_> {
+    fn load(&self, key: &[u8]) -> Option<Vec<u8>> {
+        let receipt = self.cache.load(PROOF_RECEIPTS, key);
+        if receipt.is_some() {
+            self.reused.fetch_add(1, Ordering::Relaxed);
+        }
+        receipt
+    }
+
+    fn store(&self, _key: &[u8], _receipt: &[u8]) {
+        self.publication_attempted.store(true, Ordering::Relaxed);
+    }
+
+    fn missed(&self, keyed: bool) {
+        if keyed {
+            self.missed.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.keyless.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

@@ -44,6 +44,7 @@ pub use packages::{
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
+use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
     ACTIVE_KERNEL_SPEC_HASH, BackendFailure, CanonicalLimits, CanonicalOutcome,
@@ -794,22 +795,50 @@ pub fn check_with_cache(
     limits: CompilerLimits,
     cache: &BuildCache,
 ) -> Result<(), CompilationFailure> {
-    with_checked_program_using(
+    check_with_proof_receipts(inputs, limits, cache)
+}
+
+fn check_with_proof_receipts(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    receipts: &dyn ProofReceipts,
+) -> Result<(), CompilationFailure> {
+    with_program_receipts(
         inputs,
         None,
         limits,
-        FrontEnd::Active(Some(cache)),
+        crate::RuleSet::Active,
+        Some(receipts),
         |_, _| Ok(()),
     )
 }
 
-#[cfg(test)]
+/// Checks each single-source input as its own program for the receipt corpus
+/// test. The caller keeps the cache free of outside writes until this returns.
+/// A batch that would publish receipts runs in input order on the writable
+/// cache, so each input can read what the preceding inputs recorded.
+#[doc(hidden)]
+pub fn check_receipt_batch(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: &BuildCache,
+) -> Vec<Result<(), CompilationFailure>> {
+    check_receipt_batch_using(inputs, limits, cache, || {})
+}
+
 fn check_receipt_batch_using(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
     cache: &BuildCache,
     mut retry_progress: impl FnMut(),
 ) -> Vec<Result<(), CompilationFailure>> {
+    if let Some(results) = cache.try_without_receipt_publication(|receipts| {
+        crate::in_parallel(inputs, |input| {
+            check_with_proof_receipts(std::slice::from_ref(input), limits, receipts)
+        })
+    }) {
+        return results;
+    }
     retry_progress();
     inputs
         .iter()
@@ -1694,7 +1723,11 @@ impl<'input> ModuleCheck<'input> {
                 .collect())
         };
         match prepared {
-            Some(canonical) => with_canonical_program_using(canonical, front.cache(), continuation),
+            Some(canonical) => with_canonical_program_using(
+                canonical,
+                front.cache().map(|cache| cache as &dyn ProofReceipts),
+                continuation,
+            ),
             None => with_checked_program_using(
                 &self.selected,
                 Some(graph.modules()),
@@ -3525,7 +3558,27 @@ fn with_checked_program_using<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
-    let rule_set = front.rule_set();
+    with_program_receipts(
+        inputs,
+        modules,
+        limits,
+        front.rule_set(),
+        front.cache().map(|cache| cache as &dyn ProofReceipts),
+        continuation,
+    )
+}
+
+fn with_program_receipts<T, F>(
+    inputs: &[SourceInput<'_>],
+    modules: Option<&[crate::ModuleRecord]>,
+    limits: CompilerLimits,
+    rule_set: crate::RuleSet,
+    receipts: Option<&dyn ProofReceipts>,
+    continuation: F,
+) -> Result<T, CompilationFailure>
+where
+    F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
+{
     let bundle = match modules {
         Some(modules) => SourceBundle::with_prelude_and_modules_under(
             inputs,
@@ -3537,7 +3590,7 @@ where
     }
     .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, front.cache(), continuation)
+    with_canonical_program_using(canonical, receipts, continuation)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's
@@ -3545,7 +3598,7 @@ where
 /// module verdict uses its original derivation rather than parsing again.
 fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
-    receipts: Option<&BuildCache>,
+    receipts: Option<&dyn ProofReceipts>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where

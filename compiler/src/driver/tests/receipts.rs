@@ -40,7 +40,10 @@ fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
         .map(|result| result.map_err(|failure| failure.to_string()))
         .collect::<Vec<_>>();
     assert_eq!(actual, expected_results);
-    assert_eq!(retry_counts, expected_counts, "the retry sees only its own writes");
+    assert_eq!(
+        retry_counts, expected_counts,
+        "the retry sees only its own writes"
+    );
 
     for input in &inputs {
         driver::check_with_cache(std::slice::from_ref(input), limits, &control)
