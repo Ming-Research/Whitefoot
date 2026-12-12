@@ -15,6 +15,7 @@ import Fixtures.CertificatesTesting
 import Fixtures.RelRead
 import Fixtures.Syntax
 import Fixtures.SyntaxStatementChecks
+import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
 import Fixtures.Invariants
@@ -48,6 +49,8 @@ import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
+import Fixtures.MemberSteps
+import Fixtures.MemberOrigins
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples

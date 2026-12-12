@@ -1,0 +1,445 @@
+import Fixtures.ConcurrencyLemmas
+
+/-! # Premises of the taken-member statement on the executable machine
+
+Each counterexample checks the premises separately and the exact failed step.
+A Boolean failure of the implication alone would also count an unrelated
+stuck member, and would repeat the search for the same isolated executions.
+-/
+
+namespace Probe.MemberSteps
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas
+
+/-- Former cover, kept only to reproduce the failed implications. A private
+view could witness a non-owned access and an unresolved view bypassed
+the exclusion of other members' roots. -/
+def oldMemberCover (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
+  m.trace.toList.all fun e =>
+    match e.kind with
+    | .access a =>
+      !y.isPrefixOf e.origin || ownRootB y a.place.root ||
+        ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+          (!a.writes || u.use.writes) && pathCoversB S k u a.place &&
+          (u.place.isNone || m.members.all fun (z, l) =>
+             !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root)
+    | _ => true
+
+def oldCover (S : Sites) (m : Machine Pt) : Bool :=
+  m.members.all fun (y, k) => oldMemberCover S m y k
+
+/-- The former obligation kept the orders and checked only this view. -/
+def oldObligations (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat) : Bool :=
+  (machinesOf c env n).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
+    (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
+      J.obligations ((S.view k.origin k.site).member k.index) != .proved ||
+        (alone c env.inOrder y 30 m₀').all fun m₁ => !stuckB c env.inOrder m₁ y && oldMemberCover S m₁ y k
+
+/-- Test the former execution premises on every prefix up to the exhibited machine,
+including the cover at that machine even when it is not final. -/
+def prefixesOk (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat) : Bool :=
+  (machinesOf c env n).all (fun m =>
+    siteChecks (fun _ _ _ _ => true) J S c m && rowsStayLocalAt c env m && handlesCountedAt m &&
+      cellsHoldAt c m && oldCover S m) &&
+    oldObligations J S c env n
+
+/-- The particular failed step, after the named successful steps. -/
+def failsAt (c : Script) (env : Env) (sched : List StrandId) (y : StrandId) (why : String) : Bool :=
+  match afterSteps c env sched with
+  | none => false
+  | some m =>
+    m.members.any (fun (s, k) => s == y && k.taken) &&
+      match stepStrand c env m y with
+      | .stop (.stuck msg) => msg == why
+      | _ => false
+
+def two : List (Member Path') := [{ accesses := [] }, { accesses := [] }]
+
+/-- The first member loops. The second member owns C and uses its value
+after an inner site. In order the inner writes leave 4. Overlapped, the
+copies hold 3 and 4 and the join adds them to 0. -/
+def innerWrites (body : ActId → Pt → Row Pt) (expected : Int) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("C", .owned (u8 0))])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.goto (1, 0)) ],
+  [ fun a => .finish (.overlap
+      [((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (2, 1)),
+    fun a => .read (v a "C") fun x =>
+      if heldSame (some x) (some (.owned (u8 expected))) then .finish (.ret none)
+      else .outside "unexpected sum" ],
+  [ fun a => body a (3, 1), fun _ => .finish (.ret none) ]
+]⟩
+
+def innerSites : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then .run two
+      else if o == [1] && n == 0 then .run [accumulatorView, accumulatorView]
+      else .run [],
+    place := fun o n _ q =>
+      if o == [1] && n == 0 && q == ["C"] then some (v ([1], 0) "C") else none }
+
+def addJudge := pathJudges (identities := ["add"])
+def badSum := innerWrites overwrite 4
+def goodSum := innerWrites (accumulateBy addCodes) 7
+def toJoin : List StrandId := [[], [1], [1, 0], [1, 0], [1, 1], [1, 1], [1]]
+
+#guard addJudge.runPermits [] && addJudge.runPermits two &&
+  addJudge.runPermits [accumulatorView, accumulatorView]
+#guard prefixesOk addJudge innerSites badSum takeAll 7
+#guard failsAt badSum takeAll toJoin [1] "unexpected sum"
+#guard (afterSteps badSum takeAll toJoin).any fun m =>
+  heldSame (m.store.get? (v ([1], 0) "C")) (some (.owned (u8 7)))
+#guard prefixesOk addJudge innerSites goodSum takeAll 7
+#guard obligationsSoundB addJudge innerSites goodSum takeAll 7
+#guard (afterSteps goodSum takeAll toJoin).any fun m => (stepBy goodSum takeAll m [1]).isSome
+#guard takenMembersDefined addJudge innerSites goodSum takeAll 7
+
+/-- The order lets the second member pass its nonwaiting host effect only
+after the first member takes its own. Alone it cannot get to the next row. -/
+def ordered : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (2, 1)), fun _ => .outside "after host" ]
+]⟩
+
+def inTurnOrder : Env := { memberOrder with overlap := fun _ _ => true }
+def privateSites : Sites := { oneSite two with place := fun _ _ _ _ => none }
+
+#guard (pathJudges).runPermits two && (pathJudges).runPermits []
+#guard prefixesOk pathJudges privateSites ordered inTurnOrder 3
+#guard failsAt ordered inTurnOrder [[], [0], [1]] [1] "after host"
+#guard !obligationsSoundB pathJudges privateSites ordered inTurnOrder.unordered 3
+
+/-- C belongs to the starter. The first member changes it before the
+second reads it. The failed row records no access. -/
+def changed : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => writeThrough a (.owned (u8 1)) (1, 1), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p fun x =>
+        if heldSame (some x) (some (.owned (u8 0))) then .finish (.ret none)
+        else .outside "changed C"
+      | _ => .outside "not a reference" ]
+]⟩
+
+def common (own : Bool) : List (Member Path') :=
+  [{ accesses := [{ wr ["C"] with own }] }, { accesses := [rd ["C"]] }]
+
+def claimedPrivate : Sites :=
+  { oneSite (common true) with
+    place := fun _ _ _ q => if q == ["C"] then some (v ([], 0) "C") else none }
+
+#guard (pathJudges).runPermits (common true) && !(pathJudges).runPermits (common false)
+#guard prefixesOk pathJudges claimedPrivate changed takeAll 3
+#guard failsAt changed takeAll [[], [], [0]] [1] "changed C"
+
+-- The same classification also admits two recorded writes in different
+-- members. The ordinary judgment denies the pair in the twoWriters fixture.
+def writers : Sites :=
+  { claimedPrivate with
+    view := fun o n =>
+      if o.isEmpty && n == 0 then
+        .run [{ accesses := [{ wr ["C"] with own := true }] }, { accesses := [wr ["C"]] }]
+      else .run [] }
+
+#guard (writers.view [] 0).permits pathJudges
+#guard prefixesOk pathJudges writers twoWriters takeAll 40
+#guard (explore twoWriters takeAll 80 (Machine.start twoWriters)).map
+  (fun ms => !ms.isEmpty && ms.all (oldCover writers)) == some true
+#guard !raceFree twoWriters takeAll
+
+-- With no view entries the pair judgment compares nothing. Both actual
+-- members get the default view and neither has its obligations proved.
+def noProof := pathJudges (unproved := fun _ => true)
+def missing : Sites := { privateSites with view := fun _ _ => .run [] }
+
+#guard noProof.runPermits [] && !noProof.runPermits two
+#guard prefixesOk noProof missing lateStuck takeAll 1
+#guard failsAt lateStuck takeAll [[]] [1]
+  "a read of a place that does not exist, holds no value or does not admit it"
+
+/-- A context receives x by value. The second member reads it by name.
+Only its successful row alone reveals the foreign access. -/
+def foreignRead : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 0))] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "x") (1, 1)), fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.hostNow (v a "a") (3, 1)),
+    fun a => .read (v ([0], 0) "x") fun h =>
+      if heldSame (some h) (some (.owned (u8 0))) then .finish (.hostNow (v a "b") (3, 2))
+      else .outside "foreign x",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def foreignOrder : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[2], [0], [2]] }, overlap := fun _ _ => true }
+
+def foreignSites : Sites :=
+  { oneSite [{ accesses := [] }, { accesses := [rd ["x"]] }] with
+    place := fun _ _ _ q => if q == ["x"] then some (v ([0], 0) "x") else none }
+
+#guard (foreignSites.view [] 0).permits pathJudges
+#guard prefixesOk pathJudges foreignSites foreignRead foreignOrder 4
+#guard failsAt foreignRead foreignOrder [[], [], [2], [0]] [2] "foreign x"
+#guard (afterSteps foreignRead foreignOrder [[], [], [2]]).any fun m =>
+  let solo := foreignOrder.inOrder.unordered
+  (stepBy foreignRead solo m [2]).isSome && !rowsStayLocalAt foreignRead solo m
+
+/-! ## Private bindings and a nested join's target -/
+
+def unresolvedWrite : Member Path' := { accesses := [{ use := .write, place := none }] }
+
+/-- Only the first member's path differs from the resolved ownGap view. -/
+def unresolvedGap : Sites :=
+  { ownGapSites with view := fun _ _ => .run (unresolvedWrite :: ownGapViews.drop 1) }
+
+#guard (unresolvedGap.view [] 0).permits pathJudges
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
+  sitesFaithfulAt pathJudges unresolvedGap ownGap m && !coveredInB ownGapSites m &&
+    oldCover unresolvedGap m && oldMemberCover unresolvedGap m [0] rootFirst
+-- This is the same racing execution checked by ownGap. Only the view
+-- supplied to the two cover checks above has changed.
+
+/-- The nested site accumulates C by addition. Its children contribute
+nothing. The outer sibling can consume C between launch and reduction. -/
+def noContribution (consume : Bool) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "C"))]), ((2, 0), [("r", .ref (v a "C"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .finish (.overlap [((3, 0), []), ((3, 0), [])]
+          [{ cell := p, family := .op (u8 0) addCodes }] (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ],
+  [ fun a => if consume then
+      .read (v a "r") fun h =>
+        match h with
+        | .ref p => .consume p fun _ => .finish (.ret none)
+        | _ => .outside "not a reference"
+    else .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def joinSites (outer : List (Member Path')) : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then .run outer
+      else if o == [0] && n == 0 then .run [accumulatorView, accumulatorView]
+      else .run [],
+    place := fun _ _ _ q => if q == ["C"] then some (v ([], 0) "C") else none }
+
+def lostTarget := noContribution true
+def lostSites := joinSites [{ accesses := [] }, { accesses := [wr ["C"]] }]
+def readyJoin : List StrandId := [[], [], [0], [1], [0, 0], [0, 1]]
+
+#guard (lostSites.view [] 0).permits addJudge && (lostSites.view [0] 0).permits addJudge
+-- Each machine on any path to this endpoint has a prefix of its trace.
+-- Consuming C before the inner launch gives a different event order.
+#guard (afterSteps lostTarget takeAll readyJoin).any fun last =>
+  (machinesOf lostTarget takeAll readyJoin.length).all fun m =>
+    !m.trace.toList.isPrefixOf last.trace.toList ||
+      (sitesFaithfulAt addJudge lostSites lostTarget m && rowsStayLocalAt lostTarget takeAll m &&
+        handlesCountedAt m && cellsHoldAt lostTarget m && coveredInB lostSites m)
+#guard obligationsSoundB addJudge lostSites lostTarget takeAll readyJoin.length
+#guard failsAt lostTarget takeAll readyJoin [0] "a reduced cell that holds no value"
+-- Including the reduction write in the outer view denies that pair.
+#guard !addJudge.runPermits [{ accesses := [wr ["C"]] }, { accesses := [wr ["C"]] }]
+
+def keptTarget := noContribution false
+def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
+
+#guard (keptSites.view [] 0).permits addJudge && (keptSites.view [0] 0).permits addJudge
+#guard prefixesOk addJudge keptSites keptTarget takeAll 7
+#guard obligationsSoundB addJudge keptSites keptTarget takeAll 7
+#guard (afterSteps keptTarget takeAll (readyJoin ++ [[0]])).any fun m =>
+  heldSame (m.store.get? (v ([], 0) "C")) (some (.owned (u8 5))) &&
+    coveredInB keptSites m && memberCoveredB keptSites m [0] rootFirst &&
+    !memberCoveredB lostSites m [0] rootFirst &&
+    (stepBy keptTarget takeAll m [0]).isSome
+
+/-! ## The cover, site and solo-step boundaries -/
+
+#guard (afterSteps changed takeAll [[], [], [0]]).any fun m =>
+  !coveredInB claimedPrivate m && !memberCoveredB claimedPrivate m [0] rootFirst
+#guard !premisesHold pathJudges writers twoWriters takeAll
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m => !coveredInB unresolvedGap m
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
+  !memberCoveredB unresolvedGap m [0] rootFirst
+#guard !sitesFaithfulAt noProof missing lateStuck (Machine.start lateStuck)
+#guard !obligationsSoundB pathJudges privateSites ordered inTurnOrder 3
+#guard !obligationsSoundB pathJudges foreignSites foreignRead foreignOrder 4
+
+def launch (n : Nat) : Script := ⟨[
+  [fun _ => .finish (.overlap (List.replicate n ((1, 0), [])) [] (0, 1)),
+   fun _ => .finish (.ret none)],
+  [fun _ => .finish (.ret none)]
+]⟩
+
+def fits (sv : SiteView Path') (n : Nat) : Bool :=
+  sitesFaithfulAt pathJudges { privateSites with view := fun _ _ => sv } (launch n)
+    (Machine.start (launch n))
+
+-- A singleton statement has no partner. An iteration always uses the
+-- loop's one view, independently of the number of iterations.
+#guard !fits (.run [{ accesses := [] }]) 1
+#guard !fits (.run two) 3
+#guard fits (.run two) 2
+#guard [0, 1, 3].all fun n =>
+  fits (.loop { accesses := [] }) n &&
+    fits (.certified { iteration := { accesses := [] }, steps := [], location := "loop" }) n
+
+/-- The raw step is available even when the effect must wait. When its
+turn arrives the successor includes the effect counts. -/
+def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool) : Bool :=
+  match stepStrand c env m y with
+  | .next n effects =>
+    stepInTurn env m y effects == turn &&
+      match stepBy c env m y with
+      | none => !turn
+      | some after => turn && Probe.Determinism.same after (commit n effects) &&
+          after.hostDone == n.hostDone + effects.count .host
+  | _ => false
+
+#guard (afterSteps ordered inTurnOrder [[]]).any fun m =>
+  nextAt ordered inTurnOrder m [1] false &&
+    (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
+      heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
+#guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
+
+#guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
+  (stepBy memberInput inputEnv.solo m [1]).any fun n =>
+    heldSame (n.store.get? (at' ([], 0) "A" 1)) (some (byOrigin [1] 0))
+#guard obligationsSoundB pathJudges (oneSite ownParts) memberInput inputEnv 2
+#guard (afterSteps keptTarget takeAll [[], [], [0]]).any fun m =>
+  match stepStrand keptTarget takeAll m [0] with
+  | .stop (.waits (.join [0, 0])) => true
+  | _ => false
+#guard (afterSteps keptTarget takeAll readyJoin).any fun m =>
+  nextAt keptTarget takeAll m [0] true &&
+    (stepBy keptTarget takeAll m [0]).any fun n => nextAt keptTarget takeAll n [0] true
+#guard (afterSteps lateRelease releaseCovered [[], [], [1]]).any fun m =>
+  nextAt lateRelease releaseCovered m [1] true &&
+    (stepBy lateRelease releaseCovered m [1]).any fun n =>
+      (n.strand? [1]).any (fun st => !st.pending.isEmpty) && nextAt lateRelease releaseCovered n [1] true
+
+/-! ## Two starts at the actual site and protection before a join -/
+
+/-- Run the one-cell child from each copy start until its return. The
+identity run determines the contribution. Compare the control, trace and
+non-cell store as well as the returned copies. -/
+def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Family)
+    (w : Option Held) (fuel : Nat := 4) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let finish := fun (s : Machine Pt) =>
+      (alone c takeAll.solo y fuel s).find? fun x => (x.strand? y).any (·.completed)
+    match finish m, finish { m with store := m.store.setRoot p.root w } with
+    | some u, some v =>
+      let a := u.store.get? p
+      let b := v.store.get? p
+      strandOptSame (u.strand? y) (v.strand? y) && u.trace == v.trace &&
+        sameStoreB (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
+        match family, m.store.get? p with
+        | .op identity combine, some (.owned z) =>
+          heldSame (some (.owned z)) (some (.owned identity)) &&
+            match a, w with
+            | some (.owned d), some (.owned start) => heldSame b (some (.owned (combine start d)))
+            | _, _ => false
+        | .mark constant, none =>
+          (heldSame a (some (.owned constant)) && heldSame b a) || (a.isNone && heldSame b w)
+        | _, _ => false
+    | _, _ => false
+
+def innerAdds (c : Script) := twoStarts c [[], [1]] [1, 1] (.op (u8 0) addCodes) (some (.owned (u8 3)))
+
+#guard !innerAdds badSum
+#guard innerAdds goodSum
+#guard twoStarts keptTarget [[], [], [0]] [0, 0] (.op (u8 0) addCodes) (some (.owned (u8 5)))
+#guard twoStarts markRelease [[], []] [0] (.mark heapMark) (some (.owned heapMark))
+#guard twoStarts markRelease [[], []] [1] (.mark heapMark) (some (.owned heapMark))
+
+/-- The launch check at one actual row. Use an explicit expected target
+and access kinds so a missing reduction cannot pass vacuously. -/
+def targetAt (c : Script) (S : Sites) (sched : List StrandId) (y : StrandId)
+    (p : Place) (kinds : List AccessKind) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    (m.strand? y).any fun st =>
+      match st.frames with
+      | f :: _ =>
+        match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        | .ok store _ (.overlap _ [cl] _) =>
+          let uses := cl.reductionAccesses st.reach
+          uses.map (·.kind) == kinds &&
+            uses.all fun a =>
+              a.place == p && localB [m.store] f.act st.reach.redirect p &&
+              a.defined store (if a.writes then st.writes else st.reach.holding) &&
+              m.members.all fun (z, k) =>
+                !k.taken || !z.isPrefixOf f.origin || accessCoveredB S m z k a
+        | _ => false
+      | [] => false
+
+def outerTarget (c : Script) (S : Sites) :=
+  targetAt c S [[], []] [0] (v ([], 0) "C") [.read, .write]
+
+#guard !outerTarget lostTarget lostSites
+#guard outerTarget lostTarget keptSites
+#guard outerTarget keptTarget keptSites
+#guard targetAt nestedAccumulation nestedSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
+#guard targetAt markRelease (oneSite markReleaseViews) [[]] [] (v ([], 0) "M") [.write]
+#guard !targetAt emptyCell (oneSite emptyCellViews) [[]] [] (v ([], 0) "C") [.read, .write]
+
+-- Hold the launch and the sibling's view fixed. Only the strength of
+-- the starter's access changes. Permission of the pair is separate.
+def targetSites (u : FootAccess Path') :=
+  joinSites [{ accesses := [u] }, { accesses := [wr ["C"]] }]
+
+def readOnlyTarget := targetSites (rd ["C"])
+
+def readOnlyCovers (kind : AccessKind) :=
+  (afterSteps lostTarget takeAll [[], []]).any fun m =>
+    accessCoveredB readOnlyTarget m [0] rootFirst { kind, place := v ([], 0) "C" }
+
+#guard readOnlyCovers .read
+#guard !readOnlyCovers .write
+#guard !outerTarget lostTarget readOnlyTarget
+#guard outerTarget lostTarget (targetSites (wr ["C"]))
+
+/-- The family of `addCodesLawful`, expected at both sites. -/
+def addFamily := Family.op (u8 0) addCodes
+
+def nestedAdd := nestedAccumulationWith 7 addFamily (accumulateBy addCodes)
+
+def addSites := joinSites [accumulatorView, accumulatorView]
+
+#guard targetAt nestedAdd addSites [[], []] [0] (copyPlace ([0], 0) 0) [.read, .write]
+-- In isolation the outer member takes six steps, running both children
+-- in order. Use the sequential entry value of each member as its other start.
+#guard twoStarts nestedAdd [[], []] [0] addFamily (some (.owned (u8 7))) 6
+#guard twoStarts nestedAdd [[], []] [1] addFamily (some (.owned (u8 10)))
+#guard twoStarts nestedAdd [[], [], [0]] [0, 0] addFamily (some (.owned (u8 7)))
+#guard twoStarts nestedAdd [[], [], [0]] [0, 1] addFamily (some (.owned (u8 8)))
+
+-- Inspect the inner join itself, before the sibling contributes 3.
+#guard (afterSteps nestedAdd takeAll [[], [], [0], [0, 0], [0, 0], [0, 1], [0, 1]]).any fun m =>
+  let copy := copyPlace ([0], 0) 0
+  heldSame (m.store.get? copy) (some (.owned (u8 0))) &&
+    (stepBy nestedAdd takeAll m [0]).any fun n =>
+      (stepEvents m n).any (fun e => e.kind == .access { kind := .write, place := copy }) &&
+      heldSame (n.store.get? copy) (some (.owned (u8 3))) &&
+      heldSame (n.store.get? (v ([], 0) "C")) (some (.owned (u8 7)))
+#guard exitOf (run nestedAdd) == some 13
+#guard exitOf (run nestedAdd takeAll) == some 13
+
+end Probe.MemberSteps

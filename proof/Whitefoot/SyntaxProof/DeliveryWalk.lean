@@ -149,7 +149,7 @@ theorem gw_inits : ∀ (f : Nat) (b : Bool) (n : Tree), giveWalk f b n = [] → 
       subst hp'
       have hvk' : v ∈ kids := hvk
       refine ⟨f, by have := size_le_sizeL hvk'; omega, ?_⟩
-      rw [if_pos (show ("let_stmt" == "let_stmt") = true from rfl)] at h2
+      rw [ite_eq_left (show ("let_stmt" == "let_stmt") = true from rfl)] at h2
       exact flatMap_nil.mp h2 v (List.mem_filter.mpr ⟨hvk', hvp⟩)
     · exact gw_inits f _ k (flatMap_nil.mp h4 k hk) (by have := size_le_sizeL hk; omega) m v hmk hv
 
@@ -175,7 +175,7 @@ theorem gw_of : ∀ (f : Nat) (b : Bool) (n : Tree), size n ≤ f → deliveries
       · rfl
       · have hp' : p = "let_stmt" := by simpa using hp
         subst hp'
-        rw [if_pos (rfl : true = true)]
+        rw [ite_eq_left (rfl : true = true)]
         refine flatMap_nil.mpr fun v hv => ?_
         obtain ⟨hvk, hvp⟩ := List.mem_filter.mp hv
         exact hj _ v (Desc.refl _) ⟨rfl, hvk, hvp⟩ f (by have := size_le_sizeL hvk; omega)
