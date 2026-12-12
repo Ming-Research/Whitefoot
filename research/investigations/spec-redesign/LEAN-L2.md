@@ -540,7 +540,14 @@ earlier form; `canonicalFloat` is the float piece's to correct (item 868).
   the initializers being the value forms bindings hold, a binding's paths
   taken over `initBranches`, the two judgments agree on all 4,742 reachable
   programs of the 9,352 generated, where the statement as written differs on
-  191 (`D2`, `D3`). The statement also takes a derived tree.
+  191 (`D2`, `D3`). The statement also takes a derived tree. Item 875's
+  review found it still false over tokens whose text is not their shape's:
+  IDENT admits a `lower` token of any text that is not a reserved word, so
+  an atomic statement whose two binding names are spelled `{` and `}` has
+  its first place as its first braced block. The path judgment reads that
+  block, while `breaksTo` and `deliveries` read every child, so the two
+  judgments differ both ways (`braceLoop` and `braceGive` in the fixture).
+  The statement now takes tokens raw formation gives, as `RenderLexes` does.
 - **A field step named by a mode word.** `let y = x .wrap;` derives, and
   its rendering `x.wrap` forms one OPNAME token and does not (`P1`). FORM-3
   reserves the six mode words from field binding, so a later stage rejects
@@ -761,6 +768,27 @@ The same checks on part L2's files as at ddef24355, over 3,359 cases, found
 no failing case either (run 48019300829, commit 055667f71, 47.7 s; and run
 48018489407, commit 03ebee357, which leaves out the counts and passed).
 
+Item 875 ran `DeliveryRecursionExact` as it fixed it ("Fixes to the shared
+statements") the same way: a throwaway commit, ef3303aa6, over the branch at
+a43ec794b (main at f24d7df5f merged), has `proof/Syntax.lean` evaluate the
+fixture's `checkDelivery` on every derived source record of every case of
+the overlay, the generated families `D2` and `D3` of
+`l2-proof-probes/L2Check2.lean` over the model's own definitions, and the
+statement as written on the witnesses `braceLoop` and `braceGive`. Run
+48530155664, 2026-12-10, stage `proof-syntax`, 8.8 s, which exits 1 to show
+its counts:
+
+| Evaluated on | Items | Reachable | Failing |
+| --- | --- | --- | --- |
+| each derived source record of the cases, 3,241 of 3,362 having one | 3,574 trees | | 0 |
+| `D2`, a value conditional whose then-block is one or two statements | 6,012 programs | 3,796 | 0 |
+| `D3`, the same in a loop | 3,340 programs | 946 | 0 |
+| the witnesses, by the statement as written | 2 trees | 2 | 2 |
+
+The fixed statement holds of both witnesses, whose tokens are not all
+shaped. Of the 4,742 reachable programs the recursion accepts 1,017 (896 and
+121), as many as the path judgment.
+
 The first such run (run 48005999477, over 29ce32ffb) was stopped at 900 s
 with nothing printed. It evaluated each joint at a node from the node
 alone, which costs a pass over the node's subtree and, for
@@ -969,6 +997,73 @@ against the stage's 10 s budget. The same run marked the statement proved
 before the proof existed. `proof-theorems` reported the missing
 `Kernel.loweringExact`.
 
+### Item 875's proof
+
+`SyntaxProof/Delivery.lean` proves `DeliveryRecursionExact` with no premise,
+from eight modules beside it, 4,348 lines in all against the guess of 1,800
+to 2,500:
+
+- `DeliveryGrammar`: what the kernel evaluates of the grammar data alone:
+  only `program` and `graph_segment` derive no token and no right-hand side
+  refers to either; a rank falls from a production to each production its one
+  child may be; a production that holds no statement refers to none that
+  does; the right-hand side of each production that holds a block, an arm or
+  a value form; and raw formation of `{` gives one punctuation token.
+- `DeliveryBasics`, `DeliveryShape` and `DeliveryWalk`: sizes, descendants,
+  `bracedBlocks` as a recursion over the children, the unfolding of GIVE-1's
+  functions at each production they distinguish, the structure `W` of the
+  statements, value forms and arms both judgments read, and the walks of
+  both judgments over a tree's descendants.
+- `DeliveryBlocks`, `DeliveryLeaves` and `DeliveryCore`: by induction over
+  `W`, a statement has a path that reaches its end exactly when `completes`
+  is false, a delivering path exactly when `deliveries` counts one, and a
+  path that breaks out to a loop exactly when `breaksTo` finds a break to it;
+  a block agrees where each statement before its last reaches its end, which
+  FN-11's reachability and the place of deliveries give.
+- `DeliveryTrees`: a derivation from `program` over shaped tokens gives every
+  node the children `W` states, and has at most fifteen times its tokens and
+  one nodes, so the fuel of GIVE-1's functions, its tokens and one times 128,
+  is more than twice its size.
+- `Delivery`: joins the two; that each value form a binding holds has a
+  delivering path, which a value form nested in it needs, comes by induction
+  on its size.
+
+The route differs from the table's in two places: the fuel is bounded by the
+grammar's ranks, not by the recognizer's steps, so no other piece's statement
+is a premise; and `blockPaths`, which keeps each outcome once, needed only
+core's `List.mem_eraseDups`.
+
+The fix of the statement ("Fixes to the shared statements") edits
+`SyntaxStatements.lean`, which every piece's proofs import, so over main's
+kept directory the branch rebuilds 74 of 285 modules (12 changed), the class
+`proof-build-cached`, and with them every merged piece's proofs. Throwaway
+commit 4642ac2cc, over the branch at e772c0e09 (main at 48dfda044 merged),
+replaces `.github/proof-check.sh` with a probe that builds main's `proof/` at
+48dfda044 and then the branch's over it, twice and alternately: run
+48556016961, 2026-12-10, a hosted AMD EPYC 9V74 of four processors with
+main's kept directory restored, over which main built nothing (0.6 s).
+Seconds of wall time, and the seconds the build log gives each job, summed
+(a sum over four processes, not wall time); the work's own jobs are its
+modules and `Fixtures/SyntaxStatementChecks`:
+
+| Build | Wall | Jobs | Job seconds | The work's own | The slowest jobs |
+| --- | --- | --- | --- | --- | --- |
+| the branch over main | 138.6 | 107 | 369.4 | 51.6 | `Select` 68.0, `Shape` 16.0, `Fixtures.DerivationOrderTesting` 15.0, `Fixtures.OwnershipCounterexamples` 15.0, `DeliveryCore` 12.0 |
+| main over the branch | 132.9 | 83 | 323.8 | 10.5 | `Select` 64.0, `Fixtures.OwnershipCounterexamples` 16.0, `Fixtures.DerivationOrderTesting` 15.0, `Shape` 14.0, `Fixtures.DerivationTesting` 10.0 |
+| the branch over main again | 133.7 | 83 | 328.8 | 8.9 | `Select` 66.0, `Shape` 16.0, `Fixtures.OwnershipCounterexamples` 16.0, `Fixtures.DerivationOrderTesting` 14.0, `Fixtures.Chapter6` 10.0 |
+
+The first build is the merge's: the second found the outputs of the modules
+main lacks from the first, whose inputs were the same again. The row
+`proof-build-cached` is 75 s on the EPYC 9V74, so the change overruns it by
+64 s; the edit of one statement makes the build 85 to 88 % as long as main's
+from nothing on that class (156.8 and 160.4 s at 7d2b357c2, above). Without
+the edit the branch would rebuild the 47 modules under the root and its own,
+which would fit (a guess: case i of
+`research/investigations/test-economy/proof-build-cache.md` rebuilt 48 in
+35.9 s on the Xeon 8573C). Counted by modules the build is not wide; by their
+source lines it is 24 % of the model. A raise or another handling is the
+owner's, asked in item 875.
+
 ### Item 877's proof
 
 `renderParseInverse_of` in `SyntaxProof/RenderInverse.lean` proves
@@ -1052,3 +1147,17 @@ Item 504 made these after the probes:
   each outcome, a count of deliveries and an end, once: the judgments read
   only which outcomes occur, so no statement's truth changes, and the
   fixture judges a block of 40 such conditionals (`manyWays`).
+
+Item 875 made this one:
+
+- `DeliveryRecursionExact` held of any token texts, and a derivation whose
+  atomic statement names its two bindings `{` and `}`, tokens of shape
+  `lower` that raw formation never gives, falsifies it: the fixture's
+  `braceLoop` is rejected by the recursion and accepted by the path
+  judgment, and `braceGive` the other way. It now takes
+  `∀ x ∈ t.tokens, x.shaped = true`, the premise of `RenderLexes`, and
+  `checkDelivery` with it. `LexShaped` gives the premise of every record's
+  tokens, so no source leaves the statement. The other fix, `breaksTo` and
+  `deliveries` reading only the blocks the path judgment reads, would change
+  `Delivery.lean`, which the machine and the construct rows import, for
+  inputs no source gives.
