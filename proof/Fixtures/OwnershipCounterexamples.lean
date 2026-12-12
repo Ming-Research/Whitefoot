@@ -1528,6 +1528,21 @@ def shellOfKeeper : Lowered :=
 #guard !cells.drop "Keeper"
 #guard dropOrOwner shellOfKeeper (0, 1)
 
+/-- The sole payload of a declared nodrop enum, under its variant fact. -/
+def shellOfParcel : Lowered :=
+  { prog := [{
+      locals := [("e", "Parcel", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "b" (.leaf (mv (at_ "e" [.payload 0 0]))), .scopeExit []] [2],
+        nd [.scopeExit [["e", "b"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+#eval expectEq "shellOfParcel: the model's rejections and accepted release types"
+  (rejectionsOf shellOfParcel, if premisesHold shellOfParcel then releaseTypes shellOfParcel (0, 1) else [])
+  (["PROV-7 at node 1"], [])
+
 /-! ## Places the overlap judgment separates that select overlapping storage
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

@@ -432,6 +432,29 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
+/// Refining the variant permits naming the payload. The declaration's
+/// consumption obligation still belongs to the whole enum.
+#[test]
+fn a_payload_move_cannot_discharge_a_declared_nodrop_owner() {
+    let source = br#"nodrop enum Parcel {
+  Packed(value: Box<u64>);
+}
+
+fn take(parcel: Parcel) -> result: Box<u64> pure {
+  match &parcel {
+    Packed(..) => {
+      return move parcel.Packed.value;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_rule_at(source, SemanticRule::Prov6, "parcel.Packed.value");
+}
+
 /// [OWN-1, WIN-3] permits taking the affine payload and killing its own
 /// enum root. Until active-variant residual release is implemented, that
 /// specified form is a compiler capability stop, never an element-move rule.

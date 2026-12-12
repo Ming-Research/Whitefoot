@@ -74,6 +74,7 @@ def rows : List TRow := [
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
   { name := "Guard", drop := false, fields := ["Box<u64>"] },
+  { name := "Parcel", drop := false, variants := [["Box<u64>"]] },
   { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
