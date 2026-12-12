@@ -107,6 +107,21 @@ while (my $line = <$in>) {
     $kept{$2} = $1;
 }
 
+# Identifier ranges from Lean 4.35.0's Init/Meta/Defs.lean.
+# Copyright (c) 2019 Microsoft Corporation. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+# https://github.com/leanprover/lean4/blob/v4.35.0/src/Init/Meta/Defs.lean#L89-L130
+my $letter_like = join '', qw(
+    \x{c0}-\x{d6}\x{d8}-\x{f6}\x{f8}-\x{17f}
+    \x{391}-\x{39f}\x{3a1}-\x{3a2}\x{3a4}-\x{3a9}
+    \x{3b1}-\x{3ba}\x{3bc}-\x{3fb}\x{1f00}-\x{1ffe}
+    \x{2100}-\x{214f}\x{1d49c}-\x{1d59f}
+);
+my $subscript = '\x{2080}-\x{2089}\x{2090}-\x{209c}\x{1d62}-\x{1d6a}\x{2c7c}';
+my $id_first = qr/[A-Za-z_$letter_like]/;
+my $id_rest = qr/[A-Za-z_0-9'!?$letter_like$subscript]/;
+my $name_dot = qr/\.(?=$id_first|\x{ab})/;
+
 sub skip_header_space {
     my ($source) = @_;
     while (1) {
@@ -124,7 +139,7 @@ sub skip_header_space {
 
 sub header_keyword {
     my ($source, $keyword) = @_;
-    return 0 unless $$source =~ /\G\Q$keyword\E(?![\w\p{N}!?'.])/gc;
+    return 0 unless $$source =~ /\G\Q$keyword\E(?!$id_rest|$name_dot)/gc;
     skip_header_space($source);
     return 1;
 }
@@ -144,9 +159,9 @@ sub header_imports {
         last unless header_keyword(\$source, 'import');
         header_keyword(\$source, 'all');
         my @parts;
-        while ($source =~ /\G(?:\x{ab}([^\x{bb}]*)\x{bb}|([[:alpha:]_\x{2100}-\x{214f}][\w\p{N}!?']*))/gc) {
+        while ($source =~ /\G(?:\x{ab}([^\x{bb}]*)\x{bb}|($id_first$id_rest*))/gc) {
             push @parts, $1 // $2;
-            last unless $source =~ /\G\./gc;
+            last unless $source =~ /\G$name_dot/gc;
         }
         last unless @parts;
         push @paths, encode_utf8(join('/', @parts) . '.lean');
