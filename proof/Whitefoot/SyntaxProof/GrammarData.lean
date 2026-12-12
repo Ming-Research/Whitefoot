@@ -136,7 +136,7 @@ theorem terms_eq : grammarTerms = termsLit := by
 theorem index_read (d : α) : ∀ (xs : List α), xs.Nodup → ∀ i, i < xs.length →
     listIndex (xs.getD i d) xs = i
   | [], _, _, h => by simp at h
-  | _ :: _, _, 0, _ => by simp [List.getD_cons_zero, listIndex]
+  | _ :: _, _, 0, _ => by simp [listIndex]
   | x :: xs, nd, i + 1, h => by
     obtain ⟨absent, tail⟩ := List.nodup_cons.mp nd
     have hi : i < xs.length := Nat.lt_of_succ_lt_succ h

@@ -912,6 +912,79 @@ by comparing two equal terms; every other lemma about the copies holds with
 rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
 `chooseArm` or `derive` can go through the same equations.
 
+### Item 869's grammar data
+
+`SyntaxProof/GrammarDataKernel.lean` compares the lowered rules with
+`rulesLit` read back through the nonterminal and terminal tables. It checks
+the range of every index and the order of first occurrences on numbers.
+`SyntaxProof/GrammarData.lean` proves that reading a table without duplicates
+commutes with erasing later occurrences of in-range indices and that
+`listIndex` recovers each index. This gives the model's two tables and
+recovers the indexed rules. For the overlap masks, the kernel checks each
+fixed atom's one token once, then uses its shape and text at that index.
+The proof transfers membership by `satisfies_of_shape_text`.
+
+The native checks of this statement are the six guards in
+`Fixtures/SyntaxStatementChecks.lean`. None depends on the source of a
+case. On 2026-12-12, run 48961545575 at c9d1137b4 built the guards and
+judged 3,362 cases with no syntax differences. Only the theorem table
+failed when it required `grammarDataLiteral` before the proof was added.
+Run 48963386649 at c1a6d74d7 passed the check `proof`.
+
+Time of each `decide +kernel` command in milliseconds, measured with
+`#ms` as in `l2-proof-probes/L2Ms.lean`, with asynchronous elaboration off.
+Run 48963384137 (f4917da5e, Xeon 6975P-C, 2026-12-12) reported the times
+as Lean errors. These are the commands of c1a6d74d7, copied into a fixture.
+
+| Check | ms |
+| --- | ---: |
+| `ruleFields` | 3,930 |
+| `namesSorted` | 2,292 |
+| `termsDistinct` | 2,357 |
+| `ruleBounds` | 285 |
+| `nameOrder` | 1,591 |
+| `termOrder` | 725 |
+| `reserved_eq` | 2,937 |
+| `productions_eq` | 3,821 |
+| `starts_eq` | 140 |
+| `count_eq` | 8 |
+| `atoms_eq` | 1,024 |
+| `masks_eq` | 6,779 |
+
+The sum was 25.889 s, above the aim of about 20 s. The direct check of
+distinct names took 11.806 s in run 48961548246 (b0273080a, Xeon 6975P-C).
+On the same runner within run 48962238242 (155d17687, EPYC 7763), the
+direct check took 13.729 s and checking a permutation and adjacent
+`String.lt` comparisons took 22.163 s. Two changes gave the check above.
+In run 48962982411 (502694a0c, Xeon 6975P-C), adjacent comparisons alone
+took 5.951 s on characters and 2.284 s on UTF-8 bytes. Strict byte order
+suffices for distinctness. In run 48963384137, checking the permutation
+by distinctness, bounds and membership of every index took 6.185 s,
+checking just length and bounds 0.020 s. The proof derives distinct indices
+from distinct names and coverage from length and bounds.
+
+Build times in seconds, run 48963843126 (4719537d1, Xeon 6975P-C,
+2026-12-12). After the ordinary checks the probe built main (4640f1df1)
+from nothing and the branch (c1a6d74d7) over it in the same directory,
+then repeated the pair in a fresh directory. All four builds succeeded.
+The probe exited 1 to show the times. Lake reports the two modules' jobs
+individually, including elaboration. Their sums include the object and
+dynamic library jobs.
+
+| Pair | Main from nothing | Branch over main | GrammarDataKernel | GrammarData | Both modules, summed jobs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 251.93 | 73.03 | 24 | 9.4 | 33.775 |
+| 2 | 257.32 | 74.03 | 25 | 9.5 | 34.875 |
+
+The incremental builds fit the 100 s `proof-build-cached` budget. Main
+alone exceeded the 205 s `proof-build` budget both times. Adding the two
+modules' job times to main gives about 285.7 and 292.2 s. This estimate
+counts the entire build of the changed module and ignores parallelism.
+The comparison for a raise is a cold build of the branch in the ordinary
+sequence of stages, against its runner's `proof-build` budget. A build
+within that budget would give no grounds for a raise on that CPU from
+that run.
+
 ### Item 871's certificates
 
 `SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
