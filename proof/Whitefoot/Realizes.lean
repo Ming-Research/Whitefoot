@@ -516,13 +516,65 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
   | _ => false
 
-/-- Whether a reference argument naming the place `p`, of type `tp`, is one a
-reference parameter of type `tk` takes: two references agree in kind exactly
-when they are of one kind with one referent or element type [TYPE-8], so the
-place is of the parameter's type, or the argument forms a range
-(`RPlace.formsRange`) of the parameter's element type. -/
+/-- The element type for a reference holding selected elements [TYPE-7,
+TYPE-12]. Such a reference admits offsets and slices. A type that admits
+window parts, pages or segments instead needs a single storage descriptor,
+even when the selection is empty. -/
+def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  if tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true then none else tc.elem t
+
+/-- A reference formation or argument agrees with its declaration [TYPE-8].
+A page, segment or slice retains the base type in `stepTy`, so even equal
+types must pass the range check when the place forms a range [REF-4]. -/
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
-  tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
+  if p.formsRange then (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
+  else tp == tk
+
+/-- The root of a path selecting slots [REF-1]. A written reference goes
+through its binding. A direct entry target requires a parameter reached
+by the row [EFF-1]. Its mode must come from the same first declaration
+as its type in `Body.placeTy`. -/
+def slotRootTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root with
+  | .binding x => b.isOwn x || (b.isRef x && p.steps.head? == some .deref)
+  | .refParam x => b.inRow x && (b.params.find? (·.1 == x)).map (·.2.2) == some .ref
+  | .constant x => b.consts.any (·.1 == x)
+  | .state _ => false
+
+/-- A field of a struct, or a payload field of the selected variant,
+with a declared type [TYPE-2]. -/
+def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
+  (tc.elem t).isNone && (stepTy tc t s).isSome &&
+    match s with
+    | .field _ => (tc.variants t).isEmpty
+    | .payload .. => true
+    | _ => false
+
+/-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
+A page, segment or window part needs its own storage descriptor
+[REF-4, TYPE-10]. Within elements already selected an index or a new
+range uses offsets alone [TYPE-8]. -/
+def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : Bool :=
+  let base := p.take n
+  match b.placeTy tc base, p.steps[n]? with
+  | some t, some s =>
+    let descriptor (u : Ty) (supported : Bool) :=
+      (tc.elem t).isSome && t == u && (supported && !base.steps.getLast?.any StepR.selectsElems)
+    match s with
+    | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
+    | .field _ | .payload .. => fieldStepTyped tc t s
+    | .measure _ => n + 1 == p.steps.length
+    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || t == u)
+    | .page u _ => descriptor u (decide (0 < tc.pageSize t))
+    | .segAll u | .segment u _ => descriptor u (tc.segmented t)
+    | .part u _ => descriptor u (tc.window t)
+  | _, _ => false
+
+/-- Slot paths have a typed root and every prefix leads to the type
+used by its next step. Other places need no slot judgment. -/
+def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  !p.steps.any StepR.isSlot ||
+    (slotRootTyped b p && (List.range p.steps.length).all (slotStepTyped tc b p))
 
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
@@ -548,7 +600,8 @@ variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8]; and a creation's
 binding of a type that holds a handle, the type of the handle a creation
-gives [EXEC-2]. -/
+gives [EXEC-2]. An end take names its window and implicitly selects
+the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -574,8 +627,14 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
-    | some (t, .ref), some tb => tyAgrees tc (base.extend [.range tb lo hi]) tb t
+    | some (t, .ref), some tb =>
+      let p := base.extend [.range tb lo hi]
+      stepsTyped tc b p && tyAgrees tc p tb t
     | _, _ => false
+  | .pop base _ =>
+    match b.placeTy tc base with
+    | some t => stepsTyped tc b (base.extend [.part t .last])
+    | none => false
   | .selectRef p v bs =>
     match b.placeTy tc p with
     | some tp =>
@@ -590,19 +649,29 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | none => false
   | _ => true
 
-/-- Whether every event of every function of a program is typed as its
-callee's signature says and as the bindings it binds are declared
-(`evTyped`): the part of the typing of calls, returns, formations and
-creations [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2] a run needs, so that the
-value a call's destination receives, the places a reference parameter or
-variable selects, and the handle a creation's binding receives, are of the
-types the callee and the body declare. Part L6 judges it; here it is a premise
-of `RealizesProgram`. -/
+/-- Each event agrees with the callee's signature and its bindings'
+declarations (`evTyped`) [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2].
+The steps of every place the event names, including a value operand,
+carry the required storage types (`stepsTyped`). Part L6 supplies both
+facts to `RealizesProgram`. -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
-    | some b => b.nodes.all fun node => node.evs.all (evTyped tc prog fn b)
+    | some b => b.nodes.all fun node => node.evs.all fun e =>
+        evTyped tc prog fn b e && e.places.all (stepsTyped tc b)
     | none => true
+
+/-- The event and each of its operands are typed at the same program point. -/
+theorem callsTyped_at {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
+    evTyped tc prog fn b e = true ∧ ∀ p ∈ e.places, stepsTyped tc b p = true := by
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  unfold callsTyped at ht
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
+  simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
+  exact h node hn e he
 
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
@@ -1030,8 +1099,9 @@ temporary, which a location of the call's reference argument selects
 value the step itself read or consumed, written unchanged, as a transfer
 moves an argument into a parameter [FN-10]. A step of another node writes
 no reference it read: a tail call passes the reference its argument's place
-names, not another its node read. Locations are concretized in the store
-before the step, where the formation reads them. -/
+names, not another its node read. Static locations are concretized in the
+store before the step. `boundRefsHeld` checks the actual selections in
+binding order. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
@@ -1068,24 +1138,35 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
     | .access .. => true
 
-/-- The run-time resolution of a written place [REF-1]: the referent step
-through a local reference variable is replaced by what the variable holds, a
-plain reference's place or a range reference's elements, captured when it was
-formed, so an index the formation read is never read again; every other step
-selects by the values its own symbols take in this step, `val`. -/
-def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
-    (p : RPlace Ty) : Option Sel :=
+/-- The selection a reference holds: its place, or its base and elements. -/
+def Held.sel? : Held → Option Sel
+  | .ref q => some (.one q)
+  | .range b es => some (.elems b es)
+  | _ => none
+
+/-- Resolve a written place [REF-1] with earlier bindings of this node,
+newest first. A binding captures its selection, including a range's base
+and ordered elements. Only a name not yet bound in this node reads its entry reference.
+An earlier binding whose resolution failed shadows that reference too. -/
+def resolvePlaceWith (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) : Option Sel :=
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
       let start : Option Sel :=
-        match st.root? (.binding act r) with
-        | some (.ref q) => some (.one q)
-        | some (.range b es) => some (.elems b es)
-        | _ => none
+        match refs.lookup r with
+        | some sel => sel
+        | none => (st.root? (.binding act r)).bind Held.sel?
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
+
+/-- The run-time resolution of a written place in the given store [REF-1].
+A referent step through a reference variable uses its captured selection.
+Only the remaining steps evaluate their own symbols under `val`. -/
+def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace Ty) : Option Sel :=
+  resolvePlaceWith tc b val st act [] p
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1097,10 +1178,14 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
 
-/-- The place the last of a node's events that binds reference variable `x`
-forms (`Ev.formedPlace`). -/
-def formedAt (c : Ctx Ty) (x : String) (evs : List (Ev Ty)) : Option (RPlace Ty) :=
-  ((evs.filter (·.boundRefs.contains x)).getLast?).bind (Ev.formedPlace c x)
+/-- Capture each binding in source order [REF-1]. All payload binders of
+one selection read the same earlier bindings. A later rebinding leaves
+the selections already captured through that name unchanged. -/
+def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
+    List (String × Option Sel) :=
+  evs.foldl (fun refs e =>
+    let resolveAtEvent := resolvePlaceWith c.tc c.body val st act refs
+    (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1111,24 +1196,22 @@ def Held.selects : Held → Sel → Bool
 
 /-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
 holds, in the store `store` the step leaves, a reference that one of the
-locations it is bound to selects in the store `st` before the step, where the
-formation reads them, and that is exactly what the run-time resolution of the
-place its last binding event forms selects there (`resolvePlace`,
-`formedAt`) [REF-1]. A step that writes a value in its place records no
+locations it is bound to selects in the store `st` before the step, and that
+is exactly the selection captured at its last binding (`formedRefs`)
+[REF-1]. A step that writes a value in its place records no
 reference, so `refBindsMatch` alone does not judge it; and a location may be a
 loop head's cover, which selects every place under its anchor and no length,
 so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
+  let refs := formedRefs c val st act evs
   (evs.flatMap Ev.boundRefs).all fun x =>
     match store.root? (.binding act x), boundTargets c x st0 evs with
     | some h, some ls =>
       (match h.targets with
        | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
        | none => false) &&
-      (match formedAt c x evs with
-       | some p => (resolvePlace c.tc c.body val st act p).any h.selects
-       | none => true)
+      (refs.lookup x).join.any h.selects
     | _, _ => false
 
 /-- Whether, after a step whose node makes a self-tail call, each argument
@@ -1156,22 +1239,29 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       | _ => true
   | none => true
 
-/-- Whether a call's argument values are the event's arguments, against the
-callee's parameter types: an owned argument's an owned value of its
-parameter's type's shape (`fitsTy`), and a reference argument's a reference
-one of its locations selects, in the state `sa` before the event and the store
-before the step [REF-1]. -/
-def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AState Ty) :
+/-- An owned argument fits its parameter's type. A reference argument must
+match a bounded static location in the input store `st` and hold the
+selection of the actual argument at the call [REF-1, REF-4]. A cover can
+include storage and its elements, so the parameter must also admit a
+range when one is passed [TYPE-7]. A join can give the argument several
+locations. Resolve it in the store the row leaves,
+as in `tailArgsHeld`, so a binding made earlier in this node takes effect.
+The call ends the row and `programArgsApart` keeps consumed arguments apart
+from the reference. -/
+def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
   | t :: ts, .own _ :: as, h :: hs =>
     (match h with
      | .owned v => fitsTy c.tc t v
-     | _ => false) && argsMatch c val st act sa ts as hs
-  | _ :: ts, .ref p :: as, h :: hs =>
+     | _ => false) && argsMatch c val st store act sa ts as hs
+  | t :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
-     | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
-     | none => false) && argsMatch c val st act sa ts as hs
+     | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
+         (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
+     | none => false) &&
+      (resolvePlace c.tc c.body val store act p).any h.selects &&
+      argsMatch c val st store act sa ts as hs
   | _, _, _ => false
 
 /-- The declared types of a function's parameters. -/
@@ -1205,7 +1295,7 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`). -/
-def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
+def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   let entries := fun (f : Nat) (args : List (String × Held)) =>
@@ -1214,13 +1304,13 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
     | none => false
   match ctl, evs.getLast? with
   | .call _ args _ _, some (.call f eargs _ _ false) =>
-    argsMatch c val st act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
+    argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
   | .call _ args _ _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
-         argsMatch c val st act sa ts eargs (rest.map (·.2))
+         argsMatch c val st store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | _, _ => true
 
@@ -1275,19 +1365,14 @@ def transferLeaves (c : Ctx Ty) (st store : Store) (act : ActId) (evs : List (Ev
       | none => true
   | _ => true
 
-/-- The selection a reference holds: its place, or its base and elements. -/
-def Held.sel? : Held → Option Sel
-  | .ref q => some (.one q)
-  | .range b es => some (.elems b es)
-  | _ => none
-
 /-- Whether a selection a reference of type `t` holds is of `t`'s shape but at
 the places of `holes` (`holdsFitExcept`): a reference's place holds a value of
-type `t`, and each element of a range a value of `t`'s element type. -/
+type `t`, and a range requires a type admitting selected elements
+(`TypeCells.rangeElem?`) with a fitting value at each element. -/
 def selFitsExcept (tc : TypeCells Ty) (store : Store) (holes : List Place) (t : Ty) : Option Sel → Bool
   | some (.one q) => holdsFitExcept tc store t q holes
   | some (.elems _ es) =>
-    match tc.elem t with
+    match tc.rangeElem? t with
     | some e => es.all fun q => holdsFitExcept tc store e q holes
     | none => false
   | none => false
@@ -1368,14 +1453,18 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
 /-- Whether a step's own actions are its node's accesses and control,
 judged against the state `st0` on entry to the node. A claim [SHARE-3]
 cannot stand for a reference formation [REF-1] or write a reference.
-Check what it wrote even if the binding leaves scope in this row. -/
+Check what it wrote even if the binding leaves scope in this row. A claim
+that writes nothing still cannot bind a reference parameter at a transfer
+[FN-10]. Its old binding may have ended even if the target is unchanged. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   (evs.all fun
     | .access a value =>
       !a.claim || ((value.bind Held.targets).isNone &&
-        !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x))
+        !(node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) ||
+          (node.transfers && c.body.params.any fun (x, _, mode) =>
+            mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
@@ -1394,7 +1483,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
     boundRefsHeld c val st act st0 node.evs store &&
-    callArgsMatch c prog val st act st0 node.evs evs ctl &&
+    callArgsMatch c prog val st store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
@@ -1488,16 +1577,18 @@ def storedLen : Owned → Option Nat
   | _ => none
 
 /-- The cells of the type property table chapter 7 reads are lawful
-[TYPE-12]: the subscript cells (`LawfulSubscripts`); a type whose row gives a
-range kind, is paged or is a run of segments has an injective slot map, so
-that the elements a range, a page, a segment or `all` selects are distinct
-slots; a segment's extent in a run of segments of [WIN-1]'s shape lies
-within its `len` [OP-4]; and no primitive type is a handle [TYPE-1], so that
-a value of a primitive type owns nothing, as the program's form reads one
-where a primitive binding is left live or written over (`scopesClosed`,
-`resultsLandDead`). Part L3, which models the table, discharges it. -/
+[TYPE-12]: every offset within capacity maps inside it, even for a cell
+that promises no injectivity (`LawfulSubscripts` governs injectivity).
+A type whose row gives a range kind, is paged or is a run of segments
+has an injective slot map, so that the elements a range, a page, a
+segment or `all` selects are distinct slots. A segment's extent in a
+run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
+No primitive type is a handle [TYPE-1], so a primitive value owns
+nothing where a binding stays live or is overwritten (`scopesClosed`,
+`resultsLandDead`). Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
+  (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
@@ -1505,12 +1596,24 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
       ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false)
 
+omit [DecidableEq Ty] in
+/-- The capacity bound supplied by the type table, independent of injectivity. -/
+theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (he : (tc.elem t).isSome = true) (head cap i : Nat) (hi : i < cap) :
+    (tc.subscript t).slot head cap i < cap := h.2.1 t he head cap i hi
+
+omit [DecidableEq Ty] in
+/-- A primitive type cannot be a handle type [TYPE-1]. -/
+theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2 t ht
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
 meet, whose controls write results only over places that own nothing and
-whose rows name only reference parameters (`programFormed`), whose calls keep a consumed argument apart from the others
-(`programArgsApart`), are typed as their callees' signatures say
-(`callsTyped`), pass a self transfer only its reference parameters' places
+whose rows name only reference parameters (`programFormed`), whose calls
+keep a consumed argument apart from the others
+(`programArgsApart`), whose events and place steps are typed (`callsTyped`),
+whose calls pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
