@@ -492,13 +492,14 @@ statements read of code:
   gives (`stepLeaves`); every reference it holds or passes is selected with
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
-  - every reference it writes into a whole root is a binding of the step's
-    own activation and is one of three: a reference variable an event of the
-    node binds, which a location the variable is bound to selects in the
-    store before the step; a self-tail call's argument temporary, which a
-    location of the call's reference argument selects; or, at a transfer's
-    node alone, a value the step read or consumed, written unchanged
-    (`refBindsMatch`);
+  - every reference written into a whole root belongs to the step's own
+    activation. Each source binding requires one record in order, including
+    bindings overwritten in the same node (`refBindsMatch`). Its selection
+    must match both a bounded location just after the event and the exact
+    place or range captured through the preceding bindings (`nodeCaptures`).
+    The other records are self-tail argument temporaries selected by their
+    arguments' locations or, at a transfer, unchanged copies of references
+    read or consumed in the step (`transferBindMatches`).
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
     the store the step leaves (`tailArgsHeld`, `resolvePlace`) [REF-1,
@@ -508,10 +509,13 @@ statements read of code:
     step, a reference that one of the locations it is bound to selects in the
     store before the step. It must also match the selection its last
     binding captured after the node's earlier bindings (`boundRefsHeld`,
-    `resolvePlaceWith`, `formedRefs`). A step that writes a value in place of the
-    reference records none, so `refBindsMatch` alone does not judge it, and a
-    loop head's cover selects every place under its anchor and no length, so
-    the location alone does not fix the reference;
+    `resolvePlaceWith`, `formedRefs`). A loop head's cover admits every
+    place under its anchor and fixes no length.
+  - an ordinary call or update must enter its callee before resuming
+    (`callArgsMatch`, `controlMatches`). An update writes back to the
+    place selected at the call. The first argument is the value taken
+    from that place at the marked access or copied from it at the first
+    operand's read (`updateMatches`) [OP-12].
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references that match both a bounded
@@ -1026,7 +1030,7 @@ formation. Their correction follows the recommendation of item 820's question
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
-| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` judges only the references recorded, and `fitsIn` judges own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
+| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` then judged only the references recorded, and `fitsIn` judges own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
@@ -1103,7 +1107,8 @@ follow by inspection as in the fixture. This is executable evidence against
 `WritesUnderRow` and `EffectCover`, not a Lean proof of their negations.
 
 The graph needs no join. The read through `p` reads the binding as well
-as its target. `refBindMatches` admits a copy of the first read into `z`.
+as its target. The former `refBindMatches` admitted a copy of the first
+read into `z`.
 The graph declares no `z`, and its scope ends in the node that initializes
 it. Thus `edgeReleases` gives no release and the next state has no live
 `z` or holder for it. `holderOf` sees no declared reference, so the
@@ -1150,9 +1155,9 @@ is in scope. Changing how `selStep` follows a reference would also change
 the meaning of a written place used in a query (see `derefAlias` in
 "Block B's corrections"). The correction leaves that meaning intact.
 
-Item 920's correction of a step's copy (`refBindMatches` writes unchanged a
-reference the step read only at a transfer's node; "The handoff at a self
-transfer and the two writes of a creation (#920)" below) also refuses
+Item 920 restricted copying a reference read by the step to a transfer's
+node (now checked by `transferBindMatches`, see "The handoff at a self
+transfer and the two writes of a creation (#920)" below). This also refuses
 `unresolvedWrite`'s copy into `z`: its run is no longer realized from node 0
 of `f` (`firstUnrealized`), beside `nodeFormed`'s refusal of the undeclared
 `z` and `rowsCover`'s of the declared variant.
@@ -1196,10 +1201,10 @@ work adding the premise, and every section's guards ran green.
 | `staleCapture`: `r = &a[200].0` with `k` 0, `k = 1`, a read of `a[200].0`, then `a[201] = …` with `j` 0 and the fact that 200 and 201 differ | `StaticValidityIsRefValid` and `FramesAgree`, under the valuation `checkRun` keeps | one symbol read twice has two values, so the location of `r` selects another slot than `r` holds, and a fact about the symbol's second value separates a write from the first | as above: the second read moves a symbol a valid reference names, so the run no longer meets the premises |
 | `recaptureLoop 200`: `r = &a[200]` before a loop whose body forms `r = &a[200]` and writes the binding 200 is read from | `FramesAgree`, at the body's formation on its second arrival | the head keeps the shape `a[200]` [REF-1], and the symbol is read again while `r` is valid | as above. With two symbols (`recaptureLoop 100`) the head's description is the cover `a.**`, which names no symbol, and the run is clean: a lowering gives each formation its own symbols |
 | `misfitTransfer`: a self transfer writes a `u64` into the parameter `left: Box<u64>` | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer | the state after a transfer's node holds no parameter live, so `fitsAfter` reads none, and no clause says what a transfer writes into a value parameter | a clause of `stepLeaves`, `transferLeaves`: after a transfer's step each value parameter holds a value of its declared type, and each reference parameter the reference its argument temporary held before the step, as `entryHeld` says of the entry targets [FN-10] |
-| `crossedTransfer`: a self transfer writes into `p: &u64` the reference `q`'s argument temporary held, a `u8`'s, and into `q: &u8` `p`'s | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer: `main`'s frame does not hold what it passed (`argsHeld`); since item 819's clause for waiting frames, `f`'s own frame does not agree there (conjunct 8) | `refBindMatches` admits a reference the step consumed, written unchanged, `entryHeld` compares a parameter with its own entry target alone, and `fitsIn` asks only that the entry target fit, which a word of either type does | `transferLeaves`' clause on reference parameters |
+| `crossedTransfer`: a self transfer writes into `p: &u64` the reference `q`'s argument temporary held, a `u8`'s, and into `q: &u8` `p`'s | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer: `main`'s frame does not hold what it passed (`argsHeld`); since item 819's clause for waiting frames, `f`'s own frame does not agree there (conjunct 8) | `transferBindMatches` admits a reference the step consumed, written unchanged, `entryHeld` compares a parameter with its own entry target alone, and `fitsIn` asks only that the entry target fit, which a word of either type does | `transferLeaves`' clause on reference parameters |
 | `reinit`: `init x`, `r = &x.0`, `init x` again; `destructureReinit`: `r = &x.0`, then a destructuring that binds `x` again | `RowEventsAgree` and `StaticValidityIsRefValid` | an event that initializes a binding (`init`, a binder, a call's destination, `pop`'s result, `share`) ends no reference in `evStep`, and its write of the whole binding ends by the trace every reference below it | `evStep` gives each binding an event initializes a write of the whole binding (`writeEffect`) before it makes it live, which ends the references below it, as REF-2 says of a structural write of a proper ancestor; no transcribed case's verdict or run changed (`disagreeing`, `unclean`), since a binding a lowering initializes is not live |
 | `valueIntoRefVar`: `r = &x`, then `.assign (B "r") …` | `RowEventsAgree` | the model has no rejection of an assignment whose target is a reference variable and whose right side forms no reference [TYPE-7], so the step writes a value into `r`'s binding and the analysis holds `r` valid | the clause of the next row, which an assignment's target is one case of |
-| `initIntoRefVar`, `popIntoRefVar`, `destructureIntoRefVar`: `r = &x`, then `r` initialized, given a window's removed element, or bound by a destructuring; `swapRefVars`: `r = &x`, `s = &y`, then `.swap (B "r") (B "s")` | `RowEventsAgree`: the frame does not agree after the event's node | `nodeFormed` asks only that no operand is a reference variable (`namesRefAsValue`), and says nothing of the bindings an event writes; `evStep` gives an initialized binding `bind` alone, and an exchange a write of each place, which ends no reference rooted elsewhere; the exchange's row writes each reference unchanged from what it read, which `refBindMatches` admits | a clause of `nodeFormed` over every event: a binding an event writes whole with a value (`.init`'s, `.share`'s and `.pop`'s `x`, a binder of `.select` or `.destructure`, a call's destination, and a target of `.assign`, `.swap` or `.update` written with no step) is no reference variable, since a reference variable is not storage [REF-1, TYPE-7] and only a formation, a selection through a reference and a transfer write its binding. `evTyped` already asks it of a call's destination. Main's `nodeFormed` (block G) refuses a node entered with a live binding that is no own-mode binding, which is the node after an initialization, a removal or a destructuring into `r`, so those three programs are not formed; the exchange, like `valueIntoRefVar`'s assignment, makes no binding live and meets every premise. The clause is still stated of the event: block D's parts 4 and 6 follow the row of the event that writes, and a node that writes `r` and then returns is entered by no state that holds `r` live (read from the definitions; the fixtures compare a frame on entry to a node only) |
+| `initIntoRefVar`, `popIntoRefVar`, `destructureIntoRefVar`: `r = &x`, then `r` initialized, given a window's removed element, or bound by a destructuring; `swapRefVars`: `r = &x`, `s = &y`, then `.swap (B "r") (B "s")` | `RowEventsAgree`: the frame does not agree after the event's node | `nodeFormed` asks only that no operand is a reference variable (`namesRefAsValue`), and says nothing of the bindings an event writes; `evStep` gives an initialized binding `bind` alone, and an exchange a write of each place, which ends no reference rooted elsewhere; the exchange's row writes each reference unchanged from what it read, which `refBindMatches` then admitted | a clause of `nodeFormed` over every event: a binding an event writes whole with a value (`.init`'s, `.share`'s and `.pop`'s `x`, a binder of `.select` or `.destructure`, a call's destination, and a target of `.assign`, `.swap` or `.update` written with no step) is no reference variable, since a reference variable is not storage [REF-1, TYPE-7] and only a formation, a selection through a reference and a transfer write its binding. `evTyped` already asks it of a call's destination. Main's `nodeFormed` (block G) refuses a node entered with a live binding that is no own-mode binding, which is the node after an initialization, a removal or a destructuring into `r`, so those three programs are not formed; the exchange, like `valueIntoRefVar`'s assignment, makes no binding live and meets every premise. The clause is still stated of the event: block D's parts 4 and 6 follow the row of the event that writes, and a node that writes `r` and then returns is entered by no state that holds `r` live (read from the definitions; the fixtures compare a frame on entry to a node only) |
 | `pastLen`: `r = &a[5]` on an array of three | `RowEventsAgree` and `ValidReferenceExists` | chapter 7's judgments ask no bound of a subscript, which [OP-4] and [REF-4] owe, and no premise states it | a reference one of its locations selects (`locHolds`), and a place an access is made at (`accessesMatch`), is selected with each subscript below its base's `len` and each range's end at most it, by the values the symbols have (`boundedIn` over `Query.holds`), so the formation's step does not realize its node and each reference the invariant holds valid is bounded; what the part that models OP-4 proves of a subscript gives it where the state's facts hold (`ProvesHolds`) |
 | `selectIntoRefVar`, `updateIntoRefVar`, `shareIntoRefVar`: `r` bound by an own-place selection, `r` written with no step as an update's target, and a creation's handle bound to `r` | none was run: they are checks of the clause of the row of the four | as that row: before the clause `nodeFormed` refused only the node after the selection and after the creation, where `r` is live, and nothing of the update (`unformedNodes`) | the clause of that row, which refuses the node of each writing event |
 | `shareIntoWord`: a shared object's handle bound to `x: u64` | `CreateStepAgrees` | `evTyped` says nothing of a creation, and the place a creation's control writes is exempt from what its step leaves | `evTyped` of `.share x _ t`: `x`'s declared type holds a handle (`TypeCells.handle`) [EXEC-2]; that `x` is no reference variable is the clause of the row of the four |
@@ -1334,7 +1339,7 @@ and the section is one.
 | --- | --- | --- |
 | `transferExtraOwner`, `transferCover` | every premise that judges a program holds, `programFormed` included, every step realizes its node, the frames agree up to the transfer's node and `f`'s does not at the entry after it: a box is left in a binding the body does not declare, or in a cover temporary | of the three conditions, the first two refuse `transferExtraOwner` and admit `transferCover`; the third refuses both and holds of `releasingTransfer`, `twoKindsTransfer` and every transcribed case, of which at least one transfers. A transfer is its node's only event [FN-10]: the releases run before the handoff, a scope exit ends its node's step, and nothing comes between them and the handoff |
 | `claimedTransfer` | every premise holds, every step realizes its node, the parameter and its entry binding hold one reference after the transfer (`entryHeld`), and at the entry `p` is not valid by the trace: the claim recorded no binding | a claim that writes a reference realizes no node. Block D's part 2 reached the same from a formation and a release (its branches, not on main at `ab97bd961`), and its correction is the one to take |
-| `copiedTailRef`, `copiedTailRange` | the unpatched programs run clean; with the tail call writing into `p`'s argument temporary the reference it read from a local reference variable, every step realizes its node, the frames agree up to the transfer's node, and at the entry `p`'s entry target is a binding of its own activation, or `p` is a range whose base the transfer then writes and the trace ends | `refBindMatches` admits a reference the step read, written unchanged, only at a transfer's node, where the step reads the argument temporaries alone; a tail call's temporary takes a reference only by the clause on its own argument |
+| `copiedTailRef`, `copiedTailRange` | the unpatched programs run clean; with the tail call writing into `p`'s argument temporary the reference it read from a local reference variable, every step realizes its node, the frames agree up to the transfer's node, and at the entry `p`'s entry target is a binding of its own activation, or `p` is a range whose base the transfer then writes and the trace ends | `transferBindMatches` admits a reference the step read, written unchanged, only at a transfer's node, where the step reads the argument temporaries alone; a tail call's temporary takes a reference only by the clause on its own argument |
 | `liveHandleTransfer` | under cells that call the handle's type primitive the program is accepted and formed, every step realizes its node, and the entry after the transfer holds a live handle no binding owns; under the fixtures' cells `scopesClosed` refuses it | the cells are lawful only where a type that holds a handle is not primitive [TYPE-1]: `scopesClosed` and `resultsLandDead` read a primitive type as one that owns nothing |
 | `createBelowCaller` | a clean run: both frames agree at the creation's step and after it | nothing; no instance against `CreateStepAgrees` was found |
 | `structArm` | every premise holds, every step realizes its node, and the frame does not agree after the rows of nodes 1 and 2 | an instance against `RowEventsAgree`, part 2's: a selection that consumes a struct, which has no variant, writes a covered field to its temporary and the node owes it no release (`evTempReleases` reads the variant's fields) |
@@ -1384,7 +1389,7 @@ branch (not on main at `ab97bd961`).
 A further comparison, written before its run. The question: with a
 reference the step read no longer admitted at a tail call, does the clause
 left for a tail call's temporary, that one of its argument's locations
-selects the reference (`refBindMatches`), still admit a reference the
+selects the reference (`transferBindMatches`), still admit a reference the
 argument does not name? The comparison: `joinedTailRef`, whose tail call
 passes a reference variable a join left with two locations, against
 `otherBranchTemporary`, the same with the temporary written with the place
@@ -1427,7 +1432,7 @@ reference, "Block D's entry holders and live owners" below) is on main, so
    (the `unformed` check of `proof/Fixtures/OwnershipCases.lean`), at least
    one of them with a transfer.
 2. A step writes unchanged a reference it read only at a transfer's node
-   (`refBindMatches`'s `copied`): the first step of `copiedTailRef` and of
+   (`transferBindMatches`'s `copied`): the first step of `copiedTailRef` and of
    `copiedTailRange` not realized is the tail call's, what node 2 of `f`
    leaves; at the entry after it the temporary's reference already broke the
    invariant's conjunct 9 (below), so their frames now disagree first at
@@ -2364,8 +2369,9 @@ The following proof strategies remain to be verified in the other parts.
   list there has the prescribed length. For a cover, use the bound on
   the written base in `rangeRejection`, interpreted by `ProvesHolds`,
   and the selection required by `boundRefsHeld`. Neither argument needs
-  all bindings of the node to be unchanged. A page takes its extent
-  from the descriptor read by `selStep`.
+  all bindings of the node to be unchanged. For a final page formation,
+  `pageBaseLen` resolves the base through the preceding bindings and
+  reads the descriptor length used by `selStep`.
 - For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
   the induction to the running strand and its pending steps. Use
   `CreationsWalkTheirType` when a creation appends to `walks`. The
@@ -3100,8 +3106,8 @@ It does not prove or refute the universal statement under all its premises.
 [Proof run 48999648774](https://github.com/Ming-Research/Whitefoot/actions/runs/48999648774)
 at `5aa36738d` separated the checks. In `bindingChecks`, the final store
 passed `boundRefsHeld` in all three rows. Only the faithful pair failed
-`refBindsMatch`. It applies `boundTargets` to the whole node for each
-record, so both records are judged against y. Replacing the first write
+`refBindsMatch`. It applied `boundTargets` to the whole node for each
+record, so both records were judged against y. Replacing the first write
 by a value write removed its record and also passed. The same run admitted
 an empty scope exit in place of the call and a jump in place of a copy
 update. Checking only jumps or only marked consumptions misses one of
@@ -3123,8 +3129,8 @@ also realized the node, changing the read alone, the value alone or
 both. `copiedAtJoin` checked the selected reference, both operand
 accesses, the passed values and the destination on the executed rows.
 The first read is unmarked, so `accessMatches` allows either joined
-location. For a copy, `callArgsMatch` checks the value's shape and
-skips `updateArgMatches`. The second operand shows why the position of
+location. For a copy, `callArgsMatch` checked the value's shape and
+skipped `updateArgMatches`. The second operand shows why the position of
 the first read matters when several operands read joined targets.
 
 [Proof run 49001115904](https://github.com/Ming-Research/Whitefoot/actions/runs/49001115904)
@@ -3143,6 +3149,42 @@ naming y and passed `boundRefsHeld`. The row recording x then y failed
 `refBindsMatch` and realization, while the row recording y twice passed
 both. Checking the static targets separately at each event would allow
 both rows. The first record must also match the selection through r.
+
+### Correction and results
+
+In `reboundCopy`, s changes from y to x before the update. Both operands
+read x. In `staleCopyRead`, only the first read changes to y. Both values
+passed are still 1 and the destination is x. `readsAfterRebind` checks
+the old and new bindings, the two reads, both values and the destination.
+[Proof run 49002022608](https://github.com/Ming-Research/Whitefoot/actions/runs/49002022608)
+at `3e691ed0b` accepted that changed row, bringing the total to 17 failed
+comparisons. Looking for any read of x would also accept it.
+
+In `Realizes.lean`, `controlMatches` checked a jump or scope exit against
+the permitted continuation and `callArgsMatch` let the unmatched case
+pass. The latter now requires a call control exactly when the final
+event calls a function and resumes. `updateMatches` resolves the target in
+the call store and checks the destination against it. A marked take
+must already be at that destination and supply the recorded value.
+For a copy, the number of earlier events' accesses plus the accesses to
+resolve the target gives the position of the required read. The value
+remains there at the call because later consuming operands must be apart
+from the target (`programArgsApart`).
+
+The former `refBindMatches` checked each record in isolation.
+`matchRefRecords` now pairs source records with `nodeCaptures` in order,
+leaving the temporary and transfer cases to `transferBindMatches`.
+`Ev.captures` also supplies the selections used for the final store.
+`OwnStatements.lean` and `pageLengths` share `pageBaseLen`, which uses
+the bindings preceding the page formation to find the descriptor in the
+entry store. The fixture still checks the machine's base, descriptor read
+and captured extent independently.
+
+[Proof run 49002658633](https://github.com/Ming-Research/Whitefoot/actions/runs/49002658633)
+at `ca2335bb7` passed. The faithful rows realized their nodes, all changed
+rows above failed realization, and `pageLengths` gave (2, 2). Both slice
+cases still passed. This checks the page instance after rebinding.
+`RangeLenIsDifference` remains open.
 
 ## The shared lemmas
 

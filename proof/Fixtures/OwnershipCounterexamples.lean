@@ -213,13 +213,12 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
 
 `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`. The
 formation `view = &values[0..2]` writes the value `0` into `view` in place of
-the range. Its access is the formation's write of `view`, and a write of a
-value records no reference (`RowEvent.ofWrite`), so `refBindsMatch` has no
-reference to judge, and `fitsIn` judges own-mode bindings only: every step
-realized its node, `view` held no range after the formation, and the frame
-did not agree at the next node. Each reference variable a node binds now holds,
-after the step, a reference one of its locations selects (`boundRefsHeld`), so
-the formation's step is the first that does not realize its node. -/
+the range. A value write makes the same access and records no reference
+(`RowEvent.ofWrite`). Checking only the references recorded and the values
+of own-mode bindings let every step realize its node, though `view` held no
+range and the frame disagreed at the next node. `refBindsMatch` now requires
+the formation's record and `boundRefsHeld` requires the range in the final
+store. The formation's step is the first that does not realize its node. -/
 
 /-- `shortRange`'s formation writing a `u64` into `view`. -/
 def rangeAsValue : Lowered :=
@@ -2734,7 +2733,7 @@ writes the value into `r`'s binding, which then holds no reference. Every
 step realized its node. A formed node now writes no value into a reference
 variable's binding (`nodeFormed`, `Ev.valueWrites`), so the program is not
 formed. Since item 920 a step writes unchanged a reference it read only at a
-transfer's node (`refBindMatches`), and the assignment's step keeps the value
+transfer's node (`transferBindMatches`), and the assignment's step keeps the value
 it displaces, `r`'s reference, in a temporary (`$old`), so that step realizes
 no node either. -/
 
@@ -2849,7 +2848,7 @@ that node. A formed node now writes no value into a reference variable's
 binding (`nodeFormed`, `Ev.valueWrites`), which refuses the node of the
 writing event in each of the four programs (`unformedNodes`, below). Since
 item 920 a step writes unchanged a reference it read only at a transfer's
-node (`refBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
+node (`transferBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -2933,9 +2932,9 @@ and `q: &u8` and transfers to itself once, passing each on as itself.
 `crossedTransfer`'s transfer writes into `p` and its entry target what the
 argument temporary of `q` held, and into `q` and its entry target what that of
 `p` held. Each reference it writes is one the step consumed, written unchanged
-(`refBindMatches`), each parameter and its entry target hold one reference
+(`transferBindMatches`), each parameter and its entry target hold one reference
 (`entryHeld`), and each entry target holds a word, which fits either type
-(`fitsIn`), so every step realizes its node. At the entry after the transfer
+(`fitsIn`), so every step used to realize its node. At the entry after the transfer
 `main`'s frame no longer held what it passed (`argsHeld`, the clause for
 waiting frames as first written): `p`'s target is its `u8`, which no argument
 of type `&u64` gives. Under the clause as block F's part 1 (#819) corrected
@@ -3078,15 +3077,15 @@ def claimKeepsParameter : Lowered :=
 
 `GotoStepAgrees`. `ownParamTransfer` forms `r = &k` to its own parameter `k`
 and reads it in the node of its tail call, which passes `&p^` on. A reference
-a step writes may be one it read, written unchanged (`refBindMatches`), which
-is how a transfer moves a temporary into a parameter. `copiedTailRef`'s tail
+a step wrote could be any one it read, written unchanged, as when a
+transfer moves a temporary into a parameter. `copiedTailRef`'s tail
 call writes into `p`'s argument temporary the reference it read from `r`. The
 temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
 clause on temporaries held up to the transfer, which leaves `p`'s entry
 target a binding of its own activation. `k` stays in scope to the return, so
 that the entry target holds a `u64` at every later step and each of them
 realizes its node (`fitsIn`). A reference the step read is now written
-unchanged only at a transfer's node (`refBindMatches`), and a tail call's
+unchanged only at a transfer's node (`transferBindMatches`), and a tail call's
 temporary holds what its argument's place names (`tailArgsHeld`), so the tail
 call's step is the first not to realize its node; and the frame invariant now
 holds a temporary's targets outside its activation (`passedRefsOutside`), so
@@ -3227,7 +3226,7 @@ on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
 `otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
 place the other edge would have bound, `main`'s `y`. A tail call's temporary
 takes a reference that one of its argument's locations selects
-(`refBindMatches`), and after the join `r` has both locations, so the clause
+(`transferBindMatches`), and after the join `r` has both locations, so the clause
 alone admitted the step; the temporary now holds what the argument's place
 names in the store the step leaves (`tailArgsHeld`), `main`'s `x`, so the tail
 call's step is the first not to realize its node. Every frame agrees
@@ -4723,7 +4722,7 @@ def constLocal : Lowered :=
 
 `WritesUnderRow` and `EffectCover`. The caller passes `&x` to a function
 declaring only a read. At its first node the code reads through `p` and
-copies the reference it read into `z` (`refBindMatches`). The graph gives
+copies the reference it read into `z`. The graph gives
 `z` no declaration. It leaves scope in the same node, so no live binding or
 holder names it at either node boundary, and no release takes it. A scope
 end records the event and the binding still exists in the activation. The
@@ -4740,7 +4739,7 @@ write at the machine where the frame agrees. The initialization of the
 undeclared `z` fails `nodeFormed` [OWN-17]. Independently, `rowsCover`
 requires the location it attributes to be resolved [EFF-2]. Since item 920 a
 step writes unchanged a reference it read only at a transfer's node
-(`refBindMatches`), so the copy into `z` realizes no node either: the run is
+(`transferBindMatches`), so the copy into `z` realizes no node either. The run is
 no longer realized from node 0 of `f`. -/
 
 def unresolvedWrite : Lowered :=

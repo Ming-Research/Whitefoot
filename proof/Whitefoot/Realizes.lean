@@ -1226,10 +1226,9 @@ def Held.selects : Held → Sel → Bool
 holds, in the store `store` the step leaves, a reference that one of the
 locations it is bound to selects in the store `st` before the step, and that
 is exactly the selection captured at its last binding (`formedRefs`)
-[REF-1]. A step that writes a value in its place records no
-reference, so `refBindsMatch` alone does not judge it; and a location may be a
-loop head's cover, which selects every place under its anchor and no length,
-so the location alone does not fix the reference either. -/
+[REF-1]. `refBindsMatch` checks the records as they are written. This
+check concerns what survives in the store. A loop head's cover admits
+every place under its anchor and fixes no length. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
   let refs := formedRefs c val st act evs
