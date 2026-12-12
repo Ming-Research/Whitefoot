@@ -362,7 +362,7 @@ MemberPlaceFrame L12 open
 # #1119 ConcurrencyProof/MemberLineage.lean
 MemberLineage L12 open
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
-MemberPlaceSources L12 open
+MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
