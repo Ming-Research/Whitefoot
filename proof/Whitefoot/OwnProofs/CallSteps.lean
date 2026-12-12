@@ -118,6 +118,134 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
+/-! ## The history of references across a control -/
+
+private theorem history_push_lt (h : History) (e : Event) {i : Nat} (hi : i < h.size) :
+    (h.push e)[i]? = h[i]? := by
+  have hi' : i < (h.push e).size := by simpa using Nat.lt_succ_of_lt hi
+  rw [Array.getElem?_eq_getElem hi', Array.getElem?_eq_getElem hi, Array.getElem_push_lt hi]
+
+/-- Only the new event can change the last binding. The part of the
+fold over the old indices sees exactly the events it saw before. -/
+private theorem lastBind_push (h : History) (e : Event) (r : Root) :
+    lastBind (h.push e) r =
+      match e.kind with
+      | .refBind x ts b => if x == r then some (h.size, ts, b) else lastBind h r
+      | _ => lastBind h r := by
+  let step := fun (tr : History) (acc : Option (Nat × List Place × Option Place)) (i : Nat) =>
+    match tr[i]? with
+    | some a =>
+      match a.kind with
+      | .refBind x ts b => if x == r then some (i, ts, b) else acc
+      | _ => acc
+    | none => acc
+  have same : ∀ ids : List Nat, (∀ i ∈ ids, i < h.size) → ∀ acc,
+      ids.foldl (step (h.push e)) acc = ids.foldl (step h) acc := by
+    intro ids
+    induction ids with
+    | nil => intros; rfl
+    | cons i ids ih =>
+      intro hi acc
+      have eq : step (h.push e) acc i = step h acc i := by
+        simp only [step, history_push_lt h e (hi i List.mem_cons_self)]
+      rw [List.foldl_cons, List.foldl_cons, eq]
+      exact ih (fun k hk => hi k (List.mem_cons_of_mem _ hk)) _
+  change (List.range (h.push e).size).foldl (step (h.push e)) none = _
+  rw [Array.size_push, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
+    same _ (fun _ hi => List.mem_range.mp hi)]
+  have he : (h.push e)[h.size]? = some e := by simp
+  simp only [step, he]
+  cases e.kind <;> rfl
+
+/-- For an unchanged last binding it suffices to check just the
+appended event against the recorded targets, range base and holder. -/
+private theorem refValid_extend {h : History} {r : Root} {e : Event}
+    (hv : refValid h r = true) (hb : lastBind (h.push e) r = lastBind h r)
+    (hs : ∀ i ts base, lastBind h r = some (i, ts, base) →
+      ∀ ev, invEvOf (fun _ => none) e = some ev →
+        (!(ts.any (invalidates machineRel ev)) && !(base.any (rangePathEnds ev)) &&
+          !(match ev with | .scopeEnd rs => rs.contains r | _ => false)) = true) :
+    refValid (h.push e) r = true := by
+  unfold refValid refValidWith at hv ⊢
+  rw [hb]
+  cases hl : lastBind h r with
+  | none => simp [hl] at hv
+  | some v =>
+    obtain ⟨i, ts, base⟩ := v
+    rw [hl] at hv
+    simp only [List.all_eq_true] at hv ⊢
+    intro k hk
+    obtain ⟨hk, hi⟩ := List.mem_filter.mp hk
+    have hlt := List.mem_range.mp hk
+    rw [Array.size_push] at hlt
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hlt) with hlt | rfl
+    · rw [history_push_lt h e hlt]
+      exact hv k (List.mem_filter.mpr ⟨List.mem_range.mpr hlt, hi⟩)
+    · simp only [show (h.push e)[h.size]? = some e by simp]
+      cases he : invEvOf (fun _ => none) e with
+      | none => rfl
+      | some ev => exact hs i ts base hl ev he
+
+private theorem refValid_bind (h : History) (s o : StrandId) (r x : Root)
+    (ts : List Place) (base : Option Place) (hv : refValid h r = true ∨ x = r) :
+    refValid (h.push ⟨s, .refBind x ts base, o⟩) r = true := by
+  by_cases hx : x = r
+  · subst x
+    simp only [refValid, refValidWith, lastBind_push, beq_self_eq_true, ↓reduceIte,
+      Array.size_push, List.all_eq_true]
+    intro k hk
+    obtain ⟨hk, hi⟩ := List.mem_filter.mp hk
+    have hlt := List.mem_range.mp hk
+    have hgt := of_decide_eq_true hi
+    omega
+  · refine refValid_extend (hv.resolve_right hx) ?_ ?_
+    · simp [lastBind_push, hx]
+    · intro _ _ _ _ ev he
+      cases he
+
+private theorem history_cons (h : History) (e : Event) (es : List Event) :
+    h ++ (e :: es).toArray = h.push e ++ es.toArray := by
+  have eq : (h ++ (e :: es).toArray).toList = (h.push e ++ es.toArray).toList := by simp
+  simpa using congrArg List.toArray eq
+
+/-- Entry records every reference argument, including empty ranges.
+Each binding also preserves every reference already valid. -/
+private theorem bindEvents_valid (m : Machine P) (s : StrandId) (act : ActId)
+    (args : List (String × Held)) (r : Root) (hr : m.record = true)
+    (hv : refValid m.trace r = true ∨
+      ∃ x (v : Held) ts, (x, v) ∈ args ∧ v.targets = some ts ∧ r = .binding act x) :
+    refValid (m.emit s (bindEvents act args)).trace r = true := by
+  simp only [Machine.emit, hr, ↓reduceIte]
+  generalize m.trace = h at hv ⊢
+  induction args generalizing h with
+  | nil => simpa [bindEvents] using hv.resolve_right (by simp)
+  | cons a args ih =>
+    obtain ⟨x, v⟩ := a
+    cases ht : v.targets with
+    | none =>
+      have he : bindEvents act ((x, v) :: args) = bindEvents act args := by
+        simp [bindEvents, ht]
+      rw [he]
+      apply ih
+      rcases hv with hv | ⟨y, w, ts, hm, hw, hy⟩
+      · exact .inl hv
+      rcases List.mem_cons.mp hm with heq | hm
+      · cases heq
+        simp [ht] at hw
+      · exact .inr ⟨y, w, ts, hm, hw, hy⟩
+    | some qs =>
+      have he : bindEvents act ((x, v) :: args) =
+          .refBind (.binding act x) qs v.base :: bindEvents act args := by
+        simp [bindEvents, ht]
+      rw [he, List.map_cons, history_cons]
+      apply ih
+      rcases hv with hv | ⟨y, w, ts, hm, hw, hy⟩
+      · exact .inl (refValid_bind _ _ _ _ _ _ _ (.inl hv))
+      rcases List.mem_cons.mp hm with heq | hm
+      · cases heq
+        exact .inl (refValid_bind _ _ _ _ _ _ _ (.inr hy.symm))
+      · exact .inr ⟨y, w, ts, hm, hw, hy⟩
+
 /-! ## The row and its control -/
 
 private theorem noteClaims_record (as : List Access) (m : Machine P) :
@@ -167,6 +295,11 @@ private theorem Realized.StepFrom.running {rest : List (Frame P)}
   obtain ⟨_, _, hnext⟩ := stepBy_next h.2.2.2
   exact ⟨h.1.2.2.1, (stepStrand_next_shape hnext).1, h.2.2.1, hp, hm, rest, hs⟩
 
+private theorem Realized.StepFrom.strandId (h : R.StepFrom m s st m') : st.id = s := by
+  have hst := h.2.2.1
+  unfold Machine.strand? at hst
+  simpa using List.find?_some hst
+
 private theorem Realized.StepFrom.beforeRow {rest : List (Frame P)}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) :
@@ -184,8 +317,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (hr : R.result m st f = .ok store evs ctl) :
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest.toList f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
-  have hi : st.id = s := beq_iff_eq.mp (List.find?_some h.2.2.1)
-  rw [hi]
+  rw [h.strandId]
   exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb hr
 
 /-- Realization at the actual running frame of this step needs only the
@@ -1137,8 +1269,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
   have hu' := Realized.stateAt_of (R := R) hb hu
   refine ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu',
     hentry, he, hcall, hnames, ?_⟩
-  have hi : st.id = s := beq_iff_eq.mp (List.find?_some h.2.2.1)
-  rw [hi]
+  rw [h.strandId]
   exact hedges C P Ty R fn j k b node _ u _ _ _ _ _ _ _ h.1.1.1 hform hb hn hed ho hu'
     (hrow C P Ty R m s st f fn j b node a _ store evs _ h.1 (h.running hp hm hs)
       hfn hb hn hnt ha ho hag hr)
@@ -1154,6 +1285,11 @@ private theorem installed_step {m : Machine P} {st : Strand P} (frames : List (F
     (eff : List Effect) (hs : m.strands = [st]) (hp : st.pending = []) (hr : m.record = true) :
     Installed (commit (m.setStrand { st with steps := st.steps + 1, frames }) eff) frames := by
   exact ⟨hr, { st with steps := st.steps + 1, frames }, by simp [commit, Machine.setStrand, hs], hp, rfl⟩
+
+private theorem emit_trace_store (m : Machine P) (store : Store) (s : StrandId) (ks : List EvKind) :
+    (({ m with store } : Machine P).emit s ks).trace = (m.emit s ks).trace := by
+  simp only [Machine.emit]
+  split <;> rfl
 
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
@@ -1225,8 +1361,7 @@ private theorem Realized.StepFrom.callControl {entry resume : P} {args : List (S
   · simp only [Machine.setCounts, Machine.emit_strands, hone]
   · simp only [Machine.setCounts, Machine.emit, hrec, ↓reduceIte]
   · simp only [commit, Machine.setStrand, Machine.setCounts, Machine.emit, hrec, ↓reduceIte, hst]
-  · simp only [commit, Machine.setStrand, Machine.setCounts, Machine.emit, hrec, ↓reduceIte,
-      Machine.originOf, Machine.strand?]
+  · exact emit_trace_store _ _ _ _
 
 /-- A lifecycle write of an owned result changes the store by a single
 put. It emits the write access and no reference binding. -/
@@ -1244,7 +1379,7 @@ private theorem resultWrite {n u : Machine P} {d : Place} {v : Owned} {holding :
     · simp [Machine.emit, hr]
     · simp only [Machine.emit, hr, ↓reduceIte]
       assumption
-    · simp only [Machine.emit, hr, ↓reduceIte, Machine.originOf, Machine.strand?]
+    · exact emit_trace_store _ _ _ _
   · cases hw
 
 /-- A return to an older frame first drops the returning activation.
@@ -1288,7 +1423,7 @@ private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFr
   | none =>
     rw [hd] at hc
     cases hc
-    exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨by simp [hd], rfl, rfl⟩⟩
+    exact ⟨installed_step _ _ hstr hp hpre, .inl ⟨rfl, rfl, rfl⟩⟩
   | some d =>
     obtain ⟨fn, j, cb, a, hn, hb, _⟩ := (h.beforeRow hp hm hs).1
     obtain ⟨_, v, _, rfl, _⟩ := h.received hp hm hs hr hn hb hd
@@ -1298,8 +1433,8 @@ private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFr
       cases hc
       obtain ⟨hu, hput, ht⟩ := resultWrite hpre hw
       refine ⟨installed_step _ _ ((lifecycleWrite_strands hw).trans hstr) hp hu,
-        .inr ⟨d, v, by simp [hd], rfl, hput, ?_⟩⟩
-      exact ht.trans (by simp only [before, Machine.emit, Machine.originOf, Machine.strand?])
+        .inr ⟨d, v, rfl, rfl, hput, ?_⟩⟩
+      exact ht.trans (emit_trace_store ended dropped st.id _)
     · cases hc
 
 end
