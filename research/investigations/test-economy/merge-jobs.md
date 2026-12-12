@@ -77,6 +77,19 @@ The three medians in each row are computed separately.
 | both | 15 | 356 / 428 / 497 | 96.22 | 479 | Windows 12, unit 3 |
 | neither | 33 | 325 / 414 / 451 | 51.15 | 469 | unit 32, receipts 1 |
 
+Taking each family's longest job **within each round** gives the
+following minimum, median and maximum in seconds across those rounds.
+For example, the 323 s figure includes the slowest of all eight sanitizer
+jobs each time, even when Windows took longer.
+
+| Family | Both (15 rounds) | Neither (33 rounds) |
+|---|---:|---:|
+| unit | 320 / 375 / 434 | 325 / 414 / 451 |
+| corpus receipts | 243 / 294 / 359 | 238 / 298 / 393 |
+| corpus rest | 197 / 248 / 298 | 206 / 238 / 309 |
+| Windows | 352 / 408 / 497 | absent |
+| sanitizers | 301 / 323 / 379 | absent |
+
 At least one unit part reached 300 s in every round. In every round with
 I/O and sanitizers, Windows and at least one sanitizer job did too.
 Receipts reached 300 s in 5 of the 15 and 16 of the 33. The remaining
@@ -178,7 +191,7 @@ loses the cross-case check described in
    or a result changes. The [fast build](fast-check.md) used retained
    incremental state and cannot settle this question.
 2. Does letting Cargo use the Windows runner's available parallelism
-   shorten the cold build? Compare two jobs with the default on one
+   shorten the cold build? Compare a two-worker limit with the default on one
    runner, using separate targets and the same locked dependencies. If
    only two processors are available there is no contrast. Reject this
    lever if the build does not shorten. The [earlier trial](time-budgets.md#tried-and-withdrawn-the-windows-build-on-every-processor)
@@ -236,3 +249,41 @@ build does not, this assignment saves work but fails as a way to shorten
 the round. Even a fall in both would need a whole job comparison on
 another set of hosts. The inside of the second process can benefit from
 a warm filesystem.
+
+### Assignment result on December 12
+
+[Run 48963115472](https://github.com/Ming-Research/Whitefoot/actions/runs/48963115472)
+at `82b2c621a` used the same compiler, tests, library and specification
+as the cold-build pairs. Its temporary workflow made a copy of
+`.github/shard-tests.pl` with only `partition` changed. It used separate
+scratch roots and ran the original assignment first in parts 1 and 3,
+the grouped assignment first in parts 2 and 4. The sorted libtest
+result lines, keeping name, outcome and multiplicity across all four
+parts, matched exactly with 3,723 distinct passes in each arm.
+
+Read `compiler/test-build-unit` and `compiler/test-unit-shard` end times.
+The last two columns charge the same cold build to each assignment on
+that runner. Neither column includes setup.
+
+| Part | Job ID | CPU | Build s | Base tests (count) | Grouped tests (count) | Base test s | Grouped test s | Build + base s | Build + grouped s |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 150596673845 | 7763 | 249.28 | 931 | 946 | 138.97 | 153.79 | 388.25 | 403.07 |
+| 2 | 150596673890 | 6975P-C | 200.28 | 931 | 954 | 95.19 | 70.99 | 295.47 | 271.27 |
+| 3 | 150596673878 | 9V74 | 206.82 | 931 | 911 | 130.20 | 50.71 | 337.02 | 257.53 |
+| 4 | 150596673487 | 6975P-C | 206.31 | 930 | 912 | 126.61 | 44.79 | 332.92 | 251.10 |
+| Sum | | | 862.69 | 3,723 | 3,723 | 490.97 | 320.28 | 1,353.66 | 1,182.97 |
+
+Reject this assignment. The test stages saved 170.69 s in total
+(34.8%, or 2.84 job-min), but the longest test stage grew from
+138.97 to 153.79 s and the longest build plus tests grew from
+388.25 to 403.07 s. Part 1 had less than 50.72 s left for tests
+and setup after construction if it was to finish under 300 s.
+
+The module boundary groups unrelated work with the readers. In part 1,
+`every_certificate_is_judged_beside_the_old_checker_and_its_target`
+took 23.386 s and uses its own `certificate_corpus()` in
+`compiler/src/driver/tests/kernel_corpus.rs`. The independent
+`blocked_compute_matches_independent_oracles_at_runtime_dimensions`
+also ran here (23.870 s). These timings identify work that could move.
+They do not measure the saving from moving it. The parts ran on
+different CPU models and the tests in each process overlap.
