@@ -97,13 +97,13 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
   match Modules.resolvePath sc.pr sc.p sc.m sc.f dom q with
   | some (.decl r d) =>
     ∃ dst name, scopeOf sc r d = some dst ∧
-      (expandParams dst d.header.generics)[j]? = some (.c name ty)
+      (expandParams dst d.header.generics)[j]? = some (XParam.c name ty)
   | some (.prelude n _) =>
     if dom == .typeName then
       ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
         j < d.tparams.length + d.cparams ∧ ty = Ty.u64
     else ∃ sig name, sc.l3.prelSig n = some sig ∧
-      (expandParams sc sig.generics)[j]? = some (.c name ty)
+      (expandParams sc sig.generics)[j]? = some (XParam.c name ty)
   | none => False
 
 /-- Only the earlier siblings in this list contribute to the receiver

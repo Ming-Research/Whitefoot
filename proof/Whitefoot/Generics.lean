@@ -75,12 +75,12 @@ def constSlots (sc : NameScope) (pt : Point) : Nat → Option Ty → TyW → Lis
       match takeItems fuel k rest with
       | none => ([], [])
       | some (items, r) =>
-        let ps := match tok with
+        let ps : List XParam := match tok with
           | .fnArg .. => functionParams sc (fnArgUse q pt default)
           | _ => nominalParams sc q pt
         let step (acc : List (ConstW × Option Ty) × Nat) (it : TyW) : List (ConstW × Option Ty) × Nat :=
           let param : Option Ty := match ps[acc.2]? with
-            | some (.c _ t) => some t
+            | some (XParam.c _ t) => some t
             | _ => none
           let width := (groupWidth sc pt it).getD 1
           (acc.1 ++ (constSlots sc pt fuel param it).1, acc.2 + width)
