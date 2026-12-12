@@ -30,7 +30,7 @@ theorem readRange (xs : List α) (d : α) :
   exact (List.getElem_eq_getD (h := hi) d).symm
 
 theorem increasing_pairwise : ∀ xs : List String,
-    increasing xs = true → xs.Pairwise (· < ·)
+    increasing xs = true → xs.Pairwise (fun x y => nameBytes x < nameBytes y)
   | [], _ => .nil
   | [x], _ => .cons (by simp) .nil
   | x :: y :: ys, h => by
@@ -51,7 +51,8 @@ theorem namesDistinct : namesLit.Nodup := by
       fun hi => List.contains_iff_mem.mp (List.all_eq_true.mp covers i hi)⟩
   have p := perm.map (fun i => namesLit.getD i default)
   rw [readRange] at p
-  exact p.nodup ((increasing_pairwise _ sorted).imp (fun h => Std.ne_of_lt h))
+  exact p.nodup ((increasing_pairwise _ sorted).imp
+    (fun h eq => Std.ne_of_lt h (congrArg nameBytes eq)))
 
 variable [BEq α] [LawfulBEq α]
 
@@ -102,22 +103,18 @@ theorem names_eq : ntNames = namesLit := by
   rw [bnf_eq, List.map_map]
   exact h
 
-theorem readTerms (rs : List (Nat × List ISym)) :
-    ((rs.map readRule).flatMap fun r => r.rhs.filterMap fun
-      | .t x => some x
-      | .n _ => none) = (termNumbers rs).map (fun i => termsLit.getD i default) := by
+theorem terms_eq : grammarTerms = termsLit := by
+  unfold grammarTerms
+  rw [bnf_eq]
+  refine Eq.trans (congrArg List.eraseDups ?_)
+    (firstOccurrences termsLit default termsDistinct _ termOrder)
   rw [List.flatMap_map, termNumbers, List.map_flatMap]
-  apply congrArg (fun f : (Nat × List ISym) → List Terminal => rs.flatMap f)
+  apply congrArg (fun f : (Nat × List ISym) → List Terminal => rulesLit.flatMap f)
   funext r
   simp only [readRule, List.filterMap_map, List.map_filterMap]
   apply congrArg (fun f : ISym → Option Terminal => r.2.filterMap f)
   funext x
   cases x <;> rfl
-
-theorem terms_eq : grammarTerms = termsLit := by
-  unfold grammarTerms
-  rw [bnf_eq, readTerms]
-  exact firstOccurrences termsLit default termsDistinct _ termOrder
 
 /-! ## Recovering the indices -/
 
@@ -178,7 +175,7 @@ theorem atomSat (s : String) (e : Terminal) :
       match formSegment 0 (bytesOf s) with
       | .ok [tok] => satisfies tok e
       | _ => false := by
-  unfold atomToken
+  simp only [atomToken]
   cases formSegment 0 (bytesOf s) with
   | error => rfl
   | ok ts =>
@@ -205,9 +202,7 @@ theorem overlap_eq : laOverlap =
     laOverlapWith termsArray eofIndex reservedWords (grammarTerms.map atomToken) := by
   funext i j
   unfold laOverlap laOverlapWith
-  have entries : termsArray.toList = grammarTerms := rfl
-  simp only [entries, tokenAt]
-  simp only [termsArray, arrayTerm]
+  simp only [termsArray, arrayTerm, tokenAt]
   cases grammarTerms.getD i default <;> cases grammarTerms.getD j default <;>
     first | rfl | rw [atomSat]
 

@@ -78,7 +78,7 @@ def laOverlapWith (terms : Array Terminal) (eof : Nat) (words : List String)
   if i == j then true
   else if i == eof || j == eof then false
   else
-    match terms.toList.getD i default, terms.toList.getD j default with
+    match terms.getD i default, terms.getD j default with
     | .fixed a, .fixed b => a == b
     | .fixed _, e => tokenSat words e (tokens.getD i none)
     | e, .fixed _ => tokenSat words e (tokens.getD j none)
@@ -88,14 +88,18 @@ def masks (n : Nat) (overlap : Nat → Nat → Bool) : List Nat :=
   (Array.ofFn (n := n) fun i =>
     (List.range n).foldl (fun m j => if overlap i.val j then m ||| bit j else m) 0).toList
 
-/-- Visit the name table in lexical order. The kernel checks both the
+/-- Compare the UTF-8 bytes directly. Strict order of the byte lists
+suffices to distinguish names. -/
+def nameBytes (s : String) : List UInt8 := s.toByteArray.data.toList
+
+/-- Visit the name table in byte order. The kernel checks both the
 permutation of the indices and the strict comparisons of adjacent names. -/
 def byName : List Nat :=
   nats% (List.range namesLit.length).mergeSort fun i j =>
-    decide (namesLit.getD i default < namesLit.getD j default)
+    decide (nameBytes (namesLit.getD i default) < nameBytes (namesLit.getD j default))
 
 def increasing : List String → Bool
-  | x :: y :: rest => decide (x < y) && increasing (y :: rest)
+  | x :: y :: rest => decide (nameBytes x < nameBytes y) && increasing (y :: rest)
   | _ => true
 
 set_option maxHeartbeats 4000000
