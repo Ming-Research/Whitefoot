@@ -1189,9 +1189,9 @@ Section 4 records which local implications Lean has already checked.
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
-| #1120 | `MemberPlaceSources` | `memberPlaceSources` proves the exact statement. It locates each `MemberNeeds` place in the frame, a solo access or a change of activation, including the earlier reads selecting handles and the initial write of a fresh object. |
+| #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
@@ -1221,6 +1221,22 @@ queued program release. On the solo path a non-receiving end of life
 puts object cleanup first in the queue. Its consumption precedes any
 further program access on that strand. This supplies the trace condition
 for `ObligationsSound` at the extended prefix.
+
+In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
+tracks the creation event, the creating origin's count and the pending
+releases of one object. Its record persists after death. An outside step
+can change a frozen root only at creation or after the object has died,
+including a release queued by an earlier end of life. For a prospective
+creation, agreement on the member's counts rules out an existing record.
+For an existing object, `coverReads` starts with ordinary agreement and
+uses each earlier handle read to prove the next object's liveness in
+the actual store. The two runs need no agreement on handle counts.
+
+For a word, a row can also change the root by a claim. At that step
+`noClaim` uses the creation event and the unbarred member's boundary
+to recover confinement. Following the claimant's handle sources back
+through frozen containers would require a read of a private binding
+or a held object unavailable to the outside strand.
 
 At a `MemberWaiting`, extend the birth in `paused` through the launch and
 its suffix to obtain the starter's history at `m`. Give #1121 the launch
@@ -1522,8 +1538,9 @@ statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
-(item 822) can fill the rows that depend on part L1's
-`ReachableWellFormed` only after its proof (item 777). A direct proof
-such as `memberPlaceSources` fills its own row. Block A
+(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
+once item 777 proves it. The proofs `memberPlaceSources` and
+`memberObjectPlaces` discharge all their own premises and fill their
+rows directly. Block A
 groups the rows of part L12 by block under comment lines that name each
 block's item and file, as part L9's rows are grouped.

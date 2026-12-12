@@ -237,7 +237,7 @@ ResolveAgreesWithConcretize L4 open
 NoHoleObserved L4 open
 
 # OwnProofs/RangeLength.lean
-RangeLenIsDifference L4 open
+RangeLenIsDifference L4 proved rangeLenIsDifference
 
 # OwnProofs/DistinctReleases.lean
 DistinctReleases L4 proved distinctReleases
@@ -366,7 +366,7 @@ MemberPlaceSources L12 proved memberPlaceSources
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
-MemberObjectPlaces L12 open
+MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean

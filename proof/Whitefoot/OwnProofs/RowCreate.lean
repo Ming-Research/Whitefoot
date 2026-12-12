@@ -1193,8 +1193,11 @@ theorem origins {R : Realized C P Ty}
   refine ⟨?_, h.passes check hg acts.2 hl.2.2.1⟩
   intro e he
   cases e with
-  | refBind r qs b =>
-    exact h.bound check hg (List.all_eq_true.mp hl.1 _ he)
+  | refBind r qs base =>
+    obtain ⟨n, hm⟩ := refBindsMatch_record hl.1 he
+    have hc : Checked (ctxAt R.tc (R.pr fn) b j) (nd.evs.take n) :=
+      fun e he => check e (List.mem_of_mem_take he)
+    exact h.bound hc hg hm
   | access acc x =>
     intro claim
     have hx := List.all_eq_true.mp acts.1.1 _ he
