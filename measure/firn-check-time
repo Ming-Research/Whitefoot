@@ -45,8 +45,16 @@ export PATH="$HOME/.cargo/bin:$PATH"
 firn=
 halo=
 snowghost=
+expansion=
 for word in ${MEASURE_ARGUMENTS:-}; do
   case "$word" in
+    generic-expansion=pilot)
+      if [ "$MEASURE_ARGUMENTS" != "$word" ]; then
+        echo "the expansion pilot takes no other workloads" >&2
+        exit 1
+      fi
+      expansion=$MEASURE_CANDIDATE/research/experiments/generic-expansion
+      ;;
     firn) firn=yes ;;
     halo=* | snowghost=*)
       commit=${word#*=}
@@ -65,7 +73,7 @@ for word in ${MEASURE_ARGUMENTS:-}; do
       ;;
   esac
 done
-if [ -z "$firn$halo$snowghost" ]; then
+if [ -z "$firn$halo$snowghost$expansion" ]; then
   firn=yes
 fi
 
@@ -76,6 +84,10 @@ fi
 source_root() {
   local commit url root
   case "$1" in
+    expansion-pilot)
+      echo "$MEASURE_SCRATCH/source"
+      return
+      ;;
     check)
       python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test
       return
@@ -137,7 +149,9 @@ env = {key: value for key, value in os.environ.items()
                        "CARGO_TARGET_DIR", "CCC_OVERRIDE_OPTIONS"}}
 env["LC_ALL"] = "C"
 cache = None
-if piece == "check":
+if piece == "expansion-pilot":
+    command = [compiler, "--check", "pilot.wf"]
+elif piece == "check":
     command = [compiler, "--check", "--graph", "firn/modules.wfg", "--entry", "firn"]
 else:
     cache = os.path.join(scratch, f"cache-{piece}")
@@ -154,6 +168,8 @@ finally:
     if cache is not None:
         shutil.rmtree(cache, ignore_errors=True)
 stdout = done.stdout.decode("utf-8", "replace")
+if piece == "expansion-pilot" and done.returncode != 0:
+    refuse(f"pilot failed ({done.returncode}): {stdout}", done.stderr)
 if piece == "check" and (done.returncode != 0 or stdout.strip() != "firn: accepted"):
     first = (stdout + done.stderr.decode("utf-8", "replace")).strip().splitlines()[:8]
     refuse(f"the compiler {compiler} does not accept the pinned firn-test (exit {done.returncode}); the first "
@@ -182,6 +198,7 @@ PY
 case "$MEASURE_PHASE" in
   pieces)
     {
+      if [ -n "$expansion" ]; then echo expansion-pilot; fi
       if [ -n "$firn" ]; then echo check; fi
       if [ -n "$halo" ]; then echo halo; fi
       if [ -n "$snowghost" ]; then echo snowghost; fi
@@ -189,6 +206,11 @@ case "$MEASURE_PHASE" in
     ;;
 
   prepare)
+    if [ -n "$expansion" ]; then
+      mkdir -p "$MEASURE_SCRATCH/source"
+      cp "$expansion/pilot.wf" "$MEASURE_SCRATCH/source/"
+      python3 -I -B "$expansion/evidence.py"
+    fi
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
     export MEASURE_REPO=$MEASURE_CANDIDATE
