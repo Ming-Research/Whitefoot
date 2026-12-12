@@ -44,40 +44,12 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
 
 /-! ## The names and values bound on entry -/
 
-private theorem entryName_eq (x : String) : entryName x = "$in" ++ x := by
-  first | rfl | simp [entryName]
-
-private theorem entryName_inj {x y : String} (h : entryName x = entryName y) : x = y := by
-  rw [entryName_eq, entryName_eq, ← String.toList_inj, String.toList_append, String.toList_append] at h
-  exact String.toList_inj.mp (List.append_cancel_left h)
-
-private theorem machineName_entry (x : String) : machineName (entryName x) = true := by
-  rw [machineName, Bool.or_eq_true]
-  left
-  rw [entryName_eq, String.startsWith_string_iff, String.toList_append]
-  exact ⟨['i', 'n'] ++ x.toList, rfl⟩
-
-/-- Each parameter and each entry copy has its own binding. Entry names
-start with the reserved prefix, and only reference parameters get copies. -/
+/-- The call binds each parameter and each saved entry copy once. -/
 theorem boundNames_nodup [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
     (h : namesFormed prog = true) (hb : b ∈ prog) : b.boundNames.Nodup := by
   unfold namesFormed at h
   have hbody := List.all_eq_true.mp h b hb
-  rw [Bool.and_eq_true] at hbody
-  obtain ⟨hd, hn⟩ := hbody
-  have hnames : (b.params.map (·.1)).Nodup := of_decide_eq_true hd
-  apply List.nodup_append.mpr
-  refine ⟨hnames, ?_, ?_⟩
-  · have href : ((b.params.filter (·.2.2 == .ref)).map (·.1)).Nodup :=
-      List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) hnames
-    simpa only [List.map_map, Function.comp_def] using
-      ov_nodup_map_on entryName _ (fun _ _ _ _ e => entryName_inj e) href
-  · intro x hx y hy he
-    obtain ⟨p, _, rfl⟩ := List.mem_map.mp hy
-    rw [List.map_append] at hn
-    have hres := List.all_eq_true.mp hn x
-      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx)))
-    simp [he, machineName_entry] at hres
+  exact of_decide_eq_true (Bool.and_eq_true.mp hbody).1
 
 private theorem fold_bind_other (act : ActId) (r : Root) (args : List (String × Held)) (s : Store)
     (h : ∀ x ∈ args.map Prod.fst, r ≠ .binding act x) :
