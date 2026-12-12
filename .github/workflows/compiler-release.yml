@@ -350,8 +350,12 @@ jobs:
               sh .bundle-recipe/.github/host-toolchain.sh wait
               test "$(/usr/bin/clang -dumpversion | cut -d. -f1)" = "$LLVM"
             else
-              sudo apt-get update
-              sudo apt-get install -y --no-install-recommends clang lld
+              test -s /etc/apt/sources.list.d/ubuntu.sources
+              sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                           -o Dir::Etc::sourceparts=- \
+                           -o APT::Update::Error-Mode=any --no-list-cleanup update
+              sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+                           -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld
             fi
             ld.lld --version
           fi
