@@ -933,6 +933,20 @@ agrees at every node with the evaluation from the node alone. That case
 began at 13 s in run 48019300829 and at 18 s in run 48118064966, and in
 neither run did a case take more than 5 s.
 
+Before its proof, item 865 evaluated all five statements natively on all
+3,362 overlay cases. The throwaway commit e0e7070f5 ran in
+[run 48961248757](https://github.com/Ming-Research/Whitefoot/actions/runs/48961248757)
+on 2026-12-12. The `proof-syntax` stage printed the totals as problems and
+exited 1 after 10.11 s (budget 10 s). The separate `proof-theorems` stage
+reported all five proofs missing with their rows marked proved.
+
+| Statement | Evaluated on | Failing |
+| --- | --- | --- |
+| `SegmentsPartition` | 3,851 records | 0 |
+| `LexDeterministic`, `SegmentLocal` | 14,312 segments, at their record offsets and at zero | 0 each |
+| `LexLossless` | 14,302 segments whose raw formation succeeded, walking the token ranges and gaps in order | 0 |
+| `LexShaped` | all 714,596 tokens of those segments | 0 |
+
 Item 866 ran the spelling and form probes on all 3,362 overlay cases
 (3,851 records, 714,596 tokens). [Run 48961551505](https://github.com/Ming-Research/Whitefoot/actions/runs/48961551505)
 used throwaway commit `5d2b52f67` on `f7f7e07d5`. The ordinary syntax
