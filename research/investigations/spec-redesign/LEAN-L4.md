@@ -36,7 +36,7 @@ other.
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
-| G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
+| G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
@@ -1503,10 +1503,34 @@ can therefore name a place in `Ev.places` without an access to that place
 in `evAccesses`. This tests the implication from row coverage alone.
 It does not exhibit a call with a missing target.
 
+### The remaining parts of block G
+
+The architect chose option 1 for the owner on each of item 934's
+`split`, `slot-premises` and `edge-premises`. Part 1 supplies the common
+interfaces. Parts 2 through 7 can then proceed together. Each imports
+part 1 and uses another concurrent part only through its statement.
+The files below are the planned division under `OwnProofs/`.
+
+| Part | File | Result |
+| --- | --- | --- |
+| 1 (item 934) | `Consequences.lean` | Correct the premises in `Realizes.lean` and `OwnStatements.lean`, prove that successful `resolvePlace` agrees with `concretize`, state the first-event and release obligations and prove the two release clauses imply `ReleaseFixedPerEdge`. |
+| 2 | `Resolution.lean` | Prove the shared first-event validity and liveness facts and `ResolveAgreesWithConcretize`, including substituted writes. |
+| 3 | `OccupiedSlots.lean` | Prove `NoHoleObserved` using part 2's first-event facts as a premise. |
+| 4 | `RangeLength.lean` | Prove both clauses of `RangeLenIsDifference`, including re-slicing and a partial last page. |
+| 5 | `DistinctReleases.lean` | Prove distinctness of the places of the machine's release list. |
+| 6 | `OccupiedReleases.lean` | Prove that each such place holds a value after the row, before pending releases. |
+| 7 | `WalkOrder.lean` | Prove the recorded object walks follow their types and combine with `releaseWalkOrder_edges` for `ReleaseWalkOrder`. |
+
+Item 814 can supply part 2's result to part 3 and parts 5 and 6 to part 1's
+composition theorem. Item 933's [shared lemmas](#the-shared-lemmas) are
+already available. Apply `event_not_rejected` directly with an empty prefix
+in part 2 and with `dropLast` in part 4.
+
 ### Where to supply the missing facts
 
-These are proposed proof obligations. The runs above test individual
-instances and do not prove the implications.
+The chosen division puts the slot guarantees in the shared premises
+and the new release obligations in `ReleaseFixedPerEdge` alone.
+The following proof strategies still need verification in Lean.
 
 - Under OP-4 and TYPE-12 a subscript needs an element type and uses the
   selected storage's cell. Check the typed steps of a slot path, including
