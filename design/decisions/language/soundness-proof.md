@@ -84,6 +84,10 @@ Part L4's block H joins four parts by their statements, one each for trace balan
 - replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
 - rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
 
+### decision l4-checks-re-slice-bounds-at-formation
+L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
+- rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
+
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
 - rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
@@ -123,6 +127,19 @@ The proof of defined steps for taken members has five parts, the premises and co
 ### decision member-place-protection-has-six-parts
 Place protection for taken members has six parts, one composing five statements about the write footprint, strand lineage, access sources, ordinary places and objects.
 - rejected: an agent proposed proving place protection in one item to share local lemmas and avoid five interfaces; the architect rejected it for the owner, because a delay in any part would hold up all the others and prevent independent checks and merges.
+
+### decision nested-join-proof-has-six-parts
+The nested join proof has six parts, shared premises and composition, launch correspondence, available locations, reduction and cleanup, one child's replay and replay in member order.
+- rejected: an agent proposed proving all six parts in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premises and the five proofs could not be reviewed and merged independently.
+
+### decision member-transfers-keep-the-launch
+The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
+- replaced: allowing the successor to choose a launch anew was on main; the architect changed it for the owner, because paths to one machine can have different launches (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
+- rejected: an agent proposed proving a separate replay from the required launch; the architect rejected it for the owner, because replay would revisit locality, outside steps, releases and nested joins throughout the isolated execution.
+
+### decision member-prefix-proof-has-five-parts
+The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
+- replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
 
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.

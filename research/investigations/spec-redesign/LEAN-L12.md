@@ -170,7 +170,7 @@ one exists.
 | `SoloRow`, `SelectsHandle` | the isolated frame selects locations before executing the row. A share, frozen read or private word access requires concrete reads of its handle sources. | L2, L4 and L6 from GRAM-13, REF-1, REF-3, SHARE-1, SHARE-2, SHARE-3, EXEC-2 and PAR-1's nonwaiting and one-word restrictions | the current L4 realization alone does not supply this for concurrent code |
 | `MemberSite.Targets` | the post-row store and starter's reach at each taken launch, including the prospective reduction accesses and coverage in all enclosing taken views | L2 and L6 give cell identity, separate cells and footprints (GRAM-13, PAR-1, PAR-4). L3 gives types and `CellsLawfulIn`. L4 gives selection and existence (REF-1, EXEC-2, EXEC-5). L12 uses the starter's holdings (WAIT-2, SHARE-3). | no join event required |
 | `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
-| `MemberSite.Contributions` | the actual launch starts each copy at identity or absent. Compare any two legal starts, including the actual store, even behind a nonreturning member | L2 dataflow under PAR-4, L3 types and OP-17, L1 redirection under WAIT-2 | `CellsAccumulate` remains the premise for the whole-execution statements |
+| `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `Cell.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
 | `MemberResources` | stored handles and the type walk or end of life currently pending on a member | L2, L3 and L4 from EXEC-2, EXEC-6, STOR-3 and LIV-1, with L1's object records and L12's exclusion of waiting closes | the count at each prefix comes from `StepsFaithful.counted` |
 
 `MemberFacts` collects these premises with the existing separation,
@@ -180,18 +180,33 @@ The source parts still owe their discharge in L14. Section 4 of
 
 ## The statements
 
-`Concurrency.lean` states sixteen, listed in `proof/Whitefoot/theorems.txt`
-as part L12, and `ConcurrencyLemmas.lean` thirty-three more, the lemmas the
-blocks of the proofs exchange. Five are proved: `AccumulationRecombines`,
-`AccumulationAnyTree` and `MarkRecombines` in `Concurrency.lean`, and
-`CertificateGivesDisjointness` and `NoLinearSelfHandle`, which read no step,
-in `proof/Whitefoot/ConcurrencyProof/Judgments.lean` (item 823).
+`proof/Whitefoot/theorems.txt` lists the L12 statements from
+`Concurrency.lean` and the lemmas the proof blocks exchange in
+`ConcurrencyLemmas.lean`. The proofs of `AccumulationRecombines`,
+`AccumulationAnyTree` and `MarkRecombines` are in `Concurrency.lean`.
+`proof/Whitefoot/ConcurrencyProof/Judgments.lean` proves
+`CertificateGivesDisjointness` and `NoLinearSelfHandle` without reading
+a step (item 823).
 `LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. They and `MemberPlacesStable` stay
-open until the component proofs supply the premises.
+`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberObjectPlaces` in
+`ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
+frozen objects and rules out outside claims on a private word. The other
+four premises and `MemberPlacesStable` remain open.
+
+For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
+`MemberJoinTransfers` from five open statements. Each paused start
+retains its own interval of protection. `JoinSegments.chain` connects
+the replayed values at child boundaries to the actual column of copies.
+`memberJoinFirstStep_of` also needs the place and ordinary step statements
+and `MemberFacts` at the committed successor. These implications leave
+the join itself open in the table.
+
+`ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
+from `MemberPrefixPositions`. The induction that supplies those
+positions and its three machine premises remain open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
