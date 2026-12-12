@@ -366,6 +366,11 @@ private def formalScope (result : Bool) : NameScope :=
 #guard checksConsts (formalScope false) [1] []
 #guard checksConsts (formalScope true) [0] [condRej "CONST-1" 4 (cat 2 9) ["n - 1", "-1", "u64"]]
 #guard checksConsts (formalScope true) [1] []
+-- Underflow alone would also be caught with an unknown receiver.
+#guard
+  let sc := formalScope false
+  (sc.d.constArgs sc).map (fun (c, ty, pt, site) => (c.spelling, ty, pt, site)) ==
+    [("n - 1", some Ty.u64, none, cat 2 9)]
 
 -- The member spells n in its own interface. Its value is the second
 -- const argument of apply, where the binder is named m.
