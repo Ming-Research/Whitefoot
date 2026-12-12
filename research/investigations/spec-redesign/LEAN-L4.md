@@ -1428,6 +1428,24 @@ the machine layout represented in part L4. `TypeCells` does not list
 each type's declared readonly measure fields, so the layout check
 alone cannot decide every source-level measure lookup.
 
+Two boundary tests on `18f19f8f0` (run 48968609962, `proof`) failed
+alongside the five guards above.
+
+* `popThenSlice` takes offset 0 of a range starting at 1 after the
+  removal. Both upper endpoints, 2 and 3, give the same occupied slot
+  1. Endpoint 2 equals the new length and the frames agree through exit
+  with 0. Endpoint 3 exceeds the new length, yet the call at function 0,
+  node 1 realized its node. The check must include intermediate range
+  endpoints even when the final element exists [REF-4].
+* `lengthArgumentTyped` tests `argsTyped` directly. The parameter takes
+  the type the word cell names. With the fixture's cells the ring length
+  is accepted. Changing the word type to `Pair` still passed typing,
+  though the integer 1 fails `fitsTy` for that type. This is a test of
+  the abstract interface, not a source program. `windowShapedExcept`
+  represents the three descriptor words as integers, `fitsF` checks an
+  integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
+  law. Require that fact where a measure is passed by reference.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
