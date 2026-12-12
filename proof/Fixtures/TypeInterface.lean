@@ -795,4 +795,19 @@ private def takingConstructor (arg : TyW) : DeclView :=
   shapeReports (constructed [.decl i, .decl j, .decl a, .decl b]) b
     (wrongKinds "FN-3" 3 (cat 30 39) "J" ["type"] [])
 
+-- Neither dropping a function position nor omitting a required member
+-- can make a partial binding available to the enclosing type.
+private def unpublished (members : List MemberView) (extra : List TyW) (shape : List Staged) : Bool :=
+  let i := ifaceView "I" members (cat 2 9) [{ name := "T" }]
+  let f := fnView "pick" {} [] (cat 13 19)
+  let b := bindingView "B" "I" (tyP "u8" :: extra) [] (cat 20 29)
+  let p := constructed [.decl i, .decl f, .decl b]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+  shapeReports p b shape && (elabTy sc none b.site (tyN "Option" [tyN "B"])).toOption.isNone
+
+#guard unpublished [] [[.fnArg (here "pick") 0]]
+  (wrongKinds "FN-3" 3 (cat 20 29) "I" ["type"] ["type", "fn"])
+#guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
+  [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
+
 end Kernel.Modules.Fixtures
