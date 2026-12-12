@@ -58,6 +58,7 @@ has "$inventory" "$numbered | map(.kind) | unique == [\"corpus:walk-\", \"unit:\
 has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | length) == 1 and ([.[].i] | sort) == [range(1; .[0].n + 1)])" 'the numbered parts of a group are not exactly 1/N to N/N'
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
+has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
 has "$jobs" 'length == (unique | length)' 'two Linux jobs have one name'
 has "$jobs" 'all(.[]; contains("/") | not)' 'a job name holds a slash'
 has "$jobs" 'index("static (ubuntu-24.04)") != null and index("runtime (ubuntu-24.04)") != null' 'static and runtime are not run on Linux'
@@ -176,8 +177,31 @@ if gate_make check-group GROUP='unit corpus'; then
     fail 'check-group accepted two groups'
 fi
 
+# Observe the environment passed to both compiler submakes. The listing and
+# exact run share the second submake, and must use the build's Cargo profile.
+cat > "$work/profile" <<'PROFILE'
+#!/bin/sh
+printf '%s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}"
+PROFILE
+chmod +x "$work/profile"
+unit_profile() (
+    group=$1 shard=$2 hosted=$3 os=$4 expected=$5
+    unset CARGO_PROFILE_GATE_LTO
+    GITHUB_ACTIONS=$hosted RUNNER_OS=$os make -s -C "$root" --no-print-directory \
+        "_check-$group" SHARD="$shard" MAKE="$work/profile" > "$work/profile.out" \
+        || fail "could not read the profile for $group $shard"
+    [ "$(cat "$work/profile.out")" = "test-build-$group $expected
+test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $hosted/$os: $(cat "$work/profile.out")"
+)
+unit_profile unit 2/4 true Linux off
+unit_profile unit all true Linux unset
+unit_profile unit all true macOS unset
+unit_profile unit 2/4 true macOS unset
+unit_profile unit 2/4 false Linux unset
+unit_profile corpus walk-2/3 true Linux unset
+
 # The toolchain wait runs where a group's tests begin if the group compiles
-# first, and before its stage starts otherwise (acceptance 11): the build comes
+# first, and before its stage starts otherwise. The build comes
 # first, then the wait, then the tests. `make -n` prints the commands.
 for group in unit corpus; do
     if [ "$group" = unit ]; then shard=2/4; else shard=walk-2/3; fi
