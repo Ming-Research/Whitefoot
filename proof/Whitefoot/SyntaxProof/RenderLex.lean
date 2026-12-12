@@ -413,6 +413,423 @@ theorem gap_cases (p x : Piece) :
         exact Or.inl ⟨rfl, h.imp And.left And.left⟩
       · exact Or.inr (Or.inl rfl)
 
+/-! ## Runs in a single token -/
+
+private theorem ascii_list (bs : Bytes) : (asciiText bs).toList = bs.map Char.ofNat := by
+  have aux : ∀ s : String, (bs.foldl (fun a b => a.push (Char.ofNat b)) s).toList =
+      s.toList ++ bs.map Char.ofNat := by
+    induction bs with
+    | nil => simp
+    | cons b bs ih => intro s; simp [ih, String.toList_push]
+  simpa [asciiText] using aux ""
+
+private theorem ascii_length (bs : Bytes) : (asciiText bs).length = bs.length := by
+  simpa using congrArg List.length (ascii_list bs)
+
+private theorem bytes_length (s : String) : (bytesOf s).length = s.length := by
+  simp [bytesOf]
+
+private theorem span_le (p : Nat → Bool) (bs : Bytes) : spanWhile p bs ≤ bs.length := by
+  induction bs with
+  | nil => exact Nat.le_refl _
+  | cons b bs ih =>
+    rw [spanWhile, List.length_cons]
+    split <;> omega
+
+private theorem span_append (p : Nat → Bool) (xs ys : Bytes) (hy : spanWhile p ys = 0) :
+    spanWhile p (xs ++ ys) = spanWhile p xs := by
+  induction xs with
+  | nil => exact hy
+  | cons x xs ih =>
+    rw [List.cons_append, spanWhile, spanWhile p (x :: xs), ih]
+
+private theorem span_all (p : Nat → Bool) (xs : Bytes) (h : xs.all p = true) :
+    spanWhile p xs = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.all_cons, Bool.and_eq_true] at h
+    rw [spanWhile, ite_eq_left h.1, ih h.2, List.length_cons]
+
+private def numByte (prev b : Nat) : Bool :=
+  isWordByte b || b == 46 || ((b == 43 || b == 45) && (prev == 101 || prev == 69))
+
+private theorem num_step (p b : Nat) (bs : Bytes) (h : b = 46 → bs.head? ≠ some 46) :
+    numericRun p (b :: bs) = if numByte p b then numericRun b bs + 1 else 0 := by
+  by_cases e : b = 46
+  · subst b
+    cases bs with
+    | nil => rfl
+    | cons x xs =>
+      have hx : x ≠ 46 := fun he => h rfl (congrArg some he)
+      simp [numericRun, numByte, hx]
+  · simp [numericRun, numByte, e]
+
+private theorem num_le (p : Nat) (xs : Bytes) : numericRun p xs ≤ xs.length := by
+  induction xs generalizing p with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    by_cases h : x = 46 ∧ xs.head? = some 46
+    · obtain ⟨rfl, h⟩ := h
+      cases xs with
+      | nil => contradiction
+      | cons y ys =>
+        obtain rfl : y = 46 := Option.some.inj h
+        exact Nat.zero_le _
+    · rw [num_step p x xs (fun e e' => h ⟨e, e'⟩), List.length_cons]
+      split
+      · exact Nat.succ_le_succ (ih x)
+      · exact Nat.zero_le _
+
+/-- At an internal position the next byte is unchanged. At the last
+position a new double dot must not start one byte before the cut. -/
+private theorem num_append (p : Nat) (xs ys : Bytes) (hy : ∀ q, numericRun q ys = 0)
+    (cut : xs.getLast? = some 46 → ys.head? ≠ some 46) :
+    numericRun p (xs ++ ys) = numericRun p xs := by
+  induction xs generalizing p with
+  | nil => exact hy p
+  | cons x xs ih =>
+    have tail : xs.getLast? = some 46 → ys.head? ≠ some 46 := by
+      cases xs with
+      | nil => simp
+      | cons => exact cut
+    by_cases h : x = 46 ∧ xs.head? = some 46
+    · obtain ⟨rfl, h⟩ := h
+      cases xs with
+      | nil => contradiction
+      | cons y zs =>
+        obtain rfl : y = 46 := Option.some.inj h
+        rfl
+    · have h' : x = 46 → (xs ++ ys).head? ≠ some 46 := by
+        intro e
+        cases xs with
+        | nil => exact cut (congrArg some e)
+        | cons z zs => exact fun e' => h ⟨e, e'⟩
+      rw [List.cons_append, num_step p x _ h', num_step p x xs (fun e e' => h ⟨e, e'⟩),
+        ih x tail]
+
+private def wordHead (xs : Bytes) : Bool := (xs.head?.map isWordByte).getD false
+
+private def matchMode (xs : Bytes) (w : String) : Option Nat :=
+  let ws := bytesOf w
+  if xs.take ws.length == ws && !wordHead (xs.drop ws.length) then some (ws.length + 1)
+  else none
+
+private theorem mode_hit (xs : Bytes) (ws : List String) (n : Nat)
+    (h : ws.findSome? (matchMode xs) = some n) :
+    ∃ w ∈ ws, ∃ rest, xs = bytesOf w ++ rest ∧ wordHead rest = false ∧
+      n = (bytesOf w).length + 1 := by
+  induction ws with
+  | nil => contradiction
+  | cons w ws ih =>
+    rw [List.findSome?_cons] at h
+    cases e : matchMode xs w with
+    | none =>
+      rw [e] at h
+      obtain ⟨v, hv, hr⟩ := ih h
+      exact ⟨v, List.mem_cons_of_mem _ hv, hr⟩
+    | some k =>
+      rw [e] at h
+      have kn : k = n := Option.some.inj h
+      unfold matchMode at e
+      split at e
+      · rename_i m
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at m
+        refine ⟨w, by simp, xs.drop (bytesOf w).length, ?_, m.2, ?_⟩
+        · exact (List.take_append_drop (bytesOf w).length xs).symm.trans
+            (congrArg (· ++ xs.drop (bytesOf w).length) m.1)
+        · exact kn.symm.trans (Option.some.inj e).symm
+      · contradiction
+
+private theorem mode_parts {xs : Bytes} {n : Nat} (h : modeSuffix xs = some n) :
+    ∃ w ∈ modeWords, ∃ rest, xs = 46 :: (bytesOf w ++ rest) ∧ wordHead rest = false ∧
+      n = (bytesOf w).length + 1 := by
+  unfold modeSuffix at h
+  split at h
+  · rename_i ys
+    obtain ⟨w, hw, rest, e, hn, hk⟩ := mode_hit ys modeWords n h
+    exact ⟨w, hw, rest, congrArg (List.cons 46) e, hn, hk⟩
+  · contradiction
+
+private theorem mode_bound {xs : Bytes} {n : Nat} (h : modeSuffix xs = some n) :
+    0 < n ∧ n ≤ xs.length := by
+  obtain ⟨w, _, rest, rfl, _, rfl⟩ := mode_parts h
+  simp
+
+private theorem mode_bytes : ∀ w ∈ modeWords,
+    (bytesOf w).all isWordByte = true ∧ (bytesOf w).all isLowerCont = true ∧
+    isLowerByte ((bytesOf w).headD 0) = true := by
+  decide +kernel
+
+private theorem mem_take_cross (xs : Bytes) (y : Nat) (ys : Bytes) (n : Nat)
+    (h : xs.length < n) : y ∈ (xs ++ y :: ys).take n := by
+  induction xs generalizing n with
+  | nil =>
+    cases n with
+    | zero => omega
+    | succ n => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      rw [List.cons_append, List.take_succ_cons]
+      exact List.mem_cons_of_mem x (ih n (Nat.lt_of_succ_lt_succ h))
+
+/-- Appending a non-word byte cannot complete an incomplete match of a
+mode word, since every byte of a mode word is a word byte. -/
+private theorem match_append (xs ys : Bytes) (hy : wordHead ys = false)
+    (w : String) (hw : w ∈ modeWords) : matchMode (xs ++ ys) w = matchMode xs w := by
+  unfold matchMode
+  by_cases h : (bytesOf w).length ≤ xs.length
+  · have he : wordHead (xs.drop (bytesOf w).length ++ ys) =
+        wordHead (xs.drop (bytesOf w).length) := by
+      cases xs.drop (bytesOf w).length with
+      | nil => exact hy
+      | cons => rfl
+    simp only [List.take_append_of_le_length h, List.drop_append_of_le_length h, he]
+  · have h1 : xs.take (bytesOf w).length ≠ bytesOf w := by
+      intro e
+      have := congrArg List.length e
+      rw [List.length_take] at this
+      omega
+    have h2 : (xs ++ ys).take (bytesOf w).length ≠ bytesOf w := by
+      intro e
+      have m := (mode_bytes w hw).1
+      rw [← e] at m
+      cases ys with
+      | nil => exact h1 (by simpa using e)
+      | cons y ys =>
+        have ymem := mem_take_cross xs y ys (bytesOf w).length (by omega)
+        have yes := List.all_eq_true.mp m y ymem
+        change isWordByte y = false at hy
+        rw [hy] at yes
+        contradiction
+    simp [h1, h2]
+
+private theorem mode_append (xs ys : Bytes) (hy : wordHead ys = false) {n : Nat}
+    (hs : modeSuffix xs = some n) : modeSuffix (xs ++ ys) = some n := by
+  obtain ⟨w, hw, rest, rfl, _, rfl⟩ := mode_parts hs
+  suffices e : ∀ ws : List String, (∀ v ∈ ws, v ∈ modeWords) →
+      ws.findSome? (matchMode ((bytesOf w ++ rest) ++ ys)) =
+        ws.findSome? (matchMode (bytesOf w ++ rest)) from
+    (e modeWords (fun _ h => h)).trans hs
+  intro ws
+  induction ws with
+  | nil => intro; rfl
+  | cons v ws ih =>
+    intro sub
+    rw [List.findSome?_cons, List.findSome?_cons, match_append _ _ hy v (sub v (by simp)),
+      ih (fun u hu => sub u (by simp [hu]))]
+
+/-! ## A closed quote stays closed when more bytes follow -/
+
+private theorem utf_ascii {b : Nat} (hb : b < 128) (xs : Bytes) :
+    utf8Length (b :: xs) = some 1 := by
+  simp only [utf8Length, ite_eq_left hb]
+
+private theorem ascii_of_utf {b n : Nat} {xs : Bytes} (h : utf8Length (b :: xs) = some n)
+    (hn : ¬ n > 1) : b < 128 := by
+  by_cases hb : b < 128
+  · exact hb
+  · simp only [utf8Length, ite_eq_right hb] at h
+    repeat' split at h
+    all_goals simp_all
+
+/-- The cursor is `k` bytes past the opening quote. Every successful
+recursive call moves within the original bytes. An escaped byte and its
+backslash move the cursor by two while consuming just one unit of fuel. -/
+private theorem quote_closed (q : Nat) (hq : q < 128) (op op' extra : Nat) (ys : Bytes)
+    (n fuel k : Nat) (xs : Bytes) (hk : 0 < k)
+    (h : scanQuoted q op fuel (op + k) xs = .closed n) :
+    n + 2 ≤ k + xs.length ∧ scanQuoted q op' (extra + fuel) (op' + k) (xs ++ ys) = .closed n := by
+  induction fuel generalizing k xs with
+  | zero => simp [scanQuoted] at h
+  | succ fuel ih =>
+    cases xs with
+    | nil => simp [scanQuoted] at h
+    | cons b bs =>
+      rw [scanQuoted] at h
+      cases hu : utf8Length (b :: bs) with
+      | none => simp [hu] at h
+      | some len =>
+        simp only [hu] at h
+        rw [List.cons_append, List.length_cons, Nat.add_succ extra fuel, scanQuoted]
+        by_cases close : b = q
+        · subst b
+          simp only [beq_self_eq_true, ↓reduceIte, Quoted.closed.injEq] at h
+          simp only [utf_ascii hq, beq_self_eq_true, ↓reduceIte, Quoted.closed.injEq]
+          omega
+        have notClose : (b == q) = false := beq_eq_false_iff_ne.mpr close
+        simp only [notClose, Bool.false_eq_true, ↓reduceIte] at h
+        by_cases escape : b = 92
+        · subst b
+          have ha : 92 < 128 := by decide
+          simp only [beq_self_eq_true, ↓reduceIte] at h
+          simp only [utf_ascii ha, notClose, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+          cases bs with
+          | nil => contradiction
+          | cons c cs =>
+            cases hv : utf8Length (c :: cs) with
+            | none => simp [hv] at h
+            | some m =>
+              simp only [hv] at h
+              split at h
+              · contradiction
+              · rename_i hm
+                have hc := ascii_of_utf hv hm
+                split at h
+                · rename_i ok
+                  rw [Nat.add_assoc] at h
+                  obtain ⟨bound, he⟩ := ih (k + 2) cs (by omega) h
+                  simp only [List.length_cons, List.cons_append, utf_ascii hc, show ¬ (1 : Nat) > 1 by decide,
+                   ok, ↓reduceIte, Nat.add_assoc]
+                  exact ⟨by omega, he⟩
+                · contradiction
+        · have notEsc : (b == 92) = false := beq_eq_false_iff_ne.mpr escape
+          simp only [notEsc, Bool.false_eq_true, ↓reduceIte] at h
+          split at h
+          · contradiction
+          · rename_i short
+            have hb := ascii_of_utf hu short
+            split at h
+            · rename_i raw
+              rw [Nat.add_assoc] at h
+              obtain ⟨bound, he⟩ := ih (k + 1) bs (by omega) h
+              simp only [utf_ascii hb, notClose, notEsc, Bool.false_eq_true,
+                show ¬ (1 : Nat) > 1 by decide, raw, ↓reduceIte, Nat.add_assoc]
+              exact ⟨by omega, he⟩
+            · contradiction
+
+private theorem quote_append (q : Nat) (hq : q < 128) (pos : Nat) (xs ys : Bytes) (n : Nat)
+    (h : scanQuoted q 0 (xs.length + 1) 1 xs = .closed n) :
+    n + 1 ≤ xs.length ∧
+    scanQuoted q pos ((xs ++ ys).length + 1) (pos + 1) (xs ++ ys) = .closed n := by
+  obtain ⟨bound, eq⟩ := quote_closed q hq 0 pos ys.length ys n (xs.length + 1) 1 xs (by decide) h
+  rw [List.length_append, Nat.add_comm xs.length ys.length, Nat.add_assoc]
+  exact ⟨by omega, eq⟩
+
+/-! ## One token in isolation and at the head of a stream -/
+
+/-- The first token cannot be longer than the stream. Equality forces
+the first cursor itself to form the token, with no leading trivia. -/
+private theorem first_length (t : Tok) (ts : List Tok) (fuel pos : Nat) (bs : Bytes)
+    (h : formTokens fuel pos bs = .ok (t :: ts)) :
+    t.text.length ≤ bs.length ∧ (bs.length ≤ t.text.length →
+      ∃ n, formAt pos bs = .token t.shape n ∧ bs.length ≤ n ∧ asciiText bs = t.text) := by
+  induction fuel generalizing pos bs with
+  | zero => cases bs <;> simp [formTokens] at h
+  | succ fuel ih =>
+    cases bs with
+    | nil => simp [formTokens] at h
+    | cons b bs =>
+      rw [formTokens] at h
+      cases e : formAt pos (b :: bs) with
+      | defect => simp [e] at h
+      | trivia n =>
+        simp only [e] at h
+        split at h
+        · contradiction
+        · rename_i ne
+          have hn := (ih _ _ h).1
+          rw [List.length_drop, List.length_cons] at hn
+          have hn0 : n ≠ 0 := fun e0 => ne (beq_iff_eq.mpr e0)
+          simp only [List.length_cons]
+          constructor
+          · omega
+          · intro; omega
+      | token sh n =>
+        simp only [e] at h
+        split at h
+        · simp only [Except.ok.injEq, List.cons.injEq] at h
+          obtain ⟨rfl, _⟩ := h
+          simp only [ascii_length, List.length_take]
+          constructor
+          · omega
+          · intro hn
+            have le : (b :: bs).length ≤ n := by omega
+            exact ⟨n, rfl, le, by rw [List.take_of_length_le le]⟩
+        · contradiction
+
+private theorem shaped_head (t : Tok) (h : t.shaped = true) :
+    ∃ n, formAt 0 (bytesOf t.text) = .token t.shape n ∧
+      (bytesOf t.text).length ≤ n ∧ asciiText (bytesOf t.text) = t.text := by
+  unfold Tok.shaped at h
+  split at h
+  · rename_i u hu
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [← h.1, ← h.2]
+    rw [← h.2] at hu
+    exact (first_length u [] _ _ _ hu).2 (by rw [bytes_length])
+  · contradiction
+
+/-- Offsets and sufficient amounts of fuel are arbitrary so an induction
+step may consume a whole form and pass the remaining fuel to its tail. -/
+def Reads (bs : Bytes) (ts : List Tok) : Prop :=
+  ∀ pos fuel, bs.length < fuel → ∃ us,
+    formTokens fuel pos bs = .ok us ∧ us.map eraseTok = ts.map eraseTok
+
+private theorem read_trivia {w bs : Bytes} {ts : List Tok} (hw : w ≠ [])
+    (h : ∀ pos, formAt pos (w ++ bs) = .trivia w.length) (tail : Reads bs ts) :
+    Reads (w ++ bs) ts := by
+  intro pos fuel hf
+  rw [List.length_append] at hf
+  have hp : w.length ≠ 0 := by simpa using hw
+  cases fuel with
+  | zero => omega
+  | succ fuel =>
+    obtain ⟨us, eq, out⟩ := tail (pos + w.length) fuel (by omega)
+    refine ⟨us, ?_, out⟩
+    cases w with
+    | nil => contradiction
+    | cons b ws =>
+      rw [List.cons_append, formTokens, ← List.cons_append, h pos]
+      simp only [beq_eq_false_iff_ne.mpr hp, Bool.false_eq_true, ↓reduceIte, List.drop_left, eq]
+
+private theorem read_token {x : Tok} {xs : List Tok} {bs : Bytes} (w : Bytes)
+    (hw : w ≠ []) (txt : asciiText w = x.text)
+    (h : ∀ pos, formAt pos (w ++ bs) = .token x.shape w.length) (tail : Reads bs xs) :
+    Reads (w ++ bs) (x :: xs) := by
+  intro pos fuel hf
+  rw [List.length_append] at hf
+  have hp : w.length ≠ 0 := by simpa using hw
+  cases fuel with
+  | zero => omega
+  | succ fuel =>
+    obtain ⟨us, eq, out⟩ := tail (pos + w.length) fuel (by omega)
+    refine ⟨{ x with start := pos, stop := pos + w.length } :: us, ?_, ?_⟩
+    · cases w with
+      | nil => contradiction
+      | cons b ws =>
+        rw [List.cons_append, formTokens, ← List.cons_append, h pos]
+        simp only [List.drop_left, eq, List.take_left, txt]
+    · rw [List.map_cons, List.map_cons, out]
+      rfl
+
+private theorem read_lf {bs : Bytes} {ts : List Tok} (h : Reads bs ts) : Reads (10 :: bs) ts := by
+  apply read_trivia (w := [10]) (by decide) _ h
+  intro pos
+  rfl
+
+private theorem read_spaces {bs : Bytes} {ts : List Tok} (h : Reads bs ts)
+    (hs : spanWhile (· == 32) bs = 0) (d : Nat) : Reads (List.replicate d 32 ++ bs) ts := by
+  cases d with
+  | zero => exact h
+  | succ d =>
+    apply read_trivia _ _ h
+    · simp
+    · intro pos
+      have e : ∀ rest, formAt pos (32 :: rest) = .trivia (spanWhile (· == 32) (32 :: rest)) :=
+        fun _ => rfl
+      have all : ∀ d, spanWhile (· == 32) (List.replicate d 32) = d := by
+        intro n
+        induction n with
+        | zero => rfl
+        | succ n ih => rw [List.replicate_succ, spanWhile, ite_eq_left (by decide), ih]
+      have er := span_append (· == 32) (List.replicate (d + 1) 32) bs hs
+      rw [all] at er
+      rw [List.length_replicate, List.replicate_succ, List.cons_append, e]
+      exact congrArg Formed.trivia (by simpa only [List.replicate_succ, List.cons_append] using er)
+
 end RenderLex
 
 end Kernel
