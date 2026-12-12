@@ -41,9 +41,11 @@ Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/Op
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
-### decision l5-accumulation-statements-speak-of-a-programs-inventory
-Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.
+### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
+Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
+- rejected: an agent proposed keeping `ResultsInResultType` over every inventory with a premise that it holds the prelude's declarations; the owner rejected it, because no other statement of the model takes a premise of that form.
+- rejected: an agent proposed rows that give a `Bool` or a `Result` admitting their operand types only at an inventory that declares it; the owner rejected it, because it changes the model's selection of rows, while the specification's prelude is always there.
 
 ### decision l5-window-facts-speak-of-admitted-applications-and-layouts-that-read-back
 Part L5's `WindowRowFactsSound` speaks of an application its row's Operand types cell admits, under any layout that gives a head exactly to a ring and reads back each window it stores.
@@ -55,18 +57,54 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
-Part L4's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/OwnProofs/`, and a block reads another's statement only as a premise of an implication.
+Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
+
+### decision l4-block-d-is-proved-in-eight-parts
+Part L4's block D is proved in eight parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+- replaced: the two step theorems, with the shared corrections their research found, as one item was on main; the architect changed it for the owner, because those corrections would reach main only with about 2300 lines of proof, and the two proofs could not be written at once.
+- rejected: an agent proposed the corrections as one item and the two step theorems together as another; the architect rejected it for the owner, because that item, about 2300 lines, would be the block's longest, and both theorems would stall together.
+- rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
+- rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
+
+### decision l4-block-f-is-proved-in-four-parts
+Part L4's block F is proved in four parts, each an item with a file under `proof/Whitefoot/OwnProofs/`; a part reads a merged part's lemmas and one written beside it only through its statement.
+- replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
+- rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
+
+### decision l4-block-h-is-proved-in-four-parts
+Part L4's block H joins four parts by their statements, one each for trace balance and frees, scope exits and returns, handle counts during execution, and equality at termination.
+- replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
+- rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
+
+### decision captured-symbols-are-kept-by-a-premise
+The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
+- rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
+- rejected: an agent proposed that the checker end a reference when the binding its index was read from is written; the owner rejected it, because REF-1 keeps the reference, and a loop that advances an index while holding a reference would be refused.
 
 ### decision l4-no-hole-observed-covers-every-read
 Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.
 - rejected: an agent proposed stating it of live own-mode bindings and reached parameters' targets only, leaving reads through a reference variable to a statement of its own; the owner rejected it, because the full statement is proved in one block, at the cost of three blocks proving the fit kept.
 - rejected: an agent proposed no premise on named constants, the statement leaving reads from a constant out; the owner rejected it, because that leaves a gap in WIN-1's line 3, and the premise is a small fact for another part to prove.
+- rejected: an agent proposed a premise that no program forms or passes a reference to a named constant until the machine's start binds the constants; the owner rejected it, because every statement would leave such programs out, and blocks D, E and F would add the constant's case later.
+
+### decision l4-checks-resolution-at-effect-attribution
+Part L4's Lean model checks that the path or cover anchor has no referent step left when attributing an access to an effect row.
+- rejected: an agent proposed checking every written place when forming the program instead; the architect rejected it for the owner, because catching undeclared names there would also require proving that resolution survives rebinding, joins, loops and calls.
+
+### decision l4-header-summaries-keep-what-backedges-add
+The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
+- rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
 Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
+
+### decision taken-member-steps-defined-is-open-beside-the-amended-permission
+`TakenMemberStepsDefined` is stated over the premise `ObligationsSound` and its row is open, while the compiler already refuses the overlaps the amended PAR-1 and PAR-2 refuse.
+- rejected: an agent proposed proving the frame statements in the change that amends the overlap permission, so that the row is proved there; the owner rejected it, because the frame blocks would join that change, one waiting for the model of calls and effects, and the compiler fix would wait too.
+- rejected: an agent proposed holding the amendment until a block proves the statement; the owner rejected it, because the compiler fix would wait for a large new proof while builds with `--par` could still read out of bounds or race.
 
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
@@ -77,16 +115,58 @@ The draft's coverage list counts the lines under a heading before its first rule
 The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
+### decision update-target-is-marked-on-the-access
+The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.
+- rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
+
 ### decision l4-release-premises-belong-to-the-release-statement
-`ReleasedExactlyOnce` alone takes the facts part L2's construct table owes on rows' handles, scope exits' walks, returns and tail calls, as premises beside the shared realization relation.
+Outside `RealizesProgram`, release and counting take L2's row and exit walk facts, and only release takes `programReleasesOwners` for returns, tail calls and declared scope names.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
+- rejected: an agent proposed deriving the count from a combined release theorem; the architect rejected it for the owner, because concurrency would need the return, tail call and scope premises and the combined theorem would have to dispense with its race freedom premise.
+- rejected: an agent proposed adding the row and exit walk facts to `RealizesProgram`; the architect rejected it for the owner, because parallel proofs unrelated to handle counting would also have to accommodate both premises.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
+### decision l4-invariant-types-what-references-select
+Part L4's frame invariant holds, beside `heldFits`, that each place a frame's reference selects is the part of the reference's type in the binding it is rooted at, or is rooted at a named constant.
+- rejected: an agent proposed that conjunct in place of `heldFits` and of the fit of reached parameters' entry targets, which follow from it; the owner rejected it, because `heldFits`'s merged definition and proofs would be redone, and the derivation is unverified once part of the root is moved out.
+
+### decision l4-creation-keeps-waiting-frames-by-a-statement-of-its-own
+Part L4's waiting frames at a creation are kept by a statement of their own, `CreateKeepsSuspended`, which the waiting frames' item proves and `CreateStepAgrees` takes as a premise.
+- rejected: an agent proposed that the creation's item prove the waiting frames' part itself, adding two clauses to the shared frame invariant; the architect rejected it for the owner, because every block keeping the invariant would prove them, and the waiting frames' item likely needs them too.
+
+### decision l4-waiting-frames-hold-what-the-frame-above-writes
+Part L4's frame invariant holds that what a frame above may write is in a waiting frame's bindings, under its `writes` entries or in no binding, apart from its valid references and in no dead binding.
+- replaced: a clause that every target the frame above was passed lies under a place the waiting frame's arguments select in the current store was on main; the owner changed it, because it was false of a parameter the row does not reach, and gave none of the facts the waiting frames' proofs need.
+- rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
+
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-The program form every part L4 block takes says scopes agree where edges meet and a share's, call's or update's result lands on a place that owns nothing or is of a primitive type.
+Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer is its node's only event, and rows name reference parameters only.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
+- rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
+
+### decision l4-program-form-limits-referent-steps-at-bindings
+Part L4's program form allows a referent step in a path binding a reference only as the first step through a reference variable.
+- rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
+
+### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
+Part L4's frame invariant says what entry bindings and argument temporaries pass, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
+- rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.
+- rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
+
+### decision l4-cell-lawfulness-is-a-realization-premise
+Part L4's `RealizesProgram` takes distinct parameter bindings and part L3's `LawfulCells`, including injective range, page and segment slot maps and disjoint primitive and handle types.
+- rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
+- rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
+
+### decision l4-overlap-judgment-overlaps-unformed-places
+Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
+- rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
+
+### decision lean-model-forms-pages-and-segments-only-over-their-storage
+The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
+- rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.

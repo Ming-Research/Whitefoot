@@ -61,7 +61,7 @@ inductive EvKind where
 
 /-- The event a row's record makes. -/
 def RowEvent.toEvKind : RowEvent → EvKind
-  | .access a => .access a
+  | .access a _ => .access a
   | .refBind r ts b => .refBind r ts b
 
 /-- The events of a write of `v` to `p` by an access `a`: the access, then,

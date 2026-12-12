@@ -291,10 +291,11 @@ pieces can be written at the same time. Each piece proves its statements in
 its own file under `proof/Whitefoot/DerivationProof/`, and takes another
 piece's statement only as a premise, written as an implication
 (`DerSolveExact → DerFMDecidesRational → DerTheorySound`), so no piece waits
-for another to merge. A statement whose proof takes a premise stays `open` in
-`Whitefoot/theorems.txt` until item 797 composes the implications, so its row
-sits in item 797's group there; each group of rows is under a comment line
-naming its item and file, and only that item edits it. A piece that starts
+for another to merge. A statement whose proof took a premise stayed `open` in
+`Whitefoot/theorems.txt` until item 797 composed the implications
+(`DerivationProof/Compose.lean`), so its row sat in item 797's group there;
+each group of rows is under a comment line naming its item and file, and only
+that item edits it. Every L9 row is now `proved`. A piece that starts
 after the pieces it reads have merged, as item 841 does, reads their lemmas
 directly and proves its statements with no premise.
 
@@ -327,7 +328,7 @@ graph LR
 | 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
 | 840 | `Choice.lean` | `DerChoiceFree` as an implication, `derChoiceFree_of`, from `DerTheorySetMonotone`, `DerSolvedSetMonotone` and `DerInertLiterals`; it does not use `Problem.WellFormed` | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem; a branch of either order whose literals are among a settled open leaf's, and literals the leaf's solutions decide, settles within it and stays open, so both orders settle the root to one set of literals and of undecided joins; and an open leaf of one order is walked to an open leaf of the other |
 | 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: items 798, 799 and 800 are proved on main, and it reads their lemmas | `Solve.lean`'s `solve_mono_sub` and `Theory.lean`'s `tests_lift` take any list that holds the smaller's literals, in any order; for literals the solutions already decide, `run_complete` over the valuations the smaller solution gives shows the larger gives them all, and `inert_tests` drops the decided literals from each test |
-| 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
+| 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | none: every statement above is proved on main | `derive` gives proved or refuted only where `allClosed` holds of the problem with the obligation's negation or the obligation, and `contradictoryState` where it holds of the problem with neither; a valuation that makes a well-formed problem and the use true extends (`elaborate_ext`) to one that makes the completed problem true, which `DerDecisionSound` with `DerTheorySound` says no closed problem has; the basis's reads, literals and bounds are among the completed problem's (`elaborate_grows`), so `DerTheorySound` gives `DerBasisSound` |
 
 The three joints:
 

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -27,12 +28,13 @@ state on entry to its node, with no place exempt. -/
 theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
   obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
   rw [hpend, hfr] at hstack
+  rw [hfr]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack
   rw [hnode] at hn'
@@ -43,31 +45,6 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   simp only [Option.some.injEq] at hb' ha'
   subst hb' ha'
   exact hag
-
-omit [DecidableEq Ty] in
-/-- What the frame invariant says of a reference variable the state holds
-valid: it holds a reference one of its locations selects, to places that
-exist, valid by the trace, of its declared type's shape. -/
-theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
-    {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty} {h : Holder Ty}
-    (hag : frameAgrees tc val store trace b act holes releasing a = true) (hm : h ∈ a.holders) (hv : h.invalid = none) :
-    ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
-      h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
-      ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
-      heldFits tc store holes b h.name held = true := by
-  unfold frameAgrees at hag
-  simp only [Bool.and_eq_true, List.all_eq_true] at hag
-  have hx := hag.2 h hm
-  rw [hv] at hx
-  simp only [Option.isSome_none, Bool.false_or] at hx
-  cases hr : store.root? (.binding act h.name) with
-  | none => simp [hr] at hx
-  | some held =>
-    cases ht : held.targets with
-    | none => simp [hr, ht] at hx
-    | some ts =>
-      simp only [hr, ht, Bool.and_eq_true] at hx
-      exact ⟨held, ts, rfl, ht, hx.1.1.1, hx.1.1.2, hx.1.2, hx.2⟩
 
 /-- A reference variable the static judgment holds valid on entry to a node
 is a holder of the analysis's state there with no invalidating event. -/
@@ -105,27 +82,31 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
+  have hs : locSelects tc val store act l ts base = true := by
+    unfold locHolds at h
+    simp only [Bool.and_eq_true] at h
+    exact h.1
   cases l with
   | path p =>
-    simp only [locHolds] at h
+    simp only [locSelects] at hs
     simp only [concretizesB]
     cases hc : concretize tc val store act p with
-    | none => simp [hc] at h
+    | none => simp [hc] at hs
     | some sel =>
       cases sel with
       | one q' =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
-        rw [h.1] at hq
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        rw [hs.1] at hq
         simp only [List.mem_singleton] at hq
         subst hq
         simp [Sel.places]
       | elems b es =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at h
-        rw [h.1] at hq
+        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        rw [hs.1] at hq
         simp [Sel.places, hq]
   | cover a t s =>
-    simp only [locHolds, Bool.and_eq_true, List.all_eq_true] at h
-    exact h.1 q hq
+    simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
+    exact hs.1 q hq
 
 /-- The code of a realized run realizes the accepted program. -/
 theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
@@ -152,29 +133,6 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
     obtain ⟨c, st0, node⟩ := x
     exact ⟨c, st0, node, rfl⟩
 
-/-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
-the node, and the node's context. -/
-theorem nodeAt?_some {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
-    {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
-    ∃ b, prog[fn]? = some b ∧ (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some st0) ∧
-      b.nodes[j]? = some node ∧ c = { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } := by
-  unfold nodeAt? at h
-  cases hb : prog[fn]? with
-  | none => simp [hb] at h
-  | some b =>
-    cases hs : (analyzeBody tc (pr fn) b).pass.ins[j]? with
-    | none => simp [hb, hs] at h
-    | some o =>
-      cases o with
-      | none => simp [hb, hs] at h
-      | some a =>
-        cases hn : b.nodes[j]? with
-        | none => simp [hb, hs, hn] at h
-        | some nd =>
-          simp [hb, hs, hn] at h
-          obtain ⟨rfl, rfl, rfl⟩ := h
-          exact ⟨b, rfl, hs, hn, rfl⟩
-
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
 theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
@@ -184,7 +142,7 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   unfold programFormed at hf
   simp only [Bool.and_eq_true] at hf
-  replace hf := hf.1.1.1
+  replace hf := hf.1.1.1.1
   unfold programNodesFormed at hf
   simp only [List.all_eq_true, List.mem_range] at hf
   have h1 := hf fn hfn
@@ -311,7 +269,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     simp [hd] at hown
     subst hown
     have hag := frameAgrees_running hF hr hb ha
-    unfold frameAgrees fitsIn at hag
+    unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
     have hfit := hag.1.1.1.1.1 x hx
     simp only [hd] at hfit
@@ -362,9 +320,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  unfold stepLeaves at hleaves
-  simp only [Bool.and_eq_true] at hleaves
-  have hrb := hleaves.1.1.1.1.1
+  have hrb := (stepLeaves_parts hleaves).1
   unfold refBindsMatch at hrb
   simp only [List.all_eq_true] at hrb
   have hx := hrb _ hmem

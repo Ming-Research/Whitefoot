@@ -3057,6 +3057,7 @@ impl<'unit> TypeContext<'unit> {
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();
+            callee.range_requirements = !checked.function.range_facts.requirements.is_empty();
         }
         Ok(callees)
     }

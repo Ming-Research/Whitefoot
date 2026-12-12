@@ -23,10 +23,10 @@
 # time by how much a change rebuilds"):
 #
 #   nothing restored                          proof-build, its own row
-#   restored, at most a third rebuilt         proof-build-cached, its own row
-#   restored, more than a third rebuilt,
-#   or no record of the restored sources      proof-build-cached-wide, held to
-#                                             the row of proof-build
+#   restored, at most a third by both          proof-build-cached, its own row
+#   module count and estimated rebuild time
+#   restored, over a third by either measure   proof-build-cached-wide, held to
+#   or no record of the restored sources       the row of proof-build
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -44,10 +44,14 @@
 # after a build stage that passed and deleted after one that failed. The
 # modules to rebuild, k of the n module files, are those whose source differs
 # from the record or is not in it, with every module that imports one of them,
-# directly or not, read from the `import` lines; a build rebuilds a third or
-# less when 3k <= n. A wide build does a part of the work of a build from
-# nothing, so it is held to that row; it keeps its own label so that the row of
-# a build from nothing is recomputed from builds from nothing only.
+# directly or not, read from the module headers. The time estimate uses the
+# last build's interval between Lake's setup and trace files for each module,
+# and the median of the known intervals for modules without one. The estimate
+# is the larger of the total divided by available processors and the longest
+# import chain. Without usable timing data, processor count or an acyclic
+# import graph, classification uses the module count. A wide build is held
+# to the cold row and keeps its own label so that the cold row is recomputed
+# from builds from nothing only.
 #
 # The fast workflow runs this file and proof-summary.pl as the checked commit
 # holds them, as proof.yml does, so that a stage the commit adds is run on that
@@ -62,17 +66,18 @@ mkdir -p "$logs"
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
-# The program that writes the record of the module files' sources and counts
-# the modules a build would rebuild from it (see the header). Its two modes
-# run from the root of the checkout: `record` writes the record and `count`
-# prints `K C N`, or `unknown` where there is no record. It lives here, not in
-# a script of its own, because the fast workflow copies only this file and
-# proof-summary.pl from a commit.
+# Both modes run from the root of the checkout: `record` writes the source
+# hashes and `classify` prints `K C N CLASS` followed by the budget diagnostic,
+# or `unknown` without a valid source record. The fast workflow copies only
+# this file and proof-summary.pl from a commit.
 read -r -d '' sources_tool <<'PERL' || true
 use strict;
 use warnings;
 use Digest::SHA;
+use Encode qw(decode_utf8 encode_utf8);
 use File::Find;
+use List::Util qw(max);
+use Time::HiRes ();
 my $mode = shift @ARGV;
 my $record = 'proof/.lake/whitefoot-sources';
 my %sha;
@@ -94,35 +99,161 @@ if ($mode eq 'record') {
     close $out or die "write $record: $!\n";
     exit 0;
 }
-$mode eq 'count' or die "unknown mode $mode\n";
+$mode eq 'classify' or die "unknown mode $mode\n";
 open my $in, '<', $record or do { print "unknown\n"; exit 0 };
 my %kept;
 while (my $line = <$in>) {
     $line =~ /^([0-9a-f]{40}) (.+)$/ or do { print "unknown\n"; exit 0 };
     $kept{$2} = $1;
 }
-sub module { my ($path) = @_; $path =~ s/\.lean$//; $path =~ s{/}{.}g; return $path }
-my %file = map { module($_) => $_ } keys %sha;
-my %importers;
-for my $name (keys %file) {
-    open my $file, '<', "proof/$file{$name}" or die "read proof/$file{$name}: $!\n";
-    while (my $line = <$file>) {
-        next if $line !~ /^\s*(?:(?:public|private)\s+)?import\s+(?:all\s+)?([^-]*)/;
-        for my $imported (split ' ', $1) {
-            $importers{$imported}{$name} = 1 if exists $file{$imported};
+
+# Identifier ranges from Lean 4.35.0's Init/Meta/Defs.lean.
+# Copyright (c) 2019 Microsoft Corporation. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+# https://github.com/leanprover/lean4/blob/v4.35.0/src/Init/Meta/Defs.lean#L89-L130
+my $letter_like = join '', qw(
+    \x{c0}-\x{d6}\x{d8}-\x{f6}\x{f8}-\x{17f}
+    \x{391}-\x{39f}\x{3a1}-\x{3a2}\x{3a4}-\x{3a9}
+    \x{3b1}-\x{3ba}\x{3bc}-\x{3fb}\x{1f00}-\x{1ffe}
+    \x{2100}-\x{214f}\x{1d49c}-\x{1d59f}
+);
+my $subscript = '\x{2080}-\x{2089}\x{2090}-\x{209c}\x{1d62}-\x{1d6a}\x{2c7c}';
+my $id_first = qr/[A-Za-z_$letter_like]/;
+my $id_rest = qr/[A-Za-z_0-9'!?$letter_like$subscript]/;
+my $name_dot = qr/\.(?=$id_first|\x{ab})/;
+
+sub skip_header_space {
+    my ($source) = @_;
+    while (1) {
+        next if $$source =~ /\G(?:\s+|--[^\n]*)/gc;
+        # Lean treats documentation openers as tokens. Ordinary comments
+        # can nest, including ones between the tokens of an import.
+        last unless $$source =~ m{\G/-(?![-!])}gc;
+        my $depth = 1;
+        while ($depth && $$source =~ m{/-|-/}gc) {
+            $depth += $& eq '/-' ? 1 : -1;
         }
+        pos($$source) = length($$source) if $depth;
+    }
+}
+
+sub header_keyword {
+    my ($source, $keyword) = @_;
+    # Lake's Lean.parseImports' matches keyword prefixes before reading the
+    # module name, so `import all℘` puts an edge to ℘ in Lake's build graph.
+    return 0 unless $$source =~ /\G\Q$keyword\E/gc;
+    skip_header_space($source);
+    return 1;
+}
+
+sub header_imports {
+    my ($path) = @_;
+    open my $file, '<:raw', $path or die "read $path: $!\n";
+    local $/;
+    my $source = decode_utf8(<$file> // '');
+    my @paths;
+    skip_header_space(\$source);
+    header_keyword(\$source, 'module');
+    header_keyword(\$source, 'prelude');
+    while (1) {
+        header_keyword(\$source, 'public');
+        header_keyword(\$source, 'meta');
+        last unless header_keyword(\$source, 'import');
+        header_keyword(\$source, 'all');
+        my @parts;
+        while ($source =~ /\G(?:\x{ab}([^\x{bb}]*)\x{bb}|($id_first$id_rest*))/gc) {
+            push @parts, $1 // $2;
+            last unless $source =~ /\G$name_dot/gc;
+        }
+        last unless @parts;
+        push @paths, encode_utf8(join('/', @parts) . '.lean');
+        skip_header_space(\$source);
+    }
+    return @paths;
+}
+
+my (%imports, %importers);
+for my $path (keys %sha) {
+    for my $imported (header_imports("proof/$path")) {
+        next unless exists $sha{$imported};
+        $imports{$path}{$imported} = 1;
+        $importers{$imported}{$path} = 1;
     }
 }
 my @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;
-my %rebuilt = map { module($_) => 1 } @changed;
+my %rebuilt = map { $_ => 1 } @changed;
 my @queue = keys %rebuilt;
 while (defined(my $name = shift @queue)) {
     for my $importer (keys %{ $importers{$name} // {} }) {
-        next if $rebuilt{$importer}++;
+        next if $rebuilt{$importer};
+        $rebuilt{$importer} = 1;
         push @queue, $importer;
     }
 }
-printf "%d %d %d\n", scalar(keys %rebuilt), scalar(@changed), scalar(keys %sha);
+
+sub estimate {
+    my %interval;
+    for my $name (keys %sha) {
+        (my $stem = $name) =~ s/\.lean$//;
+        my $setup = (Time::HiRes::stat("proof/.lake/build/ir/$stem.setup.json"))[9];
+        my $trace = (Time::HiRes::stat("proof/.lake/build/lib/lean/$stem.trace"))[9];
+        next unless defined $setup && defined $trace && $trace > $setup;
+        $interval{$name} = int(($trace - $setup) * 1000 + 0.5);
+    }
+    my @known = sort { $a <=> $b } values %interval;
+    return 'no positive previous module timings' unless @known;
+    my $middle = int(@known / 2);
+    my $median = int(($known[$middle] + $known[int($#known / 2)]) / 2);
+
+    my $processors = qx(nproc 2>/dev/null);
+    chomp $processors;
+    return 'could not determine the available processor count'
+        if $? != 0 || $processors !~ /\A[1-9][0-9]*\z/;
+
+    my %pending = map { $_ => scalar keys %{ $imports{$_} // {} } } keys %sha;
+    my @ready = grep { !$pending{$_} } keys %sha;
+    my (%chain, %rebuild_chain);
+    my ($work, $rebuild_work, $longest, $rebuild_longest, $visited) = (0, 0, 0, 0, 0);
+    while (defined(my $name = shift @ready)) {
+        my $weight = max(1000, $interval{$name} // $median);
+        my $rebuild_weight = $rebuilt{$name} ? $weight : 0;
+        my @parents = keys %{ $imports{$name} // {} };
+        $work += $weight;
+        $rebuild_work += $rebuild_weight;
+        $chain{$name} = $weight + max(0, @chain{@parents});
+        $rebuild_chain{$name} = $rebuild_weight + max(0, @rebuild_chain{@parents});
+        $longest = max($longest, $chain{$name});
+        $rebuild_longest = max($rebuild_longest, $rebuild_chain{$name});
+        ++$visited;
+        for my $importer (keys %{ $importers{$name} // {} }) {
+            push @ready, $importer if --$pending{$importer} == 0;
+        }
+    }
+    return 'the import graph has a cycle' if $visited != keys %sha;
+
+    # Compare the estimates scaled by the processor count to keep the exact
+    # one-third boundary in integer arithmetic.
+    my $full_score = max($work, $processors * $longest);
+    my $rebuild_score = max($rebuild_work, $processors * $rebuild_longest);
+    return (undef, $rebuild_score, $full_score, $processors, scalar @known);
+}
+
+my $module_count = keys %sha;
+my $rebuild_count = keys %rebuilt;
+my $wide_by_count = 3 * $rebuild_count > $module_count;
+my ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();
+my $wide_by_time = !defined $unavailable && 3 * $rebuild_score > $full_score;
+printf "%d %d %d %s\n", $rebuild_count, scalar(@changed), $module_count,
+    $wide_by_count || $wide_by_time ? 'wide' : 'narrow';
+if (defined $unavailable) {
+    print "using module count only; $unavailable\n";
+} else {
+    my $reason = $wide_by_count ? 'wide by module count'
+        : $wide_by_time ? 'wide by estimated time' : 'narrow by count and estimated time';
+    printf "estimated rebuild %.3f s of %.3f s (%d processors, %d of %d previous module timings); %s\n",
+        $rebuild_score / ($processors * 1000), $full_score / ($processors * 1000),
+        $processors, $known_count, $module_count, $reason;
+}
 PERL
 
 build_label=proof-build
@@ -140,20 +271,21 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
         done < <(find "$root" -type f -print0)
     done
     echo "proof-check: deleted $removed built files of modules with no source"
-    counted=$(perl -e "$sources_tool" count) || { echo "proof-check: counting the modules to rebuild failed" >&2; exit 1; }
-    if [ "$counted" = unknown ]; then
+    classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
+    if [ "$classified" = unknown ]; then
         build_label=proof-build-cached-wide
         build_row=proof-build
         echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_row"
     else
-        read -r rebuilt changed modules <<< "$counted"
+        read -r rebuilt changed modules rebuild_class <<< "${classified%%$'\n'*}"
         build_label=proof-build-cached
         # A wide build keeps its own label and the row of a build from nothing.
-        if [ $((3 * rebuilt)) -gt "$modules" ]; then
+        if [ "$rebuild_class" = wide ]; then
             build_label=proof-build-cached-wide
             build_row=proof-build
         fi
         echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to ${build_row:-$build_label}"
+        echo "proof-check: ${classified#*$'\n'}"
     fi
 else
     echo "proof-check: nothing restored; the build runs as proof-build"

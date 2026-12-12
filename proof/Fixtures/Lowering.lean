@@ -41,6 +41,7 @@ structure TRow where
   ring : Bool := false
   rangeKind : Option RangeKind := none
   pageSize : Nat := 0
+  segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
   releaseAction : Bool := false
@@ -72,6 +73,8 @@ def rows : List TRow := [
   { name := "Cell", fields := ["u64"] },
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
+  { name := "Guard", drop := false, fields := ["Box<u64>"] },
+  { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
   { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
@@ -82,7 +85,8 @@ def rows : List TRow := [
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
-  { name := "BoxHandle", fields := ["Box<u64>", "Shared"] }]
+  { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
+  { name := "Either", variants := [["Slots<u8>"], ["u64"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -106,6 +110,7 @@ def cells : TypeCells T where
   rangeKind t := (row t).rangeKind
   pageSize t := (row t).pageSize
   segmentExtent _ _ _ := none
+  segmented t := (row t).segmented
   handle t := (row t).handle
   primitive t := (row t).primitive
   releaseAction t := (row t).releaseAction
@@ -179,7 +184,7 @@ structure Lowered where
 writes, and the control it ends with changed by `g`. -/
 def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row Pt → Row Pt
   | .read p k => .read p fun h => patchRow f g (k h)
-  | .consume p k => .consume p fun h => patchRow f g (k h)
+  | .consume p k mark => .consume p (fun h => patchRow f g (k h)) mark
   | .write p v next => .write p (f p v) (patchRow f g next)
   | .claim p u k => .claim p u fun h => patchRow f g (k h)
   | .outside why => .outside why
@@ -395,7 +400,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
         .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
-      if targetConsumed c p then .consume q rest else .read q rest
+      if targetConsumed c p then .consume q rest true else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       match s.map fun s => srcValue s hs with
@@ -551,12 +556,13 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
   | _, _ => []
 
 /-- The frames of a strand, from `g` down, that do not agree with the
-analysis's state on entry to their node (`frameAgrees`): the running frame,
-but at the places `releasing` whose releases the strand owes, and each frame
-waiting on a call, but at the places `holes` the frames above it write on
-their return; and each waiting frame that does not hold what the frame
-`above` it was passed (`argsHeld`). -/
-def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) :
+analysis's state on entry to their node (`frameAgrees`, the roots' types read
+from the strand's frames `frames`): the running frame, but at the places
+`releasing` whose releases the strand owes, and each frame waiting on a call,
+but at the places `holes` the frames above it write on their return; and each
+waiting frame that does not cover, or keep its references and dead bindings
+apart from, what the frame `above` it may write (`waitsHeld`). -/
+def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
   | g :: rest, holes, releasing, above =>
@@ -565,16 +571,18 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) :
       match L.prog[g.point.1]? with
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
-        | some a => frameAgrees cells (valOf vals g.act) m.store m.trace b g.act holes releasing a
+        | some a =>
+          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog (fun p => some p) frames) b g.act
+            holes releasing a
         | none => false
       | none => false
     let held : Bool :=
       match above with
-      | some ab => argsHeld cells L.prog L.pr (valOf vals g.act) m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
+      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
-      (if held then [] else [("FrameAgrees", s!"{here}: what it passed")]) ++
-      stackChecks L vals m rest (holes ++ g.dest.toList) [] (some g)
+      (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
+      stackChecks L vals m frames rest (holes ++ g.dest.toList) [] (some g)
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
@@ -606,14 +614,15 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       match res, (an.pass.outs[j]?).bind id with
       | .ok store evs ctl, some o =>
         if transfers then [] else
-        if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace b f.act
-            ctl.pendingDest.toList ctl.releasedPlaces o then []
+        if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
+            (stackRootTy L.prog (fun p => some p) st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+        then []
         else [("RowEventsAgree", here)]
       | _, _ => []
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
         lostOwners f.act here res ++ premiseFindings L m f here res ++
-        stackChecks L vals m st.frames [] (pendingPlaces st.pending) none ++ afterRow
+        stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -648,7 +657,8 @@ def machineChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
     | .run, [], f :: _ => if st.completed then [] else frameChecks L vals m st f
     | .run, _ :: _, _ :: _ =>
       if st.completed then [] else
-        (stackChecks L vals m st.frames [] (pendingPlaces st.pending) none).map fun (k, w) => (k ++ " owed", w)
+        (stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
+          (k ++ " owed", w)
     | _, _, _ => []
 
 /-- The symbols every frame about to take a row step reads now. -/
@@ -671,27 +681,59 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
     | .run, [], f :: _ => !st.completed && stop f.point
     | _, _, _ => false
 
-/-- Run for at most `fuel` steps, checking each machine, and end once the
-checks of a step at a point `stop` names are made. -/
-def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List Finding → Report
-  | 0, m, _, acc => ⟨m, acc⟩
-  | n + 1, m, vals, acc =>
+/-- The captured symbols the step to machine `m` moved that its frames'
+agreement reads (`CapturesKept`), under the valuation the run keeps: for the
+first frame of a strand whose activation the machine before had, each symbol
+the references valid on entry to its node name (`AState.heldSyms`) whose
+value is not the one it had there; and for each frame below it, each symbol
+whose value is not. `before` and `now` are the values of the machine before
+and of `m`, and `acts` the activations of the machine before. -/
+def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId) : List Finding :=
+  m.strands.flatMap fun st =>
+    match st.frames with
+    | [] => []
+    | f :: waiting =>
+      let held : List Sym :=
+        match L.prog[f.point.1]? with
+        | some b =>
+          match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
+          | some a => a.heldSyms.eraseDups
+          | none => []
+        | none => []
+      (if acts.contains f.act then
+        held.filterMap fun i =>
+          if valOf now f.act i == valOf before f.act i then none
+          else some ("CapturesKept", s!"function {f.point.1} node {f.point.2}: symbol {i}")
+      else []) ++
+      waiting.flatMap fun g =>
+        now.filterMap fun ((a, i), v) =>
+          if a == g.act && valOf before a i != v then
+            some ("CapturesKept", s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}")
+          else none
+
+/-- Run for at most `fuel` steps, checking each machine and the captured
+symbols each step keeps (`capturesMoved`), and end once the checks of a step
+at a point `stop` names are made. `vals` and `acts` are the values and the
+activations of the machine before. -/
+def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List ActId → List Finding → Report
+  | 0, m, _, _, acc => ⟨m, acc⟩
+  | n + 1, m, vals, acts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
-    let vals := stepVals L m vals
-    let acc := acc ++ machineChecks L vals m
+    let now := stepVals L m vals
+    let acc := acc ++ capturesMoved L m vals now acts ++ machineChecks L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom L stop n m' vals acc
+    | some m' => checkFrom L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
     | none => ⟨m, acc⟩
 
 /-- Run lowered code from its start with its checks. -/
 def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
-  checkFrom L (fun _ => false) fuel (Machine.start L) [] []
+  checkFrom L (fun _ => false) fuel (Machine.start L) [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom L stop fuel (Machine.start L) [] []
+  checkFrom L stop fuel (Machine.start L) [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=

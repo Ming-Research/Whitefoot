@@ -119,6 +119,7 @@ other parts give once they exist:
 | --- | --- | --- | --- |
 | `Member.accesses` | a member's footprint: each construct-table row's parallel-footprint column, its operand evaluations, each call's declared effect row with the actual paths substituted | L2, L6 | `CoveredIn`: every access an origin under a member made in the execution at hand is to storage the member owns or under a place its view's access stands for (`Denotes`, `AccessCovered`), and a write is covered by a write |
 | `Judges.separate`, `Judges.separateWith` | the one derivation's verdict, without or with the relations of a certificate's steps, on two places not overlapping | L9, deciding L4's relation | `SeparationSound`: a proved obligation holds of the places its places stand for, at two distinct members of a site. Proved with steps' relations, it is taken only at a certified loop's site (`V o n = .certified l`) and for the relations `judgeProofSteps (J.steps l) b l.steps` gives, which a derivation sound with premises that hold meets (LEAN-L10.md, the L12 hand-off) |
+| `Judges.obligations` | the one derivation's verdict on every obligation of a member, each derived with no fact a member before it establishes, or for an iteration none another iteration establishes (PAR-1, PAR-2); `Member.barred` reads it | L9 | `ObligationsSound`: a member whose obligations it proves, run alone and overlapping nothing from the machine its site's step started it in, takes no step that is not defined and makes only accesses its view covers |
 | `Judges.steps` | for each certified loop, the judgment of its certificate's steps at the names live at that loop and its state after its endpoints are evaluated: their formation, PRF-2's lookups, their derivation and fold (L10's `StepJudge.at` that place and state) | L10, at L8's state | none: `Judges.certificate` passes the steps to L10's `rejectCertificate`, which gives PRF-1's and PRF-2's rejections, and the steps' relations to `separateWith` |
 | `Judges.basis` | whether the basis of a separation obligation decides it, the theory step alone (DER-3) | L9 | none: only a certificate's redundancy [PRF-1], which L10's `rejectCertificate` judges, reads it |
 | `Judges.identity` | whether a row has an accumulation identity at a cell's type | L3 (OP-17) | `CellsLawfulIn`: at each site the execution at hand passes, such a row is associative and commutative with its identity on both sides at the cell's type, which holds the identity and is closed under the row (`AccRow.Lawful`), and the cell holds a value of that type |
@@ -142,8 +143,9 @@ no value for a mark, as a taken member's copy does.
 
 A premise another part gives is a fact of the steps the execution at hand
 already took, of its trace or of a machine it passed and the step it took
-there: part L4 gives its facts of a run only where the trace so far has no
-race, and part L14 composes the two parts by induction on the execution
+there. Part L4's statements taking `RunPremises` require the trace so far to
+have no race. Its independent handle count uses reachable frame agreement
+without that premise. Part L14 composes the two parts by induction on the execution
 (`LEAN-L12-PROOF.md`, section 3). Item 514 corrected the premises to that
 form; "on main" names the statement of the giving part that gives it, where
 one exists.
@@ -153,7 +155,7 @@ one exists.
 | `CoveredIn` (`AccessCovered`, `OwnRoot`) | the trace of the execution at hand | L4 and L6, the effect cover, from L2's footprints | none |
 | `SitesFaithfulIn` | each site the execution at hand passes | L2, the construct table's views | none |
 | `RowsStayLocalIn` (`LocalTo`) | each step the execution at hand took, and each guard it evaluated | L4: a static place selects as `rootSel` says, and a realized step accesses its node's places (`RealizesProgram`) | none |
-| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | none; `ReleasedExactlyOnce` counts the ends over the trace, not the handles a store holds |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles_of_suspended` proves `Realized.CountHandles` for the realized fragment under [block H's premises](LEAN-L4.md#block-hs-parts) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
 | `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
@@ -162,7 +164,7 @@ one exists.
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
-| `MembersRunAlone`, the premise of `TakenMemberStepsDefined` | the code: each member run alone from the machine at its site | no part: PAR-1 lacks the sentence that gives it (`LEAN-L12-PROOF.md`, section 4) | none; it cannot be of the execution at hand: a step that is not defined makes no event |
+| `ObligationsSound`, the premise of `TakenMemberStepsDefined` | each site step the execution at hand passed: each member it starts whose obligations the derivation proves, run alone and overlapping nothing from the machine after that step | L9 and L4, from PAR-1's sentence that derives a member's obligations with no fact a member before it establishes (#839; `LEAN-L12-PROOF.md`, section 4) | none; the member is run alone and not read from the trace, since a step that is not defined makes no event |
 
 ## The statements
 

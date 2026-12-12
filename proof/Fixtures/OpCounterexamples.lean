@@ -1,13 +1,15 @@
+import Whitefoot.OpProof.Values
 import Whitefoot.OpProof.WindowFacts
 
 /-!
 # Statements of part L5 as first written, and as restated
 
-`CornerHullExact`, `IntervalSound`, `AccumulationIdentityBool`,
-`AccumulationIdentityLaws` and `WindowRowFactsSound` as part L5 first wrote
-them did not hold: each of the four sections gives an instance at which every
-hypothesis of the first form holds and its conclusion does not. The
-statements in `Whitefoot/OpStatements.lean` are restated: `CornerHullExact`,
+`CornerHullExact`, `IntervalSound`, `WindowRowFactsSound`,
+`AccumulationIdentityBool`, `AccumulationIdentityLaws` and
+`ResultsInResultType` as part L5 first wrote them did not hold: each of the
+five sections gives an instance at which every hypothesis of the first form
+holds and its conclusion does not. The statements in
+`Whitefoot/OpStatements.lean` are restated: `CornerHullExact`,
 `IntervalSound` and `WindowRowFactsSound` carry the premises their rules
 state, and each of their sections shows that its counterexample fails a new
 premise and gives an instance at which every premise of the restated
@@ -15,6 +17,9 @@ statement holds, so the premises do not make the statement empty. The two
 accumulation statements now speak of a program's inventory (`Inventory.of`),
 which their counterexample is not; their section gives a family at such an
 inventory, and `Whitefoot/OpProof/Accumulate.lean` proves both.
+`ResultsInResultType` speaks of a program's inventory too; its section gives
+the same operation at one, where its value is typed, and
+`Whitefoot/OpProof/Values.lean` proves it.
 `research/investigations/spec-redesign/LEAN-L5.md`, "Two statements
 restated" and "Fixes to the shared statements", records them.
 -/
@@ -235,7 +240,7 @@ theorem placeFront_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Wind
   try dsimp only
   first
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (rw [ite_eq_left hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `place_back` stores the view it computes and gives the unit. -/
@@ -248,7 +253,7 @@ theorem placeBack_eval_of {lay : Layouts} {t e : Ty} {w x w' : Owned} {L : Windo
   try dsimp only
   first
   | (simp only [hlt, ↓reduceIte]; exact WinFacts.bind_of hs rfl)
-  | (rw [if_pos hlt]; exact WinFacts.bind_of hs rfl)
+  | (rw [ite_eq_left hlt]; exact WinFacts.bind_of hs rfl)
   | (simp [hlt, hs]; done)
 
 /-- `take_back` stores the view it computes and hands over the last element. -/
@@ -527,5 +532,62 @@ theorem accumulationIdentityLawsAsFirstWritten_fails : ¬ AccumulationIdentityLa
 empty there. -/
 theorem programInv_band_family : (Family.ofRow (Inventory.of []) .band Ty.bool).isSome = true := by
   decide +kernel
+
+/-! ## ResultsInResultType: a `Bool` has no type where the inventory lacks it
+
+`ResultsInResultType` as first written quantified over every inventory. The
+rows that give a `Bool` or a `Result` admit their operand types at any
+inventory, while a value of a prelude enum has a type only where the
+inventory holds the prelude's declaration (`HasType.enum_`). So `<` on two
+`u8` operands at the inventory that declares nothing gives `True()`, which has
+no type there. At a program's inventory (`Inventory.of`), which the statement
+now speaks of, the same `<` is selected, its operands are typed and its value
+is typed. -/
+
+/-- `ResultsInResultType` as first written. -/
+def ResultsInResultTypeAsFirstWritten : Prop :=
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+    (vs : List Owned) (v : Owned),
+    o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
+      row.eval n o targs vs = some v → HasType inv rt v
+
+/-- `<` on two `u8` selects `rowOrder` with the Result type `Bool` at every
+inventory: its Operand types cell does not read the inventory. -/
+theorem lt_u8_selects (inv : Inventory) :
+    Op.lt.select? inv [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) := by
+  unfold Op.select?
+  rw [show Op.rows .lt = [rowOrder] from rfl]
+  rfl
+
+theorem lt_u8_operands (inv : Inventory) :
+    OperandsTyped inv [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] := by
+  refine ⟨rfl, ?_⟩
+  intro p hp
+  have hz : List.zip [Ty.u8, Ty.u8] [Owned.int 8 false 0, .int 8 false 1] =
+      [(Ty.u8, .int 8 false 0), (Ty.u8, .int 8 false 1)] := rfl
+  rw [hz] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · exact HasType.int 8 false 0 (by decide)
+  · exact HasType.int 8 false 1 (by decide)
+
+theorem lt_u8_eval :
+    rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) :=
+  rfl
+
+theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstWritten := fun h =>
+  emptyInv_no_bool
+    (h emptyInv .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
+      [.int 8 false 0, .int 8 false 1] (Owned.bool true) (lt_u8_selects _) (lt_u8_operands _) lt_u8_eval)
+    rfl
+
+/-- At a program's inventory every premise of the restated statement holds
+of the same `<`, and its value `True()` is a value of `Bool`. -/
+theorem lt_u8_typed_at_program :
+    Op.lt.select? (Inventory.of []) [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) ∧
+      OperandsTyped (Inventory.of []) [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] ∧
+      rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
+      HasType (Inventory.of []) Ty.bool (Owned.bool true) :=
+  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, Values.hasType_bool [] true⟩
 
 end OpCounter
