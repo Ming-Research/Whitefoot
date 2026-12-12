@@ -904,6 +904,47 @@ private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
   | owned _ => cases ht
   | ref _ | range _ _ => exact ⟨_, rfl, resolvePlace_concrete h.selected⟩
 
+private theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
+    es = es.dropLast ++ [e] := by
+  induction es with
+  | nil => cases he
+  | cons x xs ih =>
+    cases xs with
+    | nil => simp at he; subst e; rfl
+    | cons y ys =>
+      rw [List.getLast?_cons_cons] at he
+      exact congrArg (List.cons x) (ih he)
+
+/-- A difference in the two base types can only pass through a range.
+A one-place selection cannot be the result of a range-forming step. -/
+private theorem SelectedArgument.single {p : RPlace Ty} {q : Place}
+    (h : SelectedArgument c val st store act sa p (.ref q)) (hr : p.formsRange = true) : False := by
+  have hc : concretize c.tc val store act p = some (.one q) := resolvePlace_concrete h.selected
+  obtain ⟨r, steps⟩ := p
+  simp only [RPlace.formsRange] at hr
+  cases hl : steps.getLast? with
+  | none => rw [hl] at hr; cases hr
+  | some s =>
+    rw [hl] at hr
+    rw [split_last hl, ov_conc_snoc] at hc
+    obtain ⟨sel, _, hs⟩ := Option.bind_eq_some_iff.mp hc
+    cases s <;> simp at hr
+    all_goals cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
+    all_goals split at hs <;> simp [Option.map_eq_some_iff] at hs
+
+private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
+    (hv : ReferenceAt c.tc store rt u v) (h : SelectedArgument c val st store act sa p v)
+    (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
+  simp only [tyAgrees, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ht
+  rcases ht with rfl | ⟨⟨hr, _⟩, he⟩
+  · exact hv
+  cases v with
+  | owned _ => exact False.elim hv
+  | ref q => exact False.elim (h.single hr)
+  | range b es =>
+    obtain ⟨hok, e, hu, hall⟩ := hv
+    exact ⟨hok, e, he.symm.trans hu, hall⟩
+
 private theorem fold_prefix {α β : Type} (step : α → β → Option α)
     (xs : List β) (root : Option α) {a : α}
     (hs : xs.foldl (fun (o : Option α) x => o.bind fun v => step v x) root = some a) (n : Nat) :
@@ -1033,6 +1074,45 @@ private theorem TypedArgument.payload {p : RPlace Ty} {t u w : Ty} {n tag i : Na
     rw [he] at htag
     simpa [partTy, he, htag] using hi
 
+/-- Even an empty selection has an element type at its written base. -/
+private theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
+    {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some s) (he : s.selectsElems = true)
+    (hp : ArgumentPoint c val store act (p.take n) u sel) :
+    ∃ e, c.tc.elem u = some e := by
+  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  apply Option.isSome_iff_exists.mp
+  cases s <;> simp [StepR.selectsElems] at he
+  all_goals simpa [hs, hp.type, StepR.selectsElems] using hf
+
+omit [DecidableEq Ty] in
+/-- The logical bound yields an allocated, occupied slot. Injectivity
+alone only distinguishes the slot from those of other offsets. -/
+private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
+    {len head cap k : Nat} (hw : windowShaped tc t v = true)
+    (hg : store.get? q = some (.owned v)) (hd : descriptor store q = some (len, head, cap))
+    (hk : k < len) :
+    ∃ w, v.at? [Layout.slots, (tc.subscript t).slot head cap k] = some w := by
+  have hm : (tc.subscript t).slot head cap k ∈
+      (offsets 0 len).map ((tc.subscript t).slot head cap) :=
+    List.mem_map_of_mem (mem_offsets.mpr ⟨Nat.zero_le k, hk⟩)
+  unfold descriptor wordAt at hd
+  simp only [ov_get_below hg] at hd
+  unfold windowShaped windowShapedExcept at hw
+  split at hw
+  · simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
+    obtain ⟨rfl, rfl, rfl⟩ := hd
+    simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hw
+    have hj := hw.1.2 _ hm
+    have ho := hw.2 _ (List.mem_range.mpr hj)
+    simp only [Bool.false_or] at ho
+    split at ho
+    · rename_i w hget
+      exact ⟨w, by simp [Layout.slots, Owned.at?, Parts.get?, hget]⟩
+    · simp [List.contains_iff_mem.mpr hm] at ho
+    · cases ho
+  · cases hw
+
 private theorem distinct_of_nodup {es : List Place} (h : es.Nodup) :
     distinctPlaces es = true := by
   induction es with
@@ -1040,6 +1120,24 @@ private theorem distinct_of_nodup {es : List Place} (h : es.Nodup) :
   | cons q qs ih =>
     rw [List.nodup_cons] at h
     simp [distinctPlaces, h.1, ih h.2]
+
+/-- All range forms built from a descriptor use distinct slots of the
+same base. The element proof only needs the individual logical offsets. -/
+private theorem ReferenceAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {t e : Ty} {q : Place} {head cap : Nat} {offs : List Nat}
+    (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
+    (he : tc.elem t = some e) (hb : ∀ k ∈ offs, k < cap) (hn : offs.Nodup)
+    (ht : ∀ k ∈ offs, TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k])) :
+    ReferenceAt tc store rt t (.range q (slotPlaces (tc.subscript t) q head cap offs)) := by
+  refine ⟨?_, e, he, ?_⟩
+  · simp only [rangeHeldOk, Bool.and_eq_true]
+    refine ⟨List.all_eq_true.mpr ?_, distinct_of_nodup (ov_slotPlaces_nodup hl hinj q head cap hb hn)⟩
+    intro p hp
+    obtain ⟨j, rfl⟩ := ov_slotsOf_slotPlaces _ _ _ _ _ p hp
+    simp [Place.below, List.getLastD]
+  · intro p hp
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
+    exact ht k hk
 
 /-- A subscript of a captured range uses the element at that offset.
 No second application of a storage's slot map is involved. -/
@@ -2649,23 +2747,12 @@ end
 
 /-! ## The caller's resume edge -/
 
-private theorem splitLastEvent {es : List (Ev Ty)} {e : Ev Ty} (he : es.getLast? = some e) :
-    es = es.dropLast ++ [e] := by
-  induction es with
-  | nil => cases he
-  | cons x xs ih =>
-    cases xs with
-    | nil => simp at he; subst e; rfl
-    | cons y ys =>
-      rw [List.getLast?_cons_cons] at he
-      exact congrArg (List.cons x) (ih he)
-
 private theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {e : Ev Ty} (ha : accepted tc pr prog = true)
     (hn : nodeAt? tc prog pr fn j = some (c, a, node)) (he : node.evs.getLast? = some e) :
     (evStep c (stateBeforeLast c a node.evs) e).2 = [] :=
-  event_not_rejected ha hn node.evs.dropLast e [] (splitLastEvent he)
+  event_not_rejected ha hn node.evs.dropLast e [] (split_last he)
 
 private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
     {fn fa : Nat} {b : Body Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
@@ -2695,7 +2782,7 @@ private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
   | true =>
     unfold Node.transfers at ht
     obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
-    rw [splitLastEvent he] at hm
+    rw [split_last he] at hm
     rcases List.mem_append.mp hm with h | h
     · have hh := List.all_eq_true.mp hf.1.1.1.1.1.1 ev h
       cases ev <;> simp [Ev.isTransfer, Ev.endsStep] at hv hh
