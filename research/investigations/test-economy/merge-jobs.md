@@ -159,6 +159,12 @@ Windows, eight reached 300 s for just the build, cases and links,
 including four whose build alone reached 300 s. Splitting off setup
 or native probes alone cannot meet the target for those eight.
 
+As a separate check, the first four complete rounds after the cutoff
+all passed without the I/O and sanitizer jobs. In order, the longest
+job took 375 s (receipts), 356 s, 358 s and 446 s (unit), with elapsed
+times of 425, 396, 404 and 504 s (gate runs 48961924992, 48963774058,
+48964419076 and 48965079320). They are outside the tables above.
+
 ## Where the time went on edd13ac61f22
 
 These are existing Actions logs, in seconds. The December 10 gate
@@ -395,6 +401,36 @@ The two wrapper stages took 139.91 and 166.87 s, already 306.78 s.
 Overlapping setup alone missed the target here. The different CPUs
 preclude attributing the 7 s job difference to the schedule. Only
 one of the eight sanitizer parts was exercised by this probe.
+
+### Windows on December 12
+
+[Job 150601870595](https://github.com/Ming-Research/Whitefoot/actions/runs/48964751084/job/150601870595)
+of the same run used a Xeon 8573C with four logical processors. The
+sorted names and outcomes matched, with 33 distinct program tests
+passing in each arm. The plain, cached ThinLTO and full-LTO WF links,
+imports and executions passed in both arms. Times are the wrapper's
+seconds for each step.
+
+| Rust build | Build | Cases | Links | Three steps | With common steps |
+|---|---:|---:|---:|---:|---:|
+| Two workers, ordinary gate | 290.22 | 40.15 | 18.41 | 348.78 | 439.94 |
+| Default workers, local ThinLTO off | 181.07 | 41.01 | 18.75 | 240.83 | 331.99 |
+
+The three steps saved 107.95 s in this pair. Only the first arm
+downloaded crates, and the second could benefit from warm files.
+The comparison does not distinguish those effects or the two settings.
+Even the faster arm exceeded the target with the common steps included.
+Of the 91.16 common seconds, 23.62 went to toolchain and host steps,
+67.54 to native images and probes, including 49.67 for bounded connect.
+
+If the two sets of checks ran beside each other and each paid the same
+23.62 s setup, the longer set would have taken 264.45 s and the sum
+355.61 s before job overhead. This is arithmetic on one host. A second
+host would pay for a second checkout, setup and verdict and might have a
+different CPU. Compare actual jobs, including those costs, before using
+this split. The program checks and driver links can use one Cargo target
+on their host. The native checks need their own images and all their
+controls, including the three deliberate failures of bounded connect.
 
 ## Two different receipt checks
 
