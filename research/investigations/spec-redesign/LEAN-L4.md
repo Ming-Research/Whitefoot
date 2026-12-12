@@ -499,7 +499,9 @@ statements read of code:
     the exact place or range captured by the event (`nodeCaptures`). Both
     checks read the descriptor and bounds in the store just before the
     event (`rowStoreBefore`). A static parameter root keeps its entry
-    target (`formationStore`).
+    target (`formationStore`). For each written page step of the binding,
+    the length read must come from the selected base at the position
+    following evaluation of the page index (`pageLenReads`) [REF-4].
     The other records are self-tail argument temporaries selected by their
     arguments' locations or, at a transfer, unchanged copies of references
     read or consumed in the step (`transferBindMatches`).
@@ -2919,16 +2921,17 @@ argument and resume-edge corrections.
   The write witness still reads the current store. A proof by induction
   over the run with the old premises fails even after the edge change
   (`otherBranchCall`).
-* `argsMatch` keeps the static location and bound checks in the input
-  store and #934's check that the parameter admits a range. The
-  `coveredArg` controls isolate the latter check with a matching page
+* `argsMatch` checks the static location and bounds in the store at
+  the call (#1113) and keeps #934's check that the parameter admits a
+  range. The `coveredArg` controls isolate that check with a matching page
   passed as storage, and the selection check with a range parameter
   receiving the storage instead of the page it holds.
   It also compares each reference with `resolvePlace` in the store
   the row leaves, using `Held.selects` for the place or the base and
   ordered slots. The call ends the node (`nodeFormed`), so that store
-  includes any earlier rebinding. `programArgsApart` keeps arguments
-  consumed during evaluation apart from each reference argument.
+  includes earlier rebindings and descriptor writes. `programArgsApart`
+  keeps arguments consumed during evaluation apart from each reference
+  argument.
   `callArgsMatch` uses this comparison for ordinary calls and for the
   remaining arguments after the old value of an update.
 * Item 920's `tailArgsHeld` checks the temporary against the selected
@@ -3222,6 +3225,34 @@ changes. No extra trace record is needed.
 at `996163849` passed. The faithful page and slice both realized their
 node. The stale first record failed while its final store still passed.
 The shared descriptor lookup gave one.
+
+### Passing a shortened page and reading the selected length
+
+[Proof run 49007975298](https://github.com/Ming-Research/Whitefoot/actions/runs/49007975298)
+at `660619be3` reported two failed comparisons in `OwnershipTesting.lean`.
+
+* `passShortPage` passes s immediately after the removal and page
+  formation in the same node [OP-10, REF-4, GRAM-13]. The capture and
+  final store checks both passed. The argument selected the sole
+  remaining slot at the call, yet realization refused the row.
+  `argsMatch` checked the actual selection at the call but used the
+  entry length of two for the bounded static location. It now checks
+  both in the call store. In the creation proof, `origins_at` first
+  accounts for the binding records, then uses `Tracked.row` to track
+  the store in which the arguments are passed.
+* In `joinedPage`, r names x and both x and y have length one.
+  `otherPageLen` reads y's length instead. `pageReadFrom` checks the
+  read of r, the descriptor access and the write to s, with the same
+  base x and slot zero in both results. Both rows passed because
+  either static location satisfied `accessMatches` and the resulting
+  reference was correct. For each written page step of a binding,
+  `pageLenReads` resolves the base at formation and counts the accesses
+  through evaluation of the index. `refBindsMatch` requires the read
+  at that position to name that base's length [EXEC-5, REF-4].
+
+[Proof run 49009436948](https://github.com/Ming-Research/Whitefoot/actions/runs/49009436948)
+at `5bf352427` passed. The call received the shortened page and the
+faithful join passed. Reading the other descriptor failed realization.
 
 ## The shared lemmas
 
