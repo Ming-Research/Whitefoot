@@ -533,6 +533,11 @@ def ringFrame (slots : Owned) (facts : List (Query T)) : Lowered :=
 def ringVal (s : Sym) : Nat :=
   if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s
 
+/-- Check every answer the derivation gives at this point in the run. -/
+private def answersHold (L : Lowered) (f : Frame Pt) (val : Valuation) (store : Store) : Bool :=
+  (L.facts.all fun (fn, q) => fn != f.point.1 || q.holds cells val store f.act) &&
+    L.nodeFacts.all fun (pt, q) => pt != f.point || q.holds cells val store f.act
+
 /-- Whether, at the frame at node 2, the judgment says `p` and `q` are
 disjoint, every fact the derivation states holds, and some machine place `p`
 selects overlaps one `q` selects. -/
@@ -540,7 +545,7 @@ def overlapAtFrame (L : Lowered) (p q : RPlace T) : Bool :=
   match stepAt L (0, 2) with
   | some (m, f, _) =>
     judge cells (L.pr 0 2) p q == .disjoint &&
-      L.facts.all (fun (_, x) => x.holds cells ringVal m.store f.act) &&
+      answersHold L f ringVal m.store &&
       (selPlaces cells ringVal m.store f.act p).any fun a =>
         (selPlaces cells ringVal m.store f.act q).any fun b => a.overlaps b
   | none => false
@@ -599,7 +604,7 @@ one element is at slot 1 and slot 0 is free, the shape of [WIN-1] for
 holds in the store. The statement quantifies over the type an index step
 names, and `w[a]` stepped as a `Slots<u64>` subscript selects slot `a`, slot 0,
 by the identity slot map, where the ring's own map `(head + i) mod cap` selects
-slot 1. The fixtures' derivation proves its facts at every node of the
+slot 1. This fixture's derivation proves its facts at every node of the
 function (`Lowered.pr`); the instance's derivation proves `a < w.len` at node 2
 only, where it holds and where every step before realized its node, and no
 judgment of the program reads the fact, so the program is accepted under
@@ -616,7 +621,7 @@ and some machine place `p` selects holds no value. -/
 def holeAtFrame (L : Lowered) (p : RPlace T) : Bool :=
   match stepAt L (0, 2) with
   | some (m, f, _) =>
-    L.facts.all (fun (_, x) => x.holds cells ringVal m.store f.act) &&
+    answersHold L f ringVal m.store &&
       (selPlaces cells ringVal m.store f.act p).any fun q => !m.store.holds q
   | none => false
 
@@ -1604,7 +1609,7 @@ def disjointButOverlapAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
   match stepAt L pt with
   | some (m, f, _) =>
     judge cells (L.pr pt.1 pt.2) p q == .disjoint &&
-      L.facts.all (fun (_, x) => x.holds cells ringVal m.store f.act) &&
+      answersHold L f ringVal m.store &&
       (selPlaces cells ringVal m.store f.act p).any fun a =>
         (selPlaces cells ringVal m.store f.act q).any fun b => a.overlaps b
   | none => false
@@ -4419,8 +4424,7 @@ def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
   (machinesFrom L 400 (Machine.start L) []).all fun (m, vals) =>
     match rootFrame m with
     | some (st, f) =>
-      !(st.pending.isEmpty && ask f.point.2) ||
-        L.facts.all fun (g, q) => g != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
+      !(st.pending.isEmpty && ask f.point.2) || answersHold L f (valOf vals f.act) m.store
     | none => true
 
 #guard (checkOwnership cells staleAlias.pr staleAlias.prog).isEmpty
@@ -5694,6 +5698,56 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard factsHoldAt (sliceAfterRebind 2) (· == 2)
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
 #guard firstUnrealized (sliceAfterRebind 2) == none
+
+/-- The loop joins a[0..2] and a[0..1] into a cover. Node 4 runs once,
+when both upper bounds hold on entry. Its first formation shortens r
+before the second formation slices it [REF-4]. -/
+private def sliceAfterShortening (lo hi : Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
+        ("r", "Range<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRange "r" (B "a") 0 2] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.formRange "r" (via "r") 0 1, .formRange "s" (via "r") lo hi] [5],
+        nd [.formRange "r" (B "a") 0 1] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["a", "more", "r", "s"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 2), (0, .le 0 1), (0, .le lo hi)],
+    nodeFacts := [((0, 2), .leLen 2 (B "a")), ((0, 5), .leLen 1 (B "a")),
+      ((0, 4), .leLen 1 (via "r")), ((0, 4), .leLen hi (via "r"))] }
+
+private def checkShortenedSlice (lo hi count : Nat) (errors : List String) : IO Unit := do
+  let L := sliceAfterShortening lo hi
+  let label := s!"slice [{lo}..{hi}] after shortening r"
+  let run := checkRun L
+  expectEq (label ++ " premises, cover, facts and exit")
+    (premisesHold L, coveredAt L 0 4 "r", factsHoldAt L (fun _ => true), run.exit)
+    (true, true, true, some 0)
+  let some (m, f, .ok store _ _) := stepAt L (0, 4)
+    | throw (IO.userError "missing slice after shortening")
+  let some (.range _ rs) := store.root? (.binding f.act "r")
+    | throw (IO.userError "missing shortened range")
+  let some (.range _ ss) := store.root? (.binding f.act "s")
+    | throw (IO.userError "missing slice")
+  expectEq (label ++ " incoming, source and resulting lengths")
+    (lenOf cells id m.store f.act (via "r"), rs.length, ss.length) (some 2, 1, count)
+  expectEq label run.findings (errors.map fun e => ("realizes", e))
+
+-- The same upper bound on r would be false at the next node.
+#guard
+  let L := sliceAfterShortening 0 2
+  let q := Query.leLen 2 (via "r")
+  let bad := { L with nodeFacts := ((0, 5), q) :: L.nodeFacts }
+  L.pr 0 4 q && !L.pr 0 5 q && !factsHoldAt bad (· == 5)
+
+#eval checkShortenedSlice 0 1 1 []
+#eval checkShortenedSlice 1 1 0 []
+#eval checkShortenedSlice 0 2 1 ["function 0 node 4: what it leaves"]
+#eval checkShortenedSlice 2 2 0 ["function 0 node 4: what it leaves"]
 
 /-! ## The subscript cell a reference formation uses
 

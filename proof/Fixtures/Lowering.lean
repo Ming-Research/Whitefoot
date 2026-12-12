@@ -180,6 +180,7 @@ counterexample, which departs from the lowering there. -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
+  nodeFacts : List (Pt × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
 
 /-- A row with each value it writes changed by `f`, given the place it
@@ -192,8 +193,10 @@ def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row
   | .outside why => .outside why
   | .finish c => .finish (g c)
 
-/-- The derivation at node `j` of function `fn`: the facts listed for `fn`. -/
-def Lowered.pr (L : Lowered) (fn : Nat) (_ : Nat) (q : Query T) : Bool := L.facts.contains (fn, q)
+/-- The derivation gives the function's facts and those specific to this node.
+A bound on a reference may hold only at the node where it is used. -/
+def Lowered.pr (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
+  L.facts.contains (fn, q) || L.nodeFacts.contains ((fn, j), q)
 
 /-- Go on from the value of a captured symbol: the binding it is read from,
 or, for a literal, its own number. -/
