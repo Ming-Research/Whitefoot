@@ -3676,6 +3676,17 @@ def bindingFormed (e : Ev T) : Bool :=
 #guard bindingFormed (.formRange "s" (via "r") 0 1)
 #guard bindingFormed (.selectRef (via "r" [.field 0]) 0 [("s", 0)])
 
+-- A range, a selection and an end take each project one more step
+-- than their base spells. A bare reference argument has no such step.
+#guard !bindingFormed (.formRange "s" (B "r") 0 1)
+#guard !bindingFormed (.selectRef (B "r") 0 [("s", 0)])
+#guard (let b := { rebindAtEntry with locals := [("x", "u64", .own)] }
+        let formed := fun p => nodeFormed (ctxAt cells (fun _ _ => false) b 0) {} [.pop p "x"]
+        !formed (B "r") && formed (via "r"))
+#guard !bindingFormed (.swap (at_ "r" [.field 0]) (via "r" [.field 1]))
+#guard bindingFormed (.swap (via "r" [.field 0]) (via "r" [.field 1]))
+#guard bindingFormed (.call 0 [.ref (B "r")] [] none false)
+
 /-! ## A reference to an object's state that outlives the handle's scope
 
 `OwedStepAgrees` and `StaticValidityIsRefValid`. `r = &h.state` is accepted
@@ -4562,6 +4573,10 @@ def coverWritesBinding : Lowered := swapThroughCover false true
   | _, _ => false)
 #eval expectEq "a handle written to the reference binding through a cover"
   (premisesHold coverWritesBinding && realizedThroughout (checkRun coverWritesBinding)) false
+#guard realizedThroughout (checkRun coverWritesBinding)
+#eval expectEq "field projections without the referent step on both backedges"
+  (onlyNodeFormation coverWritesBinding, unformedNodes coverWritesBinding)
+  (true, [(0, 5), (0, 6)])
 
 /-! ### The value and destination of an update -/
 
