@@ -2009,6 +2009,26 @@ and compares the final value with the last record. The two formations of
 `r` through `s` exercise a wrong first binding and a missing first record
 that the second write would otherwise hide.
 
+#### A page formed after rebinding its source
+
+In `reboundPage`, `r` names `a` on entry. The row binds `r` to `b` and
+then forms `s = &r^.pages[0]`. The two storages have lengths one and two
+in either order. Both fit on the first page of the fixture's
+`Paged<u64>` (four slots). The row reads `b.len` and captures `b` as
+the base of `s` [REF-1, REF-4]. The page clause of `RangeLenIsDifference`
+used `lenOf` on the written `r^` in the incoming store, which reads
+`a.len`. The fixture checks the incoming length, the read of `b.len`,
+the captured base and the element count separately from the clause.
+
+`resolveInRow` follows the binding visible at formation. The page case
+of `selStep` takes the descriptor at that place and returns it as the
+range's base. `refBindMatches` checks that base and the selected elements,
+and `boundRefsHeld` checks the last binding against the resulting store.
+The page clause uses `capturedPageLength` to read the same descriptor in
+the row's input store at the captured base. The length still comes from
+the storage's `len` and the page bounds, independently of the number of
+elements the row wrote.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
@@ -2305,6 +2325,8 @@ had yet. For the node acceptance lemma used below, see
   needs the formation's `rangeRejection` to be none, which gives the state's
   `leLen` fact: a lemma that the events of a node of an accepted program
   reject nothing in the state on entry (`accepted`, `settle`, `runPass`).
+  For a page, use the descriptor at the captured base in `selStep` to
+  obtain the length in [the page clause](#a-page-formed-after-rebinding-its-source).
 - `ResolveAgreesWithConcretize`: that lemma for the first event's places
   (`accessRejection`), an invariant of the analysis that every holder is a
   reference-declared variable, and lemmas of concretization over

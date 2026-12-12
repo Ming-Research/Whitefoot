@@ -240,7 +240,7 @@ private def checkReboundPage (a b : List Owned) : IO Unit := do
     x.kind == .read && x.place == dest.below [Layout.len]
   expectEq "incoming length, length read at b, page base and element count"
     (incoming, readsLen, q == dest, es.length) (some a.length, true, true, b.length)
-  let required := incoming.map fun n => min (cells.pageSize "Paged<u64>") n
+  let required := capturedPageLength m.store q 0 (cells.pageSize "Paged<u64>")
   expectEq "RangeLenIsDifference at page zero" required (some es.length)
 
 #eval checkReboundPage [u 1] [u 2, u 3]

@@ -575,6 +575,12 @@ def NoReferenceInValues : Prop :=
       ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
+/-- The extent of page `k` at the storage place `q` captured by the
+formation [REF-4]. `selStep` reads the descriptor there. Resolving the
+written base again on row entry can follow an earlier binding. -/
+def capturedPageLength (st : Store) (q : Place) (k size : Nat) : Option Nat :=
+  (wordAt st q Layout.len).map fun n => min ((k + 1) * size) n - k * size
+
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
 captured extent `[k * B, min((k + 1) * B, len))`. -/
@@ -586,9 +592,8 @@ def RangeLenIsDifference : Prop :=
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
-        ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
-          lenOf R.tc (R.val m f) m.store f.act base = some n ∧
-          es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
+        ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧
+          capturedPageLength m.store q (R.val m f k) (R.tc.pageSize t) = some es.length)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds
 valid on entry to a node is valid there by the trace (`refValid`), the
