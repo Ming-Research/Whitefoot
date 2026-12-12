@@ -32,11 +32,11 @@ EndIsKept L1 open
 ConditionalFormsNeverCompete L2 proved conditionalFormsNeverCompete
 
 # #865 SyntaxProof/Lexer.lean
-LexLossless L2 open
-LexDeterministic L2 open
-LexShaped L2 open
-SegmentsPartition L2 open
-SegmentLocal L2 open
+LexLossless L2 proved lexLossless
+LexDeterministic L2 proved lexDeterministic
+LexShaped L2 proved lexShaped
+SegmentsPartition L2 proved segmentsPartition
+SegmentLocal L2 proved segmentLocal
 
 # #866 SyntaxProof/Spelling.lean
 IntegerSpellingUnique L2 proved integerSpellingUnique
@@ -49,7 +49,7 @@ ConstructTableTotal L2 proved constructTableTotal
 RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
-GrammarDataLiteral L2 open
+GrammarDataLiteral L2 proved grammarDataLiteral
 
 # #872 SyntaxProof/Select.lean
 TablesClosed L2 proved tablesClosed
@@ -183,8 +183,8 @@ OwedStepAgrees L4 open
 OtherStepsAgree L4 proved otherStepsAgree
 
 # #929 OwnProofs/Cover.lean, block F's part 2
-WritesUnderRow L4 open
-EffectCover L4 open
+WritesUnderRow L4 proved writesUnderRow
+EffectCover L4 proved effectCover
 
 # #930 OwnProofs/CallSteps.lean, block F's part 3
 CallEntryAgrees L4 open
