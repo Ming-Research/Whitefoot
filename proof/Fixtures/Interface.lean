@@ -90,6 +90,34 @@ def nestedBody : Body T :=
     [["c"], ["a", "b"]] ([], 0)).1 ==
   [Root.binding ([], 0) "c", Root.binding ([], 0) "a", Root.binding ([], 0) "b"]
 
+/-! ## References passed to an activation lie outside it
+
+What the frame invariant reads of the references a store holds
+(`heldWellFormed`): the target a reference parameter was passed on entry, and
+what an argument temporary of a self-tail call passes the function's entry,
+lie outside the activation, and so does a range's base, which the trace reads
+where the range has no element (`passedRefsOutside`). -/
+
+/-- The activation of a callee, and of its caller. -/
+def calleeAct : ActId := ([], 1)
+def callerAct : ActId := ([], 0)
+
+/-- The caller's binding `y`, the callee's binding `x`, and the callee's
+binding `n` holding `held`. -/
+def passedStore (n : String) (held : Held) : Store :=
+  { roots := [(.binding callerAct "y", .owned (u 2)), (.binding calleeAct "x", .owned (u 1)),
+      (.binding calleeAct n, held)],
+    acts := [callerAct, calleeAct] }
+
+-- An argument temporary holding a reference to the callee's own `x` breaks
+-- the clause; one holding a reference to the caller's `y` does not.
+#guard !heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding calleeAct "x"))) calleeAct
+#guard heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding callerAct "y"))) calleeAct
+-- An entry binding holding a range of no element based at the callee's own
+-- `x` breaks it; one based at the caller's `y` does not.
+#guard !heldWellFormed (passedStore (entryName "r") (.range (Place.binding calleeAct "x") [])) calleeAct
+#guard heldWellFormed (passedStore (entryName "r") (.range (Place.binding callerAct "y") [])) calleeAct
+
 /-! ## Through the relation language (part L7)
 
 Part L7's probe setting with this part's `History` and `refValid`. A frame
