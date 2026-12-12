@@ -484,6 +484,214 @@ def addSites := joinSites [accumulatorView, accumulatorView]
 #guard exitOf (run nestedAdd) == some 13
 #guard exitOf (run nestedAdd takeAll) == some 13
 
+/-! ## A cell containing a field already redirected by the starter -/
+
+namespace NestedField
+
+def whole := v ([], 0) "A"
+def firstField := at' ([], 0) "A" 0
+def outerCopy := copyPlace ([0], 0) 0
+def mark : Cell := { cell := firstField, family := .mark (u8 1) }
+def singleton : Cell := { cell := whole, family := .op (pair 1 1) (fun _ _ => pair 1 1) }
+
+/-- The abstract operation has just one possible operand at this cell.
+It exercises the quantifier over lawful families in the Lean statement. -/
+theorem singletonLawful : singleton.family.Lawful (fun x => x = pair 1 1) := by
+  exact ⟨rfl, fun _ _ _ _ => rfl, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ => rfl,
+    fun _ h => h.symm⟩
+
+/-- The same write and following read with either inner cell. -/
+def script (inner : Cell) : Script := ⟨[
+  [ fun _ => .write whole (.owned (pair 1 1)) (.finish (.overlap
+      [((1, 0), [("r", .ref whole)]), ((2, 0), [])] [mark] (0, 1))),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.overlap [((3, 0), [("r", .ref whole)]), ((2, 0), [])] [inner] (1, 1)),
+    fun _ => .read firstField fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun _ => .write firstField (.owned (u8 1)) (.finish (.ret none)) ]
+]⟩
+
+def judge := pathJudges (identities := ["singleton"])
+def marking : FootAccess Path' := { use := .markWrite 0 "one" true, place := some ["A", "0"] }
+
+def sites (inner : Cell) : Sites :=
+  let innerUse : FootAccess Path' := if inner.cell == whole then
+    { use := .opWrite 0 "singleton" true true, place := some ["A"] } else marking
+  { view := fun o n =>
+      if o == [] && n == 0 then .run [{ accesses := [marking, wr ["A"]] }, { accesses := [] }]
+      else if o == [0] && n == 0 then .run [{ accesses := [innerUse] }, { accesses := [] }]
+      else .run [],
+    place := fun _ _ _ q =>
+      if q == ["A"] then some whole else if q == ["A", "0"] then some firstField else none }
+
+def ready : List StrandId := [[], [0], [0, 0], [0, 1]]
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  let S := sites cl
+  (S.view [] 0).permits judge && (S.view [0] 0).permits judge && judge.runPermits [] &&
+    targetAt c S [] [] firstField [.write] &&
+    (if cl.cell == whole then targetAt c S [[]] [0] whole [.read, .write]
+     else targetAt c S [[]] [0] outerCopy [.write]) &&
+    (machinesOf c takeAll ready.length).all fun m =>
+      sitesFaithfulAt judge S c m && rowsStayLocalAt c takeAll m && coveredInB S m &&
+        cellsHoldAt c m && m.objects.isEmpty && m.strands.all (fun st => st.pending.isEmpty)
+
+#guard [mark, singleton].all fun cl =>
+  obligationsSoundB judge (sites cl) (script cl) takeAll ready.length
+
+def sameOrigins (m n : Machine Pt) : Bool :=
+  Probe.Determinism.listSame (fun (a b : StrandId × Counts) =>
+    a.1 == b.1 && Probe.Determinism.countsSame a.2 b.2) m.origins n.origins
+
+/-- At either cell the only legal value is its constant. Compare every
+prefix with the one from the actual store, also after reinstalling the
+initial value, which can change the order of the roots. -/
+def starts (c : Script) (sched : List StrandId) (y : StrandId) (cl : Cell) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let init := cl.family.initialCopy
+    let value := some (Held.owned (if cl.cell == whole then pair 1 1 else u8 1))
+    let paths := fun (s : Store) => alone c takeAll.solo y 4 { m with store := s }
+    let base := paths m.store
+    heldSame (m.store.get? p) init &&
+      (base.getLast?.any fun u => (u.strand? y).any (·.completed)) &&
+      [init, value].all fun w =>
+        let vs := paths (m.store.setRoot p.root w)
+        Probe.Determinism.listSame (fun (u t : Machine Pt) =>
+          strandOptSame (u.strand? y) (t.strand? y) && u.trace == t.trace &&
+          sameOrigins u t &&
+          u.objects.isEmpty && t.objects.isEmpty && u.store.acts == t.store.acts &&
+          sameStoreB (u.store.setRoot p.root none) (t.store.setRoot p.root none) &&
+          ((t.strand? y).any (soloLocations c takeAll.solo t)) &&
+          ((u.trace.toList.drop m.trace.size).all fun e =>
+            match e.kind with
+            | .access a => !a.place.overlaps ((m.strand? y.dropLast).map
+                (fun st => st.reached cl.cell) |>.getD cl.cell)
+            | _ => true)) base vs &&
+        twoStarts c sched y cl.family w
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  starts c [[]] [0] mark && starts c [[]] [1] mark &&
+    starts c [[], [0]] [0, 0] cl && starts c [[], [0]] [0, 1] cl
+
+def resumes (m : Machine Pt) : Bool :=
+  (m.strand? [0]).any fun st =>
+    !st.completed && (st.frames.map (·.point)) == [(1, 1)] &&
+      match st.mode with
+      | .run => true
+      | _ => false
+
+def joined := ready ++ [[0]]
+
+#guard [mark, singleton].all fun cl =>
+  let c := script cl
+  (afterSteps c takeAll [[]]).any fun n =>
+    let path := alone c takeAll.solo [0] 4 n
+    (path.getLast?.any fun u => (u.strand? [0]).any (·.completed)) &&
+      match path.filter resumes with
+      | [u] => heldSame (u.store.get? outerCopy) (some (.owned (u8 1))) &&
+          (stepBy c takeAll.solo u [0]).isSome
+      | _ => false
+
+#guard [mark, singleton].all fun cl =>
+  (afterSteps (script cl) takeAll joined).any resumes
+
+/- In the whole-pair case the first child replaces 1 with 1. Even
+unconditional storage agreement with each completed child holds. -/
+#guard
+  let c := script singleton
+  (afterSteps c takeAll [[], [0]]).any fun launch =>
+    (afterSteps c takeAll ready).any fun m =>
+      let ids : List StrandId := [[0, 0], [0, 1]]
+      strandOptSame (launch.strand? [0]) (m.strand? [0]) &&
+      (m.strand? [1]).any (fun st => st.steps == 0) && (waitingAtJoin m ids).isNone &&
+      ids.all fun y =>
+        (stepBy c takeAll.solo launch y).any fun u =>
+          (u.strand? y).any (·.completed) && strandOptSame (m.strand? y) (u.strand? y) &&
+            m.store.acts == u.store.acts && sameStoreB m.store u.store &&
+            sameOrigins m u
+
+/-- For the actual child write, compare reaching the source operand on
+the starter with replaying the suffix below the cell's reduction target. -/
+def destinations (cl : Cell) : Option (Place × Place) := do
+  let c := script cl
+  let m ← afterSteps c takeAll [[], [0]]
+  let st ← m.strand? [0]
+  let n ← stepBy c takeAll.solo m [0, 0]
+  let target := st.reached cl.cell
+  (stepEvents m n).findSome? fun e =>
+    match e.kind with
+    | .access a =>
+      if a.writes && a.place.root == (copyPlace ([0, 0], 0) 0).root then
+        some (st.reached firstField, ⟨target.root, target.path ++ a.place.path⟩)
+      else none
+    | _ => none
+
+def agrees (cl : Cell) : Bool :=
+  (afterSteps (script cl) takeAll joined).any fun m =>
+    heldSame (m.store.get? outerCopy) (some (.owned (u8 1)))
+
+#guard destinations mark == some (outerCopy, outerCopy) && agrees mark
+#guard (afterSteps (script mark) takeAll joined).any fun m => (stepBy (script mark) takeAll m [0]).isSome
+#guard destinations singleton == some (outerCopy, firstField)
+#guard (afterSteps (script singleton) takeAll joined).any fun m =>
+  (m.store.get? outerCopy).isNone && heldSame (m.store.get? whole) (some (.owned (pair 1 1)))
+#guard failsAt (script singleton) takeAll joined [0]
+  "a read of a place that does not exist, holds no value or does not admit it"
+
+/-- Both children must finish. Check the contribution premise on the
+actual accesses of each isolated execution from the nested launch. -/
+def copyAccesses (c : Script) (sched : List StrandId) (cl : Cell) : Bool :=
+  (afterSteps c takeAll sched).any fun m =>
+    (m.strand? [0]).any fun st =>
+      [[0, 0], [0, 1]].all fun y =>
+        (alone c takeAll.solo y 4 m).getLast?.any fun u =>
+          (u.strand? y).any (·.completed) && (stepEvents m u).all fun e =>
+            match e.kind with
+            | .access a => cl.copyAccess st.reach y 0 a.place
+            | _ => true
+
+#guard !copyAccesses (script singleton) [[], [0]] singleton
+#guard copyAccesses (script mark) [[], [0]] mark
+#guard copyAccesses keptTarget [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+#guard copyAccesses nestedAdd [[], [], [0]] { cell := v ([], 0) "C", family := addFamily }
+
+/-- Only field 0 is redirected on the starter. Compare the two field
+accesses under copy 1 and the same path under a different copy. -/
+def indexedReach : StrandReach := { redirect := [(firstField, outerCopy)] }
+
+def indexedField (i d : Nat) : Place :=
+  ⟨(copyPlace ([0, 0], 0) i).root, [d]⟩
+
+#guard !singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 0)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 1 1)
+#guard singleton.copyAccess indexedReach [0, 0] 1 (indexedField 0 0)
+#guard !singleton.copyAccess indexedReach [0, 0] 1 firstField
+
+end NestedField
+
+/-! ## Returned copies in member order -/
+
+example (w : Option Held) : Family.CopyChain u8Values addFamily [] w w := rfl
+
+example : Family.CopyChain u8Values (.mark (u8 1)) [none, some (.owned (u8 1)), none]
+    none (some (.owned (u8 1))) := by
+  exact ⟨none, Or.inr ⟨rfl, rfl⟩, some (.owned (u8 1)), Or.inl ⟨rfl, rfl⟩,
+    some (.owned (u8 1)), Or.inr ⟨rfl, rfl⟩, rfl⟩
+
+example : Family.CopyChain u8Values addFamily [some (.owned (u8 1)), some (.owned (u8 2))]
+    (some (.owned (u8 7))) (some (.owned (u8 10))) := by
+  exact ⟨some (.owned (u8 8)), ⟨u8 1, ⟨1, rfl⟩, rfl, rfl⟩,
+    some (.owned (u8 10)), ⟨u8 2, ⟨2, rfl⟩, rfl, rfl⟩, rfl⟩
+
+example : ¬ Family.CopyChain u8Values (.mark (u8 1)) [none] none (some (.owned (u8 1))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy]
+
+example : ¬ Family.CopyChain u8Values addFamily [none] (some (.owned (u8 7))) (some (.owned (u8 7))) := by
+  simp [Family.CopyChain, Family.Leaves, Family.initialCopy, addFamily]
+
 /-! ## The launch used by a completed child -/
 
 -- Compare lists in order, including the whole trace. Exclude function
