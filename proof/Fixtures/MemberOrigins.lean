@@ -258,6 +258,7 @@ def rejectsInPlaceOfRelease (y : StrandId) (a : Access) := beforeRelease.any fun
 
 #guard rejectsInPlaceOfRelease [0] consumedObject
 #guard rejectsInPlaceOfRelease [1] { consumedObject with kind := .write }
+#guard rejectsInPlaceOfRelease [1] { consumedObject with updateTarget := true }
 #guard rejectsInPlaceOfRelease [1] { consumedObject with place := { objectValue with path := [0] } }
 #guard rejectsInPlaceOfRelease [1] { consumedObject with place := v ([], 0) "a" }
 #guard afterRelease.any fun m => !coveredInB twoReaders (m.emit [1] [.access consumedObject])
@@ -313,6 +314,19 @@ def guardSource (viaState : Bool) : Bool :=
 #guard guardSource false
 
 /-! ## A private mark copy has no program name -/
+
+-- Checking an ordinary operand preserves an in-place update's take
+-- and the old value it records for realization [OP-12].
+def checkedUpdate : Bool :=
+  let row : Row Pt := .consume outerC (fun _ => .finish (.ret none)) true
+  let s : Store := { roots := [(outerC.root, .owned (u8 7))], acts := [([], 0)] }
+  match execRow {} row.checkCopyNames s [] with
+  | .ok _ [.access a old] _ =>
+    a == { kind := .consume, place := outerC, updateTarget := true } &&
+      heldSame old (some (.owned (u8 7)))
+  | _ => false
+
+#guard checkedUpdate
 
 inductive MarkBody where
   | parameter | direct | redirect | untouched
