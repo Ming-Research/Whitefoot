@@ -5992,4 +5992,44 @@ def windowAboveEntry (n : Nat) : Option Bool := do
 #guard windowAboveEntry 1 == some true
 #guard windowAboveEntry 0 == some false
 
+/-- The second argument is a slot of the first. After the whole window
+is replaced, the parameter is invalid. A direct entry root bypasses
+that variable. The lowering has no source spelling for this root, so
+give the write of its selection explicitly. -/
+def slotAtEntry (i : Nat) : Lowered :=
+  let caller := paramUnderParam.low.prog.getD 0 {}
+  let callee := paramUnderParam.low.prog.getD 1 {}
+  let call := nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" i])] [B "w"] none false] [2]
+  let ref := nd [.formRef "s" ⟨.refParam "r", []⟩] [2]
+  let slot := (Place.binding oneAct "w").below [Layout.slots, i]
+  { prog := [{ caller with nodes := caller.nodes.set 1 call },
+      { callee with locals := [("s", "u64", .ref)], nodes := callee.nodes.take 1 ++ [ref, nd [retUnit] []] }],
+    patch := [((1, 1), fun _ => .write (Place.binding ([], 1) "s") (.ref slot) (.finish (.goto (1, 2))))] }
+
+def slotAtEntryFit (i : Nat) : Option Bool := do
+  let L := slotAtEntry i
+  let pt := (1, 1)
+  guard (judgedPremisesHold L && !validAt L 1 1 "r" && agreesIn L pt (fun _ s => s))
+  let (m, f, .ok s es ctl) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[1]?
+  let some out ← (analyzeBody cells (L.pr 1) b).pass.outs[1]? | none
+  let h ← out.holders.find? (·.name == "s")
+  let [loc] := h.targets | none
+  let q := (Place.binding oneAct "w").below [Layout.slots, i]
+  let ty := frameTypes L st.frames
+  let holes := rowHoles m.store b f.act ctl.pendingDest
+  guard (ctl.pendingDest.isNone && h.invalid.isNone && entriesTyped cells s ty b f.act &&
+    fitsIn cells s b f.act [] out &&
+    selectedIn cells id s (m.afterRow st.id s es).trace ty b f.act holes h ⟨.ref q, [q], loc⟩)
+  return heldFits cells s [] b "s" (.ref q)
+
+#eval expectEq "direct entry, retained slot" (slotAtEntryFit 0) (some true)
+#eval expectEq "direct entry, vacant slot" (slotAtEntryFit 1) (some false)
+#guard [0, 1].all fun i =>
+  let r := checkRun (slotAtEntry i)
+  r.exit == some 0 && realizedThroughout r && r.rowStatements.isEmpty
+#eval expectEq "direct entry target outside the row" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
+  [["callsTyped"], ["callsTyped"]]
+
 end OwnCounter

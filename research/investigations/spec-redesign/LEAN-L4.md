@@ -376,6 +376,17 @@ of its slot. Keep the slot full and vary only the length between 1 and
 full fit holds only at length 1, such a lemma needs more evidence. These
 stores test an implication about the output alone, not reachability.
 
+Can a formation select an empty slot without an index, even with the
+index bound? Use `paramUnderParam` and bind a new reference to the
+second parameter's entry target, which the row does not reach. Vary
+only the offset passed by the caller. In both runs the variable loses
+validity after the other parameter writes the window. The entry copy
+still names a slot. #921's `directEntryTarget` (`60a349329`) instead
+changes the enclosing variant, so its target no longer exists. If
+either run already fails a premise or loses the selection, or the
+second slot still fits, this pair does not establish the need to
+check the root in a formation without a subscript.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
