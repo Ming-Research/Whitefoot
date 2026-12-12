@@ -623,9 +623,8 @@ def CallAliasing : Prop :=
 storage outside its own activation is under a place a `writes` entry of its
 function's effect row names there. The program's rows cover what each body
 reaches through its reference parameters (`rowsCover`, a premise of
-`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). Its proof takes the
-frame invariant (`FramesAgree`) as a premise, as `CallAliasing`'s does, and
-follows from `WritesUnderRow`, which takes the running frame's agreement. -/
+`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). The same selected
+place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →
