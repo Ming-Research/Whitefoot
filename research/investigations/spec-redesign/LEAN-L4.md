@@ -1835,15 +1835,19 @@ the same row must still realize its node.
 
 ### Block D's new bindings and owners after a row (#921)
 
-Part 4's research found four instances against its statements as they
-stand, each with every decidable premise checked by the fixture's guards and
-the facts of the derivation checked at the nodes that read them. They are
-executable instances, not proofs about every run. None shows a fault in a
-rule of the draft: each correction below makes the model say what a rule
-already says, or states a property of the construct table's graph. The
-corrections are a plan; the model on this branch does not have them yet, and
-four checks in `proof/Fixtures/OwnershipCounterexamples.lean` fail until it
-does (the last line of each instance below).
+Part 4's research found five instances against its statements as they
+stand and one against block F's `CallEntryAgrees`, each with every decidable
+premise checked by the fixture's guards and the facts of the derivation
+checked at the nodes that read them. They are executable instances, not
+proofs about every run. None shows a fault in a rule of the draft: each
+correction below makes the model say what a rule already says, or states a
+property of the construct table's graph. The corrections are a plan; the
+model on this branch does not have them yet, and six checks in
+`proof/Fixtures/OwnershipCounterexamples.lean` fail until it does (the last
+line of each instance below). The `proof` check of `854195dc1`
+([run 49021264040](https://github.com/Ming-Research/Whitefoot/actions/runs/49021264040),
+2026-12-12, on main at `e4204a7af`) failed exactly those six and held every
+other expectation of the section.
 
 **The question for the first two.** `RowLastBinding` asks that a reference
 variable a node binds last have, in the store right after its binding, a
@@ -1865,6 +1869,8 @@ writes storage, or if the construct table gives a formation no row of its own.
 | `selectWordArm eitherWindow`: a selection through a reference binds the word arm's field while `e` holds the window arm | `RowLastBinding`: `heldFits` and `holderTyped` fail for `r` | `evStep`'s `selectRef` asks no variant fact of the payload step it writes, as REF-1 asks of every newly written payload selection [OWN-13, STATE-2] | `evStep` applies `payloadRejection` to each payload place a `selectRef` forms. Check: the program is not accepted with no fact; with the fact (`armFact`) it is, and the fact holds at the selection's node for the word arm alone |
 | `indexThroughCover 3`: in a loop, `seen = &cur^[3]` where the head describes `cur` by the cover `top.**` and each window holds one element | `RowLastBinding`: `seen` selects a slot that does not exist; the frame disagrees after the row at node 4 and at node 5 | a cover's location is bounded in its anchor alone (`Loc.boundedAt`), and `selStep` reads no `len` for a subscript, so nothing bounds a subscript written below a cover | `formationStep`, the step `resolveFormation` resolves a binding's and a reference argument's place with (item 1078 gave it the bound of a re-slice): a subscript resolves only below the `len` of the storage it selects from, and a range only up to it [OP-4, REF-4]. Check: `firstUnrealized (indexThroughCover 3)` is node 4's "what it leaves" |
 | `structArm` (part 2 recorded it against `RowEventsAgree`): a selection consumes a struct, which has no variant, and covers its field | `RowOwnersLive`: after node 1's row `ownersLive` is false and the other clauses hold (`rowClauses`) | `evTyped` says nothing of a selection or a destructuring, and `evTempReleases` reads the variant's fields where `evAccesses` writes every covered index | `evTyped`: a selection's value has the variant and a destructuring's the fields, with each binder's and covered index among them. Check: `premisesMissed structArm = ["callsTyped"]` |
+| `directEntryTarget`: `f(&e, &e.0[1])` with no row entry for `r`; `f` changes `e`'s variant through `p^` and then forms `s` at `r`'s entry target, written as a root of its own (`SRoot.refParam`) | `RowLastBinding`: `s` selects a place that no longer exists; the frame disagrees at function 1 node 2 | a written place rooted at a parameter's target asks nothing of the parameter's variable (`accessRejection` reads a holder only through a binding's referent step), and the invariant says nothing of the entry target of a parameter the row does not reach | `callsTyped`: no place an event names is rooted at a parameter's target; a place reaches it through the parameter's variable [REF-1], and `slotRootTyped` loses its case for such a root. Check: `premisesMissed directEntryTarget = ["callsTyped"]` |
+| `callAfterPop 1`: one node takes the last of two slots and then calls `f(&s[1])` | block F's `CallEntryAgrees`: `f`'s frame does not agree at its entry | `argsMatch` reads the argument's location in the store on entry and its selection, with no `len`, in the store the row leaves | the clause of `nodeFormed` names every event that forms a reference: a binding, and a call or an update with a reference argument. Check: `unformedNodes (callAfterPop i) = [(0, 1)]` |
 
 **Results.** On `9f32e03ae`, [proof run 48999320984](https://github.com/Ming-Research/Whitefoot/actions/runs/48999320984/job/150712000826)
 gave, beside the two checks the item's first research left failing:
@@ -1912,27 +1918,97 @@ split so that the formation leads a node of its own.
 
 The same staleness reaches a reference argument of an ordinary call after a
 storage change in its node (`argsMatch` reads the location on entry and the
-selection in the store the row leaves); that is block F's `CallEntryAgrees`,
-and the form clause could name ordinary calls too.
+selection in the store the row leaves): `callAfterPop 1` meets the premises,
+realizes every step, and its callee's frame does not agree at function 1 node
+0. So the clause names every event that forms a reference (`formsRef` in the
+fixture: a binding, or a call or an update with a reference argument). No
+accepted case has such an event after an event of its node that binds no
+reference (`lateFormations`).
 
-**Open for the clauses on owners and entries** (read from the definitions, not
-tested):
+`directEntryTarget` needed a row of its own: the fixture lowering resolves no
+place rooted at a parameter's target ("a written place is never rooted in a
+parameter's target"), which no premise of `RealizesProgram` says. With the
+node's row given as its one access, the write of `s` with the reference `r`
+was passed, the program meets the judged premises and misses none of the
+others, every step realizes its node, the analysis holds `r` invalid after
+the write through `p^`, and the harness reports `RowLastBinding` at function 1
+node 1 and the frame at node 2. Without the row the step is not defined and
+the run shows nothing ([run 49020754029](https://github.com/Ming-Research/Whitefoot/actions/runs/49020754029)).
+
+**The clauses on owners and entries.** Three needs were read from the
+definitions. None is a fault of a statement; each is a lemma its proof owes.
 
 - `RowOwnersLive` at a write through a reference variable needs that a
-  reference the analysis holds valid, whose target lies in a binding of the
-  activation, has that binding live. The invariant does not say it: a dead
+  reference the analysis holds valid, with a location rooted at an own-mode
+  binding, has that binding live. The invariant does not say it: a dead
   binding may hold a value whose release does no work (`agreesAt selfTransfer`
-  with `spare` rewritten to a `u64`). It is either a property of the analysis
-  alone, proved over the final pass as `Joins.Good` is, or a new clause of the
-  invariant every block keeps.
+  with `spare` rewritten to a `u64`). It is a property of the analysis alone,
+  to be proved over the final pass as `Joins.Good` is: a consumption and a
+  scope exit end every reference into the binding they kill, and liveness
+  agrees where edges meet (`scopesClosed`). Computed over every state of the
+  pass of each accepted case and of four of this section's programs
+  (`deadRooted`), no state holds valid a reference rooted at a dead binding.
 - `RowEntriesApart` at a self-tail call whose two reference arguments go
   through one reference variable described by a cover needs the overlap
   judgment's soundness for two suffixes of one captured target, which
-  `OverlapSound` as stated (two paths bounded in one store) does not give;
-  part 5 meets the same need for a write under a cover.
-- `RowEntriesTyped` for an argument temporary rests on the type of the
-  reference the argument's place goes through (the holder's, by `refsTyped`),
-  since the entry target of a parameter the row does not reach is not typed.
+  `OverlapSound` as stated (two written places bounded in one store) does not
+  give; block B's `ov_walk` is over selections and is the lemma to start
+  from. Part 5 meets the same need for a write under a cover.
+- `RowEntriesTyped` for an argument temporary, and `RowLastBinding`'s typed
+  position, rest on one lemma: a formation whose node it leads selects, in
+  the store on entry but for the reference variables bound before it, a place
+  one of its locations selects there, that exists, is of the formed place's
+  type in its root and, outside the activation, of that type's shape. A
+  resolved location has no referent step (`Joins.Good`), so it reads no
+  reference variable's binding, and the facts the derivation proves at the
+  node (`ProvesHolds`) and the frame's agreement on entry hold of the store the
+  formation is resolved in.
+
+**Read from the definitions and not run: a write after a self-tail call
+prepared its arguments.** `entriesTyped` asks the typed position of every
+argument temporary that holds a reference, and `typedAt` reads the variants
+the store holds now. A row that writes, through a parameter's entry target,
+above the target an argument temporary holds, between the tail call and its
+transfer, in the call's node after the call or in a node between the two,
+changes that typed position; where the two variants' fields are of two types
+of one shape (`Token` and `Cell` in the fixture's table), `temporariesFit`
+still holds, so the step would realize its node and `RowEntriesTyped` would
+be false there. `refArgsApart` compares the next activation's arguments with
+each other, not with what the current activation still writes. Only the
+release statement takes the order of the handoff (`tailCallsTransfer`). The
+instance needs an enum of two such variants in the fixture's table and three
+reference parameters, and is the first thing the corrections' item writes
+(`writeAfterPrepare`). If it stands, the correction planned is two checks: in
+`nodeFormed`, only scope exits follow a self-tail call in its node; and in
+`stepLeaves`, a step whose node makes no self-tail call leaves no prepared
+reference (`noPreparedRefs`, as block F's `Control.canSuspend` asks at a
+call). The other way, `tailCallsTransfer` in the shared program form, still
+leaves a row's proof needing that no prepared reference is held on entry to a
+node that is no transfer's, which is a statement over runs of its own.
+
+**Where the variant fact of a selection is asked.** Two places could ask it:
+the checker's `evStep`, as REF-1's rejection, or a premise of
+`RealizesProgram` beside the program's form. The second leaves the checker as
+it is, as the owner chose for graphs no source program writes
+(`resultsLandDead`, `scopesClosed`). The first is taken: the availability of
+a payload step is REF-1's own sentence, the model's formation already asks it
+of every newly written payload step (`payloadRejection`), and chapter 7's
+rule would otherwise be discharged by a part that models another chapter. The
+state `evStep` gives is unchanged; only its rejections grow, so the proofs
+that read the state after a selection stand. `probeDescent` and `armThenRead`
+gain the variant fact their arms establish [STATE-2].
+
+**The parts proposed.** The corrections reach `nodeFormed`, `evStep`,
+`formationStep`, `evTyped`, `callsTyped` and `stepLeaves`, which every block
+reads, so they merge first, as parts 1, 3a and 6a did. Item 921's question
+`split` proposes three items: 4a (item 921), the corrections, the lemmas the
+other two share and the three fits `RowLiveFit`, `RowEntryTargetsFit` and
+`RowTemporariesFit`, which project from `fitsAfter`; then, beside each other,
+4b, `RowOwnersLive` and `RowEntryHolder`, and 4c, `RowLastBinding`,
+`RowEntriesTyped`, `RowEntriesApart` and `RowHeldWellFormed`, which share the
+lemma on what a formation establishes. `RowEntryHolder` is static: a holder
+valid after the node and not among those on entry was bound by an event of
+the node, and `refBindsMatch` gives each such binding a record of its own.
 
 ### Block E's corrections (#818)
 
