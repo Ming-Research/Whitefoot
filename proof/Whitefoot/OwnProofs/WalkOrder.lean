@@ -80,10 +80,11 @@ private theorem pending_walks {st : Strand P} {p : Pending} {e : List Effect}
     (h : pendingStep m st p = .next m' e) : m'.walks = m.walks := by
   cases p <;> simp only [pendingStep] at h
   all_goals split at h
-  all_goals first
-    | (cases h; done)
-    | (rename_i _ _ hr; cases h; exact release_walks hr)
-    | (rename_i _ _ hr; cases h; exact life_walks hr)
+  all_goals
+    first
+      | (cases h; done)
+      | (rename_i m₂ _ hr; cases h; exact release_walks (m' := m₂) hr)
+      | (rename_i m₂ _ hr; cases h; exact life_walks (m' := m₂) hr)
 
 private theorem create_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {d : Place}
@@ -122,9 +123,9 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
   case create =>
     simp only [applyControl] at h
     split at h
-    · rename_i _ hnew
+    · rename_i m₂ hnew
       cases h
-      exact create_walks hnew
+      exact create_walks (m' := m₂) hnew
     · cases h
   all_goals cases hc
 
@@ -173,10 +174,8 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         rcases List.mem_append.mp hw with old | fresh
         · exact ih o w old
         split at fresh
-        · rename_i k walk v d n he
-          rw [he] at hex
-          obtain ⟨_, _, _, _, _, _, t, _, _, _, _, ht⟩ :=
-            creates m s st f store evs k walk v d n hrun hex
+        · obtain ⟨_, _, _, _, _, _, t, _, _, _, _, ht⟩ :=
+            creates m s st f store evs _ _ _ _ _ hrun hex
           exact ⟨t, (congrArg Prod.snd (List.mem_singleton.mp fresh)).trans ht⟩
         · contradiction
 
