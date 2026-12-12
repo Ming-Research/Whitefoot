@@ -1,4 +1,5 @@
 import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.RenderLexTables
 
 /-!
 # The proof that a rendering forms its tokens again
@@ -12,5 +13,30 @@ of the proofs", names every piece's statements and premises.
 -/
 
 namespace Kernel
+
+namespace RenderLex
+
+/-- Conditions on the following bytes that preserve a whole token. A
+numeric run ends before two dots only when the token's own final byte
+cannot combine with the first of those dots. -/
+def Stops (sh : Shape) (w : Bytes) : Bytes → Bool
+  | [] => true
+  | bs@(b :: rest) =>
+    match sh with
+    | .lower => !isLowerCont b && (modeSuffix bs).isNone
+    | .label => !isLowerCont b
+    | .opname | .chr => !isWordByte b
+    | .upper => !isUpperCont b
+    | .num => !isWordByte b && b != 0x2B && b != 0x2D &&
+        (b != 0x2E || (rest.head? == some 0x2E && w.getLast? != some 0x2E))
+    | .oper => !isLowerByte b &&
+        (w != [0x2D] || (!isDigitByte b && b != 0x3E)) &&
+        (w != [0x2F] || (b != 0x2F && b != 0x2A))
+    | .punct => match w with
+      | [c] => !compoundPunct.contains (asciiText [c, b])
+      | _ => true
+    | .str => true
+
+end RenderLex
 
 end Kernel
