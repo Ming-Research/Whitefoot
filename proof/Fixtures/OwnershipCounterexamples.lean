@@ -218,7 +218,7 @@ value records no reference (`RowEvent.ofWrite`), so `refBindsMatch` has no
 reference to judge, and `fitsIn` judges own-mode bindings only: every step
 realized its node, `view` held no range after the formation, and the frame
 did not agree at the next node. Each reference variable a node binds now holds,
-after the step, a reference one of its locations selects (`boundRefsHeld`), so
+after the step, its recorded reference (`boundRefsHeld`), so
 the formation's step is the first that does not realize its node. -/
 
 /-- `shortRange`'s formation writing a `u64` into `view`. -/
@@ -249,8 +249,8 @@ as did every other step of the run: `view` held no element where `hi - lo` is
 1, and in `rangeOutsideCover` the frame did not agree at the next node. The
 facts the derivation lists hold at the nodes that read them, the three
 formations. A reference variable a formation binds now holds exactly what the
-run-time resolution of the formed place selects (`boundRefsHeld`,
-`resolvePlace`), so the formation's step is the first that does not realize
+run-time resolution of the formed place selects (`refBindMatches`,
+`resolveInRow`), so the formation's step is the first that does not realize
 its node. -/
 
 /-- `cur = &values[0..4]`, then a loop that forms `view = &cur^[0..1]` and

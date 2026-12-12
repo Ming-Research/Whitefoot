@@ -481,24 +481,21 @@ statements read of code:
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
   - every reference the step writes into a whole root belongs to its own
-    activation (`refBindsMatch`). A reference variable bound by an event
-    matches one of its locations in the store before the step. A self-tail
-    argument temporary matches both the argument's static locations and
-    its selection at capture, including any earlier rebinding in the row.
+    activation (`refBindsMatch`). Each reference formation and self-tail
+    argument capture matches both a static location and the exact selection
+    at the source read, including any earlier rebinding in the row
+    (`resolveInRow`). A loop head's cover alone would allow every place
+    under its anchor without fixing a range's length.
     Only a transfer may copy a reference the step read or consumed unchanged.
   - after the row, each self-tail reference temporary holds the selection
     recorded for it in that row (`tailArgsHeld`) [REF-1, FN-10]. A join
     can give the argument locations from both edges. The binding at capture
     determines which selection the run passed, including an empty range's
     base.
-  - each reference variable an event of the node binds holds, after the
-    step, a reference that one of the locations it is bound to selects in the
-    store before the step, and that is exactly what the run-time resolution
-    of the place its last binding event forms selects there (`boundRefsHeld`,
-    `resolvePlace`, `formedAt`): a step that writes a value in place of the
-    reference records none, so `refBindsMatch` alone does not judge it, and a
-    loop head's cover selects every place under its anchor and no length, so
-    the location alone does not fix the reference;
+  - each reference variable has a record for every formation and holds
+    its last recorded selection after the step (`boundRefsHeld`). A value
+    write in place of a reference records no binding, even when a later
+    formation leaves the right reference in the store.
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
@@ -1015,7 +1012,7 @@ formation. Their correction follows the recommendation of item 820's question
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
-| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
+| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a formation or selection binds exactly what the formed place selects when read (`refBindMatches`, `resolveInRow`), and the variable keeps its last recorded selection (`boundRefsHeld`) [REF-1] |
 
 ### Block H's corrections
 
@@ -1875,8 +1872,8 @@ in that revision's `stepActs` then finds no reference. This comparison
 is by inspection of that revision. The trial here checks the destination
 of a claim in `stepActs` as well. A transfer must bind each reference
 parameter afresh [FN-10, REF-2], even when the target is unchanged.
-This uses the existing access and parameter information and leaves
-`boundTargets` for the references formed by the row.
+This uses the existing access and parameter information. The row's
+ordinary formations are checked separately.
 
 Two [negative controls](https://github.com/Ming-Research/Whitefoot/actions/runs/48968378865)
 at `6d48d284d` failed independently. Refusing all claims broke realization
@@ -1989,6 +1986,28 @@ see a later rebinding. To check that boundary,
 `rebindAtCapture false false` captures first and then rebinds `r`.
 It tests the shared premises alone, since `tailCallsTransfer` separately
 excludes that order for release.
+
+#### Two successive aliases before capture
+
+`chainedCapture` uses the same join. On entry `r` names `a` and `s` names
+`b`. After `r = &s^`, the formation `s = &r^` must read the new `r`.
+The call then captures `s^` [REF-1, TYPE-7, FN-10]. In the
+[run at `d26104f09`](https://github.com/Ming-Research/Whitefoot/actions/runs/48984682749)
+the check of what function 1 node 4 left rejected the correct `b` and
+accepted `a` for both plain references and empty ranges. Only the second
+formation was changed. In both runs the temporary matched `s`. Rebinding
+`r` again after forming `s` also caused a correct execution to fail.
+
+`formationAt?` pairs each binding record with the corresponding formation
+of that variable, using the number of earlier bindings of the same root.
+The static state there determines the possible locations. For the actual
+selection, `refBindMatches` skips the destination writes back to the source
+reads (`evAccesses`). This lets `r = &r^` read the old `r` and lets a later
+alias see the new one. The recorded selection includes the base even when
+both ranges have no elements. `boundRefsHeld` checks the number of records
+and compares the final value with the last record. The two formations of
+`r` through `s` exercise a wrong first binding and a missing first record
+that the second write would otherwise hide.
 
 ### Block B's corrections (#815)
 
@@ -2271,8 +2290,8 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the formation binds what `resolvePlace` selects
-  (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
+- `RangeLenIsDifference`: the formation binds what `resolveInRow` selects
+  (`refBindMatches`, `boundRefsHeld`), so a range over one place has `hi - lo` elements by
   `selStep`; over a range reference's elements, `hi` at most their number
   needs the formation's `rangeRejection` to be none, which gives the state's
   `leLen` fact: a lemma that the events of a node of an accepted program
