@@ -499,12 +499,14 @@ statements read of code:
     the exact place or range captured by the event (`nodeCaptures`). Both
     checks read the descriptor and bounds in the store just before the
     event (`rowStoreBefore`). A static parameter root keeps its entry
-    target (`formationStore`). For each written page step of the binding,
-    the length read must come from the selected base at the position
-    following evaluation of the page index (`pageLenReads`) [REF-4].
-    The other records are self-tail argument temporaries selected by their
-    arguments' locations or, at a transfer, unchanged copies of references
-    read or consumed in the step (`transferBindMatches`).
+    target (`formationStore`). For each page step written in a binding or
+    call operand, the length read must come from the selected base just
+    after evaluation of the page index (`pageLenReads`, `pageReadsMatch`)
+    [REF-4]. Passing a previously captured page reads no new length.
+    The other records are self-tail argument temporaries selected by
+    resolved locations with bounds checked at the call or, at a transfer,
+    unchanged copies of references read or consumed in the step
+    (`transferBindMatches`).
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
     the store the step leaves (`tailArgsHeld`, `resolvePlace`) [REF-1,
@@ -3367,6 +3369,51 @@ at `660619be3` reported two failed comparisons in `OwnershipTesting.lean`.
 [Proof run 49009436948](https://github.com/Ming-Research/Whitefoot/actions/runs/49009436948)
 at `5bf352427` passed. The call received the shortened page and the
 faithful join passed. Reading the other descriptor failed realization.
+
+### Page formation in call arguments
+
+Does the same descriptor check apply to a page formed directly in an
+argument [GRAM-13, REF-4]? In `directPageArg`, the binding of s reads
+x's length through r. An ordinary call or update then reads a numeric
+operand and forms the page again through r. `wrongDirectPageArg` changes
+only the second length read to y's. In `tailPageArg`, a self-tail call
+passes two window references before forming its last argument through
+the joined r. `wrongTailPageArg` changes that length read to y's.
+`pageArgumentFrom` checks the actual read position and both lengths of
+one. `exactArgument` checks that the argument still selects x's page.
+
+[Proof run 49011730650](https://github.com/Ming-Research/Whitefoot/actions/runs/49011730650)
+at `f9767fd42` admitted all three changed rows. The page check visited
+only source bindings, and a call has no such binding. The selected page
+alone cannot distinguish these executions. `callPageReadsMatch` counts
+the preceding events' accesses. `argPageReadsMatch` counts resolution
+accesses and the extra read or consumption of each owned place, including
+the update's first operand [OP-12]. Both bindings and arguments use
+`pageLenReads` to locate the required read and `pageReadsMatch` to
+compare its kind and place.
+
+The same run refused `tailPageAfterPop`. The step removes x's last
+element through parameter p, then passes page zero of p to s [OP-10,
+REF-4, FN-10]. `shortenedTemporary` checks that the length goes from two
+to one, the temporary holds just slot zero and the transfer copies that
+page to s. The transfer passed separately. `tailArgsHeld` resolved the
+argument in the store the call leaves, but `transferBindMatches` checked
+the temporary against the entry length of two. It now uses the call
+store for the bounds while `formationStore` retains the parameter's
+entry target. The transfer itself still checks copies against its input.
+
+The creation proof uses `Tracked.formation` for the temporary. Its
+static path must stay under its entry root, so the known prefix must
+have no remaining referent step [REF-1, TYPE-7]. In `tailPageWith`,
+passing s itself reads only the three reference bindings. Adding a
+second referent step to s leaves the fixture machine's selection
+unchanged. [Proof run 49012695719](https://github.com/Ming-Research/Whitefoot/actions/runs/49012695719)
+at `70e2cf45a` admitted both and repeated the four failures above.
+
+[Proof run 49012698472](https://github.com/Ming-Research/Whitefoot/actions/runs/49012698472)
+at `7b342be6c` passed. The three wrong descriptor reads and the extra
+referent step failed realization. The faithful calls, the bare reference,
+the shortened temporary and its transfer passed.
 
 ## The shared lemmas
 
