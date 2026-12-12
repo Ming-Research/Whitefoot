@@ -491,15 +491,45 @@ the entire temporary `proof-syntax` stage against the 900 s timeout.
 | 48967370074 | Xeon 8370C | 357.896 | 83.386, 82.510 | — | 531.19 |
 | 48967373970 | EPYC 9V45 | 228.206 | — | 239.341 | 472.27 |
 | 48967367340 | Xeon 8573C | 350.189 | — | stopped | 700.73 |
+| 48969050030 | EPYC 7763 | 389.705 | — | stopped | 700.77 |
 
-The probe stopped itself at 700 s in run 48967367340 (exit 124).
-Only its main reading counts. The completed pair on EPYC 9V45 added
+The last two runs reached the probe's 700 s stop (exit 124). Only
+their main readings count. The completed pair on EPYC 9V45 added
 11.135 s. Lake reported 759 jobs on main and 790 on the branch, with
 97 built jobs in each of the four cached readings. The Xeon 8370C
-has no column and uses the largest Linux limit. All four readings
-of main alone exceeded their limits. The 10 s budget for the syntax
-comparison does not cover the temporary builds. The ordinary stage
-took 4.61 s in run 48966746761.
+has no column and uses the largest Linux limits (235 and 100 s).
+All five builds of main alone exceeded their limits. The 10 s budget
+for the syntax comparison does not cover the temporary builds. The
+ordinary stage took 4.61 s in run 48966746761.
+
+For the five columns, let H be the slowest build from nothing in the
+December 8 records for each CPU. The sources are the comments on
+`proof-build` in `.github/time-budgets.txt` and the cold rows in
+[`proof-build-rebuilds-2026-12-08.tsv`](../test-economy/proof-build-rebuilds-2026-12-08.tsv).
+Use the same historical ratios throughout, since only three columns
+have new readings of main. Scale the added seconds by H / 150.1 and
+add them to the slower of H and that CPU's new main readings. For a
+restored build, scale the largest paired reading of the whole rebuild
+by H / 220.9. That reading already includes rebuilding the importers.
+All values below are in seconds, rounded after scaling.
+
+| CPU | H | Added | From nothing using H | From nothing including new readings / limit | Over main's build / limit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| EPYC 7763 | 220.9 | 16.4 | 237.3 | 412.8 / 235 | 90.9 / 100 |
+| EPYC 9V74 | 180.3 | 13.4 | 193.7 | 193.7 / 205 | 74.2 / 75 |
+| EPYC 9V45 | 150.1 | 11.1 | 161.2 | 239.3 / 170 | 61.7 / 75 |
+| Xeon 8573C | 222.8 | 16.5 | 239.3 | 366.7 / 235 | 91.7 / 100 |
+| Xeon 6975P | 147.0 | 10.9 | 157.9 | 157.9 / 205 | 60.5 / 100 |
+
+The builds from nothing on the EPYC 7763, EPYC 9V45 and Xeon 8573C
+call for a budget increase. Only the EPYC 9V45 has a measured branch
+time from nothing. There is no new main reading on the EPYC 9V74 or
+Xeon 6975P, so the two estimates below their limits still use the
+smaller December 8 model. None of the cached projections exceeds its
+limit, though the margin on EPYC 9V74 is under a second. Ordinary
+restored builds include other changes since the saved build. For
+example, run 48969047024 (Xeon 6975P-C) rebuilt 63 of 305 modules in
+68.25 s and ran the syntax comparison in 3.20 s.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
