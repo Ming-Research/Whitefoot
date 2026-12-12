@@ -69,6 +69,7 @@ def rows : List TRow := [
   { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
+  { name := "RingPair", fields := ["Ring<u64>", "Ring<u64>"] },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
   { name := "Ticket", drop := false, fields := ["u64"] },

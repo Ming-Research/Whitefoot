@@ -5867,6 +5867,64 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
   [.swap (B "b") (B "c")] 2 true
 #eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 true
 
+/-- The loop joins a.0 and a.1 in s. Only the first iteration runs.
+The exchange replaces a full ring at a.0 by one with head 1 and length 1.
+The entry bound on s^ no longer suffices for the subscript [OP-4, WIN-1]. -/
+private def indexAfterSwap (n i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "RingPair", .own), ("b", "Ring<u64>", .own), ("more", "bool", .own),
+        ("s", "Ring<u64>", .ref), ("z", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.agg false 0 [lit (full ((List.range n).map u)), lit ringTwo]),
+            .init "b" (.leaf (lit ringHeadOne))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "s" (at_ "a" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [exchangeField, .formRef "z" (via "s" [.index "Ring<u64>" i])] [5],
+        nd [.formRef "s" (at_ "a" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["a", "b", "more", "s", "z"]]] [8],
+        nd [retStatus 0] []] }],
+    nodeFacts := [((0, 4), .ltLen i (via "s"))] }
+
+private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool) : IO Unit := do
+  let L := indexAfterSwap n i
+  let run := checkRun L
+  expectEq (label ++ " premises, cover, facts and exit")
+    (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
+    (true, true, true, some 0)
+  let some (m, f, .ok store rows _) := stepAt L (0, 4)
+    | throw (IO.userError "missing ring exchange")
+  let some (.ref p) := store.root? (.binding f.act "z")
+    | throw (IO.userError "missing ring element reference")
+  let field := (Place.binding f.act "a").below [0]
+  let path := via "s" [.index "Ring<u64>" i]
+  expectEq (label ++ " descriptors and entry selection")
+    (descriptor m.store field, descriptor store field,
+      selPlaces cells id m.store f.act path == [field.below [Layout.slots, i]])
+    (some (n, 0, n), some (1, 1, 2), true)
+  let recorded := rows.any fun
+    | .refBind r [q] none => r == .binding f.act "z" && q == p
+    | _ => false
+  let occupied := slot == 1
+  expectEq (label ++ " captured slot, binding, existence, value and fit")
+    (p == field.below [Layout.slots, slot], recorded, store.placeExists p, store.holds p,
+      heldFits cells store [] (L.prog.getD 0 {}) "z" (.ref p))
+    (true, true, true, occupied, occupied)
+  if !occupied then
+    expectEq (label ++ " raw row and successor")
+      ((run.of "RowEventsAgree").head?, (run.of "FrameAgrees").head?)
+      (some "function 0 node 4", some "function 0 node 5")
+  if legal then
+    expectEq label run.findings []
+  else
+    expectEq label (run.of "realizes") ["function 0 node 4: what it leaves"]
+
+#eval checkIndexAfterSwap "first element after exchange" 2 0 1 true
+#eval checkIndexAfterSwap "index at new length selects an empty slot" 2 1 0 false
+-- An out-of-bounds index can also wrap back onto the sole occupied slot.
+#eval checkIndexAfterSwap "index past new length selects an occupied slot" 3 2 1 false
+
 /-- No reference or index read separates these writes. The exchange must
 still count as a change to the descriptor at a. -/
 private def directSliceAfterSwap : Lowered :=
