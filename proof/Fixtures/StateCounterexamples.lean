@@ -4751,8 +4751,9 @@ def byAlias : HeaderInfo :=
 
 def sliced := CaptureStep.incoming.alias "begin" "i1"
 def interval : HeaderInfo :=
-  { CaptureStep.loop with summaries := [("r", [{ cond := [], root := "xs", ver := "xs0",
-    path := [], capture := EqualExtents.slice "begin" "i2" }])] }
+  let t : RefTarget :=
+    { cond := [], root := "xs", ver := "xs0", path := [], capture := EqualExtents.slice "begin" "i2" }
+  { CaptureStep.loop with summaries := [("r", [t])] }
 #guard sliced.WellFormed && interval.formedIn sliced []
 #guard (header cx never sliced interval).WellFormed
 
@@ -4777,6 +4778,12 @@ def v (a : ArrivalAt cx) := val a [("old", u 7)]
 #guard covers (st.perform (bindRoot "r")) after (v after)
 #guard !(bindRoot "r").formedIn st
 #guard (bindRoot "r").formedIn values
+
+-- Placing r would also activate the entry check for an unrelated old version.
+def withEntry := values.addNode (entryVerName "r") (.ver (.value "seven")) u64
+#guard withEntry.WellFormed && covers withEntry before (v before)
+#guard !covers (withEntry.perform (bindRoot "r")) after (v after)
+#guard !(bindRoot "r").formedIn withEntry && (bindRoot "s").formedIn withEntry
 
 def rangeNodes (root : String) : List Cx :=
   let src : RangeSource := ⟨root, "cap", none⟩
@@ -4803,6 +4810,7 @@ def later := joined.perform again
 #guard joined.isVer "K N" && (joined.rootVer (State.constRootName "N")).isNone
 #guard covers joined (chosen 1) (val (chosen 1) []) && !covers later (chosen 1) (val (chosen 1) [])
 #guard covers later (chosen 0) ((val aN [("K N", u 8)]).atJoin st' aN "J" 0)
+#guard ((other.atJoin st aN "J" 1).base "K N").any (·.same (u 8))
 #guard covers later (chosen 1) ((val aN []).atJoin st aN "J" 1)
 #guard covers later (chosen 1) (other.atJoin st aN "J" 1)
 #guard ((other.atJoin st' aN "J" 0).base "K N").any (·.same (u 7))
@@ -4843,13 +4851,15 @@ def accepted (st : Cx) (a : ArrivalAt cx) :=
   rangeAt cx st (subVal 1) a "s" "length" "xs" [] refTy subslice (lit 1)
 def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
-  { machine with history := [rootOf "binding"],
+  { machine with
+    history := [rootOf "binding"]
     store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs") slots)] }
 def current := atBinding [slot 0, slot 1]
 
 #guard accepted parentState machine
 #guard !accepted parentState { machine with history := [] }
-#guard covers bound current (subVal 1) && referenceValid bound current (subVal 1) "r"
+#guard covers bound current (subVal 1)
+#guard referenceValid bound current (subVal 1) "r"
 #guard accepted bound current
 #guard !accepted bound { current with history := [rootOf "r"] }
 #guard !accepted bound (atBinding [slot 1, slot 0])
