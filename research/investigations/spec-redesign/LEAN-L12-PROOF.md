@@ -92,7 +92,7 @@ statements then took, and section 3 gives the corrections.
   value while the handle is live. Every prefix passes the source checks
   but the read races with the starter's release. In other schedules
   the context can read after the count reaches zero and before the
-  release. Those steps also fail `FrozenSources` (section 4).
+  release. Those steps also fail `HandleSources` (section 4).
 - `PermissionKeepsInOrder` (b) and the two statements after it compare an
   execution of the taken choice with one that overlaps nothing; a step of a
   strand outside the site that conflicts with two members' accesses (possible
@@ -135,8 +135,13 @@ the release that `endOfLife` in `Objects.lean` puts first. The release of
 the binding that held the handle still needs ordinary cover.
 
 A taken member's access under a listed cell reaches its copy, a binding of
-its own activation, so it is `OwnRoot`. `SitesFaithfulIn` drops `.inOrder`
-from its two `Reaches`: it is a fact of the code's rows, whatever the choice.
+its own activation, so it is `OwnRoot`. `SitesFaithfulIn` relates the
+views to the actual execution under its choice. For a word read or claim,
+`wordCallsIn` checks the declared calls of every member whose origin is a
+prefix of the event's origin. The view must reach a one-word cell under
+the same boundary graph that `Member.barred` uses. For a taken entry,
+`MemberSite.unbarred` and `SitesFaithfulIn.noWordAccess` therefore exclude
+that effect. This uses PAR-1 and PAR-2 without inspecting a callee's body.
 
 **A premise another part gives is a fact of the steps already taken.** Part
 L4 merged on 2026-12-07 (PR664). Its statements using `RunPremises` hold
@@ -544,10 +549,38 @@ subpath or a binding for the release, or repeat the consumption.
 The original checks also show why actual reads need a handle source.
 In `bareRead` the second member reads the value by object
 identity after the last handle ends. The value is still present, the
-counts agree and the read races with the release. `FrozenSources` checks
+counts agree and the read races with the release. `HandleSources` checks
 the live object and earlier handle reads in the executing row or guard,
 as it does for the solo row. `throughFrozen` checks the intermediate
 handle too. Neither source check assumes an ordering between strands.
+
+**One-word cells.** The same interval matters for the word of a
+`DecisionCell`. In `MemberOrigins.lean`, `wordMembers` moves the only
+handle to member 0. After its `endOfLife`, member 1 can still read the
+word by identity or claim it. Member 0 then consumes the word. The
+former site checks compared the launch and waiting steps, and the
+view of member 1 covered its access. Neither view listed a call.
+`wordWitness` checks the count and cover at every prefix and the exact
+conflict in the full trace. The last consumption is outside SHARE-3's
+order of shared effects. There is no EXEC-4 edge from the intervening
+access to that consumption. A solo-row restriction cannot establish
+this case of `ChapterTwelveRaceFree`, which takes `StepsFaithful`.
+
+`checkWordSite` separates the two judgments. Omitting the call fails
+`SitesFaithfulIn`. Listing a callable whose declared boundary reaches
+the cell type satisfies that check and denies permission. In
+`nestedWordSite` the event of member [1,1] needs both entries.
+`wordCleanup` keeps an ordinary last release with empty views.
+`Access.shared` distinguishes the two program effects from creation
+and final consumption. All these events still participate in EXEC-4.
+
+`wordContext` exhibits the same race with a started context and no
+member at all. Even before the handle ends, that context has no handle
+to select. `HandleSources` checks the earlier handle reads for words
+as it does for frozen values. For guard words, `wordGuard` checks the
+selection in the row that supplies the atomic header. The machine reads
+the words later, in separate steps. The general lifetime argument still
+needs L4's ownership and counting facts.
 
 **Private copies.** In `markCode` both the parameter and the direct write
 leave C at 0 in order. Overlapped, a parameter called `%copy0` fills a
@@ -711,7 +744,7 @@ statement before block A's correction; section 1 gives each correction.
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
 | `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
-| `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles) | by the root of the two accesses: bindings by isolation, `PermissionSeparates` and the start and join orders; states by `AtomicExclusive` and the order from a statement's completion to the next statement's point; frozen values and words by the count of handles and the order from a handle's end to the end of life | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
+| `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`) | the same simulation, on every prefix | the same | |
 | `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`) | the same simulation, at a final execution | the same | |

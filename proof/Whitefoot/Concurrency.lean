@@ -210,15 +210,26 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
       Judges.pairPermits] at pair
     simpa [member, List.getD, h] using pair.1.1
 
+/-- A read or claim of a word [SHARE-3] must be visible through the declared
+calls of each enclosing member [PAR-1, TYPE-12]. Initialization and final
+release are distinct machine actions [EXEC-2]. -/
+def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool :=
+  m.trace.toList.all fun e =>
+    match e.kind with
+    | .access a => !a.shared || m.members.all fun (y, k) =>
+        !y.isPrefixOf e.origin || J.reachesWord ((V k.origin k.site).member k.index).calls
+    | _ => true
+
 /-- What part L2 gives of each site besides the effect cover (`CoveredIn`),
 from the construct table that gives the site's view, at every site that the
 execution reaching `m` passes, whatever the choice there, at origin `o` after
-`n` sites of `o`: (1) the view fits the launch and the code lists as the site's cells exactly the cells its
+`n` sites of `o`. The view fits the launch and the code lists exactly the cells its
 view accumulates (`SiteView.acc`), cell `i` of the list being the place that
 each of the view's uses of cell `i` stands for, with an operation's family
 where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]; and (2) a member whose step is a waiting step has a
-view that may wait [PAR-1, WAIT-1]. It is a fact of the code's rows: a site
+mark [PAR-4, WAIT-2]. A waiting step requires a view that may wait [PAR-1,
+WAIT-1], and each executed word read or claim requires a call boundary
+reaching a one-word cell. These are facts of the code's rows. A site
 inside a later member of a taken site whose earlier member never returns is
 reached only when taken (`sitesGap`). -/
 def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -244,7 +255,28 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
-    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true)
+    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
+  wordCallsIn J V m = true
+
+/-- Apply the bar established at launch to an actual event, including an
+event of a nested member executing for this entry. -/
+theorem SitesFaithfulIn.noWordAccess {C P Q : Type} [Code C P] {c : C} {J : Judges Q}
+    {V : Views Q} {den : Denotes Q} {env : Env} {m : Machine P}
+    (faithful : SitesFaithfulIn c J V den env m) {e : Event} {a : Access} {k : MemberKey}
+    (recorded : e ∈ m.trace.toList) (kind : e.kind = .access a) (member : MemberOf m e.origin k)
+    (unbarred : ((V k.origin k.site).member k.index).barred J = false) : a.shared = false := by
+  obtain ⟨y, pre, mem⟩ := member
+  cases h : a.shared with
+  | false => rfl
+  | true =>
+    have calls := faithful.2.2
+    unfold wordCallsIn at calls
+    have atEvent := List.all_eq_true.mp calls e recorded
+    simp only [kind, h, Bool.not_true, Bool.false_or] at atEvent
+    have pref : y.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr pre
+    have reaches : J.reachesWord ((V k.origin k.site).member k.index).calls = true := by
+      simpa [pref] using List.all_eq_true.mp atEvent (y, k) mem
+    simp [Member.barred, reaches] at unbarred
 
 /-- The places a row's records name: each access's, and the places a
 reference written to a whole root selects, with a range's base. -/
@@ -335,13 +367,28 @@ rest of the row, also in the successful isolated extension. -/
 def ReadIn (accesses : List Access) (p : Place) : Prop :=
   { kind := .read, place := p : Access } ∈ accesses
 
-/-- Reading a frozen value uses its live handle [EXEC-2, SHARE-1].
-The value alone can remain in the store while its release is pending. -/
-def FrozenSources {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
-    (accesses : List Access) : Prop :=
-  ∀ (prior : List Access) (a : Access) rest o, accesses = prior ++ a :: rest →
-    a.place.root = .frozen o → SelectsHandle m.store st f (ReadIn prior) o ∧
-      ∃ ob, m.obj? o = some ob ∧ ob.kind = .frozen ∧ ob.live = true ∧ 0 < ob.handles
+/-- A frozen value or word can remain in the store while its release is
+pending. A program reaches it through a live handle [EXEC-2, SHARE-1,
+SHARE-3], even outside an overlap site. -/
+def HandleSource {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
+    (prior : List Access) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o | .word o =>
+    SelectsHandle m.store st f (ReadIn prior) o ∧
+      ∃ ob, m.obj? o = some ob ∧ ob.kind.root o = p.root ∧ ob.live = true ∧ 0 < ob.handles
+  | _ => True
+
+/-- The header selects the guard's words before the machine reads them
+in separate steps. The guard's test has its own list of accesses. -/
+def Control.guardWords {P : Type} : Control P → List Place
+  | .atomicBegin _ h _ => h.words
+  | _ => []
+
+def HandleSources {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
+    (accesses : List Access) (words : List Place := []) : Prop :=
+  (∀ (prior : List Access) (a : Access) rest, accesses = prior ++ a :: rest →
+    HandleSource m st f prior a.place) ∧
+  ∀ p ∈ words, HandleSource m st f accesses p
 
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
@@ -349,7 +396,7 @@ selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
 def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Prop :=
   ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
-  FrozenSources m st f (RowEvent.accesses evs) ∧
+  HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
     LocalTo [m.store] f.act st.reach.redirect p
 
@@ -378,7 +425,7 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
     st.frames = f :: callers → seen.length = h.words.length →
     evalTest [o] (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
-    (StepTaken c env m m₀ st.id → FrozenSources m₀ { st with holding := [o] } f reads) ∧
+    (StepTaken c env m m₀ st.id → HandleSources m₀ { st with holding := [o] } f reads) ∧
     ∀ r ∈ reads, LocalTo [m₀.store] f.act st.reach.redirect r.place)
 
 /-- Whether a strand's mode is an atomic statement on `o` that has begun and
