@@ -1296,14 +1296,18 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
     | some st0, some node => some ({ tc, pr := pr fn, body := b, node := j, counted := countedAt b j }, st0, node)
     | _, _ => none
 
-/-- Whether a step's own actions are its node's: its row's accesses and its
-control, judged against the state `st0` on entry to the node. -/
+/-- Whether a step's own actions match its node's accesses and control,
+judged against the state `st0` on entry to the node. A claim records no
+reference binding. A formation [REF-1] and the handoff of a reference
+parameter [FN-10] need a new binding even if the target stays the same. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let accs := RowEvent.accesses evs
   (accs.all fun a => !a.claim ||
-    !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x)) &&
+    (!node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) &&
+      (!node.transfers || !c.body.params.any (fun (x, _, m) =>
+        m == .ref && a.place == Place.binding act x)))) &&
     accessesMatch c.tc val st act accs (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 

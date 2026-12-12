@@ -1383,6 +1383,36 @@ that refuses an ordinary transfer or a claim that changes a scalar beside
 the formation of a different reference. Also check the graph premise
 `programReleasesOwners` separately on the staged runs.
 
+At `ffa0f7308` the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48968376072)
+failed only the two expectations that realization first fail at function
+1 node 2. In all three runs the stored target stayed `x` and `entryHeld`
+passed. In the ordinary transfer `lastBind` changed and `refValid` went
+from false to true. With either claim the last binding stayed the same
+and invalid. The first frame disagreement and the first failure of
+`StaticValidityIsRefValid` for `p` were at function 1 node 0 on reentry.
+This is a failure at the handoff, before any further scope exit.
+
+The transfer already occupies a node of its own. Its writes come from
+`evAccesses`, while `Ev.boundRefs` lists formations and selections.
+Checking a claim's new value alone would miss the second case. In the
+claim branch of `execRow` in `Step.lean` at #1010's `5f0b4f39b`, keeping the old
+value records an access with `none`. The test of `value.bind Held.targets`
+in that revision's `stepActs` then finds no reference. This comparison
+is by inspection of that revision. The trial here checks the destination
+of a claim in `stepActs` as well. A transfer must bind each reference
+parameter afresh [FN-10, REF-2], even when the target is unchanged.
+This uses the existing access and parameter information and leaves
+`boundTargets` for the references formed by the row.
+
+Two [negative controls](https://github.com/Ming-Research/Whitefoot/actions/runs/48968378865)
+at `6d48d284d` failed independently. Refusing all claims broke realization
+at function 0 node 1 in `scalarBesideRef`, where the claim changes `x`
+from 1 to 2 while the row binds `r` to `y`. Adding an undeclared name
+to the staged owner's scope exit failed only `programReleasesOwners`.
+The fixture premises, exit status, findings, trace check and handle order
+were unchanged. All three staged graphs now check this separate graph
+premise of `ReleasedExactlyOnce` directly in `checkRebuild`.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
@@ -1631,8 +1661,10 @@ the proposed argument. These are proof obligations still to discharge.
    temporaries, range bases even for empty ranges, and what `lastBind`
    records for the references the analysis keeps valid. A fact about the
    current store alone does not determine the last trace binding
-   (`claimBeforeExit`). Establish the needed link also after the row, before
-   the control. `StepFrom` gives agreement at the current machine only.
+   (`claimBeforeExit`, `claimAtHandoff`). For a transfer show that the
+   write to each reference parameter appends a fresh binding after the old
+   scope ends. Establish the link also after the row, before the control.
+   `StepFrom` gives agreement at the current machine only.
    Assuming `FramesAgree` at earlier machines would make the proof circular.
 2. At a scope exit use `controlMatches`, `RowEventsAgree` and
    `SuspendedFramesAgree` at the old valuation. Show that the optional
