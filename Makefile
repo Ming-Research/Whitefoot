@@ -183,6 +183,7 @@ repository-invariants:
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
+	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@sh .github/test-run-check.sh
 	@$(PY) .github/recompute-time-budgets.py --self-test
