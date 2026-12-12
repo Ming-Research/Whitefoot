@@ -3950,6 +3950,66 @@ def rebindThenPass : Lowered :=
   | some (m, f, _) => heldTargets m.store (.binding f.act "p") == [Place.binding ([], 0) "y"]
   | none => false)
 
+/-! ### The referent step of a reference argument [TYPE-7, REF-1]
+
+The callee leaves its parameter unused. A field of the pair is a
+place, while the binding that holds a reference to the pair has no
+fields. The two paths have the same result from `Body.placeTy`. -/
+
+def pairFieldArg (p : RPlace T) : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own), ("r", "Pair", .ref)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.call 1 [.ref p] [] none false] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] }] }
+
+def throughPairArg : Lowered := pairFieldArg (via "r" [.field 0])
+def missingDerefArg : Lowered := pairFieldArg (at_ "r" [.field 0])
+
+def pointsToField (L : Lowered) (x : String) (present : Bool) : Bool :=
+  match stepAt L (1, 0) with
+  | some (m, f, _) =>
+    let q := (Place.binding ([], 0) x).below [0]
+    heldTargets m.store (.binding f.act "p") == [q] && m.store.placeExists q == present
+  | none => false
+
+#guard premisesHold throughPairArg && realizedThroughout (checkRun throughPairArg)
+#guard pointsToField throughPairArg "x" true
+#guard ((checkRun throughPairArg).of "FrameAgrees").isEmpty && (checkRun throughPairArg).exit == some 0
+#guard judgedPremisesHold missingDerefArg && realizedThroughout (checkRun missingDerefArg)
+#guard pointsToField missingDerefArg "r" false
+#eval expectEq "missingDerefArg's first frame disagreement"
+  ((checkRun missingDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "missingDerefArg's missing premises" (premisesMissed missingDerefArg) ["callsTyped"]
+
+/-- A referent step on an owned binding also changes the liveness
+judgment. `ownRoot` ignores paths with that step, even when the binding
+has never held a value. No access in the callee can expose the error. -/
+def deadPairArg (steps : List (StepR T)) : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [nd [.call 1 [.ref (at_ "x" steps)] [] none false] [1], nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] }] }
+
+def extraDerefArg : Lowered := deadPairArg [.deref, .field 0]
+def lateDerefArg : Lowered := deadPairArg [.field 0, .deref]
+
+#guard !accepted cells (deadPairArg [.field 0]).pr (deadPairArg [.field 0]).prog
+#guard judgedPremisesHold extraDerefArg && realizedThroughout (checkRun extraDerefArg)
+#guard pointsToField extraDerefArg "x" false
+#eval expectEq "extraDerefArg's first frame disagreement"
+  ((checkRun extraDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "extraDerefArg's missing premises" (premisesMissed extraDerefArg) ["callsTyped"]
+#guard judgedPremisesHold lateDerefArg && realizedThroughout (checkRun lateDerefArg)
+#guard pointsToField lateDerefArg "x" false
+#eval expectEq "lateDerefArg's first frame disagreement"
+  ((checkRun lateDerefArg).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "lateDerefArg's missing premises" (premisesMissed lateDerefArg) ["callsTyped"]
+
 /-! ### Passing a ring element with a subscript of a different storage type
 
 Both calls pass index 0 below length 1. Only the ring's slot map accounts
