@@ -493,6 +493,21 @@ place is of the parameter's type, or the argument forms a range
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
 
+/-- A step that selects by a storage descriptor names the type of the
+place it steps from (`Body.placeTy`) [OP-4, TYPE-12]. Within elements
+already selected by a range, page or segment, an index selects by offset
+alone [TYPE-8]. -/
+def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    let belowElems : Bool :=
+      match (p.take n).steps.getLast? with
+      | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+      | _ => false
+    match p.steps[n]? with
+    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t)
+    | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
+    | _ => true
+
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
 argument naming a place of a type the parameter takes (`tyAgrees`). -/
@@ -559,18 +574,16 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | none => false
   | _ => true
 
-/-- Whether every event of every function of a program is typed as its
-callee's signature says and as the bindings it binds are declared
-(`evTyped`): the part of the typing of calls, returns, formations and
-creations [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2] a run needs, so that the
-value a call's destination receives, the places a reference parameter or
-variable selects, and the handle a creation's binding receives, are of the
-types the callee and the body declare. Part L6 judges it; here it is a premise
-of `RealizesProgram`. -/
+/-- Each event agrees with the callee's signature and its bindings'
+declarations (`evTyped`) [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2].
+The steps of every place the event names, including a value operand,
+carry the required storage types (`stepsTyped`). Part L6 supplies both
+facts to `RealizesProgram`. -/
 def callsTyped (tc : TypeCells Ty) (prog : Program Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
-    | some b => b.nodes.all fun node => node.evs.all (evTyped tc prog fn b)
+    | some b => b.nodes.all fun node => node.evs.all fun e =>
+        evTyped tc prog fn b e && e.places.all (stepsTyped tc b)
     | none => true
 
 /-- Whether a location names a place under a reference parameter's target. -/
@@ -1396,8 +1409,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
 whose edges are the structural graph's, whose scopes agree where its edges
 meet and whose controls write results only over places that own nothing
 (`programFormed`), whose calls keep a consumed argument apart from the others
-(`programArgsApart`), are typed as their callees' signatures say
-(`callsTyped`), pass a self transfer only its reference parameters' places
+(`programArgsApart`), whose events and place steps are typed (`callsTyped`),
+whose calls pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's

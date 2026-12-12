@@ -1546,6 +1546,13 @@ mistagged return, share and reference formation to miss exactly
 also excludes the correctly tagged controls, offsets into previously
 selected elements or any accepted case in `labeled`.
 
+In [48969235914](https://github.com/Ming-Research/Whitefoot/actions/runs/48969235914)
+on `3daa29cc2`, only those three `missesOnly` assertions failed. The
+pointwise checks passed. At that revision `callsTyped` tests `evTyped`
+alone, which checks that the return supplies a value, that the shared
+object's destination has a handle type and that the formed reference
+has the expected referent type. None checks the subscript's tag.
+
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's

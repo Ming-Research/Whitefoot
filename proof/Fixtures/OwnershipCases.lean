@@ -1144,8 +1144,8 @@ def unsettled : List String :=
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
 judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: calls typed as their
-callees' signatures say (`callsTyped`), self-tail calls that pass no storage
+discharges, each with whether program `L` meets it: events and the steps of
+their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
