@@ -313,6 +313,11 @@ corrects (`selectWordArm`); and at the redirected write of `coveredElement
 true false`, `rowFindings` with REF-2's tests alone (`keepsTests`) reports
 `RowSelectionKept`, the statement as first written false there, and with
 `keepsAccess` reports `RowInvalidationSound` and not `RowSelectionKept`.
+The `proof` check of commit `83d89f728` (run 49006659248, 2026-12-12), with
+the corrections, held every expectation: `headAsField` misses `callsTyped`
+alone, both redirected `coveredElement` runs first fail to realize function
+0 node 7, `lenRead` misses `measuresKept` alone, `typeAtPath` gives no type
+at a `len` word, and the findings of the three kinds are those above.
 
 Parts 4 and 5 need more than the skeleton's hypothesis gives them. A
 binding formed through another reference, and the soundness of a write
