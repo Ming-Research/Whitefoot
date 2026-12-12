@@ -782,7 +782,7 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
         simp only [terminateStep, ht, h.record, ↓reduceIte] at step
         split at step
         · obtain rfl := Option.some.inj step
-          exact ⟨h.record, h.strands, fun o ho =>
+          exact ⟨rfl, h.strands, fun o ho =>
             (h.tracked o ho).push ⟨[], .hostTermination status, [], true⟩ (by simp)⟩
         · cases step
     · cases step
