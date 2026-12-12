@@ -69,7 +69,8 @@ Part L4's block D is proved in eight parts, each an item; a part reads a merged 
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
 
 ### decision l4-block-f-is-proved-in-four-parts
-Part L4's block F is proved in four parts, each an item with a file under `proof/Whitefoot/OwnProofs/`; a part reads a merged part's lemmas and one written beside it only through its statement.
+L4 block F uses merged lemmas and takes parallel results as premises in four parts under `proof/Whitefoot/OwnProofs/`, the fourth split into shared fixes, waiting frames and call aliasing.
+- replaced: waiting frames and call aliasing together with their shared fixes were one item on main; the architect changed it for the owner, because both proofs would delay the fixes and combine the review and rework of two independent inductions.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
 - rejected: an agent proposed two parts of block F, the corrections with two easier proofs, then calls, returns, waiting frames and call aliasing as one; the owner rejected it, because the shared definitions reach main later and the second part, two to three thousand lines, would likely split again.
 
@@ -146,6 +147,7 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
 Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer is its node's only event, and rows name reference parameters only.
+- rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
 

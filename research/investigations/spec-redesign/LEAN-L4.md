@@ -500,9 +500,10 @@ statements read of code:
     the location alone does not fix the reference;
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
-    callee's first parameter, and references its reference arguments'
-    locations select, each reference parameter's entry target bound to the
-    reference it takes (`callArgsMatch`);
+    callee's first parameter, and references that match both a bounded
+    static location and the place or ordered range selected at the call,
+    each reference parameter's entry target bound to the reference it
+    takes (`callArgsMatch`, `argsMatch`);
   - a self transfer leaves each reference parameter and its entry target
     holding one reference (`entryHeld`), each value parameter holding a value
     of its declared type and each reference parameter the reference its
@@ -2263,8 +2264,8 @@ discharges the hypotheses.
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
-| 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | `WritesUnderRow`, D's `RowEventsAgree` and B's statements |
-| 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's statements and `FramesAgree` |
+| 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | D's `RowEventsAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` from the originating call | D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -2486,22 +2487,22 @@ Both ordinary calls with substituted arguments still passed realization.
 Only the experimental argument check refused them, at function 0 nodes
 5 and 6 respectively. The comparison at the shared resume point gave
 `[(true, true)]` for each control and `[(true, false)]` for the altered
-call. These are observations about the executed rows. The shared
-ordinary-call check and the resume-edge correction remain to be made.
+call. These are observations about the executed rows before the shared
+argument and resume-edge corrections.
 
-* In `CallAliasing`, allow the resume edge `k ∈ node'.succ ∨
+* `CallAliasing` allows the resume edge `k ∈ node'.succ ∨
   node'.back = some k`, as in `controlMatches` and `waitsHeld`.
-  Keep the write witness in the current store. A proof by induction
+  The write witness still reads the current store. A proof by induction
   over the run with the old premises fails even after the edge change
   (`otherBranchCall`).
-* In realization, keep the static location and bound checks. Also
-  compare each reference argument with `resolvePlace` at the call,
-  using `Held.selects` for the place or the base and ordered slots.
-  Use the corresponding argument of the control for a call, skip the
-  first owned argument for an update and use the corresponding temporary
-  for a self-tail call. A copy from an arbitrary read in `refBindMatches`
-  is insufficient. Coordinate the non-tail check with #930 so there is
-  one comparison per argument.
+* `argsMatch` keeps the static location and bound checks in the input
+  store. It also compares each reference with `resolvePlace` in the store
+  the row leaves, using `Held.selects` for the place or the base and
+  ordered slots. The call ends the node (`nodeFormed`), so that store
+  includes any earlier rebinding. `programArgsApart` keeps arguments
+  consumed during evaluation apart from each reference argument.
+  `callArgsMatch` uses this comparison for ordinary calls and for the
+  remaining arguments after the old value of an update.
 * Item 920's `tailArgsHeld` checks the temporary against the selected
   reference. `otherTemporary` first fails realization at function 1
   node 1, when preparing the call. The shared `nodeFormed` requires a
@@ -2540,6 +2541,13 @@ base. All three alterations stay under the cover. Reject the proposed
 comparison if a control fails or if an altered call still realizes its
 node. Check the first failing step separately from what the machine
 executes.
+
+Proof run 48984004997 on `9923ff975` found no realization failure in
+`otherBranchCall`, `wrongAtSharedResume` or `otherBranchUpdate`, nor in
+any of the three altered ranges. The controls and `updateChecks` passed.
+The write through y in `otherBranchUpdate` had neither a witness at the
+update nor one at another site. The altered argument and its entry copy
+passed the old check even with the right mark, destination and old value.
 
 #### Proof obligations after those corrections
 

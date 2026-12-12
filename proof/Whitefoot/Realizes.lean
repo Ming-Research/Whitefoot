@@ -1156,22 +1156,26 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       | _ => true
   | none => true
 
-/-- Whether a call's argument values are the event's arguments, against the
-callee's parameter types: an owned argument's an owned value of its
-parameter's type's shape (`fitsTy`), and a reference argument's a reference
-one of its locations selects, in the state `sa` before the event and the store
-before the step [REF-1]. -/
-def argsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (sa : AState Ty) :
+/-- An owned argument fits its parameter's type. A reference argument must
+both match a bounded static location in the input store `st` and hold the
+selection of the actual argument at the call [REF-1, REF-4]. A join can
+give the argument several locations. Resolve it in the store the row leaves,
+as in `tailArgsHeld`, so a binding made earlier in this node takes effect.
+The call ends the row and `programArgsApart` keeps consumed arguments apart
+from the reference. -/
+def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
   | t :: ts, .own _ :: as, h :: hs =>
     (match h with
      | .owned v => fitsTy c.tc t v
-     | _ => false) && argsMatch c val st act sa ts as hs
+     | _ => false) && argsMatch c val st store act sa ts as hs
   | _ :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
      | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
-     | none => false) && argsMatch c val st act sa ts as hs
+     | none => false) &&
+      (resolvePlace c.tc c.body val store act p).any h.selects &&
+      argsMatch c val st store act sa ts as hs
   | _, _, _ => false
 
 /-- The declared types of a function's parameters. -/
@@ -1205,7 +1209,7 @@ def updateArgMatches (rows : List RowEvent) (v : Owned) : Bool :=
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`). -/
-def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
+def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
   let entries := fun (f : Nat) (args : List (String × Held)) =>
@@ -1214,13 +1218,13 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
     | none => false
   match ctl, evs.getLast? with
   | .call _ args _ _, some (.call f eargs _ _ false) =>
-    argsMatch c val st act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
+    argsMatch c val st store act sa (paramTys prog f) eargs ((args.take (paramTys prog f).length).map (·.2)) &&
       entries f args
   | .call _ args _ _, some (.update p f eargs _) =>
     (match paramTys prog f, args.take (paramTys prog f).length with
      | t :: ts, (_, .owned v) :: rest =>
        fitsTy c.tc t v && (!targetConsumed c p || updateArgMatches rows v) &&
-         argsMatch c val st act sa ts eargs (rest.map (·.2))
+         argsMatch c val st store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | _, _ => true
 
@@ -1394,7 +1398,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
     boundRefsHeld c val st act st0 node.evs store &&
-    callArgsMatch c prog val st act st0 node.evs evs ctl &&
+    callArgsMatch c prog val st store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&

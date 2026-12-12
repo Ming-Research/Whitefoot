@@ -582,7 +582,7 @@ def updateChecks (L : Lowered) : Option Bool := do
 #guard exactArgument otherBranchUpdate (0, 5) 0 == some (false, false)
 #eval expectEq "write through the update's second parameter" (coversFromCall joinedUpdate (0, 5))
   (some [(true, true)])
-#guard runPremises otherBranchUpdate && cleanRun otherBranchUpdate
+#guard premisesHold otherBranchUpdate
 #eval expectEq "other branch's reference after the old value" (checkRun otherBranchUpdate).findings
   [("realizes", "function 0 node 5: what it leaves")]
 #eval expectEq "write through the wrong update argument" (coversFromCall otherBranchUpdate (0, 5))
