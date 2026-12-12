@@ -220,16 +220,31 @@ CreateKeepsSuspended L4 open
 # #1083 OwnProofs/Aliasing.lean
 CallAliasing L4 open
 
-# #820 OwnProofs/Consequences.lean
+# #820 and #934 OwnProofs/Consequences.lean
 ConsumedNotReused L4 open
 ValidReferenceExists L4 open
 HeaderSummaryCovers L4 open
 StaticValidityIsRefValid L4 open
-ResolveAgreesWithConcretize L4 open
-NoHoleObserved L4 open
-RangeLenIsDifference L4 open
 NoReferenceInValues L4 proved noReferenceInValues
 ReleaseFixedPerEdge L4 open
+
+# OwnProofs/Resolution.lean
+FirstEventReady L4 open
+ResolveAgreesWithConcretize L4 open
+
+# OwnProofs/OccupiedSlots.lean
+NoHoleObserved L4 open
+
+# OwnProofs/RangeLength.lean
+RangeLenIsDifference L4 open
+
+# OwnProofs/DistinctReleases.lean
+DistinctReleases L4 open
+
+# OwnProofs/OccupiedReleases.lean
+OccupiedReleases L4 open
+
+# OwnProofs/WalkOrder.lean
 ReleaseWalkOrder L4 open
 
 # Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
@@ -340,8 +355,17 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
-# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
+# Taken members (#1031). Each part reads the others through their statements.
+# #1032 ConcurrencyProof/MemberPlaces.lean
+MemberPlacesStable L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean
+MemberStepTransfers L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean
+MemberJoinTransfers L12 open
+# #1035 ConcurrencyProof/MemberPrefixes.lean
+MemberPrefixesMatch L12 open
+# #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
+# #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
