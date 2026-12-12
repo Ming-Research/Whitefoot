@@ -558,4 +558,92 @@ private def missingConsts : List Staged :=
         reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text])]
   | _, _ => false
 
+-- The formation premise and the module must see the same shape errors.
+-- Only the module checks the range of a well-positioned const.
+private def shapeReports (p : Program) (d : DeclView) (shape : List Staged)
+    (ranges : List Staged := []) : Bool :=
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filter fun x =>
+    ["FN-2", "FN-3", "TYPE-5", "CONST-1"].contains x.2.rule
+  argumentFaults sc == shape && reports == shape ++ ranges
+
+private def wrongKinds (rule : String) (condition : Nat) (s : Site) (name : String)
+    (expected actual : List String) : List Staged :=
+  [(.semantic, condRej rule condition s [name, s!"{expected}", s!"{actual}"])]
+
+-- A zero-member binding has no entry that could detect a wrong kind.
+private def bindingShape (params : List Generic) (arg : TyW) (shape : List Staged) : Bool :=
+  let i := ifaceView "I" [] (cat 2 9) params
+  let b := bindingView "B" "I" [arg] [] (cat 10 24)
+  let d := { b with argumentSites := [((0, 0), { argument := cat 16 20 })] }
+  shapeReports (constructed [.decl i, .decl d]) d shape
+
+#guard bindingShape [{ name := "T" }] [.const { left := .num 1 }]
+  (wrongKinds "FN-3" 3 (cat 16 20) "I" ["type"] ["const"])
+#guard bindingShape [{ name := "T" }] (tyP "u8") []
+#guard bindingShape narrowHeader.generics (tyP "u8")
+  (wrongKinds "FN-3" 3 (cat 16 20) "I" ["const"] ["type"])
+
+-- One written name supplies two positions. Count and order both use
+-- the expanded list, even when the consumer is itself a binding.
+private def groupedBindingShape (reverseOrder : Bool) (shape : List Staged) : Bool :=
+  let ps : List Generic := { name := "T" } :: narrowHeader.generics
+  let i := ifaceView "I" [] (cat 2 9) ps
+  let b := bindingView "B" "I" [tyP "u8", [.const { left := .num 1 }]] [] (cat 10 24)
+  let j := ifaceView "J" [] (cat 25 32) (if reverseOrder then ps.reverse else ps)
+  let c := bindingView "C" "J" [tyN "B"] [] (cat 33 47)
+  shapeReports (constructed [.decl i, .decl b, .decl j, .decl c]) c shape
+
+#guard groupedBindingShape false []
+#guard groupedBindingShape true
+  (wrongKinds "FN-3" 3 (cat 33 47) "J" ["const", "type"] ["type", "const"])
+
+-- The declaration always supplies a valid type. Only the constructor's
+-- inner application changes. The optional wrapper pushes it down a level.
+private def innerShape (hdr : Sig) (good args : List TyW) (shape : List Staged)
+    (deep : Bool := false) (ranges : List Staged := []) : Bool :=
+  let outer : DeclView := {
+    kind := .struct, name := "Outer", site := cat 2 9, header := { generics := [{ name := "T" }] } }
+  let inner : DeclView := { kind := .struct, name := "Inner", site := cat 10 19, header := hdr }
+  let wrap (xs : List TyW) := if deep then tyN "Outer" [tyN "Inner" xs] else tyN "Inner" xs
+  let item := constItem "item" (tyN "Outer" [wrap good])
+    [.construct (here "Outer") [wrap args] none []] (cat 20 90)
+  let j := if deep then 2 else 1
+  let d := { item with argumentSites := [((1, 0), { argument := cat 40 80 }),
+    ((1, j), { argument := cat 54 70 }), ((1, j + 1), { argument := cat 60 63 })] }
+  shapeReports (constructed [.decl outer, .decl inner, .decl d]) d shape ranges
+
+private def innerMismatch (expected actual : List String) : List Staged :=
+  wrongKinds "FN-2" 1 (cat 54 70) (DeclId.program bundleModule "Inner").text expected actual
+
+#guard innerShape { generics := [{ name := "U" }] } [tyP "u8"] [[.const { left := .num 1 }]]
+  (innerMismatch ["type"] ["const"])
+#guard innerShape { generics := [{ name := "U" }] } [tyP "u8"] [tyP "u8"] []
+#guard innerShape narrowHeader [[.const { left := .num 1 }]] []
+  (innerMismatch ["const"] []) true
+#guard innerShape { generics := { name := "U" } :: narrowHeader.generics }
+  [tyP "u8", [.const { left := .num 1 }]] [[.const { left := .num 1 }], tyP "u8"]
+  (innerMismatch ["type", "const"] ["const", "type"]) true
+#guard innerShape narrowHeader [[.const { left := .num 255 }]] [[.const { left := .num 256 }]]
+  [] true [(.semantic, condRej "CONST-1" 4 (cat 60 63) ["256", "256", "u8"])]
+#guard innerShape narrowHeader [[.const { left := .num 255 }]] [[.const { left := .num 255 }]] [] true
+
+-- A raw function inside the constructor still has its own FN-3 check.
+private def rawInitializer (arg : TyW) (shape : List Staged) : Bool :=
+  let f := fnView "pick" { generics := [{ name := "T" }] } [] (cat 2 9)
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", site := cat 10 19,
+    header := { generics := [{ name := "choose", kind := "fn", fnSig := some {} }] } }
+  let actual (t : TyW) := WTok.fnArg (here "pick") 1 :: t
+  let item := constItem "item" (tyN "Holder" [actual (tyP "u8")])
+    [.construct (here "Holder") [actual arg] none []] (cat 20 90)
+  let d := { item with
+    rawArgSites := [(0, cat 29 42), (1, cat 55 67)]
+    argumentSites := [((0, 1), { argument := cat 29 42 }), ((1, 1), { argument := cat 55 67 })] }
+  shapeReports (constructed [.decl f, .decl holder, .decl d]) d shape
+
+#guard rawInitializer [.const { left := .num 1 }]
+  (wrongKinds "FN-3" 6 (cat 55 67) "pick" ["type"] ["const"])
+#guard rawInitializer (tyP "u8") []
+
 end Kernel.Modules.Fixtures
