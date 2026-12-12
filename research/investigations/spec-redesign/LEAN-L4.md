@@ -1139,6 +1139,24 @@ cells and valuation. They do not prove the quantified run premises.
   the passed selection with the actual argument's base and ordered places,
   as `boundRefsHeld` does for a formation.
 
+The `ringArg` calls in the same fixture compare two storage types on
+`ringHeadOne`. In the `proof` check on `e4c6e97d4` (run 48965104763),
+index 0 of the ring of length 1, capacity 2 and head 1 selected occupied
+slot 1 with the `Ring<u64>` step. The frames agreed and the run exited
+with 0. Changing only the step to `Slots<u64>` selected empty slot 0.
+The fixture reported no unrealized step, a frame disagreement at function
+1 node 0 and a stuck read. The check expecting `callsTyped` alone to
+exclude the second call found no missed premise.
+
+`stepTy` takes the element type from the base, while `selStep` uses the
+step's type to map an offset to a slot. Both steps yield the same element
+type, and checking the argument against the selection computed with that
+step would reproduce its slot choice. [OP-4] reads the base's Subscript
+cell [TYPE-12], whose map must select initialized storage [WIN-1].
+The proposed correction reuses `stepsTyped` when typing reference
+arguments. An offset among elements a range step has already selected
+does not consult a storage descriptor.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
