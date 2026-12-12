@@ -358,7 +358,11 @@ NonCompletingIteration L12 open
 # Taken members (#1031). Each part reads the others through their statements.
 # #1032 ConcurrencyProof/MemberPlaces.lean
 MemberPlacesStable L12 open
-# #1033 ConcurrencyProof/MemberTransfer.lean
+# ConcurrencyProof/MemberRows.lean
+MemberRowTransfers L12 open
+# ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean
 MemberJoinTransfers L12 open

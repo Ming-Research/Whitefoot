@@ -768,7 +768,7 @@ execution records the end of the object's life. An unused reference can
 still select a handle in the isolated store after actual cleanup. -/
 def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
-  | .frozen o => (m.obj? o).all Obj.live = true ∧ (n.obj? o).isNone = true
+  | .frozen o => (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
   | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
@@ -863,15 +863,33 @@ def MemberPlacesStable : Prop :=
         ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) ∧
       (∀ b ids n, MemberWaiting c env m y k st b ids n → TargetsProtected c env m y b)
 
-/-- #1033. An ordinary step (including call, return, launch or pending
-cleanup) advances the comparison, possibly to a suspended starter. -/
+/-- The same local premises and the same raw step for both branches of
+`stepStrand`. Only the postcondition of that step requires its turn. -/
+def MemberTransferAt [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId)
+    (k : MemberKey) (st : Strand P) : Prop :=
+  ∀ start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+    MemberPosition c env m y k st start n → st.completed = false →
+    (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
+    MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t)
+
+/-- An ordinary step advances the comparison, possibly to a suspended starter. -/
 def MemberStepTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
-    ∀ y k st start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
-      MemberPosition c env m y k st start n → st.completed = false →
-      (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
-      MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t)
+    ∀ y k st, MemberTransferAt c env m y k st
+
+/-- Dispatch on the actual queue. Filtering by `Pending.programPlace`
+would hide cleanup owed on just one side. -/
+def MemberTransfersFor (queue : List Pending → Prop) : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k (st : Strand P), queue st.pending → MemberTransferAt c env m y k st
+
+/-- Rows, including calls, returns, scheduling releases and nested launches. -/
+def MemberRowTransfers : Prop := MemberTransfersFor (· = [])
+
+/-- Releases and ends of life, including asymmetric object cleanup. -/
+def MemberPendingTransfers : Prop := MemberTransfersFor (· ≠ [])
 
 /-- #1034. The completed children and protection from outsiders suffice
 for the join. The children must be shown to use their copies, and the
