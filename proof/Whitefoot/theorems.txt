@@ -310,8 +310,17 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
-# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
+# Taken members (#1031). Each part reads the others through their statements.
+# #1032 ConcurrencyProof/MemberPlaces.lean
+MemberPlacesStable L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean
+MemberStepTransfers L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean
+MemberJoinTransfers L12 open
+# #1035 ConcurrencyProof/MemberPrefixes.lean
+MemberPrefixesMatch L12 open
+# #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
+# #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open

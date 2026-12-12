@@ -21,8 +21,8 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- `TakenMemberStepsDefined`, which #917 is to prove: its premise
-  `ObligationsSound` is what the amendment of PAR-1, #839, gives.
+- the member simulation and its four components, from which
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
 
 #494, the model of calls and effects, adds two steps of the host: the
 production of a host call's outcome, and the termination. When it merges they
@@ -718,23 +718,191 @@ theorem Merge.along {α β : Type} (f : α → β) {l r out : List α} (h : Merg
     obtain ⟨out'', hm, hf⟩ := ih e
     exact ⟨b :: out'', Merge.right b hm, by simp only [List.map_cons, hf]⟩
 
-/-! ## A taken member's steps are defined -/
+/-! ## The simulation of a taken member
 
-/-- No member of a taken site is stuck where the derivation is sound for the
-obligations of each member it permits (`ObligationsSound`): what SAFE-1
-needs of an overlapped execution. [PAR-1] permits a member only when each of
-its obligations is derived with no fact a member before it establishes, so a
-member that runs while an earlier one has not completed, or never completes,
-still has every obligation it rests on. Its proof follows a taken member's
-steps by the member's steps executed alone and in order, which a site inside
-the member and the strands outside the site make a simulation of its own
-(`LEAN-L12-PROOF.md`, section 4), which #917 is to prove. -/
+The comparison is at a position already reached. Only the isolated step
+supplies prospective accesses. A suspended starter keeps its position
+*before* the row that launched its children. -/
+
+section
+variable [Code C P]
+
+/-- A place has the same shape and contents down its whole subtree. -/
+def PlaceAgrees (s t : Store) (p : Place) : Prop :=
+  s.placeExists p = t.placeExists p ∧
+    ∀ q, p.covers q = true → s.get? q = t.get? q
+
+/-- Each step outside the member's subtree preserves the place, from
+launch to the position compared. Inner steps are treated at the join. -/
+def OutsidePreserves (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
+  ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
+    ¬ y <+: u.originOf s → PlaceAgrees u.store v.store p
+
+/-- Steps owed solely to being the last handle can be interspersed with
+the releases of program places [EXEC-2]. -/
+def Pending.programPlace (m : Machine P) : Pending → Bool
+  | .endOfLife _ _ => false
+  | .release p _ =>
+    match p.root with
+    | .state o | .word o | .frozen o => ((m.obj? o).map (·.live)).getD true
+    | _ => true
+
+/-- The running control, including the program releases still owed.
+An object's last handle may be ended on just one side, so the number
+of steps and the outstanding lifecycle work need not agree. -/
+def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
+  st.frames = t.frames ∧ st.completed = t.completed ∧ st.reach = t.reach ∧
+  st.pending.filter (Pending.programPlace m) = t.pending.filter (Pending.programPlace n) ∧
+  st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
+  st.resultTo = none ∧ t.resultTo = none
+
+/-- Storage comparable at this position. The strand owns its bindings,
+can use the state it holds and can read frozen values through live handles.
+Unrelated objects may already have been released in just one execution. -/
+def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .state o => o ∈ t.reach.holding
+  | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f o
+  | .word _ => False
+  | _ => True
+
+/-- A position of an ordinary or completed child. Agreement on storage is
+conditional on protection from outside writes. The place lemma discharges
+that condition for the next isolated accesses. -/
+structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (st : Strand P) (start n : Machine P) : Prop where
+  birth : MemberStart c env m y k start
+  alone : StepsAlone c env.solo y (fun _ => True) start n
+  strand : m.strand? y = some st
+  id : st.id = y
+  counts : ∀ o, y <+: o → m.counts o = n.counts o
+  control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
+    ∀ p, MemberStorage n t p → OutsidePreserves c env start m y p →
+      PlaceAgrees m.store n.store p
+
+/-- A step's footprint as obtained from the isolated run, including the
+places named by the running frame and changes of activation lifetime.
+Object cleanup is justified from its own handle and walk, independently
+of whether the other side also ends the object's life. -/
+def MemberNeeds (c : C) (env : Env) (n : Machine P) (y : StrandId) (p : Place) : Prop :=
+  ∃ t, n.strand? y = some t ∧ MemberStorage n t p ∧
+    ((∃ f fs name, t.frames = f :: fs ∧ p = Place.binding f.act name) ∨
+      ∃ next, stepBy c env.solo n y = some next ∧
+        ((∃ e ∈ stepEvents n next, ∃ a, e.kind = .access a ∧ p = a.place) ∨
+          (∃ act name, p = Place.binding act name ∧
+            ¬ (act ∈ n.store.acts ↔ act ∈ next.store.acts))))
+
+/-- The reduction accesses are determined at the launch, before the
+children have done anything. -/
+def TargetsProtected (c : C) (env : Env) (m : Machine P) (y : StrandId) (b : MemberSite P) : Prop :=
+  ∀ cl ∈ b.cells, ∀ a ∈ cl.reductionAccesses b.starter.reach,
+    OutsidePreserves c env b.start m y a.place
+
+/-- The starter waits at this very launch. Each completed child has
+an isolated return from the common launch, with its own copies still
+present. A child still running owes no return. -/
+structure MemberWaiting (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (st : Strand P) (b : MemberSite P) (ids : List StrandId) (n : Machine P) : Prop where
+  launch : b.Occurs c env m
+  paused : ∃ start, MemberPosition c env b.before y k b.starter start n
+  current : m.strand? y = some st
+  waiting : st.mode = .joining ids b.cells b.next
+  pending : st.pending = []
+  same : b.start.strand? y = some st
+  children : ∀ z ∈ ids, ∃ child key, m.strand? z = some child ∧
+    (z, key) ∈ b.start.members ∧ (z, key) ∉ b.before.members ∧
+    (child.completed = true → ∃ u, MemberPosition c env m z key child b.start u)
+
+/-- The two positions of the simulation. Neither states definedness of
+the actual next step. The first includes returns before the parent joins. -/
+def MemberComparison (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (st : Strand P) : Prop :=
+  (∃ start n, MemberPosition c env m y k st start n) ∨
+    ∃ b ids n, MemberWaiting c env m y k st b ids n
+
+/-- One result before the turn test. Only preservation needs the turn. -/
+def MemberStepResult (c : C) (env : Env) (m : Machine P) (y : StrandId)
+    (post : Machine P → Prop) : Prop :=
+  ∃ n effects, stepStrand c env m y = .next n effects ∧
+    (stepInTurn env m y effects = true → post (commit n effects))
+
+theorem MemberStepResult.defined {c : C} {env : Env} {m : Machine P} {y : StrandId}
+    {post : Machine P → Prop} (h : MemberStepResult c env m y post) :
+    ∀ why, stepStrand c env m y ≠ .stop (.stuck why) := by
+  obtain ⟨n, effects, raw, _⟩ := h
+  intro why
+  simp [raw]
+
+theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : StrandId}
+    {post : Machine P → Prop} (h : MemberStepResult c env m y post)
+    (step : stepBy c env m y = some m') : post m' := by
+  obtain ⟨n, effects, raw, keep⟩ := h
+  unfold stepBy at step
+  rw [raw] at step
+  cases turn : stepInTurn env m y effects with
+  | false => simp [turn] at step
+  | true =>
+    simp [turn] at step
+    exact step ▸ keep turn
+
+/-- The machine waits exactly when this search finds an unfinished child. -/
+def waitingForMember (m : Machine P) (ids : List StrandId) : Option StrandId :=
+  ids.find? fun i =>
+    match m.strand? i with
+    | some x => !x.completed
+    | none => false
+
+end
+
+/-- #1032. Protect the next isolated step, and every pending target against
+steps outside the site. A child stepping inside the site is for #1034. -/
+def MemberPlacesStable : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k (st : Strand P), (y, k) ∈ m.members → k.taken = true → m.ended = none → st.completed = false →
+      (∀ start n, MemberPosition c env m y k st start n →
+        ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) ∧
+      (∀ b ids n, MemberWaiting c env m y k st b ids n → TargetsProtected c env m y b)
+
+/-- #1033. An ordinary step (including call, return, launch or pending
+cleanup) advances the comparison, possibly to a suspended starter. -/
+def MemberStepTransfers : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+      MemberPosition c env m y k st start n → st.completed = false →
+      (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
+      MemberStepResult c env m y (fun next => ∃ t, MemberComparison c env next y k t)
+
+/-- #1034. The completed children and protection from outsiders suffice
+for the join. The children must be shown to use their copies, and the
+reductions to preserve one another's locations. Resume at an ordinary
+position on the same isolated path, after executing the site in order. -/
+def MemberJoinTransfers : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k st b ids n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+      MemberWaiting c env m y k st b ids n → st.completed = false →
+      waitingForMember m ids = none → TargetsProtected c env m y b →
+      MemberStepResult c env m y (fun next =>
+        ∃ t start u, MemberPosition c env next y k t start u ∧
+          StepsAlone c env.solo y (fun _ => True) n u ∧
+          ∃ f fs, t.frames = f :: fs ∧ f.point = b.next)
+
+/-- #1035. The comparison holds at every finite prefix. Its induction
+uses the preservation part of each transfer on the steps actually taken. -/
+def MemberPrefixesMatch : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k (st : Strand P), (y, k) ∈ m.members → k.taken = true → m.ended = none →
+      m.strand? y = some st → st.completed = false → MemberComparison c env m y k st
+
+/-- No member of a taken site is stuck [SAFE-1]. The premises concern
+the source judgments, individual isolated runs and the prefix already
+taken. The first member need never return [PAR-1, PAR-2]. -/
 def TakenMemberStepsDefined : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (m : Machine P),
-    SeparationSound J V den → ObligationsSound c J V den env m → PermittedChoice J V env →
-    StartArgsAreValues c → NoExhaustion env →
-    Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
       ∀ why, stepStrand c env m y ≠ .stop (.stuck why)
 

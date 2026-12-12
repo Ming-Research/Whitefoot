@@ -120,6 +120,11 @@ import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.MemberJoin
+import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.PropertyTable
