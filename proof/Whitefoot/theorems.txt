@@ -360,7 +360,17 @@ HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
 # Taken members (#1031). Each part reads the others through their statements.
-# #1032 ConcurrencyProof/MemberPlaces.lean
+# #1118 ConcurrencyProof/MemberPlaceFrame.lean
+MemberPlaceFrame L12 open
+# #1119 ConcurrencyProof/MemberLineage.lean
+MemberLineage L12 open
+# #1120 ConcurrencyProof/MemberPlaceSources.lean
+MemberPlaceSources L12 open
+# #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
+MemberOrdinaryPlaces L12 open
+# #1122 ConcurrencyProof/MemberObjectPlaces.lean
+MemberObjectPlaces L12 open
+# #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean
 MemberStepTransfers L12 open
