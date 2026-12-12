@@ -1504,6 +1504,50 @@ The architect chose ordinary writes for the handoff on the owner's behalf
 allow other ways to record it, at the cost of another check to relate to the
 store and reference validity.
 
+#### Which reference the argument temporary captures
+
+The transfer reads the temporary. Does the preceding capture put the
+right reference there? In `copiedLocalArg`, the first argument is the
+incoming `p^`, but reading the scalar argument `r^` also reads a reference
+to field zero of the current activation's pair `y`. The patched row puts
+that local reference into the temporary for `p`. The static argument meets
+FN-10. The original `refBindMatches` also accepted any reference copied from
+a read, bypassing the argument's location check. The transfer correctly
+copies the temporary into `p` and its entry binding, then writes `y`. This
+last write invalidates the new record for `p` under REF-2.
+
+At `d5046afde` the [first run](https://github.com/Ming-Research/Whitefoot/actions/runs/48973149060)
+confirmed both transfer checks and the invalid new record. The capture
+passed at function 1 node 3. The first unrealized step was the final return
+at node 6, after releasing the pair again, with a declared read of `p`
+that the body never uses. Remove that entry to test the whole execution.
+The same run admitted swapping the bases of two empty ranges and both
+ways of using a claim to capture a reference. A claim needs an old value,
+so `claimAtCapture` fills the temporaries once before testing the second
+capture. Such a graph tests the shared realization relation alone.
+`ReleasedExactlyOnce` separately requires every capture to lead to its
+transfer (`tailCallsTransfer`).
+
+To distinguish matching a static location from matching the actual
+argument, let two branches bind `r` to different empty ranges before
+joining. Both bases are possible in the analysis. Only the one selected
+on this run may be captured. Require a recorded ordinary write for a
+reference temporary and compare its targets and base with the resolved
+argument and its static locations. Keep the ordinary copy rule for the
+transfer and permit a claim on a scalar temporary in the same row.
+
+#### A referent step in a call or update argument
+
+`referentArg` moves `h.0`, finishes releasing the rest of `h`, then passes
+`h^.1` to a parameter absent from the callee's effect row. The same
+[run](https://github.com/Ming-Research/Whitefoot/actions/runs/48973149060)
+admitted both the call and the update. Every step realized its node,
+but the callee's first frame disagreed and its valid reference named a
+missing place. Like an explicit binding, a reference argument forms a
+reference (`callStep`, REF-1). Apply the same TYPE-7 check to its
+`writtenSteps`. A first referent step through an actual reference variable
+is resolved there, so passing a valid alias still works.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

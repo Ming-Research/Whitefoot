@@ -113,7 +113,7 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     exact h.1
   cases l with
   | path p =>
-    simp only [locSelects] at hs
+    simp only [locSelects, selectionMatches] at hs
     simp only [concretizesB]
     cases hc : concretize tc val store act p with
     | none => simp [hc] at hs
