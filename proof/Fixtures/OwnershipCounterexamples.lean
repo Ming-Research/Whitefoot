@@ -4741,4 +4741,115 @@ def unresolvedWrite : Lowered :=
   | _, _ => false)
 #eval expectEq "unresolvedWrite's missed L6 premises" (premisesMissed unresolvedWrite) ["rowsCover"]
 
+/-! ## A write through a loop-carried reference [REF-1, REF-2]
+
+The two edges into the head name different fields of the same owner.
+The first iteration assigns through the reference before rebinding it.
+Both fields hold empty windows, so replacing the owner by one of the
+same shape leaves the selected place present and of the right type. -/
+
+def twoWindows : Owned := strct [empty 1, empty 1]
+
+def writeThroughCover : Lowered :=
+  { prog := [{
+      locals := [("x", "Top", .own), ("again", "bool", .own), ("cur", "Slots<E>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit twoWindows))] [1],
+        nd [.init "again" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "again")] [4, 7],
+        nd [.assign (via "cur") (.leaf (lit (empty 1))), .scopeExit []] [5],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [6],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "again", "cur"]]] [8],
+        nd [retStatus 0] []] }] }
+
+/-- Keep the reads of the reference and its target and the save of the
+old value. Change only the last write, from the field to its owner. -/
+def writeCoverAnchor : Lowered :=
+  { writeThroughCover with patch := [((0, 4), fun row =>
+      match row with
+      | .read r k => .read r fun h =>
+        match k h with
+        | .read p save => .read p fun old =>
+          match save old with
+          | .write tmp v (.write q _ next) =>
+            .write tmp v (.write { q with path := [] } (.owned twoWindows) next)
+          | _ => .outside "expected an assignment"
+        | _ => .outside "expected the displaced value"
+      | _ => .outside "expected the reference")] }
+
+/-- Inspect the last access and the output holder at the assignment.
+The prefix has only two reads and the save to the temporary. There is
+no binding event in the prefix, the write or its empty suffix. -/
+def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store evs ctl) ← stepAt L (0, 4) | none
+  let (st, _) ← rootFrame m
+  let (c, input, node) ← nodeAt? cells L.prog L.pr 0 4
+  let out ← ((analyzeBody cells (L.pr 0) c.body).pass.outs[4]?).bind id
+  let h ← out.holders.find? (·.name == "cur")
+  let [.access a none, .access b none, .access t none, .access w none] := evs | none
+  let r := Root.binding f.act "cur"
+  let x := Place.binding f.act "x"
+  let q := x.below [0]
+  let v := valOf [] f.act
+  let pre := [RowEvent.access a none, .access b none, .access t none]
+  let old ← m.store.get? q
+  let before ← m.store.put t.place (some old)
+  guard (a.kind == .read && a.place == Place.binding f.act "cur" && b.kind == .read && b.place == q &&
+    t.kind == .write && t.place == Place.binding f.act (tempName "old" 0) && w.kind == .write &&
+    h.invalid.isNone && heldTargets before r == [q] && before.placeExists q &&
+    refValid (m.afterRow st.id before pre).trace r &&
+    h.targets.any fun l => locHolds cells v before f.act l [q] none)
+  guard (accessesMatch cells v m.store f.act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c input node.evs))
+  return (w.place == x, refValid (m.afterRow st.id store evs).trace r)
+
+#guard premisesHold writeThroughCover && entryTakesNothing writeThroughCover.prog
+#guard coveredAt writeThroughCover 0 4 "cur"
+#guard (checkRun writeThroughCover).exit == some 0 && (checkRun writeThroughCover).findings.isEmpty
+#guard agreesIn writeCoverAnchor (0, 4) fun _ s => s
+#guard coverWriteCheck writeThroughCover == some (false, true)
+#guard coverWriteCheck writeCoverAnchor == some (true, false)
+#guard (checkRun writeCoverAnchor).exit == some 0
+#eval expectEq "cover anchor write, row agreement" ((checkRun writeCoverAnchor).of "RowEventsAgree")
+  ["function 0 node 4"]
+#eval expectEq "cover anchor write, first unrealized step" (firstUnrealized writeCoverAnchor)
+  (some "function 0 node 4")
+
+/-! ## Separation from the elements of an empty range
+
+The caller passes the same array twice. Only the first parameter is
+written. The second gives a local empty range. Its elements are disjoint
+from the first parameter, but the assignment replaces its base. -/
+
+def emptyUnderWrite : Lowered :=
+  { prog := [{
+      locals := [("x", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1])))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "x")] [B "x"] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Array<u64>", .ref), ("q", "Array<u64>", .ref)],
+      locals := [("r", "Range<u64>", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.formRange "r" (via "q") 0 0] [1],
+        nd [.assign (via "p") (.leaf (lit (full [u 2]))), .scopeExit []] [2],
+        nd [.scopeExit [["r"]]] [3],
+        nd [retUnit] []] }],
+    facts := [(1, .le 0 0), (1, .leLen 0 ⟨.refParam "q", []⟩),
+      (1, .apart ⟨.refParam "p", []⟩ ⟨.refParam "q", [.range "Array<u64>" 0 0]⟩)] }
+
+#guard premisesHold emptyUnderWrite && entryTakesNothing emptyUnderWrite.prog
+#guard apartOffRowIn emptyUnderWrite == 1
+#guard (machinesFrom emptyUnderWrite 40 (Machine.start emptyUnderWrite) []).all fun (m, vals) =>
+  match rootFrame m with
+  | some (_, f) => emptyUnderWrite.facts.all fun (fn, q) =>
+    fn != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
+  | none => true
+#guard agreesIn emptyUnderWrite (1, 1) fun _ s => s
+#guard (checkRun emptyUnderWrite).exit == some 0
+#eval expectEq "empty range, first unrealized step" (firstUnrealized emptyUnderWrite) none
+#eval expectEq "empty range, row agreement" ((checkRun emptyUnderWrite).of "RowEventsAgree") []
+
 end OwnCounter
