@@ -319,6 +319,63 @@ pub(super) struct LoopReferenceSummary {
     pub(super) paths: Vec<ResolvedPlace>,
 }
 
+impl LoopReferenceSummary {
+    /// [REF-1] Join one location after its selectors have received their
+    /// header identities. Only widening needs the older paths' restrictions.
+    fn contribute(
+        &mut self,
+        incoming: ResolvedPlace,
+        mut target: DescendantTarget,
+        restrictions: impl Fn(&ResolvedPlace) -> Result<(bool, bool), CheckStop>,
+    ) -> Result<bool, CheckStop> {
+        if !incoming.has_descendant()
+            && self.paths.iter().any(|current| {
+                !current.has_descendant() && path_shapes_agree(current, &incoming)
+            })
+        {
+            return Ok(false);
+        }
+        let same_root = self
+            .paths
+            .iter()
+            .filter(|path| path.root == incoming.root)
+            .collect::<Vec<_>>();
+        if same_root.is_empty() {
+            self.paths.push(incoming);
+            return Ok(true);
+        }
+        let mut prefix = incoming.cover_prefix().to_vec();
+        for current in &same_root {
+            let (readonly, frozen) = restrictions(current)?;
+            target.readonly |= readonly;
+            target.frozen_content |= frozen;
+            let shared = prefix
+                .iter()
+                .zip(current.cover_prefix())
+                .take_while(|(left, right)| left == right)
+                .count();
+            prefix.truncate(shared);
+        }
+        prefix.push(PlaceStep::Descendant(target));
+        let joined = ResolvedPlace {
+            atomic_aliases: incoming.atomic_aliases,
+            root: incoming.root,
+            path: prefix,
+        };
+        if same_root.as_slice() == [&joined] {
+            return Ok(false);
+        }
+        let index = self
+            .paths
+            .iter()
+            .position(|path| path.root == incoming.root)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        self.paths.retain(|path| path.root != incoming.root);
+        self.paths.insert(index, joined);
+        Ok(true)
+    }
+}
+
 impl ReferenceInfo {
     /// One freshly formed reference naming one path.
     pub(super) fn formed(kind: ReferenceKind, path: ResolvedPlace) -> Self {
@@ -720,8 +777,7 @@ impl<'unit> Checker<'_, 'unit> {
         paths: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<bool, CheckStop> {
-        let mut contributions = Vec::new();
-        for (index, path) in paths.iter().enumerate() {
+        let restrictions = |path: &ResolvedPlace| -> Result<_, CheckStop> {
             let readonly = self
                 .types
                 .readonly_member_on_resolved_path(check_context, path, bindings)?
@@ -730,6 +786,11 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .frozen_member_on_resolved_path(check_context, path, bindings)?
                 .is_some();
+            Ok((readonly, frozen_content))
+        };
+        let mut contributions = Vec::new();
+        for (index, path) in paths.iter().enumerate() {
+            let (readonly, frozen_content) = restrictions(path)?;
             let path = path.loop_carried(
                 token.loop_id,
                 token.owner,
@@ -752,65 +813,16 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mut changed = false;
 
-        let paths = &mut summary.paths;
-        for (incoming, incoming_readonly, incoming_frozen) in contributions {
-            if !incoming.has_descendant()
-                && paths.iter().any(|current| {
-                    !current.has_descendant() && path_shapes_agree(current, &incoming)
-                })
-            {
-                continue;
-            }
-            let same_root = paths
-                .iter()
-                .filter(|path| path.root == incoming.root)
-                .collect::<Vec<_>>();
-            if same_root.is_empty() {
-                paths.push(incoming);
-                changed = true;
-                continue;
-            }
-            let mut readonly = incoming_readonly;
-            let mut frozen_content = incoming_frozen;
-            let mut prefix = incoming.cover_prefix().to_vec();
-            for current in &same_root {
-                readonly |= self
-                    .types
-                    .readonly_member_on_resolved_path(check_context, current, bindings)?
-                    .is_some();
-                frozen_content |= self
-                    .types
-                    .frozen_member_on_resolved_path(check_context, current, bindings)?
-                    .is_some();
-                let shared = prefix
-                    .iter()
-                    .zip(current.cover_prefix())
-                    .take_while(|(left, right)| left == right)
-                    .count();
-                prefix.truncate(shared);
-            }
-            let mut joined = ResolvedPlace {
-                atomic_aliases: incoming.atomic_aliases.clone(),
-                root: incoming.root,
-                path: prefix,
-            };
-            joined.path.push(PlaceStep::Descendant(DescendantTarget {
+        for (incoming, readonly, frozen_content) in contributions {
+            let target = DescendantTarget {
                 loop_id: token.loop_id,
                 holder: token.owner,
                 ty,
                 range: kind == ReferenceKind::Range,
                 readonly,
                 frozen_content,
-            }));
-            if same_root.as_slice() != [&joined] {
-                let index = paths
-                    .iter()
-                    .position(|path| path.root == incoming.root)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                paths.retain(|path| path.root != incoming.root);
-                paths.insert(index, joined);
-                changed = true;
-            }
+            };
+            changed |= summary.contribute(incoming, target, restrictions)?;
         }
         Ok(changed)
     }
@@ -3262,6 +3274,51 @@ mod tests {
         phrases.sort_unstable();
         phrases.dedup();
         assert_eq!(phrases.len(), written, "two events share one phrase");
+    }
+
+    /// [REF-1] A projection of another holder's cover must lose the
+    /// sender's identity before the first traversal using the new root.
+    #[test]
+    fn a_new_root_cover_belongs_to_the_receiving_header_holder() {
+        let entry = ResolvedPlace::binding(BindingId(0));
+        let mut summary = LoopReferenceSummary {
+            paths: vec![entry.clone()],
+        };
+        let sender = DescendantTarget {
+            loop_id: CheckedLoopId(1),
+            holder: BindingId(2),
+            ty: CheckedType::Nominal(crate::semantic::model::NominalId(0)),
+            range: true,
+            readonly: false,
+            frozen_content: false,
+        };
+        let receiver = DescendantTarget {
+            loop_id: CheckedLoopId(2),
+            holder: BindingId(3),
+            ty: CheckedType::Bool,
+            range: false,
+            readonly: true,
+            frozen_content: true,
+        };
+        let mut anchor = ResolvedPlace::fields(BindingId(1), vec![2]);
+        anchor.atomic_aliases.push(BindingId(4));
+        let mut incoming = anchor.clone();
+        incoming.path.push(PlaceStep::Descendant(sender));
+        incoming.push_subscript(CapturedValue::new(
+            CaptureId::source(0),
+            CapturedTerm::Literal(1),
+        ));
+        incoming.path.push(PlaceStep::Field(0));
+        let incoming = incoming
+            .loop_carried(receiver.loop_id, receiver.holder, 0)
+            .expect("one captured index");
+        anchor.path.push(PlaceStep::Descendant(receiver));
+        let expected = [entry, anchor];
+        for changed in [true, false] {
+            let result = summary.contribute(incoming.clone(), receiver, |_| Ok((true, true)));
+            assert_eq!(summary.paths, expected);
+            assert!(matches!(result, Ok(actual) if actual == changed));
+        }
     }
 
     /// [REF-1] the join of two incoming edges is the union of the path sets
