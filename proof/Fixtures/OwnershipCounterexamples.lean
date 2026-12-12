@@ -2973,7 +2973,7 @@ def stagedRebuild : Lowered :=
   { prog := [{
       locals := [("h", "Holder", .own), ("rhs", "Holder", .own)],
       nodes := [
-        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "h" (.agg false 0 [lit (boxed (u 2))])] [1],
         nd [.init "rhs" (.agg false 0 [mv (at_ "h" [.field 0])]), .scopeExit []] [2],
         nd [.assign (B "h") (.leaf (mv (B "rhs")))] [3],
         nd [.scopeExit [["h", "rhs"]]] [4],
@@ -3034,7 +3034,10 @@ def checkRebuild (what : String) (L : Lowered) (ends : List Nat) : IO Unit := do
 #eval expectEq "frame agreement before and after releasing the old owner"
   (trailAt stagedRebuild (0, 2)) [(1, true), (0, true)]
 #guard (match stepAt stagedRebuild (0, 3) with
-  | some (m, f, _) => m.store.get? ⟨.binding f.act "h", [0]⟩ == some (.owned (boxed (u 1)))
+  | some (m, f, _) =>
+    match m.store.get? ⟨.binding f.act "h", [0]⟩ with
+    | some (.owned v) => v == boxed (u 1)
+    | _ => false
   | none => false)
 #eval checkRebuild "two staged owners" (rebuildTwice true) [0, 1, 2]
 #guard unformedNodes (rebuildTwice false) == [(0, 4)]
@@ -3047,9 +3050,9 @@ private def reuseAllowed (events : List (Ev T)) : Bool :=
   let b : Body T := { locals := [("h", "Holder", .own), ("x", "Box<u64>", .own)], nodes := [] }
   releasesBeforeReuse (ctxAt cells (fun _ _ => false) b 0) events
 
-#guard reuseAllowed [.init "h" (.agg false 0 [lit (boxed (u 1))]),
-  .init "x" (.leaf (mv (at_ "h" [.field 0])))]
-#guard reuseAllowed [.assign (B "h") (.leaf (mv (B "h")))]
+#guard reuseAllowed [.init "x" (.leaf (mv (at_ "h" [.field 0]))),
+  .init "h" (.agg false 0 [lit (boxed (u 1))])]
+#guard reuseAllowed [.assign (B "h") (.leaf (mv (at_ "h" [.field 0])))]
 
 /-- The middle field's own remaining parts come between its siblings,
 also when the outer value is an enum. The last release is the owner. -/

@@ -108,8 +108,12 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
               (List.range fs.length).filterMap fun k =>
                 if k == i then none else (fs[k]?).map fun w => (.path ⟨.binding x, pre ++ [.payload v k]⟩, w)
             | _ => []
+          -- Descend where this field occurs in the enclosing walk [STOR-3].
+          let i := match s with
+            | .field i | .payload _ i => i
+            | _ => 0
           match stepTy c.tc u s with
-          | some w => sib ++ go w (pre ++ [s]) rest
+          | some w => sib.take i ++ go w (pre ++ [s]) rest ++ sib.drop i
           | none => sib
       go t [] p.steps ++ [(bindingLoc x, t)]
     | none => []
@@ -333,7 +337,7 @@ the old binding in the following node [WIN-3, OWN-17, SET-1]. -/
 def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
   | [] => true
   | e :: es =>
-    let writes := es.flatMap Ev.valueWrites
+    let writes := (e :: es).flatMap Ev.valueWrites
     (e.operands.all fun
       | .use p .move => p.steps.isEmpty || !(ownRoot c p).any writes.contains
       | _ => true) && releasesBeforeReuse c es
