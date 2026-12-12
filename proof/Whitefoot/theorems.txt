@@ -374,7 +374,7 @@ MemberStepTransfers L12 open
 # #1127 ConcurrencyProof/JoinLaunch.lean
 MemberJoinLaunch L12 open
 # #1128 ConcurrencyProof/JoinAvailable.lean
-MemberJoinAvailable L12 open
+MemberJoinAvailable L12 proved memberJoinAvailable
 # #1129 ConcurrencyProof/JoinReduce.lean
 MemberJoinReduce L12 open
 # #1130 ConcurrencyProof/JoinReplay.lean
