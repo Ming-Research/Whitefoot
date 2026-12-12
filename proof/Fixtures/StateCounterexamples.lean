@@ -4712,4 +4712,182 @@ def wholeRef (ty : T) (extent : Option Term) : Act cx := .form "ref" "xs" [] ty 
 
 end TargetType
 
+/-! ## REF-1 and STATE-5. One summary for a rebound reference -/
+namespace ReboundSummary
+
+def entering : Cx := EqualExtents.base.applyAll
+  [.lit "i" (u 0) u64, .lit "j" (u 1) u64,
+   .form "first" "xs" [.index "i"] (T.ref u64) none, .declare "r" "r" "first" "binding"]
+def target (idx : String) (i : Nat) : RefTarget :=
+  { cond := [⟨"choice", i⟩], root := "xs", ver := "xs0", path := [.index idx] }
+def loop : HeaderInfo :=
+  { name := "H", writes := [("r", [])], summaries := [("r", [target "i" 0, target "j" 1])] }
+def onlySummary : HeaderInfo := { loop with writes := [] }
+def atSlot (i : Nat) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref ((pl "xs").below [i]))] [("choice", i)]
+    with entry := EqualExtents.a.entry }
+
+#guard entering.WellFormed && covers entering (atSlot 0) (val (atSlot 0) [])
+#guard [0, 1].all fun i => summaryHolds entering loop (val (atSlot i) []) (atSlot i)
+#guard !summaryHolds entering loop (val (atSlot 0) []) (atSlot 1)
+#guard onlySummary.formedIn entering [entering] && !onlySummary.replacesBinding "xs"
+#guard onlySummary.replacesBinding "r"
+#guard loop.formedIn entering [entering]
+#guard !({ onlySummary with summaries := loop.summaries ++ loop.summaries }).formedIn entering []
+#guard match (headerValues cx never entering loop).node? "H r" with
+  | some ⟨_, .ver (.value x), _⟩ => x == loop.summaryName "r"
+  | _ => false
+#guard [0, 1].all fun i => covers (header cx never entering loop) (atSlot i) (val (atSlot i) [])
+
+-- A source alias used in a summary must denote the same earlier node
+-- in the formation check, the concrete path and the published value.
+def aliased := entering.alias "offset" "j"
+def byAlias : HeaderInfo :=
+  { onlySummary with summaries := [("r", [target "i" 0, target "offset" 1])] }
+#guard aliased.WellFormed && byAlias.formedIn aliased []
+#guard (header cx never aliased byAlias).WellFormed
+#guard summaryHolds aliased byAlias (val (atSlot 1) []) (atSlot 1)
+#guard covers (header cx never aliased byAlias) (atSlot 1) (val (atSlot 1) [])
+
+def sliced := CaptureStep.incoming.alias "begin" "i1"
+def interval : HeaderInfo :=
+  { CaptureStep.loop with summaries := [("r", [{ cond := [], root := "xs", ver := "xs0",
+    path := [], capture := EqualExtents.slice "begin" "i2" }])] }
+#guard sliced.WellFormed && interval.formedIn sliced []
+#guard (header cx never sliced interval).WellFormed
+
+end ReboundSummary
+
+/-! ## Placing a declaration must preserve the old node contents -/
+namespace PlacementDependency
+
+def values := (({} : Cx).addNode "old" (.ver .base) u64).perform (.lit "seven" (u 7) u64)
+def st := values.addValue "ptr" (.ref [{ cond := [], root := "r", ver := "old", path := [] }]) (T.ref u64)
+def bindRoot (root : String) : Act cx := .declare root root "seven" "new"
+def before : ArrivalAt cx := { arriveCx [] with place := fun _ => none }
+def after : ArrivalAt cx :=
+  { before with
+    store := storeOf [("r", o 7)]
+    place := fun x => if x == "r" then some (pl "r") else none }
+def v (a : ArrivalAt cx) := val a [("old", u 7)]
+
+#guard st.WellFormed && covers st before (v before) && (bindRoot "s").formedIn st
+#guard (contentIn (evalAll cx (v before) st) "ptr").isNone
+#guard sameHeld (contentIn (evalAll cx (v after) st) "ptr") (some (.ref (pl "r")))
+#guard covers (st.perform (bindRoot "r")) after (v after)
+#guard !(bindRoot "r").formedIn st
+#guard (bindRoot "r").formedIn values
+
+def rangeNodes (root : String) : List Cx :=
+  let src : RangeSource := ⟨root, "cap", none⟩
+  let s := values.addValue "cap" .own EqualExtents.refTy
+  [s.addValue "item" (.slot "old" src [.index "seven"]) u64,
+   s.addValue "items" (.projection "old" src) (T.arr u64),
+   s.addNode "store" (.ver (.slots "old" src [] .effect)) u64,
+   s.addNode "effect" (.ver (.region "old" src { path := [] })) u64]
+#guard (rangeNodes "s").all fun t => t.WellFormed && (bindRoot "r").formedIn t
+#guard (rangeNodes "r").all fun t => t.WellFormed && !(bindRoot "r").formedIn t
+
+end PlacementDependency
+
+/-! ## A constant first read on another input of a join -/
+namespace JoinedConstant
+
+open ConstantRoot
+
+def joined := join cx "J" st [st', st]
+def chosen (i : Nat) : ArrivalAt cx := { aN with took := fun x => if x == "J" then some i else none }
+def later := joined.perform again
+
+#guard joinFormed "J" st [st', st] && joined.WellFormed && again.formedIn joined
+#guard joined.isVer "K N" && (joined.rootVer (State.constRootName "N")).isNone
+#guard covers joined (chosen 1) (val (chosen 1) []) && !covers later (chosen 1) (val (chosen 1) [])
+#guard covers later (chosen 0) ((val aN [("K N", u 8)]).atJoin st' aN "J" 0)
+#guard covers later (chosen 1) ((val aN []).atJoin st aN "J" 1)
+#guard covers later (chosen 1) (other.atJoin st aN "J" 1)
+#guard ((other.atJoin st' aN "J" 0).base "K N").any (·.same (u 7))
+
+end JoinedConstant
+
+/-! ## Measuring a referent outside its protected paths -/
+namespace IndependentExtent
+
+def st := entryRoots cx (sigOf [("p", EqualExtents.refTy, true)])
+def a : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "xs")), ("xs", .owned (arrV [3]))] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def later : ArrivalAt cx :=
+  { a with store := storeOf [("p", .ref (pl "xs")), ("xs", .owned (arrV [3, 7]))] }
+def v (xs : List Int) := val later [("entry p^", arrV [3])] [("target ref", .owned (arrV xs))]
+def form : Act cx := .form "ref" "p^" [] EqualExtents.refTy (some (lit 2))
+def formed := st.perform form
+
+#guard form.formedIn st && !st.versionRead "p^" [] && covers st later (v [3, 7])
+#guard extentAt cx st (v [3, 7]) later "p^" [] EqualExtents.refTy (some (lit 2))
+#guard !extentAt cx st (v [3, 7]) later "p^" [] EqualExtents.refTy (some (lit 1))
+#guard independentRead cx st (v [3, 7]) later "target ref" "p^" []
+#guard !independentRead cx st (v [3]) later "target ref" "p^" []
+#guard formed.WellFormed && formed.facts.any (·.id == "ref:formation")
+#guard sameHeld (contentIn (evalAll cx (v [3, 7]) formed) "length ref") (some (o 2))
+#guard covers formed later (v [3, 7])
+#guard factBad formed later (v [3])
+
+end IndependentExtent
+
+/-! ## REF-2. A parent capture has to remain valid when sliced -/
+namespace ParentValidity
+
+open EqualExtents
+
+def accepted (st : Cx) (a : ArrivalAt cx) :=
+  rangeAt cx st (subVal 1) a "s" "length" "xs" [] refTy subslice (lit 1)
+def bound := parentState.perform (.declare "p" "binding" "r" "pv")
+def atBinding (slots : List Place) : ArrivalAt cx :=
+  { machine with history := [rootOf "binding"],
+    store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs") slots)] }
+def current := atBinding [slot 0, slot 1]
+
+#guard accepted parentState machine
+#guard !accepted parentState { machine with history := [] }
+#guard covers bound current (subVal 1) && referenceValid bound current (subVal 1) "r"
+#guard accepted bound current
+#guard !accepted bound { current with history := [rootOf "r"] }
+#guard !accepted bound (atBinding [slot 1, slot 0])
+
+end ParentValidity
+
+/-! ## EFF-1. The suffix of a window selector starts at its element -/
+namespace SelectorSuffix
+
+def lastHi : RowRegion := { path := [], selection := .window "last", suffix := [.field "hi"] }
+def env (row : RowRegion) : StateSetting :=
+  { cx with
+    rowWrites := fun _ => [("p", row)]
+    rowOffsets := fun _ _ sel _ => if sel == .window "last" then some [1] else none }
+def refTy := T.ref (T.arr T.pair)
+def caller (row : RowRegion) : State (env row) := ({} : State (env row)).applyAll
+  [.lit "pairs" OverlappingActuals.pairArray (T.arr T.pair), .declare "xs" "xs" "pairs" "xs0",
+   .form "ptr" "xs" [] refTy none, .lit "one" (u 1) u64]
+def info (row : RowRegion) : CallInfo (env row) :=
+  { callee := "update", values := [("k", "one")], refs := [("p", "ptr")],
+    ctx := { params := [("p", refTy), ("k", u64)] },
+    contract := { params := ["p", "k"], result := "out", requires := [], ensures := [] },
+    result := "ret", resultTy := u64, site := "call" }
+def accepted (row : RowRegion) := (info row).formedIn (caller row)
+
+#guard
+  let a := arriveCx [("xs", .owned OverlappingActuals.pairArray)]
+  let t : RefTarget := { root := "xs", ver := "xs0", cond := [], path := [] }
+  rowPlaces (env lastHi) (caller lastHi) (val a []) a.store "ptr" t lastHi ==
+    some [(pl "xs").below [1, 1]]
+#guard accepted lastHi
+#guard accepted { lastHi with suffix := [] }
+#guard !accepted { lastHi with selection := .whole }
+#guard !accepted { lastHi with suffix := [.field "missing"] }
+#guard !accepted { path := [], selection := .measure "missing" }
+#guard accepted { path := [.index "k", .field "hi"] }
+#guard !accepted { path := [.index "k", .field "hi"], selection := .window "last" }
+
+end SelectorSuffix
+
 end StateCounter

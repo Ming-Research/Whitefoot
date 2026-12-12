@@ -829,6 +829,9 @@ def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ
       Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }
         (σ.carriedClause c).2
 
+def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
+  h.writes.any (·.1 == r)
+
 -- spec STATE-5 76fa11ce9f035fe6
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
@@ -853,7 +856,7 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
       match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
       | some (.owned o), some (.owned o'), some ty =>
         ((h.writes.filter (·.1 == r.1)).map (·.2)).foldl (fun acc pat => overlay σ acc o' ty pat) o = o'
-      | x, y, _ => x = y ∨ h.writes.any (·.1 == r.1)
+      | x, y, _ => x = y ∨ h.replacesBinding r.1
 
 -- spec STATE-5 7249828fa74b2fcc
 /-- A counted loop's binder at its header holds the lower endpoint's value on
@@ -915,6 +918,11 @@ def FromCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (a : Arriv
     (result : Held) (prior : SValuation → Prop) (w : SValuation) : Prop :=
   FromInput st a prior w ∧ contentIn (evalAll σ w (callContinuation σ st info)) info.result = some result
 
+/-- The valuation carried from a selected input to the join. -/
+def SValuation.atJoin {σ : StateSetting} (v : SValuation) (_input : State σ)
+    (_a : ArrivalAt σ) (j : String) (i : Nat) : SValuation :=
+  { v with took := fun x => if x == j then some i else v.took x }
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -936,7 +944,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
       SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
       SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
-        (fun w => ∃ v, out v ∧ w = { v with took := fun x => if x == j then some i else v.took x })
+        (fun w => ∃ v, out v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
