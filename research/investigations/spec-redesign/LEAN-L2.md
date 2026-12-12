@@ -682,7 +682,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | Item | File | Proves | May take as premises | First, beyond the conformance cases | A route | Size |
 | --- | --- | --- | --- | --- | --- | --- |
 | 865 | `Lexer.lean` | `LexLossless`, `LexDeterministic`, `LexShaped`, `SegmentsPartition`, `SegmentLocal` | none | nothing: the probes ran them on 111,151 byte strings | induction along `formTokens`; a form reads only bytes from its cursor on | 1,800 to 2,400 |
-| 866 | `Spelling.lean` | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal`; `AtomOnlyPositionsDeriveNoCall` as an implication | `GrammarUnambiguous`, `RecognitionExact` | nothing beyond item 504's run | a legal spelling is the canonical one of its value; `expr`'s arms `atom`, `call` and `truth_apply` give different trees of one token sequence | 1,200 to 1,800 |
+| 866 | `Spelling.lean` | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal` and `AtomOnlyPositionsDeriveNoCall` as `atomOnlyPositionsDeriveNoCall_of_grammarUnambiguous` | `GrammarUnambiguous` | the six probes below | recover numeric text from its shape, compare integer digits from the units end and check the construct selectors in table order. Distinct alternatives of `expr` give different trees on the same tokens | 531 actual |
 | 867 | `Rounding.lean` | `RoundBinaryExact` | none | the statement on a dense sample | `roundBinary` gives nonzero bits exactly on their rounding interval | 1,200 to 1,800 |
 | 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
@@ -868,6 +868,43 @@ measured. On EX-1 and on the sources that are not canonical the one pass
 agrees at every node with the evaluation from the node alone. That case
 began at 13 s in run 48019300829 and at 18 s in run 48118064966, and in
 neither run did a case take more than 5 s.
+
+Item 866 ran the spelling and form probes on all 3,362 overlay cases
+(3,851 records, 714,596 tokens). [Run 48961551505](https://github.com/Ming-Research/Whitefoot/actions/runs/48961551505)
+used throwaway commit `5d2b52f67` on `f7f7e07d5`. The ordinary syntax
+comparison reported zero differences. The temporary `proof-syntax` stage
+printed the counts as problems and exited 1 in 10.01 s against a 10 s
+budget. In the same run, `proof-theorems` reported all five missing
+theorems when given the proposed table before the proofs.
+
+The literal checks grouped legal spellings across all formed segments,
+including those of records that failed a later judgment. Each group had one
+representative. For every group the control produced a different spelling
+that retained the key, failed legality and disagreed with the representative
+when compared without the legality filter.
+
+| Statement | Instances | Failing | Controls that fired in the same run |
+| --- | --- | --- | --- |
+| `IntegerSpellingUnique` | 31,147 integers by `intValue?`, also compared with the sign, decimal digits of the magnitude and suffix | 0 | 1,921 groups with an extra leading zero |
+| `FloatSpellingUnique` | 55 floats by `floatDenotes`, including the sign of zero | 0 | 47 groups with a zero appended to the fraction |
+| `TextItemSpellingUnique` | 468,440 items by quote and scalar value, also compared with `canonicalItem` | 0 | 123 groups with a leading zero in the hex escape |
+| `IntegerMatchSelectsOne` | 632 uniqueness and 628 existence checks | 0 | 30 duplicate first values rejected by `admittedArmSet` and selected twice, 30 missing hits detected with the candidate indices removed |
+| `ConstructTableTotal` | 689,176 row counts across four callee classes in a walk of 1,360,326 nodes including leaves | 0 | dropping the selector gave multiple rows at 17,369 unmarked calls and 2,886 `set_stmt` nodes |
+| `AtomOnlyPositionsDeriveNoCall`, first conjunct | `atomOnlyAreAtoms` on the seven production occurrences | 0 | adding `expr` to the list made the check fail |
+| Second conjunct | 12,829 atoms occupying a whole `expr` and 62,106 other atoms, each tried as both `call` and `truth_apply` | 0 | all 17,440 calls and 109 truth applications recognized to their exact ends |
+
+Of 1,198 matches, 33 had headers decodable from literals and `else` alone
+and 30 of those passed `admittedArmSet`. For each such set the probe tested
+every arm value, its two neighbours and one above the maximum, counting
+each distinct value once. It checked existence when a value or else arm
+covered the value.
+
+The tree walk consumed all tokens of each of the 3,723 derived records and
+checked `Tok.shaped` throughout. The atom probe started `recognize` at the
+node's first token in the full record, so the closing decision saw the
+actual following tokens. It counted a hit only at the node's end. This
+samples recognition in context. The implication in `Spelling.lean` instead
+uses derivations directly, so it needs only `GrammarUnambiguous`.
 
 Before its proof, item 867 ran `RoundBinaryExact` natively again, on the
 rationals the runs above leave out: the fixture's sample points have powers
