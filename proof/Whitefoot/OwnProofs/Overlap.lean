@@ -2510,12 +2510,17 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
   exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode x hx⟩
 
-end
-
-/-- OWN-7, line 1. -/
-theorem overlapSound : OverlapSound := by
-  intro C P Ty _ _ R m sr f fn j hr hheld p q hj hbp hbq hsp hsq a ha b hb
-  obtain ⟨hcells, hf⟩ := ov_premises hr
+/-- The path judgment at a single frame [OWN-7]. The only facts it needs
+from the execution are the cell laws, the answers at this node and the
+shape of the frame's references and the places the two paths traverse. -/
+theorem ov_disjoint (hcells : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+    (hheld : heldWellFormed st act = true) (p q : RPlace Ty)
+    (hj : judge tc pr p q = .disjoint)
+    (hbp : boundsHold tc val st act p = true) (hbq : boundsHold tc val st act q = true)
+    (hsp : shapedAlong tc val st act p = true) (hsq : shapedAlong tc val st act q = true) :
+    ∀ a ∈ selPlaces tc val st act p, ∀ b ∈ selPlaces tc val st act q, a.overlaps b = false := by
+  intro a ha b hb
   simp only [heldWellFormed, Bool.and_eq_true] at hheld
   obtain ⟨hent, hwf⟩ := hheld
   unfold judge at hj
@@ -2528,11 +2533,11 @@ theorem overlapSound : OverlapSound := by
     have e₁ : (⟨p.root, [] ++ p.steps⟩ : RPlace Ty) = p := rfl
     have e₂ : (⟨p.root, [] ++ q.steps⟩ : RPlace Ty) = q := by rw [hr'] <;> rfl
     rw [e₁, e₂] at hap
-    simp only [Realized.places, ov_selPlaces] at ha hb
+    simp only [ov_selPlaces] at ha hb
     exact hap a ha b hb
   · split at hj
     · rename_i hra
-      simp only [Realized.places, ov_selPlaces] at ha hb
+      simp only [ov_selPlaces] at ha hb
       exact ov_roots_apart hent hra a ha b hb
     · split at hj
       · rename_i hap
@@ -2541,6 +2546,14 @@ theorem overlapSound : OverlapSound := by
         have h₂ := h a ha b hb
         simpa using h₂
       · cases hj
+
+end
+
+/-- OWN-7, line 1. -/
+theorem overlapSound : OverlapSound := by
+  intro C P Ty _ _ R m sr f fn j hr hheld
+  obtain ⟨hcells, hf⟩ := ov_premises hr
+  exact ov_disjoint hcells hf hheld
 
 /-- OWN-7, lines 4 and 11. -/
 theorem sameOrDisjointSound : SameOrDisjointSound := by
