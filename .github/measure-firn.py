@@ -1433,7 +1433,11 @@ class SelfTest(unittest.TestCase):
 
     def test_the_account_has_a_row_for_each_step_of_a_prepare_and_of_a_time_call(self):
         env = dict(self.side("base", "program=firn-test scenarios=edit-doc-body", pieces="edit-doc-body"), MEASURE_FIRN_COMPILER_SECONDS="123")
-        prepare_build(env)
+        # The copy, trial check and build take 0.6, 7.6 and 9.6 ms. In steps.tsv their
+        # rounded times add to 19 ms, while the 17.8 ms call rounds to 18 ms.
+        with mock.patch.object(sys.modules[__name__], "time", wraps=time) as clock:
+            clock.monotonic.side_effect = [0, 0, 0.0006, 0.0006, 0.0082, 0.0082, 0.0178, 0.0178]
+            prepare_build(env)
         prepare = [row for row in self.account_rows(env) if row["phase"] == "prepare"]
         self.assertEqual({row["side"] for row in prepare}, {"base"})
         self.assertEqual(
