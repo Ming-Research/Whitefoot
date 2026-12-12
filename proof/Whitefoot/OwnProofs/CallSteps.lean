@@ -658,6 +658,39 @@ private theorem ReferenceAt.typed (h : ReferenceAt tc store rt t v) :
     simp only [he]
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).typed)
 
+/-- Forwarding a holder uses the selection it has now. An empty range
+still carries its element type, even though it has no target to look up. -/
+private theorem reference_of_holder {val : Valuation} {tr : History} {a : AState Ty}
+    {h : Holder Ty} {releasing : List Place}
+    (hag : frameAgrees tc val store tr rt b act [] releasing a = true)
+    (hm : h ∈ a.holders) (hv : h.invalid = none) (hd : b.decl? h.name = some (t, .ref)) :
+    ∃ w, store.root? (.binding act h.name) = some w ∧ ReferenceAt tc store rt t w := by
+  obtain ⟨w, ts, hw, ht, _, hp, _, hf⟩ := holder_of_frameAgrees hag hm hv
+  simp only [frameAgrees, refsTyped, heldWellFormed, Bool.and_eq_true] at hag
+  have hty := List.all_eq_true.mp hag.1.2.1.2.2 h hm
+  have hr : rangesWellFormed store = true := hag.1.2.2.2
+  simp only [hv, Option.isSome_none, Bool.false_or, holderTyped, hd, bindingTyped, hw] at hty
+  simp only [heldFits, hd] at hf
+  refine ⟨w, hw, ?_⟩
+  cases w with
+  | owned _ => cases ht
+  | ref q =>
+    have he : [q] = ts := Option.some.inj ht
+    subst ts
+    exact ⟨List.all_eq_true.mp hp q List.mem_cons_self, hf, hty⟩
+  | range base es =>
+    have he : es = ts := Option.some.inj ht
+    subst ts
+    have hok : rangeHeldOk (.binding act h.name, .range base es) = true :=
+      List.all_eq_true.mp hr _ (ov_root?_mem hw)
+    cases ht' : tc.elem t with
+    | none => simp [Held.sel?, selFitsExcept, ht'] at hf
+    | some e =>
+      simp only [Held.sel?, selFitsExcept, ht'] at hf
+      simp only [ht'] at hty
+      refine ⟨hok, e, ht', fun q hq => ?_⟩
+      exact ⟨List.all_eq_true.mp hp q hq, List.all_eq_true.mp hf q hq, List.all_eq_true.mp hty q hq⟩
+
 private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
     (hw : rangesWellFormed store = true) :
@@ -816,6 +849,210 @@ private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop whe
   fields : argumentFieldsTyped c.tc c.body p = true
   result : ∃ u, c.body.placeTy c.tc p = some u ∧ tyAgrees c.tc p u t = true
 
+private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs : List β) :
+    xs.foldl (fun (o : Option α) x => o.bind fun a => step a x) none = none := by
+  induction xs with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+/-- At a leading referent step, `resolvePlace` fails if the current
+binding does not hold a reference. On success `concretize` takes the
+same step, so the bounds and variants refer to the selection passed. -/
+private theorem resolvePlace_concrete {p : RPlace Ty} {sel : Sel}
+    (hs : resolvePlace c.tc c.body val store act p = some sel) :
+    concretize c.tc val store act p = some sel := by
+  obtain ⟨r, steps⟩ := p
+  cases r with
+  | binding x =>
+    cases steps with
+    | nil => exact hs
+    | cons s rest =>
+      cases s with
+      | deref =>
+        simp only [resolvePlace] at hs
+        split at hs
+        · cases hw : store.root? (.binding act x) with
+          | none => simp [hw, fold_absent] at hs
+          | some w =>
+            cases w with
+            | owned _ => simp [hw, fold_absent] at hs
+            | ref _ | range .. =>
+              simpa only [concretize, rootSel, List.foldl_cons, Option.bind_some, selStep,
+                Place.binding, Store.get?_root, hw] using hs
+        · exact hs
+      | _ => exact hs
+  | _ => exact hs
+
+private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
+    (h : SelectedArgument c val st store act sa p v) :
+    ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel := by
+  obtain ⟨_, _, ht, _⟩ := h.location
+  cases v with
+  | owned _ => cases ht
+  | ref _ | range .. => exact ⟨_, rfl, resolvePlace_concrete h.selected⟩
+
+private theorem fold_prefix {α β : Type} (step : α → β → Option α)
+    (xs : List β) (root : Option α) {a : α}
+    (hs : xs.foldl (fun (o : Option α) x => o.bind fun v => step v x) root = some a) (n : Nat) :
+    ∃ v, (xs.take n).foldl (fun (o : Option α) x => o.bind fun u => step u x) root = some v := by
+  rw [← List.take_append_drop n xs, List.foldl_append] at hs
+  cases he : (xs.take n).foldl (fun (o : Option α) x => o.bind fun v => step v x) root with
+  | none => rw [he, fold_absent] at hs; cases hs
+  | some v => exact ⟨v, rfl⟩
+
+private theorem placeTy_fold (tc : TypeCells Ty) (body : Body Ty) (p : RPlace Ty) :
+    body.placeTy tc p =
+      p.steps.foldl (fun (o : Option Ty) s => o.bind fun u => stepTy tc u s)
+        (body.placeTy tc ⟨p.root, []⟩) := by
+  have aux (root : Option Ty) :
+      (root.bind fun t => stepsTy tc t p.steps) =
+        p.steps.foldl (fun (o : Option Ty) s => o.bind fun u => stepTy tc u s)
+          (root.bind fun t => stepsTy tc t []) := by
+    cases root with
+    | none => exact (fold_absent (stepTy tc) p.steps).symm
+    | some _ => rfl
+  unfold Body.placeTy
+  exact aux _
+
+/-- The type and the selection at the same written prefix. The prefix
+at a holder ends at its current target, without replaying its origin. -/
+private structure ArgumentPoint (c : Ctx Ty) (val : Valuation) (store : Store)
+    (act : ActId) (p : RPlace Ty) (t : Ty) (sel : Sel) : Prop where
+  type : c.body.placeTy c.tc p = some t
+  selection : concretize c.tc val store act p = some sel
+
+private theorem SelectedArgument.point {p : RPlace Ty} {t : Ty} {v : Held}
+    (h : SelectedArgument c val st store act sa p v) (ht : TypedArgument c t p) (n : Nat) :
+    ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
+  obtain ⟨_, hty, _⟩ := ht.result
+  obtain ⟨_, _, hs⟩ := h.concrete
+  rw [placeTy_fold] at hty
+  obtain ⟨u, hu⟩ := fold_prefix (stepTy c.tc) p.steps _ hty n
+  obtain ⟨sel, he⟩ := fold_prefix (selStep c.tc val store) p.steps (rootSel store act p.root) hs n
+  refine ⟨u, sel, ?_, he⟩
+  rw [placeTy_fold]
+  exact hu
+
+private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {s : StepR Ty}
+    (h : ArgumentPoint c val store act p t sel)
+    (hn : ArgumentPoint c val store act (p.extend [s]) u sel') :
+    stepTy c.tc t s = some u ∧ selStep c.tc val store sel s = some sel' := by
+  have ht := h.type
+  have ht' := hn.type
+  have hs := h.selection
+  have hs' := hn.selection
+  rw [placeTy_fold] at ht ht'
+  simp only [RPlace.extend, List.foldl_append, ht, List.foldl_cons, List.foldl_nil, Option.bind_some] at ht'
+  unfold concretize at hs hs'
+  simp only [RPlace.extend, List.foldl_append, hs, List.foldl_cons, List.foldl_nil, Option.bind_some] at hs'
+  exact ⟨ht', hs'⟩
+
+private theorem SelectedArgument.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+    {i : Sym} {sel : Sel} (h : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.index t i)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
+    ∃ len, ovLen store (some sel) = some len ∧ val i < len := by
+  have hb := List.all_eq_true.mp h.bounded n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  rw [hs] at hb
+  rw [← hp.selection]
+  exact ov_ltLen (b := p.take n) hb
+
+private theorem SelectedArgument.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+    {lo hi : Sym} {sel : Sel} (h : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.range t lo hi)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
+    ∃ len, ovLen store (some sel) = some len ∧ val hi ≤ len := by
+  have hb := List.all_eq_true.mp h.bounded n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  rw [hs] at hb
+  rw [← hp.selection]
+  exact ov_leLen (b := p.take n) hb
+
+/-- The variant at this prefix is checked in the store left for the
+call. The static location may have been computed before a replacement. -/
+private theorem SelectedArgument.payload {p : RPlace Ty} {v : Held} {n tag i : Nat}
+    {u : Ty} {q : Place} (h : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.payload tag i))
+    (hp : ArgumentPoint c val store act (p.take n) u (.one q)) :
+    ∃ heap parts, store.get? q = some (.owned (.agg heap tag parts)) := by
+  have hv := List.all_eq_true.mp h.variants n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  simp only [hs, Query.holds, hp.selection] at hv
+  split at hv
+  · rename_i heap actual parts he
+    rw [beq_iff_eq] at hv
+    subst actual
+    exact ⟨heap, parts, he⟩
+  · cases hv
+
+/-- A field's declared type is the type of that part in the aggregate
+that holds it. A payload additionally needs the current variant. -/
+private theorem TypedArgument.field {p : RPlace Ty} {t u w : Ty} {n i : Nat}
+    {q : Place} (ht : TypedArgument c t p)
+    (hs : p.steps[n]? = some (.field i))
+    (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (hw : stepTy c.tc u (.field i) = some w) :
+    c.tc.primitive u = false ∧ c.tc.handle u = false ∧ c.tc.elem u = none ∧
+      ∀ heap tag parts, partTy c.tc u (.agg heap tag parts) i = some w := by
+  have hf := List.all_eq_true.mp ht.fields n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  simp [hs, hp.type] at hf
+  obtain ⟨⟨⟨hpr, hh⟩, he⟩, hv⟩ := hf
+  refine ⟨hpr, hh, he, fun heap tag parts => ?_⟩
+  simpa [partTy, hv] using (show (c.tc.fields u)[i]? = some w from hw)
+
+private theorem TypedArgument.payload {p : RPlace Ty} {t u w : Ty} {n tag i : Nat}
+    {q : Place} {v : Held} (ht : TypedArgument c t p)
+    (h : SelectedArgument c val st store act sa p v)
+    (hs : p.steps[n]? = some (.payload tag i))
+    (hp : ArgumentPoint c val store act (p.take n) u (.one q))
+    (hw : stepTy c.tc u (.payload tag i) = some w) :
+    c.tc.elem u = none ∧ ∃ heap parts,
+      store.get? q = some (.owned (.agg heap tag parts)) ∧
+      partTy c.tc u (.agg heap tag parts) i = some w := by
+  have hf := List.all_eq_true.mp ht.fields n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  obtain ⟨heap, parts, hg⟩ := h.payload hs hp
+  refine ⟨by simpa [hs, hp.type] using hf, heap, parts, hg, ?_⟩
+  have hv := Option.bind_eq_some_iff.mp
+    (show ((c.tc.variants u)[tag]?).bind (·[i]?) = some w from hw)
+  obtain ⟨fields, htag, hi⟩ := hv
+  cases he : c.tc.variants u with
+  | nil => simp [he] at htag
+  | cons variant more =>
+    rw [he] at htag
+    simpa [partTy, he, htag] using hi
+
+private theorem distinct_of_nodup {es : List Place} (h : es.Nodup) :
+    distinctPlaces es = true := by
+  induction es with
+  | nil => rfl
+  | cons q qs ih =>
+    rw [List.nodup_cons] at h
+    simp [distinctPlaces, h.1, ih h.2]
+
+/-- A subscript of a captured range uses the element at that offset.
+No second application of a storage's slot map is involved. -/
+private theorem ReferenceAt.offset {rt : Root → Option Ty} {base : Place} {es : List Place}
+    {tc : TypeCells Ty} {t u w : Ty} {i : Sym} {sel : Sel}
+    (h : ReferenceAt tc store rt t (.range base es))
+    (ht : stepTy tc t (.index u i) = some w)
+    (hs : selStep tc val store (.elems base es) (.index u i) = some sel) :
+    ∃ q, sel = .one q ∧ TargetAt tc store rt w q := by
+  obtain ⟨_, e, he, hall⟩ := h
+  have eq : e = w := Option.some.inj (he.symm.trans ht)
+  subst w
+  change es[val i]?.map Sel.one = some sel at hs
+  obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hs
+  exact ⟨q, rfl, hall q (List.mem_of_getElem? hq)⟩
+
+private theorem ReferenceAt.slice {rt : Root → Option Ty} {base : Place} {es : List Place}
+    {tc : TypeCells Ty} {t : Ty} (h : ReferenceAt tc store rt t (.range base es))
+    (lo hi : Nat) :
+    ReferenceAt tc store rt t (.range base ((es.drop lo).take (hi - lo))) := by
+  obtain ⟨hok, e, he, hall⟩ := h
+  have sub : ((es.drop lo).take (hi - lo)).Sublist es :=
+    (List.take_sublist _ _).trans (List.drop_sublist _ _)
+  simp only [rangeHeldOk, Bool.and_eq_true] at hok
+  refine ⟨?_, e, he, fun q hq => hall q (sub.subset hq)⟩
+  simp only [rangeHeldOk, Bool.and_eq_true]
+  exact ⟨List.all_eq_true.mpr (fun q hq => List.all_eq_true.mp hok.1 q (sub.subset hq)),
+    distinct_of_nodup (List.Pairwise.sublist sub (ov_distinct_nodup es hok.2))⟩
+
 private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
     (sa : AState Ty) (t : Ty) (v : Held) : Arg Ty → Prop
   | .own _ => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
@@ -870,15 +1107,104 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
               | some sel =>
                 cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind
 
+/-- The accumulator of `callStep`. A move in an earlier argument can
+change the state in which a later reference is formed. -/
+private abbrev checkActual (c : Ctx Ty) :
+    AState Ty × List OwnRejection → Arg Ty → AState Ty × List OwnRejection :=
+  fun (s, rs) a =>
+    match a with
+    | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
+    | .ref p => (s, rs ++ (formationRejection c s p).toList)
+
+private theorem actuals_clean {acc : AState Ty × List OwnRejection}
+    (h : (written.foldl (checkActual c) acc).2 = []) : acc.2 = [] := by
+  induction written generalizing acc with
+  | nil => exact h
+  | cons a rest ih =>
+    have hx := ih (acc := checkActual c acc a) h
+    obtain ⟨s, rs⟩ := acc
+    cases a with
+    | ref p => exact (List.append_eq_nil_iff.mp hx).1
+    | own l =>
+      cases he : useLeaf c s l with
+      | mk s' rs' =>
+        simp only [checkActual, he] at hx
+        exact (List.append_eq_nil_iff.mp hx).1
+
+private theorem actual_formed {acc : AState Ty × List OwnRejection}
+    {i : Nat} {p : RPlace Ty} (h : (written.foldl (checkActual c) acc).2 = [])
+    (hi : written[i]? = some (.ref p)) :
+    formationRejection c ((written.take i).foldl (checkActual c) acc).1 p = none := by
+  induction written generalizing acc i with
+  | nil => cases hi
+  | cons a rest ih =>
+    cases i with
+    | zero =>
+      have ha : a = .ref p := Option.some.inj hi
+      subst a
+      obtain ⟨s, rs⟩ := acc
+      have hr := actuals_clean (c := c) (written := rest) (acc := checkActual c (s, rs) (.ref p)) h
+      have hn : (formationRejection c s p).toList = [] := (List.append_eq_nil_iff.mp hr).2
+      change formationRejection c s p = none
+      cases he : formationRejection c s p <;> simp [he] at hn ⊢
+    | succ i =>
+      rw [List.take_succ_cons, List.foldl_cons]
+      exact ih (acc := checkActual c acc a) (i := i) h hi
+
+private theorem call_actuals {ws : List (RPlace Ty)} {dest : Option String}
+    (h : (callStep c sa written ws dest).2 = []) :
+    (written.foldl (checkActual c) (sa, [])).2 = [] := by
+  unfold callStep at h
+  generalize written.foldl (checkActual c) (sa, []) = result at h ⊢
+  obtain ⟨s, rs⟩ := result
+  cases dest <;> exact (List.append_eq_nil_iff.mp h).1
+
+private theorem update_actuals {target : RPlace Ty} {f : Nat} {ws : List (RPlace Ty)}
+    (h : (evStep c sa (.update target f written ws)).2 = []) :
+    (written.foldl (checkActual c) (sa, [])).2 = [] := by
+  apply call_actuals (ws := ws) (dest := none)
+  cases he : callStep c sa written ws none with
+  | mk s rs =>
+    simp only [evStep, he] at h
+    split at h
+    · cases h
+    · split at h
+      · exact (List.append_eq_nil_iff.mp h).1
+      · exact h
+
 private structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
     (sa : AState Ty) (b : Body Ty) (args : List (String × Held))
     (written : List (Arg Ty)) (off : Nat) : Prop where
   typed : argsTyped c.tc c.body b written off = true
+  accepted : (written.foldl (checkActual c) (sa, [])).2 = []
   leading : ∀ k < off, ∀ t v, (b.params.map (·.2.1))[k]? = some t →
     ((args.take b.params.length).map Prod.snd)[k]? = some v →
     ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
   rest : argsMatch c val st store act sa ((b.params.map (·.2.1)).drop off) written
     (((args.take b.params.length).map Prod.snd).drop off) = true
+
+private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b args written off)
+    {i : Nat} {p : RPlace Ty} (hi : written[i]? = some (.ref p)) :
+    let s := ((written.take i).foldl (checkActual c) (sa, [])).1
+    namesPart p = false ∧ accessRejection c s p = none ∧
+      rangeRejection c s p = none ∧ selectorRejection c p = none := by
+  have hf := actual_formed h.accepted hi
+  unfold formationRejection at hf
+  dsimp only
+  split at hf
+  · cases hf
+  · split at hf
+    · cases hf
+    · rename_i ha
+      split at hf
+      · cases hf
+      · split at hf
+        · cases hf
+        · rename_i hr
+          refine ⟨?_, ha, hr, hf⟩
+          cases hn : namesPart p with
+          | false => rfl
+          | true => simp [accessRejection, hn] at ha
 
 omit [DecidableEq Ty] in
 private theorem EntryBindings.position (h : EntryBindings b store fresh args)
@@ -1005,6 +1331,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     {e : Ev Ty} {ws : List (RPlace Ty)} {a : AState Ty} {entry resume : P} {dest : Option Place}
     (he : evs.getLast? = some e) (hc : e.callee = some (fa, ws)) (hb : prog[fa]? = some b)
     (ht : evTyped c.tc prog fn c.body e = true)
+    (hn : (evStep c (stateBeforeLast c a evs) e).2 = [])
     (hm : callArgsMatch c prog val st store act a evs rows (.call entry args dest resume) = true) :
     entryArgsMatch b args = true ∧ ∃ written off,
       e.calledRow prog = some (substRow b written off, ws) ∧
@@ -1015,15 +1342,20 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     | true => cases hc
     | false =>
       simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at hc
-      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨hf, hw⟩ := hc
+      subst fa
+      subst ws
       simp only [evTyped, hb, Bool.and_eq_true] at ht
       simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
         List.length_map, Bool.and_eq_true] at hm
       exact ⟨hm.2, as, 0, by simp [Ev.calledRow, hb],
-        ht.1.1, fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
+        ht.1.1, call_actuals (ws := writes) (dest := d) hn,
+        fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
   | update p f as writes =>
     simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at hc
-    obtain ⟨rfl, rfl⟩ := hc
+    obtain ⟨hf, hw⟩ := hc
+    subst fa
+    subst ws
     have hty : argsTyped c.tc c.body b as 1 = true := by
       cases hp : c.body.placeTy c.tc p with
       | none => simp [evTyped, hb, hp] at ht
@@ -1035,7 +1367,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
     have hu := checked_update (c := c) (val := val) (st := st) (store := store)
       (act := act) (sa := stateBeforeLast c a evs) (written := as) p rows
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1
-    exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, hu.1, hu.2⟩
+    exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, update_actuals hn, hu.1, hu.2⟩
   | _ => cases hc
 
 end
@@ -1946,6 +2278,13 @@ private theorem splitLastEvent {es : List (Ev Ty)} {e : Ev Ty} (he : es.getLast?
     | cons y ys =>
       rw [List.getLast?_cons_cons] at he
       exact congrArg (List.cons x) (ih he)
+
+private theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
+    {node : Node Ty} {e : Ev Ty} (ha : accepted tc pr prog = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, node)) (he : node.evs.getLast? = some e) :
+    (evStep c (stateBeforeLast c a node.evs) e).2 = [] :=
+  event_not_rejected ha hn node.evs.dropLast e [] (splitLastEvent he)
 
 private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
