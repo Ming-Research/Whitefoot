@@ -145,12 +145,27 @@ def badLit : List Nat := nats% unsafeMasks terminals
 
 def beforeLit : List Nat := nats% firstLit.map (firstBlocked badLit)
 
+section
+open Lean Elab Command
+elab "#ms " tag:ident " in " cmd:command : command => do
+  let start ← IO.monoMsNow
+  elabCommand cmd
+  let stop ← IO.monoMsNow
+  logError m!"{tag.getId} took {stop - start} ms"
+end
+
+set_option Elab.async false
+
+#ms terminals_eq in
 theorem terminals_eq : grammarTerms = terminals := by decide +kernel
 
+#ms eps_eq in
 theorem eps_eq : firstLit.map (·.eps) = epsLit := by decide +kernel
 
+#ms left_eq in
 theorem left_eq : hazards.map (fun h => termMask h.1 terminals) = leftLit := by decide +kernel
 
+#ms bad_eq in
 theorem bad_eq : terminals.map (unsafeLeft (leftLit.zip (hazards.map Prod.snd))) = badLit := by
   decide +kernel
 
@@ -158,10 +173,13 @@ theorem unsafe_eq : unsafeMasks grammarTerms = badLit := by
   rw [terminals_eq, ← bad_eq, ← left_eq]
   rfl
 
+#ms last_ok in
 theorem last_ok : lastClosed epsLit lastLit rulesLit = true := by decide +kernel
 
+#ms first_ok in
 theorem first_ok : firstClosed epsLit badLit beforeLit rulesLit = true := by decide +kernel
 
+#ms pairs_ok in
 theorem pairs_ok : pairsOK epsLit lastLit badLit beforeLit rulesLit = true := by decide +kernel
 
 end Kernel.RenderLex
