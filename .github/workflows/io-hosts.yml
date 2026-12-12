@@ -658,6 +658,7 @@ jobs:
           wait "$native_pid" || native_status=$?
           wait "$programs_pid" || programs_status=$?
           echo "native exit $native_status, programs exit $programs_status"
+          if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
           exit "$programs_status"
 
       # Collect records outside the owned group, which a deadline may stop
