@@ -1212,13 +1212,13 @@ theorem ostep_ok (acc : Array F2) (x : Nat × List ISym) (hx : TermsOk x.2) (h :
     TabOk (ostep acc x) ∧ TBelow acc (ostep acc x) :=
   foldl_inv_grow TBelow TabOk (fun y : ISym × List ISym => TermsOk y.2) TBelow_refl TBelow_trans (istep x.1)
     (fun b y hy hb => (istep_ok x.1 b y hy hb).1) (fun b y hy hb => (istep_ok x.1 b y hy hb).2)
-    (splits x.2) (fun y hy => termsOk_of_split hx hy) acc h
+    (splits x.2) (fun _ hy => termsOk_of_split hx hy) acc h
 
 theorem followStep_ok (x : Array F2) (hx : TabOk x) : TabOk (followStep x) ∧ TBelow x (followStep x) := by
   rw [followStep_eq]
   exact foldl_inv_grow TBelow TabOk (fun y : Nat × List ISym => TermsOk y.2) TBelow_refl TBelow_trans ostep
     (fun b y hy hb => (ostep_ok b y hy hb).1) (fun b y hy hb => (ostep_ok b y hy hb).2)
-    iRules.toList (fun _ hy => termsOk_of_rule hy) x hx
+    iRules.toList (fun y hy => termsOk_of_rule hy) x hx
 
 theorem tabOk_foldl_set : ∀ (L : List String) (acc : Array F2), TabOk acc →
     TabOk (L.foldl (fun acc s => acc.set! (ntIndex s) endEnd) acc)
