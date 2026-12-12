@@ -184,6 +184,11 @@ L4's program form requires projections from a reference variable to start with a
 - rejected: an agent proposed checking every resolved local target of a write to existing storage for ownership and liveness; the architect rejected it for the owner, because that adds a graph premise and misses malformed projections never used for writes.
 - rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
 
+### decision header-summary-naming-a-dead-local-invalidates
+The draft's REF-1, and the Lean checker with it, hold a reference invalid at a loop header where its settled summary has a location rooted at a local binding not live there.
+- rejected: an agent proposed binding a refused formation's reference to its intended place, marked invalid, and asking a path and a cover the same variant question; the architect rejected it for the owner, because other differences between passes remain, and the header fact would still need the whole analysis proved monotone across passes.
+- rejected: an agent proposed building the header summary from the last pass's contributions only; the architect rejected it for the owner, because the summary would no longer only grow, the draft's argument that the analysis completes would be rewritten, and the analysis might not stop.
+
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
 Part L4's frame invariant says what entry bindings and argument temporaries pass, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
 - rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.

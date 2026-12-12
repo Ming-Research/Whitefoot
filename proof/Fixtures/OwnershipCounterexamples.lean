@@ -4574,9 +4574,19 @@ def coverWritesBinding : Lowered := swapThroughCover false true
 #eval expectEq "a handle written to the reference binding through a cover"
   (premisesHold coverWritesBinding && realizedThroughout (checkRun coverWritesBinding)) false
 #guard realizedThroughout (checkRun coverWritesBinding)
+-- The analysis holds no reference variable live, so the header's summary
+-- of `r`, a cover of `pair`, also holds `r` invalid there [REF-1] and the
+-- exchange through it is refused; node formation refuses the two
+-- projections themselves.
 #eval expectEq "field projections without the referent step on both backedges"
-  (onlyNodeFormation coverWritesBinding, unformedNodes coverWritesBinding)
-  (true, [(0, 5), (0, 6)])
+  (rejectionsOf coverWritesBinding, validAt coverWritesBinding 0 3 "r",
+    programArgsApart cells coverWritesBinding.pr coverWritesBinding.prog &&
+      (premisesMissed coverWritesBinding).isEmpty && coverWritesBinding.prog.all Body.edgesFormed &&
+      scopesClosed cells coverWritesBinding.pr coverWritesBinding.prog &&
+      resultsLandDead cells coverWritesBinding.pr coverWritesBinding.prog &&
+      rowsOnRefParams coverWritesBinding.prog,
+    unformedNodes coverWritesBinding)
+  (["REF-2 at node 4"], false, true, [(0, 5), (0, 6)])
 
 /-! ### A loop summary kept from a pass that rejected a formation [REF-1]
 
@@ -4626,26 +4636,11 @@ def validTargetDead (L : Lowered) (j : Nat) (x y : String) : Bool × Bool :=
     (atHead, ((summaryAt ex j).find? (·.name == x)).any fun g => g.invalid.isNone && rooted g)
   | none => (false, false)
 
-/-- Whether node `j`'s entry state holds `x` valid. -/
-def validAt (L : Lowered) (j : Nat) (x : String) : Bool :=
-  match L.prog[0]? with
-  | some b =>
-    match ((analyzeBody cells (L.pr 0) b).pass.ins[j]?).bind id with
-    | some a => a.holders.any fun h => h.name == x && h.invalid.isNone
-    | none => false
-  | none => false
-
-/-- The rule and node of each rejection of function 0. -/
-def rejectionsOf (L : Lowered) : List (String × Nat) :=
-  match L.prog[0]? with
-  | some b => (analyzeBody cells (L.pr 0) b).rejections.map fun r => (r.rule, r.node)
-  | none => []
-
 -- The summary still names `y`; the header holds `x` invalid, and nothing
 -- uses `x` before rebinding it.
 #eval expectEq "the header of the stale summary"
   (accepted cells staleSummary.pr staleSummary.prog, premisesHold staleSummary,
-    unformedNodes staleSummary, validAt staleSummary 5 "x", validTargetDead staleSummary 5 "x" "y",
+    unformedNodes staleSummary, validAt staleSummary 0 5 "x", validTargetDead staleSummary 5 "x" "y",
     firstUnrealized staleSummary)
   (true, true, [], false, (false, true), none)
 
@@ -4685,12 +4680,12 @@ def staleWrite (redirect : Bool) (both : Bool := false) : Lowered :=
 
 -- The assignment uses `x`, which the header holds invalid.
 #eval expectEq "the assignment through x^ after the stale summary"
-  (rejectionsOf (staleWrite true), validAt (staleWrite true) 5 "x") ([("REF-2", 6)], false)
+  (rejectionsOf (staleWrite true), validAt (staleWrite true) 0 5 "x") (["REF-2 at node 6"], false)
 
 -- With both variant facts the header holds `x` valid, its summary names
 -- no `y`, and the unredirected assignment keeps ownership.
 #eval expectEq "the same loops with the variant of e.0 proved"
-  (premisesHold (staleWrite false true), validAt (staleWrite false true) 5 "x",
+  (premisesHold (staleWrite false true), validAt (staleWrite false true) 0 5 "x",
     validTargetDead (staleWrite false true) 5 "x" "y", rowOwnership (staleWrite false true) (0, 6),
     ((checkRun (staleWrite false true)).of "realizes").contains "function 0 node 6")
   (true, true, (false, false), some true, false)
