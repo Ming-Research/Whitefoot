@@ -1,3 +1,4 @@
+import Lean
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.TablesBits
 
@@ -13,15 +14,23 @@ holds and the table does not (`research/investigations/spec-redesign/LEAN-L2.md`
 "The route for GRAM-1's analysis"). Nothing here reads a literal.
 -/
 
+set_option Elab.async false
+
 namespace Kernel.TablesProof
+
+run_cmd do Lean.logInfo m!"TablesModel start {← IO.monoMsNow}"
 
 local instance : ReflBEq F2 where
   rfl := by deriving_ReflEq_tactic
+
+run_cmd do Lean.logInfo m!"TablesModel : {← IO.monoMsNow}"
 
 /-! ## Strings of a set -/
 
 /-- Whether a set of the model holds the two-symbol string `(i, j)`. -/
 def T2 (f : F2) (i j : Nat) : Bool := (f.two.getD i 0).testBit j
+
+run_cmd do Lean.logInfo m!"TablesModel T2 {← IO.monoMsNow}"
 
 theorem le_of {f g : F2} (h0 : f.eps = true → g.eps = true)
     (h1 : ∀ i, f.one.testBit i = true → g.one.testBit i = true)
@@ -33,44 +42,74 @@ theorem le_of {f g : F2} (h0 : f.eps = true → g.eps = true)
   | [i, j], hw => exact h2 i j hw
   | _ :: _ :: _ :: _, hw => simp [F2.has] at hw
 
+run_cmd do Lean.logInfo m!"TablesModel le_of {← IO.monoMsNow}"
+
 theorem le_eps {f g : F2} (h : f.le g) : f.eps = true → g.eps = true := h []
+
+run_cmd do Lean.logInfo m!"TablesModel le_eps {← IO.monoMsNow}"
 
 theorem le_one {f g : F2} (h : f.le g) (i : Nat) : f.one.testBit i = true → g.one.testBit i = true :=
   h [i]
 
+run_cmd do Lean.logInfo m!"TablesModel le_one {← IO.monoMsNow}"
+
 theorem le_two {f g : F2} (h : f.le g) (i j : Nat) : T2 f i j = true → T2 g i j = true := h [i, j]
+
+run_cmd do Lean.logInfo m!"TablesModel le_two {← IO.monoMsNow}"
 
 theorem le_refl' (f : F2) : f.le f := fun _ h => h
 
+run_cmd do Lean.logInfo m!"TablesModel le_refl' {← IO.monoMsNow}"
+
 theorem le_trans' {f g h : F2} (a : f.le g) (b : g.le h) : f.le h := fun w hw => b w (a w hw)
+
+run_cmd do Lean.logInfo m!"TablesModel le_trans' {← IO.monoMsNow}"
 
 /-! ## The set operations, string by string -/
 
 theorem empty_eps : F2.empty.eps = false := rfl
 
+run_cmd do Lean.logInfo m!"TablesModel empty_eps {← IO.monoMsNow}"
+
 theorem empty_one (i : Nat) : F2.empty.one.testBit i = false := Nat.zero_testBit i
+
+run_cmd do Lean.logInfo m!"TablesModel empty_one {← IO.monoMsNow}"
 
 theorem empty_two (i j : Nat) : T2 F2.empty i j = false := by
   simp only [T2, F2.empty, getD_replicate, ite_self, Nat.zero_testBit]
+
+run_cmd do Lean.logInfo m!"TablesModel empty_two {← IO.monoMsNow}"
 
 theorem empty_le (g : F2) : F2.empty.le g :=
   le_of (fun h => by rw [empty_eps] at h; cases h) (fun i h => by rw [empty_one] at h; cases h)
     (fun i j h => by rw [empty_two] at h; cases h)
 
+run_cmd do Lean.logInfo m!"TablesModel empty_le {← IO.monoMsNow}"
+
 theorem epsilon_two (i j : Nat) : T2 F2.epsilon i j = false := by
   simp only [T2, F2.epsilon, F2.empty, getD_replicate, ite_self, Nat.zero_testBit]
+
+run_cmd do Lean.logInfo m!"TablesModel epsilon_two {← IO.monoMsNow}"
 
 theorem single_one (i k : Nat) : (F2.single i).one.testBit k = decide (i = k) := by
   simp only [F2.single, bit, Nat.one_shiftLeft, Nat.testBit_two_pow]
 
+run_cmd do Lean.logInfo m!"TablesModel single_one {← IO.monoMsNow}"
+
 theorem single_two (i a b : Nat) : T2 (F2.single i) a b = false := by
   simp only [T2, F2.single, F2.empty, getD_replicate, ite_self, Nat.zero_testBit]
 
+run_cmd do Lean.logInfo m!"TablesModel single_two {← IO.monoMsNow}"
+
 theorem union_eps (f g : F2) : (f.union g).eps = (f.eps || g.eps) := rfl
+
+run_cmd do Lean.logInfo m!"TablesModel union_eps {← IO.monoMsNow}"
 
 theorem union_one (f g : F2) (i : Nat) :
     (f.union g).one.testBit i = (f.one.testBit i || g.one.testBit i) := by
   simp only [F2.union, Nat.testBit_or]
+
+run_cmd do Lean.logInfo m!"TablesModel union_one {← IO.monoMsNow}"
 
 theorem union_two (f g : F2) (i j : Nat) :
     T2 (f.union g) i j = (decide (i < nLa) && (T2 f i j || T2 g i j)) := by
@@ -79,11 +118,17 @@ theorem union_two (f g : F2) (i j : Nat) :
   · rw [dite_eq_left h, Nat.testBit_or, decide_eq_true h, Bool.true_and]
   · rw [dite_eq_right h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
 
+run_cmd do Lean.logInfo m!"TablesModel union_two {← IO.monoMsNow}"
+
 theorem cat_eps (f g : F2) : (f.cat g).eps = (f.eps && g.eps) := rfl
+
+run_cmd do Lean.logInfo m!"TablesModel cat_eps {← IO.monoMsNow}"
 
 theorem cat_one (f g : F2) (i : Nat) :
     (f.cat g).one.testBit i = ((f.eps && g.one.testBit i) || (g.eps && f.one.testBit i)) := by
   simp only [F2.cat, Nat.testBit_or, testBit_ite_zero, Bool.decide_eq_true]
+
+run_cmd do Lean.logInfo m!"TablesModel cat_one {← IO.monoMsNow}"
 
 theorem firsts_bit (g : F2) (j : Nat) :
     g.firsts.testBit j = true ↔ g.one.testBit j = true ∨ (j < nLa ∧ g.two.getD j 0 ≠ 0) := by
@@ -100,6 +145,8 @@ theorem firsts_bit (g : F2) (j : Nat) :
     · refine Or.inr ⟨j, List.mem_range.2 hj, by simpa using hne, ?_⟩
       rw [bit, Nat.one_shiftLeft, Nat.testBit_two_pow, decide_eq_true_eq]
 
+run_cmd do Lean.logInfo m!"TablesModel firsts_bit {← IO.monoMsNow}"
+
 theorem cat_two (f g : F2) (i j : Nat) :
     T2 (f.cat g) i j = (decide (i < nLa) &&
       (T2 f i j || (f.eps && T2 g i j) || (f.one.testBit i && g.firsts.testBit j))) := by
@@ -108,6 +155,8 @@ theorem cat_two (f g : F2) (i j : Nat) :
   · rw [dite_eq_left h, decide_eq_true h, Bool.true_and]
     simp only [Nat.testBit_or, testBit_ite_zero, Bool.decide_eq_true]
   · rw [dite_eq_right h, Nat.zero_testBit, decide_eq_false h, Bool.false_and]
+
+run_cmd do Lean.logInfo m!"TablesModel cat_two {← IO.monoMsNow}"
 
 /-! ## Monotonicity -/
 
@@ -118,6 +167,8 @@ theorem firsts_mono {g g' : F2} (hg : g.le g') (j : Nat) (h : g.firsts.testBit j
   · exact Or.inl (le_one hg j h)
   · obtain ⟨m, hm⟩ := Nat.exists_testBit_of_ne_zero hne
     exact Or.inr ⟨hj, ne_zero_of_testBit (le_two hg j m hm)⟩
+
+run_cmd do Lean.logInfo m!"TablesModel firsts_mono {← IO.monoMsNow}"
 
 theorem union_le {f g h : F2} (hf : f.le h) (hg : g.le h) : (f.union g).le h := by
   apply le_of
@@ -136,6 +187,8 @@ theorem union_le {f g h : F2} (hf : f.le h) (hg : g.le h) : (f.union g).le h := 
     rcases e.2 with e | e
     · exact le_two hf i j e
     · exact le_two hg i j e
+
+run_cmd do Lean.logInfo m!"TablesModel union_le {← IO.monoMsNow}"
 
 theorem cat_le {f f' g g' : F2} (hf : f.le f') (hg : g.le g') : (f.cat g).le (f'.cat g') := by
   apply le_of
@@ -157,19 +210,29 @@ theorem cat_le {f f' g g' : F2} (hf : f.le f') (hg : g.le g') : (f.cat g).le (f'
     · exact Or.inl (Or.inr ⟨le_eps hf e1, le_two hg i j e2⟩)
     · exact Or.inr ⟨le_one hf i e1, firsts_mono hg j e2⟩
 
+run_cmd do Lean.logInfo m!"TablesModel cat_le {← IO.monoMsNow}"
+
 /-- Each set of one table lies in the same nonterminal's set of another. -/
 def TblLe (x y : Array F2) : Prop := ∀ a, (x.getD a F2.empty).le (y.getD a F2.empty)
 
+run_cmd do Lean.logInfo m!"TablesModel TblLe {← IO.monoMsNow}"
+
 theorem tblLe_refl (x : Array F2) : TblLe x x := fun _ => le_refl' _
+
+run_cmd do Lean.logInfo m!"TablesModel tblLe_refl {← IO.monoMsNow}"
 
 theorem symSet_le {x y : Array F2} (h : TblLe x y) (s : ISym) : (symSet x s).le (symSet y s) := by
   cases s with
   | t i => exact le_refl' _
   | n a => exact h a
 
+run_cmd do Lean.logInfo m!"TablesModel symSet_le {← IO.monoMsNow}"
+
 theorem seqSet_le {x y : Array F2} (h : TblLe x y) : ∀ l : List ISym, (seqSet x l).le (seqSet y l)
   | [] => le_refl' _
   | s :: rest => cat_le (symSet_le h s) (seqSet_le h rest)
+
+run_cmd do Lean.logInfo m!"TablesModel seqSet_le {← IO.monoMsNow}"
 
 /-! ## Sets of symbols below `nLa` -/
 
@@ -180,6 +243,8 @@ structure SetWF (f : F2) : Prop where
   one : ∀ k, f.one.testBit k = true → k < nLa
   two : ∀ i j, T2 f i j = true → j < nLa
 
+run_cmd do Lean.logInfo m!"TablesModel SetWF {← IO.monoMsNow}"
+
 theorem SetWF.row_lt {f : F2} (hf : SetWF f) {i j : Nat} (h : T2 f i j = true) : i < nLa := by
   apply Nat.lt_of_not_le
   intro hi
@@ -187,18 +252,26 @@ theorem SetWF.row_lt {f : F2} (hf : SetWF f) {i j : Nat} (h : T2 f i j = true) :
   rw [getD_of_ge f.two (by rw [hf.size]; exact hi) 0, Nat.zero_testBit] at h
   cases h
 
+run_cmd do Lean.logInfo m!"TablesModel SetWF.row_lt {← IO.monoMsNow}"
+
 theorem empty_wf : SetWF F2.empty := by
   refine ⟨by simp [F2.empty], ?_, ?_⟩
   · simp [empty_one]
   · simp [empty_two]
 
+run_cmd do Lean.logInfo m!"TablesModel empty_wf {← IO.monoMsNow}"
+
 theorem epsilon_wf : SetWF F2.epsilon :=
   ⟨empty_wf.size, empty_wf.one, empty_wf.two⟩
+
+run_cmd do Lean.logInfo m!"TablesModel epsilon_wf {← IO.monoMsNow}"
 
 theorem single_wf {i : Nat} (hi : i < nLa) : SetWF (F2.single i) :=
   ⟨by simp [F2.single, F2.empty],
     fun k h => by rw [single_one, decide_eq_true_eq] at h; exact h ▸ hi,
     fun a b h => by rw [single_two] at h; cases h⟩
+
+run_cmd do Lean.logInfo m!"TablesModel single_wf {← IO.monoMsNow}"
 
 theorem union_wf {f g : F2} (hf : SetWF f) (hg : SetWF g) : SetWF (f.union g) := by
   refine ⟨by simp [F2.union, orArrays], fun k h => ?_, fun i j h => ?_⟩
@@ -210,6 +283,8 @@ theorem union_wf {f g : F2} (hf : SetWF f) (hg : SetWF g) : SetWF (f.union g) :=
     rcases h.2 with h | h
     · exact hf.two i j h
     · exact hg.two i j h
+
+run_cmd do Lean.logInfo m!"TablesModel union_wf {← IO.monoMsNow}"
 
 theorem cat_wf {f g : F2} (hf : SetWF f) (hg : SetWF g) : SetWF (f.cat g) := by
   refine ⟨by simp [F2.cat], fun k h => ?_, fun i j h => ?_⟩
@@ -227,11 +302,15 @@ theorem cat_wf {f g : F2} (hf : SetWF f) (hg : SetWF g) : SetWF (f.cat g) := by
       · exact hg.one j h
       · exact h
 
+run_cmd do Lean.logInfo m!"TablesModel cat_wf {← IO.monoMsNow}"
+
 theorem symSet_wf {x : Array F2} (hx : ∀ a, SetWF (x.getD a F2.empty)) (s : ISym)
     (hs : ∀ i, s = ISym.t i → i < nLa) : SetWF (symSet x s) := by
   cases s with
   | t i => exact single_wf (hs i rfl)
   | n a => exact hx a
+
+run_cmd do Lean.logInfo m!"TablesModel symSet_wf {← IO.monoMsNow}"
 
 theorem seqSet_wf {x : Array F2} (hx : ∀ a, SetWF (x.getD a F2.empty)) :
     ∀ l : List ISym, (∀ i, ISym.t i ∈ l → i < nLa) → SetWF (seqSet x l)
@@ -240,9 +319,13 @@ theorem seqSet_wf {x : Array F2} (hx : ∀ a, SetWF (x.getD a F2.empty)) :
     cat_wf (symSet_wf hx s fun i hi => h i (by rw [← hi]; exact List.mem_cons.2 (Or.inl rfl)))
       (seqSet_wf hx rest fun i hi => h i (List.mem_cons.2 (Or.inr hi)))
 
+run_cmd do Lean.logInfo m!"TablesModel seqSet_wf {← IO.monoMsNow}"
+
 theorem le_union_left {f : F2} (hf : SetWF f) (g : F2) : f.le (f.union g) :=
   le_of (fun e => by simp [union_eps, e]) (fun i e => by simp [union_one, e])
     (fun i j e => by simp [union_two, e, hf.row_lt e])
+
+run_cmd do Lean.logInfo m!"TablesModel le_union_left {← IO.monoMsNow}"
 
 /-! ## Tables -/
 
@@ -252,10 +335,14 @@ structure TblOk (C : Array F2) (n : Nat) (x : Array F2) : Prop where
   wf : ∀ a, SetWF (x.getD a F2.empty)
   le : TblLe x C
 
+run_cmd do Lean.logInfo m!"TablesModel TblOk {← IO.monoMsNow}"
+
 /-- A table reached from `x` by adding strings, below the bound `C`. -/
 structure TblInv (C x : Array F2) (n : Nat) (acc : Array F2) : Prop where
   ok : TblOk C n acc
   ge : TblLe x acc
+
+run_cmd do Lean.logInfo m!"TablesModel TblInv {← IO.monoMsNow}"
 
 theorem TblInv.modify_union {C x acc : Array F2} {n : Nat} (h : TblInv C x n acc) (b : Nat) {g : F2}
     (hg : SetWF g) (hgle : g.le (C.getD b F2.empty)) :
@@ -275,6 +362,8 @@ theorem TblInv.modify_union {C x acc : Array F2} {n : Nat} (h : TblInv C x n acc
     · exact le_trans' (h.ge a) (le_union_left (h.ok.wf a) g)
     · exact h.ge a
 
+run_cmd do Lean.logInfo m!"TablesModel TblInv.modify_union {← IO.monoMsNow}"
+
 /-! ## Settling by counting -/
 
 /-- The strings of one symbol below `n`. -/
@@ -282,35 +371,51 @@ def onesUpTo : Nat → List (List Nat)
   | 0 => []
   | n + 1 => onesUpTo n ++ [[n]]
 
+run_cmd do Lean.logInfo m!"TablesModel onesUpTo {← IO.monoMsNow}"
+
 /-- The strings of two symbols, the first below `n` and the second below
 `m`. -/
 def twosUpTo (m : Nat) : Nat → List (List Nat)
   | 0 => []
   | n + 1 => twosUpTo m n ++ (onesUpTo m).map (n :: ·)
 
+run_cmd do Lean.logInfo m!"TablesModel twosUpTo {← IO.monoMsNow}"
+
 /-- Every string of at most two symbols below `m`. -/
 def strsOf (m : Nat) : List (List Nat) := [] :: (onesUpTo m ++ twosUpTo m m)
+
+run_cmd do Lean.logInfo m!"TablesModel strsOf {← IO.monoMsNow}"
 
 /-- Each nonterminal below `n` with each string of `S`. -/
 def cellsUpTo (S : List (List Nat)) : Nat → List (Nat × List Nat)
   | 0 => []
   | n + 1 => cellsUpTo S n ++ S.map ((n, ·))
 
+run_cmd do Lean.logInfo m!"TablesModel cellsUpTo {← IO.monoMsNow}"
+
 theorem length_onesUpTo : ∀ n, (onesUpTo n).length = n
   | 0 => rfl
   | n + 1 => by simp [onesUpTo, length_onesUpTo n]
+
+run_cmd do Lean.logInfo m!"TablesModel length_onesUpTo {← IO.monoMsNow}"
 
 theorem length_twosUpTo (m : Nat) : ∀ n, (twosUpTo m n).length = n * m
   | 0 => by simp [twosUpTo]
   | n + 1 => by simp [twosUpTo, length_twosUpTo m n, length_onesUpTo, Nat.add_mul]
 
+run_cmd do Lean.logInfo m!"TablesModel length_twosUpTo {← IO.monoMsNow}"
+
 theorem length_strsOf (m : Nat) : (strsOf m).length = 1 + m + m * m := by
   simp [strsOf, length_onesUpTo, length_twosUpTo]
   omega
 
+run_cmd do Lean.logInfo m!"TablesModel length_strsOf {← IO.monoMsNow}"
+
 theorem length_cellsUpTo (S : List (List Nat)) : ∀ n, (cellsUpTo S n).length = n * S.length
   | 0 => by simp [cellsUpTo]
   | n + 1 => by simp [cellsUpTo, length_cellsUpTo S n, Nat.add_mul]
+
+run_cmd do Lean.logInfo m!"TablesModel length_cellsUpTo {← IO.monoMsNow}"
 
 theorem mem_onesUpTo {i : Nat} : ∀ n, i < n → [i] ∈ onesUpTo n
   | 0, h => absurd h (Nat.not_lt_zero _)
@@ -322,6 +427,8 @@ theorem mem_onesUpTo {i : Nat} : ∀ n, i < n → [i] ∈ onesUpTo n
       subst hin
       exact List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl))
 
+run_cmd do Lean.logInfo m!"TablesModel mem_onesUpTo {← IO.monoMsNow}"
+
 theorem mem_twosUpTo {m i j : Nat} (hj : j < m) : ∀ n, i < n → [i, j] ∈ twosUpTo m n
   | 0, h => absurd h (Nat.not_lt_zero _)
   | n + 1, h => by
@@ -331,6 +438,8 @@ theorem mem_twosUpTo {m i j : Nat} (hj : j < m) : ∀ n, i < n → [i, j] ∈ tw
     · have hin : i = n := by omega
       subst hin
       exact List.mem_append.2 (Or.inr (List.mem_map.2 ⟨[j], mem_onesUpTo m hj, rfl⟩))
+
+run_cmd do Lean.logInfo m!"TablesModel mem_twosUpTo {← IO.monoMsNow}"
 
 theorem mem_cellsUpTo {S : List (List Nat)} {a : Nat} {s : List Nat} (hs : s ∈ S) :
     ∀ n, a < n → (a, s) ∈ cellsUpTo S n
@@ -343,13 +452,21 @@ theorem mem_cellsUpTo {S : List (List Nat)} {a : Nat} {s : List Nat} (hs : s ∈
       subst han
       exact List.mem_append.2 (Or.inr (List.mem_map.2 ⟨s, hs, rfl⟩))
 
+run_cmd do Lean.logInfo m!"TablesModel mem_cellsUpTo {← IO.monoMsNow}"
+
 theorem mem_strs_nil (m : Nat) : ([] : List Nat) ∈ strsOf m := List.mem_cons.2 (Or.inl rfl)
+
+run_cmd do Lean.logInfo m!"TablesModel mem_strs_nil {← IO.monoMsNow}"
 
 theorem mem_strs_one {m i : Nat} (h : i < m) : [i] ∈ strsOf m :=
   List.mem_cons.2 (Or.inr (List.mem_append.2 (Or.inl (mem_onesUpTo m h))))
 
+run_cmd do Lean.logInfo m!"TablesModel mem_strs_one {← IO.monoMsNow}"
+
 theorem mem_strs_two {m i j : Nat} (hi : i < m) (hj : j < m) : [i, j] ∈ strsOf m :=
   List.mem_cons.2 (Or.inr (List.mem_append.2 (Or.inr (mem_twosUpTo hj m hi))))
+
+run_cmd do Lean.logInfo m!"TablesModel mem_strs_two {← IO.monoMsNow}"
 
 theorem countP_le_of {α : Type} (p q : α → Bool) :
     ∀ l : List α, (∀ x ∈ l, p x = true → q x = true) → l.countP p ≤ l.countP q
@@ -360,6 +477,8 @@ theorem countP_le_of {α : Type} (p q : α → Bool) :
     rw [List.countP_cons, List.countP_cons]
     split <;> split <;> rename_i h1 h2
     all_goals first | omega | exact absurd (hx h1) h2
+
+run_cmd do Lean.logInfo m!"TablesModel countP_le_of {← IO.monoMsNow}"
 
 theorem countP_lt_of {α : Type} (p q : α → Bool) :
     ∀ l : List α, (∀ x ∈ l, p x = true → q x = true) →
@@ -378,10 +497,14 @@ theorem countP_lt_of {α : Type} (p q : α → Bool) :
       split <;> split <;> rename_i h1 h2
       all_goals first | omega | exact absurd (hx h1) h2
 
+run_cmd do Lean.logInfo m!"TablesModel countP_lt_of {← IO.monoMsNow}"
+
 /-- How many strings of `cells` the bound `C` holds and the table `x` does
 not. -/
 def missing (C : Array F2) (cells : List (Nat × List Nat)) (x : Array F2) : Nat :=
   cells.countP fun c => (C.getD c.1 F2.empty).has c.2 && !(x.getD c.1 F2.empty).has c.2
+
+run_cmd do Lean.logInfo m!"TablesModel missing {← IO.monoMsNow}"
 
 /-- Two sets of the model's form with the same strings of at most two symbols
 below `nLa` are equal. -/
@@ -406,6 +529,8 @@ theorem eq_of_strs {f g : F2} (hf : SetWF f) (hg : SetWF g)
   simp only [F2.mk.injEq]
   exact ⟨he, hone, htwo⟩
 
+run_cmd do Lean.logInfo m!"TablesModel eq_of_strs {← IO.monoMsNow}"
+
 /-- A table that holds every string a table of the model's form of the same
 size holds, below each nonterminal of `cells`, and only those, is that
 table. -/
@@ -421,6 +546,8 @@ theorem eq_of_cells {C x y : Array F2} {n : Nat} (hx : TblOk C n x) (hy : TblOk 
   intro a ha1 ha2
   rw [← getD_of_lt y ha1 F2.empty, ← getD_of_lt x ha2 F2.empty]
   exact hall a (by rw [← hy.size]; exact ha1)
+
+run_cmd do Lean.logInfo m!"TablesModel eq_of_cells {← IO.monoMsNow}"
 
 /-- A round that changes a table adds a string the bound holds. -/
 theorem missing_lt {C x y : Array F2} {n : Nat} (hx : TblOk C n x) (hy : TblOk C n y)
@@ -449,6 +576,8 @@ theorem missing_lt {C x y : Array F2} {n : Nat} (hx : TblOk C n x) (hy : TblOk C
     exact ⟨hy.le c.1 c.2 h1, by rw [h2]; rfl⟩
   · simp only [h1, Bool.not_true, Bool.and_false]
 
+run_cmd do Lean.logInfo m!"TablesModel missing_lt {← IO.monoMsNow}"
+
 /-- A computation whose every step keeps a table of the model's form below a
 bound and only adds strings settles within the strings the bound can add. -/
 theorem fixpoint_settles (step : Array F2 → Array F2) (C : Array F2) (n : Nat)
@@ -466,6 +595,8 @@ theorem fixpoint_settles (step : Array F2 → Array F2) (C : Array F2) (n : Nat)
       have hlt := missing_lt hx hs hle hne
       exact fixpoint_settles step C n hstep fuel (step x) hs (by omega)
 
+run_cmd do Lean.logInfo m!"TablesModel fixpoint_settles {← IO.monoMsNow}"
+
 /-- The strings a table of `n` sets can miss number fewer than `tableFuel`
 when `n` is the number of nonterminals. -/
 theorem missing_lt_fuel (C x : Array F2) :
@@ -477,6 +608,8 @@ theorem missing_lt_fuel (C x : Array F2) :
   unfold missing tableFuel
   omega
 
+run_cmd do Lean.logInfo m!"TablesModel missing_lt_fuel {← IO.monoMsNow}"
+
 /-! ## `FIRST_2` -/
 
 theorem replicate_ok (C : Array F2) :
@@ -486,6 +619,8 @@ theorem replicate_ok (C : Array F2) :
     exact empty_wf
   · rw [getD_replicate, ite_self]
     exact empty_le _
+
+run_cmd do Lean.logInfo m!"TablesModel replicate_ok {← IO.monoMsNow}"
 
 /-- The model's `FIRST_2` settles below a table closed under every lowered
 rule, as a table of the model's form. -/
@@ -518,15 +653,23 @@ theorem first_bounded (C : Array F2)
   exact fixpoint_settles firstStep C ntNames.length hstep tableFuel _ (replicate_ok C)
     (missing_lt_fuel C _)
 
+run_cmd do Lean.logInfo m!"TablesModel first_bounded {← IO.monoMsNow}"
+
 /-! ## `FOLLOW_2` -/
 
 theorem eofIndex_lt : eofIndex < nLa := by
   unfold eofIndex nLa
   omega
 
+run_cmd do Lean.logInfo m!"TablesModel eofIndex_lt {← IO.monoMsNow}"
+
 theorem endEnd_eps : endEnd.eps = false := rfl
 
+run_cmd do Lean.logInfo m!"TablesModel endEnd_eps {← IO.monoMsNow}"
+
 theorem endEnd_one (i : Nat) : endEnd.one.testBit i = false := Nat.zero_testBit i
+
+run_cmd do Lean.logInfo m!"TablesModel endEnd_one {← IO.monoMsNow}"
 
 theorem endEnd_two (i j : Nat) : T2 endEnd i j = (decide (eofIndex = i) && decide (eofIndex = j)) := by
   simp only [T2, endEnd, F2.empty, getD_set!, Array.size_replicate, getD_replicate, ite_self]
@@ -536,6 +679,8 @@ theorem endEnd_two (i j : Nat) : T2 endEnd i j = (decide (eofIndex = i) && decid
       Bool.true_and]
   · rw [ite_eq_right (fun hc => h hc.1), Nat.zero_testBit, decide_eq_false h, Bool.false_and]
 
+run_cmd do Lean.logInfo m!"TablesModel endEnd_two {← IO.monoMsNow}"
+
 theorem endEnd_wf : SetWF endEnd := by
   refine ⟨by simp [endEnd, F2.empty], fun k h => ?_, fun i j h => ?_⟩
   · rw [endEnd_one] at h
@@ -543,6 +688,8 @@ theorem endEnd_wf : SetWF endEnd := by
   · rw [endEnd_two, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at h
     rw [← h.2]
     exact eofIndex_lt
+
+run_cmd do Lean.logInfo m!"TablesModel endEnd_wf {← IO.monoMsNow}"
 
 theorem splits_sub {α : Type} : ∀ (l : List α) (sr : α × List α), sr ∈ splits l → ∀ x ∈ sr.2, x ∈ l
   | [], _, h => by simp [splits] at h
@@ -553,6 +700,8 @@ theorem splits_sub {α : Type} : ∀ (l : List α) (sr : α × List α), sr ∈ 
     · subst h
       exact List.mem_cons.2 (Or.inr hx)
     · exact List.mem_cons.2 (Or.inr (splits_sub ys sr h x hx))
+
+run_cmd do Lean.logInfo m!"TablesModel splits_sub {← IO.monoMsNow}"
 
 -- Keep unification from computing the actual start indices when matching
 -- the initial table against the one in follow2?.
@@ -643,6 +792,8 @@ theorem follow_bounded (CF CL : Array F2) (hF : TblLe first2 CF)
   unfold follow2?
   exact fixpoint_settles followStep CL ntNames.length hstep tableFuel _ h0 (missing_lt_fuel CL _)
 
+run_cmd do Lean.logInfo m!"TablesModel follow_bounded {← IO.monoMsNow}"
+
 /-! ## The arms -/
 
 /-- A nonterminal's arms are its lowered rules, in order, each with its
@@ -674,8 +825,12 @@ theorem arms_getD (k : Nat) (hk : k < ntNames.length) :
   rw [← Array.foldl_toList]
   exact h
 
+run_cmd do Lean.logInfo m!"TablesModel arms_getD {← IO.monoMsNow}"
+
 theorem pairsOf_cons {α : Type} (x : α) (xs : List α) :
     pairsOf (x :: xs) = xs.map (fun y => (x, y)) ++ pairsOf xs := rfl
+
+run_cmd do Lean.logInfo m!"TablesModel pairsOf_cons {← IO.monoMsNow}"
 
 theorem mem_pairsOf {α : Type} : ∀ {l : List α} {x y : α}, (x, y) ∈ pairsOf l → x ∈ l ∧ y ∈ l
   | [], _, _, h => by simp [pairsOf] at h
@@ -688,6 +843,8 @@ theorem mem_pairsOf {α : Type} : ∀ {l : List α} {x y : α}, (x, y) ∈ pairs
     · obtain ⟨h1, h2⟩ := mem_pairsOf h
       exact ⟨List.mem_cons.2 (Or.inr h1), List.mem_cons.2 (Or.inr h2)⟩
 
+run_cmd do Lean.logInfo m!"TablesModel mem_pairsOf {← IO.monoMsNow}"
+
 theorem pairsOf_map {α β : Type} (f : α → β) :
     ∀ l : List α, pairsOf (l.map f) = (pairsOf l).map fun p => (f p.1, f p.2)
   | [] => rfl
@@ -695,6 +852,8 @@ theorem pairsOf_map {α β : Type} (f : α → β) :
     rw [List.map_cons, pairsOf_cons, pairsOf_cons, pairsOf_map f xs, List.map_append, List.map_map,
       List.map_map]
     rfl
+
+run_cmd do Lean.logInfo m!"TablesModel pairsOf_map {← IO.monoMsNow}"
 
 theorem pairsOf_filter {α : Type} (p : α → Bool) :
     ∀ {l : List α} {x y : α}, (x, y) ∈ pairsOf (l.filter p) → (x, y) ∈ pairsOf l
@@ -709,6 +868,8 @@ theorem pairsOf_filter {α : Type} (p : α → Bool) :
       · exact Or.inr (pairsOf_filter p h)
     · exact Or.inr (pairsOf_filter p h)
 
+run_cmd do Lean.logInfo m!"TablesModel pairsOf_filter {← IO.monoMsNow}"
+
 theorem snd_mem_of_mem_zip {α β : Type} : ∀ {l1 : List α} {l2 : List β} {z : α × β}, z ∈ l1.zip l2 → z.2 ∈ l2
   | [], _, _, h => by simp at h
   | _ :: _, [], _, h => by simp at h
@@ -717,6 +878,8 @@ theorem snd_mem_of_mem_zip {α β : Type} : ∀ {l1 : List α} {l2 : List β} {z
     rcases h with rfl | h
     · exact List.mem_cons.2 (Or.inl rfl)
     · exact List.mem_cons.2 (Or.inr (snd_mem_of_mem_zip h))
+
+run_cmd do Lean.logInfo m!"TablesModel snd_mem_of_mem_zip {← IO.monoMsNow}"
 
 theorem pairsOf_zip {α β : Type} : ∀ {l1 : List α} {l2 : List β} {x y : α × β},
     (x, y) ∈ pairsOf (l1.zip l2) → (x.2, y.2) ∈ pairsOf l2
@@ -731,9 +894,13 @@ theorem pairsOf_zip {α β : Type} : ∀ {l1 : List α} {l2 : List β} {x y : α
       exact Or.inl (List.mem_map.2 ⟨w.2, snd_mem_of_mem_zip hw, rfl⟩)
     · exact Or.inr (pairsOf_zip h)
 
+run_cmd do Lean.logInfo m!"TablesModel pairsOf_zip {← IO.monoMsNow}"
+
 theorem pairsOf_numbered {α : Type} {l : List α} {x y : Nat × α} (h : (x, y) ∈ pairsOf (numbered l)) :
     (x.2, y.2) ∈ pairsOf l :=
   pairsOf_zip h
+
+run_cmd do Lean.logInfo m!"TablesModel pairsOf_numbered {← IO.monoMsNow}"
 
 /-- No decision has two arms whose rows meet, when no two arms of one
 nonterminal have rows that meet. -/
@@ -748,6 +915,8 @@ theorem conflicts_isEmpty
   obtain ⟨x, y⟩ := p
   have hm := h a (List.mem_range.1 ha) x y hp
   simp [hm]
+
+run_cmd do Lean.logInfo m!"TablesModel conflicts_isEmpty {← IO.monoMsNow}"
 
 /-- Rows that meet: a pair of symbols of the first and a pair of the second
 that one pair of tokens can match. -/
@@ -773,5 +942,7 @@ theorem rowsMeet_sem {x y : Array Nat} (h : rowsMeet x y = true) :
   · unfold maskIndices at hc
     rw [List.mem_filter, List.mem_range] at hc
     exact ⟨a, b, c, d, List.mem_range.1 ha, hb.1, hc.1, hb.2, hc.2, hcd, hyd⟩
+
+run_cmd do Lean.logInfo m!"TablesModel rowsMeet_sem {← IO.monoMsNow}"
 
 end Kernel.TablesProof
