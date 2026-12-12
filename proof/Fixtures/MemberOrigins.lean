@@ -500,6 +500,104 @@ def privateVerdict (escape : Bool) : Script := ⟨[
   heldSame (m.store.get? outerC) (some (.owned (.handle ([0], 0)))) && handlesCountedAt m &&
     !sitesFaithfulAt verdictJudges verdictSites (privateVerdict true) m
 
+/-! ## A private word reached through another object's state -/
+
+-- Context [0] receives nothing. Member [1] keeps W and puts its second
+-- handle in S. In the nested case a further object T holds S's handle.
+def memberWord : ObjId := ([1], 0)
+def memberState : ObjId := ([1], 1)
+
+def encloseHandle (p dest : Place) (next : Pt) : Row Pt :=
+  .consume p fun h =>
+    match h with
+    | .owned x => .finish (.create .shared Owned.handles x dest next)
+    | _ => .outside "missing handle"
+
+def indirectWord (nested : Bool) : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((3, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret none) ],
+  [ fun a => if nested then .finish (.share ([1], 2) (v a "foreign") (1, 2))
+      else .finish (.atomicBegin memberState {} (1, 1)),
+    fun _ => .read ⟨.state memberState, []⟩ (handleOf fun w =>
+      .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.atomicEnd (1, 2))),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (2, 1)),
+    fun a => .read (v a "w") (handleOf fun w => .finish (.share w (v a "copy") (2, 2))),
+    fun a => encloseHandle (v a "copy") (v a "s") (2, if nested then 3 else 4),
+    fun a => encloseHandle (v a "s") (v a "t") (2, 4),
+    fun a => .read (v a "w") (handleOf fun w => .read ⟨.word w, []⟩ fun verdict =>
+      if heldSame (some verdict) (some (.owned (u8 0))) then
+        .finish (.scopeExit [] [(v a (if nested then "t" else "s"), Owned.handles),
+          (v a "w", Owned.handles)] (2, 5))
+      else .outside "outside claim"),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def beforeIndirect (nested : Bool) : List StrandId :=
+  [[], [], [1], [1], [1]] ++ (if nested then [[1]] else [])
+
+def indirectClaim : Bool :=
+  let c := indirectWord false
+  let sched := beforeIndirect false
+  let stop := sched ++ [[0], [0], [0]]
+  ((List.range (stop.length + 1)).all fun i =>
+    (afterSteps c takeAll (stop.take i)).any fun m =>
+      handlesCountedAt m && coveredInB verdictSites m) &&
+  ((afterSteps c takeAll sched).any fun m =>
+    (stepBy c takeAll.solo m [1]).isSome &&
+    heldSame (m.store.root? (.state memberState)) (some (.owned (.handle memberWord)))) &&
+  ((afterSteps c takeAll (sched ++ [[0], [0]])).any fun m =>
+    (m.strand? [0]).any fun st => st.holding == [memberState] && rowLocalB c takeAll m st) &&
+  (afterSteps c takeAll stop).any fun m =>
+    heldSame (m.store.root? (.word memberWord)) (some (.owned (u8 1))) &&
+      failsAt c takeAll stop [1] "outside claim"
+
+#guard indirectClaim
+#guard obligationsSoundB verdictJudges verdictSites (indirectWord false) takeAll 1
+#guard obligationsSoundB verdictJudges verdictSites (indirectWord true) takeAll 1
+
+-- Test the source before the outside control and confinement after it
+-- independently. A begun statement counts even before taking the state.
+def indirectSource (nested : Bool) : Bool :=
+  let c := indirectWord nested
+  (afterSteps c takeAll (beforeIndirect nested)).any fun m =>
+    (stepBy c takeAll m [0]).isSome && (m.strand? [0]).any fun st => !rowLocalB c takeAll m st
+
+def indirectPrivacy (nested : Bool) (outsideSteps : Nat) (kept : Bool) : Bool :=
+  let c := indirectWord nested
+  (afterSteps c takeAll (beforeIndirect nested ++ List.replicate outsideSteps [0])).any fun m =>
+    handlesCountedAt m && m.privateWord [1] (.word memberWord) == kept &&
+      sitesFaithfulAt verdictJudges verdictSites c m == kept
+
+#guard indirectSource false
+#guard indirectSource true
+#guard indirectPrivacy false 0 true
+#guard indirectPrivacy false 1 false
+#guard indirectPrivacy false 2 false
+#guard indirectPrivacy true 0 true
+#guard indirectPrivacy true 1 false
+
+-- An unrelated handle read cannot supply an atomic target. A real
+-- handle of the wrong kind cannot supply a shared state either.
+def beginFrom (kind : ObjKind) (right : Bool) : Script := ⟨[[
+  fun a => .finish (.create kind Owned.handles (u8 0) (v a "target") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 1) (v a "other") (0, 2)),
+  fun a => .read (v a (if right then "target" else "other")) fun _ =>
+    .finish (.atomicBegin firstObject {} (0, 3)),
+  fun _ => .finish (.atomicEnd (0, 4)), fun _ => .finish (.ret none)
+]]⟩
+
+def beginSource (kind : ObjKind) (right : Bool) : Bool :=
+  let c := beginFrom kind right
+  (afterSteps c {} [[], []]).any fun m =>
+    (stepBy c {} m []).isSome && rowsStayLocalAt c {} m == (right && kind == .shared)
+
+#guard beginSource .shared true
+#guard beginSource .shared false
+#guard beginSource .word true
+
 /-! ## A guard reads after its header, including on a retry -/
 
 -- The machine can use a claim on X to transfer the only handle of W.
