@@ -1366,6 +1366,32 @@ def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) → ∀ i ∈ a.heldSyms, val m' g' i = val m g i) ∧
     (∀ g0 rest, st'.frames = g0 :: rest → g' ∈ rest → val m' g' = val m g)
 
+/-- The subscript cells are lawful: a cell that says distinct offsets select
+distinct slots (`injective`) does so below a window's length whenever the
+length is at most the capacity, the form of part L3's `SlotMapInjective`. -/
+def LawfulSubscripts (tc : TypeCells Ty) : Prop :=
+  ∀ t, (tc.subscript t).injective = true → ∀ h c n, n ≤ c →
+    ∀ i k, i < n → k < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k
+
+/-- The `len` a storage value stores, its part 0 [WIN-1]. -/
+def storedLen : Owned → Option Nat
+  | .agg _ _ (.full (.int _ _ n) _) => some n.toNat
+  | _ => none
+
+/-- The cells of the type property table chapter 7 reads are lawful
+[TYPE-12]: the subscript cells (`LawfulSubscripts`); a type whose row gives a
+range kind, is paged or is a run of segments has an injective slot map, so
+that the elements a range, a page, a segment or `all` selects are distinct
+slots; and a segment's extent in a run of segments of [WIN-1]'s shape lies
+within its `len` [OP-4]. Part L3, which models the table, discharges it. -/
+def LawfulCells (tc : TypeCells Ty) : Prop :=
+  LawfulSubscripts tc ∧
+  (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
+  (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
+  (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
+    ∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
+      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n)
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
 meet and whose controls write results only over places that own nothing
@@ -1381,11 +1407,12 @@ a binding of its own (`namesFormed`) and which write no measure
 takes no parameter (`entryTakesNothing`), every step of a running frame
 realizes the frame's node under the valuation `val` gives the run's captured
 symbols there, every creation carries its type's walk
-(`CreationsWalkTheirType`), and each step keeps the values of the captured
-symbols the frames' agreement reads (`CapturesKept`). The valuation is given
-with the code, and parts L8 and L9 discharge `CapturesKept` as they do
-`ProvesHolds`; it is a conjunct here, beside the others every statement
-takes, so that every statement about runs has it. -/
+(`CreationsWalkTheirType`), each step keeps the values of the captured
+symbols the frames' agreement reads (`CapturesKept`), and the type cells it
+is judged under are lawful (`LawfulCells`). The valuation is given with the
+code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
+part L3 discharges `LawfulCells`. Each is a conjunct here, beside the others
+every statement takes, so that every statement about runs has it. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -1398,7 +1425,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
-  CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val
+  CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under

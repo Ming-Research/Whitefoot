@@ -41,6 +41,14 @@ import Whitefoot.SyntaxProof.SelectData
 import Whitefoot.SyntaxProof.Select
 import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
+import Whitefoot.SyntaxProof.DeliveryGrammar
+import Whitefoot.SyntaxProof.DeliveryBasics
+import Whitefoot.SyntaxProof.DeliveryShape
+import Whitefoot.SyntaxProof.DeliveryWalk
+import Whitefoot.SyntaxProof.DeliveryBlocks
+import Whitefoot.SyntaxProof.DeliveryLeaves
+import Whitefoot.SyntaxProof.DeliveryCore
+import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverseLex
