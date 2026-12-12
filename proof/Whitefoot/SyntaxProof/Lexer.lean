@@ -559,25 +559,26 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       cases hm : modeSuffix ((b :: bs).drop (m + 1)) with
       | none =>
         apply tokenStep (hr.cons hb)
-        have hd : (bs.take m).drop m = [] := by
-          simpa using dropCut bs m 0
+        have span : spanWhile isLowerCont (bs.take m) = m := spanTake _ _
+        have hd : (bs.take m).drop m = [] := by simp
         simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf, lower,
-          ↓reduceIte, spanTake, List.drop_succ_cons, hd, modeSuffix]
+          Bool.false_eq_true, ↓reduceIte, span, List.drop_succ_cons, hd, modeSuffix]
       | some k =>
         rw [List.drop_succ_cons] at hm
         obtain ⟨hs, he⟩ := modeSpec hm
+        change Step pos (b :: bs) (.token .opname (m + 1 + k))
         rw [Nat.add_right_comm m 1 k]
         apply tokenStep ((hr.append hs).cons hb)
         have span : spanWhile isLowerCont (bs.take (m + k)) = m := (spanSpec _ bs).2.2 k
         simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf, lower,
-          ↓reduceIte, span, List.drop_succ_cons, dropCut, he, Nat.add_right_comm m 1 k]
+          Bool.false_eq_true, ↓reduceIte, span, List.drop_succ_cons, dropCut, he, Nat.add_right_comm m 1 k]
     rw [ite_eq_right notLower]
     by_cases notUpper : isUpperByte b = true
     · have upper := notUpper
       rw [ite_eq_left upper]
-      apply tokenStep ((spanRun upperContAscii bs).cons hb)
+      apply tokenStep ((spanRun (p := isUpperCont) upperContAscii bs).cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
-        notLower, upper, ↓reduceIte, spanTake]
+        notLower, upper, Bool.false_eq_true, ↓reduceIte, spanTake]
     rw [ite_eq_right notUpper]
     by_cases notLabel : (b == 64) = true
     · have label := notLabel
@@ -588,12 +589,12 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         dsimp only
         split
         next hc =>
-          apply tokenStep (((spanRun lowerContAscii cs).cons (lowerAscii hc)).cons hb)
+          apply tokenStep (((spanRun (p := isLowerCont) lowerContAscii cs).cons (lowerAscii hc)).cons hb)
           rw [List.take_succ_cons]
           have nc := noComment (spanWhile isLowerCont cs + 1)
           rw [List.take_succ_cons] at nc
           simp only [formAt, utfAscii hb, h1, control, nc, nonspace, nonlf,
-            notLower, notUpper, label, hc, ↓reduceIte, spanTake]
+            notLower, notUpper, label, hc, Bool.false_eq_true, ↓reduceIte, spanTake] <;> rfl
         · exact True.intro
     rw [ite_eq_right notLabel]
     by_cases notDigit : isDigitByte b = true
@@ -601,7 +602,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       rw [ite_eq_left digit]
       apply tokenStep ((numericSpec b bs).1.cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
-        notLower, notUpper, notLabel, digit, ↓reduceIte, (numericSpec b bs).2]
+        notLower, notUpper, notLabel, digit, Bool.false_eq_true, ↓reduceIte, (numericSpec b bs).2]
     rw [ite_eq_right notDigit]
     by_cases notNeg : (b == 45 && (bs.head?.map isDigitByte |>.getD false)) = true
     · have neg := notNeg
@@ -609,13 +610,16 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       cases bs with
       | nil => simp at neg
       | cons c cs =>
-        have hc : isDigitByte c = true := (Bool.and_eq_true.mp neg).2
+        have hc : isDigitByte c = true := by
+          have h := neg
+          simp only [List.head?_cons, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
+          exact h.2
         apply tokenStep (((numericSpec c cs).1.cons (digitAscii hc)).cons hb)
         rw [List.take_succ_cons]
         simp only [List.head?_cons] at neg comment
         simp only [formAt, utfAscii hb, h1, control, List.head?_cons, comment,
           nonspace, nonlf, notLower, notUpper, notLabel, notDigit, neg,
-          ↓reduceIte, (numericSpec c cs).2]
+          Bool.false_eq_true, ↓reduceIte, (numericSpec c cs).2] <;> rfl
     rw [ite_eq_right notNeg]
     have noNeg (k : Nat) :
         ¬ (b == 45 && ((bs.take k).head?.map isDigitByte |>.getD false)) = true := by
@@ -635,9 +639,11 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           rcases oper with h | ⟨h, _⟩
           · exact .inl h
           · exact .inr ⟨h, by decide⟩
-      apply tokenStep ((spanRun lowerAscii bs).cons hb)
+      have hr : Run bs k := spanRun lowerAscii bs
+      have span : spanWhile isLowerByte (bs.take k) = k := spanTake _ _
+      apply tokenStep (hr.cons hb)
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
-        notLower, notUpper, notLabel, notDigit, noNeg, op, ↓reduceIte, spanTake]
+        notLower, notUpper, notLabel, notDigit, noNeg, op, Bool.false_eq_true, ↓reduceIte, span]
     rw [ite_eq_right notOper]
     have noOp (k : Nat) (hk : b ≠ 45 ∨ 0 < k) :
         ¬ (b == 43 || b == 42 || b == 47 || b == 37 ||
@@ -664,16 +670,19 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
           apply tokenStep ((hr.append hs).cons hb)
           have no := noOp (n + 1 + k) (.inr (by omega))
           have eq := replay k
+          have span : spanWhile isWordByte ((bs.drop (n + 1)).take k) = k := spanTake _ _
           simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
-            notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, chr,
-            ↓reduceIte, dropCut, spanTake, width]
+            notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq,
+            Bool.false_eq_true, ↓reduceIte]
+          rw [ite_eq_left chr, dropCut, span, width]
         next str =>
           apply tokenStep (hr.cons hb)
           have no := noOp (n + 1) (.inr (by omega))
           have eq := replay 0
           simp only [Nat.add_zero] at eq
           simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
-            notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, str, ↓reduceIte]
+            notLower, notUpper, notLabel, notDigit, noNeg, no, quote, eq, Bool.false_eq_true, ↓reduceIte]
+          rw [ite_eq_right str] <;> rfl
     rw [ite_eq_right notQuote]
     by_cases notCompound : compoundPunct.contains (asciiText ((b :: bs).take 2)) = true
     · have compound := notCompound
@@ -684,10 +693,10 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
       apply tokenStep hr
       have no := noOp 1 (.inr (by decide))
       have he : (b :: bs.take 1).take 2 = (b :: bs).take 2 := by
-        simp [List.take_succ_cons]
+        cases bs <;> rfl
       simp only [formAt, utfAscii hb, h1, control, noComment, nonspace, nonlf,
         notLower, notUpper, notLabel, notDigit, noNeg, no, notQuote,
-        he, compound, ↓reduceIte]
+        he, compound, Bool.false_eq_true, ↓reduceIte] <;> rfl
     · rw [ite_eq_right notCompound]
       split
       · exact True.intro
@@ -705,7 +714,7 @@ private theorem step (pos b : Nat) (bs : Bytes) : Step pos (b :: bs) (formAt pos
         have he : (b :: bs.take 0).take 2 = [b] := rfl
         simp only [formAt, utfAscii hb, h1, control, nc, nonspace, nonlf,
           notLower, notUpper, notLabel, notDigit, nn, no, notQuote, he,
-          noCompound, notBang, single, ↓reduceIte]
+          noCompound, notBang, single, Bool.false_eq_true, ↓reduceIte] <;> rfl
       · exact True.intro
 
 /-! ## From one step to a segment -/
