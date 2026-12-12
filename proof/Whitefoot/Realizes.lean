@@ -19,10 +19,11 @@ namespace Kernel
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- One access a node's step makes: its kind and the locations its place may
-be. -/
+be, with the first consumption of an in-place update identified [OP-12]. -/
 structure SAccess (Ty : Type) where
   kind : AccessKind
   locs : List (Loc Ty)
+  updateTarget : Bool
 
 /-- The location of a binding's whole value. -/
 def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
@@ -30,7 +31,7 @@ def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
 /-- A read of the binding a captured symbol is taken from. -/
 def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
   match b.syms.find? (·.1 == i) with
-  | some (_, x) => [⟨.read, [bindingLoc x]⟩]
+  | some (_, x) => [⟨.read, [bindingLoc x], false⟩]
   | none => []
 
 /-- Whether a location selects a range's elements rather than one place. -/
@@ -44,7 +45,7 @@ def Loc.elems (l : Loc Ty) : Bool :=
   | _ => false
 
 /-- A read of a descriptor word of the storage the locations select. -/
-def wordRead (ls : List (Loc Ty)) (w : Nat) : SAccess Ty := ⟨.read, ls.map (·.extend [.measure w])⟩
+def wordRead (ls : List (Loc Ty)) (w : Nat) : SAccess Ty := ⟨.read, ls.map (·.extend [.measure w]), false⟩
 
 /-- The reads resolving a written place makes, in order: the reference
 variable it reads through or the handle binding whose object's state it
@@ -54,8 +55,8 @@ storage before it. -/
 def resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
-    | some r, _ => [⟨.read, [bindingLoc r]⟩]
-    | none, .state h => [⟨.read, [bindingLoc h]⟩]
+    | some r, _ => [⟨.read, [bindingLoc r], false⟩]
+    | none, .state h => [⟨.read, [bindingLoc h], false⟩]
     | none, _ => []
   let (d, written) := writtenSteps c p
   head ++ (List.range written.length).flatMap fun n =>
@@ -74,8 +75,8 @@ def resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAcces
 or a consumption. -/
 def leafAccesses (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
   | .lit _ => []
-  | .use p .bare => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
-  | .use p .move => resolveAccesses c st p ++ [⟨.consume, resolve st p⟩]
+  | .use p .bare => resolveAccesses c st p ++ [⟨.read, resolve st p, false⟩]
+  | .use p .move => resolveAccesses c st p ++ [⟨.consume, resolve st p, false⟩]
 
 /-- The temporary a node's step puts a value in that its control releases. -/
 def tempName (kind : String) (i : Nat) : String := s!"${kind}{i}"
@@ -177,42 +178,43 @@ into its parameter, and a reference also into the binding that keeps the
 target the next activation is passed (`entryName`). The event is the node's
 at index `k`, which names its temporaries (`evTempReleases`). -/
 def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
-  | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
+  | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x], false⟩]
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
     let old : List (SAccess Ty) :=
       match targetJudgment c st' p with
-      | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" k)]⟩]
+      | .displaces => [⟨.read, resolve st' p, false⟩, ⟨.write, [bindingLoc (tempName "old" k)], false⟩]
       | _ => []
-    s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
+    s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p, false⟩]
   | .update p _ args _ =>
-    resolveAccesses c st p ++ [⟨if targetConsumed c p then .consume else .read, resolve st p⟩] ++
+    let take := targetConsumed c p
+    resolveAccesses c st p ++ [⟨if take then .consume else .read, resolve st p, take⟩] ++
       args.flatMap fun
         | .own l => leafAccesses c st l
         | .ref q => resolveAccesses c st q
   | .swap p q =>
     resolveAccesses c st p ++ resolveAccesses c st q ++
-      [⟨.read, resolve st p⟩, ⟨.read, resolve st q⟩, ⟨.write, resolve st p⟩, ⟨.write, resolve st q⟩]
-  | .read p => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
-  | .formRef r p => resolveAccesses c st p ++ [⟨.write, [bindingLoc r]⟩]
+      [⟨.read, resolve st p, false⟩, ⟨.read, resolve st q, false⟩, ⟨.write, resolve st p, false⟩, ⟨.write, resolve st q, false⟩]
+  | .read p => resolveAccesses c st p ++ [⟨.read, resolve st p, false⟩]
+  | .formRef r p => resolveAccesses c st p ++ [⟨.write, [bindingLoc r], false⟩]
   | .formRange r b lo hi =>
     match c.body.placeTy c.tc b with
-    | some t => resolveAccesses c st (b.extend [.range t lo hi]) ++ [⟨.write, [bindingLoc r]⟩]
+    | some t => resolveAccesses c st (b.extend [.range t lo hi]) ++ [⟨.write, [bindingLoc r], false⟩]
     | none => []
-  | .test p _ => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
-  | .branch p => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
-  | .selectRef p _ bs => resolveAccesses c st p ++ bs.map fun (x, _) => ⟨.write, [bindingLoc x]⟩
+  | .test p _ => resolveAccesses c st p ++ [⟨.read, resolve st p, false⟩]
+  | .branch p => resolveAccesses c st p ++ [⟨.read, resolve st p, false⟩]
+  | .selectRef p _ bs => resolveAccesses c st p ++ bs.map fun (x, _) => ⟨.write, [bindingLoc x], false⟩
   | .select l _ bs cov =>
-    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
-      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
+    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false⟩) ++
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false⟩ else [])
   | .destructure l bs cov =>
-    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
-      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)]⟩ else [])
+    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false⟩) ++
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false⟩ else [])
   | .call _ args _ _ tail =>
     (args.flatMap fun
       | .own l => leafAccesses c st l
       | .ref p => resolveAccesses c st p) ++
-    (if tail then (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)]⟩ else [])
+    (if tail then (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false⟩ else [])
   | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafAccesses c st)
   | .storeRef _ _ => []
   | .pop b x =>
@@ -220,19 +222,19 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
     let t := c.body.placeTy c.tc b
     resolveAccesses c st b ++
       [wordRead ls Layout.len, wordRead ls Layout.head, wordRead ls Layout.cap,
-       ⟨.consume, match t with
+       ⟨.consume, (match t with
          | some t => ls.map (·.extend [.part t .last])
-         | none => []⟩,
-       ⟨.write, [bindingLoc x]⟩, ⟨.write, ls.map (·.extend [.measure Layout.len])⟩]
+         | none => []), false⟩,
+       ⟨.write, [bindingLoc x], false⟩, ⟨.write, ls.map (·.extend [.measure Layout.len]), false⟩]
   | .share _ s _ => s.leaves.flatMap (leafAccesses c st)
   | .scopeExit _ => []
   | .transfer _ n =>
     (List.range n).flatMap fun i =>
-      ⟨.consume, [bindingLoc (tempName "arg" i)]⟩ ::
+      ⟨.consume, [bindingLoc (tempName "arg" i)], false⟩ ::
         match c.body.params[i]? with
-        | some (x, _, .ref) => [⟨.write, [bindingLoc x]⟩, ⟨.write, [bindingLoc (entryName x)]⟩]
-        | some (x, _, _) => [⟨.write, [bindingLoc x]⟩]
-        | none => [⟨.write, []⟩]
+        | some (x, _, .ref) => [⟨.write, [bindingLoc x], false⟩, ⟨.write, [bindingLoc (entryName x)], false⟩]
+        | some (x, _, _) => [⟨.write, [bindingLoc x], false⟩]
+        | none => [⟨.write, [], false⟩]
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
 in the state its predecessors leave. -/
@@ -846,12 +848,12 @@ def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState 
 the same kind, at a place one of the node's locations selects with each
 subscript below its base's `len` and each range's end at most it, by the
 values the symbols have (`Loc.boundedAt`) [OP-4, REF-4]. -/
-def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
+def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place) :
     List Access → List (SAccess Ty) → Bool
   | [], [] => true
   | a :: as, s :: ss =>
     a.kind == s.kind && s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act) &&
-      accessesMatch tc val st act as ss
+      accessesMatch tc val st act dest as ss
   | _, _ => false
 
 /-- Whether the releases a scope exit carries are, in order, the node's: at
@@ -1016,7 +1018,7 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
   let accs := RowEvent.accesses rows
   rows.all fun
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
-    | .access _ => true
+    | .access .. => true
 
 /-- The run-time resolution of a written place [REF-1]: the referent step
 through a local reference variable is replaced by what the variable holds, a
@@ -1271,7 +1273,7 @@ control, judged against the state `st0` on entry to the node. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  accessesMatch c.tc val st act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+  accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
 /-- Whether what a step leaves is what its node gives: the references it

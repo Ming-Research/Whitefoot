@@ -116,7 +116,7 @@ theorem own_execRow_extends {P : Type} (r : StrandReach) (row : Row P) :
     split at h <;> first
       | exact (ih _ _ _ _ _ _ h).elim fun more hm => ⟨_, hm.trans (List.append_assoc _ _ _)⟩
       | cases h
-  | consume p k ih =>
+  | takeValue p mark k ih =>
     intro s acc s' evs c h
     simp only [execRow] at h
     split at h <;> first
@@ -146,7 +146,8 @@ theorem own_execRow_extends {P : Type} (r : StrandReach) (row : Row P) :
 satisfies `Q`. -/
 inductive RowFinishes {P : Type} (Q : Control P → Prop) : Row P → Prop
   | read (p : Place) (k : Held → Row P) : (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.read p k)
-  | consume (p : Place) (k : Held → Row P) : (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.consume p k)
+  | consume (p : Place) {mark : Bool} (k : Held → Row P) :
+      (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.takeValue p mark k)
   | write (p : Place) (v : Held) (next : Row P) : RowFinishes Q next → RowFinishes Q (.write p v next)
   | claim (p : Place) (update : Held → Option Held) (k : Held → Row P) :
       (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.claim p update k)
@@ -159,7 +160,7 @@ theorem RowFinishes.mono {P : Type} {Q Q' : Control P → Prop} {row : Row P} (h
     (f : ∀ c, Q c → Q' c) : RowFinishes Q' row := by
   induction h with
   | read p k _ ih => exact .read p k ih
-  | consume p k _ ih => exact .consume p k ih
+  | consume p mark k _ ih => exact .consume p k ih
   | write p v next _ ih => exact .write p v next ih
   | claim p u k _ ih => exact .claim p u k ih
   | outside why => exact .outside why
@@ -176,7 +177,7 @@ theorem own_execRow_finishes {P : Type} {Q : Control P → Prop} (r : StrandReac
     split at h <;> first
       | exact ih _ h
       | cases h
-  | consume p k _ ih =>
+  | consume p mark k _ ih =>
     intro s acc s' evs c h
     simp only [execRow] at h
     split at h <;> first

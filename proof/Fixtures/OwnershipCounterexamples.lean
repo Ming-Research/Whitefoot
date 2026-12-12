@@ -107,7 +107,7 @@ def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
     evs.any fun
       | .refBind (.binding a _) _ _ => a != f.act
       | .refBind .. => true
-      | .access _ => false
+      | .access .. => false
   | _ => false
 
 /-- The first node at which a run's step does not realize its node. -/
@@ -3038,6 +3038,24 @@ def swappedUpdateArgs : Lowered :=
 #guard realizedThroughout (checkRun updateRuns.low)
 #eval expectEq "swappedUpdateArgs' first unrealized step" (firstUnrealized swappedUpdateArgs)
   (some "function 0 node 2: what it leaves")
+
+/-- Keep the two real consumptions and their static locations fixed.
+Change only the marks, or only the destination supplied for comparison.
+The latter isolates this check from the control's location check. -/
+def updateAccessChecks : Option (List Bool) := do
+  let (m, f, .ok _ evs ctl) ← stepAt updateRuns.low (0, 2) | none
+  let some (c, st, node) := nodeAt? cells updateRuns.low.prog updateRuns.low.pr 0 2 | none
+  let [a, b] := RowEvent.accesses evs | none
+  guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
+    a.place != b.place && ctl.pendingDest == some a.place)
+  let check := fun (x y : Bool) (dest : Option Place) =>
+    accessesMatch cells (valOf [] f.act) m.store f.act dest
+      [{ a with updateTarget := x }, { b with updateTarget := y }] (nodeAccesses c st node.evs)
+  return [check true false ctl.pendingDest, check false false ctl.pendingDest,
+    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)]
+
+#eval expectEq "update marks (original, missing, extra, misplaced, wrong destination)"
+  updateAccessChecks (some [true, false, false, false, false])
 
 /-! ### An atomic update of a place a reference names
 
