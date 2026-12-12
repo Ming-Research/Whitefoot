@@ -453,6 +453,28 @@ compare the inequality for the same table height proved with variable
 sizes and then instantiated, including the time for the equations that
 expose the sizes. Keep this separation only if the sum falls.
 
+Run 48966744482 (`a6330d1f0`, EPYC 9V45) timed both forms in the
+same modules, again with `Elab.async` off. The previous `missing_lt_fuel`,
+`eofIndex_lt` and `last_symbol` took 14,394, 3,160 and 2,270 ms (19.824 s
+in all). The general inequality took 11 ms, `fuel_eq` and `width_eq`
+10,831 and 2,339 ms, and the three proofs using them 14, 8 and 8 ms
+(13.211 s in all). The separation stays. In the same run `#ms` in
+`TablesFirstCheck.lean` timed the five kernel checks with `List.drop`.
+
+| FIRST helpers | FIRST | FOLLOW helpers | FOLLOW | Arms |
+| ---: | ---: | ---: | ---: | ---: |
+| 315 ms | 2,861 ms | 386 ms | 4,457 ms | 9,030 ms |
+
+Run 48966746761 without instrumentation (EPYC 7763) rebuilt 60 of
+301 modules in 95.1 s of 100 s. To compare whole builds on the same
+machine, time main from nothing and then either the branch twice from
+independent copies of that build or the branch from nothing. Compare
+the largest added time from nothing and the largest total over main's
+build with each CPU column, scaling both by the ratio of recorded
+main times from nothing. Add only the former to the column's slowest
+recorded build from nothing. A projected overrun in either row goes
+to the owner.
+
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
 `Delivery.lean`, which much of the library imports; its first form edited
