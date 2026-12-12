@@ -324,3 +324,48 @@ changed verdict. Do not add savings from separate experiments.
 These are small trials of feasibility. A successful screen still needs
 ordinary hosted jobs and both scopes of full rounds, with control and
 candidate order reversed and CPU models reported.
+
+## Two different receipt checks
+
+The 393 s [receipt job](https://github.com/Ming-Research/Whitefoot/actions/runs/48544058185/job/149143637547)
+on EPYC 9V74 took 155.60 s to build and 220.86 s to test. At those
+build and other costs, over 93 s would have to come out of the test
+for this job to fit. Both directions of its walk use the **same** cache.
+
+The slowest test of `rest` in the two narrower rounds where that job
+reached 300 s was instead
+`receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths`.
+It uses a pair of directories per accepted case, copies only receipts
+and requires no fresh analysis under the new display paths. It already
+distributes cases across workers (`compiler/tests/receipt_coverage/mod.rs`).
+On EPYC 7763 the
+[309 s job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233822)
+took 133.32 s to build and 160.79 s to test, including 64.227 s for
+this test. The
+[306 s job](https://github.com/Ming-Research/Whitefoot/actions/runs/48529715889/job/149093926902)
+took 150.25 s to build and 136.68 s to test, including 63.188 s for
+it. Both times the second walk part ran on Xeon 6975P-C and took
+under 171 s for its group stage (jobs 147317233787 and 149093926817).
+Moving the independent test to a walk part with the case selector
+cleared is worth comparing. Its seconds overlap other tests now, so
+subtracting them from `rest` would overstate what is known.
+
+### Can single-source checks share the warmed cache? Criteria before running
+
+Keep the reverse walk serial. Compare the forward walk in manifest order
+with processing each contiguous stretch of single-source cases on
+available workers and reading back results in manifest order. Leave
+module programs in place, alone, because the module path also uses
+cached interface and composition verdicts (`compiler/src/driver.rs`).
+The single-source path through `check_with_cache` uses proof receipts.
+A new receipt can affect what a later case sees.
+
+Use a fresh shared cache per arm on the same hosted executable, serial
+first. Measure the two directions separately. Reject parallel work on a
+stretch if either arm records any receipt on that stretch, or if the
+declared source verdict, span, ordered diagnostics, number of checks,
+reuse, recording or miss counts disagree. Reject it as a speedup if
+the time for both directions together fails to fall. Charge the same
+build to each arm, reporting whether that sum alone reaches 300 s.
+This screen cannot establish an order-independent result for future
+cases or measure the effect of changing build settings.
