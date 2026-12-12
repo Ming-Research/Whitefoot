@@ -3973,4 +3973,72 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
 #guard offsetRead offsetCells "Slots<u64>" (storage 1 1 0 [none]) 1 true
 #guard offsetRead offsetCells "Triple" (strct [u 1, u 1, u 0]) 0 true
 
+/-! ## A result destination on a self-tail transfer
+
+The call captures its arguments and never returns into x. Its successor
+is the transfer. The exit is in the row of the call. -/
+
+def tailDestination : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)], result := some "u64",
+      nodes := [
+        nd [.call 0 [] [] (some "x") true, .scopeExit [["x"]]] [1],
+        nd [.transfer 0 0] []] }] }
+
+#guard premisesHold tailDestination
+#guard tailCallsTransfer tailDestination.prog
+#guard realizedThroughout (checkRun tailDestination)
+#guard releasedAt tailDestination (0, 0) == [Place.binding oneAct "x"]
+#guard releasesEmptyPlace tailDestination (0, 0)
+
+/-! ## A rebinding and a slice in one row
+
+The first element is common to the old and new ranges. The second belongs
+only to the new range. The lowering reads the binding after the first
+write, while boundRefsHeld resolves the written base in the initial store.
+Compare just the formation step and its facts. -/
+
+def sliceAfterRebind (hi : Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("r", "Range<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRange "r" (B "a") 0 1] [2],
+        nd [.formRange "r" (B "a") 0 2, .formRange "s" (via "r") 0 hi] [3],
+        nd [.scopeExit [["a", "r", "s"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 1 (B "a")), (0, .leLen 2 (B "a")),
+      (0, .leLen hi (at_ "a" [.range "Array<u64>" 0 2]))] }
+
+#guard premisesHold (sliceAfterRebind 1)
+#guard factsHoldAt (sliceAfterRebind 1) (· == 2)
+#guard rangeLenAfter (sliceAfterRebind 1) (0, 2) "s" == some 1
+#guard firstUnrealized (sliceAfterRebind 1) == none
+#guard premisesHold (sliceAfterRebind 2)
+#guard factsHoldAt (sliceAfterRebind 2) (· == 2)
+#guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
+#guard firstUnrealized (sliceAfterRebind 2) == some "function 0 node 2: what it leaves"
+
+/-! ## The subscript cell a reference formation uses
+
+At a head of 1 the first element is in slot 1. Only the tag of the
+subscript changes. The formation names a u64 in either case. -/
+
+def ringFormation (tag : T) : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit ringHeadOne))] [1],
+        nd [.formRef "r" (at_ "w" [.index tag 0])] [2],
+        nd [.scopeExit [["w", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold (ringFormation "Ring<u64>")
+#guard realizedThroughout (checkRun (ringFormation "Ring<u64>"))
+#guard ((checkRun (ringFormation "Ring<u64>")).of "FrameAgrees").isEmpty
+#guard premisesHold (ringFormation "Slots<u64>")
+#guard realizedThroughout (checkRun (ringFormation "Slots<u64>"))
+#guard ((checkRun (ringFormation "Slots<u64>")).of "RowEventsAgree").head? == some "function 0 node 1"
+#guard ((checkRun (ringFormation "Slots<u64>")).of "FrameAgrees").head? == some "function 0 node 2"
+
 end OwnCounter

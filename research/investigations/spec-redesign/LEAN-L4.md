@@ -1422,6 +1422,40 @@ stuck (`stepRealizes`). A failed shape, typing, bound or program premise
 would rule the instance out. Compare with an ordinary window with the
 same length and capacity and its slot filled.
 
+Run [48964659302](https://github.com/Ming-Research/Whitefoot/actions/runs/48964659302)
+of the proof check on `b2f1b2ed4` passed the guards in
+`proof/Fixtures/OwnershipCounterexamples.lean`. These are instances of
+the executable model, not examples of Whitefoot source programs.
+
+| Instance | What the guards observed |
+| --- | --- |
+| `repeatedExit` | The exit releases the same live binding twice. |
+| `repeatedCover` | The two entries for field 0 of one destructuring both release the same temporary. |
+| `reusedShell` | The release of the sibling is followed by two releases of the root, the old shell's and the new owner's. |
+| `missingSibling` | The sibling and shell are distinct, but a release selects an empty place. |
+| `offsetRead`, ordinary window | The read selects the occupied slot 0 and the row succeeds. |
+| `offsetRead`, successor map | The fitting window has length and capacity 1. Offset 0 selects slot 1 and the read is stuck. |
+| `offsetRead`, three words | The three fields of a fitting struct give a descriptor but it has no slots. Offset 0 selects an empty place and the read is stuck. |
+
+For the exits the program checks and every step's realization hold. All
+the places in each repeated list are occupied at row end. The instances
+have no positive queries, no calls and one strand. For each read the
+program and row checks use the indicated cells. The sole positive query
+holds at the read, the subscript is bounded, and `stepsTyped` accepts it.
+Both offset maps are injective and the test cells have no segments.
+`windowShapedExcept` checks the slots *in* the capacity, while
+`LawfulSubscripts` asks only about equal outputs. Independently,
+`stepsTyped` compares the step's tag with the base type but never asks
+whether the base has an element type [OP-4].
+
+Three further comparisons separate the premises. Does a tail call with
+a result destination actually fill it before the exit? Does rebinding a
+range and slicing it in one row give a realized short slice, or does the
+row fail realization? Compare a slice common to both ranges with one
+that needs the new elements. Finally, does a formation at a ring subscript
+tagged with the wrong storage type meet the step premises yet lose the
+frame's fit? Compare with the same formation using the ring's own cell.
+
 ## Block E's proofs, left to two items
 
 By the owner's answer to item 818's question `split`, item 818 merges the
