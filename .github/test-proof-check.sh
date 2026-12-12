@@ -420,8 +420,10 @@ unicode_import() {
     timed_model 16
     mv "$tree/proof/M02.lean" "$tree/proof/M01℘.lean"
     mv "$tree/proof/M05.lean" "$tree/proof/all℘.lean"
-    time_pairs 1 'M01℘' 'all℘'
-    module M03.lean 'M01℘' M04 'all℘'
+    mv "$tree/proof/M06.lean" "$tree/proof/℘.lean"
+    time_pairs 1 'M01℘' 'all℘' '℘'
+    # Lake consumes the `all` prefix in its header parser and schedules ℘.
+    printf 'module\nimport M01℘\nimport all℘\nimport M04\n' > "$tree/proof/M03.lean"
     keep_timed "$name"
     edit_modules "$edited"
     check_estimate "$name" "$kind" "$rebuilt" 1 16 \
@@ -430,7 +432,8 @@ unicode_import() {
 timing_case unicode_import unicode-name 'M01℘' wide 2 'wide by estimated time'
 timing_case unicode_import unicode-prefix M01 narrow 1 'narrow by count and estimated time'
 timing_case unicode_import after-unicode M04 wide 2 'wide by estimated time'
-timing_case unicode_import keyword-prefix 'all℘' wide 2 'wide by estimated time'
+timing_case unicode_import keyword-dependency '℘' wide 2 'wide by estimated time'
+timing_case unicode_import keyword-prefix 'all℘' narrow 1 'narrow by count and estimated time'
 
 full_chain() {
     local index predecessor name
