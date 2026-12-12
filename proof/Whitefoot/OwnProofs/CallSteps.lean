@@ -1653,7 +1653,7 @@ private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
   have eq : u = a := ht.storageAt (a := a) hs rfl hp
   subst a
   obtain ⟨e, he⟩ := ht.element hs rfl hp
-  obtain ⟨hinj, hbound⟩ := hl.2.2.2.2.1 u (segmented_base (n := n) hr (.inr ⟨k, hs⟩))
+  obtain ⟨hinj, hbound, _⟩ := hl.2.2.2.2.1 u (segmented_base (n := n) hr (.inr ⟨k, hs⟩))
   cases hd : descriptor store q with
   | none =>
     obtain ⟨w, hg, _⟩ := h.toTargetAt.value
@@ -1940,10 +1940,7 @@ private theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa
     have name (g : Holder Ty) : (mark g).name = g.name := by unfold mark; split <;> rfl
     have same (g : Holder Ty) : (mark g).targets = g.targets := by unfold mark; split <;> rfl
     change ((a.holders.map mark).find? (·.name == x)).map Holder.targets = _
-    induction a.holders with
-    | nil => rfl
-    | cons g gs ih =>
-      cases eq : g.name == x <;> simp [List.find?, name, eq, same, ih]
+    simp [Function.comp_def, name, same]
 
 private theorem EarlierSources.consume {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (p : RPlace Ty) : EarlierSources sa (consumeEffect c a p) := by
@@ -2009,7 +2006,8 @@ private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     subst g
     have miss : y.targets.any (invalidates (staticRel c) (.write w)) = false := by
       simpa [hv] using no
-    exact ⟨hy, fun l hl => List.any_eq_false.mp miss l hl⟩
+    refine ⟨hy, fun l hl => ?_⟩
+    simpa [invalidates, staticRel] using List.any_eq_false.mp miss l hl
 
 /-- Keep the distinction between a primitive store and a structural
 write when reading the caller's validity test. -/
@@ -2725,14 +2723,14 @@ private theorem referenceBeforeRow {reach : StrandReach} {row : Row P} {ctl : Co
     · exact old
     · cases eq
       exact (quiet (mem _ (by simp [RowEvent.ofWrite, root, path, targets]))).elim
-  | @claim _ _ _ _ access _ value _ ha _ _ _ put =>
+  | @claim _ _ _ _ _ _ value _ ha _ _ _ put =>
     cases value with
     | none => cases put; exact now
     | some w =>
       rcases referenceBeforePut put now targets with old | ⟨_, _, eq⟩
       · exact old
       · cases eq
-        have no := claims access _ (mem _ List.mem_cons_self) (by rw [ha])
+        have no := claims a _ (mem _ List.mem_cons_self) (by rw [ha])
         exact (Option.noConfusion (no.symm.trans targets))
 
 section
