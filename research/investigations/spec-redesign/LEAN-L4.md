@@ -2364,16 +2364,17 @@ omission for a covered re-slice is absent. The same-length comparisons
 test whether the record also preserves order and base [REF-1, REF-4].
 
 On `b2befae94`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49010567750/job/150748457231)
-accepted all four rows at node 4. The three changed rows failed the
-fixture's expected rejection. In each row the second write repeated
-the first and the final store passed `boundRefsHeld`. The static cover
-admitted all three changes.
+failed because `refBindsMatch` accepted all four rows at node 4.
+In each row the second write repeated the first and the final store
+passed `boundRefsHeld`. The static cover admitted all three changes.
 
 `refBindsMatch` now keeps the selection of each formation alongside
 the event prefix used for its static check. Both the record check and
 the final store check use `eventRefs` to resolve each event against the
-preceding bindings. Comparing every named write with its selection
-checks the base and element order even when the length is unchanged.
+preceding bindings. On `5bf345c80`, [the same four cases](https://github.com/Ming-Research/Whitefoot/actions/runs/49011294651/job/150750992073)
+passed. The faithful row realized every step. Each changed row first
+failed at node 4, including the two that kept the original length.
+All four final stores still passed `boundRefsHeld`.
 
 #### A slice written directly in an argument
 
