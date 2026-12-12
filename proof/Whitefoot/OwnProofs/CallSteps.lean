@@ -528,7 +528,8 @@ private structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root 
   owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
   reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v
+    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v ∧
+      (v.base.isNone || (tc.rangeElem? t).isSome) = true
 
 variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Option Ty}
   {b : Body Ty} {args : List (String × Held)} {t : Ty} {v : Held}
@@ -552,7 +553,8 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
     ArgumentValues tc (bindArgs store act args) rt' b args := by
   refine ⟨h.owned, ?_⟩
   intro x t hp v hv
-  have hr := h.reference x t hp v hv
+  obtain ⟨hr, hk⟩ := h.reference x t hp v hv
+  refine ⟨?_, hk⟩
   cases v with
   | owned _ => exact False.elim hr
   | ref q => exact TargetAt.bind hr ha args ht
@@ -571,14 +573,27 @@ private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     obtain ⟨_, _, _, hs⟩ := h
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).present)
 
-private theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v) :
+omit [DecidableEq Ty] in
+private theorem rangeElem_eq {t e : Ty} (he : tc.rangeElem? t = some e) :
+    tc.elem t = some e := by
+  unfold TypeCells.rangeElem? at he
+  split at he
+  · cases he
+  · exact he
+
+private theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v)
+    (hk : (v.base.isNone || (tc.rangeElem? t).isSome) = true) :
     selFitsExcept tc store [] t v.sel? = true := by
   cases v with
   | owned _ => exact False.elim h
   | ref q => exact TargetAt.fits h
   | range _ es =>
     obtain ⟨_, e, he, hs⟩ := h
-    simp only [Held.sel?, selFitsExcept, he]
+    have hr : tc.rangeElem? t = some e := by
+      cases hr : tc.rangeElem? t with
+      | none => simp [Held.base, hr] at hk
+      | some _ => exact (rangeElem_eq hr).symm.trans he
+    simp only [Held.sel?, selFitsExcept, hr]
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).fits)
 
 private theorem ReferenceAt.typed (h : ReferenceAt tc store rt t v) :
@@ -622,12 +637,12 @@ private theorem reference_of_holder {val : Valuation} {tr : History} {a : AState
     subst ts
     have hok : rangeHeldOk (.binding act h.name, .range base es) = true :=
       List.all_eq_true.mp hr _ (ov_root?_mem hw)
-    cases ht' : tc.elem t with
+    cases ht' : tc.rangeElem? t with
     | none => simp [Held.sel?, selFitsExcept, ht'] at hf
     | some e =>
       simp only [Held.sel?, selFitsExcept, ht'] at hf
-      simp only [ht'] at hty
-      refine ⟨hok, e, ht', fun q hq => ?_⟩
+      simp only [rangeElem_eq ht'] at hty
+      refine ⟨hok, e, rangeElem_eq ht', fun q hq => ?_⟩
       exact ⟨List.all_eq_true.mp hp q hq, List.all_eq_true.mp hf q hq, List.all_eq_true.mp hty q hq⟩
 
 /-- A passed range retains its base even when the element list is empty.
@@ -664,7 +679,7 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
         have hmem : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw') (fun e => e.symm ▸ hc)
         have heq := Option.some.inj ((h.lookup hm).symm.trans (h.lookup hmem))
         subst v
-        have hr := hv.reference y t hp w hw'
+        have hr := (hv.reference y t hp w hw').1
         constructor
         · have hout : (w.targets.getD []).all (outsideAct act) = true := by
             apply List.all_eq_true.mpr
@@ -705,7 +720,8 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
     | own => simp
     | ref =>
       obtain ⟨v, hm, hc, _⟩ := entry_pair h.names h.copies hp
-      have hf := (hv.reference x t hp v hm).fits
+      obtain ⟨href, hk⟩ := hv.reference x t hp v hm
+      have hf := href.fits hk
       have he : rootSel (bindArgs store act args) act (.refParam x) = v.sel? := by
         rw [rootSel, h.lookup hc]
         cases v <;> rfl
@@ -731,7 +747,7 @@ private theorem EntryBindings.typed (h : EntryBindings b store act args)
       | ref =>
         have hm := List.mem_of_getElem? hp
         obtain ⟨v, hx, hc, _⟩ := entry_pair h.names h.copies hm
-        have ht := (hv.reference x t hm v hx).typed
+        have ht := (hv.reference x t hm v hx).1.typed
         rw [Bool.and_eq_true, Bool.or_eq_true]
         refine ⟨.inr ?_, ?_⟩
         · rw [h.lookup hc]
@@ -741,7 +757,7 @@ private theorem EntryBindings.typed (h : EntryBindings b store act args)
     intro g hg
     obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
     obtain ⟨v, hx, _, _⟩ := entry_pair h.names h.copies hp
-    have ht := (hv.reference x t hp v hx).typed
+    have ht := (hv.reference x t hp v hx).1.typed
     simp only [param_decl h.distinct hp, h.lookup hx]
     cases v <;> exact ht
 
@@ -764,10 +780,10 @@ private theorem EntryBindings.agree (h : EntryBindings b store act args)
   obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
   obtain ⟨v, ts, hx, hts, hroot, _, hvalid, hloc⟩ :=
     entry_reference tc val m s act store hr h.distinct h.names h.copies hp
-  have href := hv'.reference x t hp v hx
+  obtain ⟨href, hk⟩ := hv'.reference x t hp v hx
   have he := href.present
   rw [hts] at he
-  have hf := href.fits
+  have hf := href.fits hk
   simp [hroot, hts, hloc, hvalid, heldFits, param_decl h.distinct hp, hf] at he ⊢
   exact he
 
@@ -873,15 +889,18 @@ private theorem single_not_range {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
 private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
     (hv : ReferenceAt c.tc store rt u v) (h : SelectedArgument c val st store act sa p v)
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
-  simp only [tyAgrees, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ht
-  rcases ht with rfl | ⟨⟨hr, _⟩, he⟩
-  · exact hv
+  by_cases hr : p.formsRange = true
+  case neg =>
+    simp only [tyAgrees, if_neg hr, beq_iff_eq] at ht
+    subst t
+    exact hv
+  simp only [tyAgrees, if_pos hr, Bool.and_eq_true, beq_iff_eq] at ht
   cases v with
   | owned _ => exact False.elim hv
   | ref q => exact False.elim (single_not_range (q := q) (resolvePlace_concrete h.selected) hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
-    exact ⟨hok, e, he.symm.trans hu, hall⟩
+    exact ⟨hok, e, rangeElem_eq (ht.2.symm.trans hu), hall⟩
 
 private theorem fold_prefix {α β : Type} (step : α → β → Option α)
     (xs : List β) (root : Option α) {a : α}
@@ -1505,22 +1524,14 @@ a list of already selected elements, never to a descriptor read. -/
 private theorem TypedArgument.storageAt {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) : u = a := by
-  have check := List.all_eq_true.mp ht.storage n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  have hprev :
-      (match (p.take n).steps.getLast? with
-       | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
-       | _ => false) = false := by
-    have hnr := single_not_range hp.selection
-    unfold RPlace.formsRange at hnr
-    revert hnr
-    cases (p.take n).steps.getLast? with
-    | none => simp
-    | some prev => cases prev <;> simp
-  cases s <;> simp [StepR.baseTy?] at hb
-  all_goals
-    subst a
-    simp only [hs, hp.type, Bool.or_eq_true, beq_iff_eq, Option.some.injEq] at check
-    exact check.resolve_left (fun h => Bool.false_ne_true (hprev.symm.trans h))
+  have slot : s.isSlot = true := by
+    cases s <;> simp [StepR.baseTy?] at hb <;> rfl
+  have useSlot : p.steps.any StepR.isSlot = true :=
+    List.any_eq_true.mpr ⟨s, List.mem_of_getElem? hs, slot⟩
+  have check := (slot_path_typed ht.storage useSlot).2 n (List.getElem?_eq_some_iff.mp hs).1
+  obtain ⟨w, hw, _, hbase⟩ := slot_base_typed check hs hb
+  exact (Option.some.inj (hp.type.symm.trans hw)).trans
+    (hbase.resolve_left (single_not_range hp.selection))
 
 private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.field i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
@@ -1594,7 +1605,7 @@ private theorem range_injective (hl : LawfulCells c.tc) (hr : rangeRejection c s
   unfold rangeRejection at hr
   have chk := List.findSome?_eq_none_iff.mp hr j
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
-  apply hl.2.1 a
+  apply hl.2.2.1 a
   intro hh
   simp [hj, hh] at chk
 
@@ -1602,7 +1613,7 @@ omit [DecidableEq Ty] in
 private theorem page_injective (hl : LawfulCells c.tc) (hr : selectorRejection c p = none)
     (hs : p.steps[n]? = some (.page a k)) : (c.tc.subscript a).injective = true := by
   have chk := List.findSome?_eq_none_iff.mp hr _ (step_written (c := c) hs (by simp))
-  apply hl.2.2.1 a
+  apply hl.2.2.2.1 a
   by_cases h : 0 < c.tc.pageSize a
   · exact h
   · simp [h] at chk
@@ -1649,7 +1660,7 @@ private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
   have eq : u = a := ht.storageAt (a := a) hs rfl hp
   subst a
   obtain ⟨e, he⟩ := ht.element hs rfl hp
-  obtain ⟨hinj, hbound⟩ := hl.2.2.2.1 u (segmented_base (n := n) hr (.inr ⟨k, hs⟩))
+  obtain ⟨hinj, hbound⟩ := hl.2.2.2.2.1 u (segmented_base (n := n) hr (.inr ⟨k, hs⟩))
   cases hd : descriptor store q with
   | none =>
     obtain ⟨w, hg, _⟩ := h.toTargetAt.value
@@ -1766,7 +1777,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       have eq : u = a := ht.storageAt (a := a) hs rfl hp
       subst a
       obtain ⟨e, he⟩ := ht.element hs rfl hp
-      have hinj := (hl.2.2.2.1 u (segmented_base (n := n) hsel (.inl hs))).1
+      have hinj := (hl.2.2.2.2.1 u (segmented_base (n := n) hsel (.inl hs))).1
       cases hd : descriptor store q with
       | none => simp [selStep, hd] at hx
       | some d =>
@@ -1820,7 +1831,8 @@ end
 private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
     (sa : AState Ty) (t : Ty) (v : Held) : Arg Ty → Prop
   | .own _ => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
-  | .ref p => SelectedArgument c val st store act sa p v
+  | .ref p => SelectedArgument c val st store act sa p v ∧
+      (v.base.isNone || (c.tc.rangeElem? t).isSome) = true
 
 omit [DecidableEq Ty] in
 private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg Ty} {v : Held}
@@ -1858,8 +1870,8 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
             · cases hm.1
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
-            obtain ⟨⟨⟨⟨hl, hb⟩, hv⟩, hs⟩, _⟩ := hm
-            refine ⟨?_, hb, hv, ?_⟩
+            obtain ⟨⟨⟨⟨⟨hk, hl⟩, hb⟩, hv⟩, hs⟩, _⟩ := hm
+            refine ⟨⟨?_, hb, hv, ?_⟩, hk⟩
             · cases he : v.targets with
               | none => simp [he] at hl
               | some ts =>
@@ -2141,7 +2153,8 @@ private theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b arg
       (match mode with
        | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
        | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
-           TypedArgument c t p ∧ SelectedArgument c val st store act sa p v) := by
+           TypedArgument c t p ∧ SelectedArgument c val st store act sa p v ∧
+           (v.base.isNone || (c.tc.rangeElem? t).isSome) = true) := by
   obtain ⟨v, hx, hv⟩ := hb.position hk
   refine ⟨v, hx, ?_⟩
   have ht : (b.params.map (·.2.1))[k]? = some t := by simp only [List.getElem?_map, hk, Option.map_some]
@@ -2272,10 +2285,10 @@ private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args
     exact ⟨w, hm, hf⟩
   · intro x t hp v hv
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
-    obtain ⟨w, hm, i, p, _, ha, ht, hs⟩ := h.atParam hb hk
+    obtain ⟨w, hm, i, p, _, ha, ht, hs, kind⟩ := h.atParam hb hk
     have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hv))
     subst w
-    exact h.reference hl roots constants ha ht hs
+    exact ⟨h.reference hl roots constants ha ht hs, kind⟩
 
 /-- A substituted row keeps the position in the written argument list,
 even on an update where the first parameter has no written argument. -/
@@ -2301,7 +2314,7 @@ private theorem CheckedCall.rowActual (h : CheckedCall c val st store act sa b a
       (bindArgs store fresh args).root? (.binding fresh (entryName e.path.param)) = some v := by
   obtain ⟨t, ht⟩ := hp
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
-  obtain ⟨v, hm, i, p, rfl, hi, hty, hs⟩ := h.atParam hb hk
+  obtain ⟨v, hm, i, p, rfl, hi, hty, hs, _⟩ := h.atParam hb hk
   obtain ⟨w, hw, hc, _⟩ := entry_pair hb.names hb.copies ht
   have eq := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm))
   subst w
@@ -2558,11 +2571,7 @@ private theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Pr
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some ev) :
     evTyped tc prog fn b ev = true := by
-  unfold callsTyped at ht
-  have hf := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
-  simp only [hb] at hf
-  have hnode := List.all_eq_true.mp hf node (List.mem_of_getElem? hn)
-  exact List.all_eq_true.mp hnode ev (mem_last_event he)
+  exact (callsTyped_at ht hb (List.mem_of_getElem? hn) (mem_last_event he)).1
 
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
@@ -2967,7 +2976,7 @@ private theorem RefsBelow.actuals (h : RefsBelow n st) (ha : act.2 < n)
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
             refine ⟨?_, hm.2⟩
-            have hl := hm.1.1.1.1
+            have hl := hm.1.1.1.1.2
             cases ht : v.targets with
             | none => simp [ht] at hl
             | some qs =>
@@ -3042,7 +3051,7 @@ private theorem CheckedCall.basesOutside {c : Ctx Ty} {store : Store} {sa : ASta
     BasesOutside b fresh args := by
   intro x t ht base es hv
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
-  obtain ⟨w, hw, _, _, _, _, _, hs⟩ := h.atParam hb hk
+  obtain ⟨w, hw, _, _, _, _, _, hs, _⟩ := h.atParam hb hk
   have he := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hv))
   subst w
   obtain ⟨_, _, _, _, hl⟩ := hs.location
@@ -3507,7 +3516,7 @@ private theorem selected {sel : Option Sel} (hs : SelectionBelow n sel) (tc : Ty
     | one q => exact h.fit (q := q) hs tc holes t
     | elems b es =>
       simp only [selFitsExcept]
-      cases tc.elem t with
+      cases tc.rangeElem? t with
       | none => rfl
       | some e => exact own_all_congr (fun q hq => h.fit (q := q) (hs.2 q hq) tc holes e)
 
