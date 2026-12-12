@@ -798,11 +798,14 @@ def RowSelectionKept : Prop :=
 
 /-- Block E (#926): agreement with the state after a node is agreement with
 the state on entry to each node its edges reach, a successor or the loop
-head its backedge returns to, whose state joins them or is the head's
-summary, whatever the declared types of the roots (`rootTy`). The program is
-formed (`programFormed`): an edge is the structural graph's
-(`Body.edgesFormed`), so the pass judged the state it reaches against the node
-it leaves, and the scopes agree where the edges meet (`scopesClosed`). -/
+head its backedge returns to, whatever the declared types of the roots
+(`rootTy`). A node's state joins its forward predecessors'; a loop head's
+gives its reference variables the entering edges' descriptions joined with
+what its summary holds of its backedges, validity meeting over both
+(`enterHolders`). The program is formed (`programFormed`): an edge is the
+structural graph's (`Body.edgesFormed`), so the pass judged the state it
+reaches against the node it leaves, and the scopes agree where the edges meet
+(`scopesClosed`). -/
 def EdgeKeepsAgreement : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History)
@@ -856,8 +859,9 @@ def WritesUnderRow : Prop :=
 /-! ## The obligations, one per kind of step -/
 
 /-- Block E (#926): the machine a realized run starts with agrees: the entry
-takes no parameter, and its state on entry is the entry state, or its head's
-summary where node 0 is a loop head. -/
+takes no parameter, and its state on entry is the entry state, whose
+reference variables' descriptions are joined with the header's summary where
+node 0 is a loop head (`enterHolders`). -/
 def StartAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → R.AllAgree (Machine.start R.code)
