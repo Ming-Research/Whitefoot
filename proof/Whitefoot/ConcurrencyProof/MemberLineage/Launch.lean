@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Locality
+import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # Allocation of member origins
 
@@ -9,23 +9,8 @@ in-order choice pushes a frame per child onto the executing strand.
 
 namespace Kernel.Lineage
 
-variable {P : Type} {o x y z : StrandId} {m n u : Machine P}
+variable {P : Type} {o x : StrandId} {m n u : Machine P}
   {base len site k : Nat} {taken : Bool}
-
-theorem self (x : StrandId) : x <+: x := ⟨[], by simp⟩
-
-theorem shorter (hx : x <+: z) (hy : y <+: z) (le : x.length ≤ y.length) : x <+: y := by
-  apply List.prefix_iff_eq_take.mpr
-  rw [List.prefix_iff_eq_take.mp hy, List.take_take, Nat.min_eq_left le]
-  exact List.prefix_iff_eq_take.mp hx
-
-theorem equal (h : x <+: y) (le : y.length ≤ x.length) : x = y := by
-  exact (List.prefix_iff_eq_take.mp h).trans (List.take_of_length_le le)
-
-theorem lastChild {i : Nat} (h : x <+: y ++ [i]) : x <+: y ∨ x = y ++ [i] := by
-  by_cases le : x.length ≤ y.length
-  · exact .inl (shorter h ⟨[i], rfl⟩ le)
-  · exact .inr (equal h (by simp; omega))
 
 theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
     (m.setCounts o c).counts x = if x = o then c else m.counts x := by
@@ -38,33 +23,15 @@ theorem countsSet (m : Machine P) (o : StrandId) (c : Counts) (x : StrandId) :
     | nil => rfl
     | cons d ds ih =>
       by_cases h : d.1 = o
-      · simp [h, List.find?, Ne.symm eq, ih]
-      · simp [h, List.find?, ih]
+      · have miss : (d.1 == x) = false := by simp [h, Ne.symm eq]
+        have drop : (d.1 != o) = false := by simp [h]
+        rw [List.filter_cons, if_neg (by simp [drop])]
+        rw [List.find?_cons, if_neg (by simp [miss])]
+        exact ih
+      · have keep : (d.1 != o) = true := by simp [h]
+        rw [List.filter_cons, if_pos keep]
+        simp only [List.find?_cons, ih]
   simp [Machine.setCounts, Machine.counts, eq, Ne.symm eq, List.find?, filter]
-
-def Fresh (o : StrandId) (base len : Nat) (x : StrandId) : Prop :=
-  ∃ j, j < len ∧ x = o ++ [base + j]
-
-theorem Fresh.child (h : Fresh o base len x) : ∃ i, x = o ++ [i] := by
-  obtain ⟨j, _, eq⟩ := h
-  exact ⟨_, eq⟩
-
-theorem Fresh.first : Fresh o base (len + 1) (o ++ [base]) :=
-  ⟨0, Nat.zero_lt_succ _, rfl⟩
-
-theorem Fresh.cons : Fresh o base (len + 1) x ↔
-    x = o ++ [base] ∨ Fresh o (base + 1) len x := by
-  constructor
-  · rintro ⟨_ | j, h, eq⟩
-    · exact .inl eq
-    · exact .inr ⟨j, by omega, by rw [eq, show base + j.succ = base + 1 + j by omega]⟩
-  · rintro (rfl | ⟨j, h, eq⟩)
-    · exact .first
-    · exact ⟨j + 1, by omega, by rw [eq, show base + (j + 1) = base + 1 + j by omega]⟩
-
-theorem Fresh.later (h : Fresh o (base+1) len x) : x ≠ o ++ [base] := by
-  obtain ⟨j, _, rfl⟩ := h
-  simp
 
 def Recorded (o : StrandId) (base len site k : Nat) (taken : Bool)
     (d : StrandId × MemberKey) : Prop :=
@@ -142,12 +109,13 @@ theorem copy_mem {cells : List Cell} {i : Nat} {cl : Cell}
     (cl.cell, copyPlace (id, 0) i) ∈ copies id cells := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   have bound : i < ((List.range cells.length).zip cells).length := by simpa
-  have mem := List.getElem_mem (l := (List.range cells.length).zip cells) (i := i) bound
+  have mem := List.getElem_mem bound
   apply List.mem_map.mpr
   exact ⟨_, mem, by simp [List.getElem_zip]⟩
 
 def New (s : StrandId) (cells : List Cell) (r : StrandReach) (st : Strand P) : Prop :=
-  ∃ pt, st = { id := st.id, frames := [{point := pt, act := (st.id, 0), origin := st.id}],
+  ∃ pt, st = {
+    id := st.id, frames := [{point := pt, act := (st.id, 0), origin := st.id}],
     member := true, starter := s, redirect := copies st.id cells ++ r.redirect,
     within := r.holding, withinReadOnly := r.readOnly }
 
@@ -196,10 +164,12 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     let x := o ++ [(m.counts o).started]
     let init := ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
       cl.family.initialCopy.map fun h => (copyName i, h)
-    let t : Strand P := { id := x, frames := [{point := pt, act := (x, 0), origin := x}],
+    let t : Strand P := {
+      id := x, frames := [{point := pt, act := (x, 0), origin := x}],
       member := true, starter := s, redirect := copies x cells ++ r.redirect,
       within := r.holding, withinReadOnly := r.readOnly }
-    let before : Machine P := { m with store := bindArgs m.store (x, 0) (vs ++ init),
+    let before : Machine P := { m with
+      store := bindArgs m.store (x, 0) (vs ++ init),
       strands := m.strands ++ [t], members := m.members ++ [(x, ⟨o, site, k, true⟩)] }
     let counted := before.setCounts o { m.counts o with started := (m.counts o).started + 1 }
     let u := counted.emit s (.start x :: bindEvents (x, 0) vs)
@@ -263,7 +233,8 @@ theorem orderBatch {entries : List (P × List (String × Held))} {fs : List (Fra
     obtain ⟨pt, vs⟩ := e
     let x := o ++ [(m.counts o).started]
     let f : Frame P := {point := pt, act := (x, 0), origin := x}
-    let u := ({ m with store := bindArgs m.store (x, 0) vs,
+    let u := ({ m with
+      store := bindArgs m.store (x, 0) vs,
       members := m.members ++ [(x, ⟨o, site, k, false⟩)] } : Machine P).setCounts o
       { m.counts o with started := (m.counts o).started + 1 }
     change (let (v, gs) := inOrderMembers u o site (k+1) es; (v, f :: gs)) = (n, fs) at run

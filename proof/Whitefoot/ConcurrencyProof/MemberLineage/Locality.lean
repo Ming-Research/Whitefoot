@@ -341,4 +341,15 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       rw [← frame]
       exact atEvents _ (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)
 
+def Owed (o : StrandId) : Pending → Prop
+  | .release p _ => Local o p
+  | .endOfLife _ dest => ∀ p, dest = some p → Local o p
+
+def Queue (o : StrandId) (ps : List Pending) : Prop :=
+  ∀ p ∈ ps, Owed o p
+
+def Result (id : StrandId) (st : Strand P) : Prop :=
+  (∀ d, st.resultTo = some d → Local id d) ∧
+  (∀ v, st.result = some v → v.targets = none)
+
 end Kernel.Lineage

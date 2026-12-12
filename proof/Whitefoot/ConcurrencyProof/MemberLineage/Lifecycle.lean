@@ -17,13 +17,6 @@ theorem Local.object (kind : ObjKind) (obj : ObjId) :
     Local o ⟨kind.root obj, []⟩ := by
   cases kind <;> simp [Local, ObjKind.root]
 
-def Owed (o : StrandId) : Pending → Prop
-  | .release p _ => Local o p
-  | .endOfLife _ dest => ∀ p, dest = some p → Local o p
-
-def Queue (o : StrandId) (ps : List Pending) : Prop :=
-  ∀ p ∈ ps, Owed o p
-
 theorem Queue.append {qs : List Pending} (left : Queue o ps) (right : Queue o qs) :
     Queue o (ps ++ qs) :=
   fun p mem => (List.mem_append.mp mem).elim (left p) (right p)
@@ -40,12 +33,14 @@ theorem Quiet.change {t : Store} (post : Roots m.store → Roots t ∧ t.acts = 
 theorem Quiet.write (hp : Allowed o ids p) (hv : v.targets = none)
     (run : lifecycleWrite m s w p v = .ok n) : Quiet o ids m n := by
   unfold lifecycleWrite at run
+  dsimp only at run
   split at run
   · rename_i t _ put
     cases run
     refine (Quiet.change (fun h => h.put put (by
       intro u eq; cases eq; exact .value _ hv))).trans (Quiet.emit _ _ _ ?_)
-    simpa [EvKind.ofWrite, RowEvent.ofWrite, hv, RowEvent.toEvKind, Kind] using hp
+    cases path : p.path <;>
+      simpa [EvKind.ofWrite, RowEvent.ofWrite, path, hv, RowEvent.toEvKind, Kind] using hp
   · cases run
 
 theorem Quiet.createObj {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
@@ -72,13 +67,19 @@ theorem Quiet.shareObj (hp : Local o p) (run : share m s w obj p = .ok n) :
     · cases run
   · cases run
 
+private theorem objEvent (m : Machine P) (obj : ObjId) (ob : Obj) (s : StrandId)
+    (k : EvKind) (ok : Kind o [] k) :
+    Quiet o [] m ((m.setObj obj ob).emit s [k]) :=
+  Quiet.trans (n := m.setObj obj ob) (.structural rfl rfl rfl rfl rfl)
+    (.emit _ _ [k] (by simpa using ok))
+
 theorem Quiet.beginAtomic (run : beginStatement m s obj = .ok n) :
     Quiet o [] m n := by
   unfold beginStatement at run
   split at run
   · split at run
     · cases run
-      exact Quiet.trans (.structural rfl rfl rfl rfl rfl) (.emit _ _ _ (by simp [Kind]))
+      exact objEvent _ _ _ _ (.atomicBegin obj) trivial
     · cases run
   · cases run
 
@@ -93,7 +94,7 @@ theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Loca
     · dsimp only at run
       split at run
       · cases run
-        refine ⟨.trans (.structural rfl rfl rfl rfl rfl) (.emit _ _ _ (by simp [Kind])), ?_⟩
+        refine ⟨objEvent _ _ _ _ (.handleEnd obj) trivial, ?_⟩
         intro q hq
         obtain rfl := List.mem_singleton.mp hq
         unfold Owed
@@ -101,7 +102,7 @@ theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Loca
         · exact safe
         · simp
       · cases run
-        exact ⟨.trans (.structural rfl rfl rfl rfl rfl) (.emit _ _ _ (by simp [Kind])),
+        exact ⟨objEvent _ _ _ _ (.handleEnd obj) trivial,
           by simp [Queue]⟩
 
 theorem Quiet.handles (run : endHandles m s w = .ok (n, ps)) :
@@ -182,7 +183,7 @@ theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local 
     · dsimp only at run
       have first : Quiet o [] m
           ((m.setObj obj { ob with live := false }).emit s [.endOfLife obj dest.isSome]) :=
-        .trans (.structural rfl rfl rfl rfl rfl) (.emit _ _ _ (by simp [Kind]))
+        objEvent _ _ _ _ (.endOfLife obj dest.isSome) trivial
       split at run
       · split at run
         · cases run
@@ -280,10 +281,6 @@ theorem Quiet.reductions {i : Nat} {cells : List Cell}
         (ih (fun c hc => targets c (List.mem_cons_of_mem _ hc)) run)
     · cases run
 
-def Result (id : StrandId) (st : Strand P) : Prop :=
-  (∀ d, st.resultTo = some d → Local id d) ∧
-  (∀ v, st.result = some v → v.targets = none)
-
 theorem Quiet.results {js : List StrandId}
     (safe : Redirects o r.redirect) (sub : ∀ j ∈ js, j ∈ ids)
     (children : ∀ j ∈ js, ∀ st, m.strand? j = some st → Result j st)
@@ -315,6 +312,6 @@ theorem Quiet.results {js : List StrandId}
         · cases run
       · cases run
       · exact ih sub' (fun i hi => children i (List.mem_cons_of_mem _ hi)) run
-    · cases run
+    · exact ih sub' (fun i hi => children i (List.mem_cons_of_mem _ hi)) run
 
 end Kernel.Lineage

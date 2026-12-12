@@ -136,7 +136,14 @@ import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
 import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
+import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
 import Whitefoot.ConcurrencyProof.MemberLineage.Launch
+import Whitefoot.ConcurrencyProof.MemberLineage.Access
+import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
+import Whitefoot.ConcurrencyProof.MemberLineage.History
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
