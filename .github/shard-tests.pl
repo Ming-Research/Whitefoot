@@ -359,9 +359,9 @@ sub self_test {
     }
     my @expected = (
         [@corpus_readers],
-        [@repairs, @ordinary[0, 5, 10]],
-        [@ordinary[1, 3, 6, 8]],
-        [@ordinary[2, 4, 7, 9]],
+        [@repairs, @ordinary[0, 3, 6, 9]],
+        [@ordinary[1, 4, 7, 10]],
+        [@ordinary[2, 5, 8]],
     );
     my @union;
     for my $part (1 .. 4) {

@@ -621,3 +621,27 @@ Record CPU models, stage times and the rest of each job separately.
 The runner pool determines CPU placement. A comparison across models
 cannot isolate the effect of a change on one machine. Report every
 job reaching 300 s, even if the family improves.
+
+### Distribution result on December 12
+
+[Run 48969821388](https://github.com/Ming-Research/Whitefoot/actions/runs/48969821388)
+at `243c175c3` used the same executable for both cycles in each
+part. The three-position cycle ran first in parts 2 and 4 and second
+in part 3. Times below are seconds from the first
+`compiler/test-build-unit` and each `compiler/test-unit-shard` end line.
+Part 1 ran once. Its separate unfiltered libtest listing contained
+3,723 distinct names. The sorted passes across each arm matched this
+listing exactly, keeping duplicates in the comparison.
+
+| Part | Job | CPU | Build | Tests 2,3,4 | Tests 2,3,4,3,4 | Counts in order |
+|---|---|---|---:|---:|---:|---:|
+| 1 | 150617848164 | 9V45 | 146.42 | 67.43 | 67.43 | 11 / 11 |
+| 2 | 150617848356 | 9V74 | 162.16 | 107.89 | 87.39 | 1266 / 777 |
+| 3 | 150617848436 | 8573C | 197.40 | 89.39 | 92.51 | 1223 / 1468 |
+| 4 | 150617848406 | 9V45 | 135.70 | 53.01 | 73.46 | 1223 / 1467 |
+
+Giving part 2 fewer tests saved it 20.50 s but increased the maximum
+from 286.79 to 289.91 s in part 3. The sum over parts 2–4 went from
+745.55 to 748.62 s. Adding part 1 gives 959.40 and 962.47 s with the
+same maxima. Keep the shorter cycle. This comparison rejects the longer
+one on these hosts and does not establish a ranking on every CPU.
