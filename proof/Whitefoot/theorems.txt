@@ -49,7 +49,7 @@ ConstructTableTotal L2 open
 RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
-GrammarDataLiteral L2 open
+GrammarDataLiteral L2 proved grammarDataLiteral
 
 # #872 SyntaxProof/Select.lean
 TablesClosed L2 proved tablesClosed
