@@ -3375,6 +3375,69 @@ def otherRangeBase : Lowered :=
 #eval expectEq "capture with the other empty range's base" (firstUnrealized otherRangeBase)
   (some "function 1 node 4: what it leaves")
 
+/-- At the join r still names p, and s can name p or q. This run took q.
+The capture must see the binding in effect when it reads r [REF-1, FN-10].
+For two empty ranges only their bases distinguish the bindings. -/
+def rebindAtCapture (ranges before : Bool) : Lowered :=
+  let entry : Body T := {
+    locals := [("a", "u64", .own), ("b", "u64", .own)],
+    nodes := [
+      nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2)))] [1],
+      nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (bool true))] [] none false] [2],
+      nd [.scopeExit [["a", "b"]]] [3],
+      nd [retStatus 0] []] }
+  let t := if ranges then "Range<u64>" else "u64"
+  let bind := Ev.formRef "r" (via "s")
+  let capture : Ev T := .call 1 [.ref (via "r"), .ref (via "q"), .own (lit (bool false))] [] none true
+  let events := if before then [bind, capture] else [capture, bind]
+  let loop : Body T := {
+    params := [("p", t, .ref), ("q", t, .ref), ("more", "bool", .own)],
+    locals := [("r", t, .ref), ("s", t, .ref)],
+    nodes := [
+      nd [.branch (B "more")] [1, 6],
+      nd [.formRef "r" (via "p"), .branch (B "more")] [2, 3],
+      nd [.formRef "s" (via "q")] [4],
+      nd [.formRef "s" (via "p")] [4],
+      nd (events ++ [.scopeExit [["p", "q", "r", "s", "more"]]]) [5],
+      nd [.transfer 1 3] [],
+      nd [.scopeExit [["p", "q", "more"]]] [7],
+      nd [retUnit] []] }
+  if ranges then { emptyRangeArgs with prog := emptyRangeArgs.prog.take 1 ++ [loop] }
+  else { prog := [entry, loop] }
+
+def checkReboundCapture (ranges : Bool) : IO Unit := do
+  let L := rebindAtCapture ranges true
+  let label := if ranges then "empty range" else "plain reference"
+  let sel := fun x =>
+    let q := Place.binding ([], 0) x
+    if ranges then Sel.elems q [] else Sel.one q
+  let stale : Lowered := { L with patch := [((1, 4), patchRow (fun q v =>
+    match q with
+    | ⟨.binding _ x, []⟩ => if x == tempName "arg" 0 then heldOf (sel "a") else v
+    | _ => v) id)] }
+  let observed := fun (run : Lowered) (target : String) =>
+    match stepAt run (1, 4) with
+    | some (m, f, .ok store _ _) =>
+      let holds := fun (st : Store) x y => (st.root? (.binding f.act x)).any (·.selects (sel y))
+      holds m.store "r" "a" && holds m.store "s" "b" && holds store "r" "b" &&
+        holds store (tempName "arg" 0) target
+    | _ => false
+  expectEq (label ++ " before and after rebinding") (observed L "b", observed stale "a") (true, true)
+  expectEq (label ++ " captured from the old binding") ((checkRun stale).of "realizes")
+    ["function 1 node 4: what it leaves"]
+
+#eval checkRebuild "plain reference captured after rebinding" (rebindAtCapture false true) []
+#eval checkRebuild "empty range captured after rebinding" (rebindAtCapture true true) []
+#eval checkReboundCapture false
+#eval checkReboundCapture true
+
+-- A later binding cannot change a completed capture. The release theorem
+-- separately requires only scope exits after a self-tail call in its node.
+#eval show IO Unit from do
+  let L := rebindAtCapture false false
+  let r := checkRun L
+  expectEq "capture before rebinding" (premisesHold L, r.findings, r.exit) (true, [], some 0)
+
 /-- A claim can still replace a scalar while the same node binds r to y. -/
 def scalarBesideRef : Lowered :=
   { prog := [{
