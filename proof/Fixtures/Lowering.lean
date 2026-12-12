@@ -579,7 +579,7 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | none => false
     let held : Bool :=
       match above with
-      | some ab => waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dest
+      | some ab => waitsHeld OwnFixture.cells L.prog L.pr m.store g.point.1 g.point.2 g.act ab.point.1 ab.act ab.dest
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
