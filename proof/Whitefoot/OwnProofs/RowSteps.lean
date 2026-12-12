@@ -279,7 +279,7 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
       | owned _ => simp [Held.sel?, selFitsExcept]
       | ref q => exact holdsFitExcept_with_holes tc s t q holes
       | range base es =>
-        cases he : tc.elem t with
+        cases he : tc.rangeElem? t with
         | none => simp [Held.sel?, selFitsExcept, he]
         | some e =>
           simp only [Held.sel?, selFitsExcept, he, List.all_eq_true]

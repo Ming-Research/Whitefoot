@@ -410,7 +410,7 @@ private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev T
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
     {v : Owned} (hv : fitsTyExcept tc t v [] = true) : v.releaseWork = false := by
-  have hh := law.2.2.2.2 t ht
+  have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
 private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
@@ -601,11 +601,21 @@ private theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (
     List.mem_flatMap.mpr ⟨n, hn', List.mem_flatMap.mpr ⟨e, he, hx⟩⟩
   simpa [Written] using List.all_eq_true.mp hall x (List.mem_append.mpr (.inr hm))
 
+omit [DecidableEq Ty] in
+private theorem formation_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+    ∀ n ∈ b.nodes, ∀ e ∈ n.evs, Joins.FormationRoot (Joins.Allowed Written) e := by
+  intro n hnode e he
+  have h := event_names hn hb n hnode e he
+  cases e <;> try exact True.intro
+  all_goals
+    intro x hx
+    exact h x (by simp [Ev.names, hx, SRoot.name?])
+
 private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
-    (ha : R.stateAt fn j = some a) : Joins.Good Written a := by
+    (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
   obtain ⟨_, pass⟩ := Joins.final_pass_for hr.1.1 hr.1.2.1 hb
-    (event_names names (List.mem_of_getElem? hb))
+    (by simp [Joins.Allowed]) (formation_names names (List.mem_of_getElem? hb))
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
   have hi := Realized.ins_of_stateAt hb ha
   rw [(pass.atNode lt).before] at hi
@@ -613,17 +623,18 @@ private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.n
 
 private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
-    Joins.Good Written (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
+    Joins.Good (Joins.Allowed Written) (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
-  have formed := Joins.bindings_formed hr.1.2.1 hb (event_names names (List.mem_of_getElem? hb))
+  have formed := Joins.bindings_formed hr.1.2.1 hb
+    (by simp [Joins.Allowed]) (formation_names names (List.mem_of_getElem? hb))
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
-  have hall := formed j lt
+  have hall := formed.2 j lt
   rw [hj, Option.getD_some, he] at hall
-  exact Joins.fold_inv (Joins.Good Written) (good_in hr hb hj ha)
+  exact Joins.fold_inv (Joins.Good (Joins.Allowed Written)) (good_in hr hb hj ha)
     (fun _ hs e h => hs.event _ e (hall e (List.mem_append.mpr (.inl h))))
 
 omit [DecidableEq Ty] in
-private theorem resolved_name (ha : Joins.Good Written a) {p : RPlace Ty}
+private theorem resolved_name (ha : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
     (hn : Joins.Allowed Written p.root) {l : Loc Ty} (hl : l ∈ resolve a p) :
     Joins.Allowed Written l.root := by
   unfold resolve at hl
@@ -782,11 +793,8 @@ private theorem targets_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty))
 
 private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node) {e : Ev Ty} (he : e ∈ node.evs) :
-    evTyped tc prog fn b e = true := by
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr lt)
-  simp only [hb] at h
-  exact List.all_eq_true.mp (List.all_eq_true.mp h node (List.mem_of_getElem? hj)) e he
+    evTyped tc prog fn b e = true :=
+  (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
 private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
@@ -804,7 +812,7 @@ private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
   · contradiction
 
 omit [DecidableEq Ty] in
-private theorem targets_resolved (hg : Joins.Good Written a) {p : RPlace Ty}
+private theorem targets_resolved (hg : Joins.Good (Joins.Allowed Written) a) {p : RPlace Ty}
     (hp : Joins.Allowed Written p.root) :
     ∀ l ∈ resolve a p, Joins.Allowed (Destination b node) l.root :=
   fun _ hl x hx => .source (resolved_name hg hp hl x hx)
@@ -841,7 +849,7 @@ attribute [local simp] targets_covered
 
 private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
     (ht : callsTyped c.tc prog = true) (hb : prog[fn]? = some c.body)
-    (hj : c.body.nodes[j]? = some node) (hg : Joins.Good Written a)
+    (hj : c.body.nodes[j]? = some node) (hg : Joins.Good (Joins.Allowed Written) a)
     (k : Nat) (e : Ev Ty) (he : e ∈ node.evs) :
     Targets (Destination c.body node) (evAccesses c a k e) := by
   have hs := event_names hn (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj) e he

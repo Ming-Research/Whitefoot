@@ -761,10 +761,14 @@ def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bod
       | _, _ => []
     | none => []
 
-/-- The written places of an event. -/
+/-- The places used to compute a value, in operand order. -/
+def Src.places (s : Src Ty) : List (RPlace Ty) :=
+  s.leaves.filterMap fun | .use p _ => some p | .lit _ => none
+
+/-- The places an event names, including those used to compute its values. -/
 def Ev.places : Ev Ty → List (RPlace Ty)
-  | .init _ s => s.leaves.filterMap fun | .use p _ => some p | _ => none
-  | .assign p s => p :: s.leaves.filterMap fun | .use p _ => some p | _ => none
+  | .init _ s | .share _ s _ => s.places
+  | .assign p s => p :: s.places
   | .update p _ args ws => p :: ws ++ args.filterMap fun | .ref q => some q | .own (.use q _) => some q | _ => none
   | .swap p q => [p, q]
   | .read p => [p]
@@ -775,7 +779,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .select (.use p _) _ _ _ => [p]
   | .destructure (.use p _) _ _ => [p]
   | .call _ args ws _ _ => ws ++ args.filterMap fun | .ref p => some p | .own (.use p _) => some p | _ => none
-  | .ret _ (some p) => [p]
+  | .ret s r => (s.map Src.places).getD [] ++ r.toList
   | .pop p _ => [p]
   | .branch p => [p]
   | _ => []

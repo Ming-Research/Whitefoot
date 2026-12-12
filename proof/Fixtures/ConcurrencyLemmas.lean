@@ -574,7 +574,7 @@ premise forms at every machine an execution passes through, the cover of
 `m`'s trace, the orders covering `m`, and no race. -/
 def takenFaithfulB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (machinesOf c env).all (fun x =>
-      sitesFaithfulAt J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
+      sitesAtChoice env J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
     coveredInB S m && Probe.Determinism.covers env m && !races m.trace
 
 /-- The pieces and the three statements at every final of `c` under `env`
@@ -684,38 +684,38 @@ def stuckB (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) : Bool :=
   | .stop (.stuck _) => true
   | _ => false
 
-/-- Whether the view of member `y` of key `k` covers each access an origin
-under it made in `m`'s trace (`AccessCovered`). -/
-def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
-  m.trace.toList.all fun e =>
-    match e.kind with
-    | .access a =>
-      !y.isPrefixOf e.origin || ownRootB y a.place.root ||
-        ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-          (!a.writes || u.use.writes) &&
-            (match u.place with
-             | none => true
-             | some q =>
-               match S.place k.origin k.site k.index q with
-               | some x =>
-                 x.covers a.place &&
-                   m.members.all fun (y', k') =>
-                     !(k'.origin == k.origin && k'.site == k.site) || !ownRootB y' x.root
-               | none => false)
-    | _ => true
+/-- The isolated row and its original operands. Checking the names
+preserves every operation on a valid path and stops on a copy name. -/
+def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
+  match st.mode, st.pending, st.frames with
+  | .run, [], f :: _ =>
+    match execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] with
+    | .ok _ evs ctl =>
+      let accesses := RowEvent.accesses evs
+      !ctl.waits && rowSourcesB env m st f evs ctl &&
+        (accesses.all fun a => match a.place.root with
+          | .word _ => m.privateWord st.id a.place.root
+          | .state o => st.reach.holding.contains o
+          | _ => true) &&
+        match ctl with
+        | .atomicEnd _ => false
+        | _ => true
+    | .stuck _ => false
+  | _, _, _ => true
 
-/-- `ObligationsSound` over the executions of `c` under `env`: each taken
-member a step starts whose obligations `J` proves, run alone and overlapping
-nothing from the machine after that step, is never stuck and makes only
-accesses its view covers. -/
+/-- Run only the launched member, with all orders open and all inner sites
+in order. Inspect each successful solo row and every enclosing taken view. -/
 def obligationsSoundB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+  let solo := env.solo
   (machinesOf c env fuel).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
     (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
       J.obligations ((S.view k.origin k.site).member k.index) != .proved ||
-        (alone c env.inOrder y 30 m₀').all fun m₁ => !stuckB c env.inOrder m₁ y && memberCoveredB S m₁ y k
+        (alone c solo y 30 m₀').all fun m₁ =>
+          !stuckB c solo m₁ y && (m₁.strand? y).any (soloLocations c solo m₁) &&
+            m₁.members.all fun (z, l) => !l.taken || !z.isPrefixOf y || memberCoveredB S m₁ z l
 
-/-- `TakenMemberStepsDefined` over the executions of `c` under `env`: where
-its premise's form holds, no machine has a stuck member of a taken site. -/
+/-- Test the conclusion under the isolated obligations alone. The site,
+ownership and contribution premises are checked separately. -/
 def takenMembersDefined (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
   !obligationsSoundB J S c env fuel ||
     (machinesOf c env fuel).all fun m => m.members.all fun (y, k) => !k.taken || !stuckB c env m y
@@ -752,6 +752,12 @@ storage of its own. -/
 def nestedLateStuckViews : List (Member Path') :=
   [{ accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }, { accesses := [] }]
 
+/-- The inner statements both return without accessing storage. -/
+def nestedLateSites : Sites :=
+  { oneSite nestedLateStuckViews with
+    view := fun o _ => if o.isEmpty then .run nestedLateStuckViews
+                       else .run [{ accesses := [] }, { accesses := [] }] }
+
 /-- Whether each taken member a step starts, run alone under `env` itself
 from the machine after that step, is never stuck: the premise as first
 written, which ran a member under the choice that reached it. -/
@@ -768,12 +774,12 @@ def aloneUnderChoiceB (c : Script) (env : Env) (fuel : Nat) : Bool :=
 -- proved, and the site is then not permitted. Under judges that prove them,
 -- the permission and the premises `premisesHold` decides hold of it.
 #guard (pathJudges).runPermits nestedLateStuckViews
-#guard premisesHold pathJudges (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
+#guard premisesHold pathJudges nestedLateSites nestedLateStuck takeAll 12
 #guard aloneUnderChoiceB nestedLateStuck takeAll 12
 #guard (machinesOf nestedLateStuck takeAll 12).any fun m =>
   m.members.any fun (y, k) => k.taken && stuckB nestedLateStuck takeAll m y
-#guard !obligationsSoundB pathJudges (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
-#guard obligationsSoundB missingUnproved (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
+#guard !obligationsSoundB pathJudges nestedLateSites nestedLateStuck takeAll 12
+#guard obligationsSoundB missingUnproved nestedLateSites nestedLateStuck takeAll 12
 #guard !missingUnproved.runPermits nestedLateStuckViews
 
 end Probe.ConcurrencyLemmas

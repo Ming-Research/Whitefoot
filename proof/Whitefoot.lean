@@ -132,6 +132,11 @@ import Whitefoot.ConcurrencyProof.Exchange
 import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.Reorder
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.MemberJoin
+import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.PropertyTable
@@ -159,6 +164,7 @@ import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
@@ -166,6 +172,12 @@ import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Resolution
+import Whitefoot.OwnProofs.OccupiedSlots
+import Whitefoot.OwnProofs.RangeLength
+import Whitefoot.OwnProofs.DistinctReleases
+import Whitefoot.OwnProofs.OccupiedReleases
+import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.HandleCount
