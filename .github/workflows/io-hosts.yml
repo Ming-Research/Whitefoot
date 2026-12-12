@@ -658,7 +658,6 @@ jobs:
           wait "$native_pid" || native_status=$?
           wait "$programs_pid" || programs_status=$?
           echo "native exit $native_status, programs exit $programs_status"
-          cat "$record.native" "$record.programs" >> "$record"
           if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
           exit "$programs_status"
 
@@ -688,7 +687,7 @@ jobs:
               fi
             done
           fi
-          perl .github/run-check.pl --budget-verdict "$record" || status=$?
+          perl .github/run-check.pl --budget-verdict "$merged" || status=$?
           exit "$status"
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
