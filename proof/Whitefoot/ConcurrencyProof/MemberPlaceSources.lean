@@ -863,7 +863,7 @@ private theorem atomicInv {st : Strand P} {o : ObjId} {hdr : Atomic} {seen : Lis
     {pt : P} {eff : List Effect} (h : Inv d m) (b : Bound m st.id) (l : d.allow st.id)
     (fs : ∀ f ∈ st.frames, FrameOK d st.id f) (empty : st.pending = [])
     (step : atomicStep m st o hdr seen pt = .next n eff) : Inv d n := by
-  unfold atomicStep at step
+  simp only [atomicStep] at step
   split at step
   · split at step <;> try contradiction
     cases step
@@ -900,7 +900,7 @@ private theorem taken {t : Strand P} (found : m.strand? s = some t) (run : t.mod
     split at h <;> try contradiction
     split at h <;> try contradiction
     split at h <;> try contradiction
-    exact h
+    simpa only [run] using h
 
 private theorem rowInv {st : Strand P} {eff : List Effect} (h : Inv d m)
     (allow : Permits d c m st.id) (found : m.strand? st.id = some st)
@@ -917,7 +917,8 @@ private theorem rowInv {st : Strand P} {eff : List Effect} (h : Inv d m)
     next store evs ctl row =>
       have save := allow.2 st f rest store evs ctl found run empty stack row
       obtain ⟨a, co⟩ := afterRow (s := st.id) m store evs
-      refine controlInv (a.keep h b allow.1) (a.bound b) allow.1 empty stack
+      refine controlInv (st := { st with steps := st.steps + 1 })
+        (a.keep h b allow.1) (a.bound b) allow.1 empty stack
         (fs f (by simp)) (fun x hx => fs x (List.mem_cons_of_mem _ hx)) ?_ step
       unfold Machine.counts
       rw [co]
@@ -952,7 +953,9 @@ private theorem stepInv (h : Inv d m) (allow : Permits d c m s)
           (ps p (by simp)) act
       | nil =>
         cases hm : st.mode <;> simp only [hp, hm] at act
-        case run => exact rowInv h allow found hm hp act
+        case run =>
+          refine rowInv (env := env) (eff := eff) h allow found hm hp ?_
+          simpa only [hp, hm] using act
         case joining =>
           split at act <;> try contradiction
           split at act <;> try contradiction
@@ -964,7 +967,7 @@ private theorem stepInv (h : Inv d m) (allow : Permits d c m s)
               refine h.finish b l ((a.trans (emit _ _)).trans (storeChange _ _)) _ (gotoId _ _)
                 (framesGoto fs) ?_
               unfold Strand.goto
-              split <;> simp [hp]
+              split <;> simp
         case host =>
           split at act <;> try contradiction
           next v' write =>
@@ -972,8 +975,10 @@ private theorem stepInv (h : Inv d m) (allow : Permits d c m s)
             refine h.finish b l ((emit _ _).trans (writeAdvance write)) _ (gotoId _ _)
               (framesGoto fs) ?_
             unfold Strand.goto
-            split <;> simp [hp]
-        case atomic => exact atomicInv (st := { st with steps := st.steps + 1 }) h b l fs hp act
+            split <;> simp
+        case atomic o hdr seen pt =>
+          exact atomicInv (st := { st with
+            steps := st.steps + 1, pending := [], mode := .atomic o hdr seen pt }) h b l fs rfl act
 
 private theorem extend {x y z : Machine P} (f : Reaches c env x y) (g : Reaches c env y z) :
     Reaches c env x z := by
@@ -995,7 +1000,8 @@ private def basic (keys : List (StrandId × MemberKey) := []) : Keep := { member
 
 private theorem free (keys : List (StrandId × MemberKey)) : Permits (basic keys) c m s := by
   refine ⟨trivial, ?_⟩
-  intro t f fs store evs ctl _ _ _ _ _
+  intro t f fs store evs ctl _ _ _ _ row
+  clear row
   cases ctl <;> try trivial
   case call _ _ dest _ => cases dest <;> trivial
   case scopeExit => exact fun _ _ => trivial
@@ -1030,7 +1036,8 @@ private theorem launchInv {b : MemberSite P} {y : StrandId} {k : MemberKey}
       | endOfLife => exact h.pending t ht _ hq
       | release => exact Or.inr (fresh _ (h.bounds t ht))
   refine stepInv pre ⟨other, ?_⟩ step
-  intro t f fs store evs ctl _ _ _ _ _
+  intro t f fs store evs ctl _ _ _ _ row
+  clear row
   cases ctl <;> try trivial
   case call _ _ dest _ => cases dest <;> first | exact other | trivial
   case scopeExit => exact fun _ _ => other
@@ -1117,7 +1124,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
     obtain ⟨p, w⟩ := x
     exact ⟨u, r, f, fs, store, evs, _, p, past, taken, found, stack, run, empty,
       row, loc p (List.mem_append_right _ (List.mem_map.mpr ⟨(p, w), hx, rfl⟩)),
-      place, Or.inr ⟨ends, rel, next, w, rest, rfl, hx, head, consume⟩⟩
+      place, Or.inr ⟨ends, rel, next, w, rest, rfl, hx, by rw [place]; exact head, consume⟩⟩
 
 private theorem savedRelease {start : Machine P} {y : StrandId} {st t : Strand P}
     (h : Inv (saved c env start m y st.reach) m) (found : m.strand? y = some st)
@@ -1203,9 +1210,11 @@ private theorem accessIndex {ks : List EvKind} {y z : StrandId} {e : Event} {a :
   unfold Machine.objectReleaseAt
   rw [atI, full, List.take_left]
   split
-  · cases h : n.cleanupObject? _ with
+  · next strand p origin eq =>
+    cases eq
+    cases h : n.cleanupObject? p with
     | none => rfl
-    | some o => simp [prior o z]
+    | some o => simp; exact prior o _
   · rfl
 
 private structure Part (s : StrandId) (m n : Machine P) (ks : List EvKind) : Prop where
@@ -1258,7 +1267,7 @@ private theorem writePart {hs : List ObjId} {p : Place} {v : Held}
 
 private theorem endPart {o : ObjId} {qs : List Pending}
     (h : endHandle m s o none = .ok (n, qs)) : Part s m n [.handleEnd o] := by
-  unfold endHandle at h
+  simp only [endHandle, ite_self] at h
   split at h <;> try contradiction
   split at h <;> try contradiction
   split at h <;> cases h
@@ -1297,6 +1306,8 @@ private theorem releasePart {p : Place} {w : Walk} {qs : List Pending}
     | owned x =>
       have tail (os : List ObjId) : Quiet (os.map EvKind.handleEnd) := by
         simp [Quiet, Clean]
+      change endHandles (if x.allocations == 0 then v else v.emit s [.free x.allocations])
+        s (w x) = .ok (n, qs) at h
       split at h
       · exact ⟨_, tail _, a.trans (endsPart h)⟩
       · exact ⟨[.free x.allocations] ++ (w x).map EvKind.handleEnd,
@@ -1483,7 +1494,8 @@ private theorem createdOutput {st : Strand P} {f : Frame P} {kind : ObjKind} {wa
       (.create kind walk value dest pt) := by
   let i := (f.origin, (m.counts f.origin).creations)
   let p : Place := ⟨kind.root i, []⟩
-  let v : Machine P := { m with store := m.store.setRoot p.root (some (.owned value)),
+  let v : Machine P := { m with
+    store := m.store.setRoot p.root (some (.owned value)),
     objects := m.objects ++ [(i, { kind, handles := 1 })], walks := m.walks ++ [(i, walk)] }
   let ks := [EvKind.create i, .access { kind := .write, place := p }]
   have pre : Part st.id m v [] := unchanged rfl rfl rfl rfl
@@ -1611,7 +1623,7 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
       unfold Machine.emit
       split <;> change _ ↔ i ∈ (bindArgs m.store act args).acts <;> simp [bindActs, ne]
     · intro recd
-      simp [Machine.setStrand, Machine.setCounts, Machine.emit, recd, stamped,
+      simp [Machine.setStrand, Machine.setCounts, Machine.emit, recd, stamped, act,
         Machine.originOf, Machine.strand?]
   case overlap ms cells next =>
     let o := f.origin
@@ -1639,7 +1651,7 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
     split at step <;> try contradiction
     next v e =>
       cases step
-      exact createdOutput (fs := fs) (pt := pt) (f := f) (st := st) (dest := p) run e
+      exact createdOutput (n := v) (fs := fs) (pt := pt) (f := f) (st := st) (dest := p) run e
   case share i p pt =>
     split at step <;> try contradiction
     next v e =>
@@ -1680,14 +1692,14 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
         (p := p) (by simp [Control.places]) e { st with frames := { f with point := pt } :: fs } rfl run
 
 private def Operands (r : StrandReach) (es : List RowEvent) : Prop :=
-  ∀ a ∈ RowEvent.accesses es, ∃ p, a.place = p.redirectBy r.redirect
+  ∀ a ∈ RowEvent.accesses es, ∃ p : Place, a.place = p.redirectBy r.redirect
 
 private theorem addOperand {r : StrandReach} {es : List RowEvent} {a : Access}
     (h : Operands r es) (p : Place) (eq : a.place = p.redirectBy r.redirect)
     (ls : List RowEvent) (onlyA : RowEvent.accesses ls = [a]) : Operands r (es ++ ls) := by
   intro b hb
-  have parts : RowEvent.accesses (es ++ ls) = RowEvent.accesses es ++ RowEvent.accesses ls :=
-    List.filterMap_append
+  have parts : RowEvent.accesses (es ++ ls) = RowEvent.accesses es ++ RowEvent.accesses ls := by
+    simp only [RowEvent.accesses, List.filterMap_append]
   rw [parts, onlyA] at hb
   rcases List.mem_append.mp hb with old | new
   · exact h b old
@@ -1837,15 +1849,13 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
 private theorem soloReadyStep {y : StrandId} (inv : Inv d m) (ready : Ready m y)
     (solo : SoloRow c env m y) (step : stepBy c env.solo m y = some n) : Ready n y := by
   cases found : m.strand? y with
-  | none =>
-    unfold stepBy at step
-    unfold stepStrand at step
-    split at step <;> simp [found] at step
+  | none => cases ended : m.ended <;> simp [stepBy, stepStrand, ended, found] at step
   | some t =>
     have id := lookupId found
     subst y
     obtain ⟨run, clear⟩ := ready _ found
     obtain ⟨v, eff, act, rfl⟩ := taken found run step
+    change Ready v t.id
     cases hp : t.pending with
     | cons p rest =>
       simp only [hp] at act
@@ -1855,7 +1865,7 @@ private theorem soloReadyStep {y : StrandId} (inv : Inv d m) (ready : Ready m y)
     | nil =>
       simp only [hp] at act
       obtain ⟨_, _, _, _, _, _, _, _, _, _, mode, _, trace, clean, _⟩ :=
-        rowRun inv.record found run hp solo act
+        rowRun (n := v) (eff := eff) inv.record found run hp solo (by simpa only [hp] using act)
       intro x hx
       refine ⟨mode x hx, fun _ => ?_⟩
       change Clear v.trace.toList t.id
@@ -1974,7 +1984,8 @@ private theorem nextSources {start next : Machine P} {st t : Strand P}
   cases hp : t.pending with
   | nil =>
     simp only [hp] at step'
-    have row := rowRun inv.record lookup run hp solo step'
+    have row := rowRun (n := v) (eff := eff) inv.record lookup run hp solo
+      (by simpa only [hp] using step')
     obtain ⟨f, fs, _, _, _, _, stack, _, _, _, _, acts, trace, clean, _⟩ := row
     constructor
     · intro i out
