@@ -35,7 +35,7 @@ theorem TargetsLive.same {a b : AState Ty} (ha : TargetsLive a) (hh : b.holders 
   exact hl y (ha h (hh ▸ hm) hv l hl' y hy)
 
 theorem TargetsLive.bind {a : AState Ty} (ha : TargetsLive a) (x : String) : TargetsLive (a.bind x) := by
-  apply ha.same rfl
+  refine TargetsLive.same (b := a.bind x) ha rfl ?_
   intro y hy
   simp only [AState.bind]
   split
@@ -100,11 +100,10 @@ theorem mem_invalidate {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} 
     h ∈ a.holders ∧ ∀ t ∈ h.targets, invalidates (staticRel c) e t = false := by
   simp only [AState.invalidate, List.mem_map] at hm
   obtain ⟨g, hg, he⟩ := hm
-  by_cases hc : (g.invalid.isNone && g.targets.any (invalidates (staticRel c) e)) = true
-  · rw [if_pos hc] at he
-    subst he
+  split at he
+  · subst he
     simp at hv
-  · rw [if_neg hc] at he
+  · rename_i hc
     subst he
     refine ⟨hg, fun t ht => ?_⟩
     have hn : g.invalid.isNone = true := by simp [hv]
@@ -280,10 +279,11 @@ theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPla
     rcases hroot y hy with hown | hhead
     · have hnd : p.steps.contains .deref = false := by
         simpa [writtenSteps, hh] using hd
-      have ho : ownRoot c p = some y := by simp [ownRoot, hy, hown, hnd]
-      cases hc : a.live.contains y with
-      | true => exact List.contains_iff_mem.mp hc
-      | false => simp [accessRejection, hnp, hh, deadUseRejection, ho, hc] at hok
+      have hnm : StepR.deref ∉ p.steps := fun hm => by
+        rw [List.contains_iff_mem.mpr hm] at hnd
+        cases hnd
+      have ho : ownRoot c p = some y := by simp [ownRoot, hy, hown, hnm]
+      simpa [accessRejection, hnp, hh, deadUseRejection, ho] using hok
     · exfalso
       cases hs : p.steps with
       | nil => simp [hs] at hhead
@@ -617,7 +617,7 @@ theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty
       TargetsLive (output tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
   induction j using Nat.strongRecOn with
   | ind j ih =>
-    have rec := hp.atNode hj
+    have hrec := hp.atNode hj
     have hi : TargetsLive (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
       by_cases hz : j = 0
       · subst hz
@@ -636,8 +636,8 @@ theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty
           have eq : (output tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass i).1 = s := Option.some.inj he
           rw [← eq]
           exact (ih i lt hle).2
-        have hclean := input_clean hc0 (rec.clean hp.clean)
-        have hclosed := closed_at hform hb hj rec.before
+        have hclean := input_clean hc0 (hrec.clean hp.clean)
+        have hclosed := closed_at hform hb hj hrec.before
         have heq := join_live (ctxAt tc (ask fn) b j) hgood hclosed.1 hclean
         apply input_live (ctxAt tc (ask fn) b j) _ hc0
         apply ValidTargets.edges
