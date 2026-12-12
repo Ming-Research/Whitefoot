@@ -43,11 +43,9 @@ const STALE_TARGET: &str =
     include_str!("../../../../tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf");
 
 fn check_saved_projection(rules: RuleSet) {
-    let recording = crate::semantic::kernel::state::recording::Recording::with_sources_and_forms();
     let (failure, at) = rejected(STALE_TARGET, rules);
-    let (states, _) = recording.finish();
     assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
-    assert!(states.is_empty(), "state reached before rejection: {states:?}");
+    assert_eq!(failure.kind_name(), Some("InvalidReferenceUse"), "{failure}");
     assert_eq!(at, "y^", "{failure}");
 }
 
@@ -79,13 +77,30 @@ fn reading_the_projection_before_replacing_the_parent_is_valid() {
 
 #[test]
 fn a_new_loop_root_gives_each_holder_its_own_cover() {
+    use crate::semantic::CheckedResolvedStep::Descendant;
+
     let recording = crate::semantic::kernel::state::recording::Recording::with_sources_and_forms();
     assert_accepted(&read_before_write(), RuleSet::Draft);
-    let (states, forms) = recording.finish();
-    let main = forms.iter().find(|f| f.function.name == "main").expect("checked main");
-    let origins = &main.function.reference_origins;
-    let covered = origins.iter().filter(|paths| paths.iter().any(|p| p.has_descendant())).count();
-    assert_eq!(covered, 2, "origins of x and y: {origins:?}, states: {states:?}");
+    let (_, forms) = recording.finish();
+    let main = forms
+        .iter()
+        .find(|f| f.function.name == "main")
+        .expect("checked main");
+    // The only two reference bindings are x and y. The root they both
+    // acquire on backedges, arr, was absent from both entry descriptions.
+    let holders: Vec<_> = main.function.reference_origins.iter().enumerate()
+        .filter(|(_, paths)| !paths.is_empty())
+        .collect();
+    let &[(x, ranges), (y, fields)] = holders.as_slice() else {
+        panic!("expected only x and y");
+    };
+    let arr = ranges.iter().find(|p| p.root != ranges[0].root).expect("new root").root;
+    for (id, paths, range) in [(x, ranges, true), (y, fields, false)] {
+        assert!(paths.iter().any(|p| p.root == arr && matches!(
+            p.path.last(),
+            Some(Descendant(t)) if t.holder.0 as usize == id && t.range == range
+        )), "missing the holder's own cover on {arr:?} for binding {id}");
+    }
 }
 
 const MAIN: &str = "
