@@ -205,8 +205,10 @@ and `MemberFacts` at the committed successor. These implications leave
 the join itself open in the table.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
-from `MemberPrefixPositions`. The induction that supplies those
-positions and its three machine premises remain open.
+from `MemberPrefixPositions`. Of the induction's three machine premises,
+`ConcurrencyProof/MemberOtherSteps.lean` proves `MemberOtherSteps`.
+Restriction to earlier machines, member births and the induction
+remain open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

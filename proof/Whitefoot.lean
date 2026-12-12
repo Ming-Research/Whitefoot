@@ -146,13 +146,6 @@ import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.JoinReplay
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
-import Whitefoot.ConcurrencyProof.MemberOtherStepsObjects
-import Whitefoot.ConcurrencyProof.MemberOtherStepsOrigins
-import Whitefoot.ConcurrencyProof.MemberOtherStepsStarts
-import Whitefoot.ConcurrencyProof.MemberOtherStepsInstall
-import Whitefoot.ConcurrencyProof.MemberOtherStepsLaunch
-import Whitefoot.ConcurrencyProof.MemberOtherStepsRows
-import Whitefoot.ConcurrencyProof.MemberOtherStepsMachine
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined

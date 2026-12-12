@@ -1661,7 +1661,7 @@ None assumes the conclusion of the induction.
    At a taken launch every new pair is taken. In particular this
    supplies the key's taken bit for each child of the new waiting
    starter. Entries added in order have no such strand obligation.
-4. **Other strands (#1135, `MemberOtherSteps`).** On a committed step by a different
+4. **Other strands (#1135, `MemberOtherSteps`, proved).** On a committed step by a different
    strand, retain the lookup of every existing taken member and
    carry each of its `MemberPosition` witnesses to the successor
    with the same birth and solo endpoint, including completed
@@ -1721,7 +1721,33 @@ a type mismatch at the assigned launch. All twelve contrary assertions
 on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
 passed with the assigned launch and the outcomes above. It checks the
 projection to `MemberPrefixesMatch` and the conditional endpoint.
-The three machine facts and the induction remain open.
+The restriction and birth facts and the induction remain open.
+
+**Preservation by other strands.** In `ConcurrencyProof/MemberOtherSteps.lean`,
+`memberOtherSteps` keeps the existing strand lookup before it asks for
+a position. This also covers a starter waiting for children. The
+position gives running mode even for a completed member. To compare
+counts and storage we need to exclude a step by any origin below that
+member, including the origin of an in-order frame.
+
+`OtherStep.Valid` tracks the indices already issued at each origin.
+Each taken prefix of a frame's origin prefixes its strand id.
+The permission and site facts exclude a context start within a taken
+member. An unfinished strand with a proper taken ancestor has a
+shorter starter waiting for it. Following those links would put the
+ancestor at a join, contradicting running mode. Thus the step changes
+none of the member's counts. Restrict the successor's
+`OutsidePreserves` to the earlier prefix and apply it to the last step
+itself to carry conditional storage agreement from the same launch
+to the same isolated endpoint.
+
+An unchanged queue can still be filtered against different object
+records. Each queued release is admitted under the strand's write
+holdings or is already cleanup of a dead object with zero handles.
+Cleanup persists. An admitted state release could become cleanup only
+at an end of life with zero handles. Following the starter links to
+the atomic holder gives a handle counted at that step, ruling this out.
+The argument covers the whole queue, including releases behind its head.
 
 ## 8. The table
 
