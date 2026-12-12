@@ -264,9 +264,9 @@ def FreshPlacement {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : P
 version equality is assumed. -/
 def storeTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Bool :=
   st.roots.all fun (r, ver) =>
-    match st.formal? r with
+    st.isVer ver && match st.formal? r with
     | none => ((a.place r).bind a.store.get?).all fun h =>
-      (st.tyOf ver).all fun ty => typedHeld σ h ty
+      (st.tyOf ver).any fun ty => typedHeld σ h ty
     | some d =>
       match a.capture d, st.tyOf ver with
       | some h, some ty =>
@@ -388,6 +388,30 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
     sameHeld (v.own length) (some (.owned (.int 64 false (Int.ofNat n)))) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
+/-- Direct accesses below a private formal root use the validity of
+its parameter at this arrival, independently of version reuse. -/
+def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Bool :=
+  (st.formal? root).all fun d =>
+    (a.place d.parameter).any fun p => σ.refValid a.history p.root
+
+/-- A through access uses the binding from which the reference value
+was read. For a directly evaluated temporary L4 supplies its own
+placement. Equal target addresses do not identify the binding. -/
+def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) : Bool :=
+  let x := st.canon ref
+  let held := contentIn (evalAll σ v st) x
+  let valid := fun root => (a.place root).any fun p =>
+    σ.refValid a.history p.root && held.isSome && sameHeld (a.store.get? p) held
+  let sources := st.roots.filter fun (_, ver) =>
+    (match st.node? x with
+     | some ⟨_, .val (.read u []), _⟩ => u == ver
+     | _ => false) ||
+    (match st.node? ver with
+     | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
+     | _ => false)
+  if sources.isEmpty then valid ref else sources.any fun r => valid r.1
+
 /-- The source of a direct read outside a formal's known paths. The
 original binding was valid on entry. L4 supplies the validity of the
 reference at use and L3 the selected type. -/
@@ -419,13 +443,14 @@ changes nothing; and each node an act makes has a content, a value of its
 type, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
-    ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
+    ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a root p = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ v.holds t.cond = true ∧
       (st.targetsOf st.nodes.length ref).filter (fun u => v.holds u.cond) = [t] ∧
+      referenceValid st a v ref = true ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p = true ∧ PlaceApart st a t.root p ∧
@@ -453,10 +478,14 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
   | .read name root path =>
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
+      formalValid st a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
-      extentAt σ st v a root path ty extent = true
+      formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true
+  | .payloadRef name s variant field ty =>
+    a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
+      referenceValid st a v s = true
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
@@ -638,6 +667,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
   let some p := v.place t.root | return false
   let some ver := st.rootVer t.root | return false
+  if !st.isVer ver then return false
   let some baseTy := st.tyOf ver | return false
   let memo := evalAll σ v st
   let base := match st.projectionOf t.root with

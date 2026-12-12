@@ -4044,7 +4044,7 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_⟩
   · cases r <;> exact List.mem_cons_self
   all_goals cases r <;> rfl
 
@@ -4573,6 +4573,16 @@ def wholeRef (ty : T) (extent : Option Term) : Act cx := .form "ref" "xs" [] ty 
 #guard !(wholeRef u64 none).formedIn base
 #guard !(.payloadRef "p" "r" "Branch" "t" refTy : Act cx).formedIn insnRef
 #guard !(.formRange "r" "size" "xs" [] (T.ref (T.arr u8)) left (lit 1) : Act cx).formedIn operands
+
+-- A known read and a through write still need the current binding's
+-- validity, even when the selected address and value have not changed.
+#guard [false, true].all fun r =>
+  let st := OverlappingActuals.before r
+  let a := OverlappingActuals.a r
+  let v := OverlappingActuals.v r
+  let invalid := { a with history := [rootOf "p"] }
+  st.versionRead "q^" [] && formalValid st a "q^" && !formalValid st invalid "q^" &&
+    referenceValid st a v "&q" && !referenceValid st invalid v "&q"
 
 end TargetType
 

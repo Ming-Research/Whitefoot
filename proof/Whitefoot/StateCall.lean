@@ -148,8 +148,13 @@ def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) :
     keys.length == info.contract.params.length && !keys.contains info.contract.result &&
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
     info.valueAccesses.all (fun e => (info.values.lookup e.argument).isSome &&
-      (st.rootVer e.root).isSome && e.path.subscripts.all st.readsVal) &&
-    (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).isSome) &&
+      st.capturePath e.root e.path) &&
+    info.refs.all (fun (_, r) => (st.targetsOf st.nodes.length r).all fun t =>
+      st.capturePath t.root t.path) &&
+    (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).any fun (ref, row) =>
+      let ts := st.targetsOf st.nodes.length ref
+      !ts.isEmpty && ts.all fun t =>
+        st.capturePath t.root (t.path ++ row.path ++ row.suffix)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     (st.aliases.lookup info.result).isNone &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&

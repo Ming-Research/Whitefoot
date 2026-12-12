@@ -645,7 +645,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
     match st.names.lookup x with
     | some r =>
       match st.rootVer r with
-      | some ver =>
+      | some ver => if !st.isVer ver then acc else
         let vName := "v " ++ ver
         let st := st.readInto vName r []
         let ref := st.canon vName
@@ -1005,12 +1005,24 @@ def fresh (st : State σ) (x : String) : Bool :=
 def readsVal (st : State σ) (x : String) : Bool :=
   st.isVal (st.canon x)
 
-/-- A reference records a dependency on the current version and on the
-values of its subscripts. A captured extent also needs the selected type. -/
-def capturePath (st : State σ) (root : String) (path : SPath) : Bool :=
+/-- A root spelling is insufficient. The current node has to denote
+a version and its type must describe the complete path. -/
+def versionType (st : State σ) (root : String) (path : SPath) : Option σ.Ty :=
   match (st.rootVer root).bind st.node? with
-  | some ⟨_, .ver _, ty⟩ => (pathTy σ ty path).isSome && path.subscripts.all st.readsVal
-  | _ => false
+  | some ⟨_, .ver _, ty⟩ => pathTy σ ty path
+  | _ => none
+
+def capturePath (st : State σ) (root : String) (path : SPath) : Bool :=
+  (st.versionType root path).isSome && path.subscripts.all st.readsVal
+
+def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
+  path.subscripts.all st.readsVal && (st.versionType root path).any fun selected =>
+    (σ.referent ty).any (σ.sameTy selected)
+
+def referenceRange (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
+  path.subscripts.all st.readsVal && σ.rangeCells.any fun tc =>
+    ((st.versionType root path).bind tc.elem).any fun el =>
+      ((σ.referent ty).bind σ.element).any (σ.sameTy el)
 
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
@@ -1035,7 +1047,7 @@ makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .lit name _ _ => st.fresh name
   | .read name root path =>
-    st.fresh name && (st.rootVer root).isSome && path.subscripts.all st.readsVal &&
+    st.fresh name && st.capturePath root path &&
       (st.formal? root).all fun d => d.mode.isNone || match path with
         | .index _ :: _ => true
         | _ => false
@@ -1043,12 +1055,12 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .measure name x _ => st.fresh name && st.readsVal x
   | .constant name _ => st.fresh name
   | .own name _ => st.fresh name
-  | .form name root path _ extent =>
-    st.fresh name && st.capturePath root path &&
+  | .form name root path ty extent =>
+    st.fresh name && st.referencePath root path ty &&
       (extent.map st.termReadsValues).getD true
   | .formRange name len root path ty sel e =>
-    σ.rangeCells.isSome && (σ.referent ty).isSome && st.fresh name && st.fresh len &&
-      name != len && st.capturePath root path &&
+    st.fresh name && st.fresh len &&
+      name != len && st.referenceRange root path ty &&
       sel.operands.all st.readsVal && st.termReadsValues e &&
       match sel with
       | .plain | .formal _ => false
@@ -1057,18 +1069,20 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         !ts.isEmpty && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => true
-  | .payloadRef name s variant field _ =>
-    st.fresh name && st.readsVal s && (st.targetsOf st.nodes.length s).all fun t =>
-      st.capturePath t.root (t.path ++ [.payload variant field])
+  | .payloadRef name s variant field ty =>
+    let targets := st.targetsOf st.nodes.length s
+    st.fresh name && st.readsVal s && !targets.isEmpty && targets.all fun t =>
+      t.capture == .plain && st.referencePath t.root (t.path ++ [.payload variant field]) ty
   | .declare _ root v ver => st.fresh ver && (st.rootVer root).isNone && st.readsVal v
   | .write root place w ver =>
-    st.fresh ver && (st.rootVer root).isSome && place.subscripts.all st.readsVal && st.writeReads w &&
+    st.fresh ver && st.capturePath root place && st.writeReads w &&
       ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
   | .through ref place w ver =>
-    st.readsVal ref && place.subscripts.all st.readsVal && st.writeReads w &&
-      (st.targetsOf st.nodes.length ref).all (fun t =>
-        t.capture == .plain || (match place with | .index _ :: _ => true | _ => false)) &&
-      (List.range (st.targetsOf st.nodes.length ref).length).all fun i =>
+    let targets := st.targetsOf st.nodes.length ref
+    st.readsVal ref && !targets.isEmpty && st.writeReads w &&
+      targets.all (fun t => st.capturePath t.root (t.path ++ place) &&
+        (t.capture == .plain || (match place with | .index _ :: _ => true | _ => false))) &&
+      (List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)
   | .branch c _ _ => st.readsVal c
   | .arm s arms _ _ =>

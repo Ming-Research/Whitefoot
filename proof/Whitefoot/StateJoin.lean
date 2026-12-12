@@ -753,9 +753,11 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
       (nextBatchState s h).bindingsApart h.endpoints) &&
-    h.writes.all (fun w => (entering.rootVer w.1).isSome || h.counted.any (·.root == w.1)) &&
-    h.summaries.all (fun (r, ts) => (entering.rootVer r).isSome && ts.all fun t =>
-      (entering.rootVer t.root).isSome && entering.isVer t.ver && (t.path.subscripts ++ t.operands).all entering.readsVal) &&
+    h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
+      ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
+    h.summaries.all (fun (r, ts) => (entering.versionType r []).isSome && !ts.isEmpty && ts.all fun t =>
+      entering.capturePath t.root t.path && entering.isVer t.ver && t.operands.all entering.readsVal &&
+      (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     (match h.counted with
      | some b =>
        (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome &&
@@ -764,7 +766,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
     nexts.all (fun s => entering.roots.all fun (r, ver) =>
       match s.rootVer r, entering.tyOf ver with
-      | some ver', some ty => (s.tyOf ver').any (σ.sameTy ty)
+      | some ver', some ty => entering.isVer ver && s.isVer ver' && (s.tyOf ver').any (σ.sameTy ty)
       | _, _ => false) &&
     nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x)
 
