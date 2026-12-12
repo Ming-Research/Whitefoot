@@ -883,6 +883,37 @@ by comparing two equal terms; every other lemma about the copies holds with
 rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
 `chooseArm` or `derive` can go through the same equations.
 
+### Item 868's float spelling checks
+
+The old model with just the two conformance cases (6525c54da, run
+48961508080) failed `proof-syntax` on exactly those cases out of 3,364.
+It rejected the lower tie and accepted the later spelling. Both cases
+passed against the compiler. With the same old model under the new
+fixtures (temporary b929dab27, run 48961510551), both the pair's legality
+guard and the guard evaluating `FloatCanonicalIsLeast` on tokens failed.
+
+Before the proof, temporary 49ad11d96 over b31dfeee7 ran the corrected
+model on every formed float token of the overlay (run 48961513175).
+Of 3,364 cases, 26 contained 68 float literals, 59 of them candidates
+of nonzero bits, including `1.5e-0_f64`. There were zero failures of the
+statement and zero differences from the overlay. The same run compared
+the search with the probe's search by significant digit count. The latter
+enumerates through three digits beyond the minimum (`canonicalWide … 3`),
+so agreement covers these samples. The last column uses one extra digit,
+as the old model did.
+
+| Family | Values | Different with three extra digits | Different with one |
+| --- | ---: | ---: | ---: |
+| W1, f64 `2^52 + j` | 300 | 0 | 27 |
+| W2, f64 `2^53 + 2j` | 200 | 0 | 20 |
+| W3, f64 `10^16 + 2j` | 200 | 0 | 20 |
+| W4, f32 `2^23 + j` | 300 | 0 | 0 |
+| W4, f32 `2^24 + 2j` | 200 | 0 | 0 |
+| W4, f32 `10^8 + 8j` | 150 | 0 | 0 |
+
+The temporary run reported its six lines of counts as problems so they
+would appear in the returned log. Its `proof-syntax` exited 1 in 6.11 s.
+
 ### Item 871's certificates
 
 `SyntaxProof/ShapeCert.lean` computes two certificates natively as it is
