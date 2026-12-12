@@ -1499,6 +1499,28 @@ current store, which the frame's unchanged bindings and valuation
 (`CapturesKept`) and the premise on measures keep selecting the places they
 selected at the call.
 
+### Block F, part 4: testing the two conclusions (#931)
+
+Can the proof recover each call's written places from the run with the
+present premises? Compare the witnesses of `CallAliasing` with the same
+search allowing the backedge that `controlMatches` allows. Require a write
+outside the callee's activation at the specified step. Compare a reference
+passed at a join with code passing the other branch's target, and a self
+transfer with code putting a different reference it read into an argument
+temporary. Keep the program and its row fixed within each pair. A realized
+write with no witness even with the backedge rules out repairing the edge
+alone.
+
+For `SuspendedFramesAgree`, check the whole stack before the row and its
+waiting frames immediately after the events, with the old valuation, the
+same stack for root types and the control's pending destination added to
+the holes. Compare a field update with a whole update through a parameter
+while a caller keeps a reference to the target. Also check the preparation
+of a self transfer and the transfer itself. Disagreement after the events
+with agreement before them and the realization premises met rules out a
+proof by changing only the argument about the following control. Check the
+program premises and the steps of the run separately from both conclusions.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
