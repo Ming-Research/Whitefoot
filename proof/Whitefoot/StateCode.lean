@@ -469,6 +469,80 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a
 
+/-- A read under a binder prefix is used at the tuples selected by
+the prefix. Agreement for each endpoint is a separate, earlier use. -/
+def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
+    RelFrame σ → List Binder → Prop
+  | f, [] => P f
+  | f, b :: bs =>
+    ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
+      ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
+
+/-- L3 and L4 evidence for a read, before any rewriting. The
+reference binding has a valid history, the appropriate store contains
+its plain target or ordered selection, and each present terminal
+selected under the source binders has the required type. -/
+def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  match u.selection with
+  | none => readHolds σ.toRelSetting f (.name u.root) = true
+  | some atEntry =>
+    let s := if atEntry then f.entry else f.now
+    ∃ e ty w, f.lookup u.root = some e ∧ σ.refValid f.history e.root = true ∧
+      σ.referent e.ty = some ty ∧ captureContents s e.held = some w ∧
+      (match e.held with
+       | .ref _ => typedHeld σ (.owned w) ty = true
+       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+       | _ => False) ∧
+      underBinders σ.toRelSetting (fun env =>
+        let path := u.term.observation fun t =>
+          ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing
+        (observePath σ (fun _ => none) path [] ty (some w)
+          (match e.held with | .range .. => true | _ => false)).all
+            (fun p => p.support || p.typed) = true) f u.scope
+
+/-- Resolve the captured path to physical storage. For a range,
+each logical slot must be in the backing root or parent capture.
+An ordinary path has the type and address given by its source.
+No comparison with a generated read node is made here. -/
+def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
+    (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
+  let some p := v.place t.root | return false
+  let some ver := st.rootVer t.root | return false
+  let some baseTy := st.tyOf ver | return false
+  let memo := evalAll σ v st
+  let base := match st.projectionOf t.root with
+    | some r => contentIn memo r
+    | none => some (.ref p)
+  let some parent := base | return false
+  match h with
+  | .ref q =>
+    return t.capture == .plain && (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
+      selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
+  | .range b es =>
+    let src := st.rangeSource t.root ""
+    return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
+      es.all fun q => b.covers q && (src.relative (some p) (some parent) q).isSome
+  | _ => return false
+
+/-- Physical sources for the names of a batch of clauses. The
+activation-entry leg, when requested, uses its entry version. The
+target is found from the *input* binding, before allocating reads. -/
+def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
+    (a : ArrivalAt σ) (us : List ReadUse) : Prop :=
+  let f := pointFrame σ st v a
+  ∀ u ∈ us, u.available σ f ∧
+    ∀ atEntry, u.selection = some atEntry → ∀ r ver t,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.singleTarget ver = some t →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        targetAt σ st v (if atEntry then a.entry else a.store) t e.held ty = true
+
+/-- Formation of a source relation and its reads are supplied by
+the program's typing and realization, independently of derivability. -/
+def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : List Stated) : Prop :=
+  (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
+  ∀ v, CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
+
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
 observations. The resulting store types those observations. -/
@@ -609,6 +683,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       ActsTaken σ st acts a a' → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
       (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
+      ReadsAvailable σ (headerValues σ derives (st.applyAll acts) h) a' h.stated →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
@@ -620,6 +695,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymRun σ c derives p a → ActsTaken σ st acts a a' → UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
+      ReadsAvailable σ (headerValues σ derives (est.applyAll eacts) h) a' h.stated →
       (∀ v, CoversUnder σ (st.applyAll acts) a' v → SummaryHolds σ (st.applyAll acts) h v a') →
       ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
         ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++
@@ -640,6 +716,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
       SymRun σ c derives p a → ActsTaken σ st acts a a' →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
+      ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) → SymRun σ c derives q a'
 
 /-- The machines of an execution from the start, newest first, each a step

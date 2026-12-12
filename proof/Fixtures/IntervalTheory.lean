@@ -156,7 +156,7 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
-  let (st', m) := st.valuesFor names
+  let (st', m) := st.valuesFor names (requests := some ((g :: ps).flatMap Stated.readUses))
   match relsOf σ m ps, g.checkedValues σ m with
   | some premises, some (.rel r) =>
     let facts := litRels st' ++ st'.plainRels ++ premises

@@ -258,7 +258,9 @@ def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route
   let initial := stateAtEntry σ sig
   let r := initial.unused ("result of " ++ sig.fn)
   let st := initial.addValue r .own resultTy
-  let (st, m) := st.valuesFor (posts.flatMap fun e => e.body.names).eraseDups st.rootVer
+  let bodies := posts.map fun e => (e.atResult sig.contract.result).1
+  let (st, m) := st.valuesFor (bodies.flatMap Stated.names).eraseDups st.rootVer
+    (some (bodies.flatMap Stated.readUses))
   let m := { m with name := fun y => if y == sig.contract.result then some r else m.name y }
   let st := match route with
     | some v => st.onRoute r v [] "route"

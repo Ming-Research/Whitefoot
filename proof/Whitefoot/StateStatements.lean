@@ -96,6 +96,7 @@ def LocalInvariantHolds : Prop :=
     (site : String) (a : ArrivalAt σ),
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
     st.bindingsApart (Stated.rel inv.rel).names = true →
+    ReadsAvailable σ st a [.rel inv.rel] →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
     Covers σ st a → Covers σ (st.localInvariant derives inv site) a
 
@@ -177,6 +178,7 @@ def HeaderCoversEveryIteration : Prop :=
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
+    ReadsAvailable σ (headerValues σ derives entering h) a h.stated →
     HeaderArrival σ entering h nexts a → Covers σ (header σ derives entering h) a
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the
@@ -334,8 +336,11 @@ def TransfersExtend : Prop :=
     (∀ sig : EntrySig σ, (stateAtEntry σ sig).WellFormed = true) ∧
     (∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
       st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true) ∧
-    (∀ (st : State σ) (xs : List String), st.WellFormed = true →
-      st.Extends (st.valuesFor xs).1 ∧ (st.valuesFor xs).1.WellFormed = true) ∧
+    (∀ (st : State σ) (xs : List String) (ev : String → Option String) (us : Option (List ReadUse)),
+      st.WellFormed = true → (∀ r ver, ev r = some ver → st.isVer ver = true) →
+      let (t, m) := st.valuesFor xs ev us
+      st.Extends t ∧ t.WellFormed = true ∧ t.sameFormals st = true ∧
+        (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false) ∧
     (∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true) ∧
@@ -349,15 +354,6 @@ def TransfersExtend : Prop :=
       ∀ i s, inputs[i]? = some s →
         (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
         State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
-
-/-- A read under a binder prefix is used at the tuples selected by
-the prefix. Agreement for each endpoint is a separate, earlier use. -/
-def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
-    RelFrame σ → List Binder → Prop
-  | f, [] => P f
-  | f, b :: bs =>
-    ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
-      ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
 
 /-- Compare a single requested suffix, using the original subscript
 values. The proof of substitution supplies the same subscript values in
@@ -440,17 +436,41 @@ def ReadMapMeans : Prop :=
     s.checkedValues σ m avoid = some body → ReadMapAgrees σ m s f g →
     (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g body)
 
-/-- The reads `valuesFor` makes keep an arrival covered under the valuation
-that covered it, where they hold values there (`HeldAt`), and its map agrees
-with the arrival's point frame: each name it maps reads, in the frame of the
-state's values, the content its root holds. Proved by piece 4 (#897). -/
+/-- A successful mapped lookup has actual content. An in-range
+default cannot stand for an independent input or an absent read.
+For a range it is the selected terminal, not the enclosing private
+vector, that must be typed (see `selectionAgrees`). -/
+def MappedContent (σ : StateSetting) (st : State σ) (v : SValuation)
+    (f : RelFrame σ.toRelSetting) (y : String) : Prop :=
+  ∃ e, f.lookup y = some e ∧ st.tyOf y = some e.ty ∧
+    contentIn (evalAll σ v st) y = some e.held
+
+/-- Piece 4 (#897). Prepare the independent inputs with
+`prepare_inputs` first. The premises concern the original frame,
+the versions requested and the raw assignments. Contents in the
+extended state, its coverage and agreement of the resulting map
+are conclusions. The binding and each version of a selection have
+separate occurrences, including under a binder prefix. -/
 def ValuesForCovered : Prop :=
-  ∀ (σ : StateSetting) (st : State σ) (xs : List String) (a : ArrivalAt σ) (v : SValuation),
-    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v → HeldAt σ st a xs →
-    CoversUnder σ (st.valuesFor xs).1 a v ∧
-    ∀ x y, (st.valuesFor xs).2.name x = some y →
-      ∃ r ver, st.names.lookup x = some r ∧ st.rootVer r = some ver ∧
-        contentIn (evalAll σ v (st.valuesFor xs).1) y = contentIn (evalAll σ v st) ver
+  ∀ (σ : StateSetting) (st : State σ) (xs : List String) (ev : String → Option String)
+    (us : List ReadUse) (a : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → st.WellFormed = true → st.bindingsApart xs = true →
+    (∀ r ver, ev r = some ver → ver = entryVerName r ∧ st.isVer ver = true) →
+    (∀ u ∈ us, u.root ∈ xs) →
+    CoversUnder σ st a v → HeldAt σ st a xs → ReadSources σ st v a us →
+    let (t, m) := st.valuesFor xs ev (some us)
+    let f := pointFrame σ st v a
+    let g := frameOf σ t (evalAll σ v t) a.entry a.store a.history
+    (∀ x h, (m.batch σ f).lookup x = some h → v.own x = h) →
+    CoversUnder σ t a v ∧
+    (∀ x y, m.name x = some y →
+      ∃ r ver e, st.names.lookup x = some r ∧ st.rootVer r = some ver ∧
+        f.lookup x = some e ∧ typedHeld σ e.held e.ty = true ∧ st.tyOf ver = some e.ty ∧
+        contentIn (evalAll σ v t) y = contentIn (evalAll σ v st) ver ∧
+        MappedContent σ t v g y) ∧
+    (∀ u ∈ us, ∀ y, u.mapped m = some y → MappedContent σ t v g y ∧ u.Agrees σ m f g) ∧
+    ∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s f g
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
 read, a row's application, a measure's read, a constant's read, a value of

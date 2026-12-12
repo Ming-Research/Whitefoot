@@ -1166,22 +1166,30 @@ version cases, including rebuilding an ancestor from its parts. Only
 the chosen target changes under its condition. Aliasing alone gives
 another formal neither a new version nor a new current read.
 
-**Independent reads.** Check the complete normalized occurrence before
-`valuesFor`, `readVer` or a clause rewrite can take a value from a
-formal version. Flushing all of a formal's values would lose unrelated
-facts. Eagerly reading its whole target and checking only the suffix
-afterwards exposes stale siblings. An admissible read outside the
-known paths gets a value of its own under STATE-3 and STATE-6. Use
-a fresh node for the observation, with no equality to a prior read
-from the mere identity of the referent version. For a scoped selection
-use a private immutable input at that observation and evaluate only the
-requested suffix under each binding. This keeps failures and avoids
-introducing one symbol per element. Realize the fresh inputs from the
-source store at that point, with the appropriate capture, type and
-history. Prove that assigning fresh `v.own` entries preserves old
-coverage before applying `ValuesForCovered` with this same valuation.
-In a goal, these inputs are arbitrary subject to their source facts.
-An unavailable or ambiguous mapping still supplies no premise.
+**Independent reads.** In `OverlappingActuals.pairedObservation`,
+the expression comparing the entry and current reads of `p^[1]`
+must compare 7 with 9 after the write through `q`. The current
+replacement alone receives the new contents. Both the plain and
+range guards failed on `d0f9b948c` in
+[run 48988366528](https://github.com/Ming-Research/Whitefoot/actions/runs/48988366528/job/150676988489)
+and on `82812b19d` in
+[run 48988369415](https://github.com/Ming-Research/Whitefoot/actions/runs/48988369415/job/150677001245).
+Both runs also reported the missing `Ver.slots` case in the monitor.
+That error prevented the runs stage and supplies no evidence for
+the guards.
+
+`ReadMap.requests` retains the normalized occurrences and their
+ordered scopes. `mapSelections` treats the two legs separately.
+`knownSelection` checks the version, covering row or occurrence
+before `mapLeg` can take a projection. The checked rewrite rejects
+use of a request for a sibling field. An unprotected observation has
+a fresh private input, including for an indexed family under binders.
+`ReadInput.content` checks validity at the source and uses the store
+selected for that leg. `prepare_inputs` installs the batch with
+`SValuation.supply` and preserves old coverage and point lookups.
+`ValuesForCovered` then uses that same valuation. A derivation has
+only the source facts about an independent input. It cannot infer
+equality from a shared version or use a missing replacement.
 
 The revised guards must use the actual L8 entry and write, check
 `ActTaken` in full, both store comparisons and the corresponding
@@ -1390,7 +1398,10 @@ entry version. The revised probe checks the complete normalized
 requirement in `FormalReads` and the same result 9 from an independent
 input. It checks the input against the store and the history at that
 read. Supplying 1 instead of 9 or dropping the validity of `p` fails
-the input check. The rule for taking this value separately is STATE-6.
+the input check. The false bound `hi <= 3` now uses `h` itself.
+This keeps the failure about the value 9 when the private name of
+the selection used for `lo` changes. The rule for taking this value
+separately is STATE-6.
 
 ### The probes
 

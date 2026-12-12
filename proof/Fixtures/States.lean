@@ -463,7 +463,9 @@ def a : ArrivalAt stSetting :=
     history := [rootOf "p"] }
 def v : SValuation := witness a [("entry p^", pairV 1 9 0)] [("h", o 9)]
 
-def wrong : St := read.addFact "spread" [] (.rel (.cmp .le (.field (n "v entry p^") "hi") (lit 3))) .entry
+-- Assert the same bound at the independently read hi. It has a
+-- content, so only the false comparison can fail.
+def wrong : St := read.addFact "spread" [] (.rel (.cmp .le (n "h") (lit 3))) .entry
 
 #guard covered read a v
 #guard entry.known.length == 1 && (entry.known.lookup "p^").any fun d =>

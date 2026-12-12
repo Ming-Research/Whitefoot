@@ -2323,6 +2323,31 @@ theorem coversUnder_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     rw [he]
     exact hf fact hm ha
 
+/-- Fresh raw inputs do not change the frame of the state that
+supplies them. The lookup used to prepare the batch can thus also
+be used after it is installed. -/
+theorem pointFrame_supply (v : SValuation) (st : State σ) (a : ArrivalAt σ)
+    (batch : List (String × Option Held)) (hfresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
+    pointFrame σ st (v.supply batch) a = pointFrame σ st v a := by
+  have he : pointEntry σ st (v.supply batch) = pointEntry σ st v := by
+    funext x
+    simp only [pointEntry, evalAll_supply v st batch hfresh] <;> rfl
+  simp only [pointFrame, he]
+
+/-- Prepare independent observations in the source frame. The new
+valuation preserves coverage, and every input lookup comes from the
+same frame even after the change of valuation. -/
+theorem prepare_inputs {st : State σ} {a : ArrivalAt σ} {v : SValuation} (m : ReadMap)
+    (h : CoversUnder σ st a v)
+    (hfresh : ∀ n ∈ st.nodes, (m.batch σ (pointFrame σ st v a)).lookup n.name = none) :
+    let w := v.supply (m.batch σ (pointFrame σ st v a))
+    CoversUnder σ st a w ∧ ∀ x y, (m.batch σ (pointFrame σ st w a)).lookup x = some y →
+      w.own x = y := by
+  dsimp only
+  refine ⟨coversUnder_supply _ hfresh h, ?_⟩
+  rw [pointFrame_supply v st a _ hfresh]
+  exact fun _ _ hx => supply_own v hx
+
 /-- The parts of a state's not naming a join. -/
 theorem namesJoin_parts {st : State σ} {j : String} (h : st.namesJoin j = false) :
     (∀ e ∈ st.joins, (e.2.1 == j) = false ∧ condNamesJoin e.1 j = false) ∧

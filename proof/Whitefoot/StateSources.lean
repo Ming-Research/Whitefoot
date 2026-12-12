@@ -253,6 +253,32 @@ def arm (st : State σ) (s : String) (arms : List ArmPattern) (k : Nat) (site : 
 
 end State
 
+/-- Whether two lists are the same, element by element. -/
+def listSame {α : Type} (eq : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => eq a b && listSame eq as bs
+  | _, _ => false
+
+def ReadUse.same (a b : ReadUse) : Bool :=
+  a.root == b.root && a.selection == b.selection && a.term.beq b.term &&
+    listSame (fun (x y : Binder) => x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) a.scope b.scope
+
+/-- A fresh input belongs to the source frame and to one store of
+that frame. In particular a forwarded entry read uses the callee's
+entry frame, even if the caller's version number has not changed. -/
+structure ReadInput where
+  name : String
+  root : String
+  atEntry : Bool
+
+def ReadInput.content (σ : StateSetting) (f : RelFrame σ.toRelSetting)
+    (i : ReadInput) : Option Held := do
+  let e ← f.lookup i.root
+  guard (σ.refValid f.history e.root)
+  let _ ← σ.referent e.ty
+  let w ← captureContents (if i.atEntry then f.entry else f.now) e.held
+  return .owned w
+
 /-- What a relation's reads at a point stand for in the state: a name read
 whole, a reference's referent, and a reference's referent at the function's
 entry, each a value the state names. -/
@@ -262,6 +288,17 @@ structure ReadMap where
   entryDeref : String → Option String := fun _ => none
   shadowed : String → Bool := fun _ => false
   length : String → Option String := fun _ => none
+  requests : Option (List ReadUse) := none
+  inputs : List ReadInput := []
+
+/-- One private input for a family of indexed reads under its binders.
+The batch may be installed before the new nodes are evaluated. -/
+def ReadMap.batch (σ : StateSetting) (f : RelFrame σ.toRelSetting) (m : ReadMap) :
+    List (String × Option Held) :=
+  m.inputs.map fun i => (i.name, i.content σ f)
+
+def ReadMap.requested (m : ReadMap) (x : String) (atEntry : Bool) : Option (List ReadUse) :=
+  m.requests.map fun us => us.filter fun u => u.root == x && u.selection == some atEntry
 
 mutual
 /-- A term over the names a point reads as a term over the state's values:
@@ -359,6 +396,7 @@ def ReadUse.mapped (m : ReadMap) (u : ReadUse) : Option String := do
   match u.selection with
   | none => m.name u.root
   | some atEntry =>
+    guard (m.requests.all fun us => us.any (ReadUse.same u))
     let y ← if atEntry then m.entryDeref u.root else m.deref u.root
     match m.length u.root, u.term with
     | none, _ => some y
@@ -522,12 +560,121 @@ def mapReference (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       length := fun y => if y == x then len else m.length y })
   | _, _ => (st, m)
 
+/-- Compare an index with a fixed argument or literal at its original
+value. A later binding with the same spelling does not match. -/
+def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :=
+  match st.node? (st.canon actual), expected with
+  | some ⟨_, .val (.lit (.int _ _ i)), _⟩, .lit _ _ j => i == j
+  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x
+  | _, _ => false
+
+/-- The written steps needed to reach a selection. Keep the final
+operation, so that a measure never grants the whole aggregate. -/
+def pathNames (st : State σ) (path : SPath) (t : Term) : Bool :=
+  let rec matchesSteps : Term → List SStep → Bool
+    | .deref (.name _), [] => true
+    | .field b f, .field g :: tail => f == g && matchesSteps b tail
+    | .payload b v f, .payload u g :: tail => v == u && f == g && matchesSteps b tail
+    | .index b i, .index x :: tail => st.positionMatches x i && matchesSteps b tail
+    | _, _ => false
+  matchesSteps t path.reverse
+
+def rowCovers (st : State σ) : SPath → SPath → Bool
+  | [], _ => true
+  | .index x :: rest, .index y :: more =>
+    st.positionMatches y (.name x) && st.rowCovers rest more
+  | s :: rest, t :: more => s == t && st.rowCovers rest more
+  | _, [] => false
+
+/-- Only the source occurrence or a covering row entry gives a version
+read. The larger EFF-5 footprint is deliberately absent here. -/
+def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
+  match st.formal? root with
+  | none => true
+  | some d =>
+    (d.rows.any fun row => row.selection == .whole && st.rowCovers (row.path ++ row.suffix) path) ||
+      (d.requirements ++ d.postconditions).any fun u =>
+        u.selection == some false && st.pathNames path u.term
+
+/-- A contract occurrence can reuse its own activation's descriptor
+only while its frozen arguments still denote their entry values.
+When passing a subrange or forwarding a reference under a different
+name, only a covering row or the complete path can justify reuse. -/
+def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (atEntry activation : Bool) (ver : String) : Bool :=
+  match st.formal? t.root with
+  | none => true
+  | some d =>
+    if atEntry && activation && ver == entryVerName t.root then true
+    else if st.versionRead t.root t.path then true
+    else activation && d.parameter == x && d.capture == st.canon ref && t.path.isEmpty &&
+      (m.requested x atEntry).any fun us => us.all fun u =>
+        let matchesUse := fun (req : Bool) (a : ReadUse) =>
+          u.same a && (u.term.names.all fun y =>
+            y == x || !d.params.contains y || u.scope.any (·.var == y) ||
+              (!req && !d.byValue.contains y) ||
+              (st.names.lookup y).bind st.rootVer == some (entryVerName y))
+        d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
+
+/-- Materialize one requested store version. An independent observation
+has a fresh name even when another observation used this same root
+version. Private vectors and proper selections give no whole-value
+type fact. Their clients see only the requested occurrences. -/
+def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (target : σ.Ty) (atEntry activation : Bool) (ver name : String) :
+    State σ × ReadMap × Option String :=
+  let us := m.requested x atEntry
+  let isRange := t.capture != .plain
+  let ty := if isRange then σ.projectionTy target else target
+  if us.any List.isEmpty || !st.isVer ver then (st, m, none)
+  else if isRange && us.any (fun reads => reads.all fun u => match u.term with
+    | .measure (.deref _) "len" => true
+    | _ => false) then (st, m, some ref)
+  else if !st.knownSelection m x ref t atEntry activation ver then
+    let fresh := st.unused ("observation " ++ name)
+    let i : ReadInput := ⟨fresh, x, atEntry⟩
+    (st.addNode fresh (.val .own) ty, { m with inputs := i :: m.inputs }, some fresh)
+  else if isRange then
+    let fresh := st.unused ("projection " ++ name)
+    let val := SVal.projection ver (st.rangeSource t.root ref)
+    (st.addNode fresh (.val val) ty, m, some fresh)
+  else if let some base := st.projectionOf t.root then
+    let fresh := st.unused ("slot " ++ name)
+    let val := SVal.slot ver (st.rangeSource t.root base) t.path
+    (st.addNode fresh (.val val) ty, m, some fresh)
+  else if (st.formal? t.root).isSome && !st.versionRead t.root t.path then
+    let fresh := st.unused ("selection " ++ name)
+    (st.addNode fresh (.val (.read ver t.path)) ty, m, some fresh)
+  else
+    let st := st.readVer name ver t.path
+    (st, m, some (st.canon name))
+
+/-- The two legs are independent. Only an explicit entry version
+can authorize an entry read. The length belongs to the capture. -/
+def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (entry : Option (String × String)) (name : String) (activation : Bool) : State σ × ReadMap :=
+  match st.rootVer t.root, (st.tyOf (st.canon ref)).bind σ.referent with
+  | some ver, some target =>
+    let (st, m, current) := st.mapLeg m x ref t target false activation ver name
+    let (st, m, initial) := match entry with
+      | none => (st, m, none)
+      | some (ev, en) => st.mapLeg m x ref t target true activation ev en
+    let (st, len) := if t.capture == .plain || (current.isNone && initial.isNone) then (st, none)
+      else
+        let z := st.unused ("length " ++ ref)
+        (st.addValue z (.extent (st.canon ref)) (σ.int 64 false), some z)
+    (st, { m with
+      deref := fun y => if y == x then current else m.deref y
+      entryDeref := fun y => if y == x then initial else m.entryDeref y
+      length := fun y => if y == x then len else m.length y })
+  | _, _ => (st, m)
+
 /-- Read the named bindings and the selections having one target at
 the requested versions. A referent of several paths has no single
 value and contributes no replacement. -/
-def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none) :
-    State σ × ReadMap :=
-  let m : ReadMap := { shadowed := fun y => (st.names.lookup y).isSome }
+def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none)
+    (requests : Option (List ReadUse) := none) : State σ × ReadMap :=
+  let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome }
   xs.eraseDups.foldl (fun (acc : State σ × ReadMap) x =>
     let (st, m) := acc
     match st.names.lookup x with
@@ -543,7 +690,7 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
           match st.rootVer t.root with
           | some tv =>
             let initial := (entryVers t.root).map fun ev => (ev, "v " ++ ev ++ SPath.key t.path)
-            st.mapReference m x ref t initial ("v " ++ tv ++ SPath.key t.path)
+            st.mapSelections m x ref t initial ("v " ++ tv ++ SPath.key t.path) true
           | none => (st, m)
         | none => (st, m)
       | none => acc
@@ -699,7 +846,7 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
     rows := σ.rowPaths sig.fn x ++ (σ.rowWrites sig.fn).filterMap fun (y, p) =>
       if y == x then some { path := p } else none
     requirements := collect sig.contract.requires .requirement
-    postconditions := collect (sig.contract.ensures.map (·.body)) .postcondition }
+    postconditions := collect (sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1) .postcondition }
 
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
@@ -749,7 +896,10 @@ def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
     let isRef := sig.params.any fun (y, _, r) => y == x && r
     (x, isRef, binder, s)
   let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
-  let (st, m) := st.valuesFor names st.rootVer
+  let uses := reqs.flatMap Stated.readUses ++ invClauses.flatMap fun (x, isRef, binder, s) =>
+    let term := if isRef then Term.deref (.name x) else .name x
+    (s.substMany [(binder, term)]).readUses
+  let (st, m) := st.valuesFor names st.rootVer (some uses)
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry requirement {i}" s m .entry) st
   invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
@@ -769,7 +919,7 @@ enters the body adds that its value is below the upper endpoint's value,
 which the name `upper` reads, and the edge that leaves the header adds that
 it is at or above it. -/
 def binderEdge (st : State σ) (x upper : String) (inside : Bool) (site : String) : State σ :=
-  let (st, m) := st.valuesFor [x, upper]
+  let (st, m) := st.valuesFor [x, upper] (requests := some [])
   match m.name x, m.name upper with
   | some b, some u =>
     st.addFact site [] (.rel (if inside then .cmp .lt (st.termOf b) (st.termOf u) else .cmp .ge (st.termOf b) (st.termOf u))) .header
@@ -782,7 +932,7 @@ def localInvariant (derives : State σ → Obligation → Bool) (st : State σ) 
     (site : String) : State σ :=
   if (owedAtInvariant inv).all (derives st) then
     let s := Stated.rel inv.rel
-    let (st, m) := st.valuesFor s.names
+    let (st, m) := st.valuesFor s.names (requests := some s.readUses)
     st.addMapped site s m .invariant
   else st
 
@@ -815,42 +965,6 @@ inductive Act (σ : StateSetting) where
 namespace State
 
 variable {σ : StateSetting}
-
-/-- Compare an index with a fixed argument or literal at its original
-value. A later binding with the same spelling does not match. -/
-def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :=
-  match st.node? (st.canon actual), expected with
-  | some ⟨_, .val (.lit (.int _ _ i)), _⟩, .lit _ _ j => i == j
-  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x
-  | _, _ => false
-
-/-- The written steps needed to reach a selection. Keep the final
-operation, so that a measure never grants the whole aggregate. -/
-def pathNames (st : State σ) (path : SPath) (t : Term) : Bool :=
-  let rec matchesSteps : Term → List SStep → Bool
-    | .deref (.name _), [] => true
-    | .field b f, .field g :: tail => f == g && matchesSteps b tail
-    | .payload b v f, .payload u g :: tail => v == u && f == g && matchesSteps b tail
-    | .index b i, .index x :: tail => st.positionMatches x i && matchesSteps b tail
-    | _, _ => false
-  matchesSteps t path.reverse
-
-def rowCovers (st : State σ) : SPath → SPath → Bool
-  | [], _ => true
-  | .index x :: rest, .index y :: more =>
-    st.positionMatches y (.name x) && st.rowCovers rest more
-  | s :: rest, t :: more => s == t && st.rowCovers rest more
-  | _, [] => false
-
-/-- Only the source occurrence or a covering row entry gives a version
-read. The larger EFF-5 footprint is deliberately absent here. -/
-def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
-  match st.formal? root with
-  | none => true
-  | some d =>
-    (d.rows.any fun row => row.selection == .whole && st.rowCovers row.path path) ||
-      (d.requirements ++ d.postconditions).any fun u =>
-        u.selection == some false && st.pathNames path u.term
 
 /-- A step can read a place outside the known region. That observation
 gets its own input, even when the version did not change. -/

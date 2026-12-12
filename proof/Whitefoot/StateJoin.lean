@@ -525,16 +525,6 @@ def Rel.same : Rel → Rel → Bool
   | .bare t, .bare t' => t.beq t'
   | _, _ => false
 
-/-- Whether two lists are the same, element by element. -/
-def listSame {α : Type} (eq : α → α → Bool) : List α → List α → Bool
-  | [], [] => true
-  | a :: as, b :: bs => eq a b && listSame eq as bs
-  | _, _ => false
-
-def ReadUse.same (a b : ReadUse) : Bool :=
-  a.root == b.root && a.selection == b.selection && a.term.beq b.term &&
-    listSame (fun (x y : Binder) => x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) a.scope b.scope
-
 def FormalReads.same (a b : FormalReads) : Bool :=
   a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
     a.byValue == b.byValue && a.result == b.result && a.rows == b.rows &&
@@ -716,7 +706,7 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
     | none => st) st
   let st := match h.counted with
     | some b =>
-      let (st, m) := st.valuesFor [b.lower, b.upper]
+      let (st, m) := st.valuesFor [b.lower, b.upper] (requests := some [])
       match m.name b.lower, m.name b.upper with
       | some lo, some hi =>
         match st.tyOf lo with
@@ -740,7 +730,7 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
   let st := headerValues σ derives entering h
   if h.batch.all (derives (baseBatchState entering h)) then
     let ss := h.invariants.map HeaderInvariant.stated
-    let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups
+    let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups (requests := some (ss.flatMap Stated.readUses))
     ss.zipIdx.foldl (fun st (s, i) => st.addMapped s!"{h.name} invariant {i}" s m .header) st
   else st
 

@@ -3760,6 +3760,39 @@ def pairedObservation (r : Bool) (actual : Int) : Bool :=
 #guard pairedObservation true 9
 #guard !pairedObservation false 7 && !pairedObservation true 7
 
+-- Only the current leg has a source in this request. Installing
+-- that input keeps all earlier assignments and requires validity.
+#guard [false, true].all fun r =>
+  let st := after r
+  let f := pointFrame stSetting st (v r) (left r)
+  let current := Term.index (deref "p") (lit 1)
+  let s := Stated.rel (.cmp .eq current (lit 9))
+  let (t, m) := st.valuesFor ["p"] (requests := some s.readUses)
+  let w := (v r).supply (m.batch stSetting f)
+  let g := frameOf stSetting t (evalAll stSetting w t) f.entry f.now f.history
+  let m' := (t.valuesFor ["p"] (requests := some s.readUses)).2
+  m.inputs.length == 1 && (m.entryDeref "p").isNone &&
+    (m.batch stSetting { f with history := [] }).all (·.2.isNone) &&
+    (m.deref "p").any (fun x => !st.has x && t.isVal x &&
+      sameHeld (w.own x) (some (.owned (arrV [3, 9]))) && (m'.deref "p").any (· != x)) &&
+    covered t (left r) w && (s.checkedValues stSetting m).any (decideStated setting g)
+
+-- Agreement with lo does not authorize a second use of this
+-- replacement for hi. Both versions of lo still hold 3.
+#guard [false, true].all fun r =>
+  let start := fieldsAt r
+  let finish := { start with store := (start.store.put hi (some (o 9))).getD start.store }
+  let w := witness start [("entry p^", pairArray)] [("&p", capture r)]
+  let lower := fields r (some "lo")
+  let select := Term.field (.index (deref "p") (lit 1))
+  let s := Stated.rel (.unchanged (select "lo"))
+  let (t, m) := lower.valuesFor ["p"] lower.rootVer (some s.readUses)
+  let f := frameOf stSetting t (evalAll stSetting w t) finish.entry finish.store finish.history
+  m.inputs.isEmpty && covered t finish w &&
+    (s.checkedValues stSetting m).any (decideStated setting f) &&
+    evalInt setting f (Term.toValues m [] (select "lo")) == some 3 &&
+    ((Stated.rel (.unchanged (select "hi"))).checkedValues stSetting m).isNone
+
 -- Forward p after q has changed the second element. Both callee
 -- versions now see 9. The outer activation's entry version still has 7.
 def forwarded : CallInfo stSetting :=
