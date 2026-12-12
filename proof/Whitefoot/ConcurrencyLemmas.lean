@@ -887,7 +887,7 @@ variable {Q : Type} [Code C P]
 views are compared even when descendants perform the accesses. -/
 def MemberDivergence (c : C) (env : Env) (start m u : Machine P) (y s : StrandId) : Prop :=
   (∃ x, x ≠ [] ∧ IsContext u x ∧ ¬ (x <+: y ↔ x <+: s)) ∨
-  ∃ (b : MemberSite P) z w k l, b.Occurs c env m ∧ Reaches c env b.start start ∧
+  ∃ b : MemberSite P, ∃ z w k l, b.Occurs c env m ∧ Reaches c env b.start start ∧
     b.Starts z k ∧ b.Starts w l ∧ k.index ≠ l.index ∧
     (z, k) ∈ start.members ∧ (w, l) ∈ start.members ∧ z <+: y ∧ w <+: u.originOf s
 
