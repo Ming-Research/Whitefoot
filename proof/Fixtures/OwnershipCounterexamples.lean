@@ -4053,6 +4053,29 @@ def entrySlotBody : Body T := { params := [("r", "Range<u64>", .ref)] }
 #guard !stepsTyped cells { locals := [("w", "Slots<u64>", .own)] }
   (at_ "w" [.deref, .index "Slots<u64>" 0])
 
+/-- An entry target fits the ring parameter even when an earlier owned
+parameter of the same name supplies the type returned by `placeTy`. -/
+def entryRingBody (owner : String) : Body T :=
+  { params := [(owner, "Slots<u64>", .own), ("r", "Ring<u64>", .ref)]
+    row := [⟨.reads, ⟨"r", []⟩⟩] }
+
+def entryRingStore : Store :=
+  { roots := [(.constant "W", .owned ringHeadOne),
+      (.binding oneAct (entryName "r"), .ref ⟨.constant "W", []⟩),
+      (.binding oneAct "r", .owned (full [u 2]))]
+    acts := [oneAct] }
+
+def entryIndex (tag : T) : RPlace T := ⟨.refParam "r", [.index tag 0]⟩
+
+#guard namesFormed [entryRingBody "r"]
+#guard (entryRingBody "r").placeTy cells ⟨.refParam "r", []⟩ == some "Slots<u64>"
+#guard fitsIn cells entryRingStore (entryRingBody "r") oneAct [] { live := ["r"] }
+#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Slots<u64>")).any
+  fun q => !entryRingStore.holds q
+#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Ring<u64>")).any entryRingStore.holds
+#guard !stepsTyped cells (entryRingBody "r") (entryIndex "Slots<u64>")
+#guard stepsTyped cells (entryRingBody "other") (entryIndex "Ring<u64>")
+
 /-! ## A result destination on a self-tail transfer
 
 The call captures its arguments and never returns into x. Its successor
