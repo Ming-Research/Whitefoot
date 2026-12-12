@@ -628,6 +628,10 @@ structure HeaderInfo where
   counted : Option Counted := none
   invariants : List HeaderInvariant := []
 
+/-- The summary value is distinct from the version that holds it. -/
+def HeaderInfo.summaryName (h : HeaderInfo) (r : String) : String :=
+  h.name ++ " " ++ r ++ " summary"
+
 /-- What a header invariant states. -/
 def HeaderInvariant.stated : HeaderInvariant → Stated
   | .rel _ r => .rel r
@@ -701,8 +705,8 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
     match (st.rootVer r).bind st.tyOf with
     | some ty =>
       let hv := h.name ++ " " ++ r
-      let st := st.addValue (hv ++ " summary") (.ref ts) ty
-      (st.addNode hv (.ver (.value (hv ++ " summary"))) ty).setRoot r hv
+      let st := st.addValue (h.summaryName r) (.ref ts) ty
+      (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
     | none => st) st
   let st := match h.counted with
     | some b =>

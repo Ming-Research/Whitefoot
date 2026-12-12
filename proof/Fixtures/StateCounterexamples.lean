@@ -542,7 +542,7 @@ summary names the path its root holds (`SummaryHolds`). -/
 is what its root's place holds. -/
 def summaryHolds (st : Cx) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt cx) : Bool :=
   h.summaries.all fun (r, ts) => (a.place r).all fun p =>
-    sameHeld (a.store.get? p) (nodeContent cx v (evalAll cx v st) st.tyOf { name := r, kind := .val (.ref ts), ty := cx.truth })
+    sameHeld (a.store.get? p) (nodeContent cx v (evalAll cx v st) st.tyOf { name := h.summaryName r, kind := .val (.ref ts), ty := cx.truth })
 
 namespace Summary
 

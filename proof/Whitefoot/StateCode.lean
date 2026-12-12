@@ -852,7 +852,7 @@ the summary's targets, as its definition gives it in the state, is what the
 root's place holds (L4's `HeaderSummaryCovers`). -/
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   ∀ r ts, (r, ts) ∈ h.summaries → ∀ p, a.place r = some p →
-    a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := r, kind := .val (.ref ts), ty := σ.truth }
+    a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := h.summaryName r, kind := .val (.ref ts), ty := σ.truth }
 
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
