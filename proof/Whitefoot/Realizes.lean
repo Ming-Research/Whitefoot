@@ -1184,7 +1184,7 @@ the selections already captured through that name unchanged. -/
 def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
     List (String × Option Sel) :=
   evs.foldl (fun refs e =>
-    let resolveAtEvent := resolvePlaceWith c.tc c.body val st act refs
+    let resolveAtEvent := resolvePlace c.tc c.body val st act
     (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
@@ -1255,12 +1255,10 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (s
     (match h with
      | .owned v => fitsTy c.tc t v
      | _ => false) && argsMatch c val st store act sa ts as hs
-  | t :: ts, .ref p :: as, h :: hs =>
+  | _ :: ts, .ref p :: as, h :: hs =>
     (match h.targets with
-     | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
-         (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
+     | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) &&
-      (resolvePlace c.tc c.body val store act p).any h.selects &&
       argsMatch c val st store act sa ts as hs
   | _, _, _ => false
 
