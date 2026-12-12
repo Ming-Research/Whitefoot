@@ -35,7 +35,7 @@ other.
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
+| F | 819, 929, 930, 931, 1082 and 1083 | See "Block F's parts" below | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -1636,21 +1636,29 @@ written paths; block B's `ContentWriteKeepsValidity` is the other direction.
 
 Block F is several thousand lines of Lean by item 819's count of its lemmas,
 an estimate, and its statements were false as written at five places (the
-table above). It is proved in four parts, each an item: part 1 first; part 2
-once part 1 has merged; parts 3 and 4, together, once part 1 and the other
-blocks' corrections of the shared definitions have merged (the invariant's
-clause of item 815, items 820's and 821's having merged; item 817's `CapturesKept`, its clause on
-what a transfer writes, its bound in `locHolds` and its ending of the
-references below a binding an event initializes; and a correction of
-`updateUnderRef`). A part reads a part that has merged through its lemmas,
-and one written beside it only through its statement as a premise.
+table above). Parts 2, 3 and 4 build on part 1. Parts 3 and 4 also use
+the shared corrections from items 815, 817, 820 and 821, including
+`CapturesKept`, the bounds in `locHolds`, the restriction on what a
+transfer writes and the ending of references below a binding an event
+initializes. Both need the correction of `updateUnderRef`.
+
+Part 4 has three deliveries. For #931 the architect chose option 1 for
+the owner on both `shared-corrections` and `split`. Item 931
+settles the shared definitions and checks the instances below. Once it
+merges, items 1082 and 1083 prove the two statements in parallel. This
+lets other proofs use the corrections before either proof is complete.
+Each proof may use merged lemmas and takes a concurrent proof's statement
+only as a hypothesis. Item 928 delivers the block to item 814, which
+discharges the hypotheses.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow`: at a machine whose running frame agrees, each write of its step outside its activation lies under a place a `writes` entry of its row selects below an entry target; and `EffectCover` from it | `EffectCover` takes `FramesAgree` |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
-| 4, the waiting frames (item 931) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's; `CallAliasing` takes `FramesAgree` |
+| 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments, separate transfer and checks of the integrated binding and update records | No theorem |
+| 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` | `WritesUnderRow`, D's `RowEventsAgree` and B's statements |
+| 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's statements and `FramesAgree` |
 
 Part 2. A write access of a realized step is at a place one of its node's
 locations selects (`accessesMatch`), every such location rooted at a
@@ -1809,7 +1817,17 @@ binding *after* the transfer, by then the first page only. This is an
 artificial graph and row admitted by the model. An exchange with itself
 keeps the value [OP-11] and the handoff follows cleanup [FN-10].
 
-#### Corrections to check against the integrated definitions
+The guards at `ffca69e28` (run 48966436424, proof and static) and
+`3298bd615` (run 48966688536, proof) reproduce the failures and check
+the controls. The trial `separateTransfer` rejects both composite rows
+and accepts every transcribed case in `labeled`. These runs predate the
+shared fixes.
+
+#### Agreed corrections and integration checks (#931)
+
+Use each correction once, checking the merged definitions against the
+paired instances. Keep the regressions on the shared checks when those
+replace the experimental comparisons.
 
 * In `CallAliasing`, allow the resume edge `k ∈ node'.succ ∨
   node'.back = some k`, as in `controlMatches` and `waitsHeld`.
@@ -1838,13 +1856,14 @@ keeps the value [OP-11] and the handoff follows cleanup [FN-10].
   scope. For [OP-12] distinguish only the update's taking of its target
   from ordinary consumption when reading the trace for [REF-2]. Keep
   the real hole and require the argument and destination to match the
-  take. Check `updateUnderRef`, `updateWhole` and `waitingUpdate` at
-  entry, during the update and after return. These two trace issues
-  also arise in block D. They do not explain either missing call witness.
+  take. Check the record from #1010 against `updateUnderRef`,
+  `updateWhole` and `waitingUpdate` at entry, during the update and after
+  return. These two trace issues also arise in block D. They do not
+  explain either missing call witness.
 
 #### Proof obligations after those corrections
 
-For `SuspendedFramesAgree`, use `WritesUnderRow` before the events and
+For `SuspendedFramesAgree` (#1082), use `WritesUnderRow` before the events and
 pass the cover down the stack until the owning activation. Carry
 `ctl.pendingDest.toList` and append the destination of each frame above
 the next caller. The waiting frames have no pending releases here. Use
@@ -1861,7 +1880,7 @@ bindings, copying the earlier temporaries. Show it preserves distinct
 slots, and show that preparing those temporaries can only narrow the
 possible writes, using the substituted row and `tailArgsFromParams`.
 
-For `CallAliasing`, retain the originating call or update for each
+For `CallAliasing` (#1083), retain the originating call or update for each
 adjacent pair in an induction on `Reaches`. The call control gives
 the edge, `entryArgsMatch` and exact selection link the callee's entry
 to the actual argument, and `writesFromRows` gives its substituted
