@@ -2425,11 +2425,12 @@ The following proof strategies remain to be verified in the other parts.
   and the selection required by `boundRefsHeld`. Neither argument needs
   all bindings of the node to be unchanged. A page takes its extent
   from the descriptor read by `selStep`.
-- For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
-  the induction to the running strand and its pending steps. Use
-  `CreationsWalkTheirType` when a creation appends to `walks`. The
-  comparison at the initial value alone would give no equality of walks
-  on a later value.
+- For object walks, `reached_shape` in `OwnProofs/Common.lean` gives one
+  strand in run mode, so the host cannot produce a waiting call's result.
+  Host termination preserves `walks`, as do pending steps and each write
+  in a return's `writePairs`. Only creation appends a walk.
+  `CreationsWalkTheirType` identifies the entire function, since agreement
+  at the initial value alone would give no equality on a later value.
 
 ## Block E's proofs, left to two items
 
