@@ -834,7 +834,7 @@ private theorem lenKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
     (h : v.setAt (Layout.slots :: j :: s) w = some v') : storedLen v = storedLen v' := by
   cases v with
   | agg heap tag ps =>
-    rw [Owned.setAt] at h
+    simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
     split at h <;> try contradiction
     split at h <;> try contradiction
     obtain ⟨ps', hs, rfl⟩ := WinFacts.map_some h

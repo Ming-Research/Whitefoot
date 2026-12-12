@@ -39,6 +39,21 @@ example (join : MemberJoinTransfers) (facts : MemberFacts c env J V den T m)
         ∃ f fs, t.frames = f :: fs ∧ f.point = b.next) :=
   (join C P Q c env J V den T m facts y k st b ids n member taken live wait running ready safe).resumed wait
 
+-- Host production can write to the store between two member steps.
+-- Both prefix obligations must apply without advancing the member's solo path.
+example (births : MemberBirths) (other : MemberOtherSteps)
+    (facts : MemberFacts c env J V den T m) (later : MemberFacts c env J V den T n)
+    (live : m.ended = none) (still : n.ended = none)
+    {s : StrandId} (produced : stepAt c env m (.host s) = some n)
+    (member : (y, k) ∈ m.members) (taken : k.taken = true)
+    {start solo : Machine P} (pos : MemberPosition c env m y k st start solo) :
+    (y, k) ∈ n.members ∧ MemberPosition c env n y k st start solo := by
+  constructor
+  · exact (births C P Q c env J V den T m n (StepSource.host s) facts later live still produced).1
+      (y, k) member
+  · exact (other C P Q c env J V den T m n (StepSource.host s) facts later live still produced
+      y k st member taken (by intro h; cases h) pos.strand).2 start solo pos
+
 -- The parent needs this particular launch, even if the child has joined a site of its own.
 example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFamily c env m birth)
     (member : (y, k) ∈ m.members) (taken : k.taken = true)
@@ -514,17 +529,24 @@ After returning, [0] visits an empty site so that both machines also
 agree on the order of the records of origin counts. -/
 def launchOrder (reads : Bool) (args : List (String × Held) := [("x", .owned (u8 1))]) : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.goto (1, 1)),
-    fun _ => .finish (.call (3, 0) args none (1, 2)),
+    fun _ => .finish (.call (3, 0) args [] (1, 2)),
     fun _ => .finish (.overlap [] [] (1, 3)), fun _ => .finish (.goto (1, 3)) ],
   [ fun _ => .finish (.overlap [((4, 0), []), ((3, 0), [])] [] (2, 1)),
-    fun _ => .finish (.ret none) ],
-  [ fun _ => .finish (.ret none) ],
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.overlap [((3, 0), []), ((3, 0), [])] [] (4, 1)),
-    fun _ => if reads then .read (v ([0], 1) "x") fun _ => .finish (.ret none)
-             else .finish (.ret none) ]
+    fun _ => if reads then .read (v ([0], 1) "x") fun _ => .finish (.ret [])
+             else .finish (.ret []) ]
 ]⟩
+
+-- Isolate the source of an identical end status with recording off.
+#guard
+  let m : Machine Pt := Machine.start (launchOrder false) false
+  let terminal := { m with ended := some (.owned (u8 1)) }
+  sameEndpoint (some terminal) (some terminal) &&
+    !sameEndpoint (some terminal) (some { terminal with endedByHost := true })
 
 def throughChild : List StrandId :=
   [[1, 0], [1, 0, 0], [1, 0, 1], [1, 0], [1, 0], [1, 1], [0], [0]]
