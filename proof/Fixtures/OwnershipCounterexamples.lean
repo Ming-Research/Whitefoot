@@ -5269,18 +5269,18 @@ shorten cur to one element and pass a slice directly as an argument
 [REF-4]. The self-tail call transfers once, passing false for more. -/
 def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let arg : Arg T := .ref (via "cur" [.range "Range<u64>" 0 hi])
-  let leave := [["cur"], ["more", "p"]]
+  let leave := [["x", "cur"], ["more", "p"]]
   let call : List (Ev T) := match kind with
-    | .ordinary => [.call 2 [.own (lit (bool false)), arg] [] (some "more") false]
-    | .update => [.update (B "more") 2 [arg] []]
+    | .ordinary => [.call 2 [.own (lit (u 0)), arg] [] (some "x") false]
+    | .update => [.update (B "x") 2 [arg] []]
     | .tail => [.call 1 [.own (lit (bool false)), arg] [] none true, .scopeExit leave]
   let next : Node T := match kind with
     | .tail => nd [.transfer 1 2] []
     | _ => nd [.scopeExit leave] [7]
-  let params : List (String × T × BindMode) := [("more", "bool", .own), ("p", "Range<u64>", .ref)]
   let callee : Program T := match kind with
     | .tail => []
-    | _ => [{ params, result := some "bool", nodes := [nd [.ret (some (.leaf (bare (B "more")))) none] []] }]
+    | _ => [{ params := [("x", "u64", .own), ("p", "Range<u64>", .ref)], result := some "u64",
+              nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }]
   { prog := [{
       locals := [("a", "Array<u64>", .own)],
       nodes := [
@@ -5288,10 +5288,11 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
         nd [.call 1 [.own (lit (bool true)), .ref (at_ "a" [.range "Array<u64>" 0 2])] [] none false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
-    { params, locals := [("cur", "Range<u64>", .ref)], row := [rowReads "p"],
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref)],
+      locals := [("x", "u64", .own), ("cur", "Range<u64>", .ref)], row := [rowReads "p"],
       nodes := [
         nd [.branch (B "more")] [1, 6],
-        nd [.formRange "cur" (via "p") 0 2] [2],
+        nd [.init "x" (.leaf (lit (u 0))), .formRange "cur" (via "p") 0 2] [2],
         nd [.branch (B "more")] [4, 3],
         nd [.formRange "cur" (via "p") 0 1, .scopeExit []] [] (some 2),
         nd (.formRange "cur" (via "cur") 0 1 :: call) [5],
@@ -5306,11 +5307,7 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
 actual argument or temporary and the argument check at the call node. -/
 def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let l := sliceArgument kind hi
-  expectNone "argument premises" (premisesMissed l)
-  unless judgedPremisesHold l do
-    expectNone "rejections" (rejectionsOf l)
-    expectEq "accepted, formed, apart" (accepted cells l.pr l.prog, programFormed cells l.pr l.prog,
-      programArgsApart cells l.pr l.prog) (true, true, true)
+  expectEq "argument program premises" (premisesHold l) true
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
@@ -5323,8 +5320,10 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
   let ok := callArgsMatch c l.prog id m.store store f.act a node.evs rows ctl &&
     tailArgsHeld c id store f.act a node.evs
-  expectEq "argument and first unrealized step" (ok, firstUnrealized l)
-    (if hi == 1 then (true, none) else (false, some "function 1 node 4: what it leaves"))
+  let run := checkRun l
+  expectEq "lowered call returns" run.exit (some 0)
+  expectEq "argument and first unrealized step" (ok, (run.of "realizes").head?)
+    (if hi ≤ 1 then (true, none) else (false, some "function 1 node 4: what it leaves"))
 
 #eval sliceArgumentChecks .ordinary 1
 #eval sliceArgumentChecks .ordinary 2
