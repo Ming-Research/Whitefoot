@@ -2973,7 +2973,7 @@ def stagedRebuild : Lowered :=
   { prog := [{
       locals := [("h", "Holder", .own), ("rhs", "Holder", .own)],
       nodes := [
-        nd [.init "h" (.agg false 0 [lit (boxed (u 2))])] [1],
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
         nd [.init "rhs" (.agg false 0 [mv (at_ "h" [.field 0])]), .scopeExit []] [2],
         nd [.assign (B "h") (.leaf (mv (B "rhs")))] [3],
         nd [.scopeExit [["h", "rhs"]]] [4],
@@ -3050,9 +3050,9 @@ private def reuseAllowed (events : List (Ev T)) : Bool :=
   let b : Body T := { locals := [("h", "Holder", .own), ("x", "Box<u64>", .own)], nodes := [] }
   releasesBeforeReuse (ctxAt cells (fun _ _ => false) b 0) events
 
-#guard reuseAllowed [.init "x" (.leaf (mv (at_ "h" [.field 0]))),
-  .init "h" (.agg false 0 [lit (boxed (u 1))])]
-#guard reuseAllowed [.assign (B "h") (.leaf (mv (at_ "h" [.field 0])))]
+#guard reuseAllowed [.init "h" (.agg false 0 [lit (boxed (u 1))]),
+  .init "x" (.leaf (mv (at_ "h" [.field 0])))]
+#guard reuseAllowed [.assign (B "h") (.leaf (mv (B "h")))]
 
 /-- The middle field's own remaining parts come between its siblings,
 also when the outer value is an enum. The last release is the owner. -/

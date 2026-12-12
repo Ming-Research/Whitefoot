@@ -1,0 +1,128 @@
+import Whitefoot.OwnProofs.Interface
+
+/-!
+# Part L4, block E: the origins of references and pending work
+
+The two step proofs use these statements about a realized execution. At a
+step they have agreement at its source (`StepFrom`). The intermediate store
+and trace after a row belong to `afterRow`, before the control takes effect.
+-/
+
+namespace Kernel
+namespace ExitFacts
+
+/-- A reference selects its targets and, even for an empty range, its base.
+The predicate on roots applies to both. -/
+def rootsOf (ts : List Place) (base : Option Place) (allowed : Root → Prop) : Prop :=
+  (∀ q ∈ ts, allowed q.root) ∧ ∀ q, base = some q → allowed q.root
+
+/-- The last binding of `r` records the selection now held there. The lower
+bound on its index distinguishes a new handoff from a previous binding of
+the very same reference. -/
+def recorded (trace : History) (start : Nat) (r : Root) (ts : List Place) (base : Option Place) : Prop :=
+  ∃ i, start ≤ i ∧ lastBind trace r = some (i, ts, base) ∧
+    ∃ e, trace[i]? = some e ∧ e.kind = .refBind r ts base
+
+/-- For each holder still valid in the analysis, relate its actual selection
+to the record that `refValid` checks. Both the holder and its selection must
+lie in the allowed roots. -/
+def records {Ty : Type} (store : Store) (trace : History) (act : ActId) (a : AState Ty)
+    (allowed : Root → Prop) : Prop :=
+  ∀ h ∈ a.holders, h.invalid = none →
+    let r := Root.binding act h.name
+    allowed r ∧ ∀ held ts, store.root? r = some held → held.targets = some ts →
+      recorded trace 0 r ts held.base ∧ rootsOf ts held.base allowed
+
+/-- An activation can reach its own bindings and those of older activations
+on the same strand, as well as named constants. -/
+def accessible (act : ActId) : Root → Prop
+  | .binding a _ => a.1 = act.1 ∧ a.2 ≤ act.2
+  | .constant _ => True
+  | _ => False
+
+/-- A reference parameter's entry target and its next argument at a self
+transfer can reach only an older activation or a constant [FN-10]. -/
+def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
+  ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
+    ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,
+      store.root? (.binding act name) = some held → held.targets = some ts →
+      rootsOf ts held.base (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
+
+/-- Read the analysis at a frame's current node, including the resume node
+of a caller and the destination of an exit with releases still pending. -/
+def atFrame {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
+    (fact : Body Ty → AState Ty → Prop) : Prop :=
+  ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    R.stateAt fn j = some a → fact b a
+
+/-- A pending binding release leaves the frame's live values, reference
+bindings and selections, entry targets and argument temporaries alone.
+When it consumes only a part, another release still covers that root for
+`ownersLive`. -/
+def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store : Store)
+    (f : Frame P) (p : Place) (tail : List Pending) : Prop :=
+  ∃ x, p.root = .binding f.act x ∧
+    (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
+    (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
+    atFrame R f fun _ a =>
+      x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
+        ∀ held ts, store.root? (.binding f.act h.name) = some held → held.targets = some ts →
+          rootsOf ts held.base (· ≠ p.root)
+
+end ExitFacts
+
+/-- The strand has no redirects. The stack is newest first, and a waiting
+frame's references cannot name bindings of a frame above it. -/
+def ExitStackOrigins : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P),
+    R.Reached m → m.ended = none → m.strand? s = some st →
+    st.redirect = [] ∧ st.frames.Pairwise (fun f g => g.act.2 < f.act.2) ∧
+    ∀ f ∈ st.frames, ExitFacts.atFrame R f fun b a =>
+      ExitFacts.parameterRoots m.store f.act b ∧
+      ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible f.act)
+
+/-- After the row, the output state's surviving holders and the waiting
+frames' holders have matching records disjoint from the coming scope end.
+The running frame is still at the source point here. -/
+def ScopeExitRecords : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (fn j : Nat) (o : AState Ty) (store : Store) (evs : List RowEvent) (ends : List Root)
+    (rs : List (Place × (Owned → List ObjId))) (n : P),
+    R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.nodeOf f.point = some (fn, j) → R.outAt fn j = some o →
+    R.result m st f = .ok store evs (.scopeExit ends rs n) →
+    let trace := (m.afterRow s store evs).trace
+    ExitFacts.records store trace f.act o (· ∉ ends) ∧
+      ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
+        ExitFacts.records store trace g.act a (· ∉ ends)
+
+/-- A self transfer binds each reference parameter again in this row.
+Every earlier scope end precedes this binding, even for an unchanged target. -/
+def TransferRecords : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
+    (b : Body Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (n : P),
+    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = true →
+    R.result m st f = .ok store evs (.goto n) →
+    let trace := (m.afterRow s store evs).trace
+    ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
+      let r := Root.binding f.act x
+      ∃ held ts, store.root? r = some held ∧ held.targets = some ts ∧
+        ExitFacts.recorded trace m.trace.size r ts held.base ∧ refValid trace r = true
+
+/-- Only the head of the work due matters for this step. Ends of life owe
+no write to a receiver. Object releases consume whole object roots. -/
+def PendingHeadOrigin : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),
+    R.Reached m → m.ended = none → m.strand? s = some st → st.pending = head :: tail →
+    match head with
+    | .endOfLife _ receiver => receiver = none
+    | .release p _ =>
+      (∃ (k : ObjKind) o, p = ⟨k.root o, []⟩) ∨
+      ∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail
+
+end Kernel

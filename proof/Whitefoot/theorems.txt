@@ -175,8 +175,16 @@ CreateStepAgrees L4 open
 StartAgrees L4 open
 EdgeKeepsAgreement L4 open
 
-# #927 OwnProofs/Exits.lean
+# #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
+ExitStackOrigins L4 open
+ScopeExitRecords L4 open
+TransferRecords L4 open
+PendingHeadOrigin L4 open
+
+# #1071 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
+
+# #1072 OwnProofs/Owed.lean
 OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1

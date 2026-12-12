@@ -329,6 +329,15 @@ def Ev.valueWrites : Ev Ty → List String
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | _ => []
 
+/-- Search for a whole write of `x` without building the suffix's list of writes. -/
+def writesBinding (events : List (Ev Ty)) (x : String) : Bool :=
+  events.any fun e => e.valueWrites.contains x
+
+omit [DecidableEq Ty] in
+theorem writesBinding_iff (events : List (Ev Ty)) (x : String) :
+    writesBinding events x = true ↔ (events.flatMap Ev.valueWrites).contains x = true := by
+  simp only [writesBinding, List.any_eq_true, List.contains_iff_mem, List.mem_flatMap]
+
 /-- A field move leaves the rest of its owner in place for the releases at
 the end of this step. No event may fill that binding again in this step,
 including the event whose operand moved the field. The construct table can
@@ -337,9 +346,8 @@ the old binding in the following node [WIN-3, OWN-17, SET-1]. -/
 def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
   | [] => true
   | e :: es =>
-    let writes := (e :: es).flatMap Ev.valueWrites
     (e.operands.all fun
-      | .use p .move => p.steps.isEmpty || !(ownRoot c p).any writes.contains
+      | .use p .move => p.steps.isEmpty || !(ownRoot c p).any (writesBinding (e :: es))
       | _ => true) && releasesBeforeReuse c es
 
 /-- A place that binds a reference may have a referent step only through
