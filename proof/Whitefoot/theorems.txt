@@ -164,8 +164,25 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #924 OwnProofs/RowSteps.lean, block D, part 2
+# #1010 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+
+# #921 OwnProofs/RowEstablished.lean, block D, part 4
+RowLiveFit L4 open
+RowEntryTargetsFit L4 open
+RowTemporariesFit L4 open
+RowOwnersLive L4 open
+RowEntriesApart L4 open
+RowEntriesTyped L4 open
+RowEntryHolder L4 open
+RowLastBinding L4 open
+
+# #922 OwnProofs/RowInvalidation.lean, block D, part 5
+RowInvalidationSound L4 open
+
+# #923 OwnProofs/RowKept.lean, block D, part 6
+RowSelectionKept L4 open
+HeldFitsWithHoles L4 open
 
 # #920 OwnProofs/RowNext.lean, block D, part 3
 GotoStepAgrees L4 open

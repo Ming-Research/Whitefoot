@@ -844,6 +844,13 @@ def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
+/-- The concrete access realizes one static access, with the entry store
+used for the subscript bounds and the control's destination for OP-12. -/
+def accessMatches (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place)
+    (a : Access) (s : SAccess Ty) : Bool :=
+  a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
+    s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act)
+
 /-- Whether the machine's accesses of a step are, in order, the node's: of
 the same kind and update mark, a marked access at the pending destination
 [OP-12], at a place one of the node's locations selects with each
@@ -853,8 +860,7 @@ def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
     List Access → List (SAccess Ty) → Bool
   | [], [] => true
   | a :: as, s :: ss =>
-    a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
-      s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act) &&
+    accessMatches tc val st act dest a s &&
       accessesMatch tc val st act dest as ss
   | _, _ => false
 
@@ -1220,26 +1226,24 @@ def selFitsExcept (tc : TypeCells Ty) (store : Store) (holes : List Place) (t : 
     | none => false
   | none => false
 
-/-- Whether the values of activation `act` of body `b` are of their types'
-shapes (`fitsTy`) against the analysis's state `a`, but at the places of
-`holes`, which pending steps write: each own-mode binding `a` holds live holds
-a value of its declared type; the target each reference parameter the body's
-row reaches (`Body.inRow`) was passed on entry is a place, or elements,
-holding values of its referent or element type (`selFitsExcept`); and each
-argument temporary of a self-tail call holds, for parameter `i` of
-`b`, an owned value of its type or a reference to places holding values of its
-referent or element type. No value holds a reference [EXEC-1], and a window's
-shape is its whole state [WIN-1]. -/
-def fitsIn (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
+/-- Live own-mode bindings have their declared shapes. -/
+def liveFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
     Bool :=
+  a.live.all fun x =>
+    match b.decl? x with
+    | some (t, .own) => holdsFitExcept tc store t (Place.binding act x) holes
+    | _ => true
+
+/-- The reference parameters the row reaches select values of their types on entry. -/
+def entryTargetsFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) : Bool :=
+  b.params.all fun (x, t, m) =>
+    m == .own || !b.inRow x || selFitsExcept tc store holes t (rootSel store act (.refParam x))
+
+/-- Each argument temporary present has its parameter's mode and shape. -/
+def temporariesFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) : Bool :=
   let fit := fun (t : Ty) (q : Place) => holdsFitExcept tc store t q holes
   let selFits := selFitsExcept tc store holes
-  (a.live.all fun x =>
-    match b.decl? x with
-    | some (t, .own) => fit t (Place.binding act x)
-    | _ => true) &&
-  (b.params.all fun (x, t, m) => m == .own || !b.inRow x || selFits t (rootSel store act (.refParam x))) &&
-  ((store.activationRoots act).all fun r =>
+  (store.activationRoots act).all fun r =>
     match r with
     | .binding _ x =>
       !x.startsWith "$arg" ||
@@ -1254,7 +1258,21 @@ def fitsIn (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (hole
             | some (_, t, .ref) => selFits t h.sel?
             | _ => false)
          | none, some _ => false)
-    | _ => true)
+    | _ => true
+
+/-- Whether the values of activation `act` of body `b` are of their types'
+shapes (`fitsTy`) against the analysis's state `a`, but at the places of
+`holes`, which pending steps write: each own-mode binding `a` holds live holds
+a value of its declared type; the target each reference parameter the body's
+row reaches (`Body.inRow`) was passed on entry is a place, or elements,
+holding values of its referent or element type (`selFitsExcept`); and each
+argument temporary of a self-tail call holds, for parameter `i` of
+`b`, an owned value of its type or a reference to places holding values of its
+referent or element type. No value holds a reference [EXEC-1], and a window's
+shape is its whole state [WIN-1]. -/
+def fitsIn (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
+    Bool :=
+  liveFit tc store b act holes a && entryTargetsFit tc store b act holes && temporariesFit tc store b act holes
 
 /-- Whether the values a step leaves are of their types' shapes (`fitsIn`),
 against the state after the node's events, but at the places `holes` the

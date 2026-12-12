@@ -58,7 +58,7 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 ### Block D's parts
 
 Block D is about four thousand lines of Lean by item 817's count of its
-lemmas, an estimate: a node has twenty kinds of event, each judged against
+lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
 every conjunct of the invariant, and the three statements were false as
 written at six places ("Block D's instances" below). It is proved in six
 parts, each an item, in three rounds: part 1 first, parts 2 and 3 together
@@ -69,16 +69,31 @@ it only through its statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
-| 2 (item 924), the skeleton | `OwnProofs/RowSteps.lean` | states, in `OwnProofs/Interface.lean`, one statement per conjunct of `frameAgrees` and the statements of parts 4 to 6, and proves `RowEventsAgree` from them | the statements it states |
+| 2 (item 1010, parallel candidate for item 924), the skeleton | `OwnProofs/RowSteps.lean` | `rowEventsAgree_of_obligations` derives `RowEventsAgree` from the statements below in `OwnProofs/Interface.lean` | parts 4 to 6 |
 | 3 (item 920), the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
-| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | the values a step leaves fit their types (`fitsIn`, from `fitsAfter`); the reference parameters' entries are apart (`rowsApartHeld`); a reference the node binds holds a selection of one of its locations that exists, fits its declared type and is well formed | B's |
-| 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | where the analysis keeps a reference valid across an access of a node, the machine's relation between that access and the reference's targets does not end it | B's, `OverlapSound` with its bounds read from the store |
-| 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | after an access that does not end it, a reference still valid keeps its selection (`concretize`), its targets' existence, its validity by the trace, its fit and its bounds | part 5's statement |
+| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowEntryHolder` and `RowLastBinding` | B's |
+| 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
+| 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access, and `HeldFitsWithHoles` relaxes the entry fit at a pending destination | part 5 supplies `RowAccess.Keeps` at each use |
 
-Part 2 states parts 4 to 6 over the store after a prefix of the row's
-accesses, since a formation is judged where its row stands and a node has
-several events; its proof of `RowEventsAgree` from them is what shows the
-statements enough. What part 3 needs beside its premises: that a realized run
+Part 2 packages precisely the hypotheses of `RowEventsAgree` in
+`RowContext`. Each `RowAccess` carries a path from the actual start and the
+execution from the next instruction to the given finish. The access index
+counts the accesses in the prefix, so an accompanying reference binding
+does not shift the index. `RowAccess.matched` identifies the static event
+and offset, with the valuation and store on entry used for matching.
+
+For each valid output holder, `rowSelected_at_finish` follows those prefixes
+whose suffix contains no binding of the holder. On entry, part 4 gives
+membership in the input holders and the input agreement gives the selection.
+At a last binding, part 4 supplies a new selection. At each later access the
+proof passes part 5's result to part 6. `RowSelected` keeps the same held
+value, targets, range base and static location, with bounds and existence in
+the current store and validity in the trace so far. The fit and typed
+positions are required at the end, where the output shapes are available.
+An access-free row uses the entry fit with the pending destination exempt.
+The implication leaves `RowEventsAgree` open until all its premises are proved.
+
+What part 3 needs beside its premises: that a realized run
 has one strand, the machine after a `goto` or a creation in terms of
 `Machine.afterRow`, and the state at the next node from the step clause at
 the machine reached. A transfer's node has no successor, so
@@ -932,6 +947,15 @@ what the step leaves failed. In `proof/Whitefoot/Realizes.lean`,
 `callArgsMatch` checks the first owned argument's shape. Both boxes fit.
 To distinguish these calls, realization needs the value the target access
 actually took, even when earlier events in the row changed the store.
+
+The correction at `5547c4514` keeps the consumption and its empty
+destination. `execRow` records the value it took on that access in the row
+result, so `callArgsMatch` can compare it with the first argument using
+`Owned` equality. Only the mark travels with the access into the trace.
+`accessesMatch` checks both the static position of the mark and the
+concrete destination. `invEvOf` reads a marked consumption as a write,
+preserving references to the target and ending those below it. Ordinary
+moves and the other arguments keep their original effects.
 
 ### Block E's corrections (#818)
 
