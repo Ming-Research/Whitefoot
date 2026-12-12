@@ -613,13 +613,15 @@ def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     (q : Place) : Prop :=
   concretizesB tc val st act l q = true
 
+/-- The length of a selected storage or of a range's captured elements. -/
+def Sel.len? (st : Store) : Sel → Option Nat
+  | .one q => wordAt st q Layout.len
+  | .elems _ es => some es.length
+
 /-- The `len` of the storage or range a place selects. -/
 def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : RPlace Ty) :
     Option Nat :=
-  match concretize tc val st act b with
-  | some (.one q) => wordAt st q Layout.len
-  | some (.elems _ es) => some es.length
-  | none => none
+  (concretize tc val st act b).bind (Sel.len? st)
 
 /-- What a query means in a store, under a valuation: the answer the state
 must give where it proves the query (`ProvesHolds`). -/

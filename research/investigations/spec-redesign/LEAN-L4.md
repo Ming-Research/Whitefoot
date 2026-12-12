@@ -478,15 +478,15 @@ statements read of code:
   `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
   and an update's marked consumption is at its destination [OP-12].
   The step ends with its node's control (`stepActs`) and leaves what its node
-  gives (`stepLeaves`); every reference it holds or passes is selected with
-  the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
-  part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
+  gives (`stepLeaves`). For a reference it holds or passes, `locHolds`
+  checks the [OP-4] and [REF-4] bounds of the location's known prefix.
   - every reference the step writes into a whole root belongs to its own
     activation (`refBindsMatch`). Each reference formation and self-tail
     argument capture matches both a static location and the exact selection
     at the source read, including any earlier rebinding in the row
     (`resolveInRow`). A loop head's cover alone would allow every place
-    under its anchor without fixing a range's length.
+    under its anchor without fixing a range's length. `formationStep`
+    checks each range end against the selection at that step [REF-4].
     Only a transfer may copy a reference the step read or consumed unchanged.
   - after the row, each self-tail reference temporary holds the selection
     recorded for it in that row (`tailArgsHeld`) [REF-1, FN-10]. A join
@@ -2032,6 +2032,29 @@ the row's input store at the captured base. The length still comes from
 the storage's `len` and the page bounds, independently of the number of
 elements the row wrote.
 
+#### A slice formed after shortening a covered range
+
+In `sliceAfterShortening` the incoming `a[0..2]` and the backedge's
+`a[0..1]` give `r` the cover `a.**`. Node 4 runs once. The row first
+forms `r = &r^[0..1]`, then `s = &r^[0..2]`. For a cover,
+`rangeRejection` asks about the written base `r^`. Both upper bounds
+hold in the store where `ProvesHolds` interprets the queries, on entry
+to the row. At the second formation the source has only one element.
+`selStep` uses `List.take`, which returns that element. The cover's
+anchor passes `locHolds`, yet the length is one where
+`RangeLenIsDifference` requires two.
+
+For each range step, `resolveInRow` uses `formationStep` in
+`refBindMatches` to check the upper bound against the actual selection
+before applying `selStep` [REF-4]. `Sel.len?` reads the length of a
+range's captured list or the selected storage's length word. This also
+distinguishes `[1..1]` at the new end from `[2..2]` past it, even
+though both results are empty. `sliceAfterArrayChange` checks that
+distinction when the new source is a shorter array. The fixtures give
+the length facts only at the nodes that use them and check those facts
+at every running frame. The machine still exposes the raw results, so
+the fixtures check their lengths separately from the step judgment.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
@@ -2324,12 +2347,11 @@ had yet. For the node acceptance lemma used below, see
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the formation binds what `resolveInRow` selects
-  (`refBindMatches`, `boundRefsHeld`), so a range over one place has `hi - lo` elements by
-  `selStep`; over a range reference's elements, `hi` at most their number
-  needs the formation's `rangeRejection` to be none, which gives the state's
-  `leLen` fact: a lemma that the events of a node of an accepted program
-  reject nothing in the state on entry (`accepted`, `settle`, `runPass`).
+- For `RangeLenIsDifference`, the formation binds what `resolveInRow` selects
+  (`refBindMatches`, `boundRefsHeld`). A range over one place has `hi - lo`
+  elements by `selStep`. Over a range reference's elements use
+  [the bound at formation](#a-slice-formed-after-shortening-a-covered-range)
+  to show that `take` after `drop` gives all `hi - lo` elements.
   For a page, use the descriptor at the captured base in `selStep` to
   obtain the length in [the page clause](#a-page-formed-after-rebinding-its-source).
 - `ResolveAgreesWithConcretize`: that lemma for the first event's places
@@ -2653,11 +2675,10 @@ The following proof strategies remain to be verified in the other parts.
   `RowStep.toStepR` adds only fields, payloads and measures, so a leading
   reference step and any subscript come from the argument. The proof
   still has to carry validity and liveness back across preceding operands.
-- For REF-4 use the last binding's `locHolds` on an exact extended path.
-  Its bound and its selection refer to the same store, so a slice of a
-  list there has the prescribed length. For a cover, use the bound on
-  the written base in `rangeRejection`, interpreted by `ProvesHolds`,
-  and the selection checked at formation by `refBindMatches`.
+- For REF-4, `rangeRejection` and `ProvesHolds` give the order of the
+  endpoints. For both exact paths and covers use the upper bound on the
+  [selection at formation](#a-slice-formed-after-shortening-a-covered-range)
+  from `refBindMatches`. The written base may have changed since row entry.
   `boundRefsHeld` connects the last recorded binding to the resulting
   store. For a page, `capturedPageLength` reads the descriptor at
   [the base captured by `selStep`](#a-page-formed-after-rebinding-its-source).

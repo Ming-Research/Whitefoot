@@ -1162,24 +1162,36 @@ def rowSelection (r : Root) (initial : Option Sel) : List RowEvent → Option Se
   | .access a _ :: rest =>
     if a.writes && a.place == ⟨r, []⟩ then none else rowSelection r initial rest
 
-/-- The run-time resolution of a written place [REF-1]. The leading referent
-step reads the binding visible at this point in the row. A captured index is
-never read again. The remaining steps use the row's valuation and storage. -/
-def resolveInRow (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+/-- Resolve a written place [REF-1]. The leading referent step reads the
+binding visible at this point in the row. Walk the remaining steps from
+that selection, without reading any captured index again. -/
+def resolveInRow (step : Sel → StepR Ty → Option Sel) (b : Body Ty) (st : Store) (act : ActId)
     (p : RPlace Ty) (earlier : List RowEvent) : Option Sel :=
+  let walk := fun (start : Option Sel) (steps : List (StepR Ty)) =>
+    steps.foldl (fun acc s => acc.bind fun sel => step sel s) start
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
       let root := Root.binding act r
-      let start := rowSelection root ((st.root? root).bind Held.sel?) earlier
-      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
-    else concretize tc val st act p
-  | _, _ => concretize tc val st act p
+      walk (rowSelection root ((st.root? root).bind Held.sel?) earlier) rest
+    else walk (rootSel st act p.root) p.steps
+  | _, _ => walk (rootSel st act p.root) p.steps
 
 /-- The selection of a written place on entry to the row [REF-1]. -/
 def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
     (p : RPlace Ty) : Option Sel :=
-  resolveInRow tc b val st act p []
+  resolveInRow (selStep tc val st) b st act p []
+
+/-- Check a range's upper bound before selecting its elements [REF-4].
+For a cover, the bound on the written base holds at row entry. An earlier
+binding in this row may already have shortened the source, in which case
+`List.take` alone would silently return fewer elements. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
+    (s : StepR Ty) : Option Sel := do
+  if let .range _ _ hi := s then
+    let n ← sel.len? st
+    guard (val hi ≤ n)
+  selStep tc val st sel s
 
 /-- The reference argument captured in temporary `x`, and the state in
 which the call forms it. Self calls use the enclosing signature, so each
@@ -1217,7 +1229,7 @@ def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st
           | .access a _ => a.kind == .write
           | .refBind .. => true
         (resolve sa p).any (fun l => locHolds c.tc val st act l ts base) &&
-          selectionMatches ts base (resolveInRow c.tc c.body val st act p inputs)
+          selectionMatches ts base (resolveInRow (formationStep c.tc val st) c.body st act p inputs)
       | none =>
         ((evs.getLast?.map Ev.isTransfer).getD false) &&
           accs.any fun acc =>
