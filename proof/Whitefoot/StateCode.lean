@@ -691,6 +691,17 @@ def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
       ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)
   places.any fun ps => comparedApart σ sig s params ps
 
+/-- A write below an aggregate leaves its shape alone. The frame
+on disjoint places alone would allow a tag change with every field
+unchanged. L4 supplies this for each proper prefix of a write. -/
+def ancestorsKept (s t : Store) (q : Place) : Bool :=
+  (List.range q.path.length).all fun i =>
+    let p : Place := ⟨q.root, q.path.take i⟩
+    match s.get? p, t.get? p with
+    | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) =>
+      h == k && tag == tag' && ps.length == qs.length
+    | _, _ => false
+
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
 observations. The resulting store types those observations. -/
@@ -703,7 +714,8 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
   (∀ w ∈ callWrites σ info st.canon, ∃ t qs,
     (st.targetsOf st.nodes.length w.1).filter (fun u => v.holds u.cond) = [t] ∧
     rowPlaces σ st v a.store w.1 t w.2 = some qs ∧
-    ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q) ∧
+    ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q ∧
+      ancestorsKept a.store a'.store q = true) ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
   StoreTyped σ st a'
 

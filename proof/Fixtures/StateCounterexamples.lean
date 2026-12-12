@@ -1,4 +1,5 @@
 import Fixtures.States
+import Whitefoot.StateProof.Basics
 
 /-!
 # Instances that show why part L8's statements read as they do
@@ -3985,6 +3986,66 @@ example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := b
     refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
       List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, ?_⟩, rfl, rfl, rfl⟩ <;>
     intro x ty k hx <;> rfl
+
+-- Realize the very same physical change as a nested call. Its only
+-- effect is the second reference's whole target.
+def nested : CallInfo stSetting :=
+  { callee := "setSecond", contract := (fSig false).contract, values := [],
+    refs := [("p", "&p"), ("q", "&q")],
+    ctx := { params := [("p", T.ref (T.arr u64)), ("q", T.ref u64)], written := ["q"] },
+    result := "answer", resultTy := u64, site := "inner" }
+
+def nestedArgs (r : Bool) :=
+  [entryOf "p" (T.ref (T.arr u64)) (capture r), entryOf "q" (T.ref u64) (.ref (slot 1))]
+
+def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path := [] }
+
+#guard [false, true].all fun r =>
+  let st := before r
+  let out := callContinuation stSetting st nested
+  let w := (v r).supply [("inner write 0#0", some (o 9)), ("answer", some (o 0))]
+  nested.formedIn st && callCompared stSetting st nested (v r) (a r).store (nestedArgs r) &&
+    out.sameFormals st && out.WellFormed && covered out (left r) w &&
+    out.rootVer "p^" == some "entry p^" && out.rootVer "q^" == some "inner write 0?0"
+
+#guard
+  let s := (a false).store
+  let wrong := s.setRoot (rootOf "xs")
+    (some (.owned (.agg false 1 (Parts.ofList [some (u 3), some (u 9)]))))
+  sameHeld (wrong.get? (slot 0)) (s.get? (slot 0)) &&
+    sameHeld (wrong.get? (slot 1)) (some (o 9)) &&
+    !ancestorsKept s wrong (slot 1) && ancestorsKept s (left false).store (slot 1)
+
+example (r : Bool) :
+    CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
+      (entryOf "result" u64 (o 0)) := by
+  refine ⟨⟨rfl, rfl, rfl, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x ty k hx
+    cases r <;> rfl
+  · cases r <;> rfl
+  · intro p hp
+    have hw : (a r).store.put (slot 1) (some (o 9)) = some (left r).store := by
+      cases r <;> rfl
+    apply StateProof.get?_put_apart hw
+    have hn : ¬ (slot 1).overlaps p := by
+      refine hp ("&q", { path := [] }) ?_ qTarget ?_ ?_ [slot 1] ?_ (slot 1) (List.mem_singleton_self _)
+      all_goals cases r <;> first | exact List.mem_cons_self | rfl
+    cases he : (slot 1).overlaps p with
+    | false => rfl
+    | true => exact (hn he).elim
+  · intro w hw
+    have hw' : w ∈ [(("&q", { path := [] }) : String × RowRegion)] := by
+      cases r <;> exact hw
+    obtain rfl := List.mem_singleton.mp hw'
+    refine ⟨qTarget, [slot 1], ?_, ?_, ?_⟩
+    · cases r <;> rfl
+    · cases r <;> rfl
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      cases r <;> exact ⟨rfl, rfl, rfl⟩
+  · intro s tag h
+    exact False.elim (List.not_mem_nil h)
+  · cases r <;> rfl
 
 -- EFF-5 compares even an entry read with the other argument's
 -- write. A position depending on the result ranges over the array.
