@@ -3841,6 +3841,37 @@ def indexed (r : Bool) : St :=
   out.WellFormed && out.sameFormals st &&
     sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (arrV [3, 9])))
 
+-- Install the inputs from the actual return frame. The two legs
+-- use two distinct names even when the callee did not write.
+#guard [false, true].all fun r =>
+  let st := after r
+  let s := (left r).store
+  let f := returnFrame stSetting [entryOf "arg" (T.ref (T.arr u64)) (capture r)]
+    (entryOf "out" u64 (o 0)) s s [rootOf "arg"]
+  let m := (callReadMap stSetting st forwarded).2
+  let batch := m.batch stSetting f
+  let w := (v r).supply (("answer", some (o 0)) :: batch)
+  let t := callContinuation stSetting st forwarded
+  batch.length == 2 && decide (batch.map Prod.fst).Nodup &&
+    batch.all (fun (x, h) => !st.has x && sameHeld h (some (.owned (arrV [3, 9])))) &&
+    (m.batch stSetting { f with history := [] }).all (·.2.isNone) &&
+    sameHeld (contentIn (evalAll stSetting w t) "entry p^") (some (.owned EqualExtents.xs)) &&
+    t.WellFormed && covered t (left r) w
+
+-- A missing index parameter cannot silently drop the write. An
+-- alias must identify the older evaluated argument in both paths.
+#guard [false, true].all fun r =>
+  let st := indexed r
+  let missing := { setAtInfo with values := [("j", "position")],
+    ctx := { setAtInfo.ctx with params := [("p", T.ref (T.arr u64)), ("j", u64)] },
+    contract := { setAtInfo.contract with params := ["p", "j"] } }
+  let aliased := { setAtInfo with values := [("i", "offset")] }
+  let src := st.alias "offset" "position"
+  let t := callContinuation stSetting src aliased
+  let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
+  !missing.formedIn st && aliased.formedIn src && t.WellFormed &&
+    sameHeld (contentIn (evalAll stSetting w t) "set write 0?0") (some (.owned (arrV [3, 9])))
+
 end OverlappingActuals
 
 /-! ## An entry selection whose index depends on a returned field
