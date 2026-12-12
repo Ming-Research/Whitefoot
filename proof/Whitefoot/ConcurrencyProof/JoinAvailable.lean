@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OpProof.WindowFacts
 
 /-! # Availability of targets and returned copies at a ready join (#1128)
 
@@ -42,6 +43,166 @@ private theorem sameRoot {s t : Store} (hr : s.root? p.root = t.root? p.root)
   · simp only [Store.placeExists, Store.holds, Store.get?, hr, he]
   · intro q h
     simp only [Store.get?, (ov_covers_iff.mp h).1, hr]
+
+private theorem setLength : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (qs : Parts),
+    ps.set? i x = some qs → qs.length = ps.length
+  | .nil, _, _, _, h => by simp [Parts.set?] at h
+  | .vacant _, 0, x, _, h | .full _ _, 0, x, _, h => by
+    cases x <;> simp [Parts.set?] at h <;> subst h <;> rfl
+  | .vacant ps, i+1, x, qs, h => by
+    simp only [Parts.set?] at h
+    obtain ⟨q, set, rfl⟩ := WinFacts.map_some h
+    exact congrArg (· + 1) (setLength ps i x q set)
+  | .full v ps, i+1, x, qs, h => by
+    simp only [Parts.set?] at h
+    obtain ⟨q, set, rfl⟩ := WinFacts.map_some h
+    exact congrArg (· + 1) (setLength ps i x q set)
+
+private def arity : Option Held → Nat
+  | some (.owned (.agg _ _ ps)) => ps.length
+  | _ => 0
+
+private def Shape (a b : Option Held) : Prop :=
+  a.isSome = b.isSome ∧ arity a = arity b
+
+/-- A strict ancestor can change value. Its presence and number of
+children are enough to decide whether the next slot exists. -/
+private theorem setPath {v w : Owned} {x : Option Owned} {path : Path}
+    (h : v.setAt path x = some w) (q : Path) (away : ¬ path <+: q) :
+    Shape ((v.at? q).map Held.owned) ((w.at? q).map Held.owned) ∧
+    (¬ q <+: path → v.at? q = w.at? q) := by
+  induction path generalizing v w q with
+  | nil => exact (away ⟨q, rfl⟩).elim
+  | cons i rest ih =>
+    have diff : ∀ (ps qs : Parts) (val : Option Owned) (hp : Bool) (tag : Nat) (j : Nat)
+        (tail : Path), ps.set? i val = some qs → j ≠ i →
+        (Owned.agg hp tag ps).at? (j :: tail) = (Owned.agg hp tag qs).at? (j :: tail) := by
+      intro ps qs val hp tag j tail set ne
+      simp only [Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ set ne]
+    cases rest with
+    | nil =>
+      obtain ⟨hp, tag, ps, qs, rfl, set, rfl⟩ := WinFacts.setAt_one h
+      cases q with
+      | nil => exact ⟨⟨rfl, (setLength ps i x qs set).symm⟩, fun no => (no ⟨_, rfl⟩).elim⟩
+      | cons j tail =>
+        have ne : j ≠ i := fun eq => away (by subst j; exact ⟨tail, rfl⟩)
+        rw [diff _ _ _ _ _ _ tail set ne]
+        exact ⟨⟨rfl, rfl⟩, fun _ => rfl⟩
+    | cons k ks =>
+      cases v <;> simp only [Owned.setAt] at h <;> try contradiction
+      case agg hp tag ps =>
+        split at h <;> try contradiction
+        rename_i a get
+        split at h <;> try contradiction
+        rename_i a' write
+        obtain ⟨qs, set, rfl⟩ := WinFacts.map_some h
+        cases q with
+        | nil => exact ⟨⟨rfl, (setLength _ _ _ _ set).symm⟩, fun no => (no ⟨_, rfl⟩).elim⟩
+        | cons j tail =>
+          by_cases eq : j = i
+          · subst j
+            simp only [Owned.at?, get, WinFacts.get?_set?_self _ _ _ _ set]
+            have notBelow : ¬ k :: ks <+: tail := by
+              rintro ⟨t, eq⟩
+              exact away ⟨t, congrArg (i :: ·) eq⟩
+            obtain ⟨same, kept⟩ := ih write tail notBelow
+            refine ⟨same, fun no => kept ?_⟩
+            rintro ⟨t, e⟩
+            exact no ⟨t, congrArg (i :: ·) e⟩
+          · rw [diff _ _ _ _ _ _ tail set eq]
+            exact ⟨⟨rfl, rfl⟩, fun _ => rfl⟩
+
+private theorem storePath {s : Store} {v : Owned} {r : Root} (hr : s.root? r = some (.owned v))
+    (path : Path) : s.get? ⟨r, path⟩ = (v.at? path).map Held.owned := by
+  cases path <;> simp [Store.get?, hr, Owned.at?]
+
+private theorem slot {a b : Option Held} (h : Shape a b) (i : Nat) :
+    (match a with
+     | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+     | _ => false) =
+    (match b with
+     | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+     | _ => false) := by
+  have ok : ∀ a : Option Held,
+      (match a with
+       | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+       | _ => false) = decide (i < arity a) := by
+    intro a
+    cases a with
+    | none => simp [arity]
+    | some h =>
+      cases h with
+      | owned v => cases v <;> simp [arity]
+      | _ => simp [arity]
+  rw [ok, ok, h.2]
+
+private theorem pathsAgree {s t : Store} (existsRoot : s.rootExists p.root = t.rootExists p.root)
+    (shape : ∀ q, q <+: p.path → Shape (s.get? ⟨p.root, q⟩) (t.get? ⟨p.root, q⟩))
+    (get : ∀ q, p.path <+: q → s.get? ⟨p.root, q⟩ = t.get? ⟨p.root, q⟩) :
+    PlaceAgrees s t p := by
+  constructor
+  · have holds : ∀ i, s.holds ⟨p.root, p.path.take i⟩ = t.holds ⟨p.root, p.path.take i⟩ :=
+      fun i => (shape _ ⟨p.path.drop i, List.take_append_drop ..⟩).1
+    simp only [Store.placeExists, existsRoot, holds]
+    cases h : p.path.getLast? with
+    | none => rfl
+    | some i =>
+      have pre : p.path.dropLast <+: p.path := by
+        generalize p.path = l
+        exact ⟨l.drop (l.length - 1), by rw [List.dropLast_eq_take, List.take_append_drop]⟩
+      simp only [slot (shape _ pre) i]
+  · rintro ⟨r, path⟩ cover
+    obtain ⟨root, prefixPath⟩ := ov_covers_iff.mp cover
+    change r = p.root at root
+    subst r
+    exact get _ prefixPath
+
+private theorem aggregate {s : Store} {path : Path} {x : Option Owned} {v w : Owned}
+    (hr : s.root? p.root = some (.owned v)) (set : v.setAt path x = some w)
+    (left : ¬ path <+: p.path) (right : ¬ p.path <+: path) :
+    PlaceAgrees s (s.setRoot p.root (some (.owned w))) p := by
+  have written := Store.root?_setRoot_self s p.root (some (.owned w))
+  apply pathsAgree (by cases p.root <;> rfl)
+  · intro q pre
+    rw [storePath hr, storePath written]
+    exact (setPath set q (fun h => left (ov_prefix_trans h pre))).1
+  · intro q pre
+    have away : ¬ path <+: q := by
+      intro h
+      exact (ov_prefix_total _ _ _ h pre).elim left right
+    rw [storePath hr, storePath written, (setPath set q away).2 (fun h => right (ov_prefix_trans pre h))]
+
+private theorem putApart {s t : Store} {q : Place} {value : Option Held}
+    (put : s.put q value = some t) (apart : q.overlaps p = false) : PlaceAgrees s t p := by
+  by_cases root : p.root = q.root
+  · have left : ¬ q.path <+: p.path := by
+      intro pre
+      have c : q.covers p = true := ov_covers_iff.mpr ⟨root, pre⟩
+      simp [Place.overlaps, c] at apart
+    have right : ¬ p.path <+: q.path := by
+      intro pre
+      have c : p.covers q = true := ov_covers_iff.mpr ⟨root.symm, pre⟩
+      simp [Place.overlaps, c] at apart
+    unfold Store.put at put
+    rw [← root] at put
+    split at put
+    · rename_i eq
+      exact (left (by rw [eq]; exact ⟨_, rfl⟩)).elim
+    · split at put <;> try contradiction
+      all_goals
+        obtain ⟨w, set, rfl⟩ := WinFacts.map_some put
+        exact aggregate (by assumption) set left right
+  · unfold Store.put at put
+    split at put
+    · cases put
+      refine sameRoot (Store.root?_setRoot_other _ _ root).symm ?_
+      cases value <;> cases p.root <;> rfl
+    · split at put <;> try contradiction
+      all_goals
+        obtain ⟨w, _, rfl⟩ := WinFacts.map_some put
+        refine sameRoot (Store.root?_setRoot_other _ _ root).symm ?_
+        cases p.root <;> rfl
+
 
 private theorem bindApart {act : ActId} (s : Store) (args : List (String × Held))
     (apart : ∀ name, p.root ≠ .binding act name) : PlaceAgrees (bindArgs s act args) s p := by
@@ -107,7 +268,7 @@ private theorem prepend {o : StrandId} {site i size : Nat} {u : Machine P}
     rcases List.mem_cons.mp hw with rfl | mem
     · exact ⟨0, Nat.zero_lt_succ _, by simp⟩
     · obtain ⟨j, hj, hjw⟩ := rest.allocated w mem
-      exact ⟨j+1, Nat.succ_lt_succ hj, by rw [hjw, count, Nat.add_right_comm]⟩
+      exact ⟨j+1, Nat.succ_lt_succ hj, by rw [hjw, count, Nat.add_right_comm, Nat.add_assoc]⟩
   · intro w k mem fresh
     by_cases added : (w, k) ∈ u.members
     · rw [keys, List.mem_append] at added
@@ -115,7 +276,7 @@ private theorem prepend {o : StrandId} {site i size : Nat} {u : Machine P}
       exact ⟨rfl, rfl, rfl, 0, Nat.zero_lt_succ _, by simp, by simp⟩
     · obtain ⟨org, loc, taken, j, hj, ix, eq⟩ := rest.keys w k mem added
       refine ⟨org, loc, taken, j+1, Nat.succ_lt_succ hj, by omega, ?_⟩
-      rw [eq, count, Nat.add_right_comm]
+      rw [eq, count, Nat.add_right_comm, Nat.add_assoc]
   · intro q sep
     exact chain (rest.bound q (fun u hu => sep u (List.mem_cons_of_mem _ hu)))
       (bound q (sep _ (List.mem_cons_self ..)))
@@ -213,8 +374,8 @@ private theorem launchStep (launch : b.Occurs c env m) :
       (base.counts b.frame.origin).started = (b.before.counts b.frame.origin).started ∧
       let pair := startMembers base b.starter.id b.frame.origin
         (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
-      let waiting := { b.starter with steps := b.starter.steps + 1,
-        mode := .joining pair.2 b.cells b.next }
+      let waiting := { b.starter with
+        steps := b.starter.steps + 1, mode := .joining pair.2 b.cells b.next }
       b.start.store = pair.1.store ∧ b.start.members = pair.1.members ∧
         b.start.strand? b.starter.id = (pair.1.setStrand waiting).strand? b.starter.id := by
   obtain ⟨_, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, choice, step, _⟩ := launch
@@ -265,19 +426,19 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
   have mode := wait.waiting
   rw [eq] at mode
   have order : pair.2 = ids := (Mode.joining.inj mode).1
-  refine ⟨strand?_id wait.current, by rw [eq]; rfl, by rw [eq]; rfl, ?_⟩
+  refine ⟨strand?_id wait.current, congrArg Strand.frames eq, congrArg Strand.reach eq, ?_⟩
   have born : Installed base pair.1 b.frame.origin (b.before.counts b.frame.origin).sites 0
       b.entries.length pair.2 := installed _ _ _ _ _ _ _ _
   rw [order] at born
   constructor
   · intro z hz
     obtain ⟨j, hj, eq⟩ := born.allocated z hz
-    exact ⟨j, hj, by rw [eq, count]⟩
+    exact ⟨j, hj, by rw [eq, count]; rfl⟩
   · intro z key mem fresh
     rw [data.2.1] at mem
     obtain ⟨x, y, t, j, hj, idx, eq⟩ :=
       born.keys z key mem (by rw [members]; exact fresh)
-    exact ⟨x, y, t, j, hj, idx, by rw [eq, count]⟩
+    exact ⟨x, y, t, j, hj, idx, by rw [eq, count]; rfl⟩
   · intro q sep
     rw [data.1]
     have kept := born.bound q sep
