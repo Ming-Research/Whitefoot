@@ -170,7 +170,7 @@ private theorem cover_append {xs ys : List Tok} {nx ny : Bool} {lx ly bx by' : N
   constructor
   · intro h
     obtain ⟨hl, hr⟩ := List.append_eq_nil_iff.mp h
-    exact Bool.and_eq_true.mpr ⟨a.empty hl, b.empty hr⟩
+    rw [a.empty hl, b.empty hr, Bool.true_and]
   · intro x hx
     cases ys with
     | nil =>
@@ -305,6 +305,113 @@ theorem neighbors (hd : GrammarDataLiteral) (hb : GrammarTablesBounded) (hf : Fi
     rw [hflat, Tree.tokensList, Tree.tokensList, List.append_nil] at hy
     rw [hy]
     exact (cover_tree hd hb hf lt hw).pairs
+
+/-! ## Tokens and gaps of the rendering -/
+
+mutual
+private theorem node_tokens (d : Nat) (pending : Option (Nat × Bool)) :
+    ∀ t : Tree, (renderNode d pending t).map Piece.tok = t.tokens
+  | .leaf _ => rfl
+  | .node p ks => by
+    rw [renderNode, Tree.tokens]
+    exact kids_tokens p d _ pending 0 false false ks
+
+private theorem kids_tokens (p : String) (d : Nat) (splitHeader' : Bool)
+    (pending : Option (Nat × Bool)) (inside : Nat) (afterOpen inHeader : Bool) :
+    ∀ ks, (renderKids p d splitHeader' pending inside afterOpen inHeader ks).map Piece.tok =
+      Tree.tokensList ks
+  | [] => rfl
+  | .leaf t :: rest => by
+    rw [renderKids, Tree.tokensList, Tree.tokens, List.cons_append, List.nil_append]
+    repeat' first
+      | (rw [List.map_cons]; exact congrArg (List.cons t) (kids_tokens p d _ _ _ _ _ rest))
+      | split
+  | .node q ks :: rest => by
+    rw [renderKids, Tree.tokensList, List.map_append, kids_tokens p d _ _ _ _ _ rest]
+    split
+    · rw [node_tokens _ _ (.node q ks)]
+    · split <;> rw [node_tokens _ _ (.node q ks)]
+end
+
+private theorem item_tokens (prev : Option String) :
+    ∀ ts, (renderItems prev ts).map Piece.tok = Tree.tokensList ts
+  | [] => rfl
+  | t :: ts => by
+    rw [renderItems, List.map_append, node_tokens, item_tokens _ ts, Tree.tokensList]
+
+theorem forest_tokens {s : String} {t : Tree} (h : Shapes (.ref s) [t]) :
+    (renderItems none (forest t)).map Piece.tok = t.tokens := by
+  rw [item_tokens]
+  cases h with
+  | ref => rfl
+
+private theorem bytes_append (s t : String) : bytesOf (s ++ t) = bytesOf s ++ bytesOf t := by
+  simp only [bytesOf, String.toList_append, List.map_append]
+
+private theorem chars_list (cs : List Char) : (charsText cs).toList = cs := by
+  have aux : ∀ s : String, (cs.foldl String.push s).toList = s.toList ++ cs := by
+    induction cs with
+    | nil => simp
+    | cons c cs ih => intro s; simp [ih, String.toList_push]
+  simpa [charsText] using aux ""
+
+private theorem bytes_spaces (n : Nat) : bytesOf (spaces n) = List.replicate n 32 := by
+  rw [spaces, bytesOf, chars_list, List.map_replicate]
+  rfl
+
+/-- A gap as bytes, before appending the token or any later pieces. -/
+def gap (prev : Option Piece) (x : Piece) : Bytes :=
+  match prev, x.brk with
+  | none, _ => []
+  | some _, some (d, blank) => (if blank then [10, 10] else [10]) ++ List.replicate (2 * d) 32
+  | some p, none => bytesOf (sameLineGap p x)
+
+def laid : Option Piece → List Piece → Bytes
+  | _, [] => [10]
+  | prev, x :: xs => gap prev x ++ (bytesOf x.tok.text ++ laid (some x) xs)
+
+theorem layout_bytes (acc : String) (prev : Option Piece) (xs : List Piece) :
+    bytesOf (layoutText acc prev xs) = bytesOf acc ++ laid prev xs := by
+  induction xs generalizing prev acc with
+  | nil =>
+    rw [layoutText, bytes_append, laid]
+    rfl
+  | cons x xs ih =>
+    rw [layoutText, ih, bytes_append, bytes_append, laid, List.append_assoc, List.append_assoc]
+    cases prev with
+    | none => rfl
+    | some p =>
+      cases h : x.brk with
+      | none => simp only [gap, h]
+      | some brk =>
+        obtain ⟨d, blank⟩ := brk
+        cases blank <;> simp only [gap, h, Bool.false_eq_true, ↓reduceIte, bytes_append, bytes_spaces] <;> rfl
+
+/-- The layout exceptions only insert spaces. -/
+theorem gap_cases (p x : Piece) :
+    (gap (some p) x = [] ∧ (leftAttach.contains p.tok.text = true ∨
+      rightAttach.contains x.tok.text = true)) ∨
+    gap (some p) x = [32] ∨
+    ∃ d, gap (some p) x = 10 :: List.replicate d 32 ∨
+      gap (some p) x = 10 :: 10 :: List.replicate d 32 := by
+  unfold gap
+  cases x.brk with
+  | some brk =>
+    obtain ⟨d, b⟩ := brk
+    right; right; refine ⟨2 * d, ?_⟩
+    cases b
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+  | none =>
+    dsimp only
+    unfold sameLineGap
+    split
+    · exact Or.inr (Or.inl rfl)
+    · split
+      · rename_i h
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        exact Or.inl ⟨rfl, h.imp And.left And.left⟩
+      · exact Or.inr (Or.inl rfl)
 
 end RenderLex
 
