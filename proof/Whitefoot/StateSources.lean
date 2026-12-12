@@ -251,17 +251,17 @@ def arm (st : State σ) (s : String) (arms : List ArmPattern) (k : Nat) (site : 
       | .other => st) st
   | none => st
 
-end State
-
 /-- Whether two lists are the same, element by element. -/
 def listSame {α : Type} (eq : α → α → Bool) : List α → List α → Bool
   | [], [] => true
   | a :: as, b :: bs => eq a b && listSame eq as bs
   | _, _ => false
 
+end State
+
 def ReadUse.same (a b : ReadUse) : Bool :=
   a.root == b.root && a.selection == b.selection && a.term.beq b.term &&
-    listSame (fun (x y : Binder) => x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) a.scope b.scope
+    State.listSame (fun (x y : Binder) => x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) a.scope b.scope
 
 /-- A fresh input belongs to the source frame and to one store of
 that frame. In particular a forwarded entry read uses the callee's

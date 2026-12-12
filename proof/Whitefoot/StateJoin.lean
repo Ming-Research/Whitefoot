@@ -528,19 +528,19 @@ def Rel.same : Rel → Rel → Bool
 def FormalReads.same (a b : FormalReads) : Bool :=
   a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
     a.byValue == b.byValue && a.result == b.result && a.reads == b.reads && a.writes == b.writes &&
-    listSame ReadUse.same a.requirements b.requirements &&
-    listSame ReadUse.same a.postconditions b.postconditions
+    State.listSame ReadUse.same a.requirements b.requirements &&
+    State.listSame ReadUse.same a.postconditions b.postconditions
 
 def State.sameFormals {σ : StateSetting} (a b : State σ) : Bool :=
-  listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
+  State.listSame (fun (x y : String × FormalReads) => x.1 == y.1 && x.2.same y.2) a.known b.known
 
 /-- Whether two clauses are written identically. -/
 def Stated.same : Stated → Stated → Bool
   | .rel r, .rel r' => r.same r'
   | .range c, .range c' =>
     c.name == c'.name &&
-      listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
-      listSame Rel.same c.guards c'.guards && listSame Rel.same c.concl c'.concl
+      State.listSame (fun (b b' : Binder) => b.var == b'.var && b.lo.beq b'.lo && b.hi.beq b'.hi) c.binders c'.binders &&
+      State.listSame Rel.same c.guards c'.guards && State.listSame Rel.same c.concl c'.concl
   | _, _ => false
 
 /-- Whether two facts are one. -/
@@ -593,7 +593,7 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
     inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
       fork.carried.all (fun c => s.carried.any fun d => c.id == d.id && c.rel.same d.rel) &&
       fork.joins.all (fun e => s.joins.contains e)) &&
-    inputs.all (fun s => listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
+    inputs.all (fun s => State.listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
     inputs.all (fun s => inputs.all fun t =>
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
       s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all (Fact.same f)) &&
