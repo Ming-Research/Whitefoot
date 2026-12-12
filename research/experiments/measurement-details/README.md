@@ -21,6 +21,36 @@ Firn writing its step records outside the publishable directory. The
 [static check with the implementation](https://github.com/Ming-Research/Whitefoot/actions/runs/49002060168)
 passed after removal of the temporary workflow.
 
+## Hosted Firn slice
+
+[Run 49001863220](https://github.com/Ming-Research/Whitefoot/actions/runs/49001863220)
+used GitHub's Ubuntu 24.04 runner with four processors. It ran one round of
+`cold-check` for Firn `97b419016c6759161e8b990f5812fba67166b579`, with candidate
+`9721d35648991c567d0d88511c5e212f74a4091f` and base and twin
+`77ac7933eab1cb18ade5a3e1352e15d11ba145b4`. The temporary workflow used the same
+steps as the production workflow from preparation through both artifact uploads.
+
+The work downloaded the `measurement` and `measurement-details` artifacts by
+run ID using GitHub's artifact API. The former held `measurement.csv` with three
+timing rows. The latter held `steps.tsv` with 25 rows and 1,563 bytes (SHA-256
+`043626ad79c17b355aa2ebec8581e82e5d1c46e607de18e59da7f809922a5b99`). The round
+and piece match on every timed row, and each compiler time matches CSV `wall`
+to the TSV's millisecond precision.
+
+| Side | Prepare rows | Timed rows | Compiler seconds in TSV | CSV `wall` rounded to milliseconds |
+| --- | ---: | ---: | ---: | ---: |
+| base | 8 | 3 | 31.518 | 31.518 |
+| twin | 4 | 3 | 32.078 | 32.078 |
+| candidate | 4 | 3 | 32.086 | 32.086 |
+
+GitHub's [job record](https://github.com/Ming-Research/Whitefoot/actions/runs/49001863220/job/150720261907)
+reports 97 seconds for the timing step. Staging began and ended in the same
+recorded second and the details upload took one second at the record's
+resolution. Both ran after timing. The compressed details artifact was 507
+bytes. These are observed costs for this hosted slice.
+
+## Retrieving subsequent slices
+
 For an engine request, use its slice links or query `timed` for `run_id` by work,
 measurement and `source = 'measure'`, ordered by request and slice. Download
 `measurement-details` from each corresponding GitHub Actions run that provides
