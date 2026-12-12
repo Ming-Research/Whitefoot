@@ -321,7 +321,8 @@ def projectedMoveFits (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (store : S
   | .binding x =>
     match b.decl? x, store.root? (.binding act x) with
     | some (t, .own), some (.owned v) =>
-      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path
+      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path &&
+        later.all fun a => !a.writes || a.place.root != q.root
     | _, _ => false
   | _ => false
 
@@ -343,7 +344,7 @@ def edgeMovesFit {P : Type} (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (rea
   let takes := es.flatMap Ev.edgeTakes
   let consumed := acc.zipIdx.filter fun a => a.1.kind == .consume
   takes.length == consumed.length && (takes.zip consumed).all fun
-    | (none, a, _) => !a.place.path.isEmpty
+    | (none, _, _) => true
     | (some p, a, k) =>
       match p.root, p.steps with
       | .binding _, _ :: _ =>
