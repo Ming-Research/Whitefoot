@@ -11,10 +11,9 @@ and a page reads the descriptor of the place selected at that event.
 namespace Kernel
 
 section
-variable {Ty : Type} [DecidableEq Ty] {v : Valuation}
+variable {Ty : Type} {v : Valuation}
   {st store : Store} {act : ActId} {c : Ctx Ty} {a : AState Ty}
 
-omit [DecidableEq Ty] in
 /-- A final selector acts on the selection of its prefix, including
 when the leading referent step reads a binding made in this row. -/
 private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
@@ -34,7 +33,7 @@ private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b :
 
 /-- The reference left in the store matches the selection of the
 last binding. Earlier bindings of the same name cannot supply it. -/
-private theorem last_reference {evs : List (Ev Ty)} {e : Ev Ty} {r : String}
+private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty} {r : String}
     (held : boundRefsHeld c v st act a evs store = true)
     (he : evs.getLast? = some e) (hr : e.boundRefs = [r]) :
     ∃ h p sel, store.root? (.binding act r) = some h ∧ e.formedPlace c r = some p ∧
@@ -98,7 +97,7 @@ private theorem range_length {evs : List (Ev Ty)} {p : RPlace Ty} {t : Ty}
         exact ⟨_, _, held_elems hs, by simp [slotPlaces, offsets]⟩
     | elems q es =>
       by_cases hb : v hi ≤ es.length
-      · simp only [formationStep, if_pos hb, selStep, Option.some.injEq] at he
+      · simp only [formationStep, ite_eq_left hb, selStep, Option.some.injEq] at he
         subst sel
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]

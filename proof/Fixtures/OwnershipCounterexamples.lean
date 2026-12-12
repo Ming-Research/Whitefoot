@@ -250,7 +250,7 @@ as did every other step of the run: `view` held no element where `hi - lo` is
 facts the derivation lists hold at the nodes that read them, the three
 formations. A reference variable a formation binds now holds exactly what the
 run-time resolution of the formed place selects (`boundRefsHeld`,
-`resolvePlace`), so the formation's step is the first that does not realize
+`resolveFormation`), so the formation's step is the first that does not realize
 its node. -/
 
 /-- `cur = &values[0..4]`, then a loop that forms `view = &cur^[0..1]` and

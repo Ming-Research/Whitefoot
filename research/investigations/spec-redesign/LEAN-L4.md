@@ -501,14 +501,14 @@ statements read of code:
     (`refBindsMatch`);
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
-    the store the step leaves (`tailArgsHeld`, `resolvePlace`) [REF-1,
-    FN-10]: a location may be one a join gave for an edge the run did not
+    the store the step leaves (`tailArgsHeld`, `resolveFormation`) [REF-1,
+    REF-4, FN-10]: a location may be one a join gave for an edge the run did not
     take, so it alone does not fix the reference, as for a formation;
   - each reference variable an event of the node binds holds, after the
     step, a reference that one of the locations it is bound to selects in the
     store before the step. It must also match the selection its last
     binding captured after the node's earlier bindings (`boundRefsHeld`,
-    `resolvePlaceWith`, `formedRefs`). Every binding must resolve, including
+    `resolveFormation`, `formedRefs`). Every binding must resolve, including
     a re-slice whose result a later binding replaces. A step that writes a value in place of the
     reference records none, so `refBindsMatch` alone does not judge it, and a
     loop head's cover selects every place under its anchor and no length, so
@@ -2334,6 +2334,18 @@ If it already rejects two in any case, that path does not exhibit the
 reported omission. As in `sliceAfterShortening`, the facts are checked
 at the node under study only.
 
+On `16a0cea9f`, [49006151949](https://github.com/Ming-Research/Whitefoot/actions/runs/49006151949/job/150734116135)
+showed the same result for all three calls. The one-element controls
+passed. Each two-element request passed the argument check and left
+no unrealized step, although the argument held only one element.
+All six lowered programs returned status zero.
+
+`argsMatch` and `tailArgsHeld` now use the same `resolveFormation` as
+named bindings. The store the call leaves already contains the new
+`cur`. Resolving the argument there checks the upper endpoint before
+selecting the elements. The static location checks in the input store
+and the comparison with the passed selection still apply.
+
 ### Where to supply the missing facts
 
 In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)
@@ -3008,7 +3020,7 @@ argument and resume-edge corrections.
   `coveredArg` controls isolate the latter check with a matching page
   passed as storage, and the selection check with a range parameter
   receiving the storage instead of the page it holds.
-  It also compares each reference with `resolvePlace` in the store
+  It also compares each reference with `resolveFormation` in the store
   the row leaves, using `Held.selects` for the place or the base and
   ordered slots. The call ends the node (`nodeFormed`), so that store
   includes any earlier rebinding. `programArgsApart` keeps arguments

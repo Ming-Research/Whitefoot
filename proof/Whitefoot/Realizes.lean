@@ -1190,20 +1190,27 @@ def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
     if val hi ≤ es.length then selStep tc val st sel s else none
   | _, _ => selStep tc val st sel s
 
+/-- Resolve a reference formation, including a reference argument [REF-4].
+Named bindings supply the selections made earlier in the node. At a call
+the store already holds those bindings, so the argument uses an empty list. -/
+def resolveFormation (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) : RPlace Ty → Option Sel :=
+  resolvePlaceWith (formationStep c.tc val st) c.body st act refs
+
 /-- Capture each binding in source order [REF-1]. All payload binders of
 one selection read the same earlier bindings. A later rebinding leaves
 the selections already captured through that name unchanged. -/
 def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
     List (String × Option Sel) :=
   evs.foldl (fun refs e =>
-    let resolveAtEvent := resolvePlaceWith (formationStep c.tc val st) c.body st act refs
+    let resolveAtEvent := resolveFormation c val st act refs
     (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
 
 /-- Resolve a base just before the last formation, using the bindings
 captured by the preceding events. -/
 def formationBase (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
     (evs : List (Ev Ty)) (p : RPlace Ty) : Option Sel :=
-  resolvePlaceWith (formationStep c.tc val st) c.body st act (formedRefs c val st act evs.dropLast) p
+  resolveFormation c val st act (formedRefs c val st act evs.dropLast) p
 
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
@@ -1236,8 +1243,8 @@ def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
 
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
-of the argument's place selects (`resolvePlace`, `Held.selects`): an argument
-passes the reference its place names [REF-1, FN-10]. A location of the
+of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
+passes the reference its place names [REF-1, REF-4, FN-10]. A location of the
 argument may be one a join gave a reference variable for an edge the run did
 not take, so the location alone (`refBindMatches`) does not fix the
 reference, as it does not fix a formation's (`boundRefsHeld`). The place is
@@ -1254,7 +1261,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
       match args[i]? with
       | some (.ref p) =>
         (match store.root? (.binding act (tempName "arg" i)) with
-         | some h => (resolvePlace c.tc c.body val store act p).any h.selects
+         | some h => (resolveFormation c val store act [] p).any h.selects
          | none => false)
       | _ => true
   | none => true
@@ -1280,7 +1287,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (s
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
          (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) &&
-      (resolvePlace c.tc c.body val store act p).any h.selects &&
+      (resolveFormation c val store act [] p).any h.selects &&
       argsMatch c val st store act sa ts as hs
   | _, _, _ => false
 
