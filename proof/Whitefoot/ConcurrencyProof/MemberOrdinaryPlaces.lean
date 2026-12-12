@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.OwnProofs.Overlap
 
@@ -81,12 +81,14 @@ private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
     · cases run
   | read p k ih | consume p k _ ih | claim p _ k ih =>
     simp only [Row.checkCopyNames] at run
-    split at run <;> [skip; cases run]
+    split at run
+    case isFalse => cases run
     simp only [execRow] at run
     repeat' first | exact ih _ run | split at run | cases run
   | write p h next ih =>
     simp only [Row.checkCopyNames] at run
-    split at run <;> [skip; cases run]
+    split at run
+    case isFalse => cases run
     simp only [execRow] at run
     split at run
     · exact ih run
@@ -102,9 +104,6 @@ private theorem originalCell {b : MemberSite P} {m : Machine P}
   simp only [Control.outsideCopies, Bool.and_eq_true] at names
   apply List.all_eq_true.mp names.1
   exact List.mem_append_left _ (List.mem_map.mpr ⟨cl, mem, rfl⟩)
-
-private def CopyNames (r : StrandReach) : Prop :=
-  ∀ e ∈ r.redirect, e.2.outsideCopies = false
 
 private theorem redirectedAway {r : StrandReach} {p cl copy : Place}
     (mem : (cl, copy) ∈ r.redirect) (orig : cl.outsideCopies = true)
@@ -138,6 +137,7 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
     ∃ q, a.place = some q ∧ ∀ x, den k.origin k.site k.index q x →
       x.covers (st.reached p) ≠ true := by
   obtain ⟨b, site, birth, _, keep⟩ := hist.ancestors z k listed taken above
+  have originals := originalCell facts site
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
   have valid := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ _ step rest⟩ (List.mem_of_find?_eq_some present)
@@ -150,7 +150,7 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   obtain ⟨_, _, _, _, through, _⟩ := hist.birth
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, suffix, entries⟩ :=
     keep start (.refl _) through
-  have orig := originalCell facts site _ (List.getElem_mem hd)
+  have orig := originals _ (List.getElem_mem hd)
   have member := entries d _ look
   obtain ⟨xs, he⟩ := suffix
   refine ⟨q, hq, fun x hx => ?_⟩
@@ -237,4 +237,248 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   have h := ov_apart_of_covers apart ca cd
   simpa only [Place.overlaps, Bool.or_comm] using h
 
+
+private theorem strandId {u : Machine P} {t : Strand P} {y : StrandId}
+    (lookup : u.strand? y = some t) : t.id = y := by
+  simpa using List.find?_some lookup
+
+private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
+    (record : m.trace[i]? = some e) (kind : e.kind = .access a)
+    (ord : OrdinaryRoot a.place.root)
+    (live : ∀ o, a.place.root = .state o → ∃ ob, m.obj? o = some ob ∧ ob.live = true) :
+    m.objectReleaseAt i = false := by
+  have none : m.cleanupObject? a.place = none := by
+    unfold Machine.cleanupObject?
+    cases root : a.place.root with
+    | binding | constant => rfl
+    | word | frozen => rw [root] at ord; cases ord
+    | state o =>
+      obtain ⟨ob, look, alive⟩ := live o root
+      simp [look, alive]
+  cases e with
+  | mk s k origin =>
+    change k = .access a at kind
+    subst k
+    rcases a with ⟨ak, p, claim, mark⟩
+    change m.cleanupObject? p = none at none
+    cases ak <;> cases claim <;> cases mark <;>
+      simp [Machine.objectReleaseAt, record, none]
+
+private theorem privateBinding {start m : Machine P} {y : StrandId}
+    {key : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y key st)
+    {act : ActId} (own : y <+: act.1) (name : String) :
+    OutsideFootprint c env start m y (Place.binding act name) := by
+  intro u v s before step after outside
+  obtain ⟨same, apart⟩ := (hist.outside u v s before step after outside).2 act own
+  rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act', label, root, changed⟩)
+  · rw [apart e he a ha name] at overlap
+    cases overlap
+  · change Root.binding act name = Root.binding act' label at root
+    cases root
+    exact changed same
+
+/-- A selected access in either comparison. Only the enclosing covers
+and the two sibling records are needed from the other machine. -/
+private structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
+    (y : StrandId) (st : Strand P) (a : Access) : Prop where
+  listed : ∀ x ∈ start.members, x ∈ n.members
+  cover : EnclosingCover V den n y a
+  source : (∃ p, a.place = st.reached p) ∨ OwnRoot y a.place.root
+  localRoot : Local m y a.place
+  ordinary : OrdinaryRoot a.place.root
+  held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
+
+private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+    {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
+    (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
+    (sel : Selected V den start m n y st a) :
+    OutsideFootprint c env start m y a.place := by
+  obtain ⟨_, _, init, first, tail, _⟩ := hist.birth
+  have base := init.tail first
+  have last := path.point m ⟨facts.reached, .refl _⟩
+  have here := List.mem_of_find?_eq_some hist.current
+  intro u v s before step after outside
+  have reach := appendPath base before
+  have rest := Reaches.step _ _ _ _ step after
+  have atU := path.point u ⟨reach, rest⟩
+  have move := path.step u v s reach step after
+  have div := (hist.outside u v s before step after outside).1
+  rintro (⟨e, he, d, hd, write, overlap⟩ | ⟨act, name, root, changed⟩)
+  · have eq : d.place.root = a.place.root := by
+      by_contra ne
+      rw [ov_overlaps_of_root ne] at overlap
+      cases overlap
+    have ord : OrdinaryRoot d.place.root := eq.symm ▸ sel.ordinary
+    rcases div with ⟨x, _, context, cut⟩ |
+      ⟨b, z, w, k, l, site, _, left, right, ne, hz, hw, above, other⟩
+    · obtain ⟨t, lookup, active, same, _⟩ := hist.live u before rest
+      have localD : Local m t.id d.place := by
+        intro act name root
+        rw [strandId lookup]
+        exact sel.localRoot act name (eq.symm.trans root)
+      have together := move.writes e he d hd write t (List.mem_of_find?_eq_some lookup)
+        active ord localD (fun o h => by rw [same]; exact sel.held o (eq.symm.trans h))
+      rw [strandId lookup] at together
+      exact cut (together x (atU.contexts x context))
+    · obtain ⟨origin, i, record⟩ := move.recorded e he
+      have program := notCleanup record hd ord (fun o h =>
+        last.live st here hist.unfinished o (sel.held o (eq.symm.trans h)))
+      have keep := path.members start m base tail (.refl _)
+      have actual := facts.faithful.covered i e d w l record hd program (keep _ hw)
+        (by rw [origin]; exact other)
+      have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
+      have apart := differentRuns facts hist (last.names st here) site left right ne hz above
+        (sel.listed _ hw) (keep _ hz) prospect sel.source actual write
+      rw [apart] at overlap
+      cases overlap
+  · have changes := move.acts act changed
+    rcases div with ⟨x, _, context, cut⟩ |
+      ⟨b, z, w, k, l, _, _, left, right, ne, hz, hw, above, other⟩
+    · obtain ⟨t, lookup, active, _⟩ := hist.live u before rest
+      have together := changes.2 t (List.mem_of_find?_eq_some lookup) active
+        (by rw [strandId lookup]; exact sel.localRoot act name root)
+      rw [strandId lookup] at together
+      exact cut (together x (atU.contexts x context))
+    · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
+      apply notOtherRoot left right ne cov (sel.listed _ hw)
+      rw [root]
+      exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+
+/-- A saved operand is selected before the call or scope exit. Its reach
+is unchanged while this member remains unfinished. -/
+private theorem selectedSource {start m n next : Machine P} {y : StrandId}
+    {key : MemberKey} {st t : Strand P} {a : Access}
+    (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
+    (control : MemberControl m n st t)
+    (source : MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a) :
+    ((∃ p, a.place = st.reached p) ∨ OwnRoot y a.place.root) ∧ Local m y a.place := by
+  obtain ⟨_, _, init, first, tail, _⟩ := hist.birth
+  have last := path.point m ⟨appendPath (init.tail first) tail, .refl _⟩
+  have here := List.mem_of_find?_eq_some hist.current
+  rcases source with row | saved
+  · obtain ⟨f, fs, _, _, _, frames, _, _, place⟩ := row
+    have member : f ∈ st.frames := by rw [control.1, frames]; exact List.mem_cons_self
+    have reached : ∀ p, t.reached p = st.reached p := by
+      intro p
+      unfold Strand.reached
+      rw [control.2.2.1]
+    have localAt := last.selected st here f member
+    rw [strandId hist.current, control.2.2.1] at localAt
+    rcases place with ⟨p, _, _, eq, loc, _⟩ | ⟨p, _, eq, loc, _⟩ |
+      ⟨kind, _, _, _, _, _, root, _⟩
+    · exact ⟨.inl ⟨p, eq.trans (reached p)⟩, localAt _ loc⟩
+    · rw [eq, reached]
+      refine ⟨.inl ⟨p, rfl⟩, ?_⟩
+      have redir := last.redirect st here
+      rw [strandId hist.current] at redir
+      exact redir p (localAt p loc)
+    · obtain ⟨act, pre⟩ := last.frames st here f member
+      rw [strandId hist.current] at pre
+      rw [root]
+      constructor
+      · right
+        cases kind <;> exact List.isPrefixOf_iff_prefix.mpr pre
+      · intro act name eq
+        cases kind <;> cases eq
+  · obtain ⟨u, r, f, fs, _, _, _, p, before, ⟨reach, v, step, rest⟩, lookup, frames,
+      _, _, _, loc, eq, _⟩ := saved
+    have tail := Reaches.step _ _ _ _ step rest
+    obtain ⟨t', found, _, same, _⟩ := hist.live u before tail
+    have identical := Option.some.inj (found.symm.trans lookup)
+    subst t'
+    have prior := path.point u ⟨reach, tail⟩
+    have mem := List.mem_of_find?_eq_some lookup
+    have localAt := prior.selected r mem f (by rw [frames]; exact List.mem_cons_self) p loc
+    have dest := prior.redirect r mem p localAt
+    rw [strandId lookup] at dest
+    rw [eq]
+    exact ⟨.inl ⟨p, by unfold Strand.reached; rw [same]⟩, dest⟩
+
+
+private theorem ordinary {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
+    (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
+    (sources : MemberSources c env V den start m n y)
+    (p : Place) (need : MemberNeeds c env n y p) (ord : OrdinaryRoot p.root) :
+    OutsideFootprint c env start m y p := by
+  obtain ⟨t, lookup, control, _⟩ := pos.control
+  obtain ⟨r, found, cases'⟩ := sources p need
+  have eq := Option.some.inj (found.symm.trans lookup)
+  subst r
+  rcases cases' with ⟨f, fs, name, frames, rfl⟩ |
+    ⟨next, _, ⟨act, name, rfl, own, _⟩ | ⟨_, _, a, _, rfl, listed, cover, source⟩⟩
+  · obtain ⟨_, _, _, _, tail, _⟩ := hist.birth
+    obtain ⟨r, h, _, _, acts, _⟩ := hist.live m tail (.refl _)
+    have heq := Option.some.inj (h.symm.trans hist.current)
+    subst r
+    exact privateBinding hist (acts f (by rw [control.1, frames]; exact List.mem_cons_self)).1 name
+  · exact privateBinding hist own name
+  · obtain ⟨src, loc⟩ := selectedSource path hist control source
+    refine protect facts path hist (a := a) (n := next) ⟨listed, cover, src, loc, ord, ?_⟩
+    intro o root
+    obtain ⟨r, h, storage, _⟩ := need
+    have heq := Option.some.inj (h.symm.trans lookup)
+    subst r
+    rw [control.2.2.1]
+    unfold MemberStorage at storage
+    rw [root] at storage
+    exact storage
+
+private theorem reductionWrite (cl : Cell) (st : Strand P) :
+    ({ kind := .write, place := st.reached cl.cell } : Access) ∈ cl.reductionAccesses st.reach := by
+  cases family : cl.family <;> simp [Cell.reductionAccesses, Strand.reached, family]
+
+/-- Even if no child contributes, the launch specifies the target of
+the possible write. This also protects the old value an operation reads. -/
+private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
+    (hist : MemberHistory c env start m y k st) (b : MemberSite P) (ids : List StrandId)
+    (wait : MemberWaiting c env m y k st b ids n) (through : Reaches c env start b.before)
+    (targets : b.Targets V den T) (cl : Cell) (mem : cl ∈ b.cells) :
+    OutsideFootprint c env b.start m y (b.starter.reached cl.cell) := by
+  obtain ⟨_, paused⟩ := wait.paused
+  obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch
+  have tail := Reaches.step _ _ _ _ step after
+  have pt := path.point b.before ⟨before, tail⟩
+  have starter := List.mem_of_find?_eq_some present
+  have frame : b.frame ∈ b.starter.frames := by rw [frames]; exact List.mem_cons_self
+  have above := (pt.frames _ starter _ frame).2
+  rw [paused.id] at above
+  obtain ⟨t, found, _, same, _⟩ := hist.live b.before through tail
+  have eq := Option.some.inj (found.symm.trans paused.strand)
+  subst t
+  let a : Access := { kind := .write, place := b.starter.reached cl.cell }
+  obtain ⟨loc, valid, covered⟩ := (targets.2 cl mem).2 a (reductionWrite cl _)
+  have admit : a.admitted b.starter.writes = true := (Bool.and_eq_true_iff.mp valid).2
+  have ord : OrdinaryRoot a.place.root := by
+    cases root : a.place.root <;> simp [OrdinaryRoot] <;>
+      simp [Access.admitted, root, show a.kind = .write from rfl, show a.claim = false from rfl] at admit
+  have held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding := by
+    intro o root
+    rw [← same]
+    simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
+    split at admit
+    · simp at admit
+    · exact admit
+  have localAt := pt.selected _ starter _ frame _ loc
+  rw [paused.id] at localAt
+  obtain ⟨_, _, init, first, _⟩ := hist.birth
+  have sel : Selected V den start m b.before y st a :=
+    ⟨path.members _ _ (init.tail first) through tail,
+      fun z key hz taken pre => covered z key hz taken (ov_prefix_trans pre above),
+      .inl ⟨cl.cell, by change b.starter.reached _ = _; unfold Strand.reached; rw [same]⟩,
+      localAt, ord, held⟩
+  intro u v s pre move post outside
+  exact protect facts path hist sel u v s (appendPath (through.tail step) pre) move post outside
+
+theorem fromPath
+    (paths : ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
+      (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P),
+      MemberFacts c env J V den T m → OnPath c env m) : MemberOrdinaryPlaces := by
+  intro C P Q _ c env J V den T m facts y k st start hist
+  have path := paths C P Q c env J V den T m facts
+  exact ⟨fun _ pos src => ordinary facts path hist pos src,
+    fun b ids _ wait => pending facts path hist b ids wait⟩
+
 end Kernel.Ordinary
+
