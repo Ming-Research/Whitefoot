@@ -3038,6 +3038,60 @@ def copiedTailRange : Lowered :=
 #eval expectEq "copiedTailRange's invalid reference"
   ((checkRun copiedTailRange).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
 
+/-! ## A tail argument that is a joined reference, written with the other branch's target
+
+`GotoStepAgrees`, a check of a premise. `joinedTailRef`'s `f` binds `r = &p^`
+on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
+`p`. The run takes the first edge, so `r` holds `main`'s `x`.
+`otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
+place the other edge would have bound, `main`'s `y`. A tail call's temporary
+takes a reference that one of its argument's locations selects
+(`refBindMatches`), and after the join `r` has both locations. -/
+
+/-- `main` calls `f(true, &x, &y)`; `f` binds `r` to `&p^` or `&q^` and
+transfers to `f(false, &r^, &q^)`. -/
+def joinedTailRef : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "u64", .ref), ("q", "u64", .ref)],
+      locals := [("r", "u64", .ref)],
+      row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [2, 3],
+        nd [.formRef "r" (via "p")] [4],
+        nd [.formRef "r" (via "q")] [4],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "r"), .ref (via "q")] [] none true,
+          .scopeExit [["r"], ["more", "p", "q"]]] [5],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "p", "q"]]] [7],
+        nd [retUnit] []] }] }
+
+/-- `joinedTailRef` with its tail call writing into `p`'s argument temporary
+a reference to `main`'s `y`, the target of the edge the run did not take. -/
+def otherBranchTemporary : Lowered :=
+  { joinedTailRef with
+    patch := [((1, 4), patchRow (fun p v =>
+      match p.root with
+      | .binding _ x => if x == tempName "arg" 1 then .ref (Place.binding ([], 0) "y") else v
+      | _ => v) id)] }
+
+#guard premisesHold joinedTailRef
+#eval expectEq "joinedTailRef's run" ((checkRun joinedTailRef).findings, (checkRun joinedTailRef).exit) ([], some 0)
+#guard realizedThroughout (checkRun otherBranchTemporary)
+#guard ((checkRun otherBranchTemporary).of "FrameAgrees").isEmpty
+#guard (match stepAt otherBranchTemporary (1, 5) with
+  | some (_, f, .ok store _ (.goto (1, 0))) =>
+    (match store.root? (.binding f.act "p") with
+     | some (.ref q) => q == Place.binding ([], 0) "y"
+     | _ => false)
+  | _ => false)
+
 /-! ## A creation in a callee while its caller holds a reference
 
 `CreateStepAgrees`, a run that is clean. `main` holds `r = &x` across its call

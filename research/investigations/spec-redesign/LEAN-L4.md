@@ -1216,6 +1216,21 @@ Item 931's research compared a transfer whose node writes through a
 parameter first and reached the clause on a transfer's node on its own
 branch (not on main at `ab97bd961`).
 
+A further comparison, written before its run. The question: with a
+reference the step read no longer admitted at a tail call, does the clause
+left for a tail call's temporary, that one of its argument's locations
+selects the reference (`refBindMatches`), still admit a reference the
+argument does not name? The comparison: `joinedTailRef`, whose tail call
+passes a reference variable a join left with two locations, against
+`otherBranchTemporary`, the same with the temporary written with the place
+of the edge the run did not take. If every step of `otherBranchTemporary`
+realizes its node, the location test alone does not fix what a tail call
+passes, as it does not fix a formation (`boundRefsHeld`), and the temporary
+needs the comparison with the run-time resolution of the argument's place
+(`resolvePlace`, `Held.selects`). If its tail call's step does not realize
+its node, the clause already refuses it and this instance supports no
+change.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
