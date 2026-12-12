@@ -33,16 +33,6 @@ import Whitefoot.SyntaxProof.Spelling
 import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
 import Whitefoot.SyntaxProof.GrammarData
-import Whitefoot.SyntaxProof.TablesCert
-import Whitefoot.SyntaxProof.TablesFirstAuxCheck
-import Whitefoot.SyntaxProof.TablesFollowAuxCheck
-import Whitefoot.SyntaxProof.TablesFirstCheck
-import Whitefoot.SyntaxProof.TablesFollowCheck
-import Whitefoot.SyntaxProof.TablesArmsCheck
-import Whitefoot.SyntaxProof.TablesBits
-import Whitefoot.SyntaxProof.TablesPacked
-import Whitefoot.SyntaxProof.TablesAux
-import Whitefoot.SyntaxProof.TablesModel
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.ShapeCert
 import Whitefoot.SyntaxProof.Shape
