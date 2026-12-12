@@ -139,7 +139,9 @@ sub skip_header_space {
 
 sub header_keyword {
     my ($source, $keyword) = @_;
-    return 0 unless $$source =~ /\G\Q$keyword\E(?!$id_rest|$name_dot)/gc;
+    # Lake's Lean.parseImports' matches keyword prefixes before reading the
+    # module name, so `import all℘` puts an edge to ℘ in Lake's build graph.
+    return 0 unless $$source =~ /\G\Q$keyword\E/gc;
     skip_header_space($source);
     return 1;
 }
