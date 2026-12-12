@@ -577,6 +577,34 @@ def guardReadAt (sched : List StrandId) (live : Bool) (count : Nat) : Bool :=
 #guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 2
 #guard guardReadAt (List.replicate 6 [] ++ [[0], []]) true 0
 
+-- The caller retains W. Only the parameter gives the callee a path to it.
+def guardParameter : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .consume (v a "s") fun h =>
+      .finish (.call (1, 0) [("s", h), ("r", .ref (v a "w"))] none (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "s") (handleOf fun s => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p (handleOf fun w =>
+          .finish (.atomicBegin s { words := [⟨.word w, []⟩] } (1, 1)))
+      | _ => .outside "missing word parameter"),
+    fun _ => .finish (.atomicEnd (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def guardParameterAt (keep : Bool) : Bool :=
+  (afterSteps guardParameter {} [[], [], []]).any fun m =>
+    rowsStayLocalAt guardParameter {} m && (stepBy guardParameter {} m []).any fun n =>
+      let s := if keep then n.store else n.store.setRoot (.binding ([], 1) "r") none
+      let beforeRead := { n with store := s }
+      handlesCountedAt beforeRead && (stepBy guardParameter {} beforeRead []).isSome &&
+        rowsStayLocalAt guardParameter {} beforeRead == keep
+
+#guard guardParameterAt true
+#guard guardParameterAt false
+
 -- A word cannot carry another object's handle at creation either.
 def wordPayload : Script := ⟨[[
   fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
