@@ -418,6 +418,25 @@ FIRST including its helpers took 6.220 to 6.751 s against 28.545 to
 These readings time commands within one module. A complete build can
 schedule the five modules together.
 
+The first successful build of both implications on EPYC 9V74
+(run 48965487119) rebuilt 60 of 301 modules in 85.1 s on a restored
+directory, above that model's 75 s. Lake reported 21 s for `TablesModel`,
+19 s for `TablesArmsCheck` and 9.3 s for `Tables`. Two comparisons ask how
+much of the time the proofs need.
+
+- In run 48965489883 (Xeon 6973P-C), timestamps between commands with
+  asynchronous elaboration off put 16.271 s in `missing_lt_fuel`, 2.840 s
+  in `eofIndex_lt`, 2.794 s in `width_pos` and 5.548 s in `certificate`.
+  Compare the same declarations after replacing arithmetic on the closed
+  grammar sizes by applications of general inequalities. Keep the change
+  for speed only if the affected declarations together take less time.
+- Each lookup in a packed table walks the list from its head. Time the
+  same kernel check for FIRST on one machine with the original lookup,
+  with a list drop, with a walk eight positions at a time and with an
+  index of every sixteenth suffix built once. Prefer a plain list drop
+  if as fast as the walk. Require at least a factor of two over the
+  simpler lookups to justify building an index.
+
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
 `Delivery.lean`, which much of the library imports; its first form edited

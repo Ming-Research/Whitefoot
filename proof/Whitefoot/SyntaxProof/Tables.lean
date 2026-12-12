@@ -26,7 +26,11 @@ attribute [local irreducible] grammarTerms ntNames startNames bnf first2? follow
 
 /-! ## Reading packed sets as the model's sets -/
 
-theorem width_pos : 0 < nLa := Nat.succ_pos _
+theorem width_pos : 0 < nLa := Nat.lt_of_le_of_lt (Nat.zero_le _) eofIndex_lt
+
+theorem last_symbol : nLa - 1 = eofIndex := by
+  unfold nLa eofIndex
+  exact Nat.add_sub_cancel _ _
 
 /-- A row occupies exactly `nLa` bits. A column at or above the width
 must be excluded even if the corresponding bit in the next row is set. -/
@@ -157,7 +161,7 @@ structure Certificate (rs : List RawRule) (fs ls : List PSet) (extra : List (Nat
 
 theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificate rs fs ls extra := by
   obtain ⟨hr, hn, _, hs, hw, ho⟩ := data
-  have hpos : 0 < nLaLit := hw ▸ width_pos
+  have hpos : 0 < nLaLit := by rw [← hw]; exact width_pos
   have af := verifyAux_sound hpos firstAuxChecked
   have al := verifyAux_sound hpos followAuxChecked
   have hf := checkFirst_sound firstChecked af
@@ -178,7 +182,7 @@ theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificat
     exact represents_table _ a (unpackL_pwf _ _ hl.1 a)
   · intro s h
     have he := hl.2.1 (ntIndex s) (List.mem_map_of_mem h)
-    rw [show nLa - 1 = eofIndex by simp [nLa, eofIndex]] at he
+    rw [last_symbol] at he
     exact he
   · intro a b h
     rw [getD_toList] at h

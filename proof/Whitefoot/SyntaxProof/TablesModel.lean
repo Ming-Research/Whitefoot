@@ -475,7 +475,7 @@ theorem missing_lt_fuel (C x : Array F2) :
     (l := cellsUpTo (strsOf nLa) ntNames.length)
   rw [length_cellsUpTo, length_strsOf] at h1
   unfold missing tableFuel
-  omega
+  exact Nat.lt_add_one_of_le h1
 
 /-! ## `FIRST_2` -/
 
@@ -522,7 +522,7 @@ theorem first_bounded (C : Array F2)
 
 theorem eofIndex_lt : eofIndex < nLa := by
   unfold eofIndex nLa
-  omega
+  exact Nat.lt_add_one_of_le (Nat.le_refl _)
 
 theorem endEnd_eps : endEnd.eps = false := rfl
 
