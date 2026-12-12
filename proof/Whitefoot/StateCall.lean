@@ -153,6 +153,16 @@ def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
         else (ctx.params.lookup x).bind σ.referent
       k != .postcondition || ty.any fun bt => carriedFormed σ ctx bt c
 
+/-- Follow the same type transitions as `RowRegion.region`. A group
+selects elements before the suffix. A measure ends the path. -/
+def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool :=
+  (pathTy σ ty row.path).any fun base =>
+    match row.selection with
+    | .whole => (pathTy σ base row.suffix).isSome
+    | .measure m => row.suffix.isEmpty && σ.hasMeasure base m
+    | .all | .interval .. | .window .. | .page .. | .segment .. =>
+      (σ.element base).any fun el => (pathTy σ el row.suffix).isSome
+
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
@@ -172,8 +182,12 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
       st.capturePath t.root t.path) &&
     (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).any fun (ref, row) =>
       let ts := st.targetsOf st.nodes.length ref
-      !ts.isEmpty && ts.all fun t =>
-        st.capturePath t.root (t.path ++ row.path ++ row.suffix)) &&
+      !ts.isEmpty && row.positions.all st.isVal &&
+        ((st.tyOf ref).bind σ.referent).any fun ty =>
+          row.typedAt σ ty && ts.all fun t =>
+            (st.versionType t.root t.path).any fun backing =>
+              if t.capture == .plain then σ.sameTy backing ty
+              else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
