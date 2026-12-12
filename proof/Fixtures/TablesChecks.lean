@@ -1,0 +1,66 @@
+import Whitefoot
+
+/-!
+# Checks of the grammar's table certificate
+
+Each deletion clears one bit required by a production of GRAM-2 or GRAM-5.
+The arm checks use a single decision so that a conflict has just one cause.
+-/
+
+namespace TablesChecks
+
+open Kernel Kernel.TablesProof
+
+def firstOK (xs : List Nat) : Bool :=
+  checkFirst nLaLit namesLit.length rulesNats xs
+
+def followOK (xs : List Nat) : Bool :=
+  checkFollow nLaLit rulesNats firstNats xs startsLit
+
+def armsOK (rules extra : List Nat) : Bool :=
+  checkArms nLaLit rules firstNats followNats overlapLit extra
+
+#guard firstOK firstNats
+#guard followOK followNats
+#guard armsOK rulesNats extraNats
+
+/-- Clear bit `k` of a mask in the three-number encoding of a set. -/
+def clearBit (xs : List Nat) (name : String) (field k : Nat) : List Nat :=
+  let i := 3 * ntIndex name + field
+  let mask := xs.getD i 0
+  xs.set i (mask - (mask &&& bit k))
+
+def lit : Nat := termIndex .literal
+def unitAtom : Nat := termIndex (.fixed "unit")
+def pairBit (i j : Nat) : Nat := nLaLit * i + j
+
+-- atom := literal | …   and   heap_decl := "program" "no_heap" ";"
+#guard !firstOK (clearBit firstNats "atom" 1 lit)
+#guard !firstOK (clearBit firstNats "heap_decl" 2
+  (pairBit (termIndex (.fixed "program")) (termIndex (.fixed "no_heap"))))
+
+-- program := item* permits the last item to be followed by SOURCE_END twice.
+#guard !followOK (clearBit followNats "item" 2 (pairBit eofIndex eofIndex))
+#guard !followOK (clearBit followNats "program" 2 (pairBit eofIndex eofIndex))
+
+/-- The two alternatives have the same left side and the same continuation. -/
+def twoArms (i j : Nat) : List Nat :=
+  let a := ntIndex "program"
+  encodeRules [(a, [.t i]), (a, [.t j])]
+
+#guard armsOK (twoArms unitAtom (termIndex (.fixed "program"))) extraNats
+#guard !armsOK (twoArms unitAtom unitAtom) extraNats
+#guard !armsOK (twoArms unitAtom lit) extraNats
+
+-- Drop only the directed overlap from "unit" to literal. The actual grammar
+-- has disjoint arms, so only the comparison with the masks can reject it.
+def missingPair : List Nat :=
+  (flatPairs extraNats).flatMap fun p => if p == (unitAtom, lit) then [] else [p.1, p.2]
+
+#guard !armsOK rulesNats missingPair
+
+-- With no rules the only failing condition is the range of the mask.
+#guard !checkFirst nLaLit 1 [] [0, bit nLaLit, 0]
+#guard !checkFirst nLaLit 1 [] [0, 0, bit (nLaLit * nLaLit)]
+
+end TablesChecks
