@@ -139,6 +139,8 @@ fn first_excess_needs_no_suffix() {
     let walk = g.bounded(Limit::A).unwrap();
     assert_eq!(walk.work.edges, 2);
     assert_eq!(walk.work.expansions, 1);
+    // Root, queued child, and the key whose arrival proves excess.
+    assert_eq!(walk.work.distinct_keys, 3, "discovered through the excess");
     let excess = walk.excess.as_ref().unwrap();
     assert_eq!(excess.vectors.len(), 2);
     assert_eq!(excess.target, 1);

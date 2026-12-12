@@ -283,21 +283,67 @@ def check_probe(probe, digest):
             check_reading(trial["times_ns"], ["check", "lower", "emit"])
 
 
-def probe_controls():
-    # A repeated key at two written calls and a second key in the
-    # symbolic view. Change one field at a time without losing a row.
+def probe_fixture():
+    # Three source positions and two specializations of the same two
+    # calls. Local identifiers deliberately differ from source offsets.
     digest = "0" * 64
     phases = {}
-    for phase, callers in (("concrete", (0,)), ("symbolic", (0, 1))):
+    source = (HERE / "pilot.wf").read_bytes()
+    start = source.index(b"leaf::<")
+    sites = [[10, "pilot.wf", start], [11, "pilot.wf", source.index(b"leaf::<", start + 1)],
+             [12, "pilot.wf", source.index(b"fork::<")]]
+    for phase in ("preflight", "concrete", "symbolic"):
+        symbolic = phase == "symbolic"
         edges = [[site, "fork", "leaf", caller, caller + 2]
-                 for caller in callers for site in (10, 11)]
-        phases[phase] = dict(edges=edges, syntax_nodes=50, written_calls=2, requests=len(edges),
-                             distinct_edges=len(edges), terms=4, bodies=2, renamed=0, analyses=1,
-                             proof_roots=0)
+                 for caller in ([0, 1] if symbolic else [0]) for site in (10, 11)]
+        edges.append([12, "main", "fork", 4, 0])
+        keys = [[4, 70, "main", []], [0, 71, "fork", [8]], [2, 72, "leaf", [9]]]
+        nodes = [[8, "U8"], [9, "Box", 8]]
+        origins = [["site", 12, 2]]
+        if symbolic:
+            keys.extend([[1, 71, "fork", [6]], [3, 72, "leaf", [7]]])
+            nodes.extend([[6, "param", 71, 0], [7, "Box", 6]])
+            origins.append(["symbolic", 71, 3])
+        checked = phase != "preflight"
+        phases[phase] = dict(edges=edges, keys=keys, sites=deepcopy(sites), nodes=nodes,
+                             origins=origins, syntax_nodes=50, written_calls=3, requests=len(edges),
+                             distinct_edges=len(edges), terms=10, bodies=2 if checked else 0,
+                             renamed=0, analyses=int(checked), proof_roots=0)
     trials = [dict(side=side, sha256=digest, exit=0, process_ns=100,
                    times_ns=dict(check=10, lower=20, emit=30))
               for side in ("stock", "instrument", "instrument", "stock")]
-    data = dict(trace_sha256=digest, stock_trace="absent", phases=phases, trials=trials)
+    return dict(trace_sha256=digest, stock_trace="absent", phases=phases, trials=trials)
+
+
+def damaged_probes():
+    data = probe_fixture()
+    for label, path, replacement in (
+        ("phase coverage", ("phases", "preflight"), None),
+        ("absent analyses", ("phases", "preflight", "analyses"), None),
+        ("main replacement", ("phases", "concrete", "edges", -1), [12, "other", "fork", 4, 0]),
+        ("duplicate edge", ("phases", "symbolic", "edges", -1), [10, "fork", "leaf", 0, 2]),
+        ("missing edge", ("phases", "preflight", "edges"), data["phases"]["preflight"]["edges"][:-1]),
+        ("extra edge", ("phases", "concrete", "edges"),
+         data["phases"]["concrete"]["edges"] + [[11, "main", "fork", 4, 0]]),
+        ("written position", ("phases", "concrete", "sites", 0, 2), 0),
+        ("instance key", ("phases", "symbolic", "keys", 1, 3), [6]),
+        ("argument identity", ("phases", "symbolic", "nodes", 3, 2), 8),
+        ("implicit origins", ("phases", "symbolic", "origins", 0, 1), 10),
+    ):
+        changed = deepcopy(data)
+        parent = changed
+        for element in path[:-1]:
+            parent = parent[element]
+        if replacement is None:
+            del parent[path[-1]]
+        else:
+            parent[path[-1]] = replacement
+        yield label, changed
+
+
+def probe_controls():
+    digest = "0" * 64
+    data = probe_fixture()
     check_probe(data, digest)
     for label, path, replacement in (
         ("fork sites", ("phases", "concrete", "edges", 1, 0), 10),
@@ -557,7 +603,16 @@ def self_test():
     if os.environ["MEASURE_PIECES"] == PROBE:
         report["probe_controls"] = list(probe_controls())
     if os.environ["MEASURE_SIDE"] == "base":
+        check_probe(probe_fixture(), "0" * 64)
+        for label, damaged in damaged_probes():
+            try:
+                check_probe(damaged, "0" * 64)
+            except Mismatch as failure:
+                print(label, failure, flush=True)
+            else:
+                print("accepted damaged probe:", label, flush=True)
         report["model"] = model_tests()
+        raise Mismatch("negative controls unexpectedly reached the end of preparation")
     return report
 
 
