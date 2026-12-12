@@ -94,3 +94,25 @@ discards a successful command's output. The successful path writes to
 the job summary. The [workflow](../../../.github/workflows/measure.yml)
 uploads the timing CSV alone. Verify retrieval of the complete diagnostic
 rows independently of the timing verdict before expanding the run.
+
+## Independent controls on 2026-12-12
+
+At `5f84f94091e3870d3220899532d8e0b6ae5e1bb0` the
+[static job](https://github.com/Ming-Research/Whitefoot/actions/runs/48991871044/job/150688073399)
+and [nine focused tests](https://github.com/Ming-Research/Whitefoot/actions/runs/48992214078/job/150689152819)
+passed. The latter provide two kinds of evidence.
+
+- The draft [invariant tests](../../../compiler/src/semantic/kernel/sources/tests/invariants.rs)
+  checked carried order, lifting within two binders and the goals at a
+  call. Their [additional cases](../../../compiler/src/semantic/kernel/sources/tests/invariants/adversarial.rs)
+  checked multiple declarations at one path, payload order and a nested
+  range fact at entry. They use scripted outcomes.
+- The [active manifest](../../../tests/conformance/manifest.jsonl)
+  supplied the expectations for four unchanged cases. The implicit
+  caller (`type11-pos-range-implicit-caller`) and growth of a paged
+  store (`ent5-pos-grow-paged-snowghost-invariant`) were accepted. The
+  writer (`type11-neg-range-writer-exit`) was rejected under RANGE-3.
+  The dispatch loop (`range2-pos-module-boxed-dispatch-backedge`) ran
+  with exit status 0.
+
+Neither group ran the research adapter or proved a draft clause at a call.
