@@ -104,7 +104,8 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
         j < d.tparams.length + d.cparams ∧ ty = Ty.u64
     else ∃ sig name, sc.l3.prelSig n = some sig ∧
       (expandParams sc sig.generics)[j]? = some (XParam.c name ty)
-  | none => False
+  -- MOD-4 permits an alias of a variant only for a nongeneric enum.
+  | some (.variant ..) | some (.module _) | none => False
 
 /-- Only the earlier siblings in this list contribute to the receiver
 position. FN-3 can expand one of them to several parameters. -/
