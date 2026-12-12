@@ -457,11 +457,12 @@ quantifies over every pair of resolved places, so no step needs to access
 them; the run reaches the frame with every step realized, under any
 valuation, since no node's location captures a symbol. The last instance
 proves both offsets below `len`, which is past the capacity. The statement
-now speaks of places whose subscripts and ranges the state bounds by `len`
-(`boundedIn`), through storage of window shape (`shapedAlong`), whose `len`
-is at most the capacity: the first two instances state no bound, and the
-third's ring has no window shape. Two offsets proved below the `len` of a
-ring of window shape select two slots. -/
+now speaks of places whose subscripts and ranges are within `len` in the
+store, under the run's values of their symbols (`boundsHold`), through storage
+of window shape (`shapedAlong`), whose `len` is at most the capacity: the
+first two instances each have an offset or a range end past `len`, and the
+third's ring has no window shape. Two offsets below the `len` of a ring of
+window shape select two slots. -/
 
 /-- A ring `w` initialized to `slots`, then bindings holding the captured
 symbols' values, at node 1 on. -/
@@ -495,12 +496,19 @@ def overlapAtFrame (L : Lowered) (p q : RPlace T) : Bool :=
   | none => false
 
 /-- Whether, at the frame at node 2, the places `p` and `q` meet the premises
-`OverlapSound` now takes of them (`boundedIn`, `shapedAlong`). -/
+`OverlapSound` now takes of them (`boundsHold`, `shapedAlong`). -/
 def overlapPremisesAt (L : Lowered) (p q : RPlace T) : Bool :=
   match stepAt L (0, 2) with
   | some (m, f, _) =>
-    boundedIn (L.pr 0 2) p && boundedIn (L.pr 0 2) q &&
+    boundsHold cells ringVal m.store f.act p && boundsHold cells ringVal m.store f.act q &&
       shapedAlong cells ringVal m.store f.act p && shapedAlong cells ringVal m.store f.act q
+  | none => false
+
+/-- Whether, at the frame at node 2, the subscripts and ranges of `p` are
+within their bases' `len` (`boundsHold`). -/
+def boundedAtFrame (L : Lowered) (p : RPlace T) : Bool :=
+  match stepAt L (0, 2) with
+  | some (m, f, _) => boundsHold cells ringVal m.store f.act p
   | none => false
 
 /-- The ring's subscript at a symbol. -/
@@ -522,7 +530,7 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
   (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.le 101 102]) (ringRange 100 101) (ringRange 102 103)
-#guard boundedIn ((ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]).pr 0 2)
+#guard boundedAtFrame (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100)
 #guard !overlapPremisesAt (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100) (ringAt 102)
@@ -1313,6 +1321,546 @@ def wholeArgsApart (L : Lowered) : Bool :=
 
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
+
+/-! ## A loop head entered with a description a later round changed
+
+`StaticValidityIsRefValid`, `ValidReferenceExists`'s premise and the frame
+invariant, through the analysis. A loop head took its entering edges'
+description of a reference variable only in the first round of the header
+summaries; from the second round on, the summary of the round before stood
+in its place. So what an earlier loop's summary, or an enclosing loop's,
+added to the entering description after the first round never reached the
+head: an ended validity, or another target.
+
+`afterLoop`: `r = &w[1]`, a loop whose body takes the last element of `w`,
+which ends `r` [OP-10], then a second loop whose head reads `r^`. In the
+first round the first loop's head holds `r` valid, and so does the edge that
+leaves it for the second loop; the first loop's summary then ends `r`, and
+the second round's entering edge of the second loop holds `r` invalid, which
+the second loop's summary of the first round replaced. The program was
+accepted, and its run reads the slot the take emptied.
+
+`insideLoop`: `r = &a`, an outer loop whose body holds an inner loop that
+reads `r^` and then rebinds `r = &b`. The outer summary gains `b` in the
+first round; the inner head kept its first round's `a` alone. On the second
+arrival at the inner head `r` holds `b`, which no location of the head's
+description selects.
+
+A header's state now reads what its entering edges deliver in every round,
+and joins it with what its backedges added in the rounds before
+(`enterHolders`), which is all its summary keeps (`headerHolders`,
+`keepHolders`): `afterLoop` is refused at the read [REF-2], and `insideLoop`'s
+inner head holds both targets and its run is clean. -/
+
+/-- `r = &w[1]`; a loop that takes `w`'s last element once; a loop whose head
+reads `r^`. -/
+def afterLoop : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("more", "bool", .own), ("r", "u64", .ref), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 4 0 [some (u 1), some (u 2), none, none])))] [1],
+        nd [.init "more" (.leaf (lit (bool true))), .formRef "r" (at_ "w" [.index "Slots<u64>" 1])] [2],
+        nd [.branch (B "more")] [3, 4],
+        nd [.pop (B "w") "y", .assign (B "more") (.leaf (lit (bool false))), .scopeExit [["y"]]] [] (some 2),
+        nd [.read (via "r"), .branch (B "more")] [5, 6],
+        nd [] [] (some 4),
+        nd [.scopeExit [["w", "more", "r"]]] [7],
+        nd [retStatus 0] []] }] }
+
+/-- `r = &a`; an outer loop, run twice, whose body holds an inner loop whose
+head reads `r^`, and then `r = &b`. -/
+def insideLoop : Lowered :=
+  { prog := [{
+      locals := [("a", "u64", .own), ("b", "u64", .own), ("more", "bool", .own), ("first", "bool", .own),
+        ("inner", "bool", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2)))] [1],
+        nd [.init "more" (.leaf (lit (bool true))), .init "first" (.leaf (lit (bool true))),
+            .init "inner" (.leaf (lit (bool false))), .formRef "r" (B "a")] [2],
+        nd [.branch (B "more")] [3, 8],
+        nd [.read (via "r"), .branch (B "inner")] [4, 5],
+        nd [] [] (some 3),
+        nd [.formRef "r" (B "b"), .branch (B "first")] [6, 7],
+        nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.scopeExit [["a", "b", "more", "first", "inner", "r"]]] [9],
+        nd [retStatus 0] []] }] }
+
+/-- The roots of the locations the analysis's state on entry to `pt` gives
+reference variable `x`. -/
+def rootsAt (L : Lowered) (pt : Pt) (x : String) : List String :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a =>
+      ((a.holders.find? (·.name == x)).map fun h => h.targets.map fun l =>
+        match l.root with
+        | .binding y => y
+        | .refParam y => "^" ++ y
+        | .constant y => "const " ++ y
+        | .state y => "state " ++ y).getD []
+    | none => []
+  | none => []
+
+/-- The model's rejections of a program, each as its rule and node. -/
+def rejectionsOf (L : Lowered) : List String :=
+  (checkOwnership cells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+#guard !validAt afterLoop 0 2 "r" && !validAt afterLoop 0 4 "r"
+#eval expectEq "afterLoop: the model's rejections" (rejectionsOf afterLoop) ["REF-2 at node 4"]
+#guard (unsettledIn cells afterLoop).isEmpty
+
+#guard premisesHold insideLoop
+#eval expectEq "insideLoop: the roots of r at the outer head" (rootsAt insideLoop (0, 2) "r") ["a", "b"]
+#eval expectEq "insideLoop: the roots of r at the inner head" (rootsAt insideLoop (0, 3) "r") ["a", "b"]
+#eval expectEq "insideLoop: its run's exit and findings"
+  (let r := checkRun insideLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+
+/-! ## A loop head at a body's entry node
+
+The frame invariant, through the analysis. The state on entry to node 0 was
+the entry state alone, whatever returned to it: a backedge to node 0
+delivered its description of a reference variable to no state. `walk(p, q)`
+branches on `p^` at its entry node, and its body rebinds `p = &q^` and
+continues. On the second arrival `p` holds `q`'s target, and the state there
+gave `p` its own entry target alone. The entry state is now joined with the
+summary of a header at node 0 as any header's entering description is
+(`enterHolders`): the state gives `p` both targets, and the run is clean. -/
+
+/-- `walk(&x, &y)`, where `walk(p, q)`'s entry node branches on `p^` and its
+body rebinds `p = &q^` and returns to it. -/
+def entryLoop : Lowered :=
+  { prog := [{
+      locals := [("x", "bool", .own), ("y", "bool", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (bool true))), .init "y" (.leaf (lit (bool false)))] [1],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "bool", .ref), ("q", "bool", .ref)], row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (via "p")] [1, 2],
+        nd [.formRef "p" (via "q")] [] (some 0),
+        nd [.scopeExit [["p", "q"]]] [3],
+        nd [retUnit] []] }] }
+
+#guard premisesHold entryLoop
+#eval expectEq "entryLoop: the roots of p at walk's entry node" (rootsAt entryLoop (1, 0) "p") ["^p", "^q"]
+#eval expectEq "entryLoop: its run's exit and findings"
+  (let r := checkRun entryLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+
+/-! ## The remaining node of an owner whose type lacks drop
+
+`NodropNeverReleased`. `b = move g.0` consumes the one field of `g: Guard`, a
+type that lacks drop. A consumption out of a field consumes the whole owner
+[WIN-3], and [PROV-7] refuses it only for a part it leaves that lacks drop;
+it leaves none here, so the program is accepted and its run is clean. The
+node's releases (`nodeReleases`) hold the owner's remaining node, of type
+`Guard`, which the statement as first written says has drop. The statement
+now excepts the remaining node of an owner a consumption out of a field
+consumes, the last of that consumption's releases (`siblingReleases`). -/
+
+/-- `g: Guard`, then `b = move g.0`. -/
+def shellOfLinear : Lowered :=
+  { prog := [{
+      locals := [("g", "Guard", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "g" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.init "b" (.leaf (mv (at_ "g" [.field 0]))), .scopeExit []] [2],
+        nd [.scopeExit [["g", "b"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The types of the releases node `pt` owes, in the state the analysis gives
+on entry to it. -/
+def releaseTypes (L : Lowered) (pt : Pt) : List T :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
+    | some a, some node => (nodeReleases (ctxAt cells (L.pr pt.1) b pt.2) a node.evs).1.map (·.2)
+    | _, _ => []
+  | none => []
+
+#guard premisesHold shellOfLinear
+#eval expectEq "shellOfLinear: its run's exit and findings"
+  (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+#eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
+#guard !cells.drop "Guard"
+
+/-- Whether each release node `pt` owes is of a type that has drop or is the
+remaining node of the owner of a consumption out of a field among its
+events' operands, the last of that consumption's releases
+(`siblingReleases`): `NodropNeverReleased`'s conclusion at the node. -/
+def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
+    | some a, some node =>
+      let c := ctxAt cells (L.pr pt.1) b pt.2
+      (nodeReleases c a node.evs).1.all fun lt =>
+        cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
+          match l with
+          | .use p .move => (siblingReleases c p).getLast? == some lt
+          | _ => false
+    | _, _ => false
+  | none => false
+
+#guard dropOrOwner shellOfLinear (0, 1)
+
+/-- `h: Keeper`, a type that lacks drop because its field 0 does, then
+`t = move h.0` and `t` destructured whole. The consumption leaves the box,
+which has drop, and the owner's remaining node is of type `Keeper`: the
+excepted release is not only that of an owner whose own declaration lacks
+drop. -/
+def shellOfKeeper : Lowered :=
+  { prog := [{
+      locals := [("h", "Keeper", .own), ("t", "Ticket", .own), ("n", "u64", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (strct [u 7]), lit (boxed (u 1))])] [1],
+        nd [.init "t" (.leaf (mv (at_ "h" [.field 0]))), .scopeExit []] [2],
+        nd [.destructure (mv (B "t")) [("n", 0)] [], .scopeExit []] [3],
+        nd [.scopeExit [["h", "t", "n"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold shellOfKeeper
+#eval expectEq "shellOfKeeper: its run's exit and findings"
+  (let r := checkRun shellOfKeeper; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
+#eval expectEq "shellOfKeeper: the types node 1 releases" (releaseTypes shellOfKeeper (0, 1)) ["Box<u64>", "Keeper"]
+#guard !cells.drop "Keeper"
+#guard dropOrOwner shellOfKeeper (0, 1)
+
+/-! ## Places the overlap judgment separates that select overlapping storage
+
+`OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
+places, and the judgment is given places a resolution never forms as well.
+Each instance below is a frame of a realized run, or a store, at which the
+judgment says two places are disjoint, or one place, and the machine places
+they select overlap, or differ, while every premise the statement takes of
+the places holds. -/
+
+/-- At the frame at point `pt`, the premises `OverlapSound` takes of `p` and
+`q`: their subscripts and ranges are within `len` (`boundsHold`), and the
+storage they step through has window shape (`shapedAlong`). -/
+def placePremisesAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
+  match stepAt L pt with
+  | some (m, f, _) =>
+    boundsHold cells ringVal m.store f.act p && boundsHold cells ringVal m.store f.act q &&
+      shapedAlong cells ringVal m.store f.act p && shapedAlong cells ringVal m.store f.act q
+  | none => false
+
+/-- At the frame at point `pt`, the judgment says `p` and `q` are disjoint,
+every fact the derivation states holds, and some machine place `p` selects
+overlaps one `q` selects. -/
+def disjointButOverlapAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
+  match stepAt L pt with
+  | some (m, f, _) =>
+    judge cells (L.pr pt.1 pt.2) p q == .disjoint &&
+      L.facts.all (fun (_, x) => x.holds cells ringVal m.store f.act) &&
+      (selPlaces cells ringVal m.store f.act p).any fun a =>
+        (selPlaces cells ringVal m.store f.act q).any fun b => a.overlaps b
+  | none => false
+
+/-- At the frame at point `pt`, the judgment says the path `p` and a cover
+anchored at `anchor` are disjoint, and some machine place `p` selects
+overlaps a place the cover selects, one under a place of its anchor. -/
+def coverDisjointButOverlapAt (L : Lowered) (pt : Pt) (p anchor : RPlace T) : Bool :=
+  match stepAt L pt with
+  | some (m, f, _) =>
+    judgeLoc cells (L.pr pt.1 pt.2) (.path p) (.cover anchor (0, "x") []) == .disjoint &&
+      (selPlaces cells ringVal m.store f.act p).any fun a =>
+        (selPlaces cells ringVal m.store f.act anchor).any fun c => a.overlaps c
+  | none => false
+
+/-- At the frame at point `pt`, the judgment says `p` and `q` are one place
+and they select different machine places. -/
+def sameButDifferAt (L : Lowered) (pt : Pt) (p q : RPlace T) : Bool :=
+  match stepAt L pt with
+  | some (m, f, _) =>
+    judge cells (L.pr pt.1 pt.2) p q == .same &&
+      selPlaces cells ringVal m.store f.act p != selPlaces cells ringVal m.store f.act q
+  | none => false
+
+/-! ### Two reference variables that name one place
+
+`derefAlias`, against `OverlapSound`. `r = &x` and `s = &x`. The places `r^`
+and `s^` keep their referent steps, two different bindings are separated by
+their roots
+(`rootsApart`), and the judgment says the two are disjoint while both select
+`x`. A resolved place holds no referent step [OWN-7], but the statement and
+the judgment take any place. `r^` beside a cover anchored at `x` is the same
+instance one function up: `separatedBefore` judges the two places cut before
+the referent step, the bindings `r` and `x`, and the cover selects every
+place under `x`. Roots now separate only places that hold no referent step
+(`rootsApartFor`), in `judge` and in `separatedBefore`, which reads the
+whole places, so the judgment says both pairs overlap. -/
+
+/-- A box `x`, then `r = &x` and `s = &x`, at node 3 on. -/
+def derefAlias : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own), ("r", "Box<u64>", .ref), ("s", "Box<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "s" (B "x")] [3],
+        nd [.scopeExit [["x", "r", "s"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold derefAlias
+#guard realizedThroughout (checkRunUntil derefAlias (· == (0, 3)))
+#guard placePremisesAt derefAlias (0, 3) (via "r") (via "s")
+#guard !disjointButOverlapAt derefAlias (0, 3) (via "r") (via "s")
+#guard !coverDisjointButOverlapAt derefAlias (0, 3) (via "r") (B "x")
+
+/-! ### A descriptor word that is the slots
+
+`measureSlots`, against `OverlapSound`. A measure step is separated from
+every step that selects slots, but `.measure m` takes any word, and the word
+`Layout.slots` is the
+part every slot lies under: `w.slots` and `w[0]` overlap. A measure now
+separates from a step that selects slots only when it names a word before
+them, `m < Layout.slots`. -/
+
+/-- The measure at the slots' word. -/
+def measureSlots : RPlace T := at_ "w" [.measure Layout.slots]
+
+#guard premisesHold (ringFrame ringTwo [.ltLen 100 (B "w")])
+#guard realizedThroughout (checkRunUntil (ringFrame ringTwo [.ltLen 100 (B "w")]) (· == (0, 2)))
+#guard placePremisesAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) measureSlots (ringAt 100)
+#guard !disjointButOverlapAt (ringFrame ringTwo [.ltLen 100 (B "w")]) (0, 2) measureSlots (ringAt 100)
+
+/-! ### Two subscripts of one storage that carry different types
+
+`mixedSubscriptTypes`, against `OverlapSound`, and `mixedPartTypes`, against
+`SameOrDisjointSound`. A subscript step carries its base's type, whose
+subscript cell the judgment reads (`indexPair`), and the machine
+selects each step's slot by its own step's cell. On a full ring of capacity 2
+whose `head` is 1, `w[0]` read as a ring's subscript selects slot 1, and
+`w[1]` read as a `Slots`' subscript selects slot 1 too, while the judgment
+separates the two by the proved `0 != 1`. Two `filled` parts of the two types
+are identical by `partPart`, so the judgment says they are one place, while
+the ring's selects the slots in the order 1, 0 and the `Slots`' in the order
+0, 1. Two steps that select slots and carry different base types now overlap
+(`typesDiffer`). -/
+
+/-- A full ring of capacity 2 whose `head` is 1. -/
+def mixedRing : Owned := storage 2 2 1 [some (u 1), some (u 2)]
+
+/-- The facts of the instance: the two offsets are distinct and below `len`. -/
+def mixedFacts : List (Query T) := [.ne 100 101, .ltLen 100 (B "w"), .ltLen 101 (B "w")]
+
+/-- `w[i]` read as a `Slots`' subscript. -/
+def slotsSub (i : Sym) : RPlace T := at_ "w" [.index "Slots<u64>" i]
+
+#guard premisesHold (ringFrame mixedRing mixedFacts)
+#guard realizedThroughout (checkRunUntil (ringFrame mixedRing mixedFacts) (· == (0, 2)))
+#guard placePremisesAt (ringFrame mixedRing mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
+#guard !disjointButOverlapAt (ringFrame mixedRing mixedFacts) (0, 2) (ringAt 100) (slotsSub 101)
+#guard !sameButDifferAt (ringFrame mixedRing []) (0, 2) (at_ "w" [.part "Ring<u64>" .filled])
+  (at_ "w" [.part "Slots<u64>" .filled])
+
+/-! ### What the statement needs of the references a frame holds
+
+`dupStore` and `entryTargetFact`, against `OverlapSound`. Two facts of a
+frame's store that no judgment at a node states: a reference parameter's
+entry target lies outside the frame's
+activation, so `rootsApart` separates it from the body's own bindings; and
+the elements of a range a reference parameter holds are distinct places, so
+two subscripts proved distinct and below its `len` select different
+elements. Each store below breaks one of them, and the judgment says two
+places are disjoint that select one place. No realized run reaches either
+store: a call's activation is new, and a range's elements are the slots of
+distinct offsets of a window. The frame invariant now holds both facts
+(`heldWellFormed`, a conjunct of `frameAgrees`), which the statement takes,
+and neither store meets it. -/
+
+/-- The activation of the stores below. -/
+def oneAct : ActId := ([], 0)
+
+/-- The facts that hold in a store, under `ringVal`. -/
+def storePr (st : Store) (q : Query T) : Bool := q.holds cells ringVal st oneAct
+
+/-- Whether, in a store, the judgment says `p` and `q` are disjoint, both
+meet `OverlapSound`'s premises, and some machine place `p` selects overlaps
+one `q` selects. -/
+def storeDisjointButOverlap (st : Store) (p q : RPlace T) : Bool :=
+  judge cells (storePr st) p q == .disjoint &&
+    boundsHold cells ringVal st oneAct p && boundsHold cells ringVal st oneAct q &&
+    shapedAlong cells ringVal st oneAct p && shapedAlong cells ringVal st oneAct q &&
+    (selPlaces cells ringVal st oneAct p).any fun a => (selPlaces cells ringVal st oneAct q).any a.overlaps
+
+/-- The named constant `W`, and the entry target of the range parameter `r`
+holding slot 0 of `W` twice: a target outside the activation, so that only
+the range's elements break what the frame must hold. -/
+def dupStore : Store :=
+  let w : Place := ⟨.constant "W", []⟩
+  { roots := [(.constant "W", .owned ringTwo),
+      (.binding oneAct (entryName "r"), .range w [w.below [Layout.slots, 0], w.below [Layout.slots, 0]])],
+    acts := [oneAct] }
+
+/-- Element `i` of the range parameter `r`. -/
+def paramAt (i : Sym) : RPlace T := ⟨.refParam "r", [.index "Range<u64>" i]⟩
+
+/-- `x`, and the entry target of the parameter `r` being `x`. -/
+def entryTargetFact : Store :=
+  { roots := [(.binding oneAct "x", .owned (boxed (u 1))),
+      (.binding oneAct (entryName "r"), .ref (Place.binding oneAct "x"))],
+    acts := [oneAct] }
+
+#guard storeDisjointButOverlap dupStore (paramAt 100) (paramAt 101)
+#guard storeDisjointButOverlap entryTargetFact ⟨.refParam "r", []⟩ (B "x")
+#guard !heldWellFormed dupStore oneAct && entryTargetsOutside dupStore oneAct
+#guard !heldWellFormed entryTargetFact oneAct && rangesWellFormed entryTargetFact
+
+/-! ### Ranges formed over a slot map that is not injective
+
+`nonInjectiveRange` and `allOverEntries`. The elements of a range a formation
+selects are distinct only where the slot map of the type it steps over is
+injective. `keyCells` gives `Keys<u64>` a
+range kind and a slot map that sends every offset to slot 0, so the accepted
+formation `&w[0..2]` selects slot 0 twice; and `entryCells` gives
+`Entries<u64>` no range kind and the same slot map, where the accepted
+formation `&e.all` selects slot 0 twice. The cells a run is realized under
+are now lawful (`LawfulCells`, a conjunct of `RealizesProgram`): a type whose
+row gives a range kind, is paged or is a run of segments has an injective
+slot map, which `keyCells` breaks; and a segment index or `all` is formed only
+over a run of segments, and a page selection only over paged storage
+(`selectorRejection`), so the formation over `Entries<u64>` is REF-4's
+rejection. -/
+
+/-- A slot map that sends every offset to slot 0. -/
+def oneSlot : Subscript := { injective := false, reads := false, slot := fun _ _ _ => 0 }
+
+/-- The fixtures' cells, with `Keys<u64>` a window of `u64` with a range kind
+and `oneSlot`. -/
+def keyCells : TypeCells T :=
+  { cells with
+    subscript := fun t => if t == "Keys<u64>" then oneSlot else subscriptOf t,
+    elem := fun t => if t == "Keys<u64>" then some "u64" else cells.elem t,
+    window := fun t => if t == "Keys<u64>" then true else cells.window t,
+    rangeKind := fun t => if t == "Keys<u64>" then some .contiguous else cells.rangeKind t }
+
+/-- The fixtures' cells, with `Entries<u64>` a window of `u64` with no range
+kind and `oneSlot`. -/
+def entryCells : TypeCells T :=
+  { cells with
+    subscript := fun t => if t == "Entries<u64>" then oneSlot else subscriptOf t,
+    elem := fun t => if t == "Entries<u64>" then some "u64" else cells.elem t,
+    window := fun t => if t == "Entries<u64>" then true else cells.window t }
+
+/-- A window of length 2 and capacity 2 under `oneSlot`: slot 0 holds a
+value and slot 1 none. -/
+def oneSlotTwo : Owned := storage 2 2 0 [some (u 1), none]
+
+/-- `w : Keys<u64>`, then `r = &w[a..b]` with `a = 0` and `b = 2`. -/
+def nonInjectiveRange : Lowered :=
+  { prog := [{
+      locals := [("w", "Keys<u64>", .own), ("a", "u64", .own), ("b", "u64", .own), ("r", "Keys<u64>", .ref)],
+      syms := [(100, "a"), (102, "b")],
+      nodes := [
+        nd [.init "w" (.leaf (lit oneSlotTwo))] [1],
+        nd [.init "a" (.leaf (lit (u 0))), .init "b" (.leaf (lit (u 2)))] [2],
+        nd [.formRange "r" (B "w") 100 102] [3],
+        nd [.scopeExit [["w", "a", "b", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 100 102), (0, .leLen 102 (B "w"))] }
+
+/-- `e : Entries<u64>`, then `r = &e.all`. -/
+def allOverEntries : Lowered :=
+  { prog := [{
+      locals := [("e", "Entries<u64>", .own), ("r", "Entries<u64>", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit oneSlotTwo))] [1],
+        nd [.formRef "r" (at_ "e" [.segAll "Entries<u64>"])] [2],
+        nd [.scopeExit [["e", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- A store holding `x : t` as `oneSlotTwo`. -/
+def oneSlotStore (x : String) : Store :=
+  { roots := [(.binding oneAct x, .owned oneSlotTwo)], acts := [oneAct] }
+
+/-- Whether a place selects two elements that are one place. -/
+def selectsTwice (tc : TypeCells T) (st : Store) (p : RPlace T) : Bool :=
+  match selPlaces tc ringVal st oneAct p with
+  | [a, b] => a == b
+  | _ => false
+
+#guard accepted keyCells nonInjectiveRange.pr nonInjectiveRange.prog
+#guard selectsTwice keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 102])
+#guard (keyCells.rangeKind "Keys<u64>").isSome && !(keyCells.subscript "Keys<u64>").injective
+#guard selectsTwice entryCells (oneSlotStore "e") (at_ "e" [.segAll "Entries<u64>"])
+
+/-- Whether the checker refuses a program, and only by REF-4's rule. -/
+def refusedByRef4 (tc : TypeCells T) (L : Lowered) : Bool :=
+  let rs := checkOwnership tc L.pr L.prog
+  !rs.isEmpty && rs.all (·.rule == "REF-4")
+
+/-- `w : t`, then `r = &w` through one step, `k` holding 0. -/
+def selectorForm (t : T) (step : StepR T) : Lowered :=
+  { prog := [{
+      locals := [("w", t, .own), ("k", "u64", .own), ("r", t, .ref)],
+      syms := [(100, "k")],
+      nodes := [
+        nd [.init "w" (.leaf (lit oneSlotTwo)), .init "k" (.leaf (lit (u 0)))] [1],
+        nd [.formRef "r" (at_ "w" [step])] [2],
+        nd [.scopeExit [["w", "k", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- Whether the checker accepts `selectorForm t step` under cells `tc`. -/
+def selectorAccepted (tc : TypeCells T) (t : T) (step : StepR T) : Bool :=
+  accepted tc (selectorForm t step).pr (selectorForm t step).prog
+
+/-- The fixtures' cells, with `Slots<u64>` a run of segments. -/
+def segCells : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+
+/- REF-4's formation check: a page selection over the paged `Paged<u64>` and,
+under `segCells`, `all` and a segment index over `Slots<u64>` are accepted;
+over `Slots<u64>` under the fixtures' cells, which give it no page size and
+no segments, each is refused by REF-4, as `allOverEntries` is. -/
+#guard refusedByRef4 entryCells allOverEntries
+#guard selectorAccepted cells "Paged<u64>" (.page "Paged<u64>" 100)
+#guard selectorAccepted segCells "Slots<u64>" (.segAll "Slots<u64>")
+#guard selectorAccepted segCells "Slots<u64>" (.segment "Slots<u64>" 100)
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.page "Slots<u64>" 100))
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.segAll "Slots<u64>"))
+#guard refusedByRef4 cells (selectorForm "Slots<u64>" (.segment "Slots<u64>" 100))
+
+/-! ### Slot steps of a type whose slot map is not injective
+
+`nonInjectiveSteps`, against `OverlapSound`. Two index steps separate only on
+a base whose subscript cell is injective (`indexPair`), but two range steps,
+an index beside a range, two pages and a window's parts separate by their
+offsets alone, and the elements an earlier step selected are distinct only
+where that step's type is injective. The instance is under `entryCells`,
+which meet every clause of the cells' lawfulness (`LawfulCells`, a `Prop` no
+guard can check): `Entries<u64>`, whose slot map sends every offset to slot
+0, has no range kind, no page size and no segments, `LawfulSubscripts` speaks
+only of injective cells, and every other type keeps the fixtures' injective
+cell. There `e[0..1]` and `e[1..2]` are proved apart and both select slot 0;
+and below the one range `e[0..2]`, whose two elements are slot 0, the
+subscripts `0` and `1`, carrying the injective `Slots<u64>`, are proved
+distinct and select slot 0 both. Each pair meets `boundsHold` and
+`shapedAlong`. Two steps that select slots now overlap unless their type's
+cell is injective and so is that of every step before them that selected
+elements (`injectiveIn`, `elemsDistinct`), so the judgment says both pairs
+overlap. -/
+
+/-- Whether, in a store under cells `tc`, the judgment says `p` and `q` are
+disjoint, both meet `OverlapSound`'s premises, and some machine place `p`
+selects overlaps one `q` selects. -/
+def cellsDisjointButOverlap (tc : TypeCells T) (st : Store) (p q : RPlace T) : Bool :=
+  let pr := fun (x : Query T) => x.holds tc ringVal st oneAct
+  judge tc pr p q == .disjoint && boundsHold tc ringVal st oneAct p && boundsHold tc ringVal st oneAct q &&
+    shapedAlong tc ringVal st oneAct p && shapedAlong tc ringVal st oneAct q &&
+    (selPlaces tc ringVal st oneAct p).any fun a => (selPlaces tc ringVal st oneAct q).any a.overlaps
+
+/-- Element `i` of the range `e[0..2]` over `Entries<u64>`, read as a `Slots`'
+subscript. -/
+def entryElem (i : Sym) : RPlace T := at_ "e" [.range "Entries<u64>" 100 102, .index "Slots<u64>" i]
+
+#guard !cellsDisjointButOverlap entryCells (oneSlotStore "e") (at_ "e" [.range "Entries<u64>" 100 101])
+  (at_ "e" [.range "Entries<u64>" 101 102])
+#guard !cellsDisjointButOverlap entryCells (oneSlotStore "e") (entryElem 100) (entryElem 101)
+#guard (entryCells.rangeKind "Entries<u64>").isNone && entryCells.pageSize "Entries<u64>" == 0 &&
+  !entryCells.segmented "Entries<u64>" && !(entryCells.subscript "Entries<u64>").injective
 
 /-! ## Owners a step or a graph loses
 

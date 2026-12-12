@@ -18,8 +18,8 @@ puts one conclusion of a statement to the machine.
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
 (`Runs.lean`); the `#guard`s here check that the model gives each case the
-verdict its record states, and that the lowered code of each runs as the
-record says.
+verdict its record states, that the header summaries of each case's bodies
+settle, and that the lowered code of each runs as the record says.
 -/
 
 namespace OwnFixture
@@ -1120,6 +1120,24 @@ def disagreeing : List String :=
 
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
 
+/-- The functions of a program whose header summaries do not settle within
+`summaryFuel`, read against the cells `tc`: bodies `HeaderSummaryConverges`
+would not hold of. -/
+def unsettledIn (tc : TypeCells T) (L : Lowered) : List Nat :=
+  (List.range L.prog.length).filter fun f =>
+    match L.prog[f]? with
+    | some b => !(analyzeBody tc (L.pr f) b).converged
+    | none => false
+
+/-- The cases, accepted and rejected, with a body whose header summaries do
+not settle; a case's verdict reads its rejections alone. -/
+def unsettled : List String :=
+  labeled.filterMap fun (n, c) =>
+    let fs := unsettledIn cells c.low
+    if fs.isEmpty then none else some s!"{n}: functions {fs}"
+
+#eval expectNone "cases with a body whose header summaries do not settle" unsettled
+
 #eval expectNone "cases whose nodes are not formed" unformed
 
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
@@ -1296,6 +1314,28 @@ caller's `object`, the target of `other`, which its row reaches, rewritten to
 a `u64`, which `Pair` does not take, it does not. -/
 #guard agreesAt disjointFields (1, 0) fun _ s => s
 #guard !agreesAt disjointFields (1, 0) fun _ s => s.setRoot (.binding ([], 0) "object") (some (.owned (u 1)))
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame's store,
+with `edit` applied to it, holds what `frameAgrees` reads of its references
+(`heldWellFormed`). -/
+def heldAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m with
+  | some (_, f) => f.point == pt && heldWellFormed (edit f.act m.store) f.act
+  | none => false
+
+/- At the callee's entry in `disjointFields`, the targets its parameters were
+passed lie outside its activation; with the entry of `other` rewritten to the
+callee's own binding `frame`, they do not. In `arrayView`, the range `view`
+holds two distinct slots of `values`; rewritten to hold slot 0 twice, it does
+not. -/
+#guard heldAt disjointFields (1, 0) fun _ s => s
+#guard !heldAt disjointFields (1, 0) fun act s =>
+  s.setRoot (.binding act (entryName "other")) (some (.ref (Place.binding act "frame")))
+#guard heldAt arrayView (0, 3) fun _ s => s
+#guard !heldAt arrayView (0, 3) fun act s =>
+  let v := Place.binding act "values"
+  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

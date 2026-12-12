@@ -41,6 +41,7 @@ structure TRow where
   ring : Bool := false
   rangeKind : Option RangeKind := none
   pageSize : Nat := 0
+  segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
   releaseAction : Bool := false
@@ -72,6 +73,8 @@ def rows : List TRow := [
   { name := "Cell", fields := ["u64"] },
   { name := "Owner", fields := ["Array<u64>"] },
   { name := "Holder", fields := ["Box<u64>"] },
+  { name := "Guard", drop := false, fields := ["Box<u64>"] },
+  { name := "Keeper", drop := false, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
   { name := "Slots<Ticket>", drop := false, elem := some "Ticket", window := true,
@@ -107,6 +110,7 @@ def cells : TypeCells T where
   rangeKind t := (row t).rangeKind
   pageSize t := (row t).pageSize
   segmentExtent _ _ _ := none
+  segmented t := (row t).segmented
   handle t := (row t).handle
   primitive t := (row t).primitive
   releaseAction t := (row t).releaseAction
