@@ -3860,24 +3860,28 @@ def checkReboundCapture (ranges chain : Bool) : IO Unit := do
   (captureAtJoin false [.formRef "r" (via "s"), .formRef "s" (via "r"),
     .formRef "r" (via "p"), captureVia "s"]) []
 
--- Both formations read s = &b. The second overwrites r before the call
--- reads it, so the final store alone cannot detect either first write.
-#eval show IO Unit from do
+/-- Both formations read s = &b. The second overwrites r before the call
+reads it, so the final store alone cannot detect either first write. -/
+def bindTwiceBeforeCapture : Lowered :=
   let bind := Ev.formRef "r" (via "s")
-  let L := captureAtJoin false [bind, bind, captureVia "r"]
-  let replaceFirst := fun (v : Held) => { L with
+  captureAtJoin false [bind, bind, captureVia "r"]
+
+def replaceFirstBinding (v : Held) : Lowered :=
+  { bindTwiceBeforeCapture with
     patch := [((1, 4), fun row => match row with
       | .read p k => .read p fun h =>
         match k h with
         | .write q _ next => .write q v next
         | other => other
       | other => other)] }
-  checkRebuild "two successive bindings of r through s" L []
-  let failure := ["function 1 node 4: what it leaves"]
-  expectEq "overwritten binding selected the other branch"
-    ((checkRun (replaceFirst (.ref (Place.binding ([], 0) "a")))).of "realizes") failure
-  expectEq "overwritten binding recorded no reference"
-    ((checkRun (replaceFirst (.owned (u 1)))).of "realizes") failure
+
+#eval checkRebuild "two successive bindings of r through s" bindTwiceBeforeCapture []
+#eval expectEq "overwritten binding selected the other branch"
+  ((checkRun (replaceFirstBinding (.ref (Place.binding ([], 0) "a")))).of "realizes")
+  ["function 1 node 4: what it leaves"]
+#eval expectEq "overwritten binding recorded no reference"
+  ((checkRun (replaceFirstBinding (.owned (u 1)))).of "realizes")
+  ["function 1 node 4: what it leaves"]
 
 -- A later binding cannot change a completed capture. The release theorem
 -- separately requires only scope exits after a self-tail call in its node.

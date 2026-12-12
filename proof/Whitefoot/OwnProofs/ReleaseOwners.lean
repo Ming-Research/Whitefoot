@@ -54,6 +54,16 @@ private theorem bindings {α : Type} (xs : List α) (f : α → Option (Loc Ty �
   obtain ⟨x, rfl⟩ := h i l t hi
   exact ⟨x, ⟨[], rfl, by simp⟩, t, hm⟩
 
+/-- The nested walk runs at the moved field's position. Its members and
+the siblings on either side account for the whole walk. -/
+private theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
+    a ∈ xs.take i ++ ys ++ xs.drop i ↔ a ∈ xs ∨ a ∈ ys := by
+  have h : a ∈ xs ↔ a ∈ xs.take i ∨ a ∈ xs.drop i := by
+    rw [← List.mem_append, List.take_append_drop]
+  simp only [List.mem_append]
+  rw [h]
+  grind
+
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
@@ -68,7 +78,7 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
     intro a h
     have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
     cases hw : stepTy c.tc t s <;> cases s <;>
-      simp only [siblingReleases.go, hw, List.mem_append, List.not_mem_nil, false_or] at h
+      simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at h
     all_goals try exact deeper _ h
     all_goals try
       refine Or.elim h ?_ (deeper _)
@@ -344,7 +354,7 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
   generalize hrel : nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at hc
   obtain ⟨ls, names⟩ := pair
   simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  rw [hc.1.1] at he
+  rw [hc.1.1.2] at he
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
   have hends : x ∈ (nodeReleases c a node.evs).2 := by unfold c; rw [hrel]; exact hx
   obtain ⟨pre, scopes, hevs, hexit⟩ := exit_last c 0 a node.evs x hends
