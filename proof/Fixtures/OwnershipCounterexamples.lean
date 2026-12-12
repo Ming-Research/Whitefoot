@@ -2882,7 +2882,7 @@ def rebindAtEntry : Body T :=
     nodes := [nd [.formRef "r" ⟨.constant "Y", []⟩] [] (some 0)] }
 
 #guard rebindEdge rebindAtEntry 0 (.binding oneAct (entryName "r"), .ref ⟨.constant "X", []⟩) ==
-  some (true, false)
+  some (true, true)
 
 /-- The head joins `X` and `X^`. A referent step left in a resolved path
 can select a different root from the one its common prefix names. -/
