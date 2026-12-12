@@ -1446,6 +1446,116 @@ the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps the five statements and the join open until their
 unconditional proofs are available.
 
+**A launch selected by a read (#1127).** This is an argument from the
+definitions and a proposed proof, without a Lean check. The question is
+whether the two invocations of `execRow` reach the same `overlap`.
+`MemberSite.Occurs` gives only the actual invocation. In
+`proof/Whitefoot/Step.lean`, a read, consumption or claim chooses the
+rest of the row from the value it sees. Equal frames alone leave that
+choice open.
+
+Consider this attempted counterexample on the machine of
+`proof/Whitefoot/Interpreter.lean`. Use empty orders, no exhaustion,
+no objects, no accumulated cells and only ordinary names. Take the
+outer two-statement run and the inner loop. All returns give no result.
+
+1. The root writes zero to its scalar binding `p` and launches `[0]`
+   and `[1]`, passing each a reference to `p`. Call this machine `start`.
+2. Strand `[1]` writes one to `p` and returns. This gives `b.before`.
+3. Strand `[0]` reads `p` and launches one iteration with that value
+   bound to `a`. Stop at `m = b.start`, with the child still running.
+   The iteration and the continuation just return.
+
+Use `n = start` for the pause of `[0]`. In `ConcurrencyLemmas.lean`,
+`MemberPosition.birth` uses step 1 and the suffix to `b.before`,
+and `alone` is reflexive. Step 2 leaves the lookup, id, frames, reach,
+pending work, completion, result destination and counts under `[0]`
+unchanged. The only changed store lookup is at `p`, where step 2 itself
+refutes `OutsidePreserves`. Thus the conditional storage comparison
+admits this pause. Step 3 supplies the launch and the same waiting
+record at both lookups of `MemberWaiting`. Its one new child owes no
+completed position. In isolation the row would bind zero instead of
+one, violating the argument clause of `JoinLaunch.stack`.
+
+The obstruction is in `MemberFacts` in `Concurrency.lean`. The references
+make the accesses local. Only a `start` control invokes the restriction
+in `StartArgsAreValues`. The names pass `CopyNamesApart`. Handle counts,
+object lifetimes, cell laws and target rights are vacuous here.
+With no cells the two copy starts in `MemberSite.Contributions` coincide.
+The isolated rows can run to return with the same access views, and a
+loop view fits one iteration. But `StepsFaithful.covered` requires the outer
+views to cover the write and read. The root binding belongs to neither
+member, and neither event is object cleanup. A covering place for this
+whole binding can only be the binding itself. In `Permission.lean`,
+`pairOk` cannot use two reads, and `SitesFaithfulIn` rules out an
+accumulation with an empty cell list. Unresolved places cannot pass
+this pair. Proving separation of the two resolved places would violate
+`SeparationSound`, so `PermittedChoice` and the remaining premises
+cannot all hold. This trace gives no counterexample to the statement.
+
+**Proposed implication.** Keep `MemberJoinLaunch` as written. Both inputs
+below come from the surrounding member proof in `ConcurrencyLemmas.lean`
+and remain open in `theorems.txt`.
+
+```lean
+theorem memberJoinLaunch_of (restrict : MemberFactsRestrict)
+    (places : MemberPlacesStable) : MemberJoinLaunch
+```
+
+Restriction (#1133) and protection (#1032) precede the finite-prefix
+induction. Neither statement assumes join transfer. Under section 8 the
+conditional proof leaves the launch row open. Proving these inputs again
+inside the launch proof would repeat the treatment of object cleanup in
+earlier prefixes and of outside writes through references and handles.
+The waiting-target conclusion of protection only concerns reductions.
+Use the running conclusion at `b.before` as follows.
+
+1. Concatenate the actual launch and its suffix to witness
+   `PassesThrough` and restrict the endpoint facts. The committed
+   launch gives an unended machine and an incomplete starter there.
+   Keep the supplied `start`. Invert its birth step on the newly added
+   taken pair. Only `startMembers` adds such a pair. Recover its outer
+   site, index bound and nonempty id, keep membership through later
+   steps, and apply `MemberSite.unbarred` at that outer site to obtain
+   the proved obligations.
+2. Apply `ObligationsSound` along the supplied solo path. Its successful
+   rows cannot end execution by `Control.waits`, and the last return
+   of a non-root strand cannot end execution. At the pause the equal
+   filtered queues and the solo head condition force an empty queue.
+   The frames agree and the strand runs. The non-stuck guarantee,
+   absence of exhaustion and open orders give a committed solo step
+   before identifying its control. Row events are emitted before the
+   control and retained in `stepEvents` with recording on.
+3. Each solo row access is a `MemberNeeds` place. Use admission for
+   held state, `SoloRow` and `HandleSources` for frozen selections and
+   live private words, and the ordinary storage clause for bindings
+   and constants. Apply protection at the pause. Compare the two
+   successful rows by induction, keeping equal lookups for the remaining
+   solo operands. For a paired update, a write at or above the operand
+   supplies the new subtree, a descendant write edits equal subtrees
+   identically, and a disjoint write preserves the lookup. The first different
+   operand is thus impossible even after earlier writes in this row.
+   The common control fixes the entries, arguments, cells and continuation.
+4. For both paths keep a machine invariant independent of the choice
+   of overlap. Each strand id, frame origin and live activation origin
+   is empty or has the form `o ++ [i]` with `i < (counts o).started`.
+   Each frame origin extends its strand id and each populated binding
+   has a live activation. Calls keep the origin. Starts and both forms
+   of overlap allocate consecutive indices and advance the bound.
+   Check this on the actual prefix and then from the actual birth along
+   the solo path. The activation-number bound in `ReachableWellFormed`
+   alone permits activation zero even at an unused origin, since
+   `Counts.acts` defaults to one in `Strand.lean`.
+5. Use `MemberPosition.counts` at the frame origin. Induct on the common
+   entries with general starting index and count. The waiting lookup
+   just after launch fixes the actual ids. Each index gives the same
+   fresh origin on both sides, opposite taken bits, and a child strand
+   opposite its frame. Compare `bindArgs` by its fold, since an argument
+   name can repeat. The extra initial copies affect only reserved names.
+   Preserve earlier bindings, the inherited redirects and the counts
+   under the starter. With no entries the site count still advances and
+   the continuation is already on top.
+
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
 the modes of a strand that is joining, at a host call or in a begun atomic
