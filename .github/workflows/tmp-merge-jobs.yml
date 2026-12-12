@@ -1,0 +1,488 @@
+# Cold hosted comparisons for #851. Remove after reading the results.
+name: tmp-merge-jobs
+on:
+  push:
+    branches: ['work-*', 'wf-try/work-*/call/*']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  assignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the same toolchain for two cold targets
+        run: |
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          rustup default stable
+          rustc -vV
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh wait
+      - name: Compare current, readers alone, and readers with local ThinLTO off
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -eu
+          original="$PWD/.github/shard-tests.pl"
+          reserved="$RUNNER_TEMP/reserved.pl"
+          sed '/^sub partition {$/,/^}$/d' "$original" > "$reserved"
+          cat >> "$reserved" <<'PERL'
+
+          sub partition {
+              my ($names, $index, $count) = @_;
+              die "expected four parts" unless $count == 4;
+              my %reader = map { $_ => 1 } qw(
+                  driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
+                  driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
+                  driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
+                  driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+                  driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
+                  driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
+                  driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
+                  driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
+                  driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
+                  driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
+                  driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
+              );
+              my @chosen;
+              my $i = 0;
+              for my $name (sort { $a cmp $b } @$names) {
+                  my $part = delete($reader{$name}) ? 1
+                      : $name =~ /^driver::pinned_repairs::/ ? 2
+                      : 2 + $i++ % 3;
+                  push @chosen, $name if $part == $index;
+              }
+              die "missing corpus reader" if keys %reader;
+              return @chosen;
+          }
+          PERL
+          order="normal off"
+          arms="base reserved"
+          if (( PART % 2 == 1 )); then order="off normal"; fi
+          if (( PART > 2 )); then arms="reserved base"; fi
+          for build in $order; do
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$build"
+            test ! -e "$CARGO_TARGET_DIR"
+            unset CARGO_PROFILE_GATE_LTO
+            if [ "$build" = off ]; then export CARGO_PROFILE_GATE_LTO=off; fi
+            echo "=== $PART build $build ==="
+            make -C compiler test-build-unit
+            for arm in $arms; do
+              if [ "$build" = off ] && [ "$arm" = base ]; then continue; fi
+              echo "=== $PART $build $arm ==="
+              runner="$original"
+              if [ "$arm" = reserved ]; then runner="$reserved"; fi
+              export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot-$build-$arm"
+              make -C compiler test-unit SHARD="$PART/4" SHARD_RUN="perl $runner"
+            done
+          done
+
+  sanitizer:
+    name: TSan conformance 1/3 - ${{ matrix.sequence }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sequence: [serial, overlap]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the host toolchain
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          echo "INSTALL_START=$(date +%s)" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start sanitizers
+      - name: Wait before construction
+        if: matrix.sequence == 'serial'
+        run: sh .github/host-toolchain.sh wait sanitizers
+      - name: Prepare the compiler
+        run: |
+          rustup default stable
+          cargo --version
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+      - name: Construct the same corpus executable before waiting
+        if: matrix.sequence == 'overlap'
+        run: |
+          perl .github/run-check.pl compiler/test-build-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --no-run --locked --offline
+          sh .github/host-toolchain.sh wait sanitizers
+      - name: Read elapsed seconds to the installer status file
+        run: |
+          finished=$(stat -c %Y "$RUNNER_TEMP/host-toolchain/status")
+          echo "Installer duration $((finished - INSTALL_START)) s"
+      - name: Run the ordinary TSan conformance part
+        env:
+          WHITEFOOT_CONFORMANCE_SHARD: 1/3
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: make -C compiler test-corpus-tsan SANITIZER_FILTER=the_corpus_reaches_its_declared_verdict SANITIZER_STAGE=conformance
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+  completion-windows:
+    name: completion-windows (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
+    defaults:
+      run:
+        shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the time budget record
+        shell: bash
+        run: |
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned llvm-mingw
+        id: windows-llvm-mingw
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+
+      - name: Require llvm-mingw's clang to be the job's clang
+        id: windows-clang-identity
+        run: |
+          set -euo pipefail
+          ours="$(cygpath -u "$LLVM_MINGW_ROOT")/bin/clang"
+          resolved="$(which clang)"
+          if [ "$resolved" != "$ours" ]; then
+            echo "clang resolves to $resolved, not llvm-mingw's $ours" >&2
+            exit 1
+          fi
+          clang --version | tee "$RUNNER_TEMP/clang-version.txt"
+          grep -F 'clang version 22.1.8' "$RUNNER_TEMP/clang-version.txt"
+          installed="$(sed -n 's/^InstalledDir: //p' "$RUNNER_TEMP/clang-version.txt" | tr -d '\r')"
+          if [ "$(cygpath -u "$installed")" != "$(cygpath -u "$LLVM_MINGW_ROOT")/bin" ]; then
+            echo "clang's InstalledDir $installed is not llvm-mingw's bin" >&2
+            exit 1
+          fi
+
+      - name: Record the host
+        id: windows-host
+        run: |
+          clang --version
+          echo "Logical processors: $NUMBER_OF_PROCESSORS"
+          rustc -vV
+          systeminfo | grep -E '^(OS Name|OS Version|System Type|Total Physical Memory)' || true
+          powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name" || true
+
+      - name: Construct Windows native test images once
+        id: windows-test-images
+        timeout-minutes: 5
+        run: |
+          if ! command -v make > /dev/null; then
+            choco install make --yes --no-progress
+          fi
+          make --version
+          make -C compiler -j2 completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
+            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
+
+      - name: Require the test images to be MinGW UCRT images
+        id: windows-image-imports
+        run: |
+          set -euo pipefail
+          for image in "$(cygpath -u "$RUNNER_TEMP")"/completion/*.exe; do
+            llvm-readobj --coff-imports "$image" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$image.imports"
+            echo "--- $(basename "$image") ---"; cat "$image.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$image.imports"; then
+              echo "$image imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$image.imports" > /dev/null
+          done
+
+      - name: Exercise native deque reuse and live counters
+        id: windows-sched-deque
+        run: |
+          "$RUNNER_TEMP/completion/windows-sched-deque.exe"
+          "$RUNNER_TEMP/completion/windows-sched-deque-no-stats.exe"
+
+      - name: Native Windows CPU policy and wait integration
+        id: windows-sched-cpu-policy
+        run: |
+          WF_WORKERS=2 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" host
+          "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" wake
+          make -C compiler sched-split-policy-cases WINDOWS_CC="$WINDOWS_CLANG" \
+            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion" \
+            SCHED_POLICY_EXE="$(cygpath -u "$RUNNER_TEMP")/completion/windows-sched-cpu-levels.exe"
+          for mode in fit oversubscribed unknown-count mixed; do
+            WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" "$mode"
+          done
+
+      - name: Exercise compute startup failures and frame lifetime
+        id: windows-sched-startup
+        run: |
+          for mode in normal owner-fail worker-fail partial partial-three startup-delayed startup-partial; do
+            WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-smoke.exe" "$mode"
+          done
+          WF_WORKERS=1 "$RUNNER_TEMP/completion/windows-sched-smoke.exe"
+          set +e
+          WF_WORKERS=invalid "$RUNNER_TEMP/completion/windows-sched-smoke.exe" \
+            > "$RUNNER_TEMP/completion/startup.out" 2> "$RUNNER_TEMP/completion/startup.err"
+          status=$?
+          set -e
+          test "$status" = 1
+          test ! -s "$RUNNER_TEMP/completion/startup.out"
+          tr -d '\r' < "$RUNNER_TEMP/completion/startup.err" > "$RUNNER_TEMP/completion/startup.normalized"
+          printf '%s\n' 'whitefoot scheduler: WF_WORKERS must be an integer from 0 through 64' | \
+            cmp - "$RUNNER_TEMP/completion/startup.normalized"
+
+      - name: Run the Windows default-route probe on both routes
+        id: windows-default-route
+        run: |
+          show() {
+            echo "--- $1: stdout ---"
+            tr -d $'\r' < "$2" || true
+            echo "--- $1: stderr ---"
+            tr -d $'\r' < "$3" || true
+            echo "--- $1: exit status: $4 ---"
+          }
+          record="$RUNNER_TEMP/completion/windows-default-route"
+          set +e
+          "$RUNNER_TEMP/completion/windows-default-route-probe.exe" \
+            "$RUNNER_TEMP/completion" \
+            > "$record-ring.out" 2> "$record-ring.txt"
+          ring_status=$?
+          set -e
+          show "native ring" "$record-ring.out" "$record-ring.txt" "$ring_status"
+          test "$ring_status" -eq 0 || exit "$ring_status"
+          tr -d $'\r' < "$record-ring.txt" | grep -F 'route=native-ring' > /dev/null
+          set +e
+          WF_IO_NO_NATIVE_RING=1 \
+            "$RUNNER_TEMP/completion/windows-default-route-probe.exe" \
+            "$RUNNER_TEMP/completion" \
+            > "$record-adapter.out" 2> "$record-adapter.txt"
+          adapter_status=$?
+          set -e
+          show "bounded adapter" "$record-adapter.out" "$record-adapter.txt" \
+            "$adapter_status"
+          test "$adapter_status" -eq 0 || exit "$adapter_status"
+          tr -d $'\r' < "$record-adapter.txt" | grep -F 'route=posix-adapter' > /dev/null
+
+      - name: Run the Windows native adapter probe
+        id: windows-adapter-probe
+        run: |
+          probe_dir="$RUNNER_TEMP/completion"
+          set +e
+          "$probe_dir/windows-adapter-probe.exe" \
+            "$probe_dir/adapter.data" \
+            > "$probe_dir/adapter-probe.out" 2> "$probe_dir/adapter-probe.err"
+          status=$?
+          set -e
+          echo "--- native adapter probe: stdout ---"
+          tr -d $'\r' < "$probe_dir/adapter-probe.out" || true
+          echo "--- native adapter probe: stderr ---"
+          tr -d $'\r' < "$probe_dir/adapter-probe.err" || true
+          echo "--- native adapter probe: exit status: ${status} ---"
+          exit "$status"
+
+      - name: Bound Windows helper sends to a silent peer
+        id: windows-bounded-send
+        run: |
+          WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 \
+            "$RUNNER_TEMP/completion/windows-bounded-send-test.exe"
+
+      - name: Bound Windows connects to a listener that never answers
+        id: windows-bounded-connect
+        run: |
+          set -u
+          test_exe="$RUNNER_TEMP/completion/windows-bounded-connect-test.exe"
+          WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe"
+          "$test_exe"
+          for control in control-bound control-leak control-blocking; do
+            case "$control" in
+              control-bound) expected='over the 0 ms bound' ;;
+              control-leak) expected='handle count' ;;
+              control-blocking) expected='WSAETIMEDOUT' ;;
+            esac
+            set +e
+            WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe" "$control" \
+              > "$RUNNER_TEMP/completion/$control.out" 2> "$RUNNER_TEMP/completion/$control.err"
+            status=$?
+            set -e
+            echo "--- $control: exit status $status ---"
+            tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err"
+            if [ "$status" -eq 0 ]; then
+              echo "$control passed, so the check it breaks cannot fail" >&2
+              exit 1
+            fi
+            if ! tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err" | grep -F "$expected" > /dev/null; then
+              echo "$control failed, but not through the check it breaks ($expected)" >&2
+              exit 1
+            fi
+          done
+
+      - name: Run ordinary values through the production native bodies
+        id: windows-ordinary-values
+        run: |
+          probe_dir="$RUNNER_TEMP/completion/ordinary-values"
+          mkdir -p "$probe_dir"
+          "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" text
+          for helpers in 0 2; do
+            for group in file directory tcp; do
+              WF_IO_HELPERS="$helpers" \
+                "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" "$group"
+            done
+          done
+
+      - name: Require Windows bridge initialization to fail stop
+        id: windows-bridge-init
+        run: |
+          fault_dir="$RUNNER_TEMP/completion/windows-bridge-init-fault"
+          mkdir -p "$fault_dir"
+          set +e
+          WF_IO_NO_NATIVE_RING=0 WF_IO_HELPERS=1 \
+            "$RUNNER_TEMP/completion/windows-bridge-init-fail-stop-probe.exe" \
+            > "$fault_dir/stdout.txt" 2> "$fault_dir/stderr.txt"
+          status=$?
+          set -e
+          echo "--- bridge initialization fault: stdout ---"
+          tr -d $'\r' < "$fault_dir/stdout.txt" || true
+          echo "--- bridge initialization fault: stderr ---"
+          tr -d $'\r' < "$fault_dir/stderr.txt" || true
+          echo "--- bridge initialization fault: exit status: ${status} ---"
+          if [ "$status" -ne 86 ]; then
+            echo "bridge initialization fault exited ${status}, expected 86" >&2
+            exit 1
+          fi
+          if [ -s "$fault_dir/stdout.txt" ]; then
+            echo "bridge initialization fault wrote program output" >&2
+            exit 1
+          fi
+          tr -d $'\r' < "$fault_dir/stderr.txt" > "$fault_dir/stderr.normalized"
+          printf '%s\n' 'whitefoot completion: the completion bridge could not initialize' \
+            > "$fault_dir/expected.txt"
+          cmp "$fault_dir/expected.txt" "$fault_dir/stderr.normalized"
+
+      - name: Construct the shared Windows program cases
+        id: windows-corpus-build
+        timeout-minutes: 8
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus --no-run
+
+      - name: Run the shared Windows program cases
+        id: windows-corpus
+        timeout-minutes: 8
+        env:
+          CARGO_BUILD_JOBS: 2
+          RUST_TEST_THREADS: 2
+          RUST_MIN_STACK: 8388608
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::process_exit:: programs::driver_count:: programs::host_paths:: programs::open_read_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::
+
+      - name: Drive whitefootc's own links for the MinGW target
+        id: windows-driver-links
+        timeout-minutes: 8
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+          wfc=compiler/target/gate/whitefootc.exe
+          out="$(cygpath -u "$RUNNER_TEMP")/driver"
+          mkdir -p "$out"
+          "$wfc" --emit-llvm -o "$out/geometry_vectors.ll" tests/programs/geometry_vectors.wf
+          grep -F 'target triple = "x86_64-w64-windows-gnu"' "$out/geometry_vectors.ll"
+          check_imports() {
+            llvm-readobj --coff-imports "$1" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$1.imports"
+            echo "--- $(basename "$1") imports ---"; cat "$1.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$1.imports"; then
+              echo "$1 imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$1.imports" > /dev/null
+          }
+          "$wfc" -o "$out/plain.exe" tests/programs/geometry_vectors.wf
+          "$out/plain.exe"; check_imports "$out/plain.exe"
+          "$wfc" --cache "$out/cache" --fragments function -o "$out/thin.exe" tests/programs/geometry_vectors.wf
+          "$out/thin.exe"; check_imports "$out/thin.exe"
+          test -n "$(ls -A "$out/cache")"
+          "$wfc" --full-lto -o "$out/full.exe" tests/programs/geometry_vectors.wf
+          "$out/full.exe"; check_imports "$out/full.exe"
+
+      - name: Candidate - Construct the shared Windows program cases
+        shell: bash -c 'exec perl .github/run-check.pl "windows-corpus-build" bash --noprofile --norc -eo pipefail "$0"' {0}
+        timeout-minutes: 8
+        env:
+          CARGO_PROFILE_GATE_LTO: 'off'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/candidate-target
+        run: |
+          test ! -e "$(cygpath -u "$CARGO_TARGET_DIR")"
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus --no-run
+
+      - name: Candidate - Run the shared Windows program cases
+        shell: bash -c 'exec perl .github/run-check.pl "windows-corpus" bash --noprofile --norc -eo pipefail "$0"' {0}
+        timeout-minutes: 8
+        env:
+          CARGO_PROFILE_GATE_LTO: 'off'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/candidate-target
+          RUST_TEST_THREADS: 2
+          RUST_MIN_STACK: 8388608
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::process_exit:: programs::driver_count:: programs::host_paths:: programs::open_read_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::
+
+      - name: Candidate - Drive whitefootc's own links for the MinGW target
+        shell: bash -c 'exec perl .github/run-check.pl "windows-driver-links" bash --noprofile --norc -eo pipefail "$0"' {0}
+        timeout-minutes: 8
+        env:
+          CARGO_PROFILE_GATE_LTO: 'off'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/candidate-target
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+          wfc="$(cygpath -u "$CARGO_TARGET_DIR")/gate/whitefootc.exe"
+          out="$(cygpath -u "$RUNNER_TEMP")/candidate-driver"
+          mkdir -p "$out"
+          "$wfc" --emit-llvm -o "$out/geometry_vectors.ll" tests/programs/geometry_vectors.wf
+          grep -F 'target triple = "x86_64-w64-windows-gnu"' "$out/geometry_vectors.ll"
+          check_imports() {
+            llvm-readobj --coff-imports "$1" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$1.imports"
+            echo "--- $(basename "$1") imports ---"; cat "$1.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$1.imports"; then
+              echo "$1 imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$1.imports" > /dev/null
+          }
+          "$wfc" -o "$out/plain.exe" tests/programs/geometry_vectors.wf
+          "$out/plain.exe"; check_imports "$out/plain.exe"
+          "$wfc" --cache "$out/cache" --fragments function -o "$out/thin.exe" tests/programs/geometry_vectors.wf
+          "$out/thin.exe"; check_imports "$out/thin.exe"
+          test -n "$(ls -A "$out/cache")"
+          "$wfc" --full-lto -o "$out/full.exe" tests/programs/geometry_vectors.wf
+          "$out/full.exe"; check_imports "$out/full.exe"
+
+      - name: Hold every stage to its time budget
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -e "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            echo "no stage ran under run-check.pl: the time budget record '${WHITEFOOT_TIME_BUDGET_RECORD:-}' does not exist" >&2
+            exit 1
+          fi
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
