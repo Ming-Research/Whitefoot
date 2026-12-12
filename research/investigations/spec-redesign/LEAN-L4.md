@@ -2262,7 +2262,7 @@ discharges the hypotheses.
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
 | 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
-| 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments, separate transfer and checks of the integrated binding and update records | No theorem |
+| 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting frames (item 1082) | `OwnProofs/Waiting.lean` | `SuspendedFramesAgree` and `CreateKeepsSuspended` (stated by item 920) | `WritesUnderRow`, D's `RowEventsAgree` and B's statements |
 | 4, call aliasing (item 1083) | `OwnProofs/Aliasing.lean` | `CallAliasing` | `WritesUnderRow`, D's `RowEventsAgree`, B's statements and `FramesAgree` |
 
@@ -2480,9 +2480,14 @@ obligation.
 
 #### Agreed corrections and integration checks (#931)
 
-Use each correction once, checking the merged definitions against the
-paired instances. Keep the regressions on the shared checks when those
-replace the experimental comparisons.
+Run 48982344427 on `d21704508` passed proof and static. It checks the
+merged transfer and trace corrections in the last two bullets below.
+Both ordinary calls with substituted arguments still passed realization.
+Only the experimental argument check refused them, at function 0 nodes
+5 and 6 respectively. The comparison at the shared resume point gave
+`[(true, true)]` for each control and `[(true, false)]` for the altered
+call. These are observations about the executed rows. The shared
+ordinary-call check and the resume-edge correction remain to be made.
 
 * In `CallAliasing`, allow the resume edge `k ∈ node'.succ ∨
   node'.back = some k`, as in `controlMatches` and `waitsHeld`.
@@ -2495,26 +2500,27 @@ replace the experimental comparisons.
   Use the corresponding argument of the control for a call, skip the
   first owned argument for an update and use the corresponding temporary
   for a self-tail call. A copy from an arbitrary read in `refBindMatches`
-  is insufficient. The non-tail check overlaps the one in #930 and the
-  temporary check overlaps #920. Use one comparison per argument.
-* Item 920's `nodeFormed` requires a transfer alone in its node, as tested
-  by `separateTransfer`. This excludes
-  both versions of the composite row. Checking declarations alone would
+  is insufficient. Coordinate the non-tail check with #930 so there is
+  one comparison per argument.
+* Item 920's `tailArgsHeld` checks the temporary against the selected
+  reference. `otherTemporary` first fails realization at function 1
+  node 1, when preparing the call. The shared `nodeFormed` requires a
+  transfer alone in its node. Both composite programs have exactly one
+  unformed node, function 1 node 2. Checking declarations alone would
   miss the bad write through the declared parameter. Allowing a prefix
   would require a second check on the old entry targets before handoff.
   Leave the other release-specific conditions of `tailCallsTransfer`
   with release.
-* Prevent a claim substituting for a reference binding [SHARE-3, REF-1].
-  The no-claim probe is stronger than needed. A check on the value
-  written by a claim and on the binding it can replace can leave scalar
-  claims alone. Check the actual binding event even if the node ends its
-  scope. For [OP-12] distinguish only the update's taking of its target
-  from ordinary consumption when reading the trace for [REF-2]. Keep
-  the real hole and require the argument and destination to match the
-  take. Check the record from #1010 against `updateUnderRef`,
-  `updateWhole` and `waitingUpdate` at entry, during the update and after
-  return. These two trace issues also arise in block D. They do not
-  explain either missing call witness.
+* Item 1010's `stepActs` checks the claim's value and destination
+  [SHARE-3, REF-1]. `waitingClaimRebind` first fails at the rebinding
+  at function 0 node 3. The scalar controls in
+  `OwnershipCounterexamples.lean` still realize their rows. For [OP-12],
+  the marked take matches the destination and first argument. It empties
+  the place and counts as a write for [REF-2]. In `waitingUpdate` the
+  outer reference stays valid across that take while its place is empty.
+  The row, stack and trace checks through return pass for this case,
+  `updateUnderRef` and `updateWhole`. The shared checks replace the
+  exploratory restrictions on claims and transfers.
 
 #### Proof obligations after those corrections
 
