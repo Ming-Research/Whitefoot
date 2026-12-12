@@ -4578,6 +4578,56 @@ def coverWritesBinding : Lowered := swapThroughCover false true
   (onlyNodeFormation coverWritesBinding, unformedNodes coverWritesBinding)
   (true, [(0, 5), (0, 6)])
 
+/-! ### A loop summary kept from a pass that rejected a formation [REF-1]
+
+`q` names `e.0` on entry to the first loop, whose body rebinds it to
+`e.1`, so from the second pass on it is the cover `e.**`. The payload
+formation through `q` asks for the variant of `e.0` when `q` is a path
+and for the variant of `q^` when it is a cover, and only the latter is
+proved. In the first pass both formations of `x` are refused, so `x`
+reaches the second header invalid and its backedge brings `y`, which
+`addBack` keeps while the header holds `x` invalid. In the last pass
+`x` enters valid. Check whether the header then holds `x` valid with a
+location rooted at `y`, which is not live there. The machine takes the
+exit at both headers. -/
+
+def staleSummary : Lowered :=
+  { prog := [{
+      locals := [("e", "PairE", .own), ("t", "u64", .own), ("y", "u64", .own),
+        ("q", "E", .ref), ("x", "u64", .ref)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (strct [u 1, u 2]), lit (strct [u 3, u 4])]),
+          .formRef "q" (at_ "e" [.field 0]), .init "t" (.leaf (lit (u 0))), .formRef "x" (B "t")] [1],
+        nd [.scopeExit [["t"]]] [2],
+        nd [] [4, 3],
+        nd [.formRef "q" (at_ "e" [.field 1])] [] (some 2),
+        nd [.formRef "x" (via "q" [.payload 0 0])] [5],
+        nd [] [7, 6],
+        nd [.init "y" (.leaf (lit (u 5))), .formRef "x" (B "y"), .formRef "x" (via "q" [.payload 0 0]),
+          .scopeExit [["y"]]] [] (some 5),
+        nd [.scopeExit [["e", "y", "q", "x"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant (via "q") 0)] }
+
+/-- Whether node `j`'s entry state holds `x` valid with a location rooted
+at `y` while `y` is not live, and whether the settled summary there has
+such a location. -/
+def validTargetDead (L : Lowered) (j : Nat) (x y : String) : Bool × Bool :=
+  match L.prog[0]? with
+  | some b =>
+    let rooted := fun (h : Holder T) => h.targets.any (·.root == .binding y)
+    let atHead := match ((analyzeBody cells (L.pr 0) b).pass.ins[j]?).bind id with
+      | some a => a.holders.any (fun h => h.name == x && h.invalid.isNone && rooted h) && !a.live.contains y
+      | none => false
+    let ex := (settle cells (L.pr 0) b (summaryFuel b) []).2.1
+    (atHead, ((summaryAt ex j).find? (·.name == x)).any fun g => g.invalid.isNone && rooted g)
+  | none => (false, false)
+
+#eval expectEq "a header holding a valid reference to a dead local from an earlier pass"
+  (accepted cells staleSummary.pr staleSummary.prog, premisesHold staleSummary,
+    unformedNodes staleSummary, validTargetDead staleSummary 5 "x" "y", firstUnrealized staleSummary)
+  (true, true, [], (true, true), none)
+
 /-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
