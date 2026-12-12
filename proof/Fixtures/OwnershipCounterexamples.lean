@@ -4569,6 +4569,121 @@ def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool ×
 #guard rowClauses structArm (0, 1) == some (true, false, true, true, true)
 #eval expectEq "the premises structArm misses" (premisesMissed structArm) ["callsTyped"]
 
+/-! ### A reference formed at an entry target the row does not reach
+
+`RowLastBinding`. `unreachedBelow`'s call, `f(&e, &e.0[1])`: `f`'s row writes
+`p^` and has no entry for `r`. `f` assigns `e`'s word variant through `p^`,
+which ends the reference variable `r`, and then forms `s` at the target `r`
+was passed on entry, written as a root of its own (`SRoot.refParam`), which
+asks nothing of the variable `r` (`accessRejection` reads a holder only
+through a binding's referent step). The frame invariant says nothing of the
+entry target of a parameter the row does not reach (`entryTargetsFit`,
+`entriesTyped`), and that target no longer exists. A source place reaches a
+parameter's target only through the parameter's variable [REF-1]; the row's
+paths, which name the target itself, speak of parameters the row reaches. -/
+
+/-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then forms
+`s` at `r`'s entry target. -/
+def directEntryTarget : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit eitherWindow))] [1],
+        nd [.call 1 [.ref (B "e"), .ref (at_ "e" [.payload 0 0, .index "Slots<u8>" 1])] [B "e"] none false] [2],
+        nd [.scopeExit [["e"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Either", .ref), ("r", "u8", .ref)], locals := [("s", "u8", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit eitherWord)), .scopeExit []] [1],
+        nd [.formRef "s" ⟨.refParam "r", []⟩] [2],
+        nd [.scopeExit [["s"]]] [3],
+        nd [retUnit] []] }],
+    facts := [(0, .variant (B "e") 0)] }
+
+/-- Whether the analysis holds the reference variable `r` invalid after node 0
+of `f`. -/
+def directEntryEnded : Option Bool := do
+  let b ← directEntryTarget.prog[1]?
+  let some o ← (analyzeBody cells (directEntryTarget.pr 1) b).pass.outs[0]? | none
+  let h ← o.holders.find? (·.name == "r")
+  return h.invalid.isSome
+
+#eval expectEq "directEntryTarget meets the judged premises, realizes every step and holds r invalid"
+  (judgedPremisesHold directEntryTarget, realizedThroughout (checkRun directEntryTarget), directEntryEnded)
+  (true, true, some true)
+#eval expectEq "directEntryTarget's findings on its rows' statements" (checkRun directEntryTarget).rowStatements
+  [("RowLastBinding", "function 1 node 1: s")]
+#eval expectEq "directEntryTarget's frames that do not agree" ((checkRun directEntryTarget).of "FrameAgrees")
+  ["function 1 node 2"]
+#eval expectEq "the premises directEntryTarget misses" (premisesMissed directEntryTarget) ["callsTyped"]
+
+/-! ### A reference argument after an end take in the same node
+
+`CallEntryAgrees`, block F's. The node of `bindAfterPop` with a call in place
+of the binding: the take leaves slot zero alone, and the call passes `&s[i]`.
+`argsMatch` reads the argument's location in the store on entry to the node
+and its selection in the store the row leaves, where no `len` is read. -/
+
+/-- An end take of two elements, then `f(&s[i])` in the same node. -/
+def callAfterPop (i : Nat) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.pop (B "s") "y", .call 1 [.ref (at_ "s" [.index "Slots<u64>" i])] [] none false] [2],
+        nd [.scopeExit [["s", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p")] [1],
+        nd [retUnit] []] }] }
+
+#eval expectEq "callAfterPop meets the premises and realizes every step"
+  ([0, 1].map fun i => (premisesHold (callAfterPop i), firstUnrealized (callAfterPop i)))
+  [(true, none), (true, none)]
+#eval expectEq "callAfterPop's frames that do not agree"
+  ([0, 1].map fun i => (checkRun (callAfterPop i)).of "FrameAgrees")
+  [[], ["function 1 node 0"]]
+#eval expectEq "callAfterPop's nodes not formed" ([0, 1].map fun i => unformedNodes (callAfterPop i))
+  [[(0, 1)], [(0, 1)]]
+
+/-! ### The roots of the references a state holds valid
+
+`RowOwnersLive` at a write through a reference variable reads that the
+own-mode binding a valid reference's location is rooted at is live: the frame
+invariant lets a dead binding hold a value whose release does no work. It is
+a property of the analysis alone, computed here at every state of the pass of
+each accepted case and of the runs the row statements are checked on. -/
+
+/-- The states of a program's passes, named by function, node and side, that
+hold valid a reference with a location rooted at an own-mode binding the
+state holds dead. -/
+def deadRooted (L : Lowered) : List String :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      let an := analyzeBody cells (L.pr fn) b
+      let bad := fun (a : AState T) => a.holders.any fun h =>
+        h.invalid.isNone && h.targets.any fun l =>
+          match l.root with
+          | .binding x => b.isOwn x && !a.live.contains x
+          | _ => false
+      (List.range b.nodes.length).flatMap fun j =>
+        (match (an.pass.ins[j]?).bind id with
+         | some a => if bad a then [s!"function {fn} node {j} in"] else []
+         | none => []) ++
+        (match (an.pass.outs[j]?).bind id with
+         | some a => if bad a then [s!"function {fn} node {j} out"] else []
+         | none => [])
+
+#eval expectEq "the accepted programs that hold valid a reference rooted at a dead binding"
+  ((((cases.filter (·.modelRule.isNone)).map fun c => (c.id.getD "probe", c.low)) ++
+      [("bindThenPop", bindThenPop 1), ("indexThroughCover", indexThroughCover 0),
+       ("selectWordArm", armFact eitherWord), ("unreachedBelow", unreachedBelow)]).filterMap fun (n, L) =>
+    if (deadRooted L).isEmpty then none else some (n, deadRooted L))
+  ([] : List (String × List String))
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
