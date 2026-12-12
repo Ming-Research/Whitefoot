@@ -4524,7 +4524,12 @@ replace what `r` names. -/
          (match ((analyzeBody cells (heldAtWrite.low.pr 0) bm).pass.ins[main.point.2]?).bind id with
           | some a =>
             let below := m.store.setRoot (.binding main.act "r") (some (.ref ⟨.binding main.act "x", [0, 0]⟩))
-            protectHeld m.store a main.act bf f.act && !protectHeld below a main.act bf f.act
+            let base := (Place.binding main.act "x").below [0]
+            let emptyAt := fun p => m.store.setRoot (.binding main.act "r") (some (.range p []))
+            protectHeld m.store a main.act bf f.act && !protectHeld below a main.act bf f.act &&
+              !protectHeld (emptyAt base) a main.act bf f.act &&
+              !protectHeld (emptyAt (base.below [0])) a main.act bf f.act &&
+              protectHeld (emptyAt ((Place.binding main.act "x").below [1])) a main.act bf f.act
           | none => false)
        | _ => false)
     | _, _, _ => false
