@@ -36,10 +36,11 @@ private theorem allowsAtIndex (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (k : Nat
   case assign p s =>
     cases h : targetJudgment c (useLeaves c st s.leaves).1 p <;>
       simp only [evAccesses, h, List.all_append, List.all_cons] <;> rfl
-  case select l _ _ _ =>
-    cases h : l.consumes <;> simp [evAccesses, h, List.all_append, allowsCoveredFields]
-  case destructure l _ _ =>
-    cases h : l.consumes <;> simp [evAccesses, h, List.all_append, allowsCoveredFields]
+  all_goals
+    simp only [evAccesses, List.all_append]
+    split
+    · rw [allowsCoveredFields, allowsCoveredFields]
+    · rfl
 
 /-- The fold in `programEvsAll` and the list in `nodeAccessesFrom` visit
 each event in the same state. -/
@@ -54,7 +55,8 @@ private theorem allowsFrom (c : Ctx Ty) (ok : AState Ty → Ev Ty → Bool)
   | cons e es ih =>
     obtain ⟨he, hrest⟩ := ih (evStep c st e).1 (start && ok st e) (k + 1) h
     obtain ⟨hs, hok⟩ := Bool.and_eq_true_iff.mp he
-    exact ⟨hs, by rw [nodeAccessesFrom, List.all_append, allowsAtIndex, allows st e hok, hrest]⟩
+    refine ⟨hs, ?_⟩
+    rw [nodeAccessesFrom, List.all_append, allowsAtIndex, allows st e hok, hrest, Bool.and_true]
 
 private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
@@ -101,6 +103,7 @@ end
 section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
+omit [DecidableEq Ty] in
 /-- For a cover, the selected place is at the anchor. For an exact path
 it is the accessed place itself. -/
 private theorem knownCovers {l : Loc Ty} {p : Place} (h : concretizesB tc val st act l p = true) :
@@ -123,7 +126,7 @@ private theorem outsideRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSe
     rw [h] at he
     cases he
   | state x =>
-    unfold rootSel at hq
+    simp only [rootSel] at hq
     split at hq
     · rw [ov_mem_one.mp hq] at he
       cases he
@@ -161,7 +164,8 @@ private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l 
   have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
     intro s hs he
     subst s
-    simp [RPlace.hasDeref, List.contains_iff_mem.mpr hs] at hd
+    simp [RPlace.hasDeref] at hd
+    exact hd hs
   obtain ⟨x, hx⟩ := outsideParam hnd hq hqa ho
   have hroot : l.root = .refParam x := by cases l <;> exact hx
   rw [hroot] at hrow
@@ -173,6 +177,7 @@ private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l 
   obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
 
+omit [DecidableEq Ty] in
 /-- A row step extends a single place by its part number. It cannot
 project a field, payload or measure from a selection of elements. -/
 private theorem rowStepTarget (s : RowStep) (o : Option Sel) {q : Place}
@@ -187,6 +192,7 @@ private theorem rowStepTarget (s : RowStep) (o : Option Sel) {q : Place}
       cases s <;> exact (ov_mem_one.mp h).symm
     | elems b es => cases s <;> exact absurd h ov_mem_none
 
+omit [DecidableEq Ty] in
 private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Place}
     (h : q ∈ ovPlaces ((steps.map RowStep.toStepR).foldl (ovStep tc val st) o)) :
     ∃ p ∈ ovPlaces o, p.below (steps.map RowStep.part) = q := by
@@ -204,7 +210,7 @@ private theorem belowEntry (path : RowPath) {q : Place}
     q ∈ (heldTargets st (.binding act (entryName path.param))).map (·.below path.below) := by
   have he : heldTargets st (.binding act (entryName path.param)) =
       ovPlaces (rootSel st act (.refParam path.param)) := by
-    unfold heldTargets rootSel
+    simp only [heldTargets, rootSel]
     cases st.root? (.binding act (entryName path.param)) with
     | none => rfl
     | some v => cases v <;> rfl
