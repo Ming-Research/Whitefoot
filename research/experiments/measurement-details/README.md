@@ -21,6 +21,12 @@ Firn writing its step records outside the publishable directory. The
 [static check with the implementation](https://github.com/Ming-Research/Whitefoot/actions/runs/49002060168)
 passed after removal of the temporary workflow.
 
+The [filter controls](https://github.com/Ming-Research/Whitefoot/actions/runs/49005132551/job/150730821210)
+ran both test versions. The extended test failed when a collector created
+staging for an existing empty details directory or copied a hidden file. The
+earlier test passed both controls. Both tests rejected a collector that changed
+the base preparation count from 7 to 8 inside the existing `counts.tsv`.
+
 ## Hosted Firn slice
 
 [Run 49001863220](https://github.com/Ming-Research/Whitefoot/actions/runs/49001863220)
