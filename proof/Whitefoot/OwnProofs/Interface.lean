@@ -672,12 +672,12 @@ def OtherStepsAgree : Prop :=
 the run from its start: each step is of one kind, and that kind's
 obligation keeps the invariant. A row step's control is one a realized step
 ends with (`stepRealizes_realizable`). -/
-theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
-    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree) : FramesAgree := by
-  intro C P Ty _ _ R m hp
-  unfold Realized.premises RunPremises at hp
-  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := hp
+    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
+    (hp : R.Reached m) : R.AllAgree m := by
+  obtain ⟨hreal, hproves, hreach, hconst⟩ := hp
   refine reaches_invariant (fun m => R.AllAgree m) (hStart C P Ty R hreal) ?_ hreach
   intro m₁ m₂ s hr hq hstep
   obtain ⟨_, _, hn⟩ := stepBy_next hstep
@@ -710,5 +710,15 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
       | _ => simp [Control.realizable] at hk
     · exact hOther C P Ty R m₁ m₂ s st hfrom hpend hrow
   · exact hOwed C P Ty R m₁ m₂ s st hfrom hpend
+
+/-- The reachable-machine result also gives the statement over runs,
+whose extra trace premises the induction does not need. -/
+theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+    (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
+    (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree) : FramesAgree := by
+  intro C P Ty _ _ R m hp
+  obtain ⟨hreal, hproves, hreach, _, _, hconst⟩ := hp
+  exact allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther R m
+    ⟨hreal, hproves, hreach, hconst⟩
 
 end Kernel

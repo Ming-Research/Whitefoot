@@ -472,11 +472,15 @@ parameter's entry binding (`rootSel`), and a node's step writes its
 temporaries, so a body that named one of them would read or overwrite what
 the machine keeps there. A source name is of a name class that begins with
 neither character [FORM-3], so the construct table gives every name a body
-declares or names this form. Here it is a premise of `RealizesProgram`. -/
+declares or names this form. Each call binds distinct names [TYPE-6]:
+parameters have distinct names and `entryName` prefixes the reference
+parameters' names with `$in`. Otherwise binding one argument can overwrite
+another before the callee starts. -/
 def namesFormed (prog : Program Ty) : Bool :=
   prog.all fun b =>
-    ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
-      fun x => !machineName x
+    decide b.boundNames.Nodup &&
+      ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
+        fun x => !machineName x
 
 /-- Whether a place's last step forms a range reference [REF-4]: a range, a
 page, a segment or the selector `all`. -/
@@ -1382,15 +1386,17 @@ def storedLen : Owned → Option Nat
 [TYPE-12]: the subscript cells (`LawfulSubscripts`); a type whose row gives a
 range kind, is paged or is a run of segments has an injective slot map, so
 that the elements a range, a page, a segment or `all` selects are distinct
-slots; and a segment's extent in a run of segments of [WIN-1]'s shape lies
-within its `len` [OP-4]. Part L3, which models the table, discharges it. -/
+slots; a segment's extent in a run of segments of [WIN-1]'s shape lies
+within its `len` [OP-4], and no primitive type is a handle. Part L3,
+which models the table, discharges it. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     ∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
-      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n)
+      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+  (∀ t, tc.primitive t = true → tc.handle t = false)
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
