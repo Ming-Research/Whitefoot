@@ -56,11 +56,12 @@ theorem verifySet_sound {w o t s h : Nat} {ones rows : List Nat} (hw : 0 < w)
   rw [headsGo_testBit, Nat.zero_testBit, Bool.false_or]
   apply bool_eq_of
   · intro hi
-    exact Bool.and_eq_true.mpr ⟨decide_eq_true (lt_of_testBit_of_lt hr hi),
+    rw [Bool.and_eq_true]
+    exact ⟨decide_eq_true (lt_of_testBit_of_lt hr hi),
       List.all_eq_true.mp nonempty i ((maskAt_one rows i).mp hi)⟩
   · intro hi
-    obtain ⟨_, hne⟩ := Bool.and_eq_true.mp hi
-    obtain ⟨j, hj, ht⟩ := (rowAt_ne_zero w t i).mp (bne_iff_ne.mp hne)
+    rw [Bool.and_eq_true, bne_iff_ne] at hi
+    obtain ⟨j, hj, ht⟩ := (rowAt_ne_zero w t i).mp hi.2
     have hb : (maskAt w rows * (2 ^ w - 1)).testBit (w * i + j) = true := by
       rw [← cover, Nat.testBit_or, ht, Bool.true_or]
     have hlt : 2 ^ w - 1 < 2 ^ w := Nat.sub_lt (Nat.two_pow_pos _) (by decide)

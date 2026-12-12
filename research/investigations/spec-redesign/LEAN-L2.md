@@ -366,8 +366,7 @@ Item 870's `SyntaxProof/TablesCert.lean` spreads the one-symbol bits to
 the starts of their rows, so multiplying by a mask that fits a row copies
 that mask without carries. It also collects the indices of nonempty rows.
 The overlap pairs come from a literal checked against every overlap mask.
-The model's two statements
-read only the grammar. The native run for them is therefore the same for
+The model's two statements read only the grammar. Their native run is the same for
 every case. In `proof/Fixtures/`, `Syntax.lean:19` checks `strongLL2`,
 `SyntaxStatementChecks.lean:98` checks that both computations settle, and
 lines 69–70 check equality with both literal tables, which implies inclusion.
@@ -393,14 +392,31 @@ more, so the check verifies nondecreasing left sides and keeps just the
 current run. The same run's deliberately inverted guard failed on removing
 `literal` from `atom`. Run 48962046170 passed with the ordinary guards.
 
-To test whether recomputing the helpers accounts for the long checks,
-compare the same FIRST check with and without reading precomputed helper
-masks on one machine, charging the latter for their verification too.
-Use separate checks for the helpers only if this reduces the total time.
-The proposed verification reconstructs both one-symbol masks from the
-listed symbols, checks that every listed row is nonempty and that filling
-those rows with ones covers all the pairs. Each check can then read the
-same verified data.
+The second comparison kept separate checks for the helpers only if FIRST
+became faster including the cost of checking its helpers. Each helper
+check reconstructs both one-symbol masks from the listed symbols, checks
+that every listed row is nonempty and that filling those rows with ones
+covers all the pairs. `Kernel.TablesProof.verifyAux_sound` in
+`TablesAux.lean` proves that reading the checked numbers
+gives exactly the sets obtained by computing them at every position.
+
+Commit `cc2ac9c7f`, run 48964091005, EPYC 9V45, `#ms` with `Elab.async`
+off in `TablesFirstCheck.lean`. Times in milliseconds. The command reports
+each reading as a Lean error, so each subsequent stage that needs the
+module builds it again. The dense control computes both helpers anew for
+FIRST. The five other columns time the five `decide +kernel` theorems.
+
+| Stage | Dense FIRST | FIRST helpers | FIRST | FOLLOW helpers | FOLLOW | Arms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| proof-build-cached | 30277 | 228 | 6523 | 308 | 8284 | 11611 |
+| proof-theorems | 29193 | 214 | 6195 | 244 | 7605 | 11112 |
+| proof-runs | 28545 | 196 | 6024 | 230 | 7763 | 9476 |
+| proof-syntax | 28870 | 188 | 6067 | 219 | 7398 | 9732 |
+
+FIRST including its helpers took 6.220 to 6.751 s against 28.545 to
+30.277 s for the control. Each individual check took less than 15 s.
+These readings time commands within one module. A complete build can
+schedule the five modules together.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
@@ -501,14 +517,15 @@ the EPYC 9V45 from the first table's readings, was set after that check from
 the second table's: 100 s on the EPYC 7763, 75 s on the EPYC 9V74 and the
 EPYC 9V45, and 100 s on the Xeon 8573C, which has no reading, and the Xeon
 6975P-C, whose own readings give 70 s: both are owner-added columns and take
-the row's largest. `proof-build` is 155 s on the EPYC 9V45 and 170 s on the
-other four: the rule gives 170 s on the EPYC 9V74, the EPYC 7763 and the
+the row's largest. At that point `proof-build` was 155 s on the EPYC 9V45
+and 170 s on the other four. The rule gave 170 s on the EPYC 9V74, the EPYC 7763 and the
 Xeon 8573C had no reading and take the row's largest, and the Xeon 6975P-C,
 whose own readings give 145 s, is an owner-added column and takes the larger
 of that and the row's largest. Each class is short of the rule's 20 runs of
 main. That row was set from main's content at e27f3c7bb; main alone at
 7d2b357c2 took 220.9 s from nothing on the EPYC 7763 and 156.8 and 160.4 s on
-the EPYC 9V74, so a build from nothing on those models is near or over it.
+the EPYC 9V74, near or over that earlier budget. The later limits above
+include item 912's increase (`.github/time-budgets.txt`).
 
 Time by module. No run timed a module in the branch's build from nothing, so
 that the 12.3 to 19.0 s it adds are the build of what the work adds is a
@@ -650,7 +667,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 867 | `Rounding.lean` | `RoundBinaryExact` | none | the statement on a dense sample | `roundBinary` gives nonzero bits exactly on their rounding interval | 1,200 to 1,800 |
 | 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
-| 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
+| 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | five kernel checks of the table certificate and its helpers, timed in "The route for GRAM-1's analysis" | the model settles by counting, and smaller rows preserve disjointness | 2,500 to 3,000 |
 | 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
 | 872 | `Select.lean` | `TablesClosed`; `FirstSound`, `FollowSound`, `ArmChoiceExact`, as implications | `GrammarStrongLL2`, `GrammarTablesBounded` | nothing beyond item 504's run | a settled table is closed under each rule; a derivation's lookahead lies in its arm's rows and in no other arm's; a shaped token's symbols overlap pairwise | 1,800 to 2,200 |
 | 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |

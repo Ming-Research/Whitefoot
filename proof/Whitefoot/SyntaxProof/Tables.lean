@@ -19,6 +19,11 @@ own rows would have been a conflict of the checked rows.
 
 namespace Kernel.TablesProof
 
+-- The transport proofs use the equations in GrammarDataLiteral. Keep the
+-- grammar, the packed numbers and the two iterations opaque here.
+attribute [local irreducible] grammarTerms ntNames startNames bnf first2? follow2?
+  rulesNats namesLit startsLit firstNats followNats overlapLit extraNats
+
 /-! ## Reading packed sets as the model's sets -/
 
 theorem width_pos : 0 < nLa := Nat.succ_pos _
@@ -186,7 +191,11 @@ variable {rs : List RawRule} {fs ls : List PSet} {extra : List (Nat × Nat)}
 theorem Certificate.in_range (c : Certificate rs fs ls extra) {r : RawRule} (hr : r ∈ rs)
     (s : Nat) (hs : s ∈ r.2) :
     (s % 2 = 0 → s / 2 < nLa) ∧ (s % 2 ≠ 0 → s / 2 < ntNames.length) := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true.mp (List.all_eq_true.mp c.range r hr)).2 s hs
+  have hr' := c.range
+  rw [rulesRanged, List.all_eq_true] at hr'
+  have hsyms := hr' r hr
+  rw [Bool.and_eq_true, List.all_eq_true] at hsyms
+  have h := hsyms.2 s hs
   by_cases h0 : s % 2 = 0
   · rw [ite_eq_left (beq_iff_eq.mpr h0), decide_eq_true_eq] at h
     exact ⟨fun _ => by omega, fun hn => (hn h0).elim⟩

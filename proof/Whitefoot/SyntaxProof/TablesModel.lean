@@ -445,7 +445,8 @@ theorem missing_lt {C x y : Array F2} {n : Nat} (hx : TblOk C n x) (hy : TblOk C
     revert hp hd
     cases (C.getD d.1 F2.empty).has d.2 <;> cases (y.getD d.1 F2.empty).has d.2 <;>
       cases (x.getD d.1 F2.empty).has d.2 <;> decide
-  · exact Bool.and_eq_true.mpr ⟨hy.le c.1 c.2 h1, by rw [h2]; rfl⟩
+  · rw [Bool.and_eq_true]
+    exact ⟨hy.le c.1 c.2 h1, by rw [h2]; rfl⟩
   · simp only [h1, Bool.not_true, Bool.and_false]
 
 /-- A computation whose every step keeps a table of the model's form below a
