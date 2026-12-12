@@ -97,7 +97,8 @@
 # seen at one path, with rustc's incremental cache on (GitHub sets CI=true,
 # which turns it off unless CARGO_INCREMENTAL=1 is set) and with the settings
 # of .github/fast-cargo.toml, which leave out the crate's own ThinLTO. The
-# Windows I/O job sets its own override. The gate uses the profile's defaults.
+# Windows I/O job also disables local ThinLTO for Rust builds. The gate
+# workflow uses the Cargo profile's ThinLTO setting.
 # A machine where bubblewrap cannot make the box fails the job and says
 # why. A build takes at most CARGO_BUILD_JOBS jobs where the runner's service
 # sets it. The jobs `static` and `runtime` keep the runner's own checkout and
