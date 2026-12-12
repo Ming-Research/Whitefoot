@@ -2381,6 +2381,10 @@ theorem supply_own (v : SValuation) {batch : List (String × Option Held)}
     {x : String} {h : Option Held} (hx : batch.lookup x = some h) :
     (v.supply batch).own x = h := by simp [SValuation.supply, hx]
 
+theorem supply_base (v : SValuation) {batch : List (String × Option Held)}
+    {x : String} {w : Owned} (hx : batch.lookup x = some (some (.owned w))) :
+    (v.supply batch).base x = some w := by simp [SValuation.supply, hx]
+
 /-- A fresh independent input takes its actual content. An older
 version of the formal plays no part in this lookup. -/
 theorem supplied_read (v : SValuation) {batch : List (String × Option Held)}
@@ -2414,8 +2418,9 @@ theorem evalNode_supply (v : SValuation) (batch : List (String × Option Held))
     (hn : batch.lookup n.name = none) :
     evalNode σ (v.supply batch) memo tyOf n = evalNode σ v memo tyOf n := by
   have hown : (v.supply batch).own n.name = v.own n.name := by simp [SValuation.supply, hn]
+  have hbase : (v.supply batch).base n.name = v.base n.name := by simp [SValuation.supply, hn]
   unfold evalNode nodeContent
-  rw [hown] <;> rfl
+  rw [hown, hbase] <;> rfl
 
 theorem foldMemo_supply (v : SValuation) (batch : List (String × Option Held))
     (tyOf : String → Option σ.Ty) :

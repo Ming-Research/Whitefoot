@@ -480,8 +480,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
   | .constant name k =>
     a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
-      ∃ p h, a.place (State.constRootName k) = some p ∧ a.store.get? p = some h ∧
-        ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
+      ∃ p w ty folded, a.place (State.constRootName k) = some p ∧ a.store.get? p = some (.owned w) ∧
+        v.base (State.constVersion k) = some w ∧ σ.constant k = some (ty, folded) ∧
+        typedHeld σ (.owned w) ty = true ∧
+        ∀ z, folded = some z → ∃ b s, w = .int b s z
   | .read name root path =>
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
       formalValid st a root = true ∧

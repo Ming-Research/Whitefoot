@@ -223,7 +223,8 @@ read premise of `DerivesSound`.
   literal in a form as its constant.
 - **Names the transfers make.** Each transfer names what it makes by a form
   of its own: a parameter's version at entry `entry x`, a read `valuesFor`
-  makes `v` and the version, a reference parameter's value `&x`, a
+  makes `v` and the encoded version and path (`read v` when an
+  alias occupies the name), a reference parameter's value `&x`, a
   constant's version `K` and the constant, an exit view's roots and
   versions `exit`, and what a join, a header or a call makes the join's,
   header's or call site's name and a space. `State.fresh` keeps an act's
@@ -486,7 +487,8 @@ holds of every state and step the transfers make.
    branch's condition has the truth type. Writes, bindings and call
    returns use `PlaceApart` on the paths specified in “Overlapping
    arguments” (parts L4 and L6). A constant's read finds the constant
-   at its root's place. `Act.formedIn` decides that the names an
+   at its root's place and takes that very content for its base
+   version (`ConstantRoot` below). `Act.formedIn` decides that the names an
    act makes are fresh. `State.fresh` excludes nodes, aliases, reserved
    transfer names and named constants. Each operand must identify a value,
    root or name of the state. A binding declares a new root.
@@ -1332,6 +1334,31 @@ passed, including all ten examples and both overlapping-argument proofs.
 | `ForkEvidence` | One arm omitted a fork fact or carried form although the common nodes agreed. | `joinFormed` checks each fork fact, carried relation with its identity, and choice on every input. Use structural induction on `Fact.same`, `Stated.same`, `Rel.same` and term equality to turn the tests into the two inclusions. The chosen input supplies truth. |
 | `ClauseAccess` | A readable but inaccessible field passed entry and continuation formation. | `EntrySig.formed` and `CallInfo.clausesFormed` check the L7 clauses in their own contexts. The read-map table gives the witnesses for `MapSource`. |
 
+Two more name allocations and the first read of a constant have
+separate controls. [Run 49011969880](https://github.com/Ming-Research/Whitefoot/actions/runs/49011969880/job/150753159502)
+on `d594f690a` failed six assertions in `ReadIdentity` and `ConstantRoot`.
+
+- A temporary named `v` gave its length the reserved name `v length`.
+  `formRef` puts the role first for both helper values. Reading the
+  lower endpoint a second time could give an alias the binder's name
+  `read v lo0`. `madeByTransfer` reserves the alternate read prefix
+  during the header's batch check too.
+- For the constant `N` holding 8, a valuation giving the unused name
+  `K N` the value 7 covered the state before the read. The fresh batch
+  assigned 8 only in `own`, while the version read `base`. Under
+  STATE-3, `constantFormed` checks the declaration's version, its type,
+  and separation from aliases and activation-entry versions. A retained
+  node from another arm must be that same base node. A root already
+  present needs that node already present.
+- For `ValueActsCovered`, use the typed content at the constant's place
+  and the equality with `v.base` in `ActTaken`. L3 gives the declaration
+  and folded value, L4 the placement. For `ActsTaken`, `supply_base`
+  installs the owned content of a fresh version. A previously allocated
+  version uses its existing assignment. `evalNode_supply` preserves
+  both lookup functions on all old names. The positive and negative
+  `ActTaken` proofs in `ConstantRoot` distinguish the assignments 8 and
+  7 with the same store and type.
+
 An ordinary layout query depends on the tag and part count and may
 depend on descriptor contents. At every prefix, the absence of an
 ancestor write preserves the path to that prefix. For a write strictly
@@ -1401,7 +1428,7 @@ when that root is itself a formal referent.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WriteKeepsCovered` (2) | prem `CoversUnder`; prem `ActTaken` (`sameBut`) | prem `CoversUnder`; a write adds no join (`addNode_joins`, `setRoot_joins`) | the written root: prem `Act.formedIn` (typed version), `ActTaken` (`placeUnder`, `WriteGives`, the store's `put`, and for a through write `referenceValid` and the unique active target); apply the selected-path update lemma. For other roots use `ActTaken` (`PlaceApart`), the disjoint observation lemma, `setRoot_rootVer_ne` and `content_sub` under `TransfersExtend` | prem `ActTaken` (`StoreTyped`) | prem `CoversUnder`, `ActTaken` (`sameBut`); `content_sub`; prem `Act.formedIn` (the new version is no entry version) | prem `CoversUnder`; stable transport under `TransfersExtend` with constants preserved by the write | none (`addNode_facts`, `setRoot_facts`) | `TransfersExtend` |
 | `EdgeActsCovered` (2) | prem `CoversUnder`; prem `ActTaken` (a binding: the new root's place; the others: `a' = a`) | prem `CoversUnder`; `addNode_joins`, `setRoot_joins`, `addFact_joins` | a binding: prem `ActTaken` (the store's `put` of the bound value's content, `PlaceApart`); the others: `a' = a`; `content_sub` under `TransfersExtend` | a binding: prem `ActTaken` (`StoreTyped`); the others: prem `CoversUnder`, `addFact_tyOf` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; stable transport with constant agreement for a binding, otherwise `holds_sub`, under `TransfersExtend` | a branch: prem `ActTaken` (the condition holds its truth and has the truth type), laws `row_cmp`, `row_truth`, `row_query`, `truth_variants`; an arm: prem `ActTaken` (its facts hold), `holds_sub`; a counted binder's edge uses `ActTaken` (`HeldAt` for the binder and upper bound), `ValuesForCovered` for the type facts and `ActTaken` for the comparison | `TransfersExtend` |
-| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the store holds it), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`. An extent also needs the formation evidence in `RetainedRead` | `TransfersExtend` |
+| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`. An extent also needs the formation evidence in `RetainedRead` | `TransfersExtend` |
 | `SourceFactsHold` (composition) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
 | `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: prem `EntryArrival` (`InvariantsAtEntry`), `ReadMapMeans`; type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
 | `LocalInvariantHolds` (11) | prem `CoversUnder` | prem `CoversUnder`; `addFact_joins` | prem `CoversUnder`; `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addFact_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | prem `DerivesSound`, `ReadsHeld`, `coversUnder_models` and `ReadMapMeans` for the invariant. The read's type facts use `ValuesForCovered` with `HeldAt` from `heldAt_of_readsHeld` for names distinct from constants | `TransfersExtend` |

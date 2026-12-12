@@ -960,8 +960,8 @@ def spurious := st.addNode (entryVerName (State.constRootName "N")) (.ver .base)
 #guard spurious.WellFormed && covers spurious aN v && contentBad (spurious.perform again) aN v
 #guard !again.formedIn spurious
 
-example : ActTaken cx st other aN aN (.constant "x" "N") := by
-  refine ⟨rfl, ?_, pl (State.constRootName "N"), o 8, rfl, rfl, ?_⟩
+example : ActTaken cx st (other.supply [("K N", some (o 8))]) aN aN (.constant "x" "N") := by
+  refine ⟨rfl, ?_, pl (State.constRootName "N"), u 8, u64, some 8, rfl, rfl, rfl, rfl, rfl, ?_⟩
   · intro node hn _
     change node ∈ ([⟨"x", .val (.read "K N" []), u64⟩,
       ⟨"K N", .ver .base, u64⟩] : List (SNode cx)) at hn
@@ -970,13 +970,21 @@ example : ActTaken cx st other aN aN (.constant "x" "N") := by
     all_goals
       refine ⟨rfl, ?_⟩
       intro h he
-      change some (o 7) = some h at he
+      change some (o 8) = some h at he
       cases he
       rfl
-  · intro ty z hz
-    change some (u64, some (8 : Int)) = some (ty, some z) at hz
+  · intro z hz
     cases hz
     exact ⟨64, false, rfl⟩
+
+example : ¬ ActTaken cx st other aN aN (.constant "x" "N") := by
+  rintro ⟨_, _, p, w, _, _, hp, hw, hb, _⟩
+  change some (pl (State.constRootName "N")) = some p at hp
+  cases hp
+  change some (.owned (u 8) : Held) = some (.owned w) at hw
+  cases hw
+  change some (u 7) = some (u 8) at hb
+  exact absurd hb (by decide)
 
 end ConstantRoot
 

@@ -110,13 +110,16 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
 /-- The root of a named constant. -/
 def constRootName (c : String) : String := "const " ++ c
 
+/-- The version at a constant's root is fixed by its declaration. -/
+def constVersion (c : String) : String := "K " ++ c
+
 -- spec STATE-3 07da4b4908c7ca6a
 /-- A constant's root holds at every point the one version its declaration
 gives, a version with no cases whose content is the constant's value. -/
 def constRoot (st : State σ) (c : String) : State σ :=
   let r := constRootName c
   match st.rootVer r, σ.constant c with
-  | none, some (ty, _) => (st.addNode ("K " ++ c) (.ver .base) ty).setRoot r ("K " ++ c)
+  | none, some (ty, _) => (st.addNode (constVersion c) (.ver .base) ty).setRoot r (constVersion c)
   | _, _ => st
 
 -- spec STATE-2 3c91f8b15918dd0d
@@ -151,9 +154,9 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
     let st := st.addValue name (.ref [target]) ty
     match extent with
     | some e =>
-      let selected := st.unused (name ++ " target")
+      let selected := st.unused ("target " ++ name)
       let st := st.readInto selected root path
-      let len := st.unused (name ++ " length")
+      let len := st.unused ("length " ++ name)
       let st := st.measureRead len selected "len"
       st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation
     | none => st
@@ -581,12 +584,14 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
           u.same a && st.positionsKept d req u u.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
-/-- A reserved read node identifies a version and canonical path.
-An alias can already occupy that spelling without being a node.
-In that case readVer can still reuse the value by structural lookup. -/
+/-- An alias can occupy the canonical spelling without being a node.
+Use a separate reserved prefix for the fresh name in that case.
+In particular a header allocates endpoint aliases before its binder. -/
+def alternateReadName (key : String) := "read " ++ key
+
 def readKey (st : State σ) (ver : String) (p : SPath) : String :=
   let key := versionReadName ver (p.canonical st.canon)
-  if (st.aliases.lookup key).isSome then st.unused ("read " ++ key) else key
+  if (st.aliases.lookup key).isSome then st.unused (alternateReadName key) else key
 
 /-- Materialize one requested store version. An independent observation
 has a fresh name even when another observation used this same root
@@ -1014,7 +1019,8 @@ parameter's version at entry (`entryVerName`), a read `valuesFor` makes, a
 reference parameter's value at entry, a constant's one version, or a root
 or version of an exit's view. -/
 def madeByTransfer (x : String) : Bool :=
-  x.startsWith "entry " || x.startsWith "v " || x.startsWith "&" || x.startsWith "K " || x.startsWith "exit "
+  x.startsWith "entry " || x.startsWith "v " || x.startsWith (alternateReadName "v ") ||
+    x.startsWith "&" || x.startsWith "K " || x.startsWith "exit "
 
 /-- Whether a name is new to a state, of no form a transfer gives what it
 makes by, and not the name of a named const, which a fact reads by that
@@ -1035,6 +1041,20 @@ def versionType (st : State σ) (root : String) (path : SPath) : Option σ.Ty :=
 
 def capturePath (st : State σ) (root : String) (path : SPath) : Bool :=
   (st.versionType root path).isSome && path.subscripts.all st.readsVal
+
+/-- A constant may have been read on another arm. Its node, if
+present, must already be the declaration's typed base version.
+An existing root cannot be repaired by allocating a missing node. -/
+def constantFormed (st : State σ) (k : String) : Bool :=
+  let r := constRootName k
+  let ver := constVersion k
+  (σ.constant k).any fun (ty, _) =>
+    (st.aliases.lookup ver).isNone && !st.has (entryVerName r) &&
+      (st.rootVer r).all (· == ver) &&
+      match st.node? ver with
+      | none => (st.rootVer r).isNone
+      | some ⟨_, .ver .base, actual⟩ => σ.sameTy actual ty
+      | _ => false
 
 def referencePath (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) : Bool :=
   path.subscripts.all st.readsVal && (st.versionType root path).any fun selected =>
@@ -1074,7 +1094,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | _ => false
   | .row name _ args _ => st.fresh name && args.all st.readsVal
   | .measure name x _ => st.fresh name && st.readsVal x
-  | .constant name _ => st.fresh name
+  | .constant name k => st.fresh name && st.constantFormed k
   | .own name _ => st.fresh name
   | .form name root path ty extent =>
     st.fresh name && st.referencePath root path ty &&

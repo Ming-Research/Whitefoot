@@ -241,10 +241,16 @@ structure SValuation where
   took : String → Option Nat
   place : String → Option Place
 
-/-- Supply fresh inputs from the observation that allocated them.
-A failed selection has a slot in the batch and supplies no content. -/
+/-- A fresh name denotes either a value of its own or a base version
+such as the first read of a constant. Only owned contents can supply
+a base version. A failed selection supplies no content. -/
 def SValuation.supply (v : SValuation) (batch : List (String × Option Held)) : SValuation :=
-  { v with own := fun x => (batch.lookup x).getD (v.own x) }
+  { v with
+    own := fun x => (batch.lookup x).getD (v.own x)
+    base := fun x => match batch.lookup x with
+      | none => v.base x
+      | some (some (.owned w)) => some w
+      | some _ => none }
 
 /-- Whether a condition holds under a valuation: each join it names took the
 input it names. -/
