@@ -180,7 +180,7 @@ structure Lowered where
 writes, and the control it ends with changed by `g`. -/
 def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row Pt → Row Pt
   | .read p k => .read p fun h => patchRow f g (k h)
-  | .takeValue p mark k => .takeValue p mark fun h => patchRow f g (k h)
+  | .consume p k mark => .consume p (fun h => patchRow f g (k h)) mark
   | .write p v next => .write p (f p v) (patchRow f g next)
   | .claim p u k => .claim p u fun h => patchRow f g (k h)
   | .outside why => .outside why
@@ -396,7 +396,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
         .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
-      if targetConsumed c p then .takeValue q true rest else .read q rest
+      if targetConsumed c p then .consume q rest true else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       match s.map fun s => srcValue s hs with

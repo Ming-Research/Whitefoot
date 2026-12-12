@@ -842,12 +842,10 @@ def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState 
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
 /-- The concrete access realizes one static access, with the entry store
-used for the subscript bounds and the control's destination for OP-12.
-The ownership events give ordinary accesses. A one-word claim [SHARE-3]
-cannot realize a write, which records any reference it binds [REF-1]. -/
+used for the subscript bounds and the control's destination for OP-12. -/
 def accessMatches (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dest : Option Place)
     (a : Access) (s : SAccess Ty) : Bool :=
-  !a.claim && a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
+  a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dest == some a.place) &&
     s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act)
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
@@ -1299,12 +1297,17 @@ def nodeAt? (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query 
     | some st0, some node => some ({ tc, pr := pr fn, body := b, node := j, counted := countedAt b j }, st0, node)
     | _, _ => none
 
-/-- Whether a step's own actions are its node's: its row's accesses and its
-control, judged against the state `st0` on entry to the node. -/
+/-- Whether a step's own actions are its node's accesses and control,
+judged against the state `st0` on entry to the node. A claim records no
+reference binding, so it cannot write the binding of a reference formed
+by this node [REF-1, SHARE-3]. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+  let accs := RowEvent.accesses evs
+  (accs.all fun a => !a.claim ||
+    !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x)) &&
+    accessesMatch c.tc val st act ctl.pendingDest accs (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
 /-- Whether what a step leaves is what its node gives: the references it

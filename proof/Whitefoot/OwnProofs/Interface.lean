@@ -563,7 +563,7 @@ def RowEventsAgree : Prop :=
     frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames) b f.act
       ctl.pendingDest.toList ctl.releasedPlaces o = true
 
-/-! ## Block D, parts 4 to 6
+/-! ## Block D, the row and its obligations
 
 A row has one access per instruction before its finish. A write and its
 possible binding are one transition. The event list therefore has two
@@ -579,11 +579,11 @@ inductive RowAdvance {P : Type} (r : StrandReach) :
       (ha : a = ({ kind := .read, place := p.redirectBy r.redirect } : Access))
       (hd : a.defined s r.holding = true) (hg : s.get? a.place = some v) :
       RowAdvance r (.read p k) s a [.access a none] (k v) s
-  | takeValue {p : Place} {mark : Bool} {k : Held → Row P} {s : Store} {a : Access} {v : Held} {t : Store}
+  | consume {p : Place} {k : Held → Row P} {mark : Bool} {s : Store} {a : Access} {v : Held} {t : Store}
       (ha : a = ({ kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } : Access))
       (hd : a.defined s r.writeHolding = true) (hg : s.get? a.place = some v)
       (hp : s.put a.place none = some t) :
-      RowAdvance r (.takeValue p mark k) s a [.access a (if mark then some v else none)] (k v) t
+      RowAdvance r (.consume p k mark) s a [.access a (if mark then some v else none)] (k v) t
   | write {p : Place} {v : Held} {next : Row P} {s : Store} {a : Access} {t : Store}
       (ha : a = ({ kind := .write, place := p.redirectBy r.redirect } : Access))
       (hd : a.defined s r.writeHolding = true) (hp : s.put a.place (some v) = some t) :
@@ -698,37 +698,64 @@ def RowAccess.Keeps {d : RowContext C P Ty} (x : RowAccess d) (w : RowSelection 
 
 end
 
+/-! ### Part 2 (#1010), the entry case -/
+
+/-- A reference whose selection fits on entry still fits when places are
+exempted, including a pending destination [REF-4, WIN-1, OP-12]. -/
+def HeldFitsWithHoles : Prop :=
+  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (s : Store) (holes : List Place)
+    (b : Body Ty) (x : String) (v : Held),
+    heldFits tc s [] b x v = true → heldFits tc s holes b x v = true
+
 /-! ### Part 4 (#921), the facts the row establishes -/
 
+/-- Each live own-mode binding fits its declared type after the row, apart
+from the pending destination [OWN-17, WIN-1, OP-12]. -/
 def RowLiveFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     liveFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList d.output = true
 
+/-- Entry targets of reference parameters reached by the effect row retain
+their declared shapes outside the pending destination [FN-1, EFF-1, REF-4]. -/
 def RowEntryTargetsFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     entryTargetsFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList = true
 
+/-- Each argument temporary present after the row has its self-tail
+parameter's mode and shape [FN-1, FN-10]. -/
 def RowTemporariesFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     temporariesFit d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList = true
 
+/-- Only live owners, argument temporaries and places owed release hold
+release work in this frame, and its pending destination holds none
+[OWN-17, FN-10, STOR-3, OP-12]. -/
 def RowOwnersLive : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ownersLive d.store d.b d.f.act d.ctl.pendingDest.toList d.ctl.releasedPlaces d.output = true
 
+/-- After the row, different parameters' effect paths remain apart where
+one writes, including the next activation's arguments [EFF-5, FN-10]. -/
 def RowEntriesApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     rowsApartHeld d.store d.b d.f.act = true
 
+/-- Reached entry references and reference argument temporaries select
+parts of the declared referent or element type [TYPE-8, REF-4, FN-10]. -/
 def RowEntriesTyped : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     entriesTyped d.R.tc d.store (d.R.rootTy d.st.frames) d.b d.f.act = true
 
+/-- A valid output holder with no binding record in this row was already
+present with the same description on entry [REF-1, REF-2]. -/
 def RowEntryHolder : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ h ∈ d.output.holders, h.invalid = none →
     ¬ BindsRoot (.binding d.f.act h.name) d.events → h ∈ d.input.holders
 
+/-- The last binding of a valid output holder establishes its selection,
+bounds, existence and trace validity, with shape and type required at the
+row boundary [REF-1, REF-2, REF-4, OP-4]. -/
 def RowLastBinding : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty), x.Matched → x.Survives h →
@@ -737,6 +764,9 @@ def RowLastBinding : Prop :=
 
 /-! ### Part 5 (#922), survival in the analysis implies survival at this access -/
 
+/-- If the analysis keeps a holder valid, a matching access after its
+last binding invalidates neither a selected place nor its range path
+[REF-2, REF-4, OP-12]. -/
 def RowInvalidationSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
@@ -745,19 +775,15 @@ def RowInvalidationSound : Prop :=
 
 /-! ### Part 6 (#923), preservation under an access that ends no selection -/
 
+/-- A non-invalidating access after the holder's last binding keeps the
+same selection and its bounds, existence and validity, with shape and
+type required at the row boundary [REF-1, REF-2, REF-4, WIN-1]. -/
 def RowSelectionKept : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d h x.before x.prior w → x.Keeps w →
     RowSelected d h x.after (x.prior ++ x.added) w
-
-/-- An entry fit also holds when the control's pending destination is
-exempt. This covers a row with no access at all. -/
-def HeldFitsWithHoles : Prop :=
-  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (s : Store) (holes : List Place)
-    (b : Body Ty) (x : String) (v : Held),
-    heldFits tc s [] b x v = true → heldFits tc s holes b x v = true
 
 /-! ## Edges and waiting frames -/
 

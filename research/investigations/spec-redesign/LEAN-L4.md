@@ -69,11 +69,11 @@ it only through its statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
-| 2 (item 1010, parallel candidate for item 924), the skeleton | `OwnProofs/RowSteps.lean` | `rowEventsAgree_of_obligations` derives `RowEventsAgree` from the statements below in `OwnProofs/Interface.lean` | parts 4 to 6 |
+| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the ten statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
 | 3 (item 920), the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowEntryHolder` and `RowLastBinding` | B's |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
-| 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access, and `HeldFitsWithHoles` relaxes the entry fit at a pending destination | part 5 supplies `RowAccess.Keeps` at each use |
+| 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5 supplies `RowAccess.Keeps` at each use |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
 `RowContext`. Each `RowAccess` carries a path from the actual start and the
@@ -81,6 +81,9 @@ execution from the next instruction to the given finish. The access index
 counts the accesses in the prefix, so an accompanying reference binding
 does not shift the index. `RowAccess.matched` identifies the static event
 and offset, with the valuation and store on entry used for matching.
+The constructor `Row.consume` takes the place, continuation and an optional
+update mark (default `false`). Ordinary rows still use `.consume p k`.
+Patterns that handle both kinds of consumption use `.consume p k mark`.
 
 For each valid output holder, `rowSelected_at_finish` follows those prefixes
 whose suffix contains no binding of the holder. On entry, part 4 gives
@@ -91,6 +94,8 @@ value, targets, range base and static location, with bounds and existence in
 the current store and validity in the trace so far. The fit and typed
 positions are required at the end, where the output shapes are available.
 An access-free row uses the entry fit with the pending destination exempt.
+`heldFitsWithHoles` proves this relaxation by induction on the fuel of
+`fitsF`, including fields, variant payloads and occupied window slots.
 The implication leaves `RowEventsAgree` open until all its premises are proved.
 
 What part 3 needs beside its premises: that a realized run
@@ -429,8 +434,9 @@ not a transfer's (`frameChecks`, finding kind `RowEventsAgree`), which
 construct table must give of the code it lowers a program to, and what the
 statements read of code:
 
-- each step of a running frame makes its node's ordinary accesses, with
-  no one-word claim [SHARE-3] in their place. Each is at a place a
+- each step of a running frame makes its node's accesses. A claim [SHARE-3]
+  cannot stand for a write to a reference binding formed by this node.
+  Each access is at a place a
   location of the node's access selects with each subscript below its base's
   `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
   and an update's marked consumption is at its destination [OP-12].
@@ -992,10 +998,15 @@ agreed on entry. On `0ecbbbecd` (run 48952448933) the checks below passed.
   claim. Both change the reference from `&x` to `&y`, and the valid output
   holder is absent from the input holders. The claim records no binding.
   It previously realized the row, contradicting `RowEntryHolder`.
-  A claim is a one-word cell operation [SHARE-3]. No ownership event
-  specifies a claim, so `accessMatches` now refuses one in place of an
-  ordinary access. The changed run first fails realization at function 0
-  node 2. The ordinary write records the binding and realizes the row.
+  The changed run first fails realization at function 0 node 2. The
+  ordinary write records the binding and realizes the row. Only a claim
+  at the whole binding of a reference the node forms can hide that
+  formation [REF-1]. Accordingly `stepActs` checks the concrete place
+  against this activation's bindings named by `Ev.boundRefs` (a plain
+  reference, a range or a selection). Other claims still undergo the usual
+  access and control checks. The control `claimValue` uses a claim to
+  change an owned scalar from 1 to 2, where there is no binding record
+  to require. This checks the scope of the L4 premise only.
 - `undeclaredOnReturn` initializes an undeclared `x` with a heap aggregate
   and returns in the same node. All program premises previously held.
   The step realizes its node and leaves `x` live with release work, but

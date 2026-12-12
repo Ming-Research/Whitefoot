@@ -116,7 +116,7 @@ theorem own_execRow_extends {P : Type} (r : StrandReach) (row : Row P) :
     split at h <;> first
       | exact (ih _ _ _ _ _ _ h).elim fun more hm => ⟨_, hm.trans (List.append_assoc _ _ _)⟩
       | cases h
-  | takeValue p mark k ih =>
+  | consume p k mark ih =>
     intro s acc s' evs c h
     simp only [execRow] at h
     split at h <;> first
@@ -147,7 +147,7 @@ satisfies `Q`. -/
 inductive RowFinishes {P : Type} (Q : Control P → Prop) : Row P → Prop
   | read (p : Place) (k : Held → Row P) : (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.read p k)
   | consume (p : Place) {mark : Bool} (k : Held → Row P) :
-      (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.takeValue p mark k)
+      (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.consume p k mark)
   | write (p : Place) (v : Held) (next : Row P) : RowFinishes Q next → RowFinishes Q (.write p v next)
   | claim (p : Place) (update : Held → Option Held) (k : Held → Row P) :
       (∀ h, RowFinishes Q (k h)) → RowFinishes Q (.claim p update k)

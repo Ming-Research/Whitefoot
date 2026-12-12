@@ -130,14 +130,12 @@ the value a row computes is that row's result value, a function of what it
 read. -/
 inductive Row (P : Type) where
   | read (p : Place) (k : Held → Row P)
-  | takeValue (p : Place) (updateTarget : Bool) (k : Held → Row P)
+  /-- Only the first argument taken by an in-place update is marked [OP-12]. -/
+  | consume (p : Place) (k : Held → Row P) (updateTarget : optParam Bool false)
   | write (p : Place) (v : Held) (next : Row P)
   | claim (p : Place) (update : Held → Option Held) (k : Held → Row P)
   | outside (why : String)
   | finish (c : Control P)
-
-/-- Consume a place outside the first argument of an in-place update. -/
-abbrev Row.consume {P : Type} (p : Place) (k : Held → Row P) : Row P := .takeValue p false k
 
 /-- A program's code: its entry point, and the row at each point for an
 activation. The row does not see the store. -/
@@ -209,7 +207,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
     match a.defined s r.holding, s.get? a.place with
     | true, some h => execRow r (k h) s (acc ++ [.access a none])
     | _, _ => .stuck "a read of a place that does not exist, holds no value or does not admit it"
-  | .takeValue p updateTarget k, s, acc =>
+  | .consume p k updateTarget, s, acc =>
     let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget }
     match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
     | true, some h, some s' =>
