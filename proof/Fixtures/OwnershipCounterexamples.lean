@@ -5221,9 +5221,11 @@ def pageBaseLen (l : Lowered) : Option Nat := do
 #eval expectEq "page base with no change" (pageBaseLen (pageAfterRebind "a")) (some 1)
 #eval expectEq "page base after rebinding" (pageBaseLen (pageAfterRebind "b")) (some 2)
 
-/-- The loop gives cur a cover. Its entry length is two. The first
-formation shortens it to one before the second takes a prefix. -/
-def sliceAfterShortening (hi : Nat) : Lowered :=
+/-- The loop gives cur a cover. Its length on entry to node 4 is two.
+Shorten it to one, take a prefix, then optionally replace that prefix.
+The fixture's facts are checked at node 4 only. -/
+def sliceAfterShortening (hi : Nat) (again : Bool) : Lowered :=
+  let last : List (Ev T) := if again then [.formRange "view" (via "cur") 0 1] else []
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("more", "bool", .own),
         ("cur", "Range<u64>", .ref), ("view", "Range<u64>", .ref)],
@@ -5232,7 +5234,7 @@ def sliceAfterShortening (hi : Nat) : Lowered :=
         nd [.init "more" (.leaf (lit (bool true)))] [2],
         nd [.formRange "cur" (B "a") 0 2] [3],
         nd [.branch (B "more")] [4, 7],
-        nd [.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") 0 hi] [5],
+        nd ([.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") 0 hi] ++ last) [5],
         nd [.formRange "cur" (B "a") 0 1] [6],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "more", "cur", "view"]]] [8],
@@ -5240,13 +5242,22 @@ def sliceAfterShortening (hi : Nat) : Lowered :=
     facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")), (0, .leLen 1 (B "a")),
       (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
 
-#guard premisesHold (sliceAfterShortening 1) && premisesHold (sliceAfterShortening 2)
-#guard coveredAt (sliceAfterShortening 2) 0 4 "cur"
-#guard factsHoldAt (sliceAfterShortening 2) (· == 4)
-#eval expectEq "shortened range, common prefix" (checkRun (sliceAfterShortening 1)).findings []
-#eval expectEq "shortened range, longer prefix" (checkRun (sliceAfterShortening 2)).findings []
-#guard rangeLenAfter (sliceAfterShortening 1) (0, 4) "view" == some 1
-#eval expectEq "length of the longer prefix" (rangeLenAfter (sliceAfterShortening 2) (0, 4) "view") (some 2)
+/-- Inspect the binding check separately from the machine. The machine's
+`take` returns one element for both requests, even the one past the end. -/
+def shorteningChecks (hi : Nat) (again : Bool) : Option (Bool × Option String) := do
+  let l := sliceAfterShortening hi again
+  guard (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4))
+  guard (rangeLenAfter l (0, 4) "view" == some 1)
+  let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
+  return (boundRefsHeld c id m.store f.act a node.evs store, firstUnrealized l)
+
+#eval expectEq "shortened range, common prefix" (shorteningChecks 1 false) (some (true, none))
+#eval expectEq "shortened range, longer prefix" (shorteningChecks 2 false)
+  (some (false, some "function 0 node 4: what it leaves"))
+#eval expectEq "legal prefix rebound" (shorteningChecks 1 true) (some (true, none))
+#eval expectEq "longer prefix rebound" (shorteningChecks 2 true)
+  (some (false, some "function 0 node 4: what it leaves"))
 
 /-! ## The subscript cell a reference formation uses
 
