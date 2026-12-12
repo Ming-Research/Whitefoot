@@ -1215,12 +1215,9 @@ proofs confirm it or correct it.
    primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
    `joinLive`, the holders' joins) and then for each case of `evStep` as a
    composition of them, so that a change of which events invalidate needs no
-   new argument: `live ⊆ scope`; and every holder target is rooted at a
-   declared binding, a reference parameter's target or a constant (from
-   `callsTyped`: a formation's place has a type). Where the proof needs a
-   target free of `.deref`, no premise gives it: `stepTy` types a referent
-   step below any place. The proof finds whether it needs that, and a
-   condition for it comes with an instance.
+   new argument. Each live binding is in scope. Each holder target's known
+   steps are free of `.deref`, whatever the root (see “Two backedges”
+   below). The edge statement takes no `callsTyped`.
 3. On an edge, the state on entry holds live only what the state after the
    node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
    The converse is needed only by the conjunct block H adds to the invariant
@@ -1267,6 +1264,42 @@ proofs confirm it or correct it.
    between two machines that owe a step (`capturedThenOwed`) and across a
    scope-exit step for the references its own node formed; and every waiting
    frame keeps every symbol.
+
+### Two backedges (#926)
+
+`EdgeKeepsAgreement` quantifies over a store and a trace independently of
+any run. In `proof/Fixtures/OwnershipCounterexamples.lean`, `rebindEdge`
+checks `accepted`, `programFormed` and the self-backedge, then compares
+`frameAgrees` at its source's output and destination's input for a single
+store and trace. The reference `r` holds a reference to the constant `Y`.
+
+* In `rebindAtEntry`, a parameter originally naming `X` is rebound to `Y`
+  on the backedge to node 0. The entry state alone still selects `X`.
+  This is a function body with a parameter. `StartAgrees` concerns the
+  machine's parameterless entry.
+* In `rebindAcrossRoots`, the paths entering node 1 are `X` and `X^`.
+  The store holds a reference to `Y` at `X`. The referent step selects
+  `Y`, outside the common prefix's cover `X.**`. This is a model input.
+  [TYPE-7] excludes a referent step on a constant, and [REF-1] and [OWN-7]
+  replace a step through a reference variable with the path it names.
+  `stepTy` alone passes the type through a referent step.
+
+The `proof` runs compare the same instances. Each pair gives the output
+then the input. The guards on the first two revisions check the observed
+pairs. The last two revisions have identical guards for the intended result.
+
+| Commit | Run | Model | Entry | Across roots |
+| --- | --- | --- | --- | --- |
+| `3a7013716` | 48962780920 | As merged from #818 with the other blocks' changes | true, false | true, false |
+| `04352472d` | 48963211335 | Only `References.lean` from #816 added | true, true | true, false |
+| `2face2364` | 48963208810 | Also check the written steps of reference bindings in `nodeFormed` | true, true | accepted, fails program form |
+| `9a2951e05` | 48963647342 | Both trial changes removed | agreement guard failed | program form guard failed |
+
+The second trial checks `formRef`, `formRange` and `selectRef` with
+`writtenSteps`. A leading referent step through a reference variable is
+consumed by resolution. No step left after it may be a referent step. The
+positive control rebinds `r` through `r^` and keeps agreement. The trials
+establish the behavior of these instances only.
 
 ## Instances found before block F's proofs
 
