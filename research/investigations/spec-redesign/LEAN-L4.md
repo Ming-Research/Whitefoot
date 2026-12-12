@@ -1931,6 +1931,13 @@ and the transfer consumes every slot in the parameter range. This argument
 also covers the entry return, which ends execution without checking the
 activation for owners.
 
+Writing the results in order preserves the reserved bindings of each
+caller after every write. The pending queue holds releases and end-of-life
+steps without receivers. The transfer in this view uses a jump, so it never queues a
+frame drop. The single running strand excludes host production. Host
+termination ends the execution, and the stack invariant applies only
+while it runs.
+
 Item 1038 proves `HandleCount.invariant_of_reached` by induction on successful
 steps. Until host termination, the outstanding count for every identity,
 even an absent one, equals its multiplicity in the store plus its multiplicity

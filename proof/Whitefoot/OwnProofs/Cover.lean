@@ -105,7 +105,7 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act
 and the row check on the location selecting its place. -/
 theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
-    {val : Valuation} {store : Store} {act : ActId} {dest : Option Place} {as : List Access}
+    {val : Valuation} {store : Store} {act : ActId} {dest : List Place} {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
     (hm : accessesMatch c.tc val store act dest as (nodeAccesses c st node.evs) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
