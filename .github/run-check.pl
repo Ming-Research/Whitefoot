@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# One owned process group for a heavy command and all nested Make targets.
+# One host lock for a heavy command, with separate groups for parallel stages.
 # Perl and POSIX are already used by CI and available on the supported hosts.
 use strict;
 use warnings;
@@ -24,9 +24,12 @@ if (!defined $row && $ARGV[0] eq '--budget-verdict') {
     budget_verdict($ARGV[1]);
 }
 my $label = shift;
+my $stage_group = delete $ENV{WHITEFOOT_CHECK_STAGE_GROUP};
 my $lock = $ENV{WHITEFOOT_CHECK_LOCK_DIR} // "/tmp/whitefoot-check-$<.lock";
+my $stage_groups = "$lock/stages";
 my $owner_pid = $$;
 my $owns_lock = 0;
+my $child;
 sub read_file {
     my ($path) = @_;
     open my $file, '<', $path or return '';
@@ -54,11 +57,25 @@ if (($ENV{WHITEFOOT_CHECK_OWNER} // '') eq $recorded
     exit 75;
 }
 END {
-    if ($owns_lock && $$ == $owner_pid) {
-        unlink "$lock/pid", "$lock/command";
-        rmdir $lock;
+    if ($$ == $owner_pid) {
+        if ($stage_group && !$owns_lock && $child) {
+            rmdir "$stage_groups/$child";
+        }
+        if ($owns_lock) {
+            rmdir "$stage_groups/$_" for registered_stage_groups();
+            rmdir $stage_groups;
+            unlink "$lock/pid", "$lock/command";
+            rmdir $lock;
+        }
     }
 }
+sub registered_stage_groups {
+    opendir my $groups, $stage_groups or return ();
+    my @groups = grep { /^[1-9][0-9]*$/ } readdir $groups;
+    closedir $groups;
+    return @groups;
+}
+my $owns_group = $owns_lock || $stage_group;
 $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
 # Builds and the test pool keep Cargo's and the test harness's own default,
 # every processor available to this process, unless the caller names fewer:
@@ -90,11 +107,17 @@ $SIG{HUP} = sub { $cancelled //= 129 };
 $SIG{PIPE} = sub { $cancelled //= 141 };
 $| = 1;
 print "== START $label (limit ${limit}s): @ARGV ==\n";
-my $child = fork;
+$child = fork;
 defined $child or die "fork check: $!\n";
 if ($child == 0) {
     $SIG{INT} = $SIG{TERM} = $SIG{HUP} = $SIG{PIPE} = 'DEFAULT';
-    if ($owns_lock) {
+    if ($stage_group && !$owns_lock) {
+        # Register before leaving the owner's process group. Cancellation can
+        # then reach this command through either the launcher's group or its own.
+        mkdir $stage_groups, 0700 or -d $stage_groups or die "create stage registry: $!\n";
+        mkdir "$stage_groups/$$", 0700 or die "register stage process group: $!\n";
+    }
+    if ($owns_group) {
         defined setpgid(0, 0) or die "create check process group: $!\n";
         $ENV{WHITEFOOT_CHECK_PGID} = $$;
     }
@@ -104,10 +127,20 @@ if ($child == 0) {
     exec { $ARGV[0] } @ARGV;
     die "execute check: $!\n";
 }
-my $group = $owns_lock ? $child : $ENV{WHITEFOOT_CHECK_PGID};
+my $group = $owns_group ? $child : $ENV{WHITEFOOT_CHECK_PGID};
 setpgid($child, $child) if $owns_lock;
 defined $group && $group =~ /^\d+$/ or die "missing owned check process group\n";
 my ($status, $completed);
+my $left_children;
+sub signal_group {
+    my ($signal) = @_;
+    my $alive = kill $signal, -$group;
+    # Signal the launcher first so it cannot keep starting stages during stop.
+    if ($owns_lock) {
+        $alive += kill $signal, -$_ for registered_stage_groups();
+    }
+    return $alive;
+}
 while (1) {
     my $now = clock_gettime(CLOCK_MONOTONIC);
     if (!defined $status) {
@@ -117,28 +150,29 @@ while (1) {
             $completed = $now;
         }
     }
-    if (defined $status && $owns_lock && kill(0, -$group)
+    my $children_alive = defined $status && $owns_group && !defined $stopping && signal_group(0);
+    if ($children_alive
         && $now - $completed >= 0.5 && !defined $cancelled) {
         warn "== $label left child processes after command exit ==\n";
+        $left_children = 1;
         $cancelled = ($status & 127) ? 128 + ($status & 127) : ($status >> 8) || 1;
     }
     $cancelled //= 124 if $now - $started >= $limit;
     if (defined $cancelled && !defined $stopping) {
         $stopping = $now;
         warn "== STOP $label: ", ($cancelled == 124 ? 'deadline exceeded' : 'interrupted'), " ==\n";
-        # A nested wrapper is inside the owned group. Ignore our own TERM;
-        # the top-level owner stays outside, reaps, and releases the lock.
+        # Deadlines and external interrupts stop the entire owned command.
+        # A parallel stage's leftover children fail only that stage.
         $SIG{TERM} = 'IGNORE';
-        kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock;
-        kill 'TERM', -$group;
+        kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock && !$left_children;
+        signal_group('TERM');
     }
     if (defined $stopping && $now - $stopping >= $kill_after) {
-        kill 'KILL', -$group;
+        signal_group('KILL');
         waitpid($child, 0) if !defined $status;
         last;
     }
-    last if defined $status && !defined $stopping
-        && (!$owns_lock || !kill(0, -$group));
+    last if defined $status && !defined $stopping && !$children_alive;
     if ($now >= $next_report) {
         printf "== RUNNING %s: %.0f s, child %d, group %d ==\n", $label, $now - $started, $child, $group;
         $next_report = $now + 30;

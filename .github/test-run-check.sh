@@ -13,7 +13,7 @@ set -eu
 runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_CHECK_STAGE_GROUP WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
 # The final verdict reads the CI event, the workflow's name and the ref, and
 # this test itself runs in CI, in a push to main and in nightly.yml's run among
 # them: no case may inherit the event it runs in. Every case that runs the
@@ -759,7 +759,11 @@ case "$stage_label" in
         echo native-ok
         ;;
     windows-corpus-build)
-        if [ "$timeout_program" = yes ]; then exec sleep 30; fi
+        if [ "$timeout_program" = yes ]; then
+            trap '' TERM
+            echo "$BASHPID" > "$WINDOWS_TEST_PROGRAM_PID"
+            exec sleep 30
+        fi
         if [ "$fail_programs" = yes ]; then exit 17; fi
         if [ "$orphan_native" = yes ]; then
             for ((attempt = 0; attempt < 500; attempt++)); do
@@ -823,6 +827,7 @@ PAYLOAD
         test ! -e "$dir/lock"
     }
     export timeout_program=no orphan_native=no WINDOWS_TEST_ORPHAN_PID="$dir/stage-orphan.pid"
+    export WINDOWS_TEST_PROGRAM_PID="$dir/program.pid"
     for example in 'no no 0 0 0' 'yes no 1 1 0' 'no yes 17 0 17' 'yes yes 1 1 17'; do
         set -- $example
         export fail_native=$1 fail_programs=$2 WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-$1-$2"
@@ -838,6 +843,7 @@ PAYLOAD
     # alone cannot detect the leak when its own command ends.
     export fail_native=no fail_programs=no orphan_native=yes WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-orphan"
     run_windows_join ordinary
+    cat "$log"
     grep -Fx "native exit 1, programs exit 0" "$log"
     test "$status" -eq 1
     grep -q '^== windows-image-imports left child processes after command exit ==$' "$log"
@@ -848,10 +854,25 @@ PAYLOAD
     run_windows_join timeout
     test "$status" -ne 0
     grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
+    gone "$WINDOWS_TEST_PROGRAM_PID"
     if grep -q 'windows-corpus-build' "$WHITEFOOT_TIME_BUDGET_RECORD.programs"; then exit 1; fi
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-timeout.log" 2>&1
     test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
+
+    # Cancel the owner while the program stage is active in its own group.
+    # Its command ignores TERM, so the owner's KILL must reach that group.
+    export WINDOWS_TEST_PROGRAM_PID="$dir/interrupt.pid" WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-interrupt"
+    WHITEFOOT_CHECK_KILL_AFTER=0 \
+        perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/ordinary.sh" > "$dir/interrupt.log" 2>&1 &
+    owner=$!
+    appears "$WINDOWS_TEST_PROGRAM_PID"
+    kill -TERM "$owner"
+    status=0
+    wait "$owner" || status=$?
+    test "$status" -eq 143
+    gone "$WINDOWS_TEST_PROGRAM_PID"
+    test ! -e "$dir/lock"
 }
 
 # The final verdict fails on an overrun only on main: in a push to main, and in

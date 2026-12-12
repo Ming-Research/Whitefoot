@@ -352,8 +352,8 @@ jobs:
             WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
             COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
 
-      # Both chains start after image construction and run under this step's
-      # lock and process group. Each stage keeps its own status and timing.
+      # Both chains start after image construction and share this step's lock.
+      # Each stage owns its command group and keeps its own status and timing.
       - name: Run native and program checks together
         id: windows-checks
         run: |
@@ -364,7 +364,8 @@ jobs:
             cat > "$scratch/$1.sh"
           }
           stage() {
-            perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
+            WHITEFOOT_CHECK_STAGE_GROUP=1 \
+              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
           }
 
           # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
