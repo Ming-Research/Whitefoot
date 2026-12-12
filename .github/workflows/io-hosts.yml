@@ -347,6 +347,7 @@ jobs:
             choco install make --yes --no-progress
           fi
           make --version
+          echo "Make workers: $NUMBER_OF_PROCESSORS"
           make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
             WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
             COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
