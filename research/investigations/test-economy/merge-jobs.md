@@ -122,6 +122,43 @@ largest job was 245 s in the narrower rounds and 246 s in the wider
 ones. This calculation assumes no contention change and predicts no
 particular speedup.
 
+### CPU of the longest job
+
+For each of the 48 rounds above, match its longest job to the Actions
+log by run ID and job name. The engine's machine label for these jobs
+is `github`. Read Linux's model name or Windows's processor name in the
+log instead. The 7763, 9V74 and 9V45 are EPYC, the others Xeon.
+Use the inner `== END` times for build and tests, including the driver
+links with the Windows cases. Subtract both from that job's duration
+to get other time, including Windows native probes. Take medians of the
+three components separately, rounding to 0.01 s. These distributions
+condition on being the longest job. They cannot tell how often a CPU
+was assigned or its effect on identical work.
+
+| I/O and sanitizers | Job | CPU | Rounds | Job min / median / max s | Build s | Tests s | Other s |
+|---|---|---|---:|---:|---:|---:|---:|
+| neither | unit | 9V74 | 4 | 336 / 402 / 440 | 223.95 | 157.30 | 17.11 |
+| neither | unit | 8573C | 3 | 359 / 406 / 434 | 230.63 | 144.08 | 16.48 |
+| neither | unit | 8370C | 3 | 421 / 423 / 446 | 225.63 | 179.56 | 16.32 |
+| neither | unit | 7763 | 19 | 372 / 414 / 451 | 239.15 | 171.77 | 14.82 |
+| neither | unit | 6975P-C | 2 | 325 / 326 / 327 | 183.40 | 116.04 | 26.57 |
+| neither | unit | 6973P-C | 1 | 374 / 374 / 374 | 222.26 | 136.21 | 15.53 |
+| neither | receipts | 9V74 | 1 | 384 / 384 / 384 | 145.24 | 215.84 | 22.92 |
+| both | unit | 8573C | 2 | 428 / 431 / 434 | 250.54 | 168.56 | 11.91 |
+| both | unit | 7763 | 1 | 397 / 397 / 397 | 213.51 | 172.44 | 11.05 |
+| both | Windows | 9V74 | 4 | 383 / 406.5 / 425 | 239.82 | 53.58 | 105.25 |
+| both | Windows | 9V45 | 1 | 356 / 356 / 356 | 193.10 | 45.15 | 117.75 |
+| both | Windows | 8573C | 1 | 389 / 389 / 389 | 231.69 | 51.06 | 106.25 |
+| both | Windows | 8370C | 1 | 493 / 493 / 493 | 307.14 | 68.02 | 117.84 |
+| both | Windows | 7763 | 5 | 455 / 480 / 497 | 304.65 | 65.09 | 106.66 |
+
+In 34 of the 35 rounds led by unit, build and tests alone reached
+300 s. The [exception](https://github.com/Ming-Research/Whitefoot/actions/runs/48038832657/job/147382867509)
+took 182.25 + 113.32 = 295.57 s before other time. Of the 12 led by
+Windows, eight reached 300 s for just the build, cases and links,
+including four whose build alone reached 300 s. Splitting off setup
+or native probes alone cannot meet the target for those eight.
+
 ## Where the time went on edd13ac61f22
 
 These are existing Actions logs, in seconds. The December 10 gate
