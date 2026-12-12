@@ -479,19 +479,17 @@ statements read of code:
   gives (`stepLeaves`); every reference it holds or passes is selected with
   the same bound (`locHolds`). The bound is [OP-4]'s and [REF-4]'s, which the
   part that models OP-4 gives where the state's facts hold (`ProvesHolds`):
-  - every reference it writes into a whole root is a binding of the step's
-    own activation and is one of three: a reference variable an event of the
-    node binds, which a location the variable is bound to selects in the
-    store before the step; a self-tail call's argument temporary, which
-    matches both the argument's static locations and its selection at
-    capture, including any earlier rebinding in the row, or a reference the
-    step read or consumed and writes unchanged at a transfer's node alone
-    (`refBindsMatch`).
-  - a self-tail call's argument temporary of a reference argument holds
-    exactly what the run-time resolution of the argument's place selects in
-    the store the step leaves (`tailArgsHeld`, `resolvePlace`) [REF-1,
-    FN-10]: a location may be one a join gave for an edge the run did not
-    take, so it alone does not fix the reference, as for a formation;
+  - every reference the step writes into a whole root belongs to its own
+    activation (`refBindsMatch`). A reference variable bound by an event
+    matches one of its locations in the store before the step. A self-tail
+    argument temporary matches both the argument's static locations and
+    its selection at capture, including any earlier rebinding in the row.
+    Only a transfer may copy a reference the step read or consumed unchanged.
+  - after the row, each self-tail reference temporary holds the selection
+    recorded for it in that row (`tailArgsHeld`) [REF-1, FN-10]. A join
+    can give the argument locations from both edges. The binding at capture
+    determines which selection the run passed, including an empty range's
+    base.
   - each reference variable an event of the node binds holds, after the
     step, a reference that one of the locations it is bound to selects in the
     store before the step, and that is exactly what the run-time resolution
@@ -1426,11 +1424,10 @@ reference, "Block D's entry holders and live owners" below) is on main, so
    transcribed case's run changed (`unclean`): a value holds no reference
    [EXEC-1], so the value a formed node's assignment displaces or exchange
    moves records none, and the clause is not asked of it.
-3. A self-tail call's argument temporary of a reference argument holds
-   exactly what the run-time resolution of the argument's place selects
-   (`tailArgsHeld` in `stepLeaves`): the first step of
-   `otherBranchTemporary` not realized is the tail call's, what node 4 of `f`
-   leaves, and `joinedTailRef` still runs clean.
+3. A self-tail reference temporary holds exactly what the argument's place
+   selects at capture (`refBindMatches` and `tailArgsHeld` in `stepLeaves`).
+   The first unrealized step of `otherBranchTemporary` is the tail call at
+   node 4 of `f`, and `joinedTailRef` still runs clean.
 4. Conjunct 9 of the invariant holds the argument temporaries' targets and a
    range's base outside the activation as it holds the entry targets
    (`passedRefsOutside`): the stores of `proof/Fixtures/Interface.lean` that
@@ -1747,8 +1744,10 @@ above distinguishes the nested order in this comparison.
 The same run let `transferAsExit` realize every step. It changed only the
 transfer's control, to an empty scope exit along an ordinary successor.
 The transferred parameter was present at function 1 node 2, whose state
-held it dead. Both trials disallow a transfer in the events matching a
-scope-exit control. The first unrealized step is now function 1 node 1.
+held it dead. The transfer is already its node's only event, as
+`nodeFormed` requires. Both trials also disallow a transfer in the events
+matching a scope-exit control (`controlMatches`). The first unrealized
+step is now function 1 node 1.
 This preserves the cleanup *before* a transfer and its jump to entry
 ([FN-10], `releasingTransfer`). It also supplies the non-transfer hypothesis
 of `RowEventsAgree` without borrowing the release theorem's graph premises.
@@ -1981,7 +1980,11 @@ temporary, the remaining records are the preceding events, newest first.
 variable there and uses its incoming value if the row has left it alone.
 Between reading that variable and writing the temporary, the call only
 writes other argument temporaries, whose names are reserved. A later
-rebinding cannot change the selection. To check that boundary,
+rebinding cannot change the selection. At the end of the row, `tailArgsHeld`
+compares the temporary with its own recorded selection. It starts with no
+incoming binding for the temporary, so a previous capture cannot supply
+the record. Resolving the source again in the final store would instead
+see a later rebinding. To check that boundary,
 `rebindAtCapture false false` captures first and then rebinds `r`.
 It tests the shared premises alone, since `tailCallsTransfer` separately
 excludes that order for release.

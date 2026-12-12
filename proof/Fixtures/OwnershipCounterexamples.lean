@@ -3089,7 +3089,7 @@ target a binding of its own activation. `k` stays in scope to the return, so
 that the entry target holds a `u64` at every later step and each of them
 realizes its node (`fitsIn`). A reference the step read is now written
 unchanged only at a transfer's node (`refBindMatches`), and a tail call's
-temporary holds what its argument's place names (`tailArgsHeld`), so the tail
+temporary keeps the selection recorded at capture (`tailArgsHeld`), so the tail
 call's step is the first not to realize its node; and the frame invariant now
 holds a temporary's targets outside its activation (`passedRefsOutside`), so
 the frame does not agree at the transfer's node. -/
@@ -3195,14 +3195,12 @@ def copiedTailRange : Lowered :=
 on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
 `p`. The run takes the first edge, so `r` holds `main`'s `x`.
 `otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
-place the other edge would have bound, `main`'s `y`. A tail call's temporary
-takes a reference that one of its argument's locations selects
-(`refBindMatches`), and after the join `r` has both locations, so the clause
-alone admitted the step; the temporary now holds what the argument's place
-names in the store the step leaves (`tailArgsHeld`), `main`'s `x`, so the tail
-call's step is the first not to realize its node. Every frame agrees
-throughout: the clause is owed to REF-1, and no statement about the frames'
-agreement is false of the run. -/
+place the other edge would have bound, `main`'s `y`. Both locations are
+possible after the join. `refBindMatches` checks the selection of `r` at
+capture, `main`'s `x`, and `tailArgsHeld` checks that the temporary keeps it.
+The tail call is the first step that fails realization. Every frame still
+agrees throughout, so only the check of the argument detects this violation
+of REF-1. -/
 
 /-- `main` calls `f(true, &x, &y)`; `f` binds `r` to `&p^` or `&q^` and
 transfers to `f(false, &r^, &q^)`. -/

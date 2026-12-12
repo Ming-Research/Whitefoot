@@ -1059,19 +1059,20 @@ def Held.sel? : Held → Option Sel
   | .range b es => some (.elems b es)
   | _ => none
 
-/-- The binding visible after a row prefix, read newest first. A reference
-write records its binding immediately after its access (`RowEvent.ofWrite`).
-A whole write or consumption with no such record hides any older binding. -/
-def rowSelection (st : Store) (r : Root) : List RowEvent → Option Sel
-  | [] => (st.root? r).bind Held.sel?
+/-- The binding visible after a row prefix, read newest first. Use `initial`
+only if the row has left the root alone. A reference write records its
+binding immediately after its access (`RowEvent.ofWrite`). A whole write
+or consumption with no such record hides any older binding. -/
+def rowSelection (r : Root) (initial : Option Sel) : List RowEvent → Option Sel
+  | [] => initial
   | .refBind q ts base :: rest =>
-    if q != r then rowSelection st r rest else
+    if q != r then rowSelection r initial rest else
     match ts, base with
     | [p], none => some (.one p)
     | _, some b => some (.elems b ts)
     | _, _ => none
   | .access a _ :: rest =>
-    if a.writes && a.place == ⟨r, []⟩ then none else rowSelection st r rest
+    if a.writes && a.place == ⟨r, []⟩ then none else rowSelection r initial rest
 
 /-- The run-time resolution of a written place [REF-1]. The leading referent
 step reads the binding visible at this point in the row. A captured index is
@@ -1081,7 +1082,8 @@ def resolveInRow (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
-      let start := rowSelection st (.binding act r) earlier
+      let root := Root.binding act r
+      let start := rowSelection root ((st.root? root).bind Held.sel?) earlier
       rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
@@ -1109,8 +1111,8 @@ function that formed or received it [REF-3]. A reference variable must
 match its locations after the binding event [REF-1]. A self-tail argument
 temporary must match both its static locations and the actual selection of
 its argument [FN-10]. The argument reads its reference variable after any
-earlier rebinding in this row. Only a transfer may copy a
-reference the step read or consumed unchanged. -/
+earlier rebinding in this row. Only a transfer may copy a reference the
+step read or consumed unchanged. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (earlier : List RowEvent)
     (r : Root) (ts : List Place) (base : Option Place) : Bool :=
@@ -1194,28 +1196,20 @@ def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
        | none => true)
     | _, _ => false
 
-/-- Whether, after a step whose node makes a self-tail call, each argument
-temporary of a reference argument holds exactly what the run-time resolution
-of the argument's place selects (`resolvePlace`, `Held.selects`): an argument
-passes the reference its place names [REF-1, FN-10]. A location of the
-argument may be one a join gave a reference variable for an edge the run did
-not take, so the location alone (`refBindMatches`) does not fix the
-reference, as it does not fix a formation's (`boundRefsHeld`). The place is
-resolved in the store `store` the step leaves, as a call's argument is read
-where its row has run: a reference variable an event of the node binds
-before the call holds its new reference there, and only scope exits, which
-make no access, follow a tail call in the nodes the construct table builds. A
-node with no tail call has nothing to hold. -/
-def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) : Bool :=
+/-- Each self-tail reference temporary must still hold the selection recorded
+for it in this row [REF-1, FN-10]. `refBindMatches` resolves the source at
+capture, before any later rebinding. A temporary needs its own new record
+even when the incoming value would select the same places. -/
+def tailArgsHeld (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
   match tailCallArgs c st0 evs with
   | some (_, args) =>
+    let rev := rows.reverse
     (List.range args.length).all fun i =>
       match args[i]? with
-      | some (.ref p) =>
-        (match store.root? (.binding act (tempName "arg" i)) with
-         | some h => (resolvePlace c.tc c.body val store act p).any h.selects
-         | none => false)
+      | some (.ref _) =>
+        let r := Root.binding act (tempName "arg" i)
+        (store.root? r).any fun h => (rowSelection r none rev).any h.selects
       | _ => true
   | none => true
 
@@ -1463,7 +1457,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     transferLeaves c st store act node.evs &&
     fitsAfter c store act st0 node.evs ctl.pendingDest.toList &&
     retFits c ctl &&
-    tailArgsHeld c val store act st0 node.evs
+    tailArgsHeld c store act st0 node.evs evs
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
 node: its own actions are the node's (`stepActs`), and what it leaves is
