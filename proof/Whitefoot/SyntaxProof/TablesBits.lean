@@ -68,7 +68,7 @@ theorem testBit_foldl_or {α : Type} (l : List α) (f : α → Nat) (m k : Nat) 
   | nil => simp
   | cons x xs ih =>
     rw [List.foldl_cons, ih, Nat.testBit_or]
-    simp [or_assoc, List.exists_mem_cons]
+    simp [or_assoc]
 
 /-- The bits of a fold that ors `f x` in where `c x` holds. -/
 theorem testBit_foldl_ifor {α : Type} (l : List α) (c : α → Bool) (f : α → Nat) (m k : Nat) :
@@ -80,9 +80,9 @@ theorem testBit_foldl_ifor {α : Type} (l : List α) (c : α → Bool) (f : α �
     rw [List.foldl_cons, ih]
     by_cases hc : c x = true
     · rw [ite_eq_left hc, Nat.testBit_or]
-      simp [hc, or_assoc, List.exists_mem_cons]
+      simp [hc, or_assoc]
     · rw [ite_eq_right hc]
-      simp [hc, List.exists_mem_cons]
+      simp [hc]
 
 /-- Two booleans that imply each other are equal. -/
 theorem bool_eq_of {a b : Bool} (h1 : a = true → b = true) (h2 : b = true → a = true) : a = b := by

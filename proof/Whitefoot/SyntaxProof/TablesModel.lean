@@ -57,14 +57,8 @@ theorem empty_le (g : F2) : F2.empty.le g :=
   le_of (fun h => by rw [empty_eps] at h; cases h) (fun i h => by rw [empty_one] at h; cases h)
     (fun i j h => by rw [empty_two] at h; cases h)
 
-theorem epsilon_eps : F2.epsilon.eps = true := rfl
-
-theorem epsilon_one (i : Nat) : F2.epsilon.one.testBit i = false := Nat.zero_testBit i
-
 theorem epsilon_two (i j : Nat) : T2 F2.epsilon i j = false := by
   simp only [T2, F2.epsilon, F2.empty, getD_replicate, ite_self, Nat.zero_testBit]
-
-theorem single_eps (i : Nat) : (F2.single i).eps = false := rfl
 
 theorem single_one (i k : Nat) : (F2.single i).one.testBit k = decide (i = k) := by
   simp only [F2.single, bit, Nat.one_shiftLeft, Nat.testBit_two_pow]
@@ -166,10 +160,7 @@ theorem cat_le {f f' g g' : F2} (hf : f.le f') (hg : g.le g') : (f.cat g).le (f'
 /-- Each set of one table lies in the same nonterminal's set of another. -/
 def TblLe (x y : Array F2) : Prop := ∀ a, (x.getD a F2.empty).le (y.getD a F2.empty)
 
-theorem tblLe_refl (x : Array F2) : TblLe x x := fun a => le_refl' _
-
-theorem tblLe_trans {x y z : Array F2} (a : TblLe x y) (b : TblLe y z) : TblLe x z :=
-  fun i => le_trans' (a i) (b i)
+theorem tblLe_refl (x : Array F2) : TblLe x x := fun _ => le_refl' _
 
 theorem symSet_le {x y : Array F2} (h : TblLe x y) (s : ISym) : (symSet x s).le (symSet y s) := by
   cases s with
@@ -196,13 +187,13 @@ theorem SetWF.row_lt {f : F2} (hf : SetWF f) {i j : Nat} (h : T2 f i j = true) :
   rw [getD_of_ge f.two (by rw [hf.size]; exact hi) 0, Nat.zero_testBit] at h
   cases h
 
-theorem empty_wf : SetWF F2.empty :=
-  ⟨by simp [F2.empty], fun k h => by rw [empty_one] at h; cases h,
-    fun i j h => by rw [empty_two] at h; cases h⟩
+theorem empty_wf : SetWF F2.empty := by
+  refine ⟨by simp [F2.empty], ?_, ?_⟩
+  · simp [empty_one]
+  · simp [empty_two]
 
 theorem epsilon_wf : SetWF F2.epsilon :=
-  ⟨by simp [F2.epsilon, F2.empty], fun k h => by rw [epsilon_one] at h; cases h,
-    fun i j h => by rw [epsilon_two] at h; cases h⟩
+  ⟨empty_wf.size, empty_wf.one, empty_wf.two⟩
 
 theorem single_wf {i : Nat} (hi : i < nLa) : SetWF (F2.single i) :=
   ⟨by simp [F2.single, F2.empty],
@@ -454,9 +445,8 @@ theorem missing_lt {C x y : Array F2} {n : Nat} (hx : TblOk C n x) (hy : TblOk C
     revert hp hd
     cases (C.getD d.1 F2.empty).has d.2 <;> cases (y.getD d.1 F2.empty).has d.2 <;>
       cases (x.getD d.1 F2.empty).has d.2 <;> decide
-  · have := hy.le c.1 c.2 h1
-    simp [this, h2]
-  · simp [h1]
+  · exact Bool.and_eq_true.mpr ⟨hy.le c.1 c.2 h1, by rw [h2]; rfl⟩
+  · simp only [h1, Bool.not_true, Bool.and_false]
 
 /-- A computation whose every step keeps a table of the model's form below a
 bound and only adds strings settles within the strings the bound can add. -/
@@ -563,6 +553,10 @@ theorem splits_sub {α : Type} : ∀ (l : List α) (sr : α × List α), sr ∈ 
       exact List.mem_cons.2 (Or.inr hx)
     · exact List.mem_cons.2 (Or.inr (splits_sub ys sr h x hx))
 
+-- Keep unification from computing the actual start indices when matching
+-- the initial table against the one in follow2?.
+attribute [local irreducible] startNames ntNames ntIndex
+
 /-- The model's `FOLLOW_2` settles below a table that holds `SOURCE_END`
 twice for each start production and is closed under every lowered rule,
 given `FIRST_2` below a table. -/
@@ -645,6 +639,7 @@ theorem follow_bounded (CF CL : Array F2) (hF : TblLe first2 CF)
           exact hs
         · exact hacc.le a
   have h0 := hinit startNames (fun s h => h) _ (replicate_ok CL)
+  unfold follow2?
   exact fixpoint_settles followStep CL ntNames.length hstep tableFuel _ h0 (missing_lt_fuel CL _)
 
 /-! ## The arms -/

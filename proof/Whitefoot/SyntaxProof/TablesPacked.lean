@@ -33,9 +33,10 @@ theorem getK_eq {α : Type} : ∀ (l : List PSet) (i : Nat) (k : PSet → α), g
 
 theorem symK_eq {α : Type} (w : Nat) (tbl : List PSet) (s : Nat) (k : PSet → α) :
     symK w tbl s k = k (symP w tbl s) := by
-  by_cases h : (s % 2 == 0) = true
-  · simp only [symK, symP, h, if_true, forceP_eq]
-  · simp only [symK, symP, h, if_false, getK_eq]
+  unfold symK symP
+  split
+  · exact forceP_eq _ _
+  · exact getK_eq _ _ _
 
 theorem seqK_eq {α : Type} (w : Nat) (tbl : List PSet) :
     ∀ (l : List Nat) (k : PSet → α), seqK w tbl l k = k (seqP w tbl l)
@@ -305,7 +306,7 @@ theorem headsGo_testBit (w t : Nat) :
     · subst hin
       by_cases hr : rowAt w t i = 0
       · simp [hr]
-      · simp [hr, Nat.testBit_or, Nat.testBit_two_pow]
+      · simp [hr, Nat.testBit_or]
     · have h1 : (if (rowAt w t n == 0) = true then acc else acc ||| 2 ^ n).testBit i = acc.testBit i := by
         split
         · rfl
@@ -433,7 +434,7 @@ structure PWF (w : Nat) (p : PSet) : Prop where
   spread : p.spread = spreadUpTo w p.one w
   heads : ∀ i, p.heads.testBit i = true ↔ ∃ j, j < w ∧ p.two.testBit (w * i + j) = true
 
-theorem PWF.row_lt {w : Nat} {p : PSet} (hp : PWF w p) {i j : Nat} (hj : j < w)
+theorem PWF.row_lt {w : Nat} {p : PSet} (hp : PWF w p) {i j : Nat} (_hj : j < w)
     (h : p.two.testBit (w * i + j) = true) : i < w := by
   have h1 := lt_of_testBit_of_lt hp.two h
   apply Nat.lt_of_not_le
@@ -459,6 +460,7 @@ theorem single_pwf {w i : Nat} (hw : 0 < w) (hi : i < w) : PWF w (PSet.single w 
   refine ⟨?_, Nat.two_pow_pos _, (spread_single hw hi).symm, fun k => by simp [PSet.single]⟩
   apply lt_of_bits
   intro k hk
+  change (2 ^ i : Nat).testBit k = true at hk
   rw [Nat.testBit_two_pow, decide_eq_true_eq] at hk
   exact hk ▸ hi
 
@@ -542,21 +544,6 @@ theorem cat_pwf {w : Nat} {f g : PSet} (hw : 0 < w) (hf : PWF w f) (hg : PWF w g
       · exact Or.inl (Or.inr ⟨he, j, hj, h⟩)
       · exact Or.inr ⟨⟨j, hj, by rw [Nat.testBit_or]; exact hm⟩, ho⟩
 
-theorem symP_pwf {w : Nat} (hw : 0 < w) {tbl : List PSet} (htbl : ∀ a, PWF w (tbl.getD a PSet.none)) (s : Nat)
-    (hs : s % 2 = 0 → s / 2 < w) : PWF w (symP w tbl s) := by
-  unfold symP
-  split
-  · rename_i h
-    exact single_pwf hw (hs (by simpa using h))
-  · exact htbl _
-
-theorem seqP_pwf {w : Nat} (hw : 0 < w) {tbl : List PSet} (htbl : ∀ a, PWF w (tbl.getD a PSet.none)) :
-    ∀ l : List Nat, (∀ s ∈ l, s % 2 = 0 → s / 2 < w) → PWF w (seqP w tbl l)
-  | [], _ => epsilon_pwf w
-  | s :: rest, h =>
-    cat_pwf hw (symP_pwf hw htbl s (h s (List.mem_cons.2 (Or.inl rfl))))
-      (seqP_pwf hw htbl rest fun s' hs' => h s' (List.mem_cons.2 (Or.inr hs')))
-
 theorem unpackL_pwf (w : Nat) : ∀ l : List Nat, (unpackL w l).all (ranged w) = true →
     ∀ a, PWF w ((unpackL w l).getD a PSet.none)
   | [], _, a => by simp [unpackL]; exact none_pwf w
@@ -568,8 +555,8 @@ theorem unpackL_pwf (w : Nat) : ∀ l : List Nat, (unpackL w l).all (ranged w) =
     | zero =>
       rw [unpackL, List.getD_cons_zero]
       have hr := h.1
-      simp only [ranged, mkPSet, Bool.and_eq_true, decide_eq_true_eq] at hr
-      exact mkPSet_pwf hr.1 hr.2
+      rw [ranged, Bool.and_eq_true] at hr
+      exact mkPSet_pwf (of_decide_eq_true hr.1) (of_decide_eq_true hr.2)
     | succ a =>
       rw [unpackL, List.getD_cons_succ]
       exact unpackL_pwf w rest h.2 a
