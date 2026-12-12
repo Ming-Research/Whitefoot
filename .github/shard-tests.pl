@@ -37,6 +37,29 @@ my $usage = "usage: shard-tests.pl unit I/N CARGO | corpus walk-I/N CARGO | corp
 my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path';
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
 my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
+
+# These tests read kernel_corpus::corpus(), or the active and draft pair
+# runs in pinned_repairs::harness. Each initializer is shared per process.
+my @corpus_readers = qw(
+    driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
+    driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
+    driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
+    driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
+    driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
+    driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
+    driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
+    driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
+    driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
+);
+my @repair_readers = qw(
+    driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
+    driver::pinned_repairs::every_relation_reason_has_a_repair_pair
+);
+
 my @corpus_targets = ('--bins', '--test', '*');
 my @runner = ('--config', q{target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']});
 my @times = ('-Z', 'unstable-options', '--report-time');
@@ -301,6 +324,29 @@ sub self_test {
         qr/selects none/, 'a shard past the test count');
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
+
+    # A shuffled listing with a new repair test and a lookalike of a corpus
+    # reader. Missing readers must stop even the parts that do not run them.
+    my @repairs = (@repair_readers, 'driver::pinned_repairs::another::test');
+    my @ordinary = ("$corpus_readers[0]_extra", @names);
+    my @listed = reverse (@repairs, @ordinary, @corpus_readers);
+    for my $reader ($corpus_readers[0], $repair_readers[0]) {
+        $listing_of{'--lib'} = [@listed, $reader];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/\Q$reader\E' is listed twice/, 'duplicate reader');
+    }
+    $listing_of{'--lib'} = \@listed;
+    {
+        local $ENV{SELF_TEST_REPORT_SHORT} = 1;
+        dies_with(sub { run_unit('cargo', 1, 4, $runner) }, qr/selected \d+ tests, libtest reported/, 'missing reader result');
+    }
+    {
+        local $ENV{SELF_TEST_FAILURE} = 1;
+        check(run_unit('cargo', 2, 4, $runner) == 101, 'repair part keeps the failing status');
+    }
+    for my $reader (@corpus_readers, @repair_readers) {
+        $listing_of{'--lib'} = [grep { $_ ne $reader } @listed];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/missing reader '\Q$reader\E'/, 'renamed reader');
+    }
 
     # Corpus: the walk, receipt and ledger tests named in full, and a longer
     # name that merely contains the walk's.
