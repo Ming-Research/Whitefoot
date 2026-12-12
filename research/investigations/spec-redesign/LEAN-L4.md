@@ -2417,6 +2417,22 @@ the controls. The trial `separateTransfer` rejects both composite rows
 and accepts every transcribed case in `labeled`. These runs predate the
 shared fixes.
 
+#### Two calls with one resume point (#931)
+
+Does a witness found by searching all the caller's nodes identify the
+call that pushed the callee? In `CallAliasing` the caller node is chosen
+after the access. Two calls of the same function can have different
+written paths and the same resume point. Compare the search with checking
+the node from which the machine actually took the call step, using the
+same current store, valuation and accesses in both checks.
+
+Run each branch unchanged, then change only the reference passed by the
+first call and its entry copy, as in `otherBranchCall`. Require an actual
+external write at the callee's entry in all three runs. If the search
+accepts a write covered only by the untaken branch, it cannot establish
+the link to the actual invocation. A disagreement on an unchanged call
+would also rule out using the proposed check without further investigation.
+
 #### Agreed corrections and integration checks (#931)
 
 Use each correction once, checking the merged definitions against the

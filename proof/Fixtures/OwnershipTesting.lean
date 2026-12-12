@@ -279,19 +279,29 @@ def runPremises (L : Lowered) : Bool :=
     r.exit == some 0 && r.machine.record && !races r.machine.trace && realizedThroughout r &&
     (r.of "CapturesKept").isEmpty
 
+/-- Does this caller node resume here and cover the write in the current store? -/
+def nodeCovers (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
+    (back : Bool) (node : Node T) : Bool :=
+  (node.succ.contains g.point.2 || (back && node.back == some g.point.2)) &&
+    match node.evs.getLast?.bind Ev.callee with
+    | some (fn, ws) => fn == f.point.1 && ws.any fun w =>
+      (selPlaces cells (valOf vals g.act) m.store g.act w).any (·.covers q)
+    | none => false
+
 /-- All possible caller nodes in CallAliasing, checking the successor alone
 or allowing the same backedge as controlMatches. -/
 def callerCovers (L : Lowered) (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
     (back : Bool) : Bool :=
   match L.prog[g.point.1]? with
-  | some b =>
-    b.nodes.any fun node =>
-      (node.succ.contains g.point.2 || (back && node.back == some g.point.2)) &&
-        match node.evs.getLast?.bind Ev.callee with
-        | some (fn, ws) => fn == f.point.1 && ws.any fun w =>
-          (selPlaces cells (valOf vals g.act) m.store g.act w).any (·.covers q)
-        | none => false
+  | some b => b.nodes.any (nodeCovers m vals f g q back)
   | none => false
+
+/-- The accesses quantified over in CallAliasing. -/
+def externalWrites (f : Frame Pt) (evs : List RowEvent) : List Place :=
+  (RowEvent.accesses evs).filterMap fun a =>
+    match a.place.root with
+    | .binding act _ => if a.writes && act != f.act then some a.place else none
+    | _ => none
 
 /-- Agreement before the step, the two searches for each external write,
 and failures in the exact stack suffix of SuspendedFramesAgree after the
@@ -302,13 +312,8 @@ def waitingAt (L : Lowered) (pt : Pt) : Option (Bool × List (Bool × Bool) × L
   let (_ :: g :: rest) := st.frames | none
   let .ok store evs ctl := execRow st.reach (L.rowAt pt f.act) m.store [] | none
   let before := stackChecks L vals m st.frames st.frames [] [] none
-  let searches := (RowEvent.accesses evs).filterMap fun a =>
-    match a.place.root with
-    | .binding act _ =>
-      if a.writes && act != f.act then
-        some (callerCovers L m vals f g a.place false, callerCovers L m vals f g a.place true)
-      else none
-    | _ => none
+  let searches := (externalWrites f evs).map fun q =>
+    (callerCovers L m vals f g q false, callerCovers L m vals f g q true)
   let after := stackChecks L vals (m.afterRow st.id store evs) st.frames (g :: rest)
     (ctl.pendingDest.toList ++ f.dest.toList) [] (some f)
   return (before.isEmpty, searches, after.map Prod.snd)
@@ -383,6 +388,46 @@ def otherBranchCall : Lowered :=
 #guard runPremises otherBranchCall && cleanRun otherBranchCall
 #guard exactArgument otherBranchCall (0, 5) 0 == some (false, false)
 #eval expectEq "other branch's argument" (waitingAt otherBranchCall (1, 0)) (some (true, [(false, false)], []))
+
+/-- Take the same join as joinedCall, with r naming x. The two calls
+resume at node 8. Only the call at node 7 declares a write to y. -/
+def sharedResume (viaR : Bool) : Lowered :=
+  let b := joinedCall.prog.getD 0 {}
+  let nodes := b.nodes.take 5 ++ [
+    nd [.branch (B "c")] (if viaR then [6, 7] else [7, 6]),
+    nd [.call 1 [.ref (via "r")] [via "r"] none false] [8],
+    nd [.call 1 [.ref (B "y")] [B "y"] none false] [8],
+    nd [.scopeExit [["x", "y", "c", "r"]]] [9],
+    nd [retStatus 0] []]
+  { prog := joinedCall.prog.set 0 { b with nodes := nodes } }
+
+def wrongAtSharedResume : Lowered :=
+  { sharedResume true with patch := otherBranchCall.patch.map fun (_, changeRow) => ((0, 6), changeRow) }
+
+/-- Step from the specified call to the callee. For each external write
+compare a witness anywhere in the caller with one at that call. -/
+def coversFromCall (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
+  let (before, vals) ← arrival L pt
+  let (_, caller) ← rootFrame before
+  let b ← L.prog[caller.point.1]?
+  let site ← b.nodes[caller.point.2]?
+  let m ← pick L {} before
+  let (st, f) ← rootFrame m
+  let _ :: g :: _ := st.frames | none
+  guard (g.act == caller.act && g.point.1 == caller.point.1 && f.act != g.act)
+  let .ok _ evs _ := execRow st.reach (L.rowAt f.point f.act) m.store [] | none
+  let now := stepVals L m vals
+  return (externalWrites f evs).map fun q =>
+    (callerCovers L m now f g q true, nodeCovers m now f g q true site)
+
+#guard runPremises (sharedResume true) && cleanRun (sharedResume true)
+#guard runPremises (sharedResume false) && cleanRun (sharedResume false)
+#eval expectEq "call via r" (coversFromCall (sharedResume true) (0, 6)) (some [(true, true)])
+#eval expectEq "call on y" (coversFromCall (sharedResume false) (0, 7)) (some [(true, true)])
+#guard runPremises wrongAtSharedResume && cleanRun wrongAtSharedResume
+#guard exactArgument wrongAtSharedResume (0, 6) 0 == some (false, false)
+#eval expectEq "write through the substituted argument at a shared resume point"
+  (coversFromCall wrongAtSharedResume (0, 6)) (some [(false, false)])
 
 /-- The join receives x. Rebind r to y before passing it in the same node. -/
 def rebindAndCall : Lowered :=
