@@ -12,6 +12,11 @@ namespace Probe.MemberSteps
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas
 
+-- The finite-prefix proof must supply the last premise from the other three alone.
+example (places : MemberPlacesStable) (ordinary : MemberStepTransfers)
+    (join : MemberJoinTransfers) : TakenMemberStepsDefined :=
+  takenMemberStepsDefined_of places ordinary join (memberPrefixesMatch_of places ordinary join)
+
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
 the exclusion of other members' roots. -/
