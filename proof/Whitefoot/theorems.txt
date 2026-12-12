@@ -172,7 +172,7 @@ GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
-StartAgrees L4 open
+StartAgrees L4 proved startAgrees
 EdgeKeepsAgreement L4 open
 
 # #927 OwnProofs/Exits.lean
