@@ -3973,7 +3973,9 @@ passed with two controls, each `(true, [], true, true)`: the word assigned
 its own value, and the assignment with no reference into the ring. So the
 finding needed both the changed word and the held reference. Main has
 since added `layoutTyped` to `callsTyped` (item 923's corrections), which
-asks a field step for a struct, and these instances were removed.
+asks a field step for a struct, and these instances were removed. The
+first row's expectation now asks only that `refArgsApart` is among the
+premises missed, and the check `proof` keeps the four call instances.
 
 So a proof in the current store needs more than the selection lemmas. It
 has to carry, for each live call, that no `writes` entry place of the
@@ -3984,7 +3986,10 @@ needs a lemma about `judgeSteps` position by position for paths of one
 root, the entries of the caller's own row for paths of two reference
 parameters, the bounds of each path in the store the row leaves, and a
 second argument for measure entries from the accesses of `pop`. None of
-this was proved here.
+this was proved here. It would be a statement that no write of a live
+call lands on a descriptor word, kept by an induction over every kind of
+step. Decision `lean-model-leaves-references-to-descriptor-words-out`
+records that form as refused for the frame invariant.
 
 The alternative is to state the cover against the store the calling row
 left. EFF-5 of the draft gives each index of a substituted path its value
