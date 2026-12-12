@@ -882,11 +882,12 @@ binding, whose type has drop where `scopeExitRejections` gives nothing
 [PROV-6]; a displaced value's type has drop wherever `targetJudgment` says
 `displaces` [WIN-4]; a covered field's where `coveredRejection` gives nothing
 [PROV-7]; and for a consumed operand `useLeaf` gives no rejection only where
-`consumeRejection` gives none, so every type of `leftBehind` has drop, the
-types `siblingReleases` lists before its last are `leftBehind`'s, and its
-last is the excepted owner's node. This is the statement as it stands: the
-specification amendment the owner chose narrows its exception, and the last
-step changes with it.
+`consumeRejection` gives none, so every type of `leftBehind` has drop. Show
+membership in `leftBehind` for the types before the last entry of
+`siblingReleases`. Their order can differ for nested fields (see #927
+below). The last entry is the excepted owner's node. The specification
+amendment the owner chose narrows the current statement's exception,
+and the last step changes with it.
 
 `HeaderSummaryConverges`:
 Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
@@ -1217,7 +1218,9 @@ formations, merged since the trial (`evTyped`, a conjunct of `callsTyped`),
 asks that a formation's place, a range formation's base and a selection's
 place have a type (`Body.placeTy`), which a place rooted at an object's state
 or at a binding the body does not declare has not, and only those three
-events and a reference parameter bind a holder (`Ev.boundRefs`).
+events and a reference parameter bind a holder (`Ev.boundRefs`). This
+argument covers the declaration at the root. For the position of the
+referent step, see `deadReferent` in #927 below.
 
 Not tried in a run by block E: that every edge keeps liveness (a binding live
 after a node is live on entry to each node its edges reach), which `leftInArm`
@@ -1247,6 +1250,114 @@ where the existing checks require a different representation. A second,
 independent question is whether a self transfer can realize a scope exit to
 an ordinary successor. Change only its control on a graph with that edge and
 check agreement at that successor and which step first fails realization.
+
+#### What the runs showed
+
+With the ordinary lowering and no patch, `rebuildFromField` moves the
+only field of `h` into a new value of `h`. At node 2 the pairs (pending
+count, frame agrees) were `[(1, true), (0, false)]`, with `premisesHold` and
+`realizedThroughout` true (`b9750e136`, [proof](https://github.com/Ming-Research/Whitefoot/actions/runs/48962711151)).
+In `Whitefoot/Realizes.lean`, `siblingReleases` ends with the original
+binding, even for an empty remainder. The fixture's `evRow` writes the new
+value before `nodeRow` hands the list to the machine. A pending release
+carries a place and a walk. `pendingStep` in `Interpreter.lean` uses `release` in
+`Objects.lean`, which reads and clears what is there at that step. Thus the
+new and the old owner cannot share that place while the release is due.
+
+The [expanded comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48963439976)
+at `fd5cd8cb8` used the same lowering. The numbers below are object indices
+in handle-end order. The expected order follows [WIN-3] and [STOR-3].
+
+| Case | Store in the same row | Store in the following row |
+| --- | --- | --- |
+| Only field | Frame disagreement after release | Clean exit |
+| Two replacements, each reusing the box and changing the handle | No normal exit, `RowsKeepHandles` at node 4 and frame disagreement with releases due | Clean exit, 0, 1, 2 |
+| Move `h.0.0`, leave handles in `h.0.1` and `h.1`, install another pair | No normal exit, `RowsKeepHandles` at node 8 and frame disagreement with releases due | Clean exit, 1, 0, 2, 3 instead of 0, 1, 2, 3 |
+
+The third row isolates a second fault even with separate owners.
+`siblingReleases` listed every outer sibling before descending. Both trials
+descend at the field's own position between the earlier and later siblings,
+also for a payload, keeping the owner's node last. Only the struct example
+above distinguishes the nested order in this comparison.
+
+The same run let `transferAsExit` realize every step. It changed only the
+transfer's control, to an empty scope exit along an ordinary successor.
+The transferred parameter was present at function 1 node 2, whose state
+held it dead. Both trials disallow a transfer in the events matching a
+scope-exit control. The first unrealized step is now function 1 node 1.
+This preserves the cleanup *before* a transfer and its jump to entry
+([FN-10], `releasingTransfer`). It also supplies the non-transfer hypothesis
+of `RowEventsAgree` without borrowing the release theorem's graph premises.
+
+#### Keeping the old value separate
+
+* **Move the remainder.** In `f60c4682f` the lowering consumed the old
+  root after the field, wrote its remainder to a temporary named by the
+  event and binding, and used that root for every remaining release.
+  The access list and the proof of the walks followed the new places.
+  The ordinary `fieldMove` still returned 42 and passed the trace check,
+  but failed `RowsKeepHandles` at node 2
+  ([proof](https://github.com/Ming-Research/Whitefoot/actions/runs/48963890954)).
+  That premise asks for a complete typed value in a release temporary.
+  Checking for a vacancy exactly at the moved path and type fit elsewhere
+  removed the finding in `67a515b99`
+  ([proof](https://github.com/Ming-Research/Whitefoot/actions/runs/48963893424)).
+  Both builds also failed on indentation in `Fixtures/LoweringWalks.lean`.
+  With that fixed, [proof passed](https://github.com/Ming-Research/Whitefoot/actions/runs/48964342013)
+  at `29aeaed50`, including the stores in one row and the deliberately
+  wrong walk on the emptied root, redirected to the temporary. This trial
+  predates #816. Its remapping would also need checking against the new
+  `NodropNeverReleased`, which identifies the final place via
+  `siblingReleases` itself.
+* **Carry the result.** In `6f67b3d87` the graph stores the right side in a
+  fresh typed binding, finishes the old releases and moves the result to
+  the complete binding on the next row. The proposed `nodeFormed` checks
+  the moving event itself and its suffix for a whole write to that owner.
+  The checker still accepts the original assignment. The three premature
+  stores fail node form at nodes 1, 4 and 8 respectively.
+  [Proof passed](https://github.com/Ming-Research/Whitefoot/actions/runs/48964344527)
+  with `[(1, true), (0, true)]` at the boundary in `stagedRebuild`. All
+  three staged runs exited with status 0, no findings, `releasedOnce`
+  true and end orders `[]`, `[0, 1, 2]` and `[0, 1, 2, 3]`. The ordinary
+  move and `walkOnShell` used their original checks.
+
+Prefer carrying the result. It costs a binding and another row where
+the owner is reused. It needs no new access for an ordinary move, partial
+value type check in `RowsKeepHandles`, or second naming of a release for
+the static and dynamic statements. Both trials use hand-built L4 graphs.
+The staged one demonstrates a lowering for the cases above. Producing
+these boundaries from arbitrary source remains an obligation of the
+construct table. `Whitefoot/Rows.lean`'s `edge` calls a parameter, and
+`Whitefoot/Interface/Constructs.lean`'s `edgeReleasesFor` supplies scope
+releases. Neither implements this general transformation. The results are
+fixture checks of particular runs, not proofs of either step theorem or
+of `ReleasedExactlyOnce`.
+
+#### What the trace must establish
+
+With the staged trial and #816, two more calls to the same machinery
+exposed separate problems (`267a25d70`,
+[proof](https://github.com/Ming-Research/Whitefoot/actions/runs/48964862665)).
+
+* In `claimBeforeExit`, a reference to `x` is rebound to `y` by changing
+  just the write to a claim. The store changes, but `execRow` records
+  no `refBind` for a claim. Every step realized its node. Agreement was
+  `[(0, true)]` before leaving the scope of `x`, then
+  `[(1, false), (0, false)]`. The trace still names `x`.
+* In `deadReferent`, a move of `h.0` is followed by forming a reference
+  through `h^.1` on the owned root. The program met the fixture premises,
+  and agreement was `[(2, true), (1, false), (0, false)]`. A referent
+  step makes `ownRoot` return none, even here where resolution has no
+  reference variable to substitute.
+
+The [combined trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48964860187)
+at `8315b7c42` passed. It tried the check of #1010 (`ff22cd54e`) against
+claims at bindings of references formed by the node and that of #926
+(`172927b6b`) against referent steps left after resolution. The former
+first fails realization at node 3, the latter fails program form and
+ordinary rebinding still passes. Reuse the checks where those parts supply
+them. The experiment does not establish that every reference in an
+arbitrary store has a matching trace record.
 
 ### Block B's corrections (#815)
 
@@ -1472,31 +1583,47 @@ proofs confirm it or correct it.
    gives the entry's body and state, `entryTakesNothing` makes that state
    empty, and the start's store has no root.
 
-`ScopeExitStepAgrees` and `OwedStepAgrees`:
+For `ScopeExitStepAgrees` and `OwedStepAgrees`, #927's trials above change
+the proposed argument. These are proof obligations still to discharge.
 
-1. A fact of the run's shape, proved by `reaches_invariant` and used only in
-   that file: one strand, in mode `run`; the frames' activations distinct,
-   newer toward the top; every reference a binding of a frame holds rooted at
-   a binding of that frame's activation or an older one, or at a constant.
-2. Each release a strand owes is of a place rooted at a binding of the top
-   activation that the state at the top frame's node holds neither live nor
-   as the root of a valid holder's location, and no valid reference of any
-   frame selects a place that overlaps it in either direction. The
-   scope-exit step establishes it (`releasesMatch`, `nodeReleases`: the
-   analysis ended every reference rooted at a binding that leaves scope or
-   was consumed) and each owed step keeps it. The ends of handles reach
-   object roots only, which no holder target has, a formation's place having
-   a type (`callsTyped`).
-3. `refValid` survives the events the step adds to the trace, a `scopeEnd` of
-   the top activation's roots and each release's consumption, for the holders
-   the state keeps valid.
-4. Both statements conclude under the valuation of the next machine. They
-   need, of block D's premise on captured symbols: for the top frame at its
-   node in the next machine, each symbol in the known prefix of a location of
-   a holder valid on entry to that node keeps its value, across an owed step
-   between two machines that owe a step (`capturedThenOwed`) and across a
-   scope-exit step for the references its own node formed; and every waiting
-   frame keeps every symbol.
+1. `reached_shape` already gives a single running strand and known frame
+   points. Use `reaches_invariant` for the extra facts about a realized
+   history. Order distinct activations by allocation, show redirections
+   absent, and track the roots the frames' references can name. A caller
+   cannot refer to a newer activation. Check entry targets, tail argument
+   temporaries, range bases even for empty ranges, and what `lastBind`
+   records for the references the analysis keeps valid. A fact about the
+   current store alone does not determine the last trace binding
+   (`claimBeforeExit`). Establish the needed link also after the row, before
+   the control. `StepFrom` gives agreement at the current machine only.
+   Assuming `FramesAgree` at earlier machines would make the proof circular.
+2. At a scope exit use `controlMatches`, `RowEventsAgree` and
+   `SuspendedFramesAgree` at the old valuation. Show that the optional
+   `scopeEnd` misses each surviving holder, its recorded targets and range
+   base. The point changes within the same function, so root types and the
+   caller destinations stay the same. The exit's `releasedPlaces` become
+   `pendingPlaces`. Obtain the successor or backedge's input state from
+   the analysis pass even when work is pending and no row can run there.
+   Use `EdgeKeepsAgreement` to go from the output state to this input.
+3. Recover the queued binding releases from the exit that created them
+   (`nodeReleasesFrom`, `releasesMatch`). Distinguish displaced and covered
+   temporaries, consumed owners protected against reuse, and live bindings
+   leaving scope. Show that their roots are outside the successor's live
+   set and valid selections. A release of a proper part still has the
+   owner's final release behind it. This last fact preserves `ownersLive`
+   as the list shrinks. A whole release clears the binding.
+4. A successful `pendingStep` takes the head and prepends any new work to
+   the tail. `endHandles` calls `endHandle` with no receiver. Prove that
+   this is the only source of pending ends of life in these runs. Such an
+   end can add a release at an object root, outside the bindings. This
+   accounts for nested handle ends without assuming a walk is correct as
+   a function, a premise of `ReleasedExactlyOnce` alone.
+5. Prove the store and trace facts for a consumption and the events that
+   follow it, preserving the top and suspended frames, including
+   `heldWellFormed` and `waitsHeld`. Use `frameAgrees_of_capturesKept` at
+   the destination and `suspendedAgree_valuedAt` for waiting frames in both
+   step proofs. This includes a step between two machines with work due
+   (`capturedThenOwed`) and the last step that empties the queue.
 
 ## Instances found before block F's proofs
 
