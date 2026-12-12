@@ -140,23 +140,12 @@ theorem Executing.overlap {accs : List Access}
   · rename_i chosen
     have same : (u.counts f.origin).sites = (m.counts f.origin).sites :=
       congrArg Counts.sites (r.quiet.count f.origin)
-    change Yields n (let (v, ids) := startMembers (siteStep u f.origin) st.id f.origin
-      (u.counts f.origin).sites cells st.reach 0 entries;
-      StrandStep.next (v.setStrand (suspended st ids cells pt)) eff) at run
-    rw [same] at chosen run
-    cases batch : startMembers (siteStep u f.origin) st.id f.origin (m.counts f.origin).sites
-        cells st.reach 0 entries with
-    | mk w js =>
-      rw [batch] at run
-      exact r.take chosen batch run
-  · cases batch : inOrderMembers (siteStep u f.origin) f.origin (u.counts f.origin).sites
-        0 entries with
-    | mk w gs =>
-      change Yields n (let (v, fs') := inOrderMembers (siteStep u f.origin) f.origin
-        (u.counts f.origin).sites 0 entries;
-        StrandStep.next ((v.emit st.id (frameEvents fs' entries)).setStrand
-          (resumeWith st (fs' ++ { f with point := pt } :: fs))) eff) at run
-      rw [batch] at run
-      exact r.order batch run
+    let batch := startMembers (siteStep u f.origin) st.id f.origin (u.counts f.origin).sites
+      cells st.reach 0 entries
+    rw [same] at chosen
+    exact r.take (v := batch.1) (ids := batch.2) (eff := eff) chosen (by rw [← same]) run
+  · let batch := inOrderMembers (siteStep u f.origin) f.origin (u.counts f.origin).sites 0 entries
+    exact r.order (v := batch.1) (gs := batch.2) (site := (u.counts f.origin).sites)
+      (eff := eff) rfl run
 
 end Kernel.Lineage
