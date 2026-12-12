@@ -3130,6 +3130,23 @@ tests and one existing ignored integration test. The ordinary conformance
 walk and the ledger walk each reported three times in the split logs,
 once per partition. Every other name reported once.
 
+**Standalone jobs.** These use separate machines and give the time with
+setup and cleanup, measured from the runner log timestamps. They complement
+the same-host comparisons above.
+
+| Job | CPU | Cold build | Test stage | Group stage | Runner log span |
+|---|---|---:|---:|---:|---:|
+| [Serial receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103004) | EPYC 9V74 | 130.00 | 174.99 | 305.28 | 314.66 |
+| [Batched receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220) | Xeon 6975P-C | 116.85 | 105.52 | 222.67 | 241.43 |
+| [Candidate rest](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103085) | EPYC 7763 | 140.51 | 75.97 | 216.67 | 225.82 |
+| [Candidate walk 2](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102957) | EPYC 7763 | 143.11 | 121.27 | 264.58 | 273.87 |
+
+The standalone receipts runners both reported 6,480 checks, 344,995
+reused analyses and 4,198 publications. The affected candidate jobs were
+within the 300 s goal in these runs. Of the engine's 50 latest successful
+full checks of the previous receipts job, 22 were within 300 s. Their
+whole jobs ranged from 242 to 393 s, with a mean of 321.54 s.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
