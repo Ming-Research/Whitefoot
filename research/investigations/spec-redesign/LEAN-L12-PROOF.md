@@ -1045,6 +1045,19 @@ single committed successor. The first ordinary step uses the restored
 position and the source premises at that successor. A successful
 join alone supplies no such premises.
 
+### Comparing an enclosing record (#1131)
+
+Can a child fill a vacant mark slot, write an ordinary field of the
+same record and leave a later reader the other field? In
+`NestedField.besideMark` in `proof/Fixtures/MemberSteps.lean`, compare
+the whole record at three boundaries. Before the actual join only the
+ordinary write should be in the record. After the join and at the
+starter's in-order continuation both writes should be there. Check that
+the reader can run from the inner launch and after the writer. Moving
+the read onto the ordinary write should lose permission [PAR-1].
+Failure at a permitted read or a difference in the final records would
+rule out composing disjoint field updates this way.
+
 ### A handle selected after an inner join (#1131)
 
 Does protecting a frozen object's value from steps outside the starter
