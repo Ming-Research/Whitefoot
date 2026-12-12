@@ -191,8 +191,10 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. They and `MemberPlacesStable` stay
-open until the component proofs supply the premises.
+`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberOrdinaryPlaces.lean`
+proves `MemberOrdinaryPlaces` for the ordinary needs of a member and the
+reduction targets of a waiting starter, including cells with no contribution.
+The other four premises and `MemberPlacesStable` remain open.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. The induction that supplies those

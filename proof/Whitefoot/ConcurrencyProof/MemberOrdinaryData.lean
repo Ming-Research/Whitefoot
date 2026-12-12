@@ -200,16 +200,6 @@ theorem keeps (log : Emits o W l r) : ∀ e ∈ l.toList, e ∈ r.toList := by
   rw [eq]
   exact fun _ h => List.mem_append_left _ h
 
-theorem map {Z : Place → Prop} (log : Emits o W l r) (weaken : ∀ p, W p → Z p) :
-    Emits o Z l r := by
-  obtain ⟨more, eq, ok⟩ := log
-  refine ⟨more, eq, fun e he => ?_⟩
-  obtain ⟨origin, check⟩ := ok e he
-  refine ⟨origin, ?_⟩
-  cases kind : e.kind <;> try trivial
-  rw [kind] at check
-  exact fun write => weaken _ (check write)
-
 end Emits
 
 section

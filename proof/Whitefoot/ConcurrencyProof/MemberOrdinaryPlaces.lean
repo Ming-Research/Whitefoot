@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.OwnProofs.Overlap
 
@@ -231,11 +231,6 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   have h := ov_apart_of_covers apart ca cd
   simpa only [Place.overlaps, Bool.or_comm] using h
 
-
-private theorem strandId {u : Machine P} {t : Strand P} {y : StrandId}
-    (lookup : u.strand? y = some t) : t.id = y := by
-  simpa using List.find?_some lookup
-
 private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     (record : m.trace[i]? = some e) (kind : e.kind = .access a)
     (ord : OrdinaryRoot a.place.root)
@@ -309,11 +304,11 @@ private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     · obtain ⟨t, lookup, active, same, _⟩ := hist.live u before rest
       have localD : Local m t.id d.place := by
         intro act name root
-        rw [strandId lookup]
+        rw [idOf lookup]
         exact sel.localRoot act name (eq.symm.trans root)
       have together := move.writes e he d hd write t (List.mem_of_find?_eq_some lookup)
         active ord localD (fun o h => by rw [same]; exact sel.held o (eq.symm.trans h))
-      rw [strandId lookup] at together
+      rw [idOf lookup] at together
       exact cut (together x (atU.contexts x context))
     · obtain ⟨origin, i, record⟩ := move.recorded e he
       have program := notCleanup record hd ord (fun o h =>
@@ -331,8 +326,8 @@ private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
       ⟨b, z, w, k, l, _, _, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, _⟩ := hist.live u before rest
       have together := changes.2 t (List.mem_of_find?_eq_some lookup) active
-        (by rw [strandId lookup]; exact sel.localRoot act name root)
-      rw [strandId lookup] at together
+        (by rw [idOf lookup]; exact sel.localRoot act name root)
+      rw [idOf lookup] at together
       exact cut (together x (atU.contexts x context))
     · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
       apply notOtherRoot left right ne cov (sel.listed _ hw)
@@ -358,17 +353,17 @@ private theorem selectedSource {start m n next : Machine P} {y : StrandId}
       unfold Strand.reached
       rw [control.2.2.1]
     have localAt := last.selected st here f member
-    rw [strandId hist.current, control.2.2.1] at localAt
+    rw [idOf hist.current, control.2.2.1] at localAt
     rcases place with ⟨p, _, _, eq, loc, _⟩ | ⟨p, _, eq, loc, _⟩ |
       ⟨kind, _, _, _, _, _, root, _⟩
     · exact ⟨.inl ⟨p, eq.trans (reached p)⟩, localAt _ loc⟩
     · rw [eq, reached]
       refine ⟨.inl ⟨p, rfl⟩, ?_⟩
       have redir := last.redirect st here
-      rw [strandId hist.current] at redir
+      rw [idOf hist.current] at redir
       exact redir p (localAt p loc)
     · obtain ⟨act, pre⟩ := last.frames st here f member
-      rw [strandId hist.current] at pre
+      rw [idOf hist.current] at pre
       rw [root]
       constructor
       · right
@@ -385,10 +380,9 @@ private theorem selectedSource {start m n next : Machine P} {y : StrandId}
     have mem := List.mem_of_find?_eq_some lookup
     have localAt := prior.selected r mem f (by rw [frames]; exact List.mem_cons_self) p loc
     have dest := prior.redirect r mem p localAt
-    rw [strandId lookup] at dest
+    rw [idOf lookup] at dest
     rw [eq]
     exact ⟨.inl ⟨p, by unfold Strand.reached; rw [same]⟩, dest⟩
-
 
 private theorem ordinary {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
@@ -464,14 +458,16 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
   intro u v s pre move post outside
   exact protect facts path hist sel u v s (appendPath (through.tail step) pre) move post outside
 
-theorem fromPath
-    (paths : ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
-      (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P),
-      MemberFacts c env J V den T m → OnPath c env m) : MemberOrdinaryPlaces := by
+end Kernel.Ordinary
+
+namespace Kernel
+
+open Ordinary in
+theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
   intro C P Q _ c env J V den T m facts y k st start hist
-  have path := paths C P Q c env J V den T m facts
+  have path := onPath facts (advances facts)
   exact ⟨fun _ pos src => ordinary facts path hist pos src,
     fun b ids _ wait => pending facts path hist b ids wait⟩
 
-end Kernel.Ordinary
+end Kernel
 

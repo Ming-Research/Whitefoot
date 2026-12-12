@@ -137,7 +137,7 @@ theorem Stack.here {f : Frame P} {fs : List (Frame P)} (ok : Stack m v s (f :: f
     exact ⟨known, frame.point next⟩
   · exact ok.tail g old
 
-theorem Current.running (cur : Current m u a) (stage : Stage m u a v)
+theorem Current.running (cur : Current m u a)
     (stack : Stack m v a.id b.frames) (mode : b.mode = .run)
     (id : b.id = a.id) (member : b.member = a.member) (within : b.within = a.within)
     (redirect : b.redirect = a.redirect) (resultTo : b.resultTo = a.resultTo)
@@ -161,7 +161,7 @@ theorem Current.resumeRun (cur : Current m u a) (stage : Stage m u a v)
     {fs : List (Frame P)} {ps : List Pending} (stack : Stack m v a.id fs)
     (owed : ∀ p ∈ ps, Owed m v a p) :
     Resume m u a v { a with frames := fs, mode := .run, pending := ps, steps := a.steps + 1 } :=
-  cur.running stage stack rfl rfl rfl rfl rfl rfl cur.ok.result
+  cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result
     (fun p hp => (owed p hp).move (fun _ z => z) rfl rfl)
     (fun _ ho => cur.holder stage cur.mem (.inl ho))
     (fun d hd o ha hb => cur.state.exclusive _ cur.mem d hd o ha hb)
@@ -173,12 +173,12 @@ theorem Current.goto (cur : Current m u a) (stage : Stage m u a v)
   have empty : ∀ p ∈ a.pending, Owed m v a p := by simp [pending]
   cases frames : a.frames with
   | nil =>
-    simp only [Strand.goto, frames]
+    simp only [Strand.goto]
     rw [frames] at stack
     exact cur.resumeRun stage stack empty
   | cons f fs =>
     rw [frames] at stack
-    simp only [Strand.goto, frames]
+    simp only [Strand.goto]
     exact cur.resumeRun stage (stack.here next) empty
 
 theorem Current.host (cur : Current m u a) {dest : Place} {val : Held}
@@ -191,7 +191,7 @@ theorem Current.host (cur : Current m u a) {dest : Place} {val : Held}
   have stage := data.stage cur.state.index
   exact cur.finish stage (cur.goto stage pending next) (.none data.strands)
 
-private theorem scopeNoWrite (W : Place → Prop) (s : Store) (act : ActId) :
+theorem scopeNoWrite (W : Place → Prop) (s : Store) (act : ActId) :
     ∀ k ∈ activationEnd s act, Checks W k := by
   unfold activationEnd
   split <;> simp [Checks]
@@ -285,7 +285,8 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
     · exact eq.symm
     have conflict : u.strands.any (fun x => x.id != a.id && x.holding.contains o) = true :=
       List.any_eq_true.mpr ⟨d, hd, by simp [eq, held]⟩
-    simp [free] at conflict
+    rw [free] at conflict
+    cases conflict
   have resume (fs : List (Frame P)) (stack : Stack m v a.id fs) :
       Resume m u a v { a with
         frames := fs
@@ -293,18 +294,18 @@ private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header :
         mode := .run
         holding := [o]
         readOnly := header.readOnly } := by
-    refine cur.running stage stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ ?_ exclusive
+    refine cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ ?_ exclusive
     · simp [pending]
     · simpa using live
   have stack := cur.stack stage
   refine cur.finish stage ?_ (.none data.strands)
   cases frames : a.frames with
   | nil =>
-    simp only [Strand.goto, frames]
+    simp only [Strand.goto]
     rw [frames] at stack
     exact resume _ stack
   | cons f fs =>
-    simp only [Strand.goto, frames]
+    simp only [Strand.goto]
     rw [frames] at stack
     exact resume _ (stack.here next)
 
