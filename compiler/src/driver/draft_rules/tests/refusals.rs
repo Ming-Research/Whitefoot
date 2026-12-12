@@ -6,7 +6,7 @@
 //! checker. Every case of a table is judged before any assertion, so one run
 //! lists each case accepted or not decided by the new checker.
 
-use super::{MAIN, judge};
+use super::{MAIN, judge, rejected};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -511,9 +511,9 @@ fn probe(n: u64) -> s: Slot pure contract {{
     assert_refused(&cases);
 }
 
-/// [OP-17, FN-2] each instance of a generic function owes its operations'
-/// domains at its own constants: `halve::<0>` divides by zero, whatever
-/// `halve::<2>` proves.
+/// [FN-2, OP-17] The symbolic instance must prove the division defined
+/// for every admitted `n`. The first call uses 2, but the second shows
+/// why the template itself must be rejected before concrete rechecking.
 #[test]
 fn a_generic_instance_dividing_by_zero_is_rejected() {
     let items = "fn halve<const n: u64>(x: u64) -> r: u64 pure {
@@ -530,12 +530,18 @@ fn probe(x: u64) -> result: unit pure {
 }
 ";
     let source = format!("{items}{BOUNDS}{MAIN}");
-    let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
-    for (function, decision) in &decisions {
-        println!("{function}: {decision:?}");
-    }
-    match verdict {
-        Ok(()) => panic!("halve::<0> divides by zero, and the draft's rules accept it: {decisions:?}"),
-        Err(failure) => println!("rejected: {failure}"),
-    }
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    let halves = decisions
+        .iter()
+        .filter(|(instance, _)| instance.starts_with("halve"))
+        .map(|(instance, decision)| (instance.as_str(), decision))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        halves,
+        [("halve::<n>", &Decision::Decided { accepted: false })],
+        "{failure}\n{decisions:?}"
+    );
+    assert_eq!(failure.rule_id(), Some("OP-17"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+    assert_eq!(cited, "x / n", "{failure}");
 }

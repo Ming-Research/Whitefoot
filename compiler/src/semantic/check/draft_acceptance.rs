@@ -87,7 +87,7 @@ impl TypeContext<'_> {
         let deciding = self.deciding(function, discharged, inconclusive);
         #[cfg(test)]
         if let Err(kept) = &deciding {
-            log::kept(function, kept);
+            log::kept(self, function, kept);
         }
         let Ok(sources) = deciding else {
             return self.unadmitted_return(function).map(Err);
@@ -100,7 +100,7 @@ impl TypeContext<'_> {
         };
         #[cfg(test)]
         {
-            log::decided(function, failure.is_none());
+            log::decided(self, function, failure.is_none());
             self.note_contradictions(function, sources);
         }
         Some(match failure {
@@ -382,7 +382,7 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
 pub(crate) mod log {
     use std::cell::RefCell;
 
-    use super::Kept;
+    use super::{Kept, TypeContext};
     use crate::semantic::model::CheckedFunction;
 
     /// What the draft's acceptance did with one function.
@@ -400,7 +400,7 @@ pub(crate) mod log {
     }
 
     /// `run`'s result, with each decision the draft's acceptance made on
-    /// this thread while it ran, by function name.
+    /// this thread while it ran, by function instance.
     pub(crate) fn decisions<T>(run: impl FnOnce() -> T) -> (T, Vec<(String, Decision)>) {
         DECISIONS.with(|decisions| *decisions.borrow_mut() = Some(Vec::new()));
         let result = run();
@@ -408,15 +408,19 @@ pub(crate) mod log {
         (result, decisions)
     }
 
-    fn push(function: &CheckedFunction, decision: Decision) {
+    fn push(types: &TypeContext<'_>, function: &CheckedFunction, decision: Decision) {
         DECISIONS.with(|decisions| {
             if let Some(decisions) = decisions.borrow_mut().as_mut() {
-                decisions.push((function.name.clone(), decision));
+                let signature = &types.signatures[function.id.0 as usize];
+                let instance = types
+                    .render_function_instance(signature)
+                    .unwrap_or_else(|_| panic!("cannot spell the instance of {}", function.name));
+                decisions.push((instance, decision));
             }
         });
     }
 
-    pub(super) fn kept(function: &CheckedFunction, why: &Kept) {
+    pub(super) fn kept(types: &TypeContext<'_>, function: &CheckedFunction, why: &Kept) {
         let index = match why {
             Kept::Unanswered(record) | Kept::Unselected(record) => Some(*record as usize),
             Kept::NotJudged(record) | Kept::Active(record) => Some(*record),
@@ -431,10 +435,10 @@ pub(crate) mod log {
                 index.and_then(|index| function.entailment.answers.get(index))
             )
         });
-        push(function, Decision::Kept { why: why.clone(), record });
+        push(types, function, Decision::Kept { why: why.clone(), record });
     }
 
-    pub(super) fn decided(function: &CheckedFunction, accepted: bool) {
-        push(function, Decision::Decided { accepted });
+    pub(super) fn decided(types: &TypeContext<'_>, function: &CheckedFunction, accepted: bool) {
+        push(types, function, Decision::Decided { accepted });
     }
 }
