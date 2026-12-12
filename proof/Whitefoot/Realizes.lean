@@ -1481,9 +1481,10 @@ shape even for a value written earlier in this row, where the destination
 is exempt from `fitsAfter`. A vacant place needs no value to fit. -/
 def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
     (dest : Option Place) : Bool :=
-  let fit := fun t => match dest.bind store.get? with
+  let fit := fun t => !c.tc.primitive t ||
+    match dest.bind store.get? with
     | none => true
-    | some (.owned v) => c.tc.primitive t && fitsTy c.tc t v
+    | some (.owned v) => fitsTy c.tc t v
     | _ => false
   match es.getLast? with
   | some (.call _ _ _ (some x) false) | some (.share x _ _) =>

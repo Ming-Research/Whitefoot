@@ -4829,7 +4829,8 @@ query, and the valuation is constant. The cells' slot maps are the identity
 or addition modulo capacity, injective below capacity, and no type is
 segmented. The guards check the run through its return and the recorded
 write at the machine where the frame agrees. The initialization of the
-undeclared `z` fails `nodeFormed` [OWN-17]. Independently, `rowsCover`
+undeclared `z` fails `nodeFormed` [OWN-17], as does the assignment
+whose displaced value has no type for release [WIN-4]. Independently, `rowsCover`
 requires the location it attributes to be resolved [EFF-2]. Since item 920 a
 step writes unchanged a reference it read only at a transfer's node
 (`refBindMatches`), so the copy into `z` realizes no node either: the run is
@@ -4859,9 +4860,9 @@ def unresolvedWrite : Lowered :=
    accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
      L.prog.all (·.edgesFormed) && scopesClosed cells L.pr L.prog &&
      resultsLandDead cells L.pr L.prog && !programFormed cells L.pr L.prog)
-#eval expectEq "unresolvedWrite's unformed nodes" (unformedNodes unresolvedWrite) [(1, 0)]
+#eval expectEq "unresolvedWrite's unformed nodes" (unformedNodes unresolvedWrite) [(1, 0), (1, 1)]
 
--- Declaring z fixes the node's form but leaves z^ unresolved. Compare the
+-- Declaring z fixes both nodes' form but leaves z^ unresolved. Compare the
 -- program premises only, since the scope exit now releases z before the write.
 #guard
   (let L := unresolvedWrite
