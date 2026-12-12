@@ -217,16 +217,31 @@ SuspendedFramesAgree L4 open
 CreateKeepsSuspended L4 open
 CallAliasing L4 open
 
-# #820 OwnProofs/Consequences.lean
+# #820 and #934 OwnProofs/Consequences.lean
 ConsumedNotReused L4 open
 ValidReferenceExists L4 open
 HeaderSummaryCovers L4 open
 StaticValidityIsRefValid L4 open
-ResolveAgreesWithConcretize L4 open
-NoHoleObserved L4 open
-RangeLenIsDifference L4 open
 NoReferenceInValues L4 proved noReferenceInValues
 ReleaseFixedPerEdge L4 open
+
+# OwnProofs/Resolution.lean
+FirstEventReady L4 open
+ResolveAgreesWithConcretize L4 open
+
+# OwnProofs/OccupiedSlots.lean
+NoHoleObserved L4 open
+
+# OwnProofs/RangeLength.lean
+RangeLenIsDifference L4 open
+
+# OwnProofs/DistinctReleases.lean
+DistinctReleases L4 open
+
+# OwnProofs/OccupiedReleases.lean
+OccupiedReleases L4 open
+
+# OwnProofs/WalkOrder.lean
 ReleaseWalkOrder L4 open
 
 # Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
