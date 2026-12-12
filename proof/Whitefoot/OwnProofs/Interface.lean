@@ -463,7 +463,8 @@ namespace Realized
 /-- A frame agrees at machine `x` under the valuations of machine `m`
 (`valuedAt`) exactly when it agrees at a machine `y` of `x`'s store and trace,
 where `y` gives the frame `m`'s valuation. -/
-theorem frameAgreesAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)} {g : Frame P}
+theorem frameAgreesAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m x y : Machine P} {frames : List (Frame P)} {g : Frame P}
     {holes releasing : List Place} (hs : y.store = x.store) (ht : y.trace = x.trace) (hv : R.val y g = R.val m g) :
     (R.valuedAt m).FrameAgreesAt x frames g holes releasing ↔ R.FrameAgreesAt y frames g holes releasing := by
   unfold FrameAgreesAt valuedAt
@@ -473,7 +474,8 @@ theorem frameAgreesAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames
 write at machine `x` under the valuations of machine `m` exactly when it does
 at a machine `y` of `x`'s store: the clause reads no valuation
 (`waitsHeld`). -/
-theorem waitsHeldAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P}
+theorem waitsHeldAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m x y : Machine P} {g above : Frame P}
     (hs : y.store = x.store) :
     (R.valuedAt m).WaitsHeldAt x g above ↔ R.WaitsHeldAt y g above := by
   unfold WaitsHeldAt valuedAt
