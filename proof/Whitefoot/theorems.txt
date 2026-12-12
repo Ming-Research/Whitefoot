@@ -236,7 +236,7 @@ ResolveAgreesWithConcretize L4 open
 NoHoleObserved L4 open
 
 # OwnProofs/RangeLength.lean
-RangeLenIsDifference L4 open
+RangeLenIsDifference L4 proved rangeLenIsDifference
 
 # OwnProofs/DistinctReleases.lean
 DistinctReleases L4 open
