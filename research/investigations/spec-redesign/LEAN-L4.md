@@ -1154,6 +1154,68 @@ at the entry after it:
 A section whose guards do not run as written is no instance, and the
 correction it was to support is not made on its ground.
 
+The results. The `proof` check ran the sections on commit `06563931a`
+(GitHub Actions run 48965035428), on the model with block B's and block C's
+corrections, and, with two sections changed, on commit `ea5f2d1fd` (run
+48965923557), where every guard is green. On the first run two guards did not
+run as written. `structArm`'s frame also disagrees after the row of node 2,
+and the expectation now names both rows. `copiedTailRef`'s scope exit on the
+branch that returns ended `k`, the binding `p`'s entry target named after
+the transfer, and a later step did not realize its node, so the section was
+no instance; with `k` in scope to the return every step realizes its node
+and the section is one.
+
+| Instance | What the run shows | What follows |
+| --- | --- | --- |
+| `transferExtraOwner`, `transferCover` | every premise that judges a program holds, `programFormed` included, every step realizes its node, the frames agree up to the transfer's node and `f`'s does not at the entry after it: a box is left in a binding the body does not declare, or in a cover temporary | of the three conditions, the first two refuse `transferExtraOwner` and admit `transferCover`; the third refuses both and holds of `releasingTransfer`, `twoKindsTransfer` and every transcribed case, of which at least one transfers. A transfer is its node's only event [FN-10]: the releases run before the handoff, a scope exit ends its node's step, and nothing comes between them and the handoff |
+| `claimedTransfer` | every premise holds, every step realizes its node, the parameter and its entry binding hold one reference after the transfer (`entryHeld`), and at the entry `p` is not valid by the trace: the claim recorded no binding | a claim that writes a reference realizes no node. Block D's part 2 reached the same from a formation and a release (its branches, not on main at `ab97bd961`), and its correction is the one to take |
+| `copiedTailRef`, `copiedTailRange` | the unpatched programs run clean; with the tail call writing into `p`'s argument temporary the reference it read from a local reference variable, every step realizes its node, the frames agree up to the transfer's node, and at the entry `p`'s entry target is a binding of its own activation, or `p` is a range whose base the transfer then writes and the trace ends | `refBindMatches` admits a reference the step read, written unchanged, only at a transfer's node, where the step reads the argument temporaries alone; a tail call's temporary takes a reference only by the clause on its own argument |
+| `liveHandleTransfer` | under cells that call the handle's type primitive the program is accepted and formed, every step realizes its node, and the entry after the transfer holds a live handle no binding owns; under the fixtures' cells `scopesClosed` refuses it | the cells are lawful only where a type that holds a handle is not primitive [TYPE-1]: `scopesClosed` and `resultsLandDead` read a primitive type as one that owns nothing |
+| `createBelowCaller` | a clean run: both frames agree at the creation's step and after it | nothing; no instance against `CreateStepAgrees` was found |
+| `structArm` | every premise holds, every step realizes its node, and the frame does not agree after the rows of nodes 1 and 2 | an instance against `RowEventsAgree`, part 2's: a selection that consumes a struct, which has no variant, writes a covered field to its temporary and the node owes it no release (`evTempReleases` reads the variant's fields) |
+
+What the two proofs need that no instance shows, read from the definitions
+and to be confirmed by the proofs:
+
+* The transfer's step writes each reference parameter and its entry binding
+  with what the argument temporary held (`transferLeaves`, `entryHeld`). The
+  invariant says that entry targets lie outside the activation
+  (`entryTargetsOutside`) and says it of no argument temporary and of no
+  range's base, so from the frame's agreement at the transfer's node the
+  entry's cannot be shown: not that the new entry targets lie outside, and
+  not that the transfer's own later writes of the parameters leave the
+  reference valid by the trace. With the correction of `copiedTailRef` a
+  tail call's temporary is selected by a location under a reference
+  parameter (`tailArgsFromParams`), whose places are under that parameter's
+  entry target, so the clause holds of the temporaries where it holds of the
+  entry bindings and of a range's base with them.
+* `rowsApartHeld` compares, entry by entry, the entry bindings of two
+  parameters and their argument temporaries. After a transfer the entry
+  bindings are what the temporaries were, which gives the clause where both
+  entries name reference parameters; of an entry that names another name
+  the invariant says nothing, and no premise says a row names reference
+  parameters only [EFF-1].
+* Node 0's state is the entry state with its reference parameters'
+  descriptions joined with the header's summary (`enterHolders`), so the
+  entry after a transfer needs that the bare path of a parameter's target
+  is held by the joined description, as an entering edge's is.
+* A creation's control writes the new object's state root and the handle's
+  binding after its row. `RowEventsAgree` and `SuspendedFramesAgree` leave
+  the handle's binding exempt. For the running frame the exemption is
+  removed from what the invariant holds: the binding's declared type holds a
+  handle (`evTyped`), the references rooted at the binding were ended by the
+  creation's event, and its entry targets lie outside its activation. For a
+  frame that waits the invariant does not say that no reference it holds
+  lies in the activation above, nor where a range of no element has its
+  base, which the trace reads (`rangePathEnds`); and that the new state root
+  is no root of the store is a fact of the run, not of the invariant
+  (`ReachableWellFormed` bounds the identities of the objects, not the
+  store's roots).
+
+Item 931's research compared a transfer whose node writes through a
+parameter first and reached the clause on a transfer's node on its own
+branch (not on main at `ab97bd961`).
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
