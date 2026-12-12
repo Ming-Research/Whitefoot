@@ -647,6 +647,7 @@ jobs:
             export WHITEFOOT_TIME_BUDGET_RECORD="$record.programs"
             WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus-build
             RUST_TEST_THREADS=2 RUST_MIN_STACK=8388608 WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus
+            WHITEFOOT_CHECK_TIMEOUT=480 stage windows-driver-links
           }
 
           native &
@@ -657,10 +658,6 @@ jobs:
           programs_status=0
           wait "$native_pid" || native_status=$?
           wait "$programs_pid" || programs_status=$?
-          if [ "$native_status" -eq 0 ] && [ "$programs_status" -eq 0 ]; then
-            WHITEFOOT_TIME_BUDGET_RECORD="$record.programs" WHITEFOOT_CHECK_TIMEOUT=480 \
-              stage windows-driver-links || programs_status=$?
-          fi
           echo "native exit $native_status, programs exit $programs_status"
           if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
           exit "$programs_status"
