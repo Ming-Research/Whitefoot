@@ -3097,6 +3097,17 @@ guards for ends 1 and 2 passed with those lengths and no unrealized step.
 The page comparison exercises the expression on a concrete execution.
 It does not prove or refute the universal statement under all its premises.
 
+[Proof run 48999648774](https://github.com/Ming-Research/Whitefoot/actions/runs/48999648774)
+at `5aa36738d` separated the checks. In `bindingChecks`, the final store
+passed `boundRefsHeld` in all three rows. Only the faithful pair failed
+`refBindsMatch`. It applies `boundTargets` to the whole node for each
+record, so both records are judged against y. Replacing the first write
+by a value write removed its record and also passed. The same run admitted
+an empty scope exit in place of the call and a jump in place of a copy
+update. Checking only jumps or only marked consumptions misses one of
+these cases. For the page, resolving the base with the preceding bindings
+selected y, the base whose length the machine read, and gave two.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks
