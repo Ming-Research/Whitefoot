@@ -1639,8 +1639,8 @@ private theorem no_mode {x y : Tok} (hy : y.shaped = true) (ys : List Piece)
       rw [List.map_cons] at read neighbors' free
       rcases read_mode hw stop read with op | text
       · rcases after_dot hy neighbors'.1 dot with e | e <;> rw [op] at e <;> contradiction
-      · have yes := List.contains_iff_mem.mpr hw
-        simp [modeStepFree, low, dot, text, yes] at free
+      · simp [modeStepFree, low, dot, text] at free
+        exact False.elim (free.1 hw)
 
 /-! ## Reading the complete layout -/
 
@@ -1679,10 +1679,10 @@ private def TailRead : List Piece → Prop
 private theorem free_tail (x : Tok) (ts : List Tok) (h : modeStepFree (x :: ts) = true) :
     modeStepFree ts = true := by
   cases ts with
-  | nil => rfl
+  | nil => simp [modeStepFree]
   | cons y ts =>
     cases ts with
-    | nil => rfl
+    | nil => simp [modeStepFree]
     | cons z zs =>
       rw [modeStepFree, Bool.and_eq_true] at h
       exact h.2
