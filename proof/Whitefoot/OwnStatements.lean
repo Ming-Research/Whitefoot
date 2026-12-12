@@ -632,7 +632,7 @@ def CallAliasing : Prop :=
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
         ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
           R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧
-          (k ∈ node'.succ ∨ node'.back = some k) ∧
+          k ∈ node'.succ ∧
           node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
           ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
 

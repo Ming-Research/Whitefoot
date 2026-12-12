@@ -369,6 +369,22 @@ def callOnBackedge : Lowered :=
 #guard runPremises callOnBackedge && cleanRun callOnBackedge
 #eval expectEq "call on a backedge" (waitingAt callOnBackedge (1, 0)) (some (true, [(false, true)], []))
 
+/- The executable searches above compare two possible edge conditions.
+Check which one the statement actually requires, with the same caller,
+callee and current-store witness for either kind of edge [OWN-9]. -/
+example : CallAliasing =
+    (∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+      (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
+      st.frames = f :: g :: rest → R.nodeOf g.point = some (fn', k) →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+        ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
+          ∃ (b : Body Ty) (i : Nat) (node : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
+            R.prog[fn']? = some b ∧ b.nodes[i]? = some node ∧
+            (k ∈ node.succ ∨ node.back = some k) ∧
+            node.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
+            ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true) := by
+  rfl
+
 /-- The true branch binds r to x, the other to y. The call passes r. -/
 def joinedCall : Lowered :=
   { prog := [{
