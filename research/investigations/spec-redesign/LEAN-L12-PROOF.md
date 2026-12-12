@@ -1087,8 +1087,13 @@ committed successor.
 The [first probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49019600486/job/150777798717)
 failed both assertions at input 1, preservation and stored-handle
 liveness. It also failed a separate reverse-order assertion discussed
-below. The finite checks exercise machine paths. The argument for the
-quantifiers of [the statement](../../../proof/Whitefoot/ConcurrencyLemmas.lean)
+below. The [retained checks](https://github.com/Ming-Research/Whitefoot/actions/runs/49020408822/job/150780434656)
+passed with the exact failed comparison and dead handle required at
+1, both positive at 0, and the two reverse-order paths checked
+separately. Every prefix of Y's solo run through completion passes
+the live-object count check at both inputs. The checks exercise
+finite machine paths. The argument for the quantifiers of
+[the statement](../../../proof/Whitefoot/ConcurrencyLemmas.lean)
 and [its premises](../../../proof/Whitefoot/Concurrency.lean) is as follows.
 
 * Use `takeAll` with open orders and no exhaustion. No context starts.
@@ -1124,7 +1129,7 @@ and [its premises](../../../proof/Whitefoot/Concurrency.lean) is as follows.
   1, and the return check excludes the copy. Comparison through the
   identity start gives every pair in `MemberSite.Contributions`.
 * Pause Y at the very same machine in both paths before the inner
-  launch. No outside step occurs from the launch to the ready join.
+  launch. Only descendants of Y step from that launch to the ready join.
   Each actual child has the control of its isolated return from the
   identity start. The extra cleanup steps change only the step count
   in that comparison of strands. The origin counts and activations
@@ -1164,6 +1169,70 @@ the frozen root and the starter retains it. The consumption is in
 clause. A check of this first return must keep the second child's
 frame above the continuation. The first probe expected just the
 continuation.
+
+**Proposed correction.** Keep the full storage conclusion and the
+same replay inputs. Apply two existing ownership facts to each solo
+prefix of an actual member, including the starter. For each
+`MemberStart` at the prefix in `MemberFacts`, follow `StepsAlone`
+under `env.solo` from that very launch, with no restriction on the
+executing frame's origin. At every machine require the stored-handle
+liveness clause of `MemberResources` and `HandlesCountedIn`. These
+facts concern one machine each. They impose no equality of counts
+between executions. The concurrent realization in L14 still owes
+them from EXEC-2 and ownership. The live count alone misses the
+example, because the extra handle appears after F dies. The count
+also has a separate use in the proposed proof below.
+
+This leaves the actual ownership and pending-walk requirements in
+place. It avoids imposing ownership on every synthetic copy start,
+which can install a value without moving it out of another place.
+Restricting the cell algebra would exclude this example but would
+still leave the starter's held state and stored handles to account
+for during cleanup. Ignoring a selected root at return would lose
+the storage comparison used after a join. Requiring equal cleanup
+would lose the reverse-order execution as well as ordinary last
+releases by later children.
+
+**Proof route to check.** Extend Y's supplied birth through the
+actual inner launch to the ready join to apply the new premise.
+On the solo side append the in-order launch and earlier children
+to the supplied path. For Z use the actual copy start as the other
+start in `MemberSite.Contributions` at each varied prefix. Steps of
+Z increment its step count, so equal strand records identify the
+corresponding prefix of the unique actual-start solo path. Use that
+path for ownership, transferring trace and object facts only where
+the two-start comparison gives them.
+
+Distinguish objects present on entry from those created in Z's
+frames. On each solo path a held state keeps its holder in a paused
+ancestor. The count includes that holder even between the last
+explicit handle end and an end of life. A surviving selection of a
+frozen value requires a live object by stored-handle liveness, also
+through intermediate fields. A private word in `MemberStorage` already
+requires liveness. These facts exclude a prior cleanup of a selected
+root once freshness and persistence of death are proved.
+
+For the clause about a program write, a creation can itself be such
+a write. Track the new objects' records and released values across
+the two paths. On the two solo paths from actual births, a release
+of an old root cannot end a handle of a new object. No such handle
+exists on entry, an old frozen value or unheld state cannot acquire
+one, a held state cannot end, and a word update cannot install one.
+Apply the live count immediately before
+and after the old root consumption. An end would decrement the new
+object's count without removing a corresponding handle, even when it
+decrements to zero, since the end of life is a later step. For the
+varied path transfer this exclusion through the equal trace, without
+assuming equality of stored walks across different starts.
+
+Match the program releases and the cleanup of new objects while
+allowing old-object steps on either side. During a stretch of pending
+work order the pair (number of live objects, number of pending
+releases) lexicographically. A successful end of life decreases the
+first component. A release decreases the second and can queue only
+ends of life. Use solo definedness to advance the starter, with no
+termination assumption on user code. The count argument, the
+freshness invariant and this simulation remain proof obligations.
 
 ### The active rule at the time of the investigation
 
@@ -1533,8 +1602,9 @@ potential mark or an operation with no contribution. No join event is needed.
 owner. #1034 keeps the field witness of section 4, corrects the shared
 premise and proves the composition and first-step implication conditional
 on the statements below and, for the first step, the ordinary step and
-place statements. The five proofs are open. Each can proceed from the
-statements in `ConcurrencyLemmas.lean`. Only the single-child statement
+place statements. The five proofs are open. Section 4 gives the
+counterexample to the single-child statement under the original
+premises and a proposed correction. Only the single-child statement
 enters another of the five, as a premise of the ordered replay.
 The files are under `proof/Whitefoot/ConcurrencyProof/`.
 
