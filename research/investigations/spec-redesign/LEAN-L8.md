@@ -813,6 +813,24 @@ does not say that it exists. Part L7's statements take `DerivationSound` of
 any derivation, so they apply to a derivation whose states pair a state of
 part L8 with the reads held.
 
+### Which reads the map must preserve
+
+`UnmappedReferent` and `CapturedName` test the hypotheses of
+`ReadMapMeans` directly. The frames agree on the type and content of
+every mapped name, have equal histories and stores, and start with no
+bound variables. In the first instance the clause still dereferences
+`p` after rewriting. A change of root alone makes the selection invalid.
+In the second, the rewritten conclusion reads a range binder in place of
+the mapped free name. Its list of free names is empty, so checking the
+list after rewriting misses the capture.
+
+`EntryValidity` tests where validity is needed at entry. A typed
+referent alone does not make the parameter's reference valid in the
+history of the entry frame. REL-4's range conclusion holds wherever the
+selection is defined. Replacing the selection by the referent's value
+loses that condition. The example uses equal stores with no named
+constants present and an empty context of type invariants.
+
 ## The table of conjuncts
 
 Each row is a statement, and each cell names what gives one conjunct of its
@@ -959,6 +977,9 @@ return type, invariant, header and referent instances. On `e9525aa9c`,
 run 48532055056 failed the converted guards for `ConditionalFact`,
 `ArmOverUntaken`, `UntakenOwn`, `UntakenRange`, `EffectContent`, `JoinedUnheld`,
 `UnreadPart`, `IllTypedFrame`, `IllTypedReferent` and `IllTypedEntry`.
+Run 48962819752 on `34e7dcd2d` also failed the guards for
+`ConsumedBinder`, `ExitResultContent`, `ConsumedNext`, `ReferenceRoot` and
+`ShadowedConstant` on the earlier model.
 
 ### The runs of the fragment over L2's rows
 

@@ -2877,4 +2877,79 @@ def secondHolds (second : String) : Bool × Bool :=
 
 end TypeFactLaws
 
+/-! ## A name map does not account for an unmapped referent
+
+The two frames have the same stores and history. The mapped name has
+the same type and reference in both, but only one root is valid. With
+no referent mapping the selection survives the rewrite. -/
+
+namespace UnmappedReferent
+
+def frameAt (r : String) : RelFrame cx.toRelSetting :=
+  let s := storeOf [("obj", o 3)]
+  { entry := s, now := s, history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf r, held := .ref (pl "obj"), ty := T.ref u64 }] }
+
+def m : ReadMap := { name := fun x => if x == "p" then some "p" else none }
+def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
+
+#guard !clause.hasUnchanged && clause.names == ["p"] && (clause.toValues m).names == ["p"]
+#guard m.name "p" == some "p" && (m.deref "p").isNone
+#guard decideStated cx.toRelSetting (frameAt "p") clause
+#guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
+#guard decideStated cx.toRelSetting (frameAt "p") (clause.toValues m)
+
+end UnmappedReferent
+
+/-! ## A range binder captures the mapped name
+
+The map sends the free name `x` to a value with the same type and content.
+If the value is named `i`, the range binds it to 0 in the conclusion. -/
+
+namespace CapturedName
+
+def frameFor (x : String) : RelFrame cx.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := [], roots := [entryOf x u64 (o 3)] }
+
+def renameTo (y : String) : ReadMap := { name := fun x => if x == "x" then some y else none }
+def clause : Stated :=
+  .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
+           guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
+
+#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names.isEmpty
+#guard decideStated cx.toRelSetting (frameFor "x") clause
+#guard !decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
+#guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
+
+end CapturedName
+
+/-! ## A reference parameter with a typed referent but no valid reference
+
+The entry requirement only asks for equality where the selection is
+defined. In the frame with empty history it holds vacuously. The entry
+state reads the referent directly, so it asserts the equality of 3 and 0.
+The same frame with a valid reference rejects the requirement. -/
+
+namespace EntryValidity
+
+def req : Stated :=
+  .range { name := "zero", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
+           guards := [], concl := [.cmp .eq (deref "p") (lit 0)] }
+def fSig := sigOf [("p", T.ref u64, true)] [req]
+def a := arriveCx [("p", .ref (pl "p^")), ("p^", o 3)]
+def valid : ArrivalAt cx := { a with history := [rootOf "p"] }
+def v := val a [("entry p^", u 3)]
+
+#guard !cx.refValid a.history (rootOf "p") && cx.refValid valid.history (rootOf "p")
+#guard covers (entryRoots cx fSig) a v && covers (entryRoots cx fSig) valid v
+#guard decideStated cx.toRelSetting (entryFrame cx fSig a) req
+#guard !decideStated cx.toRelSetting (entryFrame cx fSig valid) req
+#guard factBad (stateAtEntry cx fSig) a v
+
+def zero : ArrivalAt cx := { arriveCx [("p", .ref (pl "p^")), ("p^", o 0)] with history := valid.history }
+#guard decideStated cx.toRelSetting (entryFrame cx fSig zero) req
+#guard covers (stateAtEntry cx fSig) zero (val zero [("entry p^", u 0)])
+
+end EntryValidity
+
 end StateCounter
