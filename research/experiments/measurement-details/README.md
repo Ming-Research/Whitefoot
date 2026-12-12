@@ -84,6 +84,23 @@ warning. In a separate job, delay staging past the job deadline after timing
 succeeds. Check whether the timing archive already exists and contains the
 three timing rows. The deadline should still cancel the job.
 
+[Hosted run 49007330304](https://github.com/Ming-Research/Whitefoot/actions/runs/49007330304)
+ran both versions. The original upload action rejected `counts:legacy.tsv`
+and published no details artifact. The revised collector warned and skipped
+that file. The downloaded details ZIP held only `counts.tsv`, with all three
+preparation records byte for byte. The extended regression rejected the
+original file list and passed with the revised collector. With `dotglob`
+enabled and only a hidden file present, the revised workflow skipped details
+upload. The original attempted the upload and warned when the action found
+no files.
+
+Both deadline jobs timed one round and were cancelled in staging at the
+one-minute job limit. The original skipped CSV upload. The revised workflow
+uploaded the timing CSV before staging, and its downloaded ZIP contained all
+three timing rows with the expected round, piece and metric. The engine
+requires a finished slice to use its CSV for comparison, so the retained CSV
+serves as evidence for a cancelled run.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
