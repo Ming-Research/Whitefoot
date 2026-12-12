@@ -812,10 +812,12 @@ Observe the actual step separately from its verdict. All symbols in these
 rows are literals. Require the program premises and a completed execution
 even for the changed rows. -/
 
-def realizesAt (L : Lowered) (j : Nat) : Option Bool := do
-  let (m, f, res@(.ok ..)) ← stepAt L (0, j) | none
+def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
+  let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
-  return stepRealizes cells id L.prog some L.pr 0 j m.store f.act (stepStoreBefore L m) res
+  return stepRealizes cells id L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
+
+def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
 /-- At the join r holds x, though both x and y are possible statically.
 The changed row still reads r, then takes y and passes y's value back to
@@ -1174,5 +1176,113 @@ def pageReadFrom (L : Lowered) (name : String) : Bool := Id.run do
 #guard pageReadFrom joinedPage "x" && pageReadFrom otherPageLen "y"
 #guard runPremises joinedPage
 #eval expectEq "read the selected page descriptor" (realizesAt otherPageLen 5) (some false)
+
+/-- Redirect just the access at the given position to the other owner's
+length. The two pages have the same extent [EXEC-5, REF-4]. -/
+def readOtherLength : Nat → Row Pt → Row Pt
+  | 0, .read _ k => .read ((Place.binding ([], 0) "y").below [Layout.len]) k
+  | n + 1, .read p k => .read p fun h => readOtherLength n (k h)
+  | n + 1, .write p h next => .write p h (readOtherLength n next)
+  | _, row => row
+
+/-- Check the read independently of the exact argument. The binding
+of r selects x, and the argument holds x's single slot in both rows. -/
+def pageArgumentFrom (L : Lowered) (pt : Pt) (arg pos : Nat) (src : String) : Bool := Id.run do
+  let some (m, f, .ok _ rows _) := stepAt L pt | return false
+  let some (.ref q) := m.store.root? (.binding f.act "r") | return false
+  let some a := (RowEvent.accesses rows)[pos]? | return false
+  let owner := Place.binding ([], 0) src
+  return q == Place.binding ([], 0) "x" && wordAt m.store q Layout.len == some 1 &&
+    wordAt m.store owner Layout.len == some 1 && a.kind == .read &&
+    a.place == owner.below [Layout.len] && exactArgument L pt arg == some (true, true)
+
+/-- The binding of s already reads x.len. The call must read it again
+after the boolean operand when forming its own page [REF-4, OP-12]. -/
+def directPageArg (update : Bool) : Lowered :=
+  let b := joinedPage.prog.getD 0 {}
+  let page := via "r" [.page "Paged<u64>" 0]
+  let call : Ev T := if update then .update (B "c") 1 [.ref page] []
+    else .call 1 [.own (bare (B "c")), .ref page] [] none false
+  let node := nd [.formRef "s" page, call] [6]
+  { prog := [{ b with nodes := b.nodes.set 5 node },
+      { params := [("flag", "bool", .own), ("part", "Range<u64>", .ref)],
+        result := if update then some "bool" else none,
+        nodes := [nd [if update then .ret (some (.leaf (bare (B "flag")))) none else retUnit] []] }] }
+
+def wrongDirectPageArg (update : Bool) : Lowered :=
+  { directPageArg update with patch := [((0, 5), readOtherLength 5)] }
+
+#guard [false, true].all fun update =>
+  let arg := if update then 0 else 1
+  runPremises (directPageArg update) &&
+    pageArgumentFrom (directPageArg update) (0, 5) arg 5 "x" &&
+    pageArgumentFrom (wrongDirectPageArg update) (0, 5) arg 5 "y"
+#eval expectEq "page formed in an ordinary call" (realizesAt (wrongDirectPageArg false) 5) (some false)
+#eval expectEq "page formed after the update operand" (realizesAt (wrongDirectPageArg true) 5) (some false)
+
+/-- The self-tail call passes both window parameters on, then forms
+its last argument through the parameter selected at the join [FN-10].
+The initial page parameter is unused. -/
+def tailPageArg : Lowered :=
+  { prog := [{
+      locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2])))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y"),
+          .ref (at_ "y" [.page "Paged<u64>" 0])] [] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3], nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Paged<u64>", .ref),
+        ("q", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      locals := [("r", "Paged<u64>", .ref)], row := [rowReads "p", rowReads "q"],
+      nodes := [
+        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [2, 3],
+        nd [.formRef "r" (via "p")] [4],
+        nd [.formRef "r" (via "q")] [4],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q"),
+          .ref (via "r" [.page "Paged<u64>" 0])] [] none true,
+          .scopeExit [["more", "p", "q", "s", "r"]]] [5],
+        nd [.transfer 1 4] [], nd [retUnit] []] }] }
+
+def wrongTailPageArg : Lowered :=
+  { tailPageArg with patch := [((1, 4), readOtherLength 3)] }
+
+#guard runPremises tailPageArg && pageArgumentFrom tailPageArg (1, 4) 3 3 "x"
+#guard pageArgumentFrom wrongTailPageArg (1, 4) 3 3 "y"
+#eval expectEq "page formed for a self-tail temporary" (realizesAtPoint wrongTailPageArg (1, 4)) (some false)
+
+/-- The page passed to s captures the new length of p. Its temporary
+and the subsequent transfer must both keep the one remaining slot
+[OP-10, REF-4, FN-10]. -/
+def tailPageAfterPop : Lowered :=
+  { prog := [{
+      locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1, u 2]))), .init "y" (.leaf (lit (full [u 3])))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"),
+          .ref (at_ "y" [.page "Paged<u64>" 0])] [B "x"] none false] [2],
+        nd [.scopeExit [["x", "y"]]] [3], nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      locals := [("last", "u64", .own)], row := [rowWrites "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.pop (via "p") "last",
+          .call 1 [.own (lit (bool false)), .ref (via "p"),
+            .ref (via "p" [.page "Paged<u64>" 0])] [via "p"] none true,
+          .scopeExit [["more", "p", "s", "last"]]] [2],
+        nd [.transfer 1 3] [], nd [retUnit] []] }] }
+
+def shortenedTemporary : Bool := Id.run do
+  let some (m, f, .ok store _ _) := stepAt tailPageAfterPop (1, 1) | return false
+  let some (.range base slots) := store.root? (.binding f.act (tempName "arg" 2)) | return false
+  let some (_, _, .ok passed _ _) := stepAt tailPageAfterPop (1, 2) | return false
+  let some (.range q es) := passed.root? (.binding f.act "s") | return false
+  return base == Place.binding ([], 0) "x" && wordAt m.store base Layout.len == some 2 &&
+    wordAt store base Layout.len == some 1 && slots == [base.below [Layout.slots, 0]] &&
+    q == base && es == slots && exactArgument tailPageAfterPop (1, 1) 2 == some (false, true)
+
+#guard shortenedTemporary && premisesHold tailPageAfterPop
+#guard realizesAtPoint tailPageAfterPop (1, 2) == some true
+#eval expectEq "self-tail page bounds after pop" (realizesAtPoint tailPageAfterPop (1, 1)) (some true)
 
 end OwnTesting
