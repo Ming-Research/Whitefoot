@@ -286,8 +286,9 @@ descriptor word is outside the model.
 
 The harness checks the three statements on a row's accesses at every step
 that realizes its node and agrees on entry (`rowFindings` in
-`proof/Fixtures/Lowering.lean`), over one replay of the row
-(`rowAccesses`), with the definitions the statements read: `RowLastBinding`
+`proof/Fixtures/Lowering.lean`), each access with the stores and records
+`execRow` gives of the row stopped before and after it (`rowAccesses`,
+`Row.beforeAccess`), with the definitions the statements read: `RowLastBinding`
 where no location of a valid holder selects what the access whose records
 bind it last leaves; and at each later access, for a selection had before
 it, `RowInvalidationSound` where `keepsAccess` does not keep it and

@@ -594,48 +594,31 @@ structure RowStepAt where
   added : List RowEvent
   after : Store
 
-/-- The accesses a row's execution makes from a store, in order, as `execRow`
-makes them, each with the records before it, up to where the execution stops
-or finishes: one replay of the row. -/
-def rowAccesses (r : StrandReach) : Row Pt → Store → List RowEvent → List RowStepAt
-  | .read p k, s, acc =>
-    let a : Access := { kind := .read, place := p.redirectBy r.redirect }
-    match a.defined s r.holding, s.get? a.place with
-    | true, some h => ⟨s, acc, a, [.access a none], s⟩ :: rowAccesses r (k h) s (acc ++ [.access a none])
-    | _, _ => []
-  | .consume p k mark, s, acc =>
-    let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
-    match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
-    | true, some h, some s' =>
-      let added := [RowEvent.access a (if mark then some h else none)]
-      ⟨s, acc, a, added, s'⟩ :: rowAccesses r (k h) s' (acc ++ added)
-    | _, _, _ => []
-  | .write p v next, s, acc =>
-    let a : Access := { kind := .write, place := p.redirectBy r.redirect }
-    match a.defined s r.writeHolding, s.put a.place (some v) with
-    | true, some s' =>
-      ⟨s, acc, a, RowEvent.ofWrite a a.place v, s'⟩ :: rowAccesses r next s' (acc ++ RowEvent.ofWrite a a.place v)
-    | _, _ => []
-  | .claim p update k, s, acc =>
-    let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
-    match a.defined s r.writeHolding, s.get? a.place with
-    | true, some old =>
-      match update old with
-      | none => ⟨s, acc, a, [.access a none], s⟩ :: rowAccesses r (k old) s (acc ++ [.access a none])
-      | some new =>
-        match s.put a.place (some new) with
-        | some s' => ⟨s, acc, a, [.access a (some new)], s'⟩ :: rowAccesses r (k old) s' (acc ++ [.access a (some new)])
-        | none => []
-    | _, _ => []
-  | _, _, _ => []
+/-- The accesses of a row's execution from a store, in order (`RowAccess`):
+the store each is made in and the records before it are those `execRow`
+gives of the row stopped before it (`Row.beforeAccess`), and its records and
+the store it leaves those of the row stopped after it. `count` is the number
+of accesses the whole execution makes; a prefix of an execution that finishes
+keeps its continuations, so it makes the same accesses. -/
+def rowAccesses (r : StrandReach) (point : Pt) (row : Row Pt) (s : Store) (count : Nat) : List RowStepAt :=
+  let states := (List.range (count + 1)).map fun i =>
+    match execRow r (Row.beforeAccess point i row) s [] with
+    | .ok s' es _ => some (s', es)
+    | .stuck _ => none
+  (List.range count).filterMap fun i =>
+    match states[i]?, states[i + 1]? with
+    | some (some (s0, e0)), some (some (s1, e1)) =>
+      (RowEvent.accesses e1)[i]?.map fun a => ⟨s0, e0, a, e1.drop e0.length, s1⟩
+    | _, _ => none
 
 /-- A test of whether an access keeps a selection: given the store it is made
 in, the reference variable's name, the access and the selection. -/
 abbrev KeepsTest := Store → String → Access → RowSelection T → Bool
 
 /-- The findings of the statements of block D's parts 4 to 6 on the
-accesses of the row a frame `f` of strand `st` runs at machine `m`, over one
-replay of it (`rowAccesses`), each reference variable valid after its node
+accesses of the row a frame `f` of strand `st` runs at machine `m`, each read
+from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
+valid after its node
 judged by the definitions the statements read (`selectedIn` for
 `RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
 `keeps` gives another test): `RowLastBinding` where none of its locations
@@ -653,13 +636,13 @@ def rowFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
   | none => []
   | some b =>
     match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
-    | some out, .ok _ _ ctl =>
+    | some out, .ok _ evs ctl =>
       let val := valOf vals f.act
       let rootTy := stackRootTy L.prog (fun p => some p) st.frames
       let holes := rowHoles m.store b f.act ctl.pendingDest
       let kept : KeepsTest := keeps.getD fun before x a w =>
         keepsAccess cells val before f.act st.id (m.originOf st.id) x a w
-      let steps := rowAccesses st.reach (L.rowAt (fn, j) f.act) m.store []
+      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
       out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
