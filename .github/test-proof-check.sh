@@ -345,10 +345,11 @@ check_estimate() {
     grep -Fxq "proof-check: $diagnostic" "$work/$name.txt" || fail "$name did not report '$diagnostic'"
     if [ "$kind" = wide ]; then
         grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
-            || fail "$name was not held to the wide budget"
+            || fail "$name was not held to the wide budget: $(grep '^== BUDGET proof-build-cached-wide:' "$work/$name.txt")"
         test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
     else
-        grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
+        [ -s "$work/$name-record" ] \
+            && grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
             || fail "$name did not record an overrun of the narrow budget"
     fi
 }
@@ -380,6 +381,22 @@ independent() {
         'estimated rebuild 1.000 s of 4.000 s (4 processors, 16 of 16 previous module timings); narrow by count and estimated time'
 }
 timing_case independent
+
+full_chain() {
+    local index predecessor name
+    timed_model 12
+    for ((index = 2; index <= 8; index++)); do
+        printf -v predecessor 'M%02d' "$((index - 1))"
+        printf -v name 'M%02d' "$index"
+        module "$name.lean" "$predecessor"
+    done
+    keep_timed full-chain
+    edit_modules M07
+    # The whole chain costs eight seconds, but six members are already built.
+    check_estimate full-chain narrow 2 1 12 \
+        'estimated rebuild 2.000 s of 8.000 s (4 processors, 12 of 12 previous module timings); narrow by count and estimated time'
+}
+timing_case full_chain
 
 parallel_work() {
     timed_model 18
