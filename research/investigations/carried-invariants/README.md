@@ -1,6 +1,6 @@
 # How much work does carrying every invariant require?
 
-Investigation for #1106, before measurement. Can sharing keep checking
+Investigation for #1106. Can sharing keep checking
 practical while preserving each path's guarantee? Which combinations
 would each proposed structural limit exclude, and how much work would
 it take to discover excess? Compare on identical sources. This supplies
@@ -121,3 +121,89 @@ and proof retention where implemented. Report missing stages explicitly.
 Keep tracing outside timed comparisons and compare instrumented and
 untouched controls with matched inputs and caches. Attribute a change
 only if removing the suspected work also moves the measured cost.
+
+## Feasibility and design implications
+
+The [pilot and raw observations](../../experiments/carried-invariants/README.md)
+show what a relation-only adapter can distinguish on two fields.
+[KeptForm](../../../compiler/src/semantic/kernel/state/recording.rs)
+can replay on fresh state, but its ordinary audit uses
+[TypeRanges](../../../compiler/src/semantic/kernel/sources/derivation.rs).
+The two walks can agree on all claims while disagreeing on both outcomes.
+The [derivation](../../../compiler/src/semantic/kernel/derive.rs) takes
+a relation over values. A subscript or payload can turn a plain
+declaration into a clause in
+[lift](../../../compiler/src/semantic/kernel/invariant.rs).
+Even a single such obligation is outside this adapter.
+
+The [source walk](../../../compiler/src/semantic/kernel/sources.rs) stores
+draft-only answers apart from its record keys. Neither a successful answer
+nor the active checker's [ledger](../../../compiler/src/semantic/entailment/state.rs)
+establishes a retained DIAG-2 proof for that draft occurrence.
+[ContractTable::from_records](../../../compiler/src/semantic/kernel/sources/contracts.rs)
+sets the ordinal field of every type invariant to zero. Recover the
+declaration ordinal from the original declaration list, matching its
+node before any filtering, as the [model](../../../proof/Whitefoot/Carried.lean)
+indexes before filtering in `liftedAt`. Compare two groupings separately.
+
+- Share the declaration, suffix graph and lifting template. Bind each
+  occurrence to its own subject, path, value version, guards, site and
+  declaration ordinal. Enumerating every binding still costs at least M
+  outputs. In particular, memoizing by the declaring pair alone gives
+  the wrong answer on 7, 31.
+- Share derivation work only for identical point, state and complete
+  instantiated problem, retaining the obligation-to-answer mapping. Try
+  two reads of the same value, then update one field. Check contradictions,
+  tuple generation, ceilings and diagnostic selection independently. A
+  claim of full grouping needs an independent record for every occurrence,
+  even when a proof is shared. A replay without that evidence can test
+  the earlier steps only.
+
+### Separating cost of refusal from cost of proof
+
+For an acyclic graph store the counts at each node and remaining capacity
+in reverse topological order. A and C need one saturated total per state
+after determining Dᵣ, B can count for one terminal pair at a time. Add
+the target's count once per **edge**. Sum the root's children separately
+to exclude direct declarations before saturation. This decides excess
+without constructing a path. Compare with ordered enumeration for
+witness production, including the cost of finding the first offending
+group. A saturated count gives no evidence of a successful discharge.
+
+For a cyclic graph, suppose a node U reaches a declaration only through
+A. A prefix through A to U cannot take this suffix. A prefix through a
+different B to U can. Whole-graph reachability gives a sound negative
+test only. To find an exact extension, exclude the prefix's nominal
+instances and consider legal children. Deleting a repeated-instance
+cycle in the remaining walk leaves the same outgoing choices and never
+decreases remaining capacity. Thus a shortest completion to an eligible
+pair avoids repeats. This uses substituted instance identity and the
+same ordered edges at each occurrence of an instance.
+
+At each pop the earliest remaining item is in the subtree with the
+least key. Ties on attainable length compare at the first differing
+step of the disjoint prefixes. Charge the expansion to that item, once
+per ancestor. Count the children considered but never popped separately.
+With maximum productive path length L, the resulting bound is 1+qL
+expanded prefixes. Check L against V on the extracted representation,
+including intermediate runs. Test a second, simpler refusal walk that
+keeps only a stack, stops at excess and sorts a complete admitted list
+before sending it to any consumer. It can give a different excess
+witness. Only use it where no canonical witness is promised.
+
+### Inputs with and without evidence
+
+The [indexed store](../../../tests/programs/containers/indexed-store.wf)
+combines a slab, hash map and priority queue. These fields alone
+establish no positive output. At Snowghost revision
+`7b48e44e64ef2a35a86693e5b1c3e2edeb420ef9` the
+[layout declarations](https://github.com/Ming-Research/Snowghost-wf/blob/7b48e44e64ef2a35a86693e5b1c3e2edeb420ef9/renderer/layout/module.wfm#L250-L376)
+include recursive child contexts but no range invariant on Context.
+The [earlier study](../range-type-invariants/DESIGN.md) measured a
+model. Avoid inferring whole-program coverage from these declarations.
+Use the [paged example](../../../tests/conformance/cases/ent5-pos-grow-paged-snowghost-invariant.wf)
+and [dispatch program](../../../tests/conformance/cases/range2-pos-module-boxed-dispatch-backedge.wf)
+as direct range controls. Check a separate derived composition with a
+field containing their declaring type, and the existing
+[nested range fixture](../../../compiler/src/semantic/kernel/sources/tests/invariants/adversarial.rs).
+Keep real workloads, unmodified fixtures and these derived inputs separate.
