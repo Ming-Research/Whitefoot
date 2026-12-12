@@ -1038,15 +1038,33 @@ def Ev.boundRefs : Ev Ty → List String
   | .selectRef _ _ bs => bs.map (·.1)
   | _ => []
 
-/-- The locations of the last of a node's events that binds reference
-variable `x`, in the state just after it. -/
-def boundTargets (c : Ctx Ty) (x : String) : AState Ty → List (Ev Ty) → Option (List (Loc Ty))
-  | _, [] => none
-  | st, e :: es =>
-    let st' := (evStep c st e).1
-    match boundTargets c x st' es with
-    | some ls => some ls
-    | none => if e.boundRefs.contains x then (st'.holders.find? (·.name == x)).map (·.targets) else none
+/-- The place an event forms for reference variable `x` it binds: a
+formation's place, a range formation's base extended by its range step, or a
+selection's payload field. -/
+def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
+  | .formRef r p => if r == x then some p else none
+  | .formRange r b lo hi =>
+    if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
+  | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
+  | _ => none
+
+/-- The formation of `x` after `i` earlier bindings of that name, with the
+state in which it resolves its source [REF-1]. A later rebinding can have
+different static locations even in the same row. -/
+def formationAt? (c : Ctx Ty) (x : String) :
+    AState Ty → List (Ev Ty) → Nat → Option (AState Ty × RPlace Ty)
+  | _, [], _ => none
+  | st, e :: es, i =>
+    match e.formedPlace c x, i with
+    | some p, 0 => some (st, p)
+    | some _, j + 1 => formationAt? c x (evStep c st e).1 es j
+    | none, _ => formationAt? c x (evStep c st e).1 es i
+
+/-- Number of reference bindings of a root in a row or row prefix. -/
+def rowBindCount (r : Root) (rows : List RowEvent) : Nat :=
+  rows.countP fun
+    | .refBind q .. => q == r
+    | .access .. => false
 
 /-- The first self-tail call among a node's events, with the state before it. -/
 def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty × List (Arg Ty))
@@ -1108,32 +1126,36 @@ def capturedRef? (c : Ctx Ty) (st0 : AState Ty) (evs : List (Ev Ty)) (x : String
 /-- Whether a reference that a step of activation `act` writes into a whole
 root, which its record `refBind r ts base` gives, is one the node gives. It
 is a binding of the step's own activation: a reference never escapes the
-function that formed or received it [REF-3]. A reference variable must
-match its locations after the binding event [REF-1]. A self-tail argument
-temporary must match both its static locations and the actual selection of
-its argument [FN-10]. The argument reads its reference variable after any
-earlier rebinding in this row. Only a transfer may copy a reference the
-step read or consumed unchanged. -/
+function that formed or received it [REF-3]. Both a formation [REF-1] and
+a self-tail capture [FN-10] must match the static locations and the actual
+selection at the source read. Only a transfer may copy a reference the step
+read or consumed unchanged. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (earlier : List RowEvent)
     (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
   | .binding a x =>
+    let source :=
+      if isArgName x then capturedRef? c st0 evs x
+      else formationAt? c x st0 evs (rowBindCount r earlier)
     a == act &&
-      (match boundTargets c x st0 evs with
-      | some ls => ls.any fun l => locHolds c.tc val st act l ts base
+      (match source with
+      | some (sa, p) =>
+        -- The source reads precede all destination writes of this event
+        -- (evAccesses). Skip those writes, including the access paired
+        -- with this refBind, so even r = &r^ reads the previous r.
+        let inputs := earlier.dropWhile fun
+          | .access a _ => a.kind == .write
+          | .refBind .. => true
+        (resolve sa p).any (fun l => locHolds c.tc val st act l ts base) &&
+          selectionMatches ts base (resolveInRow c.tc c.body val st act p inputs)
       | none =>
-        match capturedRef? c st0 evs x with
-        | some (sa, p) =>
-          (resolve sa p).any (fun l => locHolds c.tc val st act l ts base) &&
-            selectionMatches ts base (resolveInRow c.tc c.body val st act p earlier)
-        | none =>
-          ((evs.getLast?.map Ev.isTransfer).getD false) &&
-            accs.any fun acc =>
-              acc.kind != .write &&
-                (match st.get? acc.place with
-                 | some h => h.targets == some ts && h.base == base
-                 | none => false))
+        ((evs.getLast?.map Ev.isTransfer).getD false) &&
+          accs.any fun acc =>
+            acc.kind != .write &&
+              (match st.get? acc.place with
+               | some h => h.targets == some ts && h.base == base
+               | none => false))
   | _ => false
 
 /-- Read the records backwards so that each binding sees just the preceding
@@ -1153,21 +1175,6 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
   refBindsMatchRev c val st act st0 evs (RowEvent.accesses rows) rows.reverse
 
-/-- The place an event forms for reference variable `x` it binds: a
-formation's place, a range formation's base extended by its range step, or a
-selection's payload field. -/
-def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
-  | .formRef r p => if r == x then some p else none
-  | .formRange r b lo hi =>
-    if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
-  | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
-  | _ => none
-
-/-- The place the last of a node's events that binds reference variable `x`
-forms (`Ev.formedPlace`). -/
-def formedAt (c : Ctx Ty) (x : String) (evs : List (Ev Ty)) : Option (RPlace Ty) :=
-  ((evs.filter (·.boundRefs.contains x)).getLast?).bind (Ev.formedPlace c x)
-
 /-- Whether a held reference is the selection `sel`: a plain reference its
 one place, a range reference its base and elements. -/
 def Held.selects : Held → Sel → Bool
@@ -1175,27 +1182,21 @@ def Held.selects : Held → Sel → Bool
   | .range b es, .elems b' es' => b == b' && es == es'
   | _, _ => false
 
-/-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
-holds, in the store `store` the step leaves, a reference that one of the
-locations it is bound to selects in the store `st` before the step, where the
-formation reads them, and that is exactly what the run-time resolution of the
-place its last binding event forms selects there (`resolvePlace`,
-`formedAt`) [REF-1]. A step that writes a value in its place records no
-reference, so `refBindsMatch` alone does not judge it; and a location may be a
-loop head's cover, which selects every place under its anchor and no length,
-so the location alone does not fix the reference either. -/
-def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (store : Store) : Bool :=
-  (evs.flatMap Ev.boundRefs).all fun x =>
-    match store.root? (.binding act x), boundTargets c x st0 evs with
-    | some h, some ls =>
-      (match h.targets with
-       | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
-       | none => false) &&
-      (match formedAt c x evs with
-       | some p => (resolvePlace c.tc c.body val st act p).any h.selects
-       | none => true)
-    | _, _ => false
+/-- The final store holds the last selection recorded for this root in
+the row. An incoming reference cannot supply the record. -/
+def recordedRefHeld (store : Store) (rev : List RowEvent) (r : Root) : Bool :=
+  (store.root? r).any fun h => (rowSelection r none rev).any h.selects
+
+/-- Every formation needs its own record for `refBindMatches` to check
+[REF-1]. A value write records none, even if a later formation of the same
+variable leaves a reference in the store. -/
+def boundRefsHeld (store : Store) (act : ActId) (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
+  let names := evs.flatMap Ev.boundRefs
+  if names.isEmpty then true else
+  let rev := rows.reverse
+  names.all fun x =>
+    let r := Root.binding act x
+    rowBindCount r rev == names.count x && recordedRefHeld store rev r
 
 /-- Each self-tail reference temporary must still hold the selection recorded
 for it in this row [REF-1, FN-10]. `refBindMatches` resolves the source at
@@ -1208,9 +1209,7 @@ def tailArgsHeld (c : Ctx Ty) (store : Store) (act : ActId) (st0 : AState Ty)
     let rev := rows.reverse
     (List.range args.length).all fun i =>
       match args[i]? with
-      | some (.ref _) =>
-        let r := Root.binding act (tempName "arg" i)
-        (store.root? r).any fun h => (rowSelection r none rev).any h.selects
+      | some (.ref _) => recordedRefHeld store rev (.binding act (tempName "arg" i))
       | _ => true
   | none => true
 
@@ -1452,7 +1451,7 @@ temporaries hold what its reference arguments' places name
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
     (st0 : AState Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   refBindsMatch c val st act st0 node.evs evs &&
-    boundRefsHeld c val st act st0 node.evs store &&
+    boundRefsHeld store act node.evs evs &&
     callArgsMatch c prog val st act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
