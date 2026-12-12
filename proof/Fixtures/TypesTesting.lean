@@ -57,6 +57,17 @@ def chainDecls : List (String × Decl) :=
 #guard !decidePlacement (Inventory.of chainDecls) (prog "D1" [Ty.prelude "Slots" [u8]]) .binding
 #guard decidePlacement (Inventory.of chainDecls) (prog "D1" [box (Ty.prelude "Slots" [u8])]) .binding
 
+-- TYPE-2 condition 4. Root holds D5<Root>. Each of D5 through D9
+-- doubles the next application, and D10 holds its argument. The 64th
+-- field step returns to Root. These declarations use no prelude names.
+private def cycleInventory : Inventory :=
+  let own : List (String × Decl) :=
+    ("Root", { fields := [fld "item" (prog "D5" [prog "Root"])] }) :: chainDecls.drop 4
+  ⟨own.map fun (n, d) => (DeclId.program bundleModule n, d)⟩
+
+#guard !(layoutCycles cycleInventory (prog "Root") 64 [] (prog "Root")).isEmpty
+#guard (decideLayoutCycle cycleInventory (prog "Root")).isSome
+
 /-! ## OP-9: the size of segmented storage -/
 
 -- OP-9 computes the size of segmented storage "from the sum of their lengths
@@ -100,6 +111,16 @@ def block8 (lengths total : Nat) : Nat := (lengths + 1) * 8 + total * 8
 -- `by bound`: work unless the bound grants copy.
 #guard !decideReleaseWorks (Inventory.of []) [.copy] (.param 0)
 #guard decideReleaseWorks (Inventory.of []) [.drop] (.param 0)
+
+-- CONST-1 and TYPE-12. At n = 1 the array can hold no box. At n = 2
+-- its one box has a cell to release.
+private def releaseAt (n : Nat) : Bool :=
+  let a := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let inv := Inventory.of [("Buffer", { cparams := 1, fields := [fld "items" a] })]
+  decideReleaseWorks inv [] (prog "Buffer" [] [.lit n])
+
+#guard releaseAt 2
+#guard !releaseAt 1
 
 /-! ## TYPE-9 -/
 
