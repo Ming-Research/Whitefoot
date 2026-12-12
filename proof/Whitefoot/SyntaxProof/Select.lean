@@ -690,7 +690,7 @@ table's. -/
 def TBelow (x y : Array F2) : Prop :=
   x.size = y.size ∧ ∀ a, F2Below (x.getD a F2.empty) (y.getD a F2.empty)
 
-theorem TBelow_refl (x : Array F2) : TBelow x x := ⟨rfl, fun a => F2Below_refl _⟩
+theorem TBelow_refl (x : Array F2) : TBelow x x := ⟨rfl, fun _ => F2Below_refl _⟩
 
 theorem TBelow_trans (x y z : Array F2) (h1 : TBelow x y) (h2 : TBelow y z) : TBelow x z :=
   ⟨h1.1.trans h2.1, fun a => F2Below_trans (h1.2 a) (h2.2 a)⟩
@@ -1185,7 +1185,7 @@ theorem first_closed {T : Array F2} (hok : TabOk T) (hfix : firstStep T = T) :
   have hr1 : r.1 < T.size := by rw [hok.1]; exact (iRule_ok hr).1
   have heq : (T.getD r.1 F2.empty).union (seqSet T r.2) = T.getD r.1 F2.empty := by
     have := congrArg (fun A => A.getD r.1 F2.empty) hstep
-    simp only [fstep, getD_modify, hr1, and_self, if_true] at this
+    simp only [fstep, getD_modify, hr1, and_self, ite_true] at this
     exact this
   rw [← heq]
   exact union_has_right (seqSet_ok hok r.2 (termsOk_of_rule hr)) w hw
@@ -1218,12 +1218,12 @@ theorem followStep_ok (x : Array F2) (hx : TabOk x) : TabOk (followStep x) ∧ T
   rw [followStep_eq]
   exact foldl_inv_grow TBelow TabOk (fun y : Nat × List ISym => TermsOk y.2) TBelow_refl TBelow_trans ostep
     (fun b y hy hb => (ostep_ok b y hy hb).1) (fun b y hy hb => (ostep_ok b y hy hb).2)
-    iRules.toList (fun y hy => termsOk_of_rule hy) x hx
+    iRules.toList (fun _ hy => termsOk_of_rule hy) x hx
 
 theorem tabOk_foldl_set : ∀ (L : List String) (acc : Array F2), TabOk acc →
     TabOk (L.foldl (fun acc s => acc.set! (ntIndex s) endEnd) acc)
   | [], _, h => h
-  | s :: L, acc, h => tabOk_foldl_set L _ (tabOk_set! h F2Ok_endEnd (ntIndex s))
+  | s :: L, _, h => tabOk_foldl_set L _ (tabOk_set! h F2Ok_endEnd (ntIndex s))
 
 theorem tabOk_followInit : TabOk followInit := tabOk_foldl_set startNames _ tabOk_replicate
 
@@ -1292,7 +1292,7 @@ theorem follow_closed {U : Array F2} (hok : TabOk U) (hfix : followStep U = U) :
     exact (iRule_ok hr).2.1 b (by rw [hrb]; exact List.mem_append_right _ (List.mem_cons_self ..))
   have heq : (U.getD b F2.empty).union ((seqSet first2 post).cat (U.getD r.1 F2.empty)) = U.getD b F2.empty := by
     have := congrArg (fun A => A.getD b F2.empty) hin
-    simp only [istep, getD_modify, hb, and_self, if_true] at this
+    simp only [istep, getD_modify, hb, and_self, ite_true] at this
     exact this
   rw [← heq]
   have hpost : TermsOk post := termsOk_of_split (termsOk_of_rule hr) hsplit
@@ -1424,7 +1424,7 @@ theorem splitSuffix_digits (cs : List Char) (h : ∀ c ∈ cs, c.isDigit = true)
     takeWhile_digits _ (fun c hc => h c (List.mem_reverse.mp hc))
   unfold splitSuffix
   first
-  | (simp only [hw, List.length_reverse, beq_self_eq_true, ite_true, if_true]; done)
+  | (simp only [hw, List.length_reverse, beq_self_eq_true, ite_true]; done)
   | simp [hw]
 
 theorem numericShape_digits (s : String) (h : s.toList.all Char.isDigit = true) : numericShape s = none := by
@@ -1440,7 +1440,7 @@ theorem digits_not_literal (t : Tok) (h : satisfies t .digits = true) : satisfie
 theorem mem_atoms_acc (x : String) :
     ∀ (L : List Production) (acc : List String), x ∈ acc → x ∈ L.foldl (fun acc p => acc ++ p.rhs.atoms) acc
   | [], _, h => h
-  | _ :: L, acc, h => mem_atoms_acc x L _ (List.mem_append_left _ h)
+  | _ :: L, _, h => mem_atoms_acc x L _ (List.mem_append_left _ h)
 
 theorem mem_atoms_fold (x : String) :
     ∀ (L : List Production) (acc : List String) (p : Production), p ∈ L → x ∈ p.rhs.atoms →

@@ -433,7 +433,7 @@ theorem frameAgrees_congr_val {tc : TypeCells Ty} {v w : Valuation} {store : Sto
 end
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+variable {C P Ty : Type} [codeInst : Code C P] [DecidableEq Ty]
 
 /-- Across a step of a realized run, the first frame of a strand agrees with
 the state on entry to its node under the next machine's valuation exactly
@@ -455,6 +455,7 @@ theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
 
 namespace Realized
 
+include codeInst in
 /-- A frame agrees at machine `x` under the valuations of machine `m`
 (`valuedAt`) exactly when it agrees at a machine `y` of `x`'s store and trace,
 where `y` gives the frame `m`'s valuation. -/
@@ -464,6 +465,7 @@ theorem frameAgreesAt_valuedAt {R : Realized C P Ty} {m x y : Machine P} {frames
   unfold FrameAgreesAt valuedAt
   rw [hs, ht, hv] <;> exact Iff.rfl
 
+include codeInst in
 /-- A frame that waits covers, and keeps apart, what the frame above it may
 write at machine `x` under the valuations of machine `m` exactly when it does
 at a machine `y` of `x`'s store: the clause reads no valuation
