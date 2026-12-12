@@ -639,8 +639,9 @@ variables it binds are declared: a formation's place of the variable's type,
 or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8]; and a creation's
 binding of a type that holds a handle, the type of the handle a creation
-gives [EXEC-2]. An end take names its window and implicitly selects
-the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. -/
+gives [EXEC-2]; and an exchange's two places of one type [OP-11]. An end
+take names its window and implicitly selects the last filled slot, as in
+`evAccesses` [WIN-2, OP-10, OP-17]. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -686,6 +687,10 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     match b.decl? x with
     | some (tx, _) => tc.handle tx
     | none => false
+  | .swap p q =>
+    match b.placeTy tc p, b.placeTy tc q with
+    | some t, some u => t == u
+    | _, _ => false
   | _ => true
 
 /-- Each event agrees with the callee's signature and its bindings'
