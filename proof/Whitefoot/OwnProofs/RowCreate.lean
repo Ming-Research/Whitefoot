@@ -27,7 +27,8 @@ private theorem fold_eq {α β : Type} {f g : α → β → α} (xs : List β)
 
 private theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
     (t.push e)[i]? = t[i]? := by
-  simp [Array.getElem?_eq_getElem, hi, Nat.lt_succ_of_lt hi]
+  rw [← Array.getElem?_toList, Array.toList_push, List.getElem?_append_left (by simpa using hi),
+    Array.getElem?_toList]
 
 private theorem get_new (t : History) (e : Event) : (t.push e)[t.size]? = some e := by
   simp
@@ -38,20 +39,21 @@ theorem last_push (t : History) (e : Event) (r : Root) :
       | .refBind q ts b => if q == r then some (t.size, ts, b) else lastBind t r
       | _ => lastBind t r := by
   let read := fun (u : History) (acc : Option (Nat × List Place × Option Place)) (i : Nat) =>
-    match u[i]? with
+    match (u[i]? : Option Event) with
     | some x =>
       match x.kind with
       | .refBind q ts b => if q == r then some (i, ts, b) else acc
       | _ => acc
-    | _ => acc
+    | none => acc
   have he : (List.range t.size).foldl (read (t.push e)) none =
       (List.range t.size).foldl (read t) none := by
     apply fold_eq
     intro i hi acc
     simp only [read, get_old t e (List.mem_range.mp hi)]
+  unfold lastBind
   change (List.range (t.push e).size).foldl (read (t.push e)) none = _
   rw [Array.size_push, List.range_succ, List.foldl_append, he, List.foldl_cons, List.foldl_nil]
-  simp only [read, get_new, lastBind]
+  simp only [read, get_new]
 
 /-- A new event that neither binds nor invalidates the reference keeps
 validity. The index recorded for the binding is unchanged. -/
@@ -69,12 +71,12 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
   · rw [get_old t e lt]
     exact hv k ⟨lt, hk.2⟩
   · subst k
-    rw [get_new]
+    simp only [get_new]
     cases h : invEvOf (fun _ => none) e with
     | none => rfl
     | some ev =>
       obtain ⟨h₁, h₂, h₃⟩ := ok ev h
-      simp [h, h₁, h₂, h₃]
+      simp [h₁, h₂, h₃]
 
 /-- The same strand and origin label all events of one emission. -/
 def appendEvents (t : History) (s a : StrandId) (ks : List EvKind) : History :=
@@ -114,11 +116,12 @@ theorem Tracked.at_place (h : Tracked o u t) {q : Place} {x : Held}
   intro ts ht
   rcases q with ⟨r, _ | ⟨j, js⟩⟩
   · exact (h.refs r x ts hx ht).1
-  · simp only [Store.get?] at hx
-    split at hx
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hx
+  · cases e : u.root? r with
+    | none => simp [Store.get?, e] at hx
+    | some w =>
+      cases w <;> simp [Store.get?, e] at hx
+      obtain ⟨_, _, rfl⟩ := hx
       cases ht
-    · cases hx
 
 theorem Tracked.restrict (h : Tracked o u t)
     (sub : ∀ r x, v.root? r = some x → u.root? r = some x) : Tracked o v t := by
@@ -245,7 +248,7 @@ theorem Tracked.write (h : Tracked o u t) {p : Place} {x : Held} {acc : Access}
     (hne : p.root ≠ .state o) (hp : u.put p (some x) = some v)
     (hr : Records o (RowEvent.ofWrite acc p x)) :
     Tracked o v (appendEvents t s a ((RowEvent.ofWrite acc p x).map RowEvent.toEvKind)) := by
-  have ha := h.push (⟨s, .access acc, a⟩ : Event) (by intros; contradiction)
+  have ha := h.push (⟨s, .access acc, a⟩ : Event) (by simp)
   cases hx : x.targets with
   | none =>
     have hv := ha.put hne (w := some x) (by rintro _ ⟨⟩; exact hx) hp
@@ -259,7 +262,10 @@ theorem Tracked.write (h : Tracked o u t) {p : Place} {x : Held} {acc : Access}
         append_nil]
       exact ha.bind hne hx hb
     · cases x <;> simp [Held.targets] at hx
-      all_goals simp only [Store.put] at hp; split at hp <;> contradiction
+      all_goals
+        cases hu : u.root? r with
+        | none => simp [Store.put, hu] at hp
+        | some y => cases y <;> simp [Store.put, hu] at hp
 
 variable {P : Type}
 
@@ -313,7 +319,7 @@ theorem Tracked.drop (h : Tracked o u t) (act : ActId) : Tracked o (u.dropActiva
     rw [own_find?_filter_of_keeps keep (fun p => p.1 == r) keep_all] at hx
     exact hx
   obtain ⟨⟨q, w⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hx
-  have eq : q = r := beq_iff_eq.mp (List.find?_some he)
+  have eq : q = r := by simpa using List.find?_some he
   subst q
   exact (hk (List.mem_filter.mp (List.mem_of_find?_eq_some he)).2).elim
 
@@ -345,7 +351,7 @@ theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     | none => simp [hp] at hx
     | some y =>
       obtain ⟨g, k⟩ := y
-      simp [hp, hn] at hx
+      simp [hp] at hx
       exact ⟨k, by simp [hx.1], hx.2⟩
 
 theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
@@ -378,6 +384,7 @@ theorem ordinary {c : Ctx Ty} {input : AState Ty} {node : Node Ty}
     subst e
     simp [eq, Ev.isTransfer] at he
 
+omit [Code C P] in
 theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P)}
     (ht : R.rootTy gs = R.rootTy fs) (holes : List Place) (f : Frame P) (callers : List (Frame P))
     (h : R.SuspendedAgree m fs holes f callers) : R.SuspendedAgree m gs holes f callers := by
@@ -502,6 +509,356 @@ theorem assemble (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
   exact finish hf hp hm hfr res point hb hn next edge out
     (running R m m' s st f callers store es w x n fn j b node input _ name src ty
       hf run hfr res point hb hn form last state out after) kept
+
+/-! ## Reachability
+
+A realized strand never enters an atomic statement and never executes a
+close. Consequently its rows cannot write an object state and a pending
+end of life has no destination to which to move that state.
+-/
+
+def NoReceiver : Pending → Prop
+  | .release .. => True
+  | .endOfLife _ r => r = none
+
+def Jobs (ps : List Pending) : Prop := ∀ p ∈ ps, NoReceiver p
+
+theorem Jobs.append {ps qs : List Pending} (h : Jobs ps) (g : Jobs qs) : Jobs (ps ++ qs) := by
+  intro p hp
+  exact (List.mem_append.mp hp).elim (h p) (g p)
+
+def Absent (o : ObjId) (m : Machine P) : Prop := ∀ ob, (o, ob) ∉ m.objects
+
+structure Safe (m : Machine P) : Prop where
+  record : m.record = true
+  strands : ∀ st ∈ m.strands, st.writes = [] ∧ Jobs st.pending
+  tracked : ∀ o, Absent o m → Tracked o m.store m.trace
+
+variable {m m' : Machine P} {ps : List Pending}
+
+theorem Safe.install (h : Safe m) {st : Strand P} (hw : st.writes = []) (hp : Jobs st.pending) :
+    Safe (m.setStrand st) := by
+  refine ⟨h.record, ?_, h.tracked⟩
+  intro y hy
+  obtain ⟨x, hx, eq⟩ := List.mem_map.mp hy
+  change (if x.id == st.id then st else x) = y at eq
+  split at eq <;> subst y
+  · exact ⟨hw, hp⟩
+  · exact h.strands x hx
+
+theorem Safe.counts (h : Safe m) (origin : StrandId) (c : Counts) : Safe (m.setCounts origin c) :=
+  ⟨h.record, h.strands, h.tracked⟩
+
+theorem Safe.emit (h : Safe m) (s : StrandId) (ks : List EvKind)
+    (hq : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) : Safe (m.emit s ks) := by
+  simp only [Machine.emit, h.record, ↓reduceIte]
+  exact ⟨h.record, h.strands, fun o ho => (h.tracked o ho).quiet _ hq⟩
+
+theorem absent_set {q : ObjId} {v : Obj} (ho : Absent o (m.setObj q v)) : Absent o m := by
+  intro ob hx
+  by_cases e : o = q
+  · apply ho v
+    exact List.mem_map.mpr ⟨(o, ob), hx, by simp [e]⟩
+  · apply ho ob
+    exact List.mem_map.mpr ⟨(o, ob), hx, by simp [e]⟩
+
+theorem Safe.replace (h : Safe m) (q : ObjId) (v : Obj) : Safe (m.setObj q v) :=
+  ⟨h.record, h.strands, fun o ho => h.tracked o (absent_set ho)⟩
+
+theorem Safe.claims (h : Safe m) (as : List Access) : Safe (m.noteClaims as) ∧
+    ∀ o, Absent o (m.noteClaims as) → Absent o m := by
+  induction as generalizing m with
+  | nil => exact ⟨h, fun _ x => x⟩
+  | cons a as ih =>
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons]
+    split <;> (try split) <;> try exact ih h
+    suffices aux : ∀ q v, Safe ((m.setObj q v).noteClaims as) ∧
+        ∀ o, Absent o ((m.setObj q v).noteClaims as) → Absent o m from aux _ _
+    intro q v
+    obtain ⟨h₁, h₂⟩ := ih (h.replace q v)
+    exact ⟨h₁, fun o ho => absent_set (h₂ o ho)⟩
+
+theorem Safe.write (h : Safe m) {d : Place} {x : Owned}
+    (he : lifecycleWrite m s [] d (.owned x) = .ok m') : Safe m' := by
+  unfold lifecycleWrite at he
+  split at he
+  · rename_i u hd hp
+    cases he
+    have hs : Safe { m with store := u } :=
+      ⟨h.record, h.strands, fun o ho =>
+        (h.tracked o ho).put (admitted_ne hd) (w := some (.owned x)) (by rintro _ ⟨⟩; rfl) hp⟩
+    apply hs.emit
+    cases d with
+    | mk r path => cases path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, Held.targets, RowEvent.toEvKind]
+  · cases he
+
+theorem Safe.create (h : Safe m) {q : ObjId} {walk : Owned → List ObjId} {x : Owned} {d : Place}
+    (he : Kernel.create m s [] q .shared walk x d = .ok m') : Safe m' := by
+  unfold Kernel.create at he
+  refine Safe.write ?_ he
+  refine Safe.emit ?_ _ _ (by simp)
+  refine ⟨h.record, h.strands, ?_⟩
+  intro o ho
+  have old : Absent o m := fun ob hm => ho ob (List.mem_append_left _ hm)
+  have ne : Root.state q ≠ .state o := by
+    intro eq
+    cases eq
+    exact ho _ (List.mem_append_right _ List.mem_cons_self)
+  exact (h.tracked o old).set ne (by rintro _ ⟨⟩; rfl)
+
+theorem Safe.end_one (h : Safe m) {q : ObjId}
+    (he : endHandle m s q none = .ok (m', ps)) : Safe m' ∧ Jobs ps := by
+  unfold endHandle at he
+  split at he
+  · cases he
+  · split at he
+    · cases he
+    · split at he <;> cases he
+      all_goals
+        refine ⟨(h.replace _ _).emit _ _ (by simp), ?_⟩
+        simp [Jobs, NoReceiver]
+
+theorem Safe.end_many (h : Safe m) {os : List ObjId}
+    (he : endHandles m s os = .ok (m', ps)) : Safe m' ∧ Jobs ps := by
+  induction os generalizing m ps with
+  | nil =>
+    simp only [endHandles] at he
+    cases he
+    exact ⟨h, by simp [Jobs]⟩
+  | cons q qs ih =>
+    simp only [endHandles] at he
+    split at he
+    · cases he
+    · rename_i y ys hy
+      obtain ⟨hs, hp⟩ := h.end_one hy
+      split at he
+      · cases he
+      · rename_i z zs hz
+        cases he
+        obtain ⟨hs', hp'⟩ := ih hs hz
+        exact ⟨hs', hp.append hp'⟩
+
+theorem Safe.release (h : Safe m) {q : Place} {w : Owned → List ObjId}
+    (he : Kernel.release w m s q = .ok (m', ps)) : Safe m' ∧ Jobs ps := by
+  simp only [Kernel.release] at he
+  split at he
+  · rename_i x u _ hp
+    have hu : Safe { m with store := u } :=
+      ⟨h.record, h.strands, fun o ho => (h.tracked o ho).remove hp⟩
+    have ha := hu.emit s [.access {kind := .consume, place := q}] (by simp)
+    repeat' split at he
+    all_goals first
+      | (cases he; exact ⟨ha, by simp [Jobs]⟩)
+      | exact (ha.emit _ _ (by simp)).end_many he
+      | exact ha.end_many he
+  · cases he
+
+theorem Safe.life (h : Safe m) {q : ObjId}
+    (he : endOfLife m s q none = .ok (m', ps)) : Safe m' ∧ Jobs ps := by
+  simp only [endOfLife] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; exact ⟨(h.replace _ _).emit _ _ (by simp), by simp [Jobs, NoReceiver]⟩)
+
+theorem Safe.pending (h : Safe m) {st : Strand P} {p : Pending} {eff : List Effect}
+    (hw : st.writes = []) (hj : Jobs (p :: st.pending))
+    (he : pendingStep m st p = .next m' eff) : Safe m' := by
+  have tail : Jobs st.pending := fun x hx => hj x (List.mem_cons_of_mem _ hx)
+  cases p with
+  | release q w =>
+    cases er : release w m st.id q with
+    | error err => simp [pendingStep, er] at he
+    | ok res =>
+      obtain ⟨z, pend⟩ := res
+      simp only [pendingStep, er] at he
+      cases he
+      obtain ⟨hz, hp⟩ := h.release er
+      exact hz.install (st := {st with pending := pend ++ st.pending}) hw (hp.append tail)
+  | endOfLife q r =>
+    have ex : r = none := hj _ List.mem_cons_self
+    subst r
+    cases er : endOfLife m st.id q none with
+    | error err => simp [pendingStep, er] at he
+    | ok res =>
+      obtain ⟨z, pend⟩ := res
+      simp only [pendingStep, er] at he
+      cases he
+      obtain ⟨hz, hp⟩ := h.life er
+      exact hz.install (st := {st with pending := pend ++ st.pending}) hw (hp.append tail)
+
+def Passes (o : ObjId) : Control P → Prop
+  | .call _ args .. => ∀ x ∈ args, Avoids o x.2
+  | _ => True
+
+/-- What is needed of reference formation and argument passing at a row.
+Only the store on entry is used for locating the source of each reference. -/
+def Origins (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
+    (es : List RowEvent) (ctl : Control P),
+    RunningFrame R.code R.env m s st f → R.result m st f = .ok store es ctl →
+    ∀ o, Tracked o m.store m.trace → Records o es ∧ Passes o ctl
+
+theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String × Held))
+    (ha : ∀ o, Absent o m → ∀ x ∈ args, Avoids o x.2) :
+    Safe (({m with store := bindArgs m.store act args} : Machine P).emit s (bindEvents act args)) := by
+  simp only [Machine.emit, h.record, ↓reduceIte]
+  exact ⟨h.record, h.strands, fun o ho => (h.tracked o ho).bindArgs act args (ha o ho)⟩
+
+theorem Safe.drop (h : Safe m) (s : StrandId) (act : ActId) :
+    Safe { (m.emit s (activationEnd m.store act)) with
+      store := (m.emit s (activationEnd m.store act)).store.dropActivation act } := by
+  have hs := h.emit s (activationEnd m.store act) (by
+    unfold activationEnd
+    split <;> simp)
+  exact ⟨hs.record, hs.strands, fun o ho => (hs.tracked o ho).drop act⟩
+
+theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs : List (Frame P)}
+    {ctl : Control P} {accs : List Access} {eff e : List Effect}
+    (hw : st.writes = []) (hp : st.pending = []) (hr : ctl.realizable = true)
+    (ha : ∀ o, Absent o m → Passes o ctl)
+    (he : applyControl env m st f fs ctl accs eff = .next m' e) : Safe m' := by
+  have hj : Jobs st.pending := by simp [hp, Jobs]
+  cases ctl
+  case goto n =>
+    simp only [applyControl] at he
+    cases he
+    exact h.install hw hj
+  case scopeExit ends rel n =>
+    simp only [applyControl, hp, List.nil_append] at he
+    split at he
+    · cases he
+      apply Safe.install
+      · split
+        · exact h
+        · exact h.emit _ _ (by simp)
+      · exact hw
+      · simp [Jobs, NoReceiver]
+    · cases he
+  case call entry args dest resume =>
+    simp only [applyControl] at he
+    cases he
+    exact ((h.call _ _ args ha).counts _ _).install hw hj
+  case create k walk x d n =>
+    cases k <;> try cases hr
+    simp only [applyControl, hw] at he
+    split at he
+    · rename_i z hz
+      cases he
+      exact ((h.create hz).counts _ _).install hw hj
+    · cases he
+  case ret result =>
+    have hd := h.drop st.id f.act
+    have ended : Safe (({m with ended := some (.owned (result.getD .unit))} : Machine P).emit st.id
+        [.ended]) := by
+      refine Safe.emit ?_ _ _ (by simp)
+      exact ⟨h.record, h.strands, h.tracked⟩
+    cases fs with
+    | nil =>
+      simp only [applyControl] at he
+      repeat' split at he
+      all_goals first | (cases he; done) | (cases he; exact ended) | (cases he; exact h.install hw hj)
+    | cons g rest =>
+      simp only [applyControl, hw, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at he
+      repeat' split at he
+      all_goals first
+        | (cases he; done)
+        | (cases he; exact hd.install hw hj)
+        | (cases he; exact (hd.write (by assumption)).install hw hj)
+  all_goals cases hr
+
+theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P}
+    {store : Store} {es : List RowEvent} {ctl : Control P} (origins : Origins R)
+    (hr : RunningFrame R.code R.env m s st f) (hw : st.writes = [])
+    (run : R.result m st f = .ok store es ctl) :
+    Safe (m.afterRow st.id store es) ∧ ∀ o, Absent o (m.afterRow st.id store es) → Passes o ctl := by
+  let m₁ := ({m with store} : Machine P).emit st.id (es.map RowEvent.toEvKind)
+  have hs : Safe m₁ := by
+    simp only [m₁, Machine.emit, h.record, ↓reduceIte]
+    refine ⟨h.record, h.strands, ?_⟩
+    intro o ho
+    have ht := h.tracked o ho
+    exact ht.row hw run (origins _ _ _ _ _ _ _ hr run o ht).1
+  obtain ⟨hc, keep⟩ := hs.claims (RowEvent.accesses es)
+  refine ⟨hc, ?_⟩
+  intro o ho
+  have h₁ := keep o ho
+  have h₀ : Absent o m := by
+    simpa only [m₁, Machine.emit, h.record, ↓reduceIte, Absent] using h₁
+  exact (origins _ _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
+
+theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog
+    R.nodeOf R.val) (origins : Origins R) (reach : Reaches R.code R.env (Machine.start R.code) m) :
+    Safe m := by
+  refine reaches_invariant Safe ?_ ?_ reach
+  · refine ⟨rfl, ?_, ?_⟩
+    · simp [Machine.start, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
+    · intro o _
+      exact ⟨rfl, by simp [Machine.start, Store.root?]⟩
+  intro x y s path h step
+  obtain ⟨z, eff, hs⟩ := stepBy_next step
+  have eq : y = commit z eff := by
+    unfold stepBy at step
+    simp only [hs] at step
+    split at step
+    · exact (Option.some.inj step).symm
+    · cases step
+  subst y
+  suffices hz : Safe z from ⟨hz.record, hz.strands, hz.tracked⟩
+  obtain ⟨hend, ⟨st, hst, comp⟩, exh⟩ := stepStrand_next_shape hs
+  obtain ⟨hw, hj⟩ := h.strands st (List.mem_of_find?_eq_some hst)
+  cases hp : st.pending with
+  | cons p rest =>
+    rw [stepStrand_pending hend hst comp exh hp] at hs
+    rw [hp] at hj
+    exact h.pending (st := {st with steps := st.steps + 1, pending := rest}) hw hj hs
+  | nil =>
+    obtain ⟨st', one, mode, _⟩ := reached_shape real path
+    have eq := RunShape.strand_eq one hst
+    subst st'
+    rw [stepStrand_row hend hst comp exh hp mode] at hs
+    have sr : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
+    unfold rowStep at hs
+    rw [sr] at hs
+    cases hf : st.frames with
+    | nil => simp [hf] at hs
+    | cons f fs =>
+      have hr : RunningFrame R.code R.env x s st f := ⟨path, hend, hst, hp, mode, fs, hf⟩
+      obtain ⟨fn, j, _, rz⟩ := realizes_at real hr
+      cases run : execRow st.reach (Code.rowAt R.code f.point f.act) x.store [] with
+      | stuck why => simp [hf, run] at hs
+      | ok store es ctl =>
+        rw [run] at rz
+        simp only [hf, run] at hs
+        obtain ⟨after, passed⟩ := h.row (R := R) origins hr hw run
+        exact after.control hw hp (stepRealizes_realizable rz) passed hs
+
+/-- The table bound is needed only at the pre-step machine. The row
+changes the store and appends its records before the object is installed. -/
+theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (origins : Origins R)
+    {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent} {ctl : Control P}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) :
+    Tracked (f.origin, (m.counts f.origin).creations) store (m.afterRow s store es).trace := by
+  have h := safe_reached real origins run.1
+  have hw := (h.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
+  let o : ObjId := (f.origin, (m.counts f.origin).creations)
+  have absent : Absent o m := fun ob hmem =>
+    (Nat.lt_irrefl _) ((wf C P R.code R.env m run.1).2.2.2.2.1 o ob hmem)
+  have ht := h.tracked o absent
+  have after := ht.row (s := s) (a := m.originOf s) hw res (origins _ _ _ _ _ _ _ run res o ht).1
+  have claims : ∀ (xs : List Access) (p : Machine P), (p.noteClaims xs).trace = p.trace := by
+    intro xs
+    induction xs with
+    | nil => intro p; rfl
+    | cons x xs ih =>
+      intro p
+      unfold Machine.noteClaims at ih ⊢
+      rw [List.foldl_cons, ih]
+      split <;> (try split) <;> rfl
+  simp only [Machine.afterRow, claims, Machine.emit, h.record, ↓reduceIte]
+  exact after
 
 end Creation
 end Kernel
