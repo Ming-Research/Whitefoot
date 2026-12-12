@@ -86,6 +86,17 @@ The maximum was 4 s with both and 783 s without either. That queue was
 for the 19 s final gate job in
 [48544058185](https://github.com/Ming-Research/Whitefoot/actions/runs/48544058185).
 
+An arithmetic bound on what one change could achieve, keeping all other
+job durations fixed, is to set a family's time to zero and take the
+maximum again. With unit free, only 16 of the 33 narrower rounds and
+none of the 15 wider ones would be under 300 s. With receipts and
+corpus rest free too, all 33 narrower rounds would, and still none of
+the wider ones. Even with Windows free as well, all 15 would still
+have a sanitizer job of 300 s or more. Outside those four families the
+largest job was 245 s in the narrower rounds and 246 s in the wider
+ones. This calculation assumes no contention change and predicts no
+particular speedup.
+
 ## Where the time went on edd13ac61f22
 
 These are existing Actions logs, in seconds. The December 10 gate
@@ -188,10 +199,17 @@ specification, tests and ordinary workflows were unchanged from
 
 | Job ID | CPU | Trial in execution order | Build s | Tests s | Sum s |
 |---|---|---|---:|---:|---:|
+| 150594519564 | 7763 | unit 3, base | 242.33 | 165.55 | 407.88 |
+| 150594519564 | 7763 | unit 3, off | 178.34 | 185.97 | 364.31 |
 | 150594519362 | 9V74 | receipts, off | 90.56 | 190.70 | 281.26 |
 | 150594519362 | 9V74 | receipts, base | 118.69 | 169.58 | 288.27 |
 | 150594519631 | 8573C | Windows, default on four logical processors | 232.06 | unmeasured | |
 | 150594519631 | 8573C | Windows, two jobs | 285.42 | unmeasured | |
+
+The sorted name and outcome lists of the two unit runs matched, with
+931 distinct passes per arm. Construction fell by 63.99 s and execution
+rose by 20.42 s. The 43.57 s net reduction (10.7%) left the part over
+300 s before setup.
 
 Both receipt runs passed and reported the same 6,474 checks, 344,680
 analyses reused and 4,195 recorded. Disabling local ThinLTO saved 28.13 s
