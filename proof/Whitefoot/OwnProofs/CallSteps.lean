@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Store
 
@@ -133,9 +134,79 @@ private theorem afterRow_record {m : Machine P} (h : m.record = true) (s : Stran
   rw [noteClaims_record]
   simp [Machine.emit, h]
 
+private theorem mem_last_event {ev : Ev Ty} {es : List (Ev Ty)} (h : es.getLast? = some ev) :
+    ev ∈ es := by
+  induction es with
+  | nil => simp at h
+  | cons a es ih =>
+    cases es with
+    | nil => simpa using h.symm
+    | cons b bs =>
+      rw [List.getLast?_cons_cons] at h
+      exact List.mem_cons_of_mem _ (ih h)
+
+private theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} {ev : Ev Ty}
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some ev) :
+    evTyped tc prog fn b ev = true := by
+  unfold callsTyped at ht
+  have hf := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at hf
+  have hnode := List.all_eq_true.mp hf node (List.mem_of_getElem? hn)
+  exact List.all_eq_true.mp hnode ev (mem_last_event he)
+
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent}
+
+/-- Realization at the actual running frame of this step needs only the
+reached machine and the step, including when no race premise is available. -/
+theorem Realized.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} {fn j : Nat}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl)
+    (hnode : R.nodeOf f.point = some (fn, j)) :
+    stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (.ok store evs ctl) = true := by
+  obtain ⟨_, _, hnext⟩ := stepBy_next h.2.2.2
+  have hrun : RunningFrame R.code R.env m s st f :=
+    ⟨h.1.2.2.1, (stepStrand_next_shape hnext).1, h.2.2.1, hp, hm, rest, hs⟩
+  obtain ⟨_, _, hn, hreal⟩ := realizes_at h.1.1 hrun
+  rw [hnode] at hn
+  simp only [Option.some.injEq, Prod.mk.injEq] at hn
+  obtain ⟨rfl, rfl⟩ := hn
+  unfold Realized.result at hr
+  rw [hr] at hreal
+  exact hreal
+
+/-- A declared result is present by the typing of the return event and
+the control match. Its value then has the shape checked by `retFits`. -/
+theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : Option Owned}
+    {fn j : Nat} {b : Body Ty} {t : Ty}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs (.ret r))
+    (hnode : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hresult : b.result = some t) :
+    ∃ v, r = some v ∧ fitsTy R.tc t v = true := by
+  obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok (h.realizesRow hp hm hs hr hnode)
+  obtain ⟨b', hb', _, hn, hc⟩ := nodeAt?_some hat
+  rw [hb] at hb'
+  cases hb'
+  cases r with
+  | some v =>
+    have hfit := (stepLeaves_parts hl).2.2.2.2.2.2
+    exact ⟨v, rfl, by simpa [retFits, hc, hresult] using hfit⟩
+  | none =>
+    simp only [stepActs, Bool.and_eq_true] at ha
+    have hctl := ha.2
+    unfold controlMatches at hctl
+    generalize nodeReleases c a node.evs = z at hctl
+    obtain ⟨rels, ends⟩ := z
+    cases he : node.evs.getLast? with
+    | none => simp [he] at hctl
+    | some ev =>
+      have ht := typed_last_event h.1.1.2.2.2.1 hb hn he
+      cases ev <;> simp [he] at hctl
+      cases ‹Option (Src Ty)› <;> simp [evTyped, hresult] at ht hctl
 
 /-- A successful step with a defined row commits exactly the result of
 its control, after the row's writes and its recorded events. -/
