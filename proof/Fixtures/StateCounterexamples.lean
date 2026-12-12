@@ -2911,12 +2911,16 @@ def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
 #guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
 #guard decideStated cx.toRelSetting (frameAt "p") (clause.toValues m)
 
+-- A value named p does not discharge the missing selection of p.
+def pState : Cx := ({} : Cx).addValue "p" .own (T.ref u64)
+#guard !(pState.addRead "unresolved" [] (clause.toValues m) .entry).facts.any (·.source == .entry)
+
 end UnmappedReferent
 
 /-! ## A range binder captures the mapped name
 
 The map sends the free name `x` to a value with the same type and content.
-If the value is named `i`, the range binds it to 0 in the conclusion. -/
+The mapped value must remain free even when the range binds `i` to 0. -/
 
 namespace CapturedName
 
@@ -2928,10 +2932,22 @@ def clause : Stated :=
   .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
            guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
 
-#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names.isEmpty
+#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
 #guard decideStated cx.toRelSetting (frameFor "x") clause
-#guard !decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
+#guard decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
 #guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
+
+-- The lower endpoint of j reads the earlier binder. Its upper endpoint
+-- reads the selection, whose replacement has that same spelling.
+def sel : ReadMap := { deref := fun x => if x == "p" then some "i" else none }
+def later : Stated :=
+  .range { name := "later",
+           binders := [{ var := "i", lo := lit 0, hi := lit 1 },
+                       { var := "j", lo := n "i", hi := .add (deref "p") (lit 1) }],
+           guards := [], concl := [.cmp .eq (deref "p") (lit 3), .cmp .eq (n "i") (lit 0)] }
+#guard decideStated cx.toRelSetting (UnmappedReferent.frameAt "p") later
+#guard (later.toValues sel).names.contains "i"
+#guard decideStated cx.toRelSetting (frameFor "i") (later.toValues sel)
 
 end CapturedName
 
@@ -2983,12 +2999,13 @@ def selected : Cx :=
   let s := (({} : Cx).addNode "obj0" (.ver .base) u64).readVer "selected" "obj0" []
   s.addFact "old" [] (.rel (.cmp .eq (n "selected") (lit 3))) .entry
 
-#guard st.WellFormed && info.formedIn st && (callWrites cx info).isEmpty
+#guard !st.WellFormed
+#guard info.formedIn st && (callWrites cx info).isEmpty
 #guard cx.typed (u 0) u64 && covers st a v && covers (callContinuation cx st info) a v
 #guard factBad (callContinuation cx st info) returned v
 #guard selected.WellFormed && covers selected a v && covers (callContinuation cx selected info) returned v
 
--- An extent fact made by formRef has the same dependence on the history.
+-- The extent at formation must survive a subsequent change in history.
 def xs := arrV [3]
 def prior : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
 def base : Cx := ({} : Cx).applyAll [.lit "arr" xs (T.arr u64), .declare "xs" "xs" "arr" "xs0"]
@@ -2998,9 +3015,18 @@ def w := val prior [] [("ret", o 0)]
 
 #guard (form 1).formedIn base && formedRef.WellFormed && covers formedRef prior w
 #guard info.formedIn formedRef && formedRef.facts.any (·.source == .formation)
-#guard factBad (callContinuation cx formedRef info) { prior with history := [] } w
+#guard covers (callContinuation cx formedRef info) { prior with history := [] } w
 -- A typed reference alone supplies no equality with the extent.
 #guard (form 2).formedIn base && factBad (base.perform (form 2)) prior w
+
+def live := len (deref "r")
+#guard !(.arm "arr" [.literal live] 0 "arm" : Act cx).formedIn formedRef
+#guard !(.form "other" "xs" [] (T.ref (T.arr u64)) (some live) : Act cx).formedIn formedRef
+#guard !(selected.addFact "live" [] (.rel (.unchanged (n "selected"))) .entry).WellFormed
+#guard
+  let clean : Cx := { st with facts := [] }
+  let test := Rel.cmp .eq (.add (lit 1) (deref "p")) (lit 4)
+  !(clean.addFact "nested" [] (.rel (.truth2 .band test test)) .entry).WellFormed
 
 -- A constant selection need not contain a dereference.
 def table : Cx := ({} : Cx).addFact "first" [] (.rel (.cmp .eq (.index (n "TABLE") (lit 0)) (lit 10))) .entry
@@ -3036,9 +3062,18 @@ def selected := OnRoute.frame (branch 4 6) 4 6
 #guard (info 4).formedIn {} && (after 4).WellFormed && (after 4).facts.any (·.source == .call)
 #guard evalRel cx.toRelSetting RoutedElsewhere.frame (.isV (n "result") false "Branch") == some false
 #guard !decideStated cx.toRelSetting RoutedElsewhere.frame ((post 4).atResult "result").1
-#guard factBad (after 4) RoutedElsewhere.a (v (jump 4))
+#guard covers (after 4) RoutedElsewhere.a (v (jump 4))
 #guard decideStated cx.toRelSetting selected (body 4) && covers (after 4) RoutedElsewhere.a (v (branch 4 6))
 #guard !decideStated cx.toRelSetting selected (body 3) && factBad (after 3) RoutedElsewhere.a (v (branch 4 6))
+
+def joined (z : Int) : Cx := join cx "J" {} [after z, {}]
+def atJoin (k : Nat) (z : Int) (ret : Owned) : Bool :=
+  let a := arriveCx [] [("J", k)]
+  covers (joined z) a (val a [] [("c", .owned ret)])
+
+#guard (joined 4).facts.any (·.source == .call)
+#guard atJoin 0 4 (jump 4)
+#guard atJoin 0 4 (branch 4 6) && !atJoin 0 3 (branch 4 6) && atJoin 1 3 (branch 4 6)
 
 end RoutedBound
 
@@ -3095,7 +3130,7 @@ def failures (b : Nat) := (checkCovers cfg after (a b) (v b) (fun _ => "")).prob
 #guard (bits 0).same (bits 0) && !eqValue (bits 0) (bits 0)
 #guard decideStated rel (frame 0) post && !decideStated rel (frame 1) post
 #guard after.facts.any (·.source == .call)
-#guard (failures 0).length == 1 && (failures 0).any (·.startsWith "the fact call postcondition 0")
+#guard (failures 0).isEmpty
 #guard (failures 1).any (·.startsWith "the fact call postcondition 0")
 
 end UnchangedBits
@@ -3315,9 +3350,19 @@ def left (isRange : Bool) : ArrivalAt stSetting :=
     sameHeld (f.now.get? (pl "p")) (some (capture r)) &&
     evalInt setting f (.index (.deref (.entry (n "p"))) (lit 1)) == some 7 &&
     evalInt setting f (.index (deref "p") (lit 1)) == some 9 &&
-    !apart st (a r) "q^" (slot 1) &&
-    problems t (left r) (v r) == ["the root p^ does not hold the content of its version entry p^"] &&
-    modelsProblems t f (v r) == ["the store at the root p^"]
+    !apart st (a r) "q^" (slot 1)
+
+-- The write changes a slot p can select but has no effect or contract
+-- read of. Its entry snapshot still records 7.
+def describesAfter (r : Bool) : Bool :=
+  let t := after r
+  (modelsProblems t (pointFrame stSetting t (v r) (left r)) (v r)).isEmpty
+
+#guard covered (after false) (left false) (v false)
+#guard describesAfter false
+#guard covered (after true) (left true) (v true)
+#guard describesAfter true
+#guard covered (stateAtEntry stSetting fSig) (a true) (v true)
 
 -- A selection of a field needs the path below the slot. Comparing the
 -- element itself would exclude a write to its other field.
