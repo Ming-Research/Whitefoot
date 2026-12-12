@@ -17,7 +17,7 @@ variable {Ty : Type} {v : Valuation}
 /-- A final selector acts on the selection of its prefix, including
 when the leading referent step reads a binding made in this row. -/
 private theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty)
-    (st : Store) (act : ActId) (refs : List PendingRef) (p : RPlace Ty)
+    (st : Store) (act : ActId) (refs : String → Option (Option Sel)) (p : RPlace Ty)
     (s : StepR Ty) (hs : s ≠ .deref) :
     resolvePlaceWith step b st act refs (p.extend [s]) =
       (resolvePlaceWith step b st act refs p).bind (fun x => step x s) := by
@@ -74,7 +74,7 @@ private theorem formation_extend (c : Ctx Ty) (v : Valuation) (st store : Store)
     formationBase c v st store act pre (p.extend [s]) =
       (formationBase c v st store act pre p).bind (fun x => formationStep c.tc v store x s) :=
   resolve_final_step (formationStep c.tc v store) c.body st act
-    pre.refs p s hs
+    pre.lookup p s hs
 
 /-- A descriptor supplies one place per offset. On a re-slice the
 checked upper bound ensures that taking from the suffix loses nothing. -/

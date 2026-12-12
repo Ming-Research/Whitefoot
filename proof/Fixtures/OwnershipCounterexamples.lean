@@ -4585,16 +4585,17 @@ def shadowedEntry : Lowered :=
 `f(&w.len)` passes a reference to the `len` word of a window of two, and `f`
 writes 1 through it: `main`'s `w` then has two full slots and `len` 1. The
 analysis judges a write of a word as a store to a primitive leaf, and `f`'s
-frame fits, since its parameter's target is a `u64`. In `headWrite`, one
+target is a `u64`; a descriptor word has no typed position (`typeAtPath`),
+so `f`'s frame does not agree on entry. In `headWrite`, one
 frame forms `r = &w[0]` on a full ring and assigns its `head` word, and in
 `headSwap` exchanges it with a local: the ring still has [WIN-1]'s shape, and
 `r`'s location `w[0]` selects another slot than `r` holds. `RealizesProgram`
 now takes a program that writes no descriptor word by an assignment, an
-update, an exchange or a reference argument of a written parameter
-(`measuresKept`) [TYPE-2], which none of the three does; each meets every
-other premise. `summarizedMeasure` writes a descriptor word through a
-reference variable the analysis summarizes, which that clause does not see,
-and the premise's clause on formations refuses it. -/
+update or an exchange, and passes no reference to one (`measuresKept`)
+[TYPE-2], which none of the three does; each meets every other premise.
+`summarizedMeasure` writes a descriptor word through a reference variable
+the analysis summarizes, which that clause does not see, and the premise's
+clause on formations refuses it. -/
 
 /-- `f(&w.len)` on a window of two; `f` assigns 1 through its parameter. -/
 def lenRef : Lowered :=
@@ -4612,8 +4613,31 @@ def lenRef : Lowered :=
 
 #guard missesOnly lenRef ["measuresKept"]
 #guard realizedThroughout (checkRun lenRef)
+/- A descriptor word has no typed position (`typeAtPath`), so `f`'s frame,
+whose parameter's target is `w`'s `len` word, does not agree on entry, before
+its write: a reference to a descriptor word is outside the model. -/
 #eval expectEq "lenRef's frames that do not agree" (((checkRun lenRef).of "FrameAgrees").take 1)
-  ["function 0 node 2"]
+  ["function 1 node 0"]
+
+/-- `f(&w.len)` on a window of two, where `f` only reads its parameter's
+target. A reference to a descriptor word is outside the model: the premise
+takes no reference argument at a measure, whatever the callee's row says of
+its parameter (`measuresKept`). -/
+def lenRead : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (at_ "w" [.measure Layout.len])] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p"), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+#eval expectEq "a reference to a descriptor word passed to a parameter its callee reads"
+  (missesOnly lenRead ["measuresKept"]) true
 
 /-- `r = &w[0]` on a full ring of two, then `w.head = 1`. -/
 def headWrite : Lowered :=
@@ -4648,6 +4672,42 @@ def headSwap : Lowered :=
 #eval expectEq "headSwap's frames that do not agree" (((checkRun headSwap).of "FrameAgrees").take 1)
   ["function 0 node 3"]
 
+/- The same exchange and the same machine code as headSwap, with a field
+step at the position of the head word in place of the measure step.
+The ring declares no such field [TYPE-2]. -/
+def headAsField : Lowered :=
+  let b := headSwap.prog.getD 0 {}
+  let node := nd [.swap (at_ "w" [.field Layout.head]) (B "x"), .scopeExit []] [3]
+  { headSwap with prog := [{ b with nodes := b.nodes.set 2 node }] }
+
+/-- Check the captured target against the same location on both sides of
+the exchange, independently of whether the trace ends the reference. -/
+def headSelection (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok s es _) ← stepAt L (0, 2) | none
+  let (st, _) ← rootFrame m
+  let r := Root.binding f.act "r"
+  let some (.ref q) := m.store.root? r | none
+  let some (.ref q') := s.root? r | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  guard (h.invalid.isNone && q == q' && s.placeExists q &&
+    refValid (m.afterRow st.id s es).trace r)
+  let selects := fun store => locHolds cells (valOf [] f.act) store f.act l [q] none
+  return (selects m.store, selects s)
+
+#guard headSelection headSwap == some (true, false)
+#guard headSelection headAsField == headSelection headSwap
+#guard agreesIn headAsField (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun headAsField) && ((checkRun headAsField).of "CapturesKept").isEmpty
+
+/- The ring declares no field, so a field step at it is of no layout its type
+has [TYPE-2]: the program's premises refuse the exchange (`layoutTyped`), as
+they refuse `headSwap`'s write of the word (`measuresKept`). -/
+#eval expectEq "a field step at a ring's head word against the program premises"
+  (premisesHold headAsField, premisesMissed headAsField) (false, ["callsTyped"])
+
 /-- `s = &w[0]` on a full ring of two, then `r = &w.len` and a loop that
 binds `r = &w.head`, so that the loop head's description of `r` is a cover
 anchored at `w`, then `r^ = 1` after the loop: the write sets `w.head` to 1.
@@ -4676,8 +4736,101 @@ def summarizedMeasure : Lowered :=
 
 #guard missesOnly summarizedMeasure ["measuresKept"]
 #guard realizedThroughout (checkRun summarizedMeasure)
+/- `r` holds a reference to `w`'s `len` word from node 3 on, a place of no
+typed position (`typeAtPath`), so the frame does not agree from node 4 on,
+before the write the loop's cover hides. -/
 #eval expectEq "summarizedMeasure's frames that do not agree"
-  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 8"]
+  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 4"]
+
+/-! ### A write through a loop-carried element reference (#923)
+
+Both formations of r name elements. The loop leaves r at slot 1, with a
+cover rooted at w. The changed code reads the same reference and old
+element, then writes the new word at the head instead of that element.
+The second assignment can restore the head before the row ends. -/
+
+def redirectElement : Row Pt → Row Pt
+  | .read p k => .read p fun h => redirectElement (k h)
+  | .write p v next =>
+    let q := if p == (Place.binding oneAct "w").below [Layout.slots, 1] then
+      (Place.binding oneAct "w").below [Layout.head] else p
+    .write q v (redirectElement next)
+  | row => row
+
+def coveredElement (redirect restore : Bool) : Lowered :=
+  let b := summarizedMeasure.prog.getD 0 {}
+  let assignments : List (Ev T) := [.assign (via "r") (.leaf (lit (u 1)))] ++
+    (if restore then [.assign (via "r") (.leaf (lit (u 0)))] else [])
+  let nodes := b.nodes.set 3 (nd [.formRef "r" (ringAt 0)] [4])
+  let nodes := nodes.set 5 (nd [.formRef "r" (ringAt 1)] [6])
+  let nodes := nodes.set 7 (nd (assignments ++ [.scopeExit []]) [8])
+  { prog := [{ b with nodes }], patch := if redirect then [((0, 7), redirectElement)] else [] }
+
+/-- Check the actual instruction prefix, including the displacement
+temporary, and the final store against the very same holder and slot. -/
+def coveredSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let pt := (0, 7)
+  let (m, f, .ok finalStore es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prefixEvents _ := execRow st.reach (Row.beforeAccess pt 4 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[7]? | none
+  let h ← out.holders.find? (·.name == "s")
+  let [l] := h.targets | none
+  let root := Root.binding f.act "s"
+  let w := Place.binding f.act "w"
+  let q := w.below [Layout.slots, 0]
+  guard (h.invalid.isNone && heldTargets m.store (.binding f.act "r") == [w.below [Layout.slots, 1]])
+  guard (heldTargets m.store root == [q] && heldTargets mid root == [q] && heldTargets finalStore root == [q])
+  guard (mid.placeExists q && refValid (m.afterRow st.id mid prefixEvents).trace root &&
+    finalStore.placeExists q && refValid (m.afterRow st.id finalStore es).trace root)
+  let selected := fun store => locHolds cells id store f.act l [q] none
+  return (selected m.store, selected mid, selected finalStore)
+
+#guard coveredAt (coveredElement false false) 0 7 "r"
+#guard premisesHold (coveredElement false false) && realizedThroughout (checkRun (coveredElement false false))
+#guard coveredSelection (coveredElement false false) == some (true, true, true)
+#guard ((checkRun (coveredElement false false)).of "RowEventsAgree").isEmpty
+#guard coveredSelection (coveredElement true false) == some (true, false, false)
+#guard coveredSelection (coveredElement true true) == some (true, false, true)
+#guard ((checkRun (coveredElement true true)).of "RowEventsAgree").isEmpty
+#guard [false, true].all fun restore =>
+  let L := coveredElement true restore
+  premisesHold L && agreesIn L (0, 7) (fun _ s => s) && ((checkRun L).of "CapturesKept").isEmpty
+
+/- The redirected write is at a place the cover of `r` selects, the ring's
+head word, and not at the slot the reference `r` holds when it is made: the
+step realizes no node (`accessHeld`) [REF-1], with the head restored after it
+or not. The harness reports `RowEventsAgree` of a step whether or not it
+realizes its node (`frameChecks`), so the run that leaves `s` selecting
+another slot keeps that finding, of a step no statement speaks of; and the
+selection lost between the two writes is that of code the step's realization
+now refuses. -/
+#eval expectEq "the redirected writes through a covered element reference"
+  ([false, true].map fun restore => firstUnrealized (coveredElement true restore))
+  [some "function 0 node 7", some "function 0 node 7"]
+
+/-- The findings of the statements on a row's accesses at the redirected
+write of `coveredElement true false`, judged by the definitions the statements
+read (`rowFindings`) with REF-2's tests alone as the test of what an access
+keeps (`keepsTests`, `RowAccess.Keeps` before item 923), or with
+`keepsAccess`. -/
+def redirectedFindings (wordsToo : Bool) : Option (List Finding) := do
+  let L := coveredElement true false
+  let (m, f, _) ← stepAt L (0, 7)
+  let (st, _) ← rootFrame m
+  let test : Option KeepsTest :=
+    if wordsToo then none else some fun _ _ a w => keepsTests st.id (m.originOf st.id) a w
+  return rowFindings cells L [] m st f test
+
+/- REF-2's tests keep `s` across the write of the head word, after which its
+location selects another slot: `RowSelectionKept` as first stated was false
+there. The write is at a descriptor word `s`'s selection is read at, so
+`keepsAccess` does not keep it: the clause part 5 proves refuses the access,
+and part 6 does not speak of it. -/
+#eval expectEq "the statements on the redirected write, with REF-2's tests alone and with keepsAccess"
+  (redirectedFindings false, redirectedFindings true)
+  (some [("RowSelectionKept", "function 0 node 7: s")], some [("RowInvalidationSound", "function 0 node 7: s")])
 
 /-! ### A reference to a slot past `len`
 
@@ -4732,6 +4885,48 @@ def eitherWindow : Owned := .agg false 0 (Parts.ofList [some (full [.int 8 false
 
 /-- `Either`'s second variant, holding a word. -/
 def eitherWord : Owned := .agg false 1 (Parts.ofList [some (u 7)])
+
+/-! ### The type and shape owed at the last read (#923)
+
+The first arm of Either binds a window. The other arm has a word at
+the same offset. The last read changes no part of the store. -/
+
+def armThenRead (value : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("p", "Either", .ref), ("r", "Slots<u8>", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit value))] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.selectRef (via "p") 0 [("r", 0)], .read (B "e")] [3],
+        nd [.scopeExit [["e", "p", "r"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      let e := Place.binding oneAct "e"
+      .read (Place.binding oneAct "p") fun _ =>
+        .write (Place.binding oneAct "r") (.ref (e.below [0]))
+          (.read e fun _ => .finish (.goto (0, 3))))] }
+
+def armSelection (L : Lowered) : Option (Bool × Bool) := do
+  let pt := (0, 2)
+  let (m, f, .ok s es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prior _ := execRow st.reach (Row.beforeAccess pt 2 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let r := Root.binding f.act "r"
+  let some (.ref q) := mid.root? r | none
+  guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
+    locHolds cells id mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
+  guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
+  return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames) b f.act h)
+
+#guard premisesHold (armThenRead eitherWindow) && realizedThroughout (checkRun (armThenRead eitherWindow))
+#guard armSelection (armThenRead eitherWindow) == some (true, true)
+#guard ((checkRun (armThenRead eitherWindow)).of "RowEventsAgree").isEmpty
+#guard premisesHold (armThenRead eitherWord) && agreesIn (armThenRead eitherWord) (0, 2) (fun _ s => s)
+#guard realizedThroughout (checkRun (armThenRead eitherWord)) && armSelection (armThenRead eitherWord) == some (false, false)
 
 /-- `f(&e, &e.0[1])`; `f` assigns the second variant through `p^`, then the
 first. -/
@@ -5632,6 +5827,57 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
 #guard callsTyped cells (pageLocal (B "w") "Paged<u64>" pageTake).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
+
+/-- A reference to the whole paged window survives the end take. After
+the slot is emptied, the length write is still to come [OP-10]. -/
+def wholeDuringTake : Option (Bool × Bool) := do
+  let L := pageLocal (B "w") "Paged<u64>" pageTake
+  let pt := (0, 2)
+  let (m, f, .ok s es _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let .ok mid prior _ := execRow st.reach (Row.beforeAccess pt 5 (L.rowAt pt f.act)) m.store [] | none
+  let b ← L.prog[0]?
+  let r := Root.binding f.act "r"
+  let w := Place.binding f.act "w"
+  let q := w.below [Layout.slots, 0]
+  guard (m.store.holds q && !mid.holds q && mid.placeExists q &&
+    heldTargets mid r == [w] && heldTargets s r == [w] &&
+    refValid (m.afterRow st.id mid prior).trace r && refValid (m.afterRow st.id s es).trace r)
+  return (heldFits cells mid [] b "r" (.ref w), heldFits cells s [] b "r" (.ref w))
+
+#guard wholeDuringTake == some (false, true)
+#guard (let L := pageLocal (B "w") "Paged<u64>" pageTake
+        premisesHold L && realizedThroughout (checkRun L) && (checkUpdate L).isEmpty)
+
+/-! ### The statements on a row's accesses (#923)
+
+Each run below meets the program premises and realizes every step: a write
+through a loop-carried element reference (`coveredElement false false`), a
+selection through a reference of the variant the scrutinee holds and of the
+other (`armThenRead`), a reference to a whole window held across an end take
+(`pageLocal … pageTake`), an in-place update of a referenced place and of one
+initialized in its node (`updateUnderRef`, `updateAfterInit`), and a
+reference parameter whose target is an empty window (`emptyWindows`). The
+harness judges the statements on a row's accesses at every step that
+realizes its node and agrees on entry (`rowFindings`); the accepted cases'
+runs and the clean runs of `OwnershipTesting.lean` read them among their
+findings. Only `armThenRead eitherWord` has one: its arm binds `r` to a
+payload of the variant the scrutinee does not hold, a place of no part of the
+type `r` is declared with, which item 921 corrects (`selectWordArm`), so
+`RowLastBinding` is false there. -/
+
+/-- The runs above, by name. -/
+def rowStatementRuns : List (String × Lowered) :=
+  [("coveredElement false false", coveredElement false false),
+   ("armThenRead eitherWindow", armThenRead eitherWindow), ("armThenRead eitherWord", armThenRead eitherWord),
+   ("pageLocal w pageTake", pageLocal (B "w") "Paged<u64>" pageTake), ("updateUnderRef", updateUnderRef),
+   ("updateAfterInit", updateAfterInit), ("emptyWindows", emptyWindows)]
+
+#eval expectEq "the runs with a finding of the statements on a row's accesses"
+  (rowStatementRuns.filterMap fun (n, L) =>
+    let fs := (checkRun L).rowStatements
+    if fs.isEmpty then none else some (n, fs))
+  [("armThenRead eitherWord", [("RowLastBinding", "function 0 node 2: r")])]
 
 def pageElement := pageLocal firstPage "Range<u64>" (.read (via "r" [.index "Range<u64>" 0]))
 def pageSlice := pageLocal firstPage "Range<u64>" (.formRange "r" (via "r") 0 1)

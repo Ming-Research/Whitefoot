@@ -806,14 +806,16 @@ def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
   | _ => none
 
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
-field's type, a payload field's of the variant `v` holds (`partTy`), a
-storage's element type through its slots, and the word type at one of its
-measure words; none where `v` has no such part. -/
+field's type, a payload field's of the variant `v` holds (`partTy`), and a
+storage's element type through its slots; none where `v` has no such part.
+A storage's descriptor words have none: a reference to one is outside the
+model (`measuresKept`), and a typed position must tell a part of a value from
+a word of the same type. -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
   | t, v, [i] =>
     match tc.elem t with
-    | some _ => if i < Layout.slots then some tc.word else none
+    | some _ => none
     | none => partTy tc t v i
   | t, v, i :: j :: rest =>
     match tc.elem t with
