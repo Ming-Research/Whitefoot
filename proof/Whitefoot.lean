@@ -136,6 +136,7 @@ import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
 import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
+import Whitefoot.ConcurrencyProof.MemberLineage.Launch
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces

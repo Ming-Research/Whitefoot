@@ -25,7 +25,8 @@ theorem Local.extend (h : Local x p) (sub : x <+: y) : Local y p :=
   fun a name eq => chain (h a name eq) sub
 
 theorem Local.under {q : Place} (h : Local x p) (covers : p.covers q = true) : Local x q := by
-  have eq := beq_iff_eq.mp (Bool.and_eq_true.mp covers).1
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq] at covers
+  have eq := covers.1
   exact fun a name e => h a name (eq.symm.trans e)
 
 theorem Local.copy (o : StrandId) (i : Nat) : Local o (copyPlace (o, 0) i) := by
@@ -74,7 +75,8 @@ theorem Roots.lookup {r : Root} {v : Held} (h : Roots s) (eq : s.root? r = some 
   cases e : s.roots.find? (·.1 == r) with
   | none => simp [e] at eq
   | some d =>
-    have same : d.1 = r := beq_iff_eq.mp (List.find?_some e)
+    have found := List.find?_some e
+    have same : d.1 = r := beq_iff_eq.mp found
     simp [e] at eq
     rw [← same, ← eq]
     exact h d (List.mem_of_find?_eq_some e)
@@ -189,7 +191,8 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
     (ok : ∀ k ∈ ks, Kind o ids k) : Quiet o ids m (m.emit s ks) := by
   unfold Machine.emit
   split
-  · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, ⟨_, ?_, ?_⟩⟩
+  · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
+      ⟨ks.map (fun k => (⟨s, k, m.originOf s⟩ : Event)), ?_, ?_⟩⟩
     · simp only [Array.toList_append, List.toList_toArray]
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
@@ -268,7 +271,7 @@ private theorem rowStore {r : StrandReach} {row : Row P} {evs : List RowEvent}
         | cons =>
           cases v with
           | owned => exact .owned _ _
-          | _ => simp [Store.put, path] at hp; split at hp <;> contradiction
+          | _ => simp [Store.put, path] at hp
       obtain ⟨root, acts⟩ := h.put hp (by intro w e; cases e; exact ok)
       exact ⟨(post root).1, (post root).2.trans acts⟩
     · cases run
@@ -288,7 +291,7 @@ private theorem rowStore {r : StrandReach} {row : Row P} {evs : List RowEvent}
           have ok : Entry (p.redirectBy r.redirect).root new := by
             cases new with
             | owned => exact .owned _ _
-            | _ => simp [RowEvent.validOrigin] at v; split at v <;> contradiction
+            | _ => simp [RowEvent.validOrigin] at v
           obtain ⟨root, acts⟩ := h.put hp (by intro w e; cases e; exact ok)
           exact ⟨(post root).1, (post root).2.trans acts⟩
         · cases run
