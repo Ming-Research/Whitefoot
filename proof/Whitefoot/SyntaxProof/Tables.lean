@@ -1,6 +1,9 @@
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.TablesModel
 import Whitefoot.SyntaxProof.TablesPacked
+import Whitefoot.SyntaxProof.TablesAux
+import Whitefoot.SyntaxProof.TablesFirstAuxCheck
+import Whitefoot.SyntaxProof.TablesFollowAuxCheck
 import Whitefoot.SyntaxProof.TablesFirstCheck
 import Whitefoot.SyntaxProof.TablesFollowCheck
 import Whitefoot.SyntaxProof.TablesArmsCheck
@@ -8,7 +11,7 @@ import Whitefoot.SyntaxProof.TablesArmsCheck
 /-!
 # The proof that the grammar is strong LL(2)
 
-Under `GrammarDataLiteral`, the three checks apply to the model's lowered
+Under `GrammarDataLiteral`, the checks apply to the model's lowered
 grammar. Each packed set represents exactly the strings of its decoded set.
 Thus the model iterates below the decoded tables, and any conflict of its
 own rows would have been a conflict of the checked rows.
@@ -149,9 +152,12 @@ structure Certificate (rs : List RawRule) (fs ls : List PSet) (extra : List (Nat
 
 theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificate rs fs ls extra := by
   obtain ⟨hr, hn, _, hs, hw, ho⟩ := data
-  have hf := checkFirst_sound firstChecked
-  have hl := checkFollow_sound followChecked
-  have ha := checkArms_sound armsChecked
+  have hpos : 0 < nLaLit := hw ▸ width_pos
+  have af := verifyAux_sound hpos firstAuxChecked
+  have al := verifyAux_sound hpos followAuxChecked
+  have hf := checkFirst_sound firstChecked af
+  have hl := checkFollow_sound followChecked af al
+  have ha := checkArms_sound armsChecked af al
   rw [← hw, ← hn] at hf
   rw [← hw, ← hs] at hl
   rw [← hw, ← ho] at ha

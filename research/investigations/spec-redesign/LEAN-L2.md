@@ -362,11 +362,11 @@ accepted, presumably because `stmt` has none to clear). In the kernel it
 takes 24.5 s. It trusts two helper fields of each set and walks a list for
 each table lookup.
 
-Item 870's `SyntaxProof/TablesCert.lean` computes both helpers from each
-triple. It spreads the one-symbol bits to the starts of their rows, so
-multiplying by a mask shorter than a row copies that mask without carries.
-It also collects the indices of nonempty rows. The overlap pairs come from
-a literal checked against every overlap mask. The model's two statements
+Item 870's `SyntaxProof/TablesCert.lean` spreads the one-symbol bits to
+the starts of their rows, so multiplying by a mask that fits a row copies
+that mask without carries. It also collects the indices of nonempty rows.
+The overlap pairs come from a literal checked against every overlap mask.
+The model's two statements
 read only the grammar. The native run for them is therefore the same for
 every case. In `proof/Fixtures/`, `Syntax.lean:19` checks `strongLL2`,
 `SyntaxStatementChecks.lean:98` checks that both computations settle, and
@@ -383,6 +383,24 @@ by CPU model. A restored build that rebuilds at most a third of the modules
 (`proof-build-cached`) has 75 to 100 s. A wider rebuild or a restored build
 without a source record (`proof-build-cached-wide`) uses the
 `proof-build` row of `.github/time-budgets.txt`.
+
+The first comparison (commit `3a2d48178`, run 48962043759, Xeon 8573C)
+used `#ms` in `Fixtures/TablesChecks.lean`, with `Elab.async` off. Computing
+the helpers at every position in every check took 49.657 s for the whole
+FIRST check, 109.849 s for FOLLOW, 113.550 s for arms in contiguous runs
+and 130.443 s for arms against every earlier rule. The last cost 16.893 s
+more, so the check verifies nondecreasing left sides and keeps just the
+current run. The same run's deliberately inverted guard failed on removing
+`literal` from `atom`. Run 48962046170 passed with the ordinary guards.
+
+To test whether recomputing the helpers accounts for the long checks,
+compare the same FIRST check with and without reading precomputed helper
+masks on one machine, charging the latter for their verification too.
+Use separate checks for the helpers only if this reduces the total time.
+The proposed verification reconstructs both one-symbol masks from the
+listed symbols, checks that every listed row is nonempty and that filling
+those rows with ones covers all the pairs. Each check can then read the
+same verified data.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and

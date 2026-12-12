@@ -13,7 +13,7 @@ namespace Kernel.TablesProof
 set_option maxHeartbeats 4000000 in
 /-- The literal `FIRST_2` table is closed under every lowered rule, and the
 rules' symbols and the table's strings are in range. -/
-theorem firstChecked : checkFirst nLaLit namesLit.length rulesNats firstNats = true := by
+theorem firstChecked : checkFirst nLaLit namesLit.length rulesNats firstNats firstAux = true := by
   decide +kernel
 
 end Kernel.TablesProof

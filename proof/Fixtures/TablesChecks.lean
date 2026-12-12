@@ -12,17 +12,27 @@ namespace TablesChecks
 open Kernel Kernel.TablesProof
 
 def firstOK (xs : List Nat) : Bool :=
-  checkFirst nLaLit namesLit.length rulesNats xs
+  checkFirst nLaLit namesLit.length rulesNats xs (helpers nLaLit xs)
 
 def followOK (xs : List Nat) : Bool :=
-  checkFollow nLaLit namesLit.length rulesNats firstNats xs startsLit
+  checkFollow nLaLit namesLit.length rulesNats firstNats xs startsLit firstAux (helpers nLaLit xs)
 
 def armsOK (rules extra : List Nat) : Bool :=
-  checkArms nLaLit rules firstNats followNats overlapLit extra
+  checkArms nLaLit rules firstNats followNats overlapLit extra firstAux followAux
 
 #guard firstOK firstNats
 #guard followOK followNats
 #guard armsOK rulesNats extraNats
+#guard verifyAux nLaLit firstNats firstAux firstSupport
+#guard verifyAux nLaLit followNats followAux followSupport
+
+-- At width two, the single symbol 1 spreads to bit 2. Pair (0,1)
+-- occupies row 0. Each corrupted witness changes just one condition.
+#guard verifyAux 2 [0, 2, 2] [4, 1] [1, 1, 1, 0]
+#guard !verifyAux 2 [0, 2, 2] [2, 1] [1, 1, 1, 0]
+#guard !verifyAux 2 [0, 2, 2] [4, 2] [1, 1, 1, 0]
+#guard !verifyAux 2 [0, 2, 2] [4, 0] [1, 1, 0]
+#guard !verifyAux 2 [0, 2, 2] [4, 3] [1, 1, 2, 0, 1]
 
 /-- Clear bit `k` of a mask in the three-number encoding of a set. -/
 def clearBit (xs : List Nat) (name : String) (field k : Nat) : List Nat :=
@@ -64,13 +74,13 @@ def missingPair : List Nat :=
 #guard !armsOK rulesNats missingPair
 
 -- With no rules the only failing condition is the range of the mask.
-#guard !checkFirst nLaLit 1 [] [0, bit nLaLit, 0]
-#guard !checkFirst nLaLit 1 [] [0, 0, bit (nLaLit * nLaLit)]
+#guard !checkFirst nLaLit 1 [] [0, bit nLaLit, 0] [0, 0]
+#guard !checkFirst nLaLit 1 [] [0, 0, bit (nLaLit * nLaLit)] [0, 0]
 
 -- A terminal cannot be SOURCE_END. A nonterminal index must name a set.
-#guard !checkFirst 2 1 (encodeRules [(0, [.t 1])]) [0, 2, 0]
-#guard !checkFirst 2 1 (encodeRules [(0, [.n 1])]) [0, 0, 0]
-#guard !checkFirst 2 1 [] [0, 0]
-#guard !checkFollow 2 1 [] [0, 0, 0] [0, 0, 0, 0] []
+#guard !checkFirst 2 1 (encodeRules [(0, [.t 1])]) [0, 2, 0] [4, 0]
+#guard !checkFirst 2 1 (encodeRules [(0, [.n 1])]) [0, 0, 0] [0, 0]
+#guard !checkFirst 2 1 [] [0, 0] []
+#guard !checkFollow 2 1 [] [0, 0, 0] [0, 0, 0, 0] [] [0, 0] [0, 0]
 
 end TablesChecks

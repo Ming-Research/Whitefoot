@@ -56,13 +56,15 @@ theorem rulesK_eq {α : Type} :
   | fuel + 1, a :: len :: rest, k => by
     simp only [rulesK, rawRules, takeK_eq, rulesK_eq fuel]
 
-theorem unpackK_eq {α : Type} (w : Nat) :
-    ∀ (l : List Nat) (k : List PSet → α), unpackK w l k = k (unpackL w l)
-  | [], _ => rfl
-  | [_], _ => rfl
-  | [_, _], _ => rfl
-  | e :: o :: t :: rest, k => by
-    simp only [unpackK, unpackL, unpackK_eq w rest, forceP_eq]
+theorem unpackK_eq {α : Type} :
+    ∀ (l aux : List Nat) (k : List PSet → α), unpackK l aux k = k (cachedL l aux)
+  | [], _, _ => rfl
+  | [_], _, _ => rfl
+  | [_, _], _, _ => rfl
+  | _ :: _ :: _ :: _, [], _ => rfl
+  | _ :: _ :: _ :: _, [_], _ => rfl
+  | _ :: _ :: _ :: rest, _ :: _ :: aux, k => by
+    simp only [unpackK, cachedL, unpackK_eq rest aux, forceBool_eq]
 
 /-- The rules the literal holds, as the model's `decodeRules` reads them. -/
 theorem decodeRules_eq : ∀ (fuel : Nat) (l : List Nat),
@@ -85,12 +87,13 @@ theorem firstRulesK_eq (w : Nat) (first : List PSet) :
     simp
 
 /-- The checks of `checkFirst`. -/
-theorem checkFirst_sound {w nNt : Nat} {rulesL firstL : List Nat} (h : checkFirst w nNt rulesL firstL = true) :
+theorem checkFirst_sound {w nNt : Nat} {rulesL firstL fa : List Nat}
+    (h : checkFirst w nNt rulesL firstL fa = true) (hf : cachedL firstL fa = unpackL w firstL) :
     rulesRanged w nNt (rawRules rulesL.length rulesL) = true ∧
       (unpackL w firstL).all (ranged w) = true ∧
       ∀ r ∈ rawRules rulesL.length rulesL,
         subP (seqP w (unpackL w firstL) r.2) ((unpackL w firstL).getD r.1 PSet.none) = true := by
-  simp only [checkFirst, forceNat_eq, rulesK_eq, unpackK_eq, Bool.and_eq_true] at h
+  simp only [checkFirst, forceNat_eq, rulesK_eq, unpackK_eq, hf, Bool.and_eq_true] at h
   exact ⟨h.1.1.2, h.1.2, (firstRulesK_eq w _ _).1 h.2⟩
 
 /-- The plain form of the checks of one right side. -/
@@ -126,14 +129,15 @@ theorem startsK_eq (w : Nat) (follow : List PSet) :
     simp
 
 /-- The checks of `checkFollow`. -/
-theorem checkFollow_sound {w nNt : Nat} {rulesL firstL followL starts : List Nat}
-    (h : checkFollow w nNt rulesL firstL followL starts = true) :
+theorem checkFollow_sound {w nNt : Nat} {rulesL firstL followL starts fa la : List Nat}
+    (h : checkFollow w nNt rulesL firstL followL starts fa la = true)
+    (hf : cachedL firstL fa = unpackL w firstL) (hl : cachedL followL la = unpackL w followL) :
     (unpackL w followL).all (ranged w) = true ∧
       (∀ s ∈ starts, ((unpackL w followL).getD s PSet.none).two.testBit (w * (w - 1) + (w - 1)) = true) ∧
       ∀ r ∈ rawRules rulesL.length rulesL,
         followRuleOK w (unpackL w firstL) (unpackL w followL) ((unpackL w followL).getD r.1 PSet.none) r.2 =
           true := by
-  simp only [checkFollow, forceNat_eq, rulesK_eq, unpackK_eq, Bool.and_eq_true] at h
+  simp only [checkFollow, forceNat_eq, rulesK_eq, unpackK_eq, hf, hl, Bool.and_eq_true] at h
   exact ⟨h.1.1.2, (startsK_eq w _ _).1 h.1.2, (followRulesK_eq w _ _ _).1 h.2⟩
 
 /-- What `followRuleOK` checks of each nonterminal of a right side. -/
@@ -154,12 +158,13 @@ theorem followRuleOK_sound {w : Nat} {first follow : List PSet} {fa : PSet} :
     · exact followRuleOK_sound h.2 sr hsr hodd
 
 /-- The checks of `checkArms`. -/
-theorem checkArms_sound {w : Nat} {rulesL firstL followL ov extraL : List Nat}
-    (h : checkArms w rulesL firstL followL ov extraL = true) :
+theorem checkArms_sound {w : Nat} {rulesL firstL followL ov extraL fa la : List Nat}
+    (h : checkArms w rulesL firstL followL ov extraL fa la = true)
+    (hf : cachedL firstL fa = unpackL w firstL) (hl : cachedL followL la = unpackL w followL) :
     ovK (flatPairs extraL) 0 ov = true ∧
       armsK w (colMaskGo w w 0) (flatPairs extraL) (unpackL w firstL) (unpackL w followL)
         (rawRules rulesL.length rulesL) 0 [] = true := by
-  simp only [checkArms, forceNat_eq, rulesK_eq, unpackK_eq, Bool.and_eq_true] at h
+  simp only [checkArms, forceNat_eq, rulesK_eq, unpackK_eq, hf, hl, Bool.and_eq_true] at h
   exact ⟨h.1.2, h.2⟩
 
 /-- The row of a rule the arms check computes: `FIRST_2` of its right side,

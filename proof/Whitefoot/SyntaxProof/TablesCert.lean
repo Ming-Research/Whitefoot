@@ -17,7 +17,8 @@ the number of lookahead symbols: whether it holds the empty string; the mask
 of its one-symbol strings; its two-symbol strings, `(i, j)` at bit
 `w * i + j`; the mask of its one-symbol strings with bit `i` moved to bit
 `w * i`; and the mask of the first symbols of its two-symbol strings. The last
-two are computed from the first three when a set is read. The check is
+two are computed from the first three once and certified separately so
+that the three checks can read the same numbers. The check is
 written with continuations, each value reduced to a numeral before it is used
 again (`forceNat`), since the kernel evaluates an argument again at each of
 its uses, and a table is a list the check walks
@@ -100,10 +101,24 @@ def unpackL (w : Nat) : List Nat → List PSet
   | e :: o :: t :: rest => mkPSet w e o t :: unpackL w rest
   | _ => []
 
-/-- `k (unpackL w l)`. -/
-def unpackK {α : Type} (w : Nat) : List Nat → (List PSet → α) → α
-  | e :: o :: t :: rest, k => unpackK w rest fun ps => forceP (mkPSet w e o t) fun p => k (p :: ps)
-  | _, k => k []
+/-- The two helper numbers of each set, in table order. -/
+def helpers (w : Nat) (l : List Nat) : List Nat :=
+  (unpackL w l).flatMap fun p => [p.spread, p.heads]
+
+def firstAux : List Nat := nats% helpers nLaLit firstNats
+def followAux : List Nat := nats% helpers nLaLit followNats
+
+/-- Read a table with its helper numbers. `verifyAux` below certifies that
+this gives the same sets as `unpackL`. -/
+def cachedL : List Nat → List Nat → List PSet
+  | e :: o :: t :: rest, s :: h :: aux => ⟨e != 0, o, t, s, h⟩ :: cachedL rest aux
+  | _, _ => []
+
+/-- `k (cachedL l aux)`. -/
+def unpackK {α : Type} : List Nat → List Nat → (List PSet → α) → α
+  | e :: o :: t :: rest, s :: h :: aux, k =>
+    unpackK rest aux fun ps => forceBool (e != 0) fun b => k (⟨b, o, t, s, h⟩ :: ps)
+  | _, _, k => k []
 
 /-- `k (tbl.getD i PSet.none)`. -/
 def getK {α : Type} : List PSet → Nat → (PSet → α) → α
@@ -140,6 +155,47 @@ def takeK {α : Type} : Nat → List Nat → (List Nat → List Nat → α) → 
   | _ + 1, [], k => k [] []
   | n + 1, x :: xs, k => takeK n xs fun ys rest => k (x :: ys) rest
 
+/-! ## Certifying the helper numbers by the occupied rows -/
+
+/-- Indices of the one-symbol strings and of the nonempty rows. A length
+precedes each list of indices. The kernel checks coverage of both lists. -/
+def supports (w : Nat) (l : List Nat) : List Nat :=
+  (unpackL w l).flatMap fun p =>
+    let ones := (List.range w).filter p.one.testBit
+    let rows := (List.range w).filter p.heads.testBit
+    ones.length :: (ones ++ rows.length :: rows)
+
+def firstSupport : List Nat := nats% supports nLaLit firstNats
+def followSupport : List Nat := nats% supports nLaLit followNats
+
+/-- Set the bit of each index, both in a single row and at the start of
+the corresponding row of a square. -/
+def masksK (w : Nat) : List Nat → Nat → Nat → (Nat → Nat → Bool) → Bool
+  | [], m, s, k => k m s
+  | i :: is, m, s, k =>
+    forceNat (m ||| 2 ^ i) fun m' => forceNat (s ||| 2 ^ (w * i)) fun s' => masksK w is m' s' k
+
+/-- Reconstruct both masks of the one-symbol strings. The listed rows
+must be nonempty, and filling them with ones must cover the entire table
+of pairs. This checks even a missing row without visiting every zero row. -/
+def verifySet (w o t s h : Nat) (ones rows : List Nat) : Bool :=
+  masksK w ones 0 0 fun m sm =>
+    masksK w rows 0 0 fun r sr =>
+      forceNat (sr * (2 ^ w - 1)) fun cover =>
+        decide (m < 2 ^ w) && decide (r < 2 ^ w) &&
+          m == o && sm == s && r == h && (t ||| cover) == cover &&
+          rows.all (fun i => rowAt w t i != 0)
+
+def verifyAux (w : Nat) : List Nat → List Nat → List Nat → Bool
+  | [], [], [] => true
+  | _ :: o :: t :: rest, s :: h :: aux, n :: ns =>
+    takeK n ns fun ones tail =>
+      match tail with
+      | [] => false
+      | m :: ms => takeK m ms fun rows more =>
+        verifySet w o t s h ones rows && verifyAux w rest aux more
+  | _, _, _ => false
+
 /-- The rules a list of numbers holds, each its left side and its right
 side's symbols as numbers, as `decodeRules` reads them. -/
 def rawRules : Nat → List Nat → List (Nat × List Nat)
@@ -167,9 +223,9 @@ def firstRulesK (w : Nat) (first : List PSet) : List (Nat × List Nat) → Bool
 
 /-- The check of the literal `FIRST_2` table: the rules' symbols and the
 table's strings are in range, and the table is closed under every rule. -/
-def checkFirst (w nNt : Nat) (rulesL firstL : List Nat) : Bool :=
+def checkFirst (w nNt : Nat) (rulesL firstL fa : List Nat) : Bool :=
   forceNat w fun w => forceNat nNt fun nNt =>
-    rulesK rulesL.length rulesL fun rules => unpackK w firstL fun first =>
+    rulesK rulesL.length rulesL fun rules => unpackK firstL fa fun first =>
       firstL.length == 3 * nNt && rulesRanged w nNt rules &&
         first.all (ranged w) && firstRulesK w first rules
 
@@ -202,9 +258,9 @@ def startsK (w : Nat) (follow : List PSet) : List Nat → Bool
 /-- The check of the literal `FOLLOW_2` table: its strings are in range, it
 holds `SOURCE_END` twice for each start production, and it is closed under
 every rule, given the literal `FIRST_2` table. -/
-def checkFollow (w nNt : Nat) (rulesL firstL followL starts : List Nat) : Bool :=
+def checkFollow (w nNt : Nat) (rulesL firstL followL starts fa la : List Nat) : Bool :=
   forceNat w fun w => forceNat nNt fun nNt =>
-    rulesK rulesL.length rulesL fun rules => unpackK w firstL fun first => unpackK w followL fun follow =>
+    rulesK rulesL.length rulesL fun rules => unpackK firstL fa fun first => unpackK followL la fun follow =>
       followL.length == 3 * nNt && starts.all (fun s => decide (s < nNt)) &&
         follow.all (ranged w) && startsK w follow starts && followRulesK w first follow rules
 
@@ -261,9 +317,9 @@ def armsK (w cm : Nat) (extra : List (Nat × Nat)) (first follow : List PSet) :
 /-- The check of the arms: the overlap pairs `extraL` cover the literal
 overlap masks, and no two arms of one nonterminal have `SELECT_2` rows,
 computed from the literal tables, that one pair of tokens can match. -/
-def checkArms (w : Nat) (rulesL firstL followL ov extraL : List Nat) : Bool :=
+def checkArms (w : Nat) (rulesL firstL followL ov extraL fa la : List Nat) : Bool :=
   forceNat w fun w => forceNat (colMaskGo w w 0) fun cm =>
-    rulesK rulesL.length rulesL fun rules => unpackK w firstL fun first => unpackK w followL fun follow =>
+    rulesK rulesL.length rulesL fun rules => unpackK firstL fa fun first => unpackK followL la fun follow =>
       extraL.all (fun i => decide (i < w)) && ovK (flatPairs extraL) 0 ov &&
         armsK w cm (flatPairs extraL) first follow rules 0 []
 

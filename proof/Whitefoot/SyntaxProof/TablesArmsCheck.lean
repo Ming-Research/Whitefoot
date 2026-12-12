@@ -14,7 +14,8 @@ set_option maxHeartbeats 4000000 in
 /-- The overlap pairs cover the literal overlap masks, and no two arms of one
 nonterminal have `SELECT_2` rows, computed from the literal tables, that one
 pair of tokens can match. -/
-theorem armsChecked : checkArms nLaLit rulesNats firstNats followNats overlapLit extraNats = true := by
+theorem armsChecked :
+    checkArms nLaLit rulesNats firstNats followNats overlapLit extraNats firstAux followAux = true := by
   decide +kernel
 
 end Kernel.TablesProof
