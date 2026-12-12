@@ -606,10 +606,11 @@ depend on whether a subsequent write has invalidated a reference. -/
 def frozenIndex {σ : StateSetting} (st : State σ) (entry : Store)
     (memo : List (String × Option Held)) (d : FormalReads) (t : Term) : Option Int :=
   let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
-  let f : RelFrame τ := { entry, now := entry, history := (), roots := d.params.filterMap fun x =>
+  let roots : List (RootEntry τ) := d.params.filterMap fun x =>
     match st.tyOf (entryVerName x), contentIn memo (entryVerName x) with
     | some ty, some h => some { name := x, root := .binding ([], 0) x, held := h, ty }
-    | _, _ => none }
+    | _, _ => none
+  let f : RelFrame τ := { entry, now := entry, history := (), roots }
   evalInt τ f t
 
 def Term.observation (pos : Term → ObservationStep) : Term → ObservationPath
