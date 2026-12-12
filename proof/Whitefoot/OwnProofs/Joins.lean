@@ -499,7 +499,7 @@ theorem Good.bind (ha : Good allow a) (x : String) : Good allow (a.bind x) := by
       simp [AState.bind, hl, hs] at hy ⊢ <;> grind
   · by_cases h : x ∈ a.live
     · simpa [AState.bind, h] using ha.liveNodup
-    simp only [AState.bind, List.contains_iff_mem, if_neg h]
+    simp only [AState.bind, List.contains_iff_mem, ite_eq_right h]
     refine List.nodup_append.mpr ⟨ha.liveNodup, by simp, ?_⟩
     intro y hy z hz he
     exact h ((he.trans (List.mem_singleton.mp hz)) ▸ hy)
@@ -895,7 +895,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
       exact (h s hs).holders
     refine ⟨scoped_join c h, ?_, ?_⟩
     · cases ps with
-      | nil => exact (empty_good (allow := allow)).liveNodup
+      | nil => exact List.Pairwise.nil
       | cons a ps =>
         simp only [joinLive]
         apply fold_inv (fun p : AState Ty × List OwnRejection => p.1.live.Nodup)

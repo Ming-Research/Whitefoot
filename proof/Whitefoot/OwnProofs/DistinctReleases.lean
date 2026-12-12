@@ -295,3 +295,206 @@ theorem leaf (ha : Good a) (names : SourceNames c.body) (l : Leaf Ty)
           · exact .same
           · exact moved ha names p hw h hc
 
+
+/-- Fold owned and reference arguments in their written order. The
+accumulator can only append rejections, so a clean suffix requires
+every preceding operand to have been accepted. -/
+theorem foldUses {α : Type} (xs : List α) (parts : α → List (Release Ty))
+    (step : AState Ty × List OwnRejection → α → AState Ty × List OwnRejection)
+    (each : ∀ x ∈ xs, ∀ s errors, Good s →
+      Good (step (s, errors) x).1 ∧
+      ((step (s, errors) x).2 = [] → errors = [] ∧ Uses d ws s (step (s, errors) x).1 (parts x)))
+    (ha : Good a) (errors : List OwnRejection) (ok : (xs.foldl step (a, errors)).2 = []) :
+    errors = [] ∧ Uses d ws a (xs.foldl step (a, errors)).1 (xs.flatMap parts) := by
+  induction xs generalizing a errors with
+  | nil => exact ⟨ok, .same⟩
+  | cons x xs ih =>
+    obtain ⟨hg, hx⟩ := each x List.mem_cons_self _ errors ha
+    simp only [List.foldl_cons, List.flatMap_cons] at ok ⊢
+    obtain ⟨he, ht⟩ := ih (fun y hy => each y (List.mem_cons_of_mem _ hy)) hg _ ok
+    exact ⟨(hx he).1, (hx he).2.append ht⟩
+
+theorem leaves (names : SourceNames c.body) (ha : Good a) (ls : List (Leaf Ty))
+    (hw : ls.all (protectedMove ws) = true) (ok : (useLeaves c a ls).2 = []) :
+    Uses d ws a (useLeaves c a ls).1 (ls.flatMap (leafSiblings c)) := by
+  unfold useLeaves at ok ⊢
+  refine (foldUses ls (leafSiblings c) _ ?_ ha [] ok).2
+  intro l hl s es hg
+  refine ⟨hg.leaf c l, fun he => ?_⟩
+  obtain ⟨he, hl'⟩ := List.append_eq_nil_iff.mp he
+  exact ⟨he, leaf hg names l (List.all_eq_true.mp hw l hl) hl'⟩
+
+theorem writes_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    (writeEffect c a p).live = a.live := by
+  unfold writeEffect
+  split
+  · rfl
+  · exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+
+theorem window_live (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty)
+    (k : Loc Ty → Loc Ty → Bool) : (endWindowRefs c a p w k).live = a.live := by
+  unfold endWindowRefs
+  exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
+
+theorem bound_live {x y : String} (h : x ∈ (a.bind y).live) : x ∈ a.live ∨ x = y := by
+  unfold AState.bind at h
+  split at h
+  · exact .inl h
+  · simpa using h
+
+/-- The only new live names are those the event writes whole. -/
+def Adds (a b : AState Ty) (xs : List String) := ∀ x ∈ b.live, x ∈ a.live ∨ x ∈ xs
+
+theorem binders {bs : List (String × Nat)} (c : Ctx Ty) (a : AState Ty) :
+    Adds a (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) a) (bs.map Prod.fst) := by
+  unfold Adds
+  apply Joins.fold_inv (fun s : AState Ty => ∀ x ∈ s.live, x ∈ a.live ∨ x ∈ bs.map Prod.fst)
+    (fun _ h => .inl h)
+  rintro s ih ⟨y, i⟩ hy x hx
+  rcases bound_live hx with h | rfl
+  · rw [writes_live] at h
+    exact ih x h
+  · exact .inr (List.mem_map.mpr ⟨_, hy, rfl⟩)
+
+def argParts (c : Ctx Ty) : Arg Ty → List (Release Ty)
+  | .own l => leafSiblings c l
+  | .ref _ => []
+
+theorem call (names : SourceNames c.body) (ha : Good a)
+    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+    (hw : (ownOperands args).all (protectedMove ws) = true)
+    (ok : (callStep c a args writes dest).2 = []) :
+    ∃ s, Uses d ws a s (args.flatMap (argParts c)) ∧
+      Adds s (callStep c a args writes dest).1 dest.toList := by
+  let f := fun (acc : AState Ty × List OwnRejection) (arg : Arg Ty) =>
+    match arg with
+    | .own l => ((useLeaf c acc.1 l).1, acc.2 ++ (useLeaf c acc.1 l).2)
+    | .ref p => (acc.1, acc.2 ++ (formationRejection c acc.1 p).toList)
+  let s := (args.foldl f (a, [])).1
+  have clean : (args.foldl f (a, [])).2 = [] := by
+    cases dest <;> exact (List.append_eq_nil_iff.mp ok).1
+  refine ⟨s, (foldUses args (argParts c) f ?_ ha [] clean).2, ?_⟩
+  · intro arg harg st es hg
+    cases arg with
+    | ref p =>
+      exact ⟨hg, fun he => ⟨(List.append_eq_nil_iff.mp he).1, .same⟩⟩
+    | own l =>
+      have hm : l ∈ ownOperands args := List.mem_filterMap.mpr ⟨_, harg, rfl⟩
+      refine ⟨hg.leaf c l, fun he => ?_⟩
+      obtain ⟨he, hl⟩ := List.append_eq_nil_iff.mp he
+      exact ⟨he, leaf hg names l (List.all_eq_true.mp hw l hm) hl⟩
+  · let w := writes.foldl (writeEffect c) s
+    have hwrites : w.live = s.live :=
+      Joins.fold_inv (fun u : AState Ty => u.live = s.live) rfl
+        (fun u h p _ => (writes_live c u p).trans h)
+    let out := (windowChanges c writes).foldl (fun u (x, ty, k) =>
+      endWindowRefs c u x ty fun xl t =>
+        match k with
+        | .removes => false
+        | .inserts => ((windowBound xl t).map c.after).getD false) w
+    have hout : out.live = s.live := by
+      unfold out
+      apply Joins.fold_inv (fun u : AState Ty => u.live = s.live) hwrites
+      rintro u h ⟨x, t, k⟩ _
+      exact (window_live c u x t _).trans h
+    intro x hx
+    cases dest with
+    | none => exact .inl (hout ▸ (show x ∈ out.live from hx))
+    | some y =>
+      change x ∈ ((writeEffect c out (wholeOf y)).bind y).live at hx
+      rcases bound_live hx with hm | rfl
+      · rw [writes_live, hout] at hm
+        exact .inl hm
+      · exact .inr (by simp)
+
+
+/-! ## Temporaries and whole owners -/
+
+end ExitPlaces
+namespace ExitPlaces
+
+variable {Ty : Type} {d : Site Ty} {k : Nat}
+
+def TempName (k : Nat) (x : String) := x = tempName "old" k ∨ ∃ i, x = coverName k i
+
+def Temp (d : Site Ty) (k : Nat) (q : Place) := ∃ x, q.root = .binding d.act x ∧ TempName k x
+
+theorem TempName.reserved {x : String} (h : TempName k x) : machineName x = true := by
+  have dollar (s : String) : machineName ("$" ++ s) = true := by
+    have h : ("$" ++ s).startsWith "$" = true := by
+      rw [String.startsWith_string_iff, String.toList_append]
+      exact ⟨_, rfl⟩
+    simp [machineName, h]
+  rcases h with rfl | ⟨i, rfl⟩
+  · change machineName ("$" ++ "old" ++ toString k) = true
+    rw [String.append_assoc]
+    exact dollar _
+  · change machineName ("$" ++ ("cov" ++ toString k ++ "_") ++ toString i) = true
+    rw [String.append_assoc]
+    exact dollar _
+
+theorem Temp.not_source {q : Place} {x : String} (ht : Temp d k q) (h : From d q x) : False := by
+  obtain ⟨y, he, hy⟩ := ht
+  have hxy := (Root.binding.inj (h.1.symm.trans he)).2
+  exact Bool.false_ne_true (h.2.symm.trans (hxy ▸ hy.reserved))
+
+theorem old_ne_cover (k j i : Nat) : tempName "old" k ≠ coverName j i := by
+  intro h
+  have e := congrArg (fun x : String => x.toList[1]?) h
+  change ("$" ++ "old" ++ toString k).toList[1]? =
+    ("$" ++ ("cov" ++ toString j ++ "_") ++ toString i).toList[1]? at e
+  simp [String.toList_append, show "$".toList = ['$'] by decide,
+    show "old".toList = ['o', 'l', 'd'] by decide,
+    show "cov".toList = ['c', 'o', 'v'] by decide] at e
+
+/-- The underscore ends the event number regardless of its digit count. -/
+theorem cover_event {j i r : Nat} (he : coverName k i = coverName j r) : k = j := by
+  have digits (n : Nat) : '_' ∉ n.repr.toList := by
+    rw [Nat.toList_repr]
+    intro h
+    have hd : '_'.isDigit = true := Nat.isDigit_of_mem_toDigits (by decide) (by decide) h
+    exact absurd hd (by decide)
+  have before (u v : List Char) (hu : '_' ∉ u) :
+      (u ++ '_' :: v).takeWhile (· != '_') = u := by
+    induction u with
+    | nil => rfl
+    | cons a u ih =>
+      simp only [List.mem_cons, not_or] at hu
+      simp [List.takeWhile, Ne.symm hu.1, ih hu.2]
+  change "$" ++ ("cov" ++ k.repr ++ "_") ++ i.repr =
+    "$" ++ ("cov" ++ j.repr ++ "_") ++ r.repr at he
+  simp only [String.append_assoc, String.append_right_inj] at he
+  have e := congrArg String.toList he
+  simp only [String.toList_append, show "_".toList = ['_'] by decide, List.singleton_append] at e
+  have h := congrArg (List.takeWhile (fun c => c != '_')) e
+  rw [before _ _ (digits k), before _ _ (digits j)] at h
+  exact Nat.repr_inj.mp (String.toList_injective h)
+
+theorem Temp.unique {q : Place} {j : Nat} (h : Temp d k q) (g : Temp d j q) : k = j := by
+  obtain ⟨x, hx, ex⟩ := h
+  obtain ⟨y, hy, ey⟩ := g
+  have he := (Root.binding.inj (hx.symm.trans hy)).2
+  rcases ex with rfl | ⟨i, rfl⟩ <;> rcases ey with rfl | ⟨r, rfl⟩
+  · exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ "old")).mp he)
+  · exact absurd he (old_ne_cover ..)
+  · exact absurd he.symm (old_ne_cover ..)
+  · exact cover_event he
+
+theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
+    (h : (!l.consumes || decide cov.Nodup) = true) :
+    Separate d (if l.consumes then cov.filterMap fun i =>
+        (fs[i]?).map fun t => (bindingLoc (coverName k i), t)
+      else []) (Temp d k) := by
+  split
+  · rename_i hc
+    have hn : cov.Nodup := by simpa [hc] using h
+    apply indexed hn (fun i q => q = Place.binding d.act (coverName k i))
+    · intro i _ r hr q hq
+      obtain ⟨t, _, rfl⟩ := Option.map_eq_some_iff.mp hr
+      have eq := binding hq
+      exact ⟨⟨_, congrArg Place.root eq, .inr ⟨i, rfl⟩⟩, eq⟩
+    · intro i j q ei ej
+      have he := (Root.binding.inj (congrArg Place.root (ei.symm.trans ej))).2
+      exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ ("cov" ++ toString k ++ "_"))).mp he)
+  · exact .nil
+
