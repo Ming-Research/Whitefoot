@@ -43,7 +43,8 @@ private theorem last_reference {pre : List (Ev Ty)} {e : Ev Ty} {r : String} {p 
         | some ts =>
           simp only [hts, List.any_eq_true] at hl
           obtain ⟨l, hm, hh⟩ := hl
-          exact ⟨ts, rfl, l, hm, (Bool.and_eq_true.mp hh).1⟩
+          simp only [locHolds, Bool.and_eq_true] at hh
+          exact ⟨ts, rfl, l, hm, hh.1⟩
 
 /-- Earlier bindings, including an earlier binding of the same variable,
 are processed before looking up the final event's targets. -/
@@ -62,8 +63,8 @@ private theorem last_targets {pre : List (Ev Ty)} {e : Ev Ty} {r : String} {ls :
     simp [boundTargets, hr, hs, AState.bindRef, List.find?_append, hn]
   | cons x xs ih =>
     rw [List.cons_append, boundTargets, ih (a := (evStep c a x).1) hs]
-    rfl
 
+omit [DecidableEq Ty] in
 private theorem resolve_range (a : AState Ty) (p : RPlace Ty) (t : Ty) (lo hi : Sym) :
     resolve a (p.extend [.range t lo hi]) =
       (resolve a p).map (·.extend [.range t lo hi]) := by
@@ -83,6 +84,7 @@ private theorem resolve_range (a : AState Ty) (p : RPlace Ty) (t : Ty) (lo hi : 
         cases l <;> simp [Function.comp, Loc.extend, RPlace.extend]
       · rfl
 
+omit [DecidableEq Ty] in
 /-- The last step is written even when the leading referent step is
 supplied by the holder. Its prefix is exactly the written base. -/
 private theorem written_range (c : Ctx Ty) (p : RPlace Ty) (t : Ty) (lo hi : Sym) :
@@ -96,6 +98,7 @@ private theorem written_range (c : Ctx Ty) (p : RPlace Ty) (t : Ty) (lo hi : Sym
     | none => exact ⟨0, s :: rest, by rw [writtenSteps, hh]; rfl, Nat.zero_add _⟩
     | some _ => exact ⟨1, rest, by rw [writtenSteps, hh]; rfl, by simp [Nat.add_comm]⟩
 
+omit [DecidableEq Ty] in
 /-- REF-4 checks the resolved base of a path. A cover has no exact path
 below its anchor, so the check asks about the written base instead. -/
 private theorem range_bound {p : RPlace Ty} {t : Ty} {lo hi : Sym}
@@ -119,7 +122,8 @@ private theorem range_bound {p : RPlace Ty} {t : Ty} {lo hi : Sym}
     simp only [hk] at he
     split at he
     · rename_i ok
-      have hb := List.all_eq_true.mp (Bool.and_eq_true.mp ok).2 l hl
+      simp only [Bool.and_eq_true] at ok
+      have hb := List.all_eq_true.mp ok.2 l hl
       cases l <;> exact hb
     · contradiction
 
@@ -141,6 +145,7 @@ private theorem accepted_range {r : String} {p : RPlace Ty} {lo hi : Sym}
       split at hf <;> try contradiction
       split at hf <;> first | contradiction | assumption
 
+omit [DecidableEq Ty] in
 private theorem selects_path {h : Held} {ts : List Place} {p : RPlace Ty}
     (ht : h.targets = some ts) (hl : locSelects tc v st act (.path p) ts h.base = true) :
     ∃ sel, concretize tc v st act p = some sel ∧ h.selects sel = true := by
