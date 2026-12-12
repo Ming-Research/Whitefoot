@@ -141,7 +141,7 @@ Part L4's graph keeps a field move's owner free of whole writes until the row's 
 - rejected: an agent proposed moving the remainder to a temporary in the same row; the architect rejected it for the owner, because field moves need extra accesses and handle checks must recognize partial values (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-self-transfers-record-reference-bindings
-In part L4 a self transfer writes each reference parameter with an ordinary write that records its new binding, leaving claims at unrelated places available.
+Part L4's self-tail call captures each reference argument and hands it to its parameter with ordinary writes that record both bindings, allowing claims at unrelated places.
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-program-form-limits-referent-steps-at-bindings
