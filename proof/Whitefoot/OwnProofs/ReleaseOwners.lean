@@ -229,8 +229,8 @@ private theorem no_transfer {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     (hf : nodeFormed c a node.evs = true) {pre : List (Ev Ty)} {e : Ev Ty}
     (he : node.evs = pre ++ [e]) (hne : ∀ f n, e ≠ .transfer f n) : node.transfers = false := by
   unfold nodeFormed at hf
-  simp only [Bool.and_eq_true] at hf
-  have hd := hf.1.1.1.1.1
+  simp only [Bool.and_eq_true, and_assoc] at hf
+  have hd := hf.1
   rw [he, drop_last] at hd
   unfold Node.transfers
   rw [he]
