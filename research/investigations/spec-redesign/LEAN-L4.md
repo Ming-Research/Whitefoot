@@ -1073,6 +1073,17 @@ writes through a rebound parameter under the right entry, and
 `rebindWriteUnderReads`, whose row writes the original target instead.
 The first passes and the second misses `rowsCover`.
 
+Block D's declaration check in `nodeFormed` also excludes this graph.
+On `b9b719e8b`, [the proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48972424996)
+failed at `judgedPremisesHold unresolvedWrite`. The initialization of `z`
+writes a whole binding with no own-mode declaration. The fixture keeps
+the original execution and checks the unformed node separately from the
+missing row coverage. A second check adds just the declaration of `z`
+and asks whether `rowsCover` alone excludes that graph. This comparison
+is between program premises. With the declaration, `edgeReleases` gives
+the scope exit a release of `z`, which consumes the copy before the next
+node can follow it.
+
 An alternative is to constrain the places written in every event, as in
 block E's trial on `bd369b423`, then prove the property through formations,
 joins, loop summaries and substitution. That would also catch undeclared

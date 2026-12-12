@@ -4122,8 +4122,9 @@ the entry function. No step creates an object. The derivation answers no
 query, and the valuation is constant. The cells' slot maps are the identity
 or addition modulo capacity, injective below capacity, and no type is
 segmented. The guards check the run through its return and the recorded
-write at the machine where the frame agrees. Only `rowsCover` excludes
-this graph, since a location it attributes must be resolved [EFF-2]. -/
+write at the machine where the frame agrees. The initialization of the
+undeclared `z` fails `nodeFormed` [OWN-17]. Independently, `rowsCover`
+requires the location it attributes to be resolved [EFF-2]. -/
 
 def unresolvedWrite : Lowered :=
   let x := Place.binding ([], 0) "x"
@@ -4144,7 +4145,21 @@ def unresolvedWrite : Lowered :=
         .write (Place.binding ([], 1) (tempName "old" 0)) old
           (.write x (.owned (u 7)) (.finish (.goto (1, 2)))))] }
 
-#guard judgedPremisesHold unresolvedWrite
+#guard
+  (let L := unresolvedWrite
+   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+     L.prog.all (·.edgesFormed) && scopesClosed cells L.pr L.prog &&
+     resultsLandDead cells L.pr L.prog && !programFormed cells L.pr L.prog)
+#eval expectEq "unresolvedWrite's unformed nodes" (unformedNodes unresolvedWrite) [(1, 0)]
+
+-- Declaring z fixes the node's form but leaves z^ unresolved. Compare the
+-- program premises only, since the scope exit now releases z before the write.
+#guard
+  (let L := unresolvedWrite
+   let callee := L.prog.getD 1 {}
+   let declared := { callee with locals := [("z", "u64", .own)] }
+   missesOnly { L with prog := L.prog.set 1 declared } ["rowsCover"])
+
 #guard entryTakesNothing unresolvedWrite.prog
 #guard realizedThroughout (checkRun unresolvedWrite) && (checkRun unresolvedWrite).exit == some 0
 #guard agreesIn unresolvedWrite (1, 1) fun _ s => s
@@ -4156,6 +4171,6 @@ def unresolvedWrite : Lowered :=
       (RowEvent.accesses evs).any (fun a => a.writes && a.place == x) &&
       (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 7
   | _, _ => false)
-#eval expectEq "the premise that excludes unresolvedWrite" (premisesMissed unresolvedWrite) ["rowsCover"]
+#eval expectEq "unresolvedWrite's missed L6 premises" (premisesMissed unresolvedWrite) ["rowsCover"]
 
 end OwnCounter
