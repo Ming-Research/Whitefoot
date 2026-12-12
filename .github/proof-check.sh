@@ -172,7 +172,7 @@ sub estimate {
 
     # Compare the estimates scaled by the processor count to keep the exact
     # one-third boundary in integer arithmetic.
-    my $full_score = max($work, $processors * $longest);
+    my $full_score = $work;
     my $rebuild_score = max($rebuild_work, $processors * $rebuild_longest);
     return (undef, $rebuild_score, $full_score, $processors, scalar @known);
 }

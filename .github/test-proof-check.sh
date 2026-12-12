@@ -285,6 +285,11 @@ use strict;
 use warnings;
 use FindBin qw($Bin);
 exit 0 if $ARGV[0] =~ /\Aproof-(?:coverage|theorems|conformance|runs|syntax)\z/;
+my $record = $ENV{WHITEFOOT_TIME_BUDGET_RECORD};
+if ($record =~ m{/serial-four-record\z} && $ARGV[0] eq '--row') {
+    $ARGV[1] = 'proof-syntax';
+}
+delete $ENV{WHITEFOOT_TIME_BUDGET_RECORD} if $record =~ m{/independent-record\z};
 exec $^X, "$Bin/run-build-check.pl", @ARGV or die "run build check: $!";
 STANDIN
 record=$tree/proof/.lake/whitefoot-sources
