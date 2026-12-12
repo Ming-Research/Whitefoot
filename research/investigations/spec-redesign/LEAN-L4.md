@@ -1622,6 +1622,29 @@ written path. Forwarding an already captured reference adds no
 payload step. `NoHoleObserved` uses the same predicate with the
 state's answers.
 
+#### Which fields a type's values hold
+
+Five more guards failed in the same run on `c941b0d92` (48977345466).
+These test the abstract `argsTyped` interface directly. They use
+modified type cells, separately from the machine runs above.
+
+* `firstFieldTyped` accepted field 0 of the ordinary pair, and also
+  accepted it with the same field list on a primitive, a handle or an
+  enum. In each modified table a value without that field fit the type.
+* `pairProjectionTyped` accepted the first descriptor word of a
+  `Ring<u64>` as a `Pair` through an ordinary field and separately
+  through a payload field. The ring value fit the storage type and
+  `typeAtPath` gave that word type `u64`.
+
+`stepTy` looks up a field in the corresponding list. `fitsF` and
+`typeAtPath` use the storage layout before either list, and the
+active variant's fields before ordinary fields [TYPE-2, TYPE-12].
+`LawfulCells` does not require these lists to be mutually exclusive.
+`argumentFieldsTyped` checks that an ordinary field steps from a
+struct and that a payload steps from a non-storage type. For the
+latter, the variant lookup in `stepTy` supplies the declared field and
+`Query.holds` requires an aggregate with the selected tag at the call.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

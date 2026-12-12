@@ -537,6 +537,21 @@ def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bo
           decide (i < Layout.slots) && tc.primitive tc.word
     | _ => true
 
+/-- The base of an ordinary field must use the struct fields in `fitsF`
+[TYPE-2]. A payload's tag is checked at selection, which also requires
+an aggregate. Neither kind of field can select a storage descriptor
+word or the slots [TYPE-12]. The step's field index and type come from
+`Body.placeTy`. -/
+def argumentFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.field _) =>
+      (b.placeTy tc (p.take n)).any fun t =>
+        !tc.primitive t && !tc.handle t && (tc.elem t).isNone && (tc.variants t).isEmpty
+    | some (.payload ..) =>
+      (b.placeTy tc (p.take n)).any fun t => (tc.elem t).isNone
+    | _ => true
+
 /-- A written reference argument follows a reference binding exactly once
 at the root [TYPE-7, REF-1]. This includes forwarding the reference itself.
 The saved target of a parameter (`refParam`) belongs to resolved locations
@@ -551,15 +566,17 @@ def argumentReferentTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
 argument following its root's binding mode (`argumentReferentTyped`),
-using each storage's own slot map (`stepsTyped`), borrowing
-only descriptor words as measures (`argumentMeasuresTyped`) and naming
-a place of a type the parameter takes (`tyAgrees`). -/
+using each storage's own slot map (`stepsTyped`), borrowing only
+descriptor words as measures (`argumentMeasuresTyped`), selecting
+fields of the right layout (`argumentFieldsTyped`) and naming a place
+of a type the parameter takes (`tyAgrees`). -/
 def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
   args.length + off == cb.params.length &&
     (List.range args.length).all fun i =>
       match args[i]?, cb.params[i + off]? with
       | some (.ref p), some (_, tk, .ref) =>
-        argumentReferentTyped b p && stepsTyped tc b p && argumentMeasuresTyped tc b p &&
+        argumentReferentTyped b p && stepsTyped tc b p &&
+        argumentMeasuresTyped tc b p && argumentFieldsTyped tc b p &&
         (match b.placeTy tc p with
          | some tp => tyAgrees tc p tp tk
          | none => false)

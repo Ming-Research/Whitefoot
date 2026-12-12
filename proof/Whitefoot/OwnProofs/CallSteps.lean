@@ -814,6 +814,7 @@ private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop whe
   referent : argumentReferentTyped c.body p = true
   storage : stepsTyped c.tc c.body p = true
   measures : argumentMeasuresTyped c.tc c.body p = true
+  fields : argumentFieldsTyped c.tc c.body p = true
   result : ∃ u, c.body.placeTy c.tc p = some u ∧ tyAgrees c.tc p u t = true
 
 private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
@@ -941,10 +942,11 @@ private theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b arg
       | own => cases hty
       | ref =>
         simp only [Bool.and_eq_true] at hty
-        refine ⟨i, p, he.symm, ha, ⟨hty.1.1.1, hty.1.1.2, hty.1.2, ?_⟩, hmatch⟩
+        obtain ⟨⟨⟨⟨hr, hs⟩, hm⟩, hf⟩, ht⟩ := hty
+        refine ⟨i, p, he.symm, ha, ⟨hr, hs, hm, hf, ?_⟩, hmatch⟩
         cases hu : c.body.placeTy c.tc p with
-        | none => simp [hu] at hty
-        | some u => exact ⟨u, rfl, by simpa only [hu] using hty.2⟩
+        | none => simp [hu] at ht
+        | some u => exact ⟨u, rfl, by simpa only [hu] using ht⟩
 
 /-- The owned values come directly from realization. The remaining
 argument obligation concerns only the actual reference paths, with the
