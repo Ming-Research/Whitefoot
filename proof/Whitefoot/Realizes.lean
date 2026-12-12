@@ -330,6 +330,14 @@ def Ev.valueWrites : Ev Ty → List String
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | _ => []
 
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
+  | _ => true
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -346,10 +354,12 @@ A transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
 it and no event of the transfer's node leaves a value or an owner behind for
-the next activation's entry. Every binding the state holds live on entry to
-the node is an own-mode binding the body declares (`Body.isOwn`): the state's
-live bindings are own-mode bindings in scope [OWN-17], and a name the
-construct table binds is one the source declares. -/
+the next activation's entry. Each event binding a reference has the referent
+step in the position resolution replaces, if present (`Ev.referentFormed`).
+Every binding the state holds live on entry to the node is an own-mode
+binding the body declares (`Body.isOwn`): the state's live bindings are
+own-mode bindings in scope [OWN-17], and a name the construct table binds is
+one the source declares. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
@@ -359,6 +369,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
     (!evs.any Ev.isTransfer || evs.length == 1) &&
+    evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
