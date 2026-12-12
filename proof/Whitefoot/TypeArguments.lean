@@ -78,7 +78,7 @@ end
 
 /-- FN-6 at the receiving ordinal, after FN-2 has checked arity. -/
 def admitted (caller receiver : List Kind) (i : Nat) (a : Argument) : Bool :=
-  receiver[i]?.isSome &&
+  receiver[i]? == some a.kind &&
     match a.forwarded with
     | some j => ordinal? caller a.kind j == some i
     | none => a.closed
