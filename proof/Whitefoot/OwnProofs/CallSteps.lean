@@ -1659,6 +1659,54 @@ private theorem TypedArgument.rangeAt (ht : TypedArgument c t p)
     subst sel
     exact h.interval hl (range_injective hl hr hs) he hd hb
 
+omit [DecidableEq Ty] in
+private theorem segmentBound {tc : TypeCells Ty} {run : Owned} {len head cap i a b : Nat}
+    (hl : LawfulCells tc) (ht : tc.segmented u = true) (hw : windowShaped tc u run = true)
+    (hg : store.get? q = some (.owned run)) (hd : descriptor store q = some (len, head, cap))
+    (hit : tc.segmentExtent u run i = some (a, b)) : b ≤ len := by
+  have hlen : storedLen run = some len := by
+    have hn := (ov_desc_words hd).1
+    unfold wordAt at hn
+    rw [ov_get_below hg] at hn
+    unfold windowShaped windowShapedExcept at hw
+    split at hw
+    · simpa [storedLen, Layout.len, Owned.at?, Parts.get?] using hn
+    · cases hw
+  obtain ⟨m, hn, _, hb⟩ := (hl.2.2.2.2.1 u ht).2.1 run i a b hw hit
+  have en : m = len := Option.some.inj (hn.symm.trans hlen)
+  exact en ▸ hb
+
+/-- A comparison of distinct segment indices below the same captured
+target separates the actual slots. The boundary law separates logical
+offsets, then injectivity separates their images inside the capacity. -/
+private theorem segmentSelectionsApart {tc : TypeCells Ty} {run : Owned} {i j : Sym}
+    (hl : LawfulCells tc) (ht : tc.segmented u = true) (hw : windowShaped tc u run = true)
+    (hg : store.get? q = some (.owned run)) (hne : val i ≠ val j) :
+    ApartO (selStep tc val store (.one q) (.segment u i))
+      (selStep tc val store (.one q) (.segment u j)) := by
+  cases hd : descriptor store q with
+  | none => simp [ApartO, selStep, hg, hd, ovPlaces]
+  | some desc =>
+    obtain ⟨len, head, cap⟩ := desc
+    have bound {ix lo hi : Nat} (hit : tc.segmentExtent u run ix = some (lo, hi)) :
+        ∀ k ∈ offsets lo hi, k < cap := by
+      intro k mem
+      exact Nat.lt_of_lt_of_le (mem_offsets.mp mem).2
+        (Nat.le_trans (segmentBound hl ht hw hg hd hit) (ov_shape_le hw hg hd))
+    cases hi : tc.segmentExtent u run (val i) with
+    | none => simp [ApartO, selStep, hg, hd, hi, ovPlaces]
+    | some left =>
+      obtain ⟨a, b⟩ := left
+      cases hj : tc.segmentExtent u run (val j) with
+      | none => simp [ApartO, selStep, hg, hd, hj, ovPlaces]
+      | some right =>
+        obtain ⟨c, d⟩ := right
+        simp only [selStep, hg, hd, hi, hj, Option.map_some]
+        refine ov_slots_apart_one hl.1 (hl.2.2.2.2.1 u ht).1
+          (q := q) (hh := head) (bound hi) (bound hj) ?_
+        rintro k hk _ hk' rfl
+        exact hne (hl.segmentIndex_eq ht hw hi hj (mem_offsets.mp hk) (mem_offsets.mp hk'))
+
 private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
     (hl : LawfulCells c.tc) (hr : selectorRejection c p = none)
     (hs : p.steps[n]? = some (.segment a k))
@@ -1668,7 +1716,8 @@ private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
   have eq : u = a := ht.storageAt (a := a) hs rfl hp
   subst a
   obtain ⟨e, he⟩ := ht.element hs rfl hp
-  obtain ⟨hinj, hbound, _⟩ := hl.2.2.2.2.1 u (segmented_base (n := n) hr (.inr ⟨k, hs⟩))
+  have htseg := segmented_base (n := n) hr (.inr ⟨k, hs⟩)
+  have hinj := (hl.2.2.2.2.1 u htseg).1
   cases hd : descriptor store q with
   | none =>
     obtain ⟨w, hg, _⟩ := h.toTargetAt.value
@@ -1676,21 +1725,11 @@ private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
   | some d =>
     obtain ⟨len, head, cap⟩ := d
     obtain ⟨w, hg, hw, _⟩ := h.storage he hd
-    have hlen : storedLen w = some len := by
-      have hn := (ov_desc_words hd).1
-      unfold wordAt at hn
-      rw [ov_get_below hg] at hn
-      unfold windowShaped windowShapedExcept at hw
-      split at hw
-      · simpa [storedLen, Layout.len, Owned.at?, Parts.get?] using hn
-      · cases hw
     cases hm : c.tc.segmentExtent u w (val k) with
     | none => simp [selStep, hd, hg, hm] at hx
     | some ab =>
       obtain ⟨l, r⟩ := ab
-      obtain ⟨m, hn, _, hb⟩ := hbound w (val k) l r hw hm
-      have en : m = len := Option.some.inj (hn.symm.trans hlen)
-      subst m
+      have hb := segmentBound hl htseg hw hg hd hm
       simp [selStep, hd, hg, hm] at hx
       subst sel
       exact h.interval hl hinj he hd hb

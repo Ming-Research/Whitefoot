@@ -842,6 +842,24 @@ private theorem lenKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
     rw [lenFromFirst, lenFromFirst, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide)]
   | _ => simp [Owned.setAt] at h
 
+/-- On either side of a slot edit, each offset belongs to just one
+side of the boundary. The moving table fails stability separately. -/
+private theorem uniqueSegment (moving : Bool) (v : Owned) (i j a b c d k : Nat)
+    (hi : extent moving v i = some (a, b)) (hj : extent moving v j = some (c, d))
+    (left : a ≤ k ∧ k < b) (right : c ≤ k ∧ k < d) : i = j := by
+  by_cases hn : storedLen v = some 2
+  · have side (n x y : Nat) (he : extent moving v n = some (x, y)) (hk : x ≤ k ∧ k < y) :
+        n = if k < boundary moving v then 0 else 1 := by
+      cases n with
+      | zero =>
+        simp [extent, hn] at he
+        split <;> omega
+      | succ m =>
+        cases m <;> simp [extent, hn] at he
+        split <;> omega
+    exact (side i a b hi left).trans (side j c d hj right).symm
+  · simp [extent, hn] at hi
+
 private theorem fixedLawful : LawfulCells (table false) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
@@ -853,10 +871,12 @@ private theorem fixedLawful : LawfulCells (table false) := by
   · intro _ _
     rfl
   · intro t ht
-    refine ⟨rfl, extentBound false t ht, ?_⟩
-    intro v v' j s w h i
-    change extent false v i = extent false v' i
-    simp [extent, boundary, lenKept h]
+    refine ⟨rfl, extentBound false t ht, ?_, ?_⟩
+    · intro v v' j s w h i
+      change extent false v i = extent false v' i
+      simp [extent, boundary, lenKept h]
+    · intro v i j a b c d k _
+      exact uniqueSegment false v i j a b c d k
   · intro _ _
     rfl
 
@@ -926,19 +946,26 @@ def segmentEntries (tc : TypeCells T) (second : Nat) : Option (Bool × Bool) := 
 #eval expectEq "repeated extent, shared entry slot and disagreement"
   (segmentEntries repeatedExtent 0) (some (false, false))
 
-private theorem repeatedExtentLawful : LawfulCells repeatedExtent := by
-  obtain ⟨subs, slots, ranges, pages, segments, prim⟩ := fixedLawful
-  refine ⟨subs, slots, ranges, pages, ?_, prim⟩
-  intro t ht
-  obtain ⟨inj, bound, stable⟩ := segments t ht
-  refine ⟨inj, ?_, ?_⟩
+/-- The two separate requirements on a single extent still hold. -/
+example (t : T) (ht : repeatedExtent.segmented t = true) :
+    (∀ (v : Owned) (i a b : Nat), windowShaped repeatedExtent t v = true →
+      repeatedExtent.segmentExtent t v i = some (a, b) → ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+    (∀ (v v' : Owned) (j : Nat) (s : Path) (w : Option Owned),
+      v.setAt (Layout.slots :: j :: s) w = some v' →
+      ∀ i, repeatedExtent.segmentExtent t v i = repeatedExtent.segmentExtent t v' i) := by
+  obtain ⟨_, bound, stable, _⟩ := fixedLawful.2.2.2.2.1 t ht
+  constructor
   · intro v i a b shape hit
     exact bound v (if i == 1 then 0 else i) a b shape hit
   · intro v v' j s w edit i
     exact stable v v' j s w edit (if i == 1 then 0 else i)
 
 example : ¬ LawfulCells repeatedExtent := by
-  simp only [repeatedExtentLawful]
+  intro h
+  have bad : 0 = 1 := h.segmentIndex_eq (t := "Segments<u64>") (v := full [u 0, u 0])
+    (i := 0) (j := 1) (a := 0) (b := 1) (c := 0) (d := 1) (k := 0)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  cases bad
 
 end SegmentCall
 

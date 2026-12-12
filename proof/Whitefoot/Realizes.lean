@@ -1821,8 +1821,9 @@ A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
 run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
-Construction fixes the boundaries [OP-13, REF-4]. Editing an element or
-any part of it preserves every extent, even while a take leaves a hole.
+Construction fixes the boundaries [OP-13, REF-4]. An element belongs
+to at most one segment, while several segments may be empty. Editing an
+element or any part of it preserves every extent, even while a take leaves a hole.
 Replacing the entire run may give it different boundaries.
 No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
@@ -1835,8 +1836,11 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     (∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
       ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
-    ∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
+    (∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
+    ∀ (v : Owned) (i j a b c d k : Nat), windowShaped tc t v = true →
+      tc.segmentExtent t v i = some (a, b) → tc.segmentExtent t v j = some (c, d) →
+      a ≤ k ∧ k < b → c ≤ k ∧ k < d → i = j) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false)
 
 omit [DecidableEq Ty] in
@@ -1845,7 +1849,16 @@ theorem LawfulCells.segmentExtent_setAt {tc : TypeCells Ty} (h : LawfulCells tc)
     (ht : tc.segmented t = true) {v v' : Owned} {j : Nat} {rest : Path} {w : Option Owned}
     (edit : v.setAt (Layout.slots :: j :: rest) w = some v') (i : Nat) :
     tc.segmentExtent t v i = tc.segmentExtent t v' i :=
-  (h.2.2.2.2.1 t ht).2.2 v v' j rest w edit i
+  (h.2.2.2.2.1 t ht).2.2.1 v v' j rest w edit i
+
+omit [DecidableEq Ty] in
+/-- Sharing even one offset of the run identifies the segment [REF-4]. -/
+theorem LawfulCells.segmentIndex_eq {tc : TypeCells Ty} (h : LawfulCells tc) {t : Ty}
+    (ht : tc.segmented t = true) {v : Owned} {i j a b c d k : Nat}
+    (hw : windowShaped tc t v = true) (hi : tc.segmentExtent t v i = some (a, b))
+    (hj : tc.segmentExtent t v j = some (c, d)) (left : a ≤ k ∧ k < b) (right : c ≤ k ∧ k < d) :
+    i = j :=
+  (h.2.2.2.2.1 t ht).2.2.2 v i j a b c d k hw hi hj left right
 
 omit [DecidableEq Ty] in
 /-- The capacity bound supplied by the type table, independent of injectivity. -/
