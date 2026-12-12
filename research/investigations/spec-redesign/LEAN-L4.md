@@ -2307,11 +2307,40 @@ call together with the declared result type. For an ordinary call it
 records the declared binding in the caller's activation.
 
 On that commit [static passed and proof failed](https://github.com/Ming-Research/Whitefoot/actions/runs/49001154260).
-Lean rejected the mixed typed and untyped binders in `ResultSite`
-before the fixture could run. The two groups now use separate
-existential quantifiers. The corrected destination check still needs
-verification against both runs. Restoring agreement after the result
-write and proving the general call-entry case remain open.
+Lean rejected the mixed typed and untyped binders in `ResultSite`.
+Commit `81d9716fe` separates the two existential quantifiers.
+[Proof and static passed](https://github.com/Ming-Research/Whitefoot/actions/runs/49003153063).
+The fixture is unchanged from `1ad2c5f24`. It now rejects realization
+of the successful machine call at node 4 in `redirectedUpdate` and
+retains the same read, return and disagreement. The difference in
+`stepRealizes` comes from the added destination conjunct of
+`callArgsMatch` in `stepLeaves`. The ordinary control and the
+consuming updates still pass. Lean checked `savedResult`, `received`
+and `returnControl`. They identify the original selection and the
+value's type. They do not establish that every intervening step keeps
+the pending position suitable for that value. Restoring agreement
+after the write and proving the general call-entry case remain open.
+
+#### Cost of checking the call witnesses
+
+The [proof job on `81d9716fe`](https://github.com/Ming-Research/Whitefoot/actions/runs/49003153063/job/150724427717)
+on Xeon 6975P-C selected 79 of 324 modules, with 11 changed and an
+estimate of 63.965 s of 270.787 s. The cached build took 90.1 s of
+100 s. `OwnershipCounterexamples` took 16 s, `DerivationOrderTesting`
+9.0 s and `CallSteps` 7.1 s. The different CPU and cache inputs leave
+the two EPYC overruns above unexplained.
+
+Can the new call cases share an evaluation within a case? For example,
+the guards for `rangeOffsetArg` and `coveredIndexArg 0` each invoke
+`checkRun` separately for realization, frame agreement and exit.
+`Lowering.checkRun` starts the machine from the beginning. The cost
+of those repeated expressions in Lean is unknown. Compare one local
+report per input against the separate expressions with identical
+inputs, assertions and fuel. Compare the fixture's time and the whole
+cached build on the same CPU model with comparable rebuilds. Reject
+the change if it loses a diagnostic, the fixture shows no reproducible
+saving or the build gets slower. A comparison across different CPU
+models alone cannot establish a saving. Keep all cases and budgets.
 
 ### Block H's instances in item 942
 
