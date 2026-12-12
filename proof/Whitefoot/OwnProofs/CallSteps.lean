@@ -1479,7 +1479,7 @@ private theorem SubtreeAt.root {r : Root} (h : TargetAt tc store rt t ⟨r, []�
         unfold typeUnder
         rw [ov_covers_below]
         simp [Place.below, hg, ht]
-      simp only [Place.below] at hu ⊢
+      simp only [Place.below, List.nil_append] at hu ⊢
       cases r <;> simp [typedAt, hr, hu]
   · rfl
 
@@ -1649,6 +1649,7 @@ private theorem step_written {s : StepR Ty} (hs : p.steps[n]? = some s)
       exact (List.mem_cons.mp hm).resolve_left hnd
     · cases hh
 
+omit [DecidableEq Ty] in
 private theorem range_injective (hl : LawfulCells c.tc) (hr : rangeRejection c sa' p = none)
     (hs : p.steps[n]? = some (.range a lo hi)) : (c.tc.subscript a).injective = true := by
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp (step_written (c := c) hs (by simp))
@@ -1862,7 +1863,8 @@ private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
       have hm : m < p.steps.length := by omega
       have hs : p.steps[m]? = some p.steps[m] := List.getElem?_eq_getElem hm
       have ext : p.take (m + 1) = (p.take m).extend [p.steps[m]] := by
-        simp [RPlace.take, RPlace.extend, List.take_add_one, hs]
+        unfold RPlace.take RPlace.extend
+        rw [List.take_add_one, hs] <;> rfl
       rw [ext] at hp'
       obtain ⟨hw, hx⟩ := hp.next hp'
       exact ht.advance arg hl hnp hr hsel hs (hnd m _ (by omega) hs) hp hw hx
@@ -2128,7 +2130,7 @@ private theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args
     by_cases via : ∃ rest, xs = .deref :: rest
     · obtain ⟨rest, rfl⟩ := via
       change (c.body.isRef x && !rest.contains .deref) = true at hf
-      obtain ⟨hr, hnd⟩ := Bool.and_eq_true.mp hf
+      obtain ⟨hr, hnd⟩ := Bool.and_eq_true_iff.mp hf
       simp only [accessRejection, hnp, holderOf, hr, Bool.false_eq_true, ↓reduceIte] at ha
       cases hg : s.holders.find? (·.name == x) with
       | none => simp [hg] at ha
@@ -2167,7 +2169,7 @@ private theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args
         | true => exact List.contains_iff_mem.mp hc
         | false => simp only [accessRejection, hnp, hh, deadUseRejection, ho, hc,
             Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at ha
-      obtain ⟨hb, hnd⟩ := Bool.and_eq_true.mp own
+      obtain ⟨hb, hnd⟩ := Bool.and_eq_true_iff.mp own
       cases hd : c.body.decl? x with
       | none => simp [Body.isOwn, hd] at hb
       | some decl =>
@@ -2256,11 +2258,11 @@ private structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Opti
     c.body.decl? g.name = some (u, .ref) → g ∈ sa.holders → g.invalid = none → .deref ∉ xs →
     ∃ v sel, store.root? (.binding act g.name) = some v ∧ v.sel? = some sel ∧
       SelectionAt c.tc store rt u sel
-  constant : constantsHeld c.tc [c.body] store = true
 
 private theorem CheckedCall.reference {rt : Root → Option Ty}
     (h : CheckedCall c val st store act sa b args written off)
     (hl : LawfulCells c.tc) (roots : ArgumentRoots c store rt act sa written)
+    (constants : constantsHeld c.tc [c.body] store = true)
     {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
     (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
     (arg : SelectedArgument c val st store act sa p v) :
@@ -2283,7 +2285,7 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj hp.selection
       subst w sel
-      have hc := List.all_eq_true.mp roots.constant c.body (by simp)
+      have hc := List.all_eq_true.mp constants c.body (by simp)
       have hv := List.all_eq_true.mp hc (x, u) (List.mem_of_find?_eq_some hd)
       refine SubtreeAt.root ⟨rfl, ?_, rfl⟩
       simp only [holdsFitExcept, exemptUnder, List.filterMap_nil,
@@ -2322,7 +2324,8 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
 its written path from the origin selected by the caller. -/
 private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args) {rt : Root → Option Ty}
-    (hl : LawfulCells c.tc) (roots : ArgumentRoots c store rt act sa written) :
+    (hl : LawfulCells c.tc) (roots : ArgumentRoots c store rt act sa written)
+    (constants : constantsHeld c.tc [c.body] store = true) :
     ArgumentValues c.tc store rt b args := by
   constructor
   · intro x t hp
@@ -2334,7 +2337,142 @@ private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args
     obtain ⟨w, hm, i, p, _, ha, ht, hs⟩ := h.atParam hb hk
     have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hv))
     subst w
-    exact h.reference hl roots ha ht hs
+    exact h.reference hl roots constants ha ht hs
+
+/-- A substituted row keeps the position in the written argument list,
+even on an update where the first parameter has no written argument. -/
+private structure RowActual (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
+    (sa : AState Ty) (b : Body Ty) (written : List (Arg Ty)) (off : Nat)
+    (e : RowEntry) (i : Nat) (p : RPlace Ty) (v : Held) : Prop where
+  param : ∃ t, b.params[i + off]? = some (e.path.param, t, BindMode.ref) ∧ TypedArgument c t p
+  actual : written[i]? = some (.ref p)
+  selection : SelectedArgument c val st store act sa p v
+
+private theorem RowActual.substituted {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
+    (h : RowActual c val st store act sa b written off e i p v) (he : e ∈ b.row) :
+    (i, e.cat, e.path.subst p) ∈ substRow b written off := by
+  obtain ⟨t, hp, _⟩ := h.param
+  refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr (List.getElem?_eq_some_iff.mp h.actual).1, ?_⟩
+  simp only [h.actual, hp]
+  exact List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, by simp⟩, rfl⟩
+
+private theorem CheckedCall.rowActual (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args) {e : RowEntry}
+    (hp : ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params) :
+    ∃ i p v, RowActual c val st store act sa b written off e i p v ∧
+      (bindArgs store fresh args).root? (.binding fresh (entryName e.path.param)) = some v := by
+  obtain ⟨t, ht⟩ := hp
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
+  obtain ⟨v, hm, i, p, rfl, hi, hty, hs⟩ := h.atParam hb hk
+  obtain ⟨w, hw, hc, _⟩ := entry_pair hb.names hb.copies ht
+  have eq := Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm))
+  subst w
+  exact ⟨i, p, v, ⟨⟨t, hk, hty⟩, hi, hs⟩, hb.lookup hc⟩
+
+private def ComparedRows (c : Ctx Ty) (sa : AState Ty) (b : Body Ty)
+    (written : List (Arg Ty)) (off : Nat) : Prop :=
+  ∀ i p j k q, (i, RowCat.writes, p) ∈ substRow b written off →
+    (j, k, q) ∈ substRow b written off → i ≠ j →
+    ∀ l ∈ resolve sa p, ∀ r ∈ resolve sa q, judgeLoc c.tc c.proves l r = .disjoint
+
+omit [DecidableEq Ty] in
+/-- A row suffix never starts a new dereference. It extends the path
+or the relative suffix of each location of the actual. -/
+private theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
+    resolve sa (d.subst p) =
+      (resolve sa p).map (·.extend (d.steps.map RowStep.toStepR)) := by
+  obtain ⟨r, xs⟩ := p
+  cases r with
+  | binding x =>
+    cases xs with
+    | nil =>
+      cases hd : d.steps with
+      | nil => simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend]
+      | cons a rest =>
+        cases a <;> simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend, RowStep.toStepR]
+    | cons a rest =>
+      cases a with
+      | deref =>
+        simp only [RowPath.subst, RPlace.extend, List.cons_append, resolve]
+        cases sa.holders.find? (·.name == x) with
+        | none => rfl
+        | some g =>
+          rw [List.map_map]
+          apply congrArg (fun f : Loc Ty → Loc Ty => g.targets.map f)
+          funext l
+          cases l <;> simp [Function.comp_apply, Loc.extend, RPlace.extend, List.append_assoc]
+      | _ => rfl
+  | _ => rfl
+
+/-- Keep the actual location from before the row together with its
+exact selection in the store used for binding. The static comparison
+is made after appending the effect path to that same location. -/
+private structure RowSelection (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
+    (sa : AState Ty) (b : Body Ty) (written : List (Arg Ty)) (off : Nat)
+    (e : RowEntry) (i : Nat) (p : RPlace Ty) (v : Held) (l : Loc Ty) : Prop
+    extends RowActual c val st store act sa b written off e i p v where
+  resolved : l ∈ resolve sa p
+  holds : locHolds c.tc val st act l (v.targets.getD []) v.base = true
+
+private theorem RowActual.pick {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
+    (h : RowActual c val st store act sa b written off e i p v) :
+    ∃ l, RowSelection c val st store act sa b written off e i p v l ∧
+      l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve sa (e.path.subst p) := by
+  obtain ⟨ts, l, ht, hl, holds⟩ := h.selection.location
+  refine ⟨l, ⟨h, hl, by simpa only [ht, Option.getD_some] using holds⟩, ?_⟩
+  rw [resolve_row_subst]
+  exact List.mem_map_of_mem hl
+
+/-- On entry the second pair of roots in the comparison, if present,
+consists of empty argument temporaries. For the first pair, take the
+two selections from the actuals that supplied the entry copies. -/
+private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args)
+    (href : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
+    (hcomp : ComparedRows c sa b written off)
+    (hsep : ∀ e e' i j p p' v v' l r,
+      RowSelection c val st store act sa b written off e i p v l →
+      RowSelection c val st store act sa b written off e' j p' v' r →
+      judgeLoc c.tc c.proves (l.extend (e.path.steps.map RowStep.toStepR))
+        (r.extend (e'.path.steps.map RowStep.toStepR)) = .disjoint →
+      ∀ x ∈ v.targets.getD [], ∀ y ∈ v'.targets.getD [],
+        (x.below e.path.below).overlaps (y.below e'.path.below) = false) :
+    rowsApartHeld (bindArgs store fresh args) b fresh = true := by
+  unfold rowsApartHeld
+  apply List.all_eq_true.mpr
+  intro e he
+  by_cases hw : e.cat = .writes
+  · simp only [show (e.cat != .writes) = false by simp [hw], Bool.false_or]
+    apply List.all_eq_true.mpr
+    intro e' he'
+    by_cases hn : e'.path.param = e.path.param
+    · simp [hn]
+    simp only [beq_eq_false_iff_ne.mpr hn, Bool.false_or]
+    obtain ⟨i, p, v, hv, hx⟩ := h.rowActual (e := e) hb (href e he)
+    obtain ⟨j, p', v', hv', hy⟩ := h.rowActual (e := e') hb (href e' he')
+    have hne : i ≠ j := by
+      rintro rfl
+      obtain ⟨_, hi, _⟩ := hv.param
+      obtain ⟨_, hj, _⟩ := hv'.param
+      exact hn (Prod.mk.inj (Option.some.inj (hj.symm.trans hi))).1
+    have hs := hv.substituted he
+    rw [hw] at hs
+    obtain ⟨l, hl, hls⟩ := hv.pick
+    obtain ⟨r, hr, hrs⟩ := hv'.pick
+    have hd := hcomp _ _ _ _ _ hs (hv'.substituted he') hne _ hls _ hrs
+    have sep := hsep e e' i j p p' v v' l r hl hr hd
+    simp only [List.zip_cons_cons, List.all_cons, hx, hy, Option.bind_some, Bool.and_eq_true]
+    constructor
+    · apply List.all_eq_true.mpr
+      intro a ha
+      obtain ⟨x, hxm, rfl⟩ := List.mem_map.mp ha
+      apply List.all_eq_true.mpr
+      intro d hd'
+      obtain ⟨y, hym, rfl⟩ := List.mem_map.mp hd'
+      simp only [sep x hxm y hym, Bool.not_false]
+    · cases b.params.findIdx? (·.1 == e.path.param) <;>
+        cases b.params.findIdx? (·.1 == e'.path.param) <;> simp [hb.temporary]
+  · simp [hw]
 
 omit [DecidableEq Ty] in
 private theorem checked_update (p : RPlace Ty) (rows : List RowEvent)
@@ -3884,6 +4022,64 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
   exact ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu,
     hentry, he, hcall, hnames, (stepLeaves_parts hl).2.2.1, hresume⟩
 
+/-- Read the shared event check at the call. The state used by the
+comparison must be the one after the preceding events of this node. -/
+private theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} {e : Ev Ty}
+    {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
+    (hg : programEvsAll R.tc R.pr R.prog ok = true) (hb : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (he : node.evs.getLast? = some e) :
+    let c := ctxAt R.tc (R.pr fn) b j
+    ok fn b c (stateBeforeLast c a node.evs) e = true := by
+  let c := ctxAt R.tc (R.pr fn) b j
+  let step := fun (z : Bool × AState Ty) (d : Ev Ty) =>
+    (z.1 && ok fn b c z.2 d, (evStep c z.2 d).1)
+  have state (ds : List (Ev Ty)) (z : Bool × AState Ty) :
+      (ds.foldl step z).2 = ds.foldl (fun s d => (evStep c s d).1) z.2 := by
+    induction ds generalizing z with
+    | nil => rfl
+    | cons d ds ih => exact ih (step z d)
+  unfold programEvsAll at hg
+  have hf := List.all_eq_true.mp hg fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at hf
+  have hj := List.all_eq_true.mp hf j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
+  simp only [Realized.ins_of_stateAt hb ha, hn, Option.bind_some, id] at hj
+  change (node.evs.foldl step (true, a)).1 = true at hj
+  rw [split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil] at hj
+  have ht := (Bool.and_eq_true_iff.mp hj).2
+  change ok fn b c (node.evs.dropLast.foldl step (true, a)).2 e = true at ht
+  rw [state] at ht
+  exact ht
+
+private theorem Realized.Reached.comparedRows (h : R.Reached m)
+    {fn j fa : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
+    {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (he : node.evs.getLast? = some e) (hcb : R.prog[fa]? = some cb)
+    (hrow : e.calledRow R.prog = some (substRow cb written off, ws)) :
+    let c := ctxAt R.tc (R.pr fn) b j
+    (∀ d ∈ cb.row, ∃ t, (d.path.param, t, BindMode.ref) ∈ cb.params) ∧
+      ComparedRows c (stateBeforeLast c a node.evs) cb written off := by
+  obtain ⟨_, hform, _, _, _, _, _, hcomp, _⟩ := h.1
+  constructor
+  · have hparams : rowsOnRefParams R.prog = true := (Bool.and_eq_true_iff.mp hform).2
+    intro d hd
+    have hr := List.all_eq_true.mp hparams cb (List.mem_of_getElem? hcb)
+    obtain ⟨⟨x, t, mode⟩, hp, hx⟩ := List.any_eq_true.mp (List.all_eq_true.mp hr d hd)
+    simp only [Bool.and_eq_true, beq_iff_eq] at hx
+    exact ⟨t, by rw [← hx.1, ← hx.2]; exact hp⟩
+  · unfold refArgsApart at hcomp
+    have hall := atLastEvent (R := R) hcomp hb hn ha he
+    simp only [hrow] at hall
+    intro i p j' k q hi hj hne l hl r hr
+    have hw := List.all_eq_true.mp hall (i, .writes, p) hi
+    simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at hw
+    have hp := List.all_eq_true.mp hw (j', k, q) hj
+    simp only [beq_eq_false_iff_ne.mpr hne, Bool.false_or] at hp
+    have hd := List.all_eq_true.mp (List.all_eq_true.mp hp l hl) r hr
+    simpa [overlapsLoc] using hd
+
 /-- The call saving this edge supplies the checks for each actual and
 both copies of every reference. The activation bound for a range base
 does not depend on finding an element of the range. -/
@@ -4038,6 +4234,110 @@ private theorem Realized.StepFrom.callControl {entry resume : P} {args : List (S
   · simp only [Machine.setCounts, Machine.emit, hrec, ↓reduceIte]
   · simp only [commit, Machine.setStrand, Machine.setCounts, Machine.emit, hrec, ↓reduceIte, hst]
   · exact emit_trace_store _ _ _ _
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The same lookup equality applies when pushing a frame and when
+dropping it. Roots of the top activation are the only exception. -/
+private theorem topRootTy (g : Frame P) (fs : List (Frame P))
+    (r : Root) (ho : ∀ x, r ≠ .binding g.act x) :
+    R.rootTy (g :: fs) r = R.rootTy fs r := by
+  cases r with
+  | binding a x =>
+    have hne : g.act ≠ a := by
+      intro he
+      exact ho x (by rw [he])
+    simp [Realized.rootTy, stackRootTy, List.find?_cons, hne]
+  | _ => rfl
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Changing a frame's point within its function keeps all declarations. -/
+private theorem callRootTy {resume : P} {fn j k : Nat}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf resume = some (fn, k))
+    (g : Frame P) (fs : List (Frame P)) (r : Root) (ho : ∀ x, r ≠ .binding g.act x) :
+    R.rootTy (g :: { f with point := resume } :: fs) r = R.rootTy (f :: fs) r := by
+  rw [topRootTy (R := R) g _ r ho]
+  cases r with
+  | binding a x =>
+    by_cases ha : f.act = a <;>
+      simp [Realized.rootTy, stackRootTy, List.find?_cons, ha, hfn, hk]
+  | _ => rfl
+
+/-- A constant used at a call has the same value before and after the
+new bindings. Its fit follows from reachability of the installed stack. -/
+private theorem Realized.StepFrom.callConstants (h : R.StepFrom m s st m')
+    {fn : Nat} {b : Body Ty} {act : ActId} {args : List (String × Held)}
+    (hb : R.prog[fn]? = some b) (hst : m'.store = bindArgs store act args) :
+    constantsHeld R.tc [b] store = true := by
+  have hc := constantsHeld_reached h.1.2.2.2 (h.1.2.2.1.tail h.2.2.2)
+  rw [hst] at hc
+  have hbody := List.all_eq_true.mp hc b (List.mem_of_getElem? hb)
+  simp only [constantsHeld, List.all_cons, List.all_nil, Bool.and_true]
+  apply List.all_eq_true.mpr
+  rintro ⟨x, t⟩ hx
+  have he := bindArgs_get store act args (q := ⟨.constant x, []⟩) (by simp)
+  simpa only [he] using List.all_eq_true.mp hbody (x, t) hx
+
+/-- Install the actuals and their entry copies in the fresh frame. The
+resume edge supplies the range invariant on the store left by the row.
+The callee's first node may also be a loop header. -/
+private theorem Realized.StepFrom.calleeFrame {entry resume : P} {args : List (String × Held)}
+    {dest : Option Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dest resume))
+    (hend : m'.ended = none)
+    {fn j k fa : Nat} {b cb : Body Ty} {u sa : AState Ty} {written : List (Arg Ty)} {off : Nat}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hk : R.nodeOf resume = some (fn, k)) (hen : R.nodeOf entry = some (fa, 0))
+    (hcb : R.prog[fa]? = some cb)
+    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames)
+      b f.act dest.toList [] u = true)
+    (hc : CheckedCall (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store store f.act sa cb args written off)
+    (roots : ArgumentRoots (ctxAt R.tc (R.pr fn) b j) store (R.rootTy st.frames) f.act sa written) :
+    let row := m.afterRow st.id store evs
+    let act : ActId := (f.origin, (row.counts f.origin).acts)
+    let g : Frame P := { point := entry, act, dest, origin := f.origin }
+    EntryBindings cb store act args → BasesOutside cb act args →
+    rowsApartHeld (bindArgs store act args) cb act = true →
+    R.FrameAgreesAt m' (g :: { f with point := resume } :: fs) g [] [] := by
+  intro row act g hbind hout hap
+  obtain ⟨hi, hst, htr⟩ := h.callControl hp hm hs hr
+  have hnode := h.entryNode hi hend hen hcb
+  apply h.1.atEntry (f := g) hen hcb hnode
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hl⟩ := h.1.1
+  have hv := hc.values hbind hl roots (h.callConstants hb hst)
+  have ha := (h.callFresh hp hm hs hr).1
+  simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hag
+  have hw : rangesWellFormed store = true := hag.1.2.2.2
+  rw [hst, htr]
+  refine hbind.agree ha hv hout hw ?_ hap row st.id (afterRow_record h.2.1.1 _ _ _) _
+  rw [hs]
+  exact callRootTy (R := R) hfn hk g fs
+
+/-- The first waiting frame has changed its point. Compare its valuation
+with that of the caller before the step. All the older frames keep their
+points as well as their valuations. -/
+private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
+    (hs : st.frames = f :: fs) {fn k : Nat} {b : Body Ty} {a : AState Ty}
+    (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
+    (hu : R.stateAt fn k = some a) (ha : g.act = f.act) (callee : Frame P)
+    (hi : Installed m' (callee :: g :: fs))
+    (head : R.FrameAgreesAt m' (callee :: g :: fs) callee [] [])
+    (caller : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy (callee :: g :: fs))
+      b f.act callee.dest.toList [] a = true)
+    (waits : R.WaitsHeldAt m' g callee)
+    (older : (R.valuedAt m).SuspendedAgree m' (callee :: g :: fs) callee.dest.toList g fs) :
+    R.AllAgree m' := by
+  have hv : R.val m' g = R.val m f :=
+    h.waitingVal hi (by rw [hs]; exact List.mem_cons_self) List.mem_cons_self ha
+  have hrest : ∀ x ∈ fs, R.val m' x = R.val m x := by
+    intro x hx
+    exact h.waitingVal hi (by rw [hs]; exact List.mem_cons_of_mem _ hx)
+      (List.mem_cons_of_mem _ hx) rfl
+  apply hi.agree
+  refine ⟨head, ⟨fn, k, b, a, hk, hb, hu, ?_⟩, waits, ?_⟩
+  · rw [hv, ha]
+    exact caller
+  · exact (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m')
+      (frames := callee :: g :: fs) rfl rfl callee.dest.toList g fs hrest).mp older
 
 /-- A lifecycle write of an owned result changes the store by a single
 put. It emits the write access and no reference binding. -/
