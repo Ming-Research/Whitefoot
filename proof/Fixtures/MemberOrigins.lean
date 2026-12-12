@@ -520,7 +520,7 @@ def indirectWord (nested : Bool) : Script := ⟨[
   [ fun a => if nested then .finish (.share ([1], 2) (v a "foreign") (1, 2))
       else .finish (.atomicBegin memberState {} (1, 1)),
     fun _ => .read ⟨.state memberState, []⟩ (handleOf fun w =>
-      .claim ⟨.word w, []⟩ (claimWith 0) fun _ => .finish (.atomicEnd (1, 2))),
+      .claim ⟨.word w, []⟩ (claimWith 1) fun _ => .finish (.atomicEnd (1, 2))),
     fun _ => .finish (.ret none) ],
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (2, 1)),
     fun a => .read (v a "w") (handleOf fun w => .finish (.share w (v a "copy") (2, 2))),
@@ -584,7 +584,7 @@ def indirectPrivacy (nested : Bool) (outsideSteps : Nat) (kept : Bool) : Bool :=
 def beginFrom (kind : ObjKind) (right : Bool) : Script := ⟨[[
   fun a => .finish (.create kind Owned.handles (u8 0) (v a "target") (0, 1)),
   fun a => .finish (.create .shared Owned.handles (u8 1) (v a "other") (0, 2)),
-  fun a => .read (v a "other") fun _ =>
+  fun a => .read (v a (if right then "target" else "other")) fun _ =>
     .finish (.atomicBegin firstObject {} (0, 3)),
   fun _ => .finish (.atomicEnd (0, 4)), fun _ => .finish (.ret none)
 ]]⟩

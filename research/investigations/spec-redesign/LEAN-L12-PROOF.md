@@ -517,12 +517,13 @@ values at delivery, including the separate step of a waiting call.
 increases the count to two. After `[], [], [0], [0]` the first member
 has released the last handle. The count is correctly zero and a share
 fails. The object id in the share control produces no read of the
-argument. `SoloRow` now requires `SelectsHandle` with `ReadIn` for every
-link. A frozen read uses the reads before it, a share the reads of the
-row. This puts the argument's concrete place, and any intermediate
-frozen field, among the accesses in the solo extension. Each is covered
-by the enclosing views and compared by `MemberNeeds`. The view that
-includes the read of p conflicts with the sibling's unresolved write.
+argument. `RowSources` requires `SelectsHandle` with `ReadIn` for every
+link, both in actual rows and in `SoloRow`. A frozen read uses the reads
+before it, a share the reads of the row. This puts the argument's
+concrete place, and any intermediate frozen field, among the accesses
+in the solo extension. Each is covered by the enclosing views and
+compared by `MemberNeeds`. The view that includes the read of p
+conflicts with the sibling's unresolved write.
 
 **The last reader's cleanup.** In `MemberOrigins.frozenMembers true`
 two members receive separate handles of the same frozen object. Their
@@ -612,6 +613,36 @@ boundary is checked separately. `SoloRow` uses the isolated member's
 origin. `MemberStorage` includes the live private word so that
 `MemberNeeds` compares its value as well as the handle read. The read
 and claim still count as shared effects for the turn check (SHARE-3).
+
+**A handle in shared state.** In `MemberOrigins.indirectWord false` a
+member creates W, keeps one handle and puts another in a new shared
+object S. The member alone reads Open. A context started without
+arguments can give the machine S's identity at `atomicBegin`. Once it
+holds S, its read of S's state supplies a genuine handle for a claim
+on W. The member then reads Written and stops at `outside claim`.
+`indirectClaim` checks the isolated step, the intervening claim and the
+exact failure, with the count and program cover at each prefix. Both
+handles of W stay in roots the member created throughout the claim.
+
+SHARE-2 requires reading the target handle before the statement holds
+the state. `Control.handleSelected` checks the target against concrete
+reads reachable from the frame before the row. EXEC-2 gives the same
+source requirement for a share. These checks apply to every context,
+including a context outside all overlap sites. `beginSource` distinguishes
+the target's own handle from a different shared handle and a word handle.
+
+Independently, `Store.handleContainers` starts at W and follows handles
+back through the objects that contain them. Each round that adds an
+object accounts for a distinct store root, so the number of roots
+bounds the rounds even with cycles. `Machine.handlesConfined` checks
+that the set is closed and every object in it has a creating origin
+under the member. It checks outside bindings, results, exit status and
+both begun and held statements for every object in the set (EXEC-2,
+OWN-1, WAIT-3). The check at each prefix catches the statement even if
+the context completes it in the claim step. In `indirectWord true` a
+further object T holds the handle of S. A share of T to the other
+context defeats confinement of W. Both depths admit the member's
+isolated execution with all handles kept within the member.
 
 **The guard's later read.** In `guardTransfer` the header reads the
 handle of W and consumes it. A claim stores that handle in X. The
