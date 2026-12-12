@@ -113,6 +113,7 @@ jobs:
       - name: Stage measurement details
         id: details
         if: ${{ steps.time.outcome == 'success' }}
+        continue-on-error: true
         run: |
           set -euo pipefail
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
@@ -138,9 +139,20 @@ jobs:
           name: measurement-${{ matrix.probe }}
           path: ${{ runner.temp }}/measurement/measurement.csv
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.details.outputs.path != '' }}
+        continue-on-error: true
         with:
           name: measurement-details-${{ matrix.probe }}
           path: ${{ steps.details.outputs.path }}
           if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"

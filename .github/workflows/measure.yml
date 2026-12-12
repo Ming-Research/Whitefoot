@@ -41,7 +41,8 @@ name: measure
 # by its sides for one slice. After timing succeeds, the workflow stages regular, non-hidden files from that directory
 # before removing scratch and uploads them in `measurement-details`. Files should identify the side, phase and, for
 # timed details, round and piece. Download the artifact from that slice's GitHub Actions run, whose ID the engine keeps
-# in `timed.run_id`. Use the repository's artifact retention period when retrieving the files.
+# in `timed.run_id`. Use the repository's artifact retention period when retrieving the files. A failure to stage or
+# upload details is reported as a warning. The timing result still depends on the measurement and its CSV.
 #
 # It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
 # file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
@@ -160,6 +161,7 @@ jobs:
       - name: Stage measurement details
         id: details
         if: ${{ steps.time.outcome == 'success' }}
+        continue-on-error: true
         run: |
           set -euo pipefail
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
@@ -180,9 +182,20 @@ jobs:
           name: measurement
           path: ${{ runner.temp }}/measurement/measurement.csv
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.details.outputs.path != '' }}
+        continue-on-error: true
         with:
           name: measurement-details
           path: ${{ steps.details.outputs.path }}
           if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"
