@@ -344,8 +344,8 @@ theorem noReferenceInValues : NoReferenceInValues := by
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
   have hrb := (stepLeaves_parts hleaves).1
   unfold refBindsMatch at hrb
-  simp only [List.all_eq_true] at hrb
-  have hx := hrb _ hmem
+  simp only [Bool.and_eq_true, List.all_eq_true] at hrb
+  have hx := hrb.1 _ hmem
   simp only at hx
   cases r with
   | binding a x =>
