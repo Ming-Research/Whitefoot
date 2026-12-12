@@ -65,7 +65,7 @@ install_chain() {
 && curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
 && . /etc/os-release \
-&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" > '$apt_sources/apt.llvm.org.list' \
+&& echo \"deb https://llvm-source-control.invalid/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" > '$apt_sources/apt.llvm.org.list' \
 && echo 'host toolchain: updating Ubuntu and LLVM package indexes' \
 && sudo apt-get $apt_options -o APT::Update::Error-Mode=any --no-list-cleanup update \
 && echo 'host toolchain: installing $2' \
@@ -166,7 +166,9 @@ wait_for_install() {
     status=$(cat "$dir/status")
     # For people reading the log; nothing parses this line.
     echo "host toolchain: waited $(($(date +%s) - began)) s for the install"
-    show_log
+    if [ "$status" = 0 ]; then
+        show_log
+    fi
     if [ "$status" != 0 ]; then
         echo "host toolchain: the install ended with status $status" >&2
         return 1
