@@ -2092,9 +2092,9 @@ the proposed argument. These are proof obligations still to discharge.
 4. A successful `pendingStep` takes the head and prepends any new work to
    the tail. `endHandles` calls `endHandle` with no receiver. Prove that
    this is the only source of pending ends of life in these runs. Such an
-   end can add a release at an object root, outside the bindings. This
-   accounts for nested handle ends without assuming a walk is correct as
-   a function, a premise of `ReleasedExactlyOnce` alone.
+   end can add a release at an object root, outside the bindings. Block E
+   can therefore account for nested handle ends without assuming that a
+   scope exit's walk matches its type as a function (`ExitsWalkTheirType`).
 
    Expose only the current head to `Owed.lean`. It is an end of life
    without a receiver, an object-root release, or a release under a
