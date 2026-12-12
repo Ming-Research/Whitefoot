@@ -864,10 +864,10 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
       simp only [resolveFormation, resolvePlace, resolvePlaceWith, List.lookup] at h ⊢
       split at h
       · rename_i hx
-        rw [if_pos hx]
+        rw [ite_eq_left hx]
         exact walk rest _ h
       · rename_i hx
-        rw [if_neg hx]
+        rw [ite_eq_right hx]
         exact direct h
 
 omit [DecidableEq Ty] in
@@ -3037,7 +3037,7 @@ private theorem referenceBeforeRow {reach : StrandReach} {row : Row P} {ctl : Co
       · exact old
       · cases eq
         have no := claims a _ (mem _ List.mem_cons_self) (by rw [ha])
-        exact (Option.noConfusion (no.symm.trans targets))
+        cases no.symm.trans targets
 
 section
 variable [DecidableEq Ty]
@@ -5465,7 +5465,7 @@ private theorem Realized.Reached.comparedArguments (h : R.Reached m)
   have hf := List.all_eq_true.mp hg fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
   simp only [hb] at hf
   have hj := List.all_eq_true.mp hf j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
-  simpa only [Realized.ins_of_stateAt hb ha, hn, Option.bind_some, id] using hj
+  simpa only [ctxAt, Realized.ins_of_stateAt hb ha, hn, Option.bind_some, id] using hj
 
 private theorem Realized.Reached.attributedWrites (h : R.Reached m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
