@@ -195,8 +195,10 @@ The five place statements are premises of `memberPlacesStable_of` in
 open until the component proofs supply the premises.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
-from `MemberPrefixPositions`. The induction that supplies those
-positions and its three machine premises remain open.
+from `MemberPrefixPositions`. Of the induction's three machine premises,
+`ConcurrencyProof/MemberBirths.lean` proves `MemberBirths`. The
+[prefix proof](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
+describes the remaining obligations.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

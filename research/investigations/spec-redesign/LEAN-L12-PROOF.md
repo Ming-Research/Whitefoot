@@ -1504,7 +1504,27 @@ a type mismatch at the assigned launch. All twelve contrary assertions
 on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
 passed with the assigned launch and the outcomes above. It checks the
 projection to `MemberPrefixesMatch` and the conditional endpoint.
-The three machine facts and the induction remain open.
+
+**Birth proof (#1134).** `ConcurrencyProof/MemberBirths.lean` proves
+`MemberBirths` directly. At every reachable machine, each non-root strand
+id ends in a number below its origin's current start count. Starting a
+context, starting a taken member and installing an in-order frame all
+advance that count. The next id is therefore free, including when the
+running frame's origin differs from the strand executing it.
+
+Appending the rest of the batch preserves the new child's lookup.
+Updating the starter preserves it too because the starter was already
+present. The committed successor supplies both endpoints of the child's
+zero-step solo execution. Every new key records the overlap choice at
+the running origin's pre-step site count. Applying this fact to the
+step in `MemberSite.Occurs` gives the taken bit for every new child.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013973970/job/150759624696)
+reported only the missing `Kernel.memberBirths`. The
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015644987/job/150764999152)
+passed with the original statement and only the standard Lean axioms.
+`MemberFactsRestrict`, `MemberOtherSteps` and the induction supplying
+`MemberPrefixPositions` remain open.
 
 ## 8. The table
 
@@ -1513,8 +1533,9 @@ statement, or `open`. A block proves `X_of (h₁ : S₁) … : X` from the
 statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
-proofs fills nothing, and the table's format does not change. The rows of
-part L12 are therefore filled only after part L1's `ReachableWellFormed` is
-proved, which is item 777's: filling them is block Z's, item 822. Block A
+proofs fills nothing, and the table's format does not change. A direct
+proof such as `memberBirths` fills its row immediately. Block Z (#822)
+fills the rows that depend on part L1's `ReachableWellFormed` once
+that statement (#777) and their other premises are proved. Block A
 groups the rows of part L12 by block under comment lines that name each
 block's item and file, as part L9's rows are grouped.
