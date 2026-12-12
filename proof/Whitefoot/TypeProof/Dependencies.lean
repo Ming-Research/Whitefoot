@@ -75,7 +75,9 @@ def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
     d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
     d.entries.flatMap (fun e => atSite e.site e.targs) ++
     atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
-    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
+    atSite d.site (d.cvalue.filterMap fun
+      | .construct q args _ _ => some (Modules.WTok.name q args.length :: args.flatten)
+      | _ => none)
 
 private def rawIn (pt : Point) (s : Site) :
     Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
@@ -102,10 +104,9 @@ def MemberUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
 
 def Construction (sc : NameScope) (s : Site) (id : DeclId) (xs : List Argument) : Prop :=
   let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  ∃ pt c, ((∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨
-      (pt = none ∧ c ∈ sc.d.initializerCalls)) ∧ s = c.site ∧
-    (∃ variant, (Id.run ((resolveCallee cx pt c).run {})).1 = some (.construct id variant)) ∧
-    Expands sc pt s c.bare xs
+  ∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ s = c.site ∧
+    (∃ variant, (Id.run ((resolveCallee cx (some i) c).run {})).1 = some (.construct id variant)) ∧
+    Expands sc (some i) s c.bare xs
 
 def ArgumentUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
   MemberUse sc s a ∨
@@ -116,8 +117,10 @@ def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
   Call sc s a ∨ ArgumentUse sc s a
 
 def argumentFaults (sc : NameScope) : List Staged :=
-  let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-  argumentReports sc inv (typeDecl sc inv).1
+  let d := sc.d
+  (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1 ++
+    groupFaults sc d ++ applicationFaults sc d ++ bindingFaults sc d ++
+    rawArgsOf sc d ++ entryFaults sc d
 
 def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
@@ -126,19 +129,10 @@ def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
 def bindingCycleFaults (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) : List Staged :=
   bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
 
-/-- A qualified path can fail outside chapter 6. The absence of a local
-report alone does not show that a constructor was resolved. -/
-def InitializersResolved (sc : NameScope) : Prop :=
-  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  ∀ c ∈ sc.d.initializerCalls, ∃ id v,
-    (Id.run ((resolveCallee cx none c).run {})).1 = some (.construct id v)
-
 /-- Expansion can read other bindings, including their entry arguments. -/
 def ArgumentsPass (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ bindingCycleFaults pr l3 p m = [] ∧
-    ∀ f d, (f, d) ∈ moduleDecls p m →
-      let sc := NameScope.of pr l3 p m f d
-      InitializersResolved sc ∧ argumentFaults sc = []
+    ∀ f d, (f, d) ∈ moduleDecls p m → argumentFaults (NameScope.of pr l3 p m f d) = []
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
@@ -184,20 +178,6 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
         else Cites errors s "FN-2" 1
       | _ => Cites errors s "FN-2" 1
 
-/-- Each cvalue constructor has a resolved nominal and a complete
-ordered instantiation. A shape error belongs to the constructor even
-when the const item's declared type is well formed. -/
-def InitializerChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  ∀ c ∈ sc.d.initializerCalls,
-    let result := Id.run ((resolveCallee cx none c).run {})
-    (∀ bad ∈ result.2.staged, bad ∈ errors) ∧
-    (ArgumentsPass sc.pr sc.l3 sc.p → ∃ id v xs,
-      result.1 = some (.construct id v) ∧ Expands sc none c.site c.bare xs ∧
-      nominalHeader sc id = some (xs.map Argument.kind)) ∧
-    ∀ id v xs ks, result.1 = some (.construct id v) → Expands sc none c.site c.bare xs →
-      nominalHeader sc id = some ks → xs.map Argument.kind ≠ ks → Cites errors c.site "TYPE-5" 6
-
 /-- The outer constructor is judged by TYPE-5. Nested applications,
 including its arguments, still owe FN-2. A missing introduction fails
 before an expanded argument vector can exist. -/
@@ -216,7 +196,7 @@ def ApplicationChecks (sc : NameScope) : Prop :=
     ∀ r d, groupTarget sc pt s q = some (.iface r d) →
     ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
       introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3) ∧
-  DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingEntries sc errors ∧ InitializerChecks sc errors ∧
+  DirectChecks sc errors ∧ RawChecks sc errors ∧ BindingEntries sc errors ∧
   ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false →
       (Construction sc s id xs ∧ a = .nominal id xs ∧ Cites errors s "TYPE-5" 6) ∨

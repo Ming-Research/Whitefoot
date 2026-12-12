@@ -519,8 +519,8 @@ private def missingConsts : List Staged :=
   let xs : Param := { name := "xs", ty := tyN "Array" [tyP "u8", [.const expr]] }
   let d := fnView "apply" { generics := [
     { name := "pick", kind := "fn", fnSig := some { params := [xs] } }] } [] (cat 2 40)
-  let f := { d with argumentSites := [((0, 2), { argument := cat 19 35, left := some (cat 19 25),
-    right := some (cat 28 35) })] }
+  let sites : ArgumentSites := { argument := cat 19 35, left := some (cat 19 25), right := some (cat 28 35) }
+  let f := { d with argumentSites := [((0, 2), sites)] }
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 41 50 }
   let item := constItem "item" (tyN "Tag")
     [.construct (here "Tag") [[.const { left := .name "unknown" }]] none []] (cat 52 80)

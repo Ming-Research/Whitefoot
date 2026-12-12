@@ -310,13 +310,15 @@ writes, in a declaration's types, its calls' written arguments and a
 binding's application: one that names no in-scope introduction of its
 interface, at the call or the type that writes it. -/
 def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
-  (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
+  let written : List (Point × TyW × Site) :=
+    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
+    d.fields.map (fun f => (none, f.ty, f.site)) ++
+    ((d.bindsTo.map (·.2)).getD []).map (fun t => (none, t, d.site)) ++
+    d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
+  written.flatMap fun (pt, t, site) =>
     (List.range t.length).filterMap fun j =>
       match t.drop j with
       | .name q k :: rest =>
-        -- The binding declares which interface it implements. Only
-        -- its arguments can forward an introduction.
-        if root == 0 && j == 0 && d.bindsTo.isSome then none else
         match groupTarget sc pt site q with
         | some (.iface r _) =>
           match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
@@ -326,32 +328,6 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
         | _ => none
       | _ => none
 
-/-- A constructor in a cvalue has the same receiving declaration as
-a construction in a statement. Check the complete ordered argument
-kinds before projecting to the types and constants used by CONST-2. -/
-def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
-  let cx := TCtx.of sc inv
-  sc.d.initializerCalls.flatMap fun c =>
-    let (found, st) := Id.run ((resolveCallee cx none c).run {})
-    match found with
-    | some (.construct id _) =>
-      let (args, errors) := expandArgs sc none c.site c.bare
-      if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
-      else if kindsAgree (nominalParams sc c.callee none) args then []
-      else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
-        [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
-    | _ => st.staged
-
-/-- Elaboration also encounters const names, with the entire enclosing
-item as its site. Use the occurrence-level resolution reports once in
-both the application premise and the module judgment. -/
-def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
-  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++ bindingFaults sc sc.d ++
-    entryFaults sc sc.d ++ rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv
-  let names := constResolution sc
-  (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
-    names.any fun (_, precise) => precise.payload == r.payload)) ++ names
-
 /-- Every rejection chapter 6's judgments give in a module's records, other
 than the inventory stage's, each with its stage. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
@@ -360,10 +336,11 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
   let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
-    let consts := (d.constSlots sc).flatMap ConstSlot.faults
+    let consts := (d.constArgs sc).flatMap fun (c, ty, pt, site) => const1Faults sc c ty pt site
     let t9 := ((type9Questions sc cx).findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList.map
       fun r => (Modules.Stage.semantic, r)
-    argumentReports sc inv st.staged ++ consts ++ t9
+    st.staged ++ groupFaults sc d ++ applicationFaults sc d ++ bindingFaults sc d ++ entryFaults sc d ++
+      rawArgsOf sc d ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
@@ -512,6 +489,21 @@ def isWrittenType (t : TyW) : Bool :=
   match t.head? with
   | some (.prim _) | some (.name _ _) | some .run => true
   | _ => false
+
+/-- The atoms an expression writes. -/
+def Modules.ExprW.atoms : ExprW → List AtomW
+  | .atom a => [a]
+  | .infix _ l r _ => [l, r]
+  | .call c => c.args.map (·.2)
+
+/-- The expressions a statement writes. -/
+def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
+  match s.kind with
+  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
+  | .call c | .letList _ c => [.call c]
+  | .ret es => es
+  | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
+  | _ => []
 
 /-- Every type a declaration writes, with the point that writes it and the
 site of the construct that writes it: its parameters' and results' types

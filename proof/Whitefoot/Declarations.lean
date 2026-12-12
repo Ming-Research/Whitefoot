@@ -518,14 +518,14 @@ def fnBinders (sc : NameScope) : List String :=
     | _ => none
 
 /-- An argument of a written argument list after FN-3's expansion: a type; a
-const argument (its spelling and location belong to ConstSlot), or a
-function argument: a raw one with its written argument items, read
+const argument, with the const argument as written where the list writes
+it; or a function argument: a raw one with its written argument items, read
 where it is written, a function parameter of the declaration that writes the
 list, by its position among its expanded function parameters, or a binding
 entry's function with its type and const arguments, read in the binding. -/
 inductive XArg where
   | ty (t : Ty)
-  | c (a : CArg)
+  | c (a : CArg) (written : Option ConstW)
   | raw (q : Modules.Path) (items : List TyW)
   | formal (k : Nat)
   | entry (r : DeclRef) (ts : List Ty) (cs : List CArg)
@@ -538,7 +538,7 @@ def XArg.kind : XArg → String
 /-- Elaborated items as expanded type and const arguments. -/
 def TArg.toXArg : TArg → XArg
   | .ty t => .ty t
-  | .c a => .c a
+  | .c a => .c a none
 
 /-- A binding's complete argument list [FN-3]: its application's arguments,
 read in the binding, then each entry's function in written order, which
@@ -570,9 +570,23 @@ parameters. -/
 def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
   g.binders.map (fun b =>
     if Modules.isTypeId b then XArg.ty (.param (typeParamIndex sc.d b))
-    else XArg.c (.param (constParamIndex sc.d b))) ++
+    else XArg.c (.param (constParamIndex sc.d b)) none) ++
   (Modules.indexed (fnBinders sc)).filterMap fun (k, n) =>
     if n.startsWith s!"#{gi}." then some (XArg.formal k) else none
+
+/-- How many expanded arguments a written item stands for when it names a
+group: a binding's complete list, or the list an interface application
+forwards, none when it names no in-scope introduction [FN-3]. -/
+def groupWidth (sc : NameScope) (pt : Point) (it : TyW) : Option Nat :=
+  match it with
+  | .name q k :: rest =>
+    match groupTarget sc pt default q with
+    | some (.binding r b) => some (bindingArgs sc r b).length
+    | some (.iface r _) =>
+      some ((((takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its).map
+        fun (gi, g) => (forwardedArgs sc gi g).length).getD 0)
+    | none => none
+  | _ => none
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -589,7 +603,7 @@ def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : 
     match t with
     | [.const k] =>
       match elabConst sc pt site k with
-      | .ok a => (out ++ [.c a], rejs)
+      | .ok a => (out ++ [.c a (some k)], rejs)
       | .error (some r) => (out, rejs ++ [r])
       | .error none => (out, rejs)
     | .fnArg q n :: rest =>
@@ -616,7 +630,15 @@ def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : 
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none
-def XArg.consts (as : List XArg) : List CArg := as.filterMap fun | .c a => some a | _ => none
+def XArg.consts (as : List XArg) : List CArg := as.filterMap fun | .c a _ => some a | _ => none
+
+/-- Each const argument a written list writes, with the integer type of the
+expanded parameter it is written for. -/
+def constSlotsOf (ps : List XParam) (as : List XArg) : List (ConstW × Option Ty) :=
+  (ps.zip as).filterMap fun
+    | (.c _ t, .c _ (some k)) => some (k, some t)
+    | (_, .c _ (some k)) => some (k, none)
+    | _ => none
 
 -- spec TYPE-2 1913cf19226c03dc
 -- spec TYPE-2 36737be635bb5b9a
