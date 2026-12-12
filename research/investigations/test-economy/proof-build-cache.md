@@ -628,3 +628,11 @@ module library uses Lake's mangled, package-qualified symbol stem, while a
 quoted module component can contain a literal dot in the path on disk.
 The test records deletion and retention before recompilation and does not
 measure rebuild time.
+
+For the cleanup change, compare the two drivers on separate copies of the
+same Lake directory with the same proof sources, on one CI runner. Read
+cleanup wall time separately from the build stage's wall time, and record
+the deletion count as a control. This checks whether invoking Lean to decode
+the plugin names costs more than the build work it saves. One paired run
+first checks the method. If the added cleanup time cancels the saved build
+time, the decoder approach needs a cheaper way to recover the same names.

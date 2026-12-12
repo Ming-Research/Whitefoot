@@ -20,6 +20,7 @@ package «whitefoot-proof»
 
 @[default_target] lean_lib Whitefoot where
   precompileModules := true
+  defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.sharedFacet]
 
 lean_exe coverage where root := `Probe
 lean_exe theorems where root := `Theorems
@@ -68,6 +69,7 @@ case $(uname -s) in
     *) shared=so ;;
 esac
 kept=(
+    "lib/libwhitefoot_x2dproof_Whitefoot.$shared"
     "lib/lean/whitefoot_x2dproof_Whitefoot_OpRows.$shared"
     lib/lean/Whitefoot/A.B.olean
     ir/Whitefoot/A.B.setup.json
@@ -87,11 +89,14 @@ for artifact in "${kept[@]}" "${gone[@]}"; do
         exit 1
     fi
 done
+unowned=lib/lean/cache-note.txt
+printf 'unowned\n' > "$build/$unowned"
+mv proof/.lake/whitefoot-sources "$work/source-record"
 mv proof/Whitefoot/Keep.Gone.lean "$work/Keep.Gone.lean"
 sed '/^import Whitefoot\.«Keep\.Gone»$/d' proof/Whitefoot.lean > root.lean
 mv root.lean proof/Whitefoot.lean
 export WHITEFOOT_PROOF_CACHE=restored
-PROOF_CACHE_TEST_ARTIFACTS=$(printf '%s\n' "${kept[@]}" "${gone[@]}")
+PROOF_CACHE_TEST_ARTIFACTS=$(printf '%s\n' "${kept[@]}" "${gone[@]}" "$unowned")
 export PROOF_CACHE_TEST_ARTIFACTS
 run_driver restored
 [ -f present ] || { echo 'test-proof-cache: the coverage executable did not observe the restored cache' >&2; exit 1; }
@@ -109,5 +114,10 @@ for artifact in "${gone[@]}"; do
         status=1
     fi
 done
+if ! grep -Fqx "$unowned" present; then
+    echo "test-proof-cache: restore deleted an unowned file" >&2
+    status=1
+fi
+grep -q '^proof-check: the kept directory has no record of its sources;' "$work/restored.log"
 grep '^proof-check: deleted ' "$work/restored.log"
 exit "$status"
