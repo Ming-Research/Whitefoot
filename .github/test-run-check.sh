@@ -498,11 +498,12 @@ group_windows_form() {
     # One line per run step of the job: "timed <id>", "noid" for a step the
     # default shell would time under a generated name, or "untimed <flags>" for
     # a step that states `shell: bash`, with v (calls the verdict), a (if:
-    # always()) and r (writes the record's name to GITHUB_ENV).
+    # always()), o (receives the parallel step's outcome) and r (writes the
+    # record's name to GITHUB_ENV).
     awk '
     function flush() {
         if (step && run) {
-            if (bash) printf "untimed %s%s%s\n", (verdict ? "v" : ""), (always ? "a" : ""), (names ? "r" : "")
+            if (bash) printf "untimed %s%s%s%s\n", (verdict ? "v" : ""), (always ? "a" : ""), (outcome ? "o" : ""), (names ? "r" : "")
             else if (id == "") print "noid"
             else print "timed " id
         }
@@ -510,12 +511,13 @@ group_windows_form() {
     }
     /^  [a-z][a-z-]*:$/ { flush(); injob = ($1 == "completion-windows:"); next }
     !injob { next }
-    /^      - / { flush(); step = 1; id = ""; run = 0; bash = 0; verdict = 0; always = 0; names = 0 }
+    /^      - / { flush(); step = 1; id = ""; run = 0; bash = 0; verdict = 0; always = 0; outcome = 0; names = 0 }
     /^      - id: / { id = $3 }
     /^        id: / { id = $2 }
     /^        run:/ { run = 1 }
     /^        shell: bash$/ { bash = 1 }
     /^        if: always\(\)$/ { always = 1 }
+    $0 == "          WINDOWS_CHECKS_OUTCOME: ${{ steps.windows-checks.outcome }}" { outcome = 1 }
     /--budget-verdict/ { verdict = 1 }
     /WHITEFOOT_TIME_BUDGET_RECORD=.*GITHUB_ENV/ { names = 1 }
     END { flush() }
@@ -524,7 +526,7 @@ group_windows_form() {
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
     test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 2
     grep -qx 'untimed r' "$dir/windows-steps"
-    grep -qx 'untimed va' "$dir/windows-steps"
+    grep -qx 'untimed vao' "$dir/windows-steps"
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -752,11 +754,15 @@ group_windows_join() {
 case "$stage_label" in
     windows-image-imports)
         if [ "$fail_native" = yes ]; then false | true; fi
+        if [ -n "${WINDOWS_TEST_NATIVE_PID:-}" ]; then
+            trap '' TERM
+            echo "$BASHPID" > "$WINDOWS_TEST_NATIVE_PID"
+            exec sleep 30
+        fi
         if [ "$orphan_native" = yes ]; then
             sleep 2 &
             echo "$!" > "$WINDOWS_TEST_ORPHAN_PID"
         fi
-        echo native-ok
         ;;
     windows-corpus-build)
         if [ "$timeout_program" = yes ]; then
@@ -777,7 +783,6 @@ case "$stage_label" in
             done
             test "$attempt" -lt 500
         fi
-        echo programs-ok
         ;;
     windows-corpus)
         test "$RUST_TEST_THREADS:$RUST_MIN_STACK:$WHITEFOOT_CHECK_TIMEOUT" = 2:8388608:480
@@ -806,6 +811,9 @@ PAYLOAD
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=60 WHITEFOOT_CHECK_TIMEOUT=480")
+        }
+        mode == "interrupt" && $1 == "stage" && $2 == "windows-image-imports" {
+            sub(/stage /, "WHITEFOOT_CHECK_KILL_AFTER=60 stage ")
         }
         { print }
         ' "$dir/windows-checks.sh" > "$dir/$mode.sh"
@@ -837,8 +845,16 @@ PAYLOAD
         run_windows_join ordinary
         test "$status" -eq "$3"
         grep -Fx "native exit $4, programs exit $5" "$log"
-        if [ "$1" = no ]; then grep -Fx native-ok "$log"; fi
-        if [ "$2" = no ]; then grep -Fx programs-ok "$log"; fi
+        if [ "$1" = no ]; then
+            grep -q '^== END windows-bridge-init: .* exit 0 ==$' "$log"
+        elif grep -q '^== START windows-sched-deque ' "$log"; then
+            return 1
+        fi
+        if [ "$2" = no ]; then
+            grep -q '^== END windows-driver-links: .* exit 0 ==$' "$log"
+        elif grep -q '^== START windows-corpus ' "$log"; then
+            return 1
+        fi
     done
 
     # The native command exits zero and its child outlives the stage. The
@@ -863,21 +879,32 @@ PAYLOAD
     test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
 
-    # The program command ignores TERM. Its wrapper's grace exceeds the
-    # command's lifetime, leaving the owner responsible for KILL.
+    # Require both first stages to be live before interrupting the owner.
+    # Both commands ignore TERM and their wrappers leave KILL to the owner.
+    export WINDOWS_TEST_NATIVE_PID="$dir/interrupt-native.pid"
     export WINDOWS_TEST_PROGRAM_PID="$dir/interrupt.pid" WHITEFOOT_TIME_BUDGET_RECORD="$dir/join-interrupt"
     WHITEFOOT_CHECK_KILL_AFTER=0 \
         perl "$runner" windows-checks bash --noprofile --norc -eo pipefail "$dir/interrupt.sh" > "$dir/interrupt.log" 2>&1 &
     owner=$!
+    trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
+    appears "$WINDOWS_TEST_NATIVE_PID"
     appears "$WINDOWS_TEST_PROGRAM_PID"
+    status=0
+    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    test "$status" -eq 75
     kill -TERM "$owner"
     status=0
     wait "$owner" || status=$?
+    trap - EXIT
+    remaining=0
+    for pid_file in "$WINDOWS_TEST_NATIVE_PID" "$WINDOWS_TEST_PROGRAM_PID"; do
+        if ! gone "$pid_file"; then
+            kill -KILL "$(cat "$pid_file")" 2>/dev/null || :
+            remaining=1
+        fi
+    done
+    test "$remaining" -eq 0
     test "$status" -eq 143
-    if ! gone "$WINDOWS_TEST_PROGRAM_PID"; then
-        kill -KILL "$(cat "$WINDOWS_TEST_PROGRAM_PID")" 2>/dev/null || :
-        return 1
-    fi
     test ! -e "$dir/lock"
 }
 
