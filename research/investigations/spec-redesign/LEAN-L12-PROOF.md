@@ -1240,10 +1240,18 @@ Intermediate frozen reads remain inside its handle induction.
 `agrees` applies `control` to the resulting object protection. No step of
 the actual member at the endpoint is assumed.
 
-In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
-tracks the creation event, the creating origin's count and the pending
-releases of one object. Its record persists after death. An outside step
-can change a frozen root only at creation or after the object has died,
+In `MemberObjectPlaces.lean`, `stepLaw` covers strand steps in both
+executions. It tracks the creation event, the creating origin's count
+and the pending releases of one object. Its record persists after death.
+The proof checks each ordered result write and tracks the release queue
+through a self-tail transfer and the drop of its old activation.
+
+`stepCases` also covers the host steps in the actual execution. Production
+uses the same `writePairs` argument as a return. Marking the new events
+preserves their access kinds and the earlier trace. Termination adds its
+event without changing storage or object lifetimes.
+
+An outside step can change a frozen root only at creation or after death,
 including a release queued by an earlier end of life. For a prospective
 creation, agreement on the member's counts rules out an existing record.
 For an existing object, `coverReads` starts with ordinary agreement and

@@ -27,6 +27,7 @@ their consumption only after making the object dead. -/
 private def Owed (r : Root) (l : Option Bool) : Pending → Prop
   | .release p _ => r = p.root → l = some false
   | .endOfLife _ dest => ∀ p ∈ dest, r ≠ p.root
+  | .drop _ => True
 
 private def Thread (r : Root) (l : Option Bool) (t : Strand P) :=
   Frames t.id t.frames ∧ ∀ p ∈ t.pending, Owed r l p
@@ -206,7 +207,7 @@ private theorem Log.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ ks,
     Log r m (m.emit s ks) := by
   unfold Machine.emit
   split
-  · refine ⟨ks.map (fun k => (⟨s, k, m.originOf s⟩ : Event)), by simp, ?_⟩
+  · refine ⟨ks.map (fun k => (⟨s, k, m.originOf s, false⟩ : Event)), by simp, ?_⟩
     intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
     exact safe _ hk
@@ -320,6 +321,17 @@ private theorem Quiet.write {hs : List ObjId} {p : Place} {w : Held}
   apply Quiet.emit
   unfold EvKind.ofWrite RowEvent.ofWrite
   split <;> simp [NoWrite, RowEvent.toEvKind, Ne.symm ne]
+
+private theorem Quiet.writes {hs : List ObjId} {ps : List (Place × Held)}
+    (target : Target o r) (h : writePairs m s hs ps = .ok n) : Quiet o r m n := by
+  induction ps generalizing m with
+  | nil => simp only [writePairs] at h; cases h; exact .refl _
+  | cons pair ps ih =>
+    rcases pair with ⟨p, w⟩
+    simp only [writePairs] at h
+    split at h <;> try contradiction
+    rename_i u write
+    exact (Quiet.write target write).trans (ih h)
 
 private theorem Quiet.share {hs : List ObjId} {x : ObjId} {dest : Place}
     (target : Target o r) (h : Kernel.share m s hs x dest = .ok n) : Quiet o r m n := by
@@ -653,6 +665,7 @@ private theorem Queue.later {l l' : Option Bool} {ps : List Pending} (q : Queue 
   cases p with
   | release => exact fun eq => dead (q _ hp eq)
   | endOfLife => exact q _ hp
+  | drop => trivial
 
 private theorem retire (ok : Valid o r m) {i : ObjId} {ob : Obj} (found : m.obj? i = some ob) :
     Action o r x m (m.setObj i {ob with live := false}) := by
@@ -733,6 +746,10 @@ private theorem released (ok : Valid o r m) {p : Place} {walk : Owned → List O
     · exact .refl _
     · exact Quiet.emit s (by simp [NoWrite])
 
+private theorem Quiet.set (q : Quiet o r m n) (t : Strand P) (good : Thread r (life m o) t) :
+    Quiet o r m (n.setStrand t) :=
+  q.trans (.strand t (by rw [q.live]; exact good))
+
 private theorem pending (ok : Valid o r m) {t : Strand P} {p : Pending} {eff : List Effect}
     (good : Thread r (life m o) t) (owed : Owed r (life m o) p)
     (h : pendingStep m t p = .next n eff) : Action o r x m n := by
@@ -751,6 +768,12 @@ private theorem pending (ok : Valid o r m) {t : Strand P} {p : Pending} {eff : L
     cases h
     obtain ⟨a, q⟩ := cleanup (x := x) ok owed run
     exact a.post (.strand _ ⟨good.1, q.append (Queue.later good.2 a.dead)⟩)
+  | drop act =>
+    simp only [pendingStep] at h
+    split at h <;> try contradiction
+    cases h
+    refine Quiet.action (Quiet.set ?_ _ good) ok
+    exact (Quiet.emit t.id (noEnds m.store act)).trans (Quiet.store _ (dropRoot ok.target _ _))
 
 private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
@@ -780,10 +803,10 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   refine Action.post ?_ (write.setBoth x c)
   have orig : b.originOf s = x := origin
   have recd : b.record = true := ok.records
-  have shape : u = {b with trace := b.trace ++ #[⟨s, .create i, x⟩, ⟨s, .access w, x⟩]} := by
+  have shape : u = {b with trace := b.trace ++ #[⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]} := by
     simp [u, Machine.emit, recd, orig]
   rw [shape]
-  let es : List Event := [⟨s, .create i, x⟩, ⟨s, .access w, x⟩]
+  let es : List Event := [⟨s, .create i, x, false⟩, ⟨s, .access w, x, false⟩]
   let a := ({b with trace := b.trace ++ es.toArray} : Machine P).setCounts x c
   change Action o r x m a
   have trace : a.trace.toList = m.trace.toList ++ es := by
@@ -835,7 +858,7 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
     rw [trace]
     by_cases same : o = i
     · subst o
-      exact ⟨⟨s, .create i, x⟩, List.mem_append_right _ (by simp [es]), rfl, rfl⟩
+      exact ⟨⟨s, .create i, x, false⟩, List.mem_append_right _ (by simp [es]), rfl, rfl⟩
     · rw [lookup, ite_eq_right same] at existsNow
       obtain ⟨e, he, eq⟩ := ok.creation existsNow
       exact ⟨e, List.mem_append_left _ he, eq⟩
@@ -882,17 +905,13 @@ private theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l 
     · exact fun g hg => good.1 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
   | nil => simpa only [Strand.goto, eq] using good
 
-private theorem Quiet.set (q : Quiet o r m n) (t : Strand P) (good : Thread r (life m o) t) :
-    Quiet o r m (n.setStrand t) :=
-  q.trans (.strand t (by rw [q.live]; exact good))
-
 private theorem Quiet.endRun (status : Held) (s : StrandId) :
     Quiet o r m (({m with ended := some status} : Machine P).emit s [.ended]) := by
   refine Quiet.trans ?_ (Quiet.emit s (by simp [NoWrite]))
   exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
 
 private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
-    {accs : List Access} {eff e : List Effect} {result : Option Owned}
+    {accs : List Access} {eff e : List Effect} {result : List Owned}
     (target : Target o r) (rest : Frames t.id fs) (owed : Queue r (life m o) t.pending)
     (move : applyControl env m t f fs (.ret result) accs eff = .next n e) :
     Quiet o r m n := by
@@ -900,6 +919,7 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
   split at move <;> try contradiction
   split at move
   · cases move; exact Quiet.endRun _ _
+  split at move <;> try contradiction
   split at move <;> try contradiction
   split at move <;> try contradiction
   cases fs with
@@ -911,13 +931,10 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     have q : Quiet o r m {b with store := b.store.dropActivation f.act} :=
       (Quiet.emit t.id (noEnds m.store f.act)).trans (Quiet.store _ (dropRoot target _ _))
     simp only at move
-    split at move
-    · split at move <;> try contradiction
-      rename_i u write
-      cases move
-      exact (q.trans (Quiet.write target write)).set _ ⟨rest, owed⟩
-    · cases move
-      exact q.set _ ⟨rest, owed⟩
+    split at move <;> try contradiction
+    rename_i u write
+    cases move
+    exact (q.trans (Quiet.writes target write)).set _ ⟨rest, owed⟩
 
 private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     {accs : List Access} {eff e : List Effect} {entries : List (P × List (String × Held))}
@@ -982,6 +999,19 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     refine Quiet.set ?_ _ ⟨Frames.cons head (here next), owed⟩
     refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
+  | tail entry args rel =>
+    simp only [applyControl] at move
+    split at move <;> try contradiction
+    split at move <;> try contradiction
+    rename_i denied
+    cases move
+    refine Quiet.action ?_ ok
+    refine Quiet.set ?_ _ ⟨Frames.cons head rest,
+      (owed.append (releasesAllowed (t := t)
+        (rel := rel.map fun (p, w) => (t.reached p, w)) ok.target (by simpa using denied))).append ?_⟩
+    · refine Quiet.counts ?_ _ _ rfl
+      exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
+    · simp [Queue, Owed]
   | start entry args dest next =>
     simp only [applyControl] at move
     cases move
@@ -1042,23 +1072,23 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     obtain ⟨q, queue⟩ := endAtomic (o := o) (r := r) h
     refine Quiet.action ?_ ok
     exact q.set _ ⟨here next, (queue _).append owed⟩
-  | host =>
+  | host fn args waits dest writes next =>
     simp only [applyControl] at move
-    split at move <;> try contradiction
-    cases move
-    refine Quiet.action ?_ ok
-    refine Quiet.set ?_ _ good
-    refine Quiet.counts ?_ _ _ rfl
-    exact Quiet.emit t.id (by simp [NoWrite])
-  | hostNow dest next =>
-    simp only [applyControl] at move
-    split at move <;> try contradiction
-    rename_i u h
-    cases move
-    refine Quiet.action ?_ ok
-    refine Quiet.set ?_ _ ⟨here next, owed⟩
-    refine Quiet.counts ?_ _ _ rfl
-    exact (Quiet.emit t.id (ks := [.hostNow accs]) (by simp [NoWrite])).trans (Quiet.write ok.target h)
+    split at move
+    · split at move <;> try contradiction
+      cases move
+      refine Quiet.action (Quiet.set ?_ _ good) ok
+      refine Quiet.trans ?_ (Quiet.emit t.id (by simp [NoWrite]))
+      exact (Quiet.refl m).counts _ _ rfl
+    · split at move <;> try contradiction
+      rename_i u hw
+      split at move <;> try contradiction
+      rename_i v hv
+      cases move
+      refine Quiet.action (Quiet.set ?_ _ ⟨here next, owed⟩) ok
+      refine Quiet.trans ?_ ((Quiet.writes ok.target hw).trans (Quiet.write ok.target hv))
+      refine Quiet.trans ?_ (Quiet.emit t.id (by simp [NoWrite]))
+      exact (Quiet.refl m).counts _ _ rfl
   | input dest next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
@@ -1069,8 +1099,12 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     exact (Quiet.write ok.target h).counts _ _ rfl
   | endExecution =>
     simp only [applyControl] at move
+    split at move <;> try contradiction
     cases move
-    exact (Quiet.endRun _ _).action ok
+    refine Quiet.action ?_ ok
+    refine Quiet.counts ?_ _ _ rfl
+    refine Quiet.trans ?_ (Quiet.emit t.id (by simp [NoWrite]))
+    exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
 
 /-! ## Steps outside a row -/
 
@@ -1155,7 +1189,7 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
 /-! ## The row's trace and the single-step law -/
 
 private def events (s x : StrandId) (evs : List RowEvent) : List Event :=
-  evs.map fun e => ⟨s, e.toEvKind, x⟩
+  evs.map fun e => ⟨s, e.toEvKind, x, false⟩
 
 private theorem accessEvent {a : Access} {evs : List RowEvent} :
     a ∈ RowEvent.accesses evs ↔ ∃ e ∈ events s x evs, e.kind = .access a := by
@@ -1297,13 +1331,14 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
       have q := atomic (t := {t' with mode := .atomic i header seen next}) thread move
       exact Action.change (q.action ok)
-    | host dest next =>
+    | host k dest writes next produced =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
+      split at move <;> try contradiction
       split at move <;> try contradiction
       rename_i u write
       cases move
       refine Action.change (Quiet.action (Quiet.set ?_ _ ?_) ok)
-      · exact (Quiet.emit s (ks := [.hostOutcome]) (by simp [NoWrite])).trans (Quiet.write ok.target write)
+      · exact (Quiet.emit s (ks := [.hostResume k]) (by simp [NoWrite])).trans (Quiet.write ok.target write)
       · exact Thread.goto (t := {t' with mode := .run}) thread next
     | joining ids cells next =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
@@ -1468,8 +1503,8 @@ private theorem noClaim (facts : MemberFacts c env J V den T m)
     (member : (y, k) ∈ u.members) (own : y <+: o.1)
     (use : RowUse c u v s (.word o)) : False := by
   obtain ⟨t, f, fs, store, evs, ctl, a, lookup, run, pending, frames, row, access, root, seen⟩ := use
-  obtain ⟨_, _, before, launch, _⟩ := hist.birth
-  have toU := appendPath (before.tail launch) path
+  obtain ⟨_, starter, before, launch, _⟩ := hist.birth
+  have toU := appendPath (before.tail (s := .strand starter) launch) path
   have taken : StepTaken c env m u s := ⟨toU, v, step, rest⟩
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some lookup
   have id : t.id = s := by simpa using List.find?_some lookup
@@ -1477,7 +1512,7 @@ private theorem noClaim (facts : MemberFacts c env J V den T m)
     mem run pending frames row
   obtain ⟨sel, live⟩ := selectAt sources.2.2.1 access (Or.inr root : Target o a.place.root)
   obtain ⟨e, recd, kind, origin⟩ := ok.creation (present live)
-  have calls := facts.faithful.sites.2.2 u ⟨toU, .step _ _ _ _ step rest⟩
+  have calls := facts.faithful.sites.2.2 u ⟨toU, .step _ _ _ (.strand s) step rest⟩
   unfold wordCallsIn at calls
   have atCreation := List.all_eq_true.mp calls e recd
   have word : (u.obj? o).any (·.kind == .word) = true := by
@@ -1505,8 +1540,77 @@ private theorem noClaim (facts : MemberFacts c env J V den T m)
   apply chain priv.2 other mem _ sel priv.1.2
   intro p src act label atBind inside
   obtain ⟨ev, he, heq⟩ := seen { kind := .read, place := p } src
-  have na := ((hist.outside u v s path step rest outside).2 act inside).2 ev he _ heq label
+  have na := ((hist.outside u v (.strand s) path step rest outside).2 act inside).2 ev he _ heq label
   simp [Place.overlaps, Place.covers, Place.binding, atBind] at na
+
+/-- Production marks just the new events. Their access kinds and the
+creation event in the earlier trace are unchanged. -/
+private theorem Quiet.mark (q : Quiet o r m n) :
+    Quiet o r m (n.markHost m.trace.size) := by
+  obtain ⟨es, tr, safe⟩ := q.log
+  refine ⟨q.root, q.live, q.count, q.record,
+    ⟨es.map fun e => { e with byHost := true }, ?_, ?_⟩, q.members, q.threads⟩
+  · simp only [Machine.markHost, Array.toList_append, Array.toList_map,
+      Array.toList_extract, ← Array.length_toList, tr]
+    generalize m.trace.toList = xs
+    simp
+  · intro e he
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
+    exact safe _ ha
+
+private theorem Quiet.committed (q : Quiet o r m n) (eff : List Effect) :
+    Quiet o r m (commit n eff) :=
+  ⟨q.root, q.live, q.count, q.record, q.log, q.members, q.threads⟩
+
+private theorem production (ok : Valid o r m)
+    (step : produceStep env m s = some n) : Quiet o r m n := by
+  unfold produceStep at step
+  split at step <;> try contradiction
+  rename_i t lookup
+  split at step <;> try contradiction
+  split at step <;> try contradiction
+  split at step <;> try contradiction
+  rename_i u made
+  cases step
+  refine Quiet.committed ?_ _
+  refine Quiet.set ?_ _ (by exact ok.threads t (List.mem_of_find?_eq_some lookup))
+  unfold produce at made
+  generalize hw : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok b =>
+    change (Except.ok (b.markHost m.trace.size) : Except String (Machine P)) = .ok u at made
+    cases made
+    refine Quiet.mark ?_
+    refine Quiet.trans ?_ (Quiet.writes ok.target hw)
+    exact Quiet.emit s (by simp [NoWrite])
+
+private theorem termination (ok : Valid o r m)
+    (step : terminateStep env m = some n) : Quiet o r m n := by
+  unfold terminateStep at step
+  split at step <;> try contradiction
+  rename_i k status _
+  split at step <;> try contradiction
+  cases step
+  refine Quiet.committed ?_ _
+  refine ⟨rfl, rfl, rfl, rfl,
+    ⟨[⟨[], .hostTermination status, [], true⟩], ?_, ?_⟩, fun _ h => h, fun _ h => .inl h⟩
+  · simp [ok.records]
+  · simp [NoWrite]
+
+private theorem stepCases {src : StepSource} (ok : Valid o r m)
+    (step : stepAt c env m src = some n) :
+    stepBy c env m src.concerns = some n ∨ Quiet o r m n := by
+  cases src with
+  | strand => exact .inl step
+  | host =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    exact .inr (production ok step)
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    exact .inr (termination ok step)
 
 private theorem along (law : StepLaw c) (ok : Valid o r u) (path : Reaches c env u v) :
     Valid o r v ∧ (∀ z ∈ u.members, z ∈ v.members) ∧
@@ -1515,7 +1619,8 @@ private theorem along (law : StepLaw c) (ok : Valid o r u) (path : Reaches c env
   induction path with
   | refl => exact ⟨ok, fun _ h => h, id, id⟩
   | step m n v s step _ ih =>
-    have ch := law ok step
+    have ch : Change c o r m n s.concerns :=
+      (stepCases ok step).elim (fun h => law ok h) (fun q => Action.change (q.action ok))
     obtain ⟨valid, members, stays, dead⟩ := ih ch.valid
     exact ⟨valid, fun z hz => members z (ch.members z hz), stays ∘ ch.stays, dead ∘ ch.dead⟩
 
@@ -1538,8 +1643,8 @@ private theorem solo (law : StepLaw c) (ok : Valid o r start)
 
 private theorem launchValid (law : StepLaw c) (hist : MemberHistory c env start m y k st)
     (target : Target o r) : Valid o r start := by
-  obtain ⟨_, _, path, step, _⟩ := hist.birth
-  exact (along law (initial c target) (path.tail step)).1
+  obtain ⟨_, starter, path, step, _⟩ := hist.birth
+  exact (along law (initial c target) (path.tail (s := .strand starter) step)).1
 
 /-- Even a creation in the isolated next step is a prospective access.
 For that case the actual endpoint still has no record of this object. -/
@@ -1552,8 +1657,10 @@ private theorem protect (law : StepLaw c) (facts : MemberFacts c env J V den T m
     OutsidePreserves c env start m y p := by
   intro u v s path step rest outside
   obtain ⟨ok, members, stays, _⟩ := along law (launchValid law hist target) path
-  have ch := law ok step
   apply agreesRoot target
+  rcases stepCases ok step with strand | host
+  case inr => exact host.root.symm
+  have ch := law ok strand
   apply Classical.byContradiction
   intro diff
   rcases ch.changed diff with ⟨absent, origin⟩ | death | ⟨root, row⟩
@@ -1563,7 +1670,7 @@ private theorem protect (law : StepLaw c) (facts : MemberFacts c env J V den T m
   · exact endLife ((along law ch.valid rest).2.2.2 death)
   · obtain ⟨_, _, _, _, _, _, member, _⟩ := hist.birth
     have good : Valid o (.word o) u := root ▸ ok
-    exact noClaim facts hist good path step rest outside (members _ member) (word root) (root ▸ row)
+    exact noClaim facts hist good path strand rest outside (members _ member) (word root) (root ▸ row)
 
 private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
@@ -1666,7 +1773,7 @@ private theorem savedAccess {t : Strand P} {a : Access} (target : Target o a.pla
     (saved : MemberSavedPlace c env start m y t a) : a.kind = .write := by
   obtain ⟨u, x, f, fs, store, evs, ctl, p, _, taken, hx, frames, mode, pending, row, _, eq,
     branch⟩ := saved
-  rcases branch with ⟨_, _, _, _, _, _, _, _, _, write⟩ | ⟨ends, rel, next, walk, _, rfl, listed, _⟩
+  rcases branch with ⟨_, _, _, _, _, _, _, _, _, _, write⟩ | ⟨rel, walk, _, ctlKind, listed, _⟩
   · exact write
   obtain ⟨_, v, step, _⟩ := taken
   obtain ⟨w, e, move⟩ := stepBy_next step
@@ -1677,14 +1784,21 @@ private theorem savedAccess {t : Strand P} {a : Access} (target : Target o a.pla
   have reach : ({x with steps := x.steps + 1} : Strand P).reach = x.reach := rfl
   unfold rowStep at move
   rw [reach] at move
-  simp only [frames, row, applyControl] at move
-  split at move
-  · rename_i admitted
-    have ok := List.all_eq_true.mp admitted _ (List.mem_map_of_mem listed)
-    rw [eq] at target
-    exact (target.other (a := {kind := .consume, place := x.reached p})
-      (hs := x.writes) ok (by simp) rfl rfl).elim
-  · contradiction
+  have admitted : ((rel.map fun (p, w) => (x.reached p, w)).all fun (p, _) =>
+      ({kind := .consume, place := p} : Access).admitted x.writes) = true := by
+    rcases ctlKind with ⟨ends, next, rfl⟩ | ⟨entry, args, rfl⟩
+    · simp only [frames, row, applyControl] at move
+      split at move <;> try contradiction
+      assumption
+    · simp only [frames, row, applyControl] at move
+      split at move <;> try contradiction
+      split at move <;> try contradiction
+      rename_i denied
+      simpa using denied
+  have ok := List.all_eq_true.mp admitted _ (List.mem_map_of_mem listed)
+  rw [eq] at target
+  exact (target.other (a := {kind := .consume, place := x.reached p})
+    (hs := x.writes) ok (by simp) rfl rfl).elim
 
 private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
