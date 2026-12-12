@@ -373,6 +373,19 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
         simp only [nodeContent, h1, h2, h3, h4, hp, ha]
       | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
+    | region old src row =>
+      simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
+      have h1 := hv old (Or.inl rfl)
+      have h2 := hm src.ref (Or.inr (Or.inl rfl))
+      have h3 := ht src.ref (Or.inr (Or.inl rfl))
+      have hp := parent_congr (memo := memo) (memo' := memo') src.projection
+        (fun x hx => hm x (Or.inr (Or.inr (Or.inl hx))))
+      have ha : (row.positions.map fun x => (x, contentIndex memo x)) =
+          (row.positions.map fun x => (x, contentIndex memo' x)) := by
+        apply List.map_congr_left
+        intro x hx
+        rw [hi x (Or.inr (Or.inr (Or.inr hx)))]
+      simp only [nodeContent, h1, h2, h3, hp, ha]
     | cond c chosen other =>
       have hr : (⟨nm, .ver (.cond c chosen other), ty⟩ : SNode σ).reads = [chosen, other] := rfl
       rw [hr] at hm

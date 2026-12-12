@@ -799,8 +799,9 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
     ((ss ++ carried).flatMap Stated.readUses).filter fun u => u.root == x && u.selection.isSome
   { parameter := x, capture := "&" ++ x, mode := sig.ranges.lookup x, params := sig.params.map (·.1),
     byValue := (sig.params.filter fun p => !p.2.2).map (·.1), result := sig.contract.result,
-    rows := σ.rowPaths sig.fn x ++ (σ.rowWrites sig.fn).filterMap fun (y, p) =>
-      if y == x then some { path := p } else none
+    reads := σ.rowPaths sig.fn x
+    writes := (σ.rowWrites sig.fn).filterMap fun (y, p) =>
+      if y == x then some p else none
     requirements := collect sig.contract.requires .requirement
     postconditions := collect (sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1) .postcondition }
 

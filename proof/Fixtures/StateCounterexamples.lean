@@ -3159,7 +3159,7 @@ def typed : Owned → T → Bool
   | w, .int b s => cxTyped w (.int b s)
   | _, _ => false
 def cfg : StateSetting :=
-  { cx with toRelSetting := rel, typed := typed, rowWrites := fun _ => [("p", [])] }
+  { cx with toRelSetting := rel, typed := typed, rowWrites := fun _ => [("p", { path := [] })] }
 def bits (b : Nat) : Owned := .float 32 b
 def post : Stated := .rel (.unchanged (deref "p"))
 def ctx : PlaceCtx rel := { params := [("p", T.ref scalar)], written := ["p"] }
@@ -3833,7 +3833,7 @@ def indexed (r : Bool) : St :=
   let st := stateAtEntry stSetting { fs with ranges := (fSig r).ranges }
   st.perform (.lit "position" (u 1) u64)
 #guard [false, true].all fun r => setAtInfo.formedIn (indexed r)
-#guard callWrites stSetting setAtInfo == [("&p", [.index "position"])]
+#guard callWrites stSetting setAtInfo == [("&p", { path := [.index "position"] })]
 #guard [false, true].all fun r =>
   let st := indexed r
   let out := callContinuation stSetting st setAtInfo

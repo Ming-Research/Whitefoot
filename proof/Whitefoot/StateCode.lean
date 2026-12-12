@@ -166,6 +166,32 @@ def effectPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
     let p ← throughPlace σ st v s ref t path
     return [p]
 
+/-- Resolve a substituted EFF-1 entry at the call. A group selector
+must give the same places in the physical capture and the version
+that the effect will overlay. -/
+def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (t : RefTarget) (row : RowRegion) : Option (List Place) := do
+  if row.selection == .whole then
+    effectPlaces σ st v s ref t (row.path ++ row.suffix)
+  else
+    let memo := evalAll σ v st
+    let src := st.rangeSource t.root ref
+    let h ← contentIn memo src.ref
+    let ty ← (st.tyOf src.ref).bind σ.referent
+    let w ← (st.rootVer t.root).bind (contentValue memo)
+    let base := v.place src.root
+    let parent := src.projection.bind (contentIn memo)
+    let target ← match h with
+      | .ref p => do w.at? (← src.versionPath base parent p)
+      | .range .. => src.contents base parent (some h) (some w)
+      | _ => none
+    let args := row.positions.map fun x => (x, contentIndex memo x)
+    let resolve := row.places σ (fun x => (args.lookup x).join) ty h
+    let ps ← resolve (captureContents s h)
+    guard (resolve (some target) == some ps)
+    guard (ps.all fun p => (src.versionPath base parent p).isSome)
+    return ps
+
 /-- What a write leaves at its place under a valuation: the written value,
 the value the name stands for in the state, any value for an effect write,
 or no value for a consumption. -/
@@ -183,14 +209,6 @@ def ArrivalAt.inputs {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
 
 def ArrivalAt.capture {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) : Option Held :=
   (a.place d.parameter).bind a.entry.get?
-
-/-- Resolve the logical slot before appending its physical suffix.
-A range's own length and offset bounds depend only on its capture. -/
-def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
-  match h, part.path with
-  | .ref p, path => some ⟨p.root, p.path ++ path⟩
-  | .range _ es, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
-  | _, _ => none
 
 /-- A write can replace neither an observed value nor the prefix
 supporting it. A sibling field can still be written. -/
@@ -213,6 +231,23 @@ def placeApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
 
 def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Prop :=
   placeApart st a root p = true
+
+/-- L6 attributes an actual write under a declared write, including
+a write made by a nested call. Contract reads grant no such authority.
+L4 resolves the address and supplies containment under the substituted
+row. Each frozen position uses the arguments of this activation. -/
+def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (root : String) (p : Place) : Bool :=
+  match st.formal? root with
+  | none => true
+  | some d =>
+    match a.capture d, (st.rootVer root).bind st.tyOf with
+    | some h, some ty =>
+      let eval := frozenIndex st a.entry (a.inputs d) d
+      d.writes.any fun row =>
+        (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
+          ps.any fun q => q.covers p
+    | _, _ => false
 
 /-- A new binding occupies its own storage even when an old formal is
 unused. This is stronger than the condition on writing an existing root. -/
@@ -377,13 +412,15 @@ type, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
-      a.store.put p h = some a'.store ∧ a.sameBut a' ∧ PlaceApart st a root p ∧
+      a.store.put p h = some a'.store ∧ a.sameBut a' ∧
+      attributedWrite st a root p = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ v.holds t.cond = true ∧
       (st.targetsOf st.nodes.length ref).filter (fun u => v.holds u.cond) = [t] ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
-      a.store.put p h = some a'.store ∧ a.sameBut a' ∧ PlaceApart st a t.root p ∧
+      a.store.put p h = some a'.store ∧ a.sameBut a' ∧
+      attributedWrite st a t.root p = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a'
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
@@ -435,6 +472,89 @@ def entryFrame (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : RelF
       | some p => (a.store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
       | none => none }
 
+/-- EFF-5 compares declarations on the same argument before
+substitution. In particular the spellings i and j are distinct
+even when their arguments happen to hold the same integer. -/
+abbrev DeclaredStep := Sum SStep SRowSelection
+
+def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
+  r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
+    r.suffix.map Sum.inl
+
+def fixedOverlap : DeclaredStep → DeclaredStep → Bool
+  | .inl (.payload x _), .inl (.payload y _) => x != y
+  | .inr (.page _), .inl (.index _) | .inr (.page _), .inr (.interval ..) => true
+  | .inr (.window x), .inl (.index _) | .inr (.window x), .inr (.interval ..)
+  | .inr (.window x), .inr (.page _) => x == "last" || x == "filled"
+  | .inr (.window "next"), .inr (.window "free")
+  | .inr (.window "last"), .inr (.window "filled") => true
+  | _, _ => false
+
+def overlapAtEveryPosition : List DeclaredStep → List DeclaredStep → Bool
+  | x :: xs, y :: ys =>
+    if x == y then overlapAtEveryPosition xs ys else fixedOverlap x y || fixedOverlap y x
+  | _, _ => true
+
+/-- A physical observation for *comparison only*. Support is a
+traversal prefix. Replacing an ancestor can change the traversal,
+but a write to a sibling of the selected field cannot. -/
+structure ComparedPart where
+  argument : String
+  place : Place
+  writes : Bool
+  support : Bool := false
+  contractRead : Bool := false
+  declared : Option RowRegion := none
+
+def ComparedPart.compatible (a b : ComparedPart) : Bool :=
+  if !a.writes && !b.writes then true
+  else if a.argument == b.argument &&
+      (a.contractRead || b.contractRead ||
+        a.declared.any fun x => b.declared.any fun y => overlapAtEveryPosition x.declared y.declared)
+    then true
+  else if a.support then !b.place.covers a.place
+  else if b.support then !a.place.covers b.place
+  else !a.place.overlaps b.place
+
+/-- Row paths and the separate contract footprint, including entry
+reads. Widening is confined to the physical comparison. Resolution
+uses the actual pre-call arguments, even for a postcondition. -/
+def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
+    (params : List (RootEntry σ.toRelSetting)) : Option (List ComparedPart) := do
+  let st := entryRoots σ sig
+  let memo := params.map fun e => (entryVerName e.name, some e.held)
+  let groups ← st.known.mapM fun (_, d) => do
+    let e ← params.find? fun x => x.name == d.parameter
+    let ty ← σ.referent e.ty
+    let eval := frozenIndex st store memo d
+    let data := captureContents store e.held
+    let projected := match e.held with | .range .. => true | _ => false
+    let locate (path : ObservationPath) (row : Option RowRegion) (writes : Bool) :
+        Option (List ComparedPart) := do
+      let parts := observePath σ (fun x => eval (.name x)) path [] ty data projected
+      guard (parts.all (·.typed))
+      return parts.filterMap fun part =>
+        (physicalObservation e.held part).map fun p =>
+          ({ argument := d.parameter, place := p, writes := writes && !part.support,
+             support := part.support, contractRead := row.isNone, declared := row } : ComparedPart)
+    let rows ← d.rows.mapM fun row => locate (row.region eval) (some row) (d.writes.contains row)
+    let erased := { d with reads := [], writes := [] }
+    let contracts ← (erased.regions σ eval true).mapM fun path => locate path none false
+    return (rows ++ contracts).flatten
+  return groups.flatten
+
+def ComparedPart.separated : List ComparedPart → Bool
+  | [] => true
+  | a :: rest => rest.all a.compatible && separated rest
+
+/-- L6 supplies the by-value places and offset dependencies at the
+argument evaluation. L4 supplies the physical separation for compared
+pairs. The callee's reads of its contracts introduce no run-time access. -/
+def comparedApart (σ : StateSetting) (sig : EntrySig σ) (store : Store)
+    (params : List (RootEntry σ.toRelSetting)) (values : List ComparedPart := []) : Bool :=
+  (comparisonParts σ sig store params).any fun refs =>
+    ComparedPart.separated (refs ++ values)
+
 -- spec REL-3 35503342afb4244a
 /-- The type invariants REL-3 gives a function's entry as requirements hold
 there: each over its binder, which reads the parameter's value, or for a
@@ -459,6 +579,7 @@ them [REL-6], and so do the type invariants REL-3 gives as requirements,
 apart from them (`InvariantsAtEntry`). -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   sig.formed = true ∧ a.entry = a.store ∧
+  comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     typedHeld σ h ty = true ∧
     (isRef = false → ∃ w, h = .owned w) ∧
@@ -557,19 +678,31 @@ def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
         ∀ t, st.singleTarget r = some t →
           targetAt σ st v (if atEntry then f.entry else f.now) t e.held ty = true
 
+/-- The callee's argument comparison uses its signature and the
+evaluated caller places. The value accesses also include any reads
+on which a by-value actual's position depended. -/
+def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (s : Store) (params : List (RootEntry σ.toRelSetting)) : Bool :=
+  let sig : EntrySig σ := { fn := info.callee, contract := info.contract, ctx := info.ctx,
+    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+  let places := info.valueAccesses.mapM fun e =>
+    (placeUnder σ st v e.root e.path).map fun p =>
+      ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)
+  places.any fun ps => comparedApart σ sig s params ps
+
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
 observations. The resulting store types those observations. -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
-  a.sameBut a' ∧
+  a.sameBut a' ∧ callCompared σ st info v a.store params = true ∧
   (∀ p, (∀ w ∈ callWrites σ info st.canon, ∀ t ∈ st.targetsOf st.nodes.length w.1, v.holds t.cond = true →
-      ∀ qs, effectPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
+      ∀ qs, rowPlaces σ st v a.store w.1 t w.2 = some qs → ∀ q ∈ qs, ¬ q.overlaps p) →
     a'.store.get? p = a.store.get? p) ∧
   (∀ w ∈ callWrites σ info st.canon, ∃ t qs,
     (st.targetsOf st.nodes.length w.1).filter (fun u => v.holds u.cond) = [t] ∧
-    effectPlaces σ st v a.store w.1 t w.2 = some qs ∧
-    ∀ q ∈ qs, PlaceApart st a t.root q) ∧
+    rowPlaces σ st v a.store w.1 t w.2 = some qs ∧
+    ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q) ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
   StoreTyped σ st a'
 

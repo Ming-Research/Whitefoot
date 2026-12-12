@@ -114,6 +114,12 @@ structure RowRegion where
   suffix : SPath := []
   deriving DecidableEq, Repr
 
+def RowRegion.positions (r : RowRegion) : List String :=
+  r.path.subscripts ++ (match r.selection with
+    | .interval lo hi => [lo, hi]
+    | .page i | .segment i => [i]
+    | _ => []) ++ r.suffix.subscripts
+
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/
 structure FormalReads where
@@ -123,9 +129,12 @@ structure FormalReads where
   params : List String
   byValue : List String
   result : String
-  rows : List RowRegion
+  reads : List RowRegion
+  writes : List RowRegion
   requirements : List ReadUse
   postconditions : List ReadUse
+
+def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
@@ -197,6 +206,9 @@ inductive Ver where
   /-- Through a captured selection. An empty path is an effect
   covering the element storage of the entire selection. -/
   | slots (old : String) (src : RangeSource) (place : SPath) (w : WriteKind)
+  /-- A row selector can write several disjoint parts of one version.
+  The version has one input for all those parts. -/
+  | region (old : String) (src : RangeSource) (row : RowRegion)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (chosen other : String)
@@ -250,9 +262,12 @@ structure StateSetting extends RelSetting where
   are the positions frozen at the call. -/
   rowOffsets : Ty → Owned → SRowSelection → (String → Option Int) → Option (List Nat) :=
     fun _ _ _ _ => none
-  /-- The entries a function's effect row writes: each reference parameter,
-  and the path below its referent [EFF-1] (L6). -/
-  rowWrites : String → List (String × SPath)
+  /-- Physical support of a storage measure, relative to its base (L3).
+  The length of a range capture has no such place. -/
+  measurePath : Ty → Owned → String → Option Path := fun _ _ _ => none
+  /-- The entries a function's effect row writes, including their
+  selectors and terminal operations [EFF-1] (L6). -/
+  rowWrites : String → List (String × RowRegion)
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String

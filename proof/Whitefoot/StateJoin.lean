@@ -527,7 +527,7 @@ def Rel.same : Rel → Rel → Bool
 
 def FormalReads.same (a b : FormalReads) : Bool :=
   a.parameter == b.parameter && a.capture == b.capture && a.mode == b.mode && a.params == b.params &&
-    a.byValue == b.byValue && a.result == b.result && a.rows == b.rows &&
+    a.byValue == b.byValue && a.result == b.result && a.reads == b.reads && a.writes == b.writes &&
     listSame ReadUse.same a.requirements b.requirements &&
     listSame ReadUse.same a.postconditions b.postconditions
 

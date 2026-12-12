@@ -691,7 +691,7 @@ def kindOf (st : SrcState) (ver : String) : String :=
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect | .slots _ _ _ .effect => "call"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
     | .write _ _ _ | .slots .. => "write"
     | .cond _ _ _ => "write through a reference"
     | .joined _ _ => "join"

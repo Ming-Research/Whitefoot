@@ -62,10 +62,10 @@ def tRowCmp : String → Option Cmp
 
 /-- The rows exercise a field, an element at a supplied position
 and a write through the second of two reference arguments. -/
-def tRowWrites : String → List (String × SPath)
-  | "bump" => [("p", [.field "lo"])]
-  | "setAt" => [("p", [.index "i"])]
-  | "setSecond" => [("q", [])]
+def tRowWrites : String → List (String × RowRegion)
+  | "bump" => [("p", { path := [.field "lo"] })]
+  | "setAt" => [("p", { path := [.index "i"] })]
+  | "setSecond" => [("q", { path := [] })]
   | _ => []
 
 /-- `Pair`'s `ordered`, over its binder `w`. -/

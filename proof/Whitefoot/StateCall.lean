@@ -14,6 +14,15 @@ its requirements alone do not rejects at its function's declaration.
 
 namespace Kernel
 
+/-- A by-value argument's source place or one of its offset reads.
+L6 gives these at the evaluation of the argument. Only the source
+of a move has consumes set. A temporary can have no source place. -/
+structure ValueAccess where
+  argument : String
+  root : String
+  path : SPath
+  consumes : Bool := false
+
 /-- What a call is given: its callee, the callee's contract with its block's
 definitions substituted, each parameter passed by value with the caller's
 value it receives, each reference parameter with the caller's reference
@@ -26,6 +35,7 @@ structure CallInfo (σ : StateSetting) where
   contract : Contract
   values : List (String × String)
   refs : List (String × String) := []
+  valueAccesses : List ValueAccess := []
   result : String
   resultTy : σ.Ty
   ctx : PlaceCtx σ.toRelSetting := {}
@@ -34,12 +44,20 @@ structure CallInfo (σ : StateSetting) where
 /-- Resolve each position exactly once, in the caller before the call.
 A formal absent from the value arguments cannot identify a write. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
-    (w : String × SPath) : Option (String × SPath) := do
+    (w : String × RowRegion) : Option (String × RowRegion) := do
   let r ← info.refs.lookup w.1
-  let path ← w.2.mapM fun step => match step with
-    | .index x => (info.values.lookup x).map fun i => SStep.index (canon i)
+  let pos := fun x => (info.values.lookup x).map canon
+  let steps := fun (path : SPath) => path.mapM fun step => match step with
+    | .index x => (pos x).map SStep.index
     | s => some s
-  return (canon r, path)
+  let path ← steps w.2.path
+  let suffix ← steps w.2.suffix
+  let selection ← match w.2.selection with
+    | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
+    | .page i => (pos i).map SRowSelection.page
+    | .segment i => (pos i).map SRowSelection.segment
+    | s => some s
+  return (canon r, { path, selection, suffix })
 
 -- spec CALL-6 cf24398f5de6bfe1
 /-- The call's writes: the entries its callee's row writes, with the actual
@@ -48,7 +66,7 @@ reference value it receives, whose every path the entry's path extends. An
 effect path grants no write that the ownership rules do not admit [SET-1],
 which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
-    List (String × SPath) :=
+    List (String × RowRegion) :=
   (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
 
 /-- REL-3 postconditions keep their binder for the invariant frame.
@@ -69,8 +87,9 @@ pre-call versions belong to this call, independently of the caller's
 activation-entry versions. Passing a reference alone requests no read. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
-  let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
-    st.writeThrough r (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
+  let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
+    st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
+      s!"{info.site} write {i}" (if row.selection == .whole then none else some row)) st
   let st := st.addValue info.result .own info.resultTy
   let names := (info.contract.result, info.result) ::
     (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
@@ -128,6 +147,8 @@ def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) :
     decide info.contract.params.Nodup && decide keys.Nodup &&
     keys.length == info.contract.params.length && !keys.contains info.contract.result &&
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
+    info.valueAccesses.all (fun e => (info.values.lookup e.argument).isSome &&
+      (st.rootVer e.root).isSome && e.path.subscripts.all st.readsVal) &&
     (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).isSome) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     (st.aliases.lookup info.result).isNone &&

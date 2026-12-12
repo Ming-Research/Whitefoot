@@ -222,6 +222,8 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .ver (.slots old src path w) =>
     old :: src.ref :: ((src.projection.toList ++ path.subscripts) ++
       (match w with | .value x => [x] | _ => []))
+  | .ver (.region old src row) =>
+    old :: src.ref :: (src.projection.toList ++ row.positions)
   | .ver (.cond _ chosen other) => [chosen, other]
   | .ver (.joined _ ins) => ins
   | .ver (.header entering _) => [entering]
@@ -459,6 +461,156 @@ def defaultHeld (σ : StateSetting) (ty : σ.Ty) : Option Held :=
   | none, some (_ :: _) => some (.owned (.agg false 0 .nil))
   | _, _ => none
 
+/-- A comparison path after evaluating the positions the call fixes. -/
+inductive ObservationStep where
+  | field (name : String)
+  | payload (variant field : String)
+  | index (z : Int)
+  | every
+  | group (selector : SRowSelection)
+  | measure (name : String)
+  | missing
+
+abbrev ObservationPath := List ObservationStep
+
+def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationPath :=
+  let steps := fun (path : SPath) => path.map fun s => match s with
+    | .field f => ObservationStep.field f
+    | .payload v f => .payload v f
+    | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
+  steps r.path ++ (match r.selection with
+    | .whole => []
+    | .measure m => [.measure m]
+    | .all => [.every]
+    | sel => [.group sel]) ++ steps r.suffix
+
+/-- A terminal content or measure, or the support of a selection.
+Support records success and the layout or tag used at that step.
+Only a whole-value observation compares the whole subtree. -/
+structure ObservedPart where
+  path : Path
+  value : Option Owned := none
+  number : Option Int := none
+  support : Bool := false
+  backed : Bool := true
+  typed : Bool := true
+  deriving DecidableEq
+
+def observePath (σ : StateSetting) (idx : String → Option Int) :
+    ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
+  | [], path, ty, w, projected =>
+    if projected then
+      match σ.element ty, w with
+      | some el, some a =>
+        (List.range a.partCount).map fun i =>
+          let v := a.at? [i]
+          { path := path ++ [i], value := v, typed := v.all fun x => typedHeld σ (.owned x) el }
+      | _, _ => [{ path, typed := false }]
+    else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
+  | step :: rest, path, ty, w, projected =>
+    let absent : ObservedPart := { path, support := true }
+    let under := fun (i : Nat) (el : σ.Ty) =>
+      observePath σ idx rest (path ++ [i]) el (w.bind fun x => x.at? [i]) false
+    let atIndex := fun (z : Int) =>
+      match w, σ.element ty with
+      | some a, some el =>
+        let slot := if projected then
+            if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
+          else σ.slot ty a z
+        match slot with
+        | some i => { absent with number := some (Int.ofNat i) } :: under i el
+        | none => [absent]
+      | _, _ => [absent]
+    match step with
+    | .missing => [{ absent with typed := false }]
+    | .field f =>
+      match σ.field ty f with
+      | some (i, el) => if w.isSome then under i el else [absent]
+      | none => [absent]
+    | .payload v f =>
+      let tag := w.bind Owned.tag?
+      let mark := { absent with number := tag.map Int.ofNat }
+      match σ.variants ty, σ.payloadField ty v f with
+      | some vs, some (i, el) =>
+        if tag.isSome && indexIn v vs == tag then mark :: under i el else [mark]
+      | _, _ => [mark]
+    | .measure m =>
+      if projected then
+        [{ absent with number := w.map fun a => Int.ofNat a.partCount, backed := false, typed := m == "len" }]
+      else
+        let descriptor := w.bind fun a => σ.measurePath ty a m
+        [{ path := path ++ descriptor.getD [], number := w.bind (σ.measure ty m),
+           backed := descriptor.isSome }]
+    | .index z => atIndex z
+    | .every =>
+      let count := w.bind fun a =>
+        if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
+      { absent with number := count } ::
+        (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i)
+    | .group sel =>
+      let positions := w.bind fun a => match sel with
+        | .interval lo hi => do
+          let l ← idx lo
+          let h ← idx hi
+          if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+        | _ => σ.rowOffsets ty a sel idx
+      match positions with
+      | none => [{ absent with typed := false }]
+      | some offsets => offsets.flatMap fun i => atIndex (Int.ofNat i)
+
+/-- Resolve the logical slot before appending its physical suffix.
+A range's own length and offset bounds depend only on its capture. -/
+def physicalObservation (h : Held) (part : ObservedPart) : Option Place :=
+  match h, part.path with
+  | .ref p, path => some ⟨p.root, p.path ++ path⟩
+  | .range _ es, i :: rest => es[i]?.map fun p => ⟨p.root, p.path ++ rest⟩
+  | _, _ => none
+
+/-- Translate a selected physical descendant back to version coordinates.
+A plain reference forwarded from within a range can itself point below
+one of the enclosing capture's slots. -/
+def RangeSource.versionPath (src : RangeSource) (base : Option Place)
+    (parent : Option Held) (p : Place) : Option Path := do
+  match src.projection with
+  | none => src.relative base parent p
+  | some _ =>
+    let some (.range _ es) := parent | none
+    let q ← es.find? fun q => q.covers p
+    return es.idxOf q :: p.path.drop q.path.length
+
+/-- Evaluate a row selector using only the position bindings supplied to
+the call. The terminal parts are the actual places of the effect. -/
+def RowRegion.parts (σ : StateSetting) (r : RowRegion) (idx : String → Option Int)
+    (ty : σ.Ty) (w : Option Owned) (projected : Bool) : List ObservedPart :=
+  let path := r.region fun t => match t with | .name x => idx x | _ => none
+  observePath σ idx path [] ty w projected
+
+def RowRegion.places (σ : StateSetting) (r : RowRegion) (idx : String → Option Int)
+    (ty : σ.Ty) (h : Held) (w : Option Owned) : Option (List Place) := do
+  let projected := match h with | .range .. => true | _ => false
+  let parts := r.parts σ idx ty w projected
+  guard (parts.all fun part => part.typed && part.backed)
+  (parts.filter fun p => !p.support).mapM (physicalObservation h)
+
+/-- One raw input supplies the returned root in version coordinates.
+Only the selected paths are copied into the earlier version. -/
+def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRegion)
+    (args : List (String × Option Int)) (base : Option Place) (parent capture : Option Held)
+    (refTy : Option σ.Ty) (old : Option Owned) (input : Option Held) : Option Held := do
+  let h ← capture
+  let w ← old
+  let ty ← refTy.bind σ.referent
+  let selected ← match h with
+    | .ref p => do w.at? (← src.versionPath base parent p)
+    | .range .. => src.contents base parent capture old
+    | _ => none
+  let ps ← row.places σ (fun x => (args.lookup x).join) ty h (some selected)
+  let some (.owned post) := input | none
+  let out ← ps.foldlM (fun (acc : Owned) p => do
+    let q ← src.versionPath base parent p
+    acc.setAt q (post.at? q)) w
+  return .owned out
+
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 079f469e2396537b
@@ -556,6 +708,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
         parent cap (tyOf src.ref) (some w) path
       (w.setAt q put).map Held.owned
+  | .ver (.region old src row) =>
+    src.applyRegion σ row (row.positions.map fun x => (x, contentIndex memo x))
+      (v.place src.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref)
+      (tyOf src.ref) (contentValue memo old) (v.own n.name)
   | .ver (.cond c chosen other) => if v.holds c then contentIn memo chosen else contentIn memo other
   | .ver (.joined j ins) =>
     match v.took j with
@@ -671,18 +827,6 @@ def sameHeld : Option Held → Option Held → Bool
 The descriptor stays symbolic. EFF-5 widens a position only when
 resolving the finite comparison region at an arrival. -/
 
-/-- A comparison path after evaluating the positions the call fixes. -/
-inductive ObservationStep where
-  | field (name : String)
-  | payload (variant field : String)
-  | index (z : Int)
-  | every
-  | group (selector : SRowSelection)
-  | measure (name : String)
-  | missing
-
-abbrev ObservationPath := List ObservationStep
-
 def Term.positionArithmetic (σ : StateSetting) (xs : List String) : Term → Bool
   | .lit .. => true
   | .name x => xs.contains x || (σ.constant x).isSome
@@ -721,17 +865,6 @@ def ReadUse.region (σ : StateSetting) (d : FormalReads) (req : Bool)
     if u.keepPosition σ d req t then ((eval t).map ObservationStep.index).getD .missing
     else .every
 
-def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationPath :=
-  let steps := fun (path : SPath) => path.map fun s => match s with
-    | .field f => ObservationStep.field f
-    | .payload v f => .payload v f
-    | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
-  steps r.path ++ (match r.selection with
-    | .whole => []
-    | .measure m => [.measure m]
-    | .all => [.every]
-    | sel => [.group sel]) ++ steps r.suffix
-
 /-- Entry-only selections participate in the contract footprint. They
 do not impose equality on the current version. -/
 def FormalReads.regions (σ : StateSetting) (d : FormalReads) (eval : Term → Option Int)
@@ -739,76 +872,6 @@ def FormalReads.regions (σ : StateSetting) (d : FormalReads) (eval : Term → O
   let clauses := fun (req : Bool) (uses : List ReadUse) =>
     (uses.filter fun u => includeEntry || u.selection == some false).map (ReadUse.region σ d req eval)
   d.rows.map (RowRegion.region eval) ++ clauses true d.requirements ++ clauses false d.postconditions
-
-/-- A terminal content or measure, or the support of a selection.
-Support records success and the layout or tag used at that step.
-Only a whole-value observation compares the whole subtree. -/
-structure ObservedPart where
-  path : Path
-  value : Option Owned := none
-  number : Option Int := none
-  support : Bool := false
-  typed : Bool := true
-  deriving DecidableEq
-
-def observePath (σ : StateSetting) (idx : String → Option Int) :
-    ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
-  | [], path, ty, w, projected =>
-    if projected then
-      match σ.element ty, w with
-      | some el, some a =>
-        (List.range a.partCount).map fun i =>
-          let v := a.at? [i]
-          { path := path ++ [i], value := v, typed := v.all fun x => typedHeld σ (.owned x) el }
-      | _, _ => [{ path, typed := false }]
-    else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
-  | step :: rest, path, ty, w, projected =>
-    let absent : ObservedPart := { path, support := true }
-    let under := fun (i : Nat) (el : σ.Ty) =>
-      observePath σ idx rest (path ++ [i]) el (w.bind fun x => x.at? [i]) false
-    let atIndex := fun (z : Int) =>
-      match w, σ.element ty with
-      | some a, some el =>
-        let slot := if projected then
-            if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
-          else σ.slot ty a z
-        match slot with
-        | some i => { absent with number := some (Int.ofNat i) } :: under i el
-        | none => [absent]
-      | _, _ => [absent]
-    match step with
-    | .missing => [{ absent with typed := false }]
-    | .field f =>
-      match σ.field ty f with
-      | some (i, el) => if w.isSome then under i el else [absent]
-      | none => [absent]
-    | .payload v f =>
-      let tag := w.bind Owned.tag?
-      let mark := { absent with number := tag.map Int.ofNat }
-      match σ.variants ty, σ.payloadField ty v f with
-      | some vs, some (i, el) =>
-        if tag.isSome && indexIn v vs == tag then mark :: under i el else [mark]
-      | _, _ => [mark]
-    | .measure m =>
-      if projected then
-        [{ absent with number := w.map fun a => Int.ofNat a.partCount, typed := m == "len" }]
-      else [{ path, number := w.bind (σ.measure ty m) }]
-    | .index z => atIndex z
-    | .every =>
-      let count := w.bind fun a =>
-        if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
-      { absent with number := count } ::
-        (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i)
-    | .group sel =>
-      let positions := w.bind fun a => match sel with
-        | .interval lo hi => do
-          let l ← idx lo
-          let h ← idx hi
-          if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-        | _ => σ.rowOffsets ty a sel idx
-      match positions with
-      | none => [{ absent with typed := false }]
-      | some offsets => offsets.flatMap fun i => atIndex (Int.ofNat i)
 
 /-- Private referent storage for the requested store version. -/
 def captureContents (s : Store) : Held → Option Owned
@@ -1096,7 +1159,7 @@ def write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver :
 root gets the new version under the condition that selects that target, and
 keeps its old version under the others. -/
 def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) : State σ :=
+    (ver : String) (region : Option RowRegion := none) : State σ :=
   targets.zipIdx.foldl (fun st (t, i) =>
     match st.rootVer t.root with
     | some old =>
@@ -1104,8 +1167,10 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
       | some ty =>
         let fresh := ver ++ "#" ++ toString i
         let chosen := ver ++ "?" ++ toString i
-        let update := if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
-          else Ver.slots old (st.rangeSource t.root ref) place w
+        let update := match region with
+          | some row => Ver.region old (st.rangeSource t.root ref) row
+          | none => if t.capture == .plain then st.writeVersion t.root old (t.path ++ place) w
+            else Ver.slots old (st.rangeSource t.root ref) place w
         let st := st.addNode fresh (.ver update) ty
         (st.addNode chosen (.ver (.cond t.cond fresh old)) ty).setRoot t.root chosen
       | none => st
