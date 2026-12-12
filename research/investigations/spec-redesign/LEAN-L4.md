@@ -3099,6 +3099,37 @@ the graph restriction. If only the delayed transfers lose agreement on
 emptying, check whether the existing restriction separates them from the
 immediate transfer and from the transcribed cases.
 
+On `09e491932`, [proof run 48998373981](https://github.com/Ming-Research/Whitefoot/actions/runs/48998373981/job/150708920551)
+failed just the two assertions that the waiting suffix still agreed after
+the first write. Function 1 disagreed at resume node 2 for `lostSame` and
+node 3 for `lostNext`. In both, the complete stack agreed before it, the
+outermost caller still agreed afterwards and both searches found a cover.
+The argument still named slot 0. Its type was still `u64`, but the slot
+held nothing and the temporary no longer fit. Both checks of fit recovered
+at the next write and the suffix agreed there. The guards on the full run
+and on the running frame's row passed. Moving the call after handoff
+(`handedOff`) or leaving the slot filled (`keptSlot`) kept agreement.
+`tailCallsTransfer` admitted the immediate handoff and all transcribed
+cases, excluding both delayed handoffs even when the write kept the slot.
+These are graphs of the model. [FN-10] already requires the handoff after
+the releases.
+
+#### A copied update target in a waiting frame (#1082)
+
+[OP-12] excludes a callee write to a prefix of the target. [EFF-5]
+includes a by-value copy as a read in the comparison. In the model,
+`argumentsApart` compares a consuming first argument with the other
+arguments and `refArgsApart` compares the reference effects. Can an
+update of a primitive payload pass its containing enum to a writer?
+Compare passing the same enum with passing a second enum. The writer
+replaces the word variant by a variant with an allocated window and
+restores the word before return. Use the same graph and values in both,
+without any self transfer. Check each complete run and its caller's
+state at the writes as above. Inspect the destination's release work
+and the waiting frame's `ownersLive`. If a premise already excludes the
+alias or the destination remains free of release work, this example
+does not justify extending the comparison.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks

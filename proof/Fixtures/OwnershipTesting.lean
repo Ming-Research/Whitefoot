@@ -865,15 +865,66 @@ def lostNext := waitingArgument .nextNode (empty 1)
 #eval expectEq "write after handoff" (waitingAt handedOff (2, 0)) (some (true, [(true, true)], []))
 #eval expectEq "write preserving the slot" (waitingAt keptSlot (2, 0)) (some (true, [(true, true)], []))
 #eval expectEq "write before handoff, same node" (waitingAt lostSame (2, 0))
-  (some (true, [(true, true)], []))
+  (some (true, [(true, true)], ["function 1 node 2"]))
 #eval expectEq "write before handoff, next node" (waitingAt lostNext (2, 0))
-  (some (true, [(true, true)], []))
+  (some (true, [(true, true)], ["function 1 node 3"]))
 #guard [lostSame, lostNext].all fun L =>
   let fullSlot := [true, true, true, true, true]
   let vacant := [true, false, false, true, true]
   argumentAtWrite L 0 == some (fullSlot, vacant) && argumentAtWrite L 1 == some (vacant, fullSlot) &&
     waitingAt L (2, 1) == some (false, [(true, true)], []) &&
     ((checkRun L).of "RowEventsAgree").isEmpty
+
+/-! ## A write above the destination of a copying update [OP-12, EFF-5] -/
+
+/-- The first variant owns a window allocation. The second holds the
+word whose value is copied into the update. -/
+def copiedDestination (name : String) : Lowered :=
+  let window := match full [.int 8 false 1] with
+    | .agg _ tag ps => Owned.agg true tag ps
+    | v => v
+  let writeNode := fun v next => nd [.assign (via "p") (.leaf (lit v)), .scopeExit []] [next]
+  { prog := [{
+      locals := [("x", "Either", .own), ("y", "Either", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit eitherWord)), .init "y" (.leaf (lit eitherWord))] [1],
+        nd [.update (at_ "x" [.payload 1 0]) 1 [.ref (B name)] [B name]] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "Either", .ref)], result := some "u64",
+      row := [rowWrites "p"],
+      nodes := [
+        writeNode (strct [window]) 1,
+        writeNode eitherWord 2,
+        nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+def destinationAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) := do
+  let (m, f, .ok store _ _) ← stepAt L (1, j) | none
+  let (st, _) ← rootFrame m
+  let [_, g] := st.frames | none
+  let d ← f.dest
+  guard (d == (Place.binding g.act "x").below [0])
+  let b ← L.prog[g.point.1]?
+  let some a ← (analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]? | none
+  let inspect := fun (s : Store) =>
+    [(s.get? d).any Held.releaseWork, ownersLive s b g.act [d] [] a, ownersLive s b g.act [] [] a,
+     fitsIn cells s b g.act [d] a]
+  return (inspect m.store, inspect store)
+
+def siblingDestination := copiedDestination "y"
+def coveredDestination := copiedDestination "x"
+
+#guard runPremises siblingDestination && cleanRun siblingDestination
+#guard runPremises coveredDestination && (checkRun coveredDestination).releasedOnce &&
+  tailCallsTransfer coveredDestination.prog && ((checkRun coveredDestination).of "RowEventsAgree").isEmpty
+#eval expectEq "write beside the pending word" (waitingAt siblingDestination (1, 0))
+  (some (true, [(true, true)], []))
+#eval expectEq "write above the pending word" (waitingAt coveredDestination (1, 0))
+  (some (true, [(true, true)], []))
+#eval expectEq "ownership at the pending word" (destinationAtWrite coveredDestination 0)
+  (some ([false, true, true, true], [true, false, true, true]))
+#eval expectEq "ownership at restoration" (destinationAtWrite coveredDestination 1)
+  (some ([true, false, true, true], [false, true, true, true]))
 
 /-! ## Release at termination (STOR-3, EXEC-2)
 
