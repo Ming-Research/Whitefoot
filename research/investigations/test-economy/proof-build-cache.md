@@ -587,3 +587,28 @@ and the module graph omits some jobs. The comparison tested a single
 parallelism level. Neither the percentages nor the threshold guarantee a
 wall time as the proof grows. A timing from the build being judged would
 let a slowdown help select its own larger budget.
+
+### Replay with the implemented classifier
+
+[The implementation replay](https://github.com/Ming-Research/Whitefoot/actions/runs/48965118538/job/150603023649)
+at `7c4f91d6e` on 2026-12-12 used four processors of a Xeon Platinum 8573C.
+It rebuilt the same seed revision over a newer cache, then gave each of the
+three cases a fresh copy of that seed. The probe ran the driver's build stage
+and judged the budget record as a push to main. All three Lake builds passed.
+
+| Case | Estimated rebuild / full (s) | Predicted / timed modules | Wall / budget (s) | Budget verdict |
+| --- | --- | --- | --- | --- |
+| Ordinary | 37.979 / 199.756 | 48 / 48 | 45.72 / 100 | pass |
+| Item 875 | 121.111 / 202.416 | 74 / 85 | 126.84 / 235 | pass |
+| Delay | 37.979 / 199.756 | 48 / 48 | 150.53 / 100 | fail |
+
+The two controls had identical estimates and used the cached budget. Item 875
+used the cold budget under `proof-build-cached-wide`. Lake again built eleven
+additional modules for item 875 and built every predicted module in all three
+cases. The probe reported the difference after the build.
+
+On the ordinary case's restored directory, eleven paired invocations of the
+classifier alternated the old and new code. The median rose from 48.69 ms
+(47.98–49.96 ms) to 53.71 ms (52.65–55.25 ms), with a median paired difference
+of 5.03 ms. This times the classifier process, including its input reads and
+processor query, apart from cleanup and Lake execution.
