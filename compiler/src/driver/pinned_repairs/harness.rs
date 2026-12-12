@@ -51,6 +51,15 @@ fn contradictory_successes_under(
 }
 
 #[test]
+fn nodrop_private_repair_example() {
+    let pair = super::module_kind_pairs::MODULE_KIND_PAIRS
+        .iter()
+        .find(|p| p.name == "prov6-nodrop-owner-with-private-field")
+        .expect("module pair");
+    super::module_pairs::check_module_pair(pair).unwrap_or_else(|why| panic!("{why}"));
+}
+
+#[test]
 fn nodrop_repair_examples() {
     let examples: Vec<_> = all_pairs()
         .filter(|p| p.name.starts_with("prov6-neg-nodrop-") && p.name.ends_with("-move.wf"))

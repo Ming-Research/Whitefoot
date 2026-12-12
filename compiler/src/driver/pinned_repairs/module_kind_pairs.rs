@@ -7,7 +7,36 @@
 //! with no conformance case rejects a probe: the records of the accepted
 //! program `mod1-pos-ordered-graph-and-entries` it replaces.
 
-use super::module_pairs::ModulePair;
+use super::module_pairs::{ModulePair, Replacement};
+
+// [PROV-6] The client may name the projected field, but only the
+// declaring module can name both fields in a destructuring.
+const GUARDED_INTERFACE: Replacement = (
+    "data/module.wfm",
+    br#"public nodrop struct Pair {
+  public left: Box<u64>;
+  right: u8;
+}
+
+public fn make() -> pair: Pair pure doc "Builds a pair.";
+
+public fn take(pair: Pair) -> result: Box<u64> pure doc "Consumes the pair and returns its left field.";
+"#,
+);
+
+const GUARDED_IMPLEMENTATION: Replacement = (
+    "data/pair.wf",
+    br#"fn make() -> pair: Pair pure {
+  let page = box_new::<u64>(value: 1_u64);
+  return Pair(left: move page, right: 2_u8);
+}
+
+fn take(pair: Pair) -> result: Box<u64> pure {
+  let Pair(left: taken, ..) = move pair;
+  return move taken;
+}
+"#,
+);
 
 /// The graph of the bound-package programs when its dependencies are right.
 const BOUND_GRAPH: &[u8] = b"package halo = \"halo\";
@@ -68,6 +97,43 @@ entry quiet = pkg::nowhere::quiet {
 ";
 
 pub(super) const MODULE_KIND_PAIRS: &[ModulePair] = &[
+    ModulePair {
+        name: "prov6-nodrop-owner-with-private-field",
+        case: "mod5-neg-private-field-selection",
+        rejected: &[
+            GUARDED_INTERFACE,
+            GUARDED_IMPLEMENTATION,
+            ("main.wf", br#"alias ExitStatus = std::process::ExitStatus;
+alias data = pkg::data;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  let pair = data::make();
+  let taken = move pair.left;
+  return exit_status(code: 0_u8);
+}
+"#),
+        ],
+        library: &[],
+        rule: "PROV-6",
+        sentences: &[
+            "\n  mechanical_fix: move the nodrop value whole into a consuming function provided by its module\n",
+        ],
+        repaired: &[&[
+            GUARDED_INTERFACE,
+            GUARDED_IMPLEMENTATION,
+            ("main.wf", br#"alias ExitStatus = std::process::ExitStatus;
+alias data = pkg::data;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  let pair = data::make();
+  let taken = data::take(pair: move pair);
+  return exit_status(code: 0_u8);
+}
+"#),
+        ]],
+    },
     ModulePair {
         name: "mod1-neg-self-dependency",
         case: "mod1-neg-self-dependency",
