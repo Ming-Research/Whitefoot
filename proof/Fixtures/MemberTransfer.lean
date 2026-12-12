@@ -830,4 +830,266 @@ theorem Ready.facts {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     · intro _ h; cases h
     · intro _ _ _ h; cases h
 
+theorem Ready.names {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
+    {store : Store} {evs : List RowEvent} {ctl : Control Point}
+    (h : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
+    execRow st.reach (Code.rowAt code f.point f.act).checkCopyNames m.store [] =
+      .ok store evs ctl := by
+  rw [← h]
+  cases ready with
+  | create | x | y | host | done => rfl
+  | share =>
+    change execRow {} (.read A (fun h => (match h with
+      | .owned (.handle o) => Row.finish (.share o B Point.launch)
+      | _ => .outside "expected a handle").checkCopyNames)) made.store [] = _
+    rw [execRow, share_row]
+    rfl
+  | launch =>
+    change execRow {} (.consume B (fun h =>
+      (Row.finish (.overlap (entries h) [] Point.done)).checkCopyNames)) shared.store [] = _
+    rw [execRow, launch_row]
+    rfl
+
+theorem no_starts : StartArgsAreValues code := by
+  intro pt act r s s' acc entry args dest next h
+  cases pt with
+  | share =>
+    change execRow r (.read A (fun
+      | .owned (.handle o) => .finish (.share o B Point.launch)
+      | _ => .outside "expected a handle")) s [] = _ at h
+    rw [execRow] at h
+    split at h
+    · rename_i value _ _
+      split at h <;> cases h
+    · cases h
+  | launch =>
+    change execRow r (.consume B fun h => .finish (.overlap (entries h) [] .done)) s [] = _ at h
+    rw [execRow] at h
+    split at h <;> cases h
+  | create | releaseA | releaseH | host | done => cases h
+
+theorem reachable_row {m : M} {st : S} {f : Frame Point} {fs : List (Frame Point)}
+    (reach : Reaches code env initial m) (mem : st ∈ m.strands)
+    (run : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs) :
+    Ready m st f := by
+  obtain ⟨i, rfl⟩ := on_graph reach .initial rfl
+  exact (actual_rows i _ mem).2 run pending f fs frames
+
+theorem modes {m : M} {st : S} (reach : Reaches code env initial m) (mem : st ∈ m.strands) :
+    st.mode = .run ∨ st = waiting := by
+  obtain ⟨i, rfl⟩ := on_graph reach .initial rfl
+  exact (actual_rows i _ mem).1
+
+theorem locality (m : M) : RowsStayLocalIn code env m := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro n st f fs store evs ctl took mem run pending frames row
+    exact ((reachable_row took.1 mem run pending frames).facts row).2.1
+  · intro n st dest next took mem mode
+    rcases modes took.1 mem with r | rfl
+    · rw [r] at mode; cases mode
+    · cases mode
+  · intro n st f fs o h seen next p took mem mode
+    rcases modes took.1 mem with r | rfl
+    · rw [r] at mode; cases mode
+    · cases mode
+  · intro n st f fs o h seen next b reads pass mem mode
+    rcases modes pass.1 mem with r | rfl
+    · rw [r] at mode; cases mode
+    · cases mode
+
+theorem sitesFaithful (m : M) : SitesFaithfulIn code pathJudges view den env m := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro n st f fs store evs es cells next pass mem run pending frames row
+    have fact := (reachable_row pass.1 mem run pending frames).facts row
+    obtain ⟨_, _, rfl, rfl⟩ := fact.2.2.2.2 es cells next rfl
+    refine ⟨rfl, fun i => ?_, ?_⟩
+    · change false = decide (i < 0)
+      simp
+    · intro i cl lookup
+      simp at lookup
+  · intro n st f fs store evs ctl s k pass mem run pending frames row waits
+    have fact := (reachable_row pass.1 mem run pending frames).facts row
+    rw [fact.1] at waits
+    contradiction
+  · intro n pass
+    obtain ⟨i, rfl⟩ := on_graph pass.1 .initial rfl
+    cases i <;> rfl
+
+theorem cellsLawful (m : M) : CellsLawfulIn code types env m := by
+  intro n st f fs store evs es cells next cl pass mem run pending frames row
+  have fact := (reachable_row pass.1 mem run pending frames).facts row
+  obtain ⟨_, _, _, rfl⟩ := fact.2.2.2.2 es cells next rfl
+  simp
+
+/-! ## Obligations on every isolated prefix -/
+
+def SoloFacts (s : StrandId) (m : M) : Prop :=
+  (∀ why, stepStrand code env.solo m s ≠ .stop (.stuck why)) ∧
+  SoloRow code env m s ∧ CopyNamesApart code m s ∧ CoveredIn view den m
+
+theorem soloFactsOf {s : StrandId} {m : M} {st : S}
+    (current : m.strand? s = some st) (ready : ReadyAt m st)
+    (safe : ∀ why, stepStrand code env.solo m s ≠ .stop (.stuck why))
+    (cover : CoveredIn view den m) : SoloFacts s m := by
+  have id : st.id = s := by
+    unfold Machine.strand? at current
+    simpa using List.find?_some current
+  refine ⟨safe, ?_, ?_, cover⟩
+  · intro t f fs store evs ctl lookup run pending frames row
+    have same := Option.some.inj (lookup.symm.trans current)
+    subst t
+    have facts := (ready run pending f fs frames).facts row
+    exact ⟨facts.1, facts.2.1, id ▸ facts.2.2.1, facts.2.2.2.1⟩
+  · intro t f fs store evs ctl lookup run pending frames row
+    have same := Option.some.inj (lookup.symm.trans current)
+    subst t
+    exact (ready run pending f fs frames).names row
+
+theorem defined_of_step {s : StrandId} {m n : M} (step : stepBy code env.solo m s = some n)
+    (why : String) : stepStrand code env.solo m s ≠ .stop (.stuck why) := by
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  rw [raw]
+  simp
+
+theorem finished (s : StrandId) (m : M) (st : S) (current : m.strand? s = some st)
+    (done : st.completed = true) (empty : st.frames = []) (running : m.ended = none)
+    (cover : CoveredIn view den m) : SoloFacts s m := by
+  refine soloFactsOf current ?_ ?_ cover
+  · intro _ _ f fs frames
+    rw [empty] at frames
+    cases frames
+  · intro why
+    simp [stepStrand, running, current, done]
+
+theorem all_solo {s : StrandId} {k : MemberKey} {n : M} (member : (s, k) ∈ members)
+    (path : Alone s launched n) : SoloFacts s n := by
+  simp only [members, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with pair | pair
+  · cases pair
+    have states := soloX path
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at states
+    rcases states with rfl | rfl | rfl | rfl | rfl
+    · exact soloFactsOf (st := xStart) rfl (actual_rows .launched xStart
+        (List.mem_cons_of_mem _ List.mem_cons_self)).2 (defined_of_step (n := queuedA) rfl)
+        (covered rfl rfl)
+    · exact soloFactsOf (st := xQueued) rfl (fun _ h => nomatch h)
+        (defined_of_step (n := releasedA) rfl) (covered rfl rfl)
+    · exact soloFactsOf (st := xReleased) rfl (fun _ _ _ _ eq => by cases eq; exact Ready.host)
+        (defined_of_step (n := outcome releasedA X) rfl) (covered rfl rfl)
+    · exact soloFactsOf (st := child X .done 3) rfl (fun _ _ _ _ eq => by cases eq; exact Ready.done)
+        (defined_of_step (n := returned releasedA X) rfl) (covered rfl rfl)
+    · exact finished X _ { id := X, frames := [], completed := true, member := true, steps := 4 }
+        rfl rfl rfl rfl (covered rfl rfl)
+  · cases pair
+    have states := soloY path
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at states
+    rcases states with rfl | rfl | rfl | rfl | rfl
+    · exact soloFactsOf (st := yStart) rfl (fun _ _ _ _ eq => by cases eq; exact Ready.y)
+        (defined_of_step (n := queuedH) rfl) (covered rfl rfl)
+    · exact soloFactsOf (st := yQueued) rfl (fun _ h => nomatch h)
+        (defined_of_step (n := releasedH) rfl) (covered rfl rfl)
+    · exact soloFactsOf (st := yReleased) rfl (fun _ _ _ _ eq => by cases eq; exact Ready.host)
+        (defined_of_step (n := outcome releasedH Y) rfl) (covered rfl rfl)
+    · exact soloFactsOf (st := child Y .done 3) rfl (fun _ _ _ _ eq => by cases eq; exact Ready.done)
+        (defined_of_step (n := returned releasedH Y) rfl) (covered rfl rfl)
+    · exact finished Y _ { id := Y, frames := [], completed := true, member := true, steps := 4 }
+        rfl rfl rfl rfl (covered rfl rfl)
+
+theorem obligations (m : M) : ObligationsSound code pathJudges view den env m := by
+  intro s k start launch _ n path
+  obtain ⟨rfl, member⟩ := only_launch launch
+  obtain ⟨safe, rows, names, cover⟩ := all_solo member path
+  exact ⟨safe, rows, names, soloCover cover⟩
+
+/-! ## The single taken site and the two endpoints -/
+
+theorem site_shape {m : M} {b : MemberSite Point} (launch : b.Occurs code env m) :
+    b.cells = [] ∧ b.start = launched := by
+  obtain ⟨reach, here, run, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, _⟩ := launch
+  have mem := List.mem_of_find?_eq_some here
+  have fact := (reachable_row reach mem run pending frames).facts row
+  obtain ⟨machine, strand, _, cells⟩ := fact.2.2.2.2 _ _ _ rfl
+  rw [machine, strand] at step
+  exact ⟨cells, Option.some.inj (step.symm.trans launch_step)⟩
+
+theorem copy_start {b : MemberSite Point} {s : StrandId} {store : Store}
+    (cells : b.cells = []) (start : b.CopyStarts types s store) : store = b.start.store := by
+  rcases start.1 with eq | ⟨init, eq⟩
+  · exact eq
+  · rw [cells] at eq
+    exact eq
+
+theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m) :
+    b.Targets view den types ∧ b.Contributions code env types := by
+  obtain ⟨cells, start⟩ := site_shape launch
+  constructor
+  · simp [MemberSite.Targets, cells]
+  · intro s k mem _
+    rw [start] at mem
+    refine ⟨?_, ⟨.inl rfl, ?_⟩, ?_⟩
+    · simp [cells]
+    · simp [cells]
+    intro a t ca ct u path
+    have sa := copy_start cells ca
+    have st := copy_start cells ct
+    subst a t
+    have alone : Alone s launched u := by
+      rw [start] at path
+      exact path
+    have facts := all_solo mem alone
+    exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
+      by simp [cells], by simp [cells]⟩
+
+theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
+    MemberFacts code env pathJudges view den types m := by
+  refine {
+    separation := ?_
+    obligations := obligations m
+    permitted := fun _ _ _ => rfl
+    values := no_starts
+    inexhaustible := fun _ _ => rfl
+    reached := .step _ made _ [] rfl (.step _ shared _ [] share_step
+      (.step _ launched _ [] launch_step path))
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
+    lawful := cellsLawful m
+    names := ?_
+    sites := site_facts
+    resources := ?_
+  }
+  · intro _ _ _ _ _ _ _ _ _ empty
+    cases empty
+  · intro n pass
+    obtain ⟨i, rfl⟩ := on_graph pass.1 .initial rfl
+    exact counted i
+  · intro n s took st f fs store evs ctl here run pending frames row
+    exact (reachable_row took.1 (List.mem_of_find?_eq_some here) run pending frames).names row
+  · intro n pass
+    obtain ⟨i, rfl⟩ := on_graph pass.1 .initial rfl
+    exact resources i
+
+theorem beforeFacts : MemberFacts code env pathJudges view den types dead :=
+  facts toDead coverage_before
+
+theorem afterFacts : MemberFacts code env pathJudges view den types consumed :=
+  facts (toDead.tail committed) coverage_after
+
+/-- The actual step is defined. It is the required comparison after that
+very step that fails. -/
+theorem refutes_transfer : ¬ MemberStepTransfers := by
+  intro transfer
+  have raw := transfer Program Point Path' code env pathJudges view den types dead beforeFacts
+    Y yKey yDead launched releasedH (List.mem_cons_of_mem _ List.mem_cons_self)
+    rfl rfl beforePosition rfl prospective
+  obtain ⟨st, cmp⟩ := raw.preserved committed
+  rcases cmp with ⟨start, n, pos⟩ | ⟨_, _, _, wait⟩
+  · obtain ⟨t, here, ctrl, agree⟩ := pos.control
+    obtain ⟨p, selected, outside, differ⟩ :=
+      mismatch pos.birth pos.alone pos.strand pos.id pos.counts here ctrl
+    exact differ (agree p selected outside)
+  · exact no_wait wait
+
+#print axioms beforeFacts
+#print axioms afterFacts
+#print axioms refutes_transfer
+
 end Probe.MemberTransfer
