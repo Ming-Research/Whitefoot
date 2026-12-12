@@ -3070,17 +3070,19 @@ def rebindRecord (L : Lowered) : Option Bool := do
 
 /-! ### Two bindings of one reference in a row
 
-Each formation records the path it selects [REF-1]. All three rows end
+Each formation records the path it selects [REF-1]. All these rows end
 with `r = &y`, so checking the final store alone cannot tell them apart. -/
 
-def twiceInRow : Lowered :=
+def bindThenY (first : String) : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
-        nd [.formRef "r" (B "x"), .formRef "r" (B "y")] [2],
+        nd [.formRef "r" (B first), .formRef "r" (B "y")] [2],
         nd [.scopeExit [["x", "y", "r"]]] [3],
         nd [retStatus 0] []] }] }
+
+def twiceInRow : Lowered := bindThenY "x"
 
 def wrongFirstBinding : Lowered :=
   { twiceInRow with
@@ -3088,11 +3090,13 @@ def wrongFirstBinding : Lowered :=
       | .write p _ (.write q v next) => .write p v (.write q v next)
       | row => row)] }
 
-def missingFirstBinding : Lowered :=
-  { twiceInRow with
+def omitFirstBinding (L : Lowered) : Lowered :=
+  { L with
     patch := [((0, 1), fun
       | .write p _ next => .write p (.owned (u 0)) next
       | row => row)] }
+
+def missingFirstBinding : Lowered := omitFirstBinding twiceInRow
 
 /-- Check the actual row's binding records and the reference left in `r`. -/
 def bindingSequence (L : Lowered) (names : List String) : Bool :=
@@ -3114,6 +3118,18 @@ def bindingSequence (L : Lowered) (names : List String) : Bool :=
 #eval expectEq "wrong first binding in one row" (firstUnrealized wrongFirstBinding)
   (some "function 0 node 1: what it leaves")
 #eval expectEq "missing first binding in one row" (firstUnrealized missingFirstBinding)
+  (some "function 0 node 1: what it leaves")
+
+/- Both formations select `y`. With the first record missing, the one
+pair that `zip` still compares agrees, so the record count matters. -/
+def twiceToY : Lowered := bindThenY "y"
+def missingRepeatedBinding : Lowered := omitFirstBinding twiceToY
+
+#guard premisesHold twiceToY && bindingSequence twiceToY ["y", "y"]
+#guard premisesHold missingRepeatedBinding && bindingSequence missingRepeatedBinding ["y"]
+#guard (let r := checkRun twiceToY
+        r.exit == some 0 && realizedThroughout r && (r.of "RowEventsAgree").isEmpty)
+#eval expectEq "missing first binding to the same target" (firstUnrealized missingRepeatedBinding)
   (some "function 0 node 1: what it leaves")
 
 /-! ### An undeclared owner introduced on a return row
