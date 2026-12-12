@@ -37,6 +37,39 @@ fn assert_accepted(source: &str, rule_set: RuleSet) {
     }
 }
 
+// [REF-1, REF-2] On the third pass the first element of the new range
+// replaces the parent of the field selected in the previous pass.
+const STALE_TARGET: &str =
+    include_str!("../../../../tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf");
+
+fn check_saved_projection(rules: RuleSet) {
+    let (failure, at) = rejected(STALE_TARGET, rules);
+    assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
+    assert_eq!(at, "y^", "{failure}");
+}
+
+#[test]
+fn active_rejects_a_stale_projection_on_a_new_loop_root() {
+    check_saved_projection(RuleSet::Active);
+}
+
+#[test]
+fn draft_rejects_a_stale_projection_on_a_new_loop_root() {
+    check_saved_projection(RuleSet::Draft);
+}
+
+#[test]
+fn reading_the_projection_before_replacing_the_parent_is_valid() {
+    let early = STALE_TARGET.replace(
+        "    set x^[0_u64] = replacement;\n    let observed = y^;",
+        "    let observed = y^;\n    set x^[0_u64] = replacement;",
+    );
+    assert_ne!(early, STALE_TARGET);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&early, rules);
+    }
+}
+
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
