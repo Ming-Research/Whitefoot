@@ -977,34 +977,13 @@ when its preceding write puts back the right word. -/
 
 A caller's argument `w[0]` is selected through the ring's `head` and `cap`
 words, which lie beside the selected slot. The probes ask which premise
-keeps a callee from writing such a word while the argument is in use. -/
+keeps a callee from writing such a word while the argument is in use. A
+`writes` entry on a word is judged apart from the slot. A take, the one
+event that writes a word, needs an entry the judgment does not separate. -/
 namespace DescriptorBeside
 
 def fullRing : Owned := storage 2 2 0 [some (u 1), some (u 2)]
 def slotArg : RPlace T := at_ "w" [.index "Ring<u64>" 0]
-
-/-- `r = &w[0]`, then the head word assigned `head` through a field step. -/
-def fieldHeadSet (head : Nat) : Lowered :=
-  { prog := [{
-      locals := [("w", "Ring<u64>", .own), ("r", "u64", .ref)],
-      nodes := [
-        nd [.init "w" (.leaf (lit fullRing))] [1],
-        nd [.formRef "r" slotArg] [2],
-        nd [.assign (at_ "w" [.field Layout.head]) (.leaf (lit (u head))), .scopeExit []] [3],
-        nd [.scopeExit [["w", "r"]]] [4],
-        nd [retStatus 0] []] }] }
-
-def fieldHeadWrite : Lowered := fieldHeadSet 1
-
-/-- The same assignment with no reference into the ring. -/
-def fieldHeadAlone : Lowered :=
-  { prog := [{
-      locals := [("w", "Ring<u64>", .own)],
-      nodes := [
-        nd [.init "w" (.leaf (lit fullRing))] [1],
-        nd [.assign (at_ "w" [.field Layout.head]) (.leaf (lit (u 1))), .scopeExit []] [2],
-        nd [.scopeExit [["w"]]] [3],
-        nd [retStatus 0] []] }] }
 
 /-- The caller forms `r = &w[0]`, then calls function 1 with `args`,
 recording `writes` as the call's written paths. -/
@@ -1019,13 +998,6 @@ def callWith (args : List (Arg T)) (writes : List (RPlace T)) (callee : Body T) 
         nd [retStatus 0] []] }, callee] }
 
 def wordOf (m : Nat) : RPlace T := at_ "w" [.measure m]
-
-/-- The callee assigns 1 to the head word through a field step of `p`. -/
-def headByField : Body T :=
-  { params := [("p", "Ring<u64>", .ref)], row := [rowWrites "p" [.field Layout.head]],
-    nodes := [
-      nd [.assign (via "p" [.field Layout.head]) (.leaf (lit (u 1))), .scopeExit []] [1],
-      nd [retUnit] []] }
 
 /-- The callee writes its second parameter only, under a row whose entry
 for the first is `first`. -/
@@ -1053,17 +1025,9 @@ def probe (L : Lowered) : Bool × List String × Bool × Bool :=
   let r := checkRun L
   (judgedPremisesHold L, premisesMissed L, realizedThroughout r, (r.of "FrameAgrees").isEmpty)
 
-#eval expectEq "a head word assigned through a field step in one frame"
-  (probe fieldHeadWrite) (true, [], true, false)
-#eval expectEq "the head word assigned its own value while the slot reference is held"
-  (probe (fieldHeadSet 0)) (true, [], true, true)
-#eval expectEq "the head word assigned with no reference into the ring"
-  (probe fieldHeadAlone) (true, [], true, true)
-#eval expectEq "a head word assigned through a field step by a callee"
-  (probe (callWith [.ref (B "w")] [at_ "w" [.field Layout.head]] headByField)) (true, [], true, false)
-#eval expectEq "a field entry beside the slot argument"
-  (premisesMissed (callWith [.ref (B "w"), .ref slotArg] [at_ "w" [.field Layout.head], slotArg]
-    (writesSecond (rowWrites "p" [.field Layout.head])))) ["refArgsApart"]
+#eval expectEq "a field entry beside the slot argument is not judged apart"
+  ((premisesMissed (callWith [.ref (B "w"), .ref slotArg] [at_ "w" [.field Layout.head], slotArg]
+    (writesSecond (rowWrites "p" [.field Layout.head])))).contains "refArgsApart") true
 #eval expectEq "a measure entry beside the slot argument, never written"
   (probe (callWith [.ref (B "w"), .ref slotArg] [wordOf Layout.head, slotArg]
     (writesSecond (rowWrites "p" [.measure Layout.head])))) (true, [], true, true)

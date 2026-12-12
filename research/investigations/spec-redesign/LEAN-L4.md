@@ -3573,20 +3573,19 @@ selection are the three words of a base, which are siblings of its slots.
 On `42ec68e24`, [run 49017948043](https://github.com/Ming-Research/Whitefoot/actions/runs/49017948043)
 passed the check `proof`, which builds the fixtures and fails on a failed
 `expectEq` as the runs above did. `DescriptorBeside` in
-`proof/Fixtures/OwnershipTesting.lean` holds the instances. Each row gives
+`proof/Fixtures/OwnershipTesting.lean` holds the instances, each the call
+`f(&w, &w[0])` of a ring and its slot. The second row gives
 `judgedPremisesHold`, `premisesMissed`, `realizedThroughout` and whether
-the frame report is empty, or the premises missed alone.
+the frame report is empty.
 
-| Instance | Result |
+| Rows of `f` | Result |
 | --- | --- |
-| `head` assigned through a field step in one frame, with `r = &w[0]` held | `(true, [], true, false)` |
-| The same write by a callee given `&w`, its row `writes(p.field(head))` | `(true, [], true, false)` |
-| `f(&w, &w[0])`, rows `writes(p.field(head))`, `writes(q)` | misses `refArgsApart` |
-| `f(&w, &w[0])`, rows `writes(p.measure(head))`, `writes(q)`, the word never written | `(true, [], true, true)` |
-| The same call with a `pop` through `p`, the row naming the three words and `writes(p.len)` | misses `rowsCover` |
+| `writes(p.field(head))`, `writes(q)` | misses `refArgsApart` |
+| `writes(p.measure(head))`, `writes(q)`, the word never written | `(true, [], true, true)` |
+| A `pop` through `p`, the row naming the three words and `writes(p.len)` | misses `rowsCover` |
 | The same `pop` under `writes(p)` | misses `refArgsApart` |
 
-The fourth row is the one that bears on the lemma. A `writes` entry on a
+The second row is the one that bears on the lemma. A `writes` entry on a
 descriptor word beside a slot argument meets every premise, because
 `stepJudge` separates a measure below `Layout.slots` from a slot step. A
 write at that place would move the selection of `w[0]`, so "an edit under
@@ -3594,17 +3593,19 @@ a place the call declares written keeps each written path's selection" is
 not a consequence of the places alone. What keeps `CallAliasing` is that
 no event writes such a word by itself. In `evAccesses` only `pop` writes
 through a measure, and its consumption of `last` needs an entry at or
-above the window (fifth row), which the judgment does not separate from
-the slot (sixth row). A field step into the descriptor is not separated
-from a slot either (third row).
+above the window (third row), which the judgment does not separate from
+the slot (fourth row). A field step into the descriptor is not separated
+from a slot either (first row).
 
-The first two rows are outside this question and are reported apart. A
-field step that selects a descriptor word in an assignment's target
-passes the program and step checks, and the frame report then has a
-finding. Which conjunct fails was not isolated. A guess: the location of
-`r` no longer selects the slot it holds. `argsTyped` types a call's
-arguments only, and item 930's branch adds a field layout check to
-arguments and update targets, not to assignments.
+On that commit two more instances assigned `head` through a field step,
+in one frame and in a callee given `&w` alone, while the caller held
+`r = &w[0]`. Both gave `(true, [], true, false)`. On `51ad48c23`,
+[run 49020393655](https://github.com/Ming-Research/Whitefoot/actions/runs/49020393655)
+passed with two controls, each `(true, [], true, true)`: the word assigned
+its own value, and the assignment with no reference into the ring. So the
+finding needed both the changed word and the held reference. Main has
+since added `layoutTyped` to `callsTyped` (item 923's corrections), which
+asks a field step for a struct, and these instances were removed.
 
 So a proof in the current store needs more than the selection lemmas. It
 has to carry, for each live call, that no `writes` entry place of the
