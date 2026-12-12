@@ -1031,6 +1031,45 @@ which would fit (a guess: case i of
 source lines it is 24 % of the model. A raise or another handling is the
 owner's, asked in item 875.
 
+### Item 876's rendering checks
+
+Before the proof, the throwaway commit 5f00bf109 over 8449d81f8 ran the
+fixture's `checkRenderLexes` on every derived record of the overlay. Run
+48961607284 on 2026-12-12 visited all 3,362 cases. Of them 3,241 gave
+3,723 trees, all meeting the premises and none failing. The same run
+enumerated 598 pairs of positions in the 564 lowered rules with only
+nullable symbols between them. Of the 3,472 terminal pairs at those
+positions, counting repetitions, none failed `pairSafe`. The two closure
+checks and the check of each cut also passed. As in item 504's run,
+`proof-syntax` printed the counts as problems and exited 1.
+
+`RenderLexTables.lean` groups the exclusions by the two terminal
+predicates. For example a single dot requires IDENT or TYPEID on its
+right, and a numeric literal may precede a double dot but never a single
+one. For each nonterminal the certificate gives LAST and a mask of the
+terminals excluded immediately before any of its possible first
+terminals. The latter is computed from the first symbols of the literal
+FIRST table. The kernel checks both masks for closure under the rules.
+At each cut of a right side, the preceding symbol's LAST must be disjoint
+from the exclusions of the suffix, including those reached across a
+nullable prefix.
+
+Run 48962247720 on 2026-12-12 timed the commands containing
+`decide +kernel` with asynchronous elaboration off, in the throwaway
+commit 2eb30d71e. The table gives the first build (`proof-build-cached`).
+The timing command reported each time as an error, so the later stages
+rebuilt the module too.
+
+| Check | ms |
+| --- | ---: |
+| Terminal predicates equal the literals | 4,430 |
+| Nullable flags equal the FIRST table's | 143 |
+| Left masks for the exclusion classes | 693 |
+| Exclusions for each right terminal | 557 |
+| LAST closure | 4,030 |
+| Closure of first-terminal exclusions | 4,057 |
+| Disjointness at every cut | 6,223 |
+
 ### Item 877's proof
 
 `renderParseInverse_of` in `SyntaxProof/RenderInverse.lean` proves
