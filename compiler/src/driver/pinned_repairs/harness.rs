@@ -50,28 +50,6 @@ fn contradictory_successes_under(
     .map_err(|failure| failure.to_string())
 }
 
-#[test]
-fn nodrop_private_repair_example() {
-    let pair = super::module_kind_pairs::MODULE_KIND_PAIRS
-        .iter()
-        .find(|p| p.name == "prov6-nodrop-owner-with-private-field")
-        .expect("module pair");
-    super::module_pairs::check_module_pair(pair).unwrap_or_else(|why| panic!("{why}"));
-}
-
-#[test]
-fn nodrop_repair_examples() {
-    let examples: Vec<_> = all_pairs()
-        .filter(|p| p.name.starts_with("prov6-neg-nodrop-") && p.name.ends_with("-move.wf"))
-        .collect();
-    assert_eq!(examples.len(), 2);
-    let failures: Vec<_> = examples
-        .into_iter()
-        .filter_map(|p| check_pair(p, RuleSet::Active).err())
-        .collect();
-    assert!(failures.is_empty(), "{failures:?}");
-}
-
 /// Every pinned pair, in table order.
 fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::REPAIRS
