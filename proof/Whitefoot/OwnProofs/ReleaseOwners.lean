@@ -54,16 +54,6 @@ private theorem bindings {α : Type} (xs : List α) (f : α → Option (Loc Ty �
   obtain ⟨x, rfl⟩ := h i l t hi
   exact ⟨x, ⟨[], rfl, by simp⟩, t, hm⟩
 
-/-- The nested walk runs at the moved field's position. Its members and
-the siblings on either side account for the whole walk. -/
-private theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
-    a ∈ xs.take i ++ ys ++ xs.drop i ↔ a ∈ xs ∨ a ∈ ys := by
-  have h : a ∈ xs ↔ a ∈ xs.take i ∨ a ∈ xs.drop i := by
-    rw [← List.mem_append, List.take_append_drop]
-  simp only [List.mem_append]
-  rw [h]
-  grind
-
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
