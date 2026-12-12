@@ -229,9 +229,9 @@ compiler/build                  130        130        100        130         130
 # of it, part L2's change over main's build 39.5% to 43.5%
 # (research/investigations/test-economy/proof-build-cache.md, "The build's
 # time by how much a change rebuilds"). The label keeps the rows apart, so a
-# row is recomputed from the builds that belong to it. Each cell of both rows
-# is the larger of the cell it had and the rule above over the runs of item
-# 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
+# row is recomputed from the builds that belong to it. On 2026-12-08, each cell
+# of both rows was set to the larger of its previous value and the rule over
+# item 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
 # 48117684869; replays of main's merges: 48120587829, 48120560733,
 # 48120601423, 48120577487, 48120594526, 48120570217; the seconds are in
 # proof-build-rebuilds-2026-12-08.tsv beside that record), as follows.
@@ -243,20 +243,23 @@ compiler/build                  130        130        100        130         130
 # s on epyc-9v45 (170), 165.0 and 197.9 s on xeon-8573c (235) and 145.2 to
 # 147.0 s on xeon-6975p (165 by its own runs, 205 as an owner-added column,
 # which takes the larger of that and the row's largest class value);
-# epyc-7763 had no run and takes the row's largest, 235. Each class is short
-# of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74, epyc-9v45,
-# xeon-8573c, xeon-6975p, epyc-7763), and the cells are kept until it has 20
-# runs of main. epyc-7763's 235 s is 14 s above main's build from nothing on
-# that class at 7d2b357c2 (220.9 s, 225 modules, and the model has 253 now), so
-# a build from nothing there may exceed it (a guess: that class has had none
-# since); that is a raise for the owner. Item 912's control job built the
-# current model (253 modules) from nothing on two hosted machines of
-# xeon-8573c in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
+# epyc-7763 had no run and took the row's largest, 235. The classes were
+# short of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74,
+# epyc-9v45, xeon-8573c, xeon-6975p, epyc-7763). A regular recompute uses
+# 20 runs of main per class. epyc-7763's 235 s was 14 s above main's build
+# from nothing on that class at 7d2b357c2 (220.9 s, 225 modules). Item 912's
+# control job built the then-current model (253 modules) from nothing on
+# two xeon-8573c hosts in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
 # are not in the sample the cells were computed from, and 235 s is 12 s (5%)
 # above the slower, so a build from nothing on a slow machine of that class is
 # close to it; the rule over all five builds of that class gives 285 s
 # (research/investigations/test-economy/proof-build-cache.md, "The control
 # job").
+# On 2026-12-12 the owner provisionally raised epyc-9v45 from 170 to 270 s
+# after a 243.43 s build in the ordinary proof-stage sequence (48965303818),
+# and xeon-6975p from 205 to 290 s after two builds of main on one host
+# (251.93 and 257.32 s in 48963843126). The new largest Linux cell is 290 s.
+# See "Build budgets after the classifier change" in the same research record.
 #
 # `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
 # runs of a temporary workflow of item 806, after a leaf file or the module
@@ -303,7 +306,7 @@ compiler/build                  130        130        100        130         130
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     235        205        170        235         205         -      -
+proof-build                     235        205        270        235         290         -      -
 proof-build-cached              125        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -

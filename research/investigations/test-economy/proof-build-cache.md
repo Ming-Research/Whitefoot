@@ -770,3 +770,20 @@ rebuilt 168 of 298 modules on Xeon 8573C as a wide restore in
 rebuilt 53 of 298 on Xeon 6975P-C as a narrow restore in 49.51 s
 against 100 s. Both are within the existing limits, with no new
 reading for the two narrow cells considered by the owner.
+
+### Owner's decision for cold builds
+
+The owner chose the EPYC 9V45 increase from 170 to 270 s and the Xeon
+6975P-C increase from 205 to 290 s. The 9V45 reading was taken in the
+ordinary build stage. The 6975P-C readings repeat the same cold probe on
+one host. The owner kept the current values for EPYC 7763 and Xeon
+8573C, where the support came from the raw table-proof probes.
+
+The approved cold limits cover the three cited readings and both sides of
+the EPYC 9V45 paired probe. The unmapped-CPU fallback rises from 235 to
+290 s. The 8370C probe at 357.896 s still exceeds it, and the cold 7763
+and 8573C probe readings still exceed their 235 s cells. All wide restores
+in the ledger already fit their cold cells. The 56-stage replay therefore
+has the same four over-to-within changes and three remaining overruns
+reported above for the approved narrow change, with no newly over-budget
+builds. None of the regular proof runs in the ledger had a cold build.
