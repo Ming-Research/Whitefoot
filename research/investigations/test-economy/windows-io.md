@@ -394,13 +394,9 @@ Both budget verdicts passed with no overruns. The bounded-send stage was
 bounded-connect stage was 0.40 s slower and 0.04 s faster than the 44.82 s
 reference. Both stayed within their original stage limits.
 
-The maximum for the implemented group gives 265 s by the Windows rule.
-The focused jobs both landed on the same CPU model. Keep 315 s using the
-250.61 s result on the slower 7763 until the installed schedule is sampled
-on that model. The Rust build limit uses the 199.85 s maximum across the
-earlier comparison and the installed jobs, giving 250 s. The two focused
-jobs met five minutes from job creation. The earlier complete job samples
-measure the time through result upload.
+On the 9V74, the maximum for the implemented group gives 265 s by the
+Windows rule. Both jobs met five minutes from job creation. The 7763
+measurement below sets the initial group budget across the two models.
 
 The static check failed against the original workflow when it could not
 find the parallel step or its child records [48973185070](https://github.com/Ming-Research/Whitefoot/actions/runs/48973185070).
@@ -434,3 +430,27 @@ while the program chain finished successfully. It also checked that an
 owner interrupt kills a stage that ignores TERM and that a nested deadline
 preserves the completed native budget entry.
 [Windows run](https://github.com/Ming-Research/Whitefoot/actions/runs/48985986603/job/150669441391)
+
+### Windows timing after stage process isolation
+
+The Windows job checked out `8aab9e81c` on an EPYC 7763 with four Make
+workers. It ran the production steps, then ran the result job with only
+Windows as its dependency. The Windows job queued for 3 s and ran for
+309 s, completing 312 s after it was created. The result job queued for
+3 s and ran for 14 s. It uploaded `test-results` in 1 s and finished
+330 s after workflow creation, with 323 runner seconds used in total.
+The original reference on this model in run B used 521 runner seconds
+and took 525 s through result completion. Each layout used a different
+hosted runner.
+[Timing run](https://github.com/Ming-Research/Whitefoot/actions/runs/48990799415)
+
+Native image construction took 10.72 s. The native chain finished
+before the 193.58 s Rust build. The 33 passing program cases matched
+the reference by name, and the cases and driver links took 45.46 s
+and 21.14 s. Both chains exited zero. The 1 s budget verdict passed
+with zero overruns. The 260.82 s group gives an initial budget of
+330 s under the Windows rule. The Rust build maximum remains 199.85 s
+across the comparisons and implementation runs, giving 250 s.
+The Windows job missed the five-minute target by 12 s from job creation.
+The official workflow still needs to run from the candidate's definition
+with its own scope decision and full result dependencies.

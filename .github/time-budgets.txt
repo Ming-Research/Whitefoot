@@ -173,16 +173,14 @@ linux-runtime-tsan              15         15         15         15          15 
 # The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
 # comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
 # overrun").
-# The faster Rust build took at most 199.85 s, giving 250 s. The implemented
-# group took at most 210.56 s on EPYC 9V74 (265 s by the rule). The earlier
-# 7763 sample of 250.61 s included image construction. Keep 315 s until the
-# installed schedule is measured there (windows-io.md, "Implementation
-# validation, December 12, 2026").
+# The faster Rust build took at most 199.85 s, giving 250 s. The parallel
+# group took at most 260.82 s on EPYC 7763, giving 330 s (windows-io.md,
+# "Implementation validation, December 12, 2026").
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
 windows-host                    -          -          -          -           -           -      10
 windows-test-images             -          -          -          -           -           -      15
-windows-checks                  -          -          -          -           -           -      315
+windows-checks                  -          -          -          -           -           -      330
 windows-image-imports           -          -          -          -           -           -      10
 windows-sched-deque             -          -          -          -           -           -      10
 windows-sched-cpu-policy        -          -          -          -           -           -      10
