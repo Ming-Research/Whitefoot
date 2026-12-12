@@ -234,6 +234,10 @@ case "$MEASURE_PHASE" in
           python3 -I -B "$expansion/evidence.py" pilot "$tree/compiler/target/gate/whitefootc"
       fi
     done
+    # The harness prepares base and twin before candidate.
+    if [ -n "$expansion" ] && [ "$MEASURE_SIDE" = candidate ]; then
+      python3 -I -B "$expansion/evidence.py" check-preparation
+    fi
     ;;
 
   time)

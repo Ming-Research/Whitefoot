@@ -5,6 +5,8 @@ resolved, comparable keys here, including the phase and site on each edge.
 The timing harness has no way to check sets of requests or refusal witnesses.
 """
 
+import csv
+import io
 import json
 import os
 import subprocess
@@ -13,6 +15,11 @@ from copy import deepcopy
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
+
+
+SIDES = ("base", "twin", "candidate")
+PIECE = "expansion-pilot"
+HERE = Path(__file__).resolve().parent
 
 
 class Mismatch(ValueError):
@@ -118,6 +125,95 @@ def check_control(row):
     check_reading(row, ["proof_roots"])
 
 
+def slice_identity(run, base, candidate, first, rounds):
+    return {
+        "run": str(run), "base": base, "candidate": candidate,
+        "first": int(first), "rounds": int(rounds),
+        "piece": PIECE, "sha256": sha256((HERE / "pilot.wf").read_bytes()).hexdigest(),
+    }
+
+
+def current_slice():
+    return slice_identity(*(os.environ[name] for name in
+                            ("GITHUB_RUN_ID", "BASE", "COMMIT", "FIRST", "ROUNDS")))
+
+
+def check_csv(data, identity):
+    start = identity["first"]
+    expected = {(side, str(i), identity["piece"]) for side in SIDES
+                for i in range(start, start + identity["rounds"])}
+    seen = set()
+    reader = csv.DictReader(io.StringIO(data))
+    expect("CSV columns", reader.fieldnames, ["side", "round", "piece", "took", "wall"])
+    for row in reader:
+        key = row["side"], row["round"], row["piece"]
+        if key in seen:
+            raise Mismatch(f"duplicate timing {key}")
+        seen.add(key)
+        check_reading({k: float(row[k]) for k in ("took", "wall")}, ("took", "wall"))
+    same_members("timings", seen, expected)
+
+
+def read_records(files, identity):
+    # Preparation happens once per side, before the timed rounds start.
+    records = {}
+    for side in SIDES:
+        name = f"expansion-{side}.jsonl"
+        if name not in files:
+            raise Mismatch(f"missing file {name}")
+        for line in files[name].splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise Mismatch(f"invalid JSON in {name}") from error
+            for field, value in identity.items():
+                expect(field, row.get(field), value)
+            expect("side", row.get("side"), side)
+            expect("phase", row.get("phase"), "prepare")
+            expect("compiler", row.get("compiler"), identity["candidate" if side == "candidate" else "base"])
+            key = side, row["kind"]
+            if key in records:
+                raise Mismatch(f"duplicate record {key}")
+            records[key] = row
+    expected = {(side, kind) for side in SIDES for kind in ("self-test", "pilot")}
+    same_members("records", set(records), expected)
+    return records
+
+
+def check_pilot(records):
+    reference = records["base", "pilot"]
+    for side in SIDES:
+        report = records[side, "self-test"]
+        expect("self-test", report.get("test"), "pass")
+        expect("detected", report.get("detected"), list(negative_controls()))
+        expect("delivery controls", report.get("delivery"), list(delivery_controls()))
+        row = records[side, "pilot"]
+        expect("input", row.get("input"), "pilot.wf")
+        expect("source bytes", row.get("bytes"), (HERE / "pilot.wf").stat().st_size)
+        expect("verdict", row.get("verdict"), "exit 0\n")
+        expect("emission", row.get("emit_exit"), 0)
+        expect("definitions", row.get("definitions"), {"fork": 1, "leaf": 1})
+        expect("profile", row.get("profile"), "gate")
+        expect("cache", row.get("cache"), False)
+        if type(row.get("llvm_bytes")) is not int or row["llvm_bytes"] <= 0:
+            raise Mismatch("missing LLVM text")
+        digest = row.get("llvm_sha256", "")
+        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise Mismatch("invalid LLVM digest")
+        for field in ("llvm_bytes", "llvm_sha256", "core", "rustc"):
+            if not row.get(field):
+                raise Mismatch(f"absent {field}")
+            expect(field, row[field], reference[field])
+
+
+def verify_slice(directory, identity, *, downloaded):
+    files = {p.name: p.read_bytes() for p in directory.glob("expansion-*.jsonl")}
+    records = read_records(files, identity)
+    check_pilot(records)
+    if downloaded:
+        check_csv((directory / "measurement.csv").read_text(encoding="utf-8"), identity)
+
+
 def negative_controls():
     # A wrong reading must fail at the intended comparison. Each mutation
     # starts over so that an earlier failed comparison cannot hide another.
@@ -160,12 +256,62 @@ def negative_controls():
             raise Mismatch(f"missed control {label}")
 
 
+def delivery_controls():
+    # Reuse the first successful timing CSV. Its missing details are
+    # represented by synthetic headers here, never by measured values.
+    identity = slice_identity("example", "reference", "trial", 1, 6)
+    headers = {}
+    for side in SIDES:
+        fields = dict(identity, side=side, phase="prepare",
+                      compiler="trial" if side == "candidate" else "reference")
+        headers[f"expansion-{side}.jsonl"] = "".join(
+            json.dumps(dict(fields, kind=kind)) + "\n" for kind in ("self-test", "pilot"))
+    read_records(headers, identity)
+    name = "expansion-twin.jsonl"
+    first, last = headers[name].splitlines(keepends=True)
+    for label, replacement in (
+        ("missing file", None), ("records: missing", first), ("duplicate record", first + first + last),
+        ("invalid JSON", first + last[:-2]), ("side", headers["expansion-base.jsonl"]),
+        ("run", first + json.dumps(dict(json.loads(last), run="other"))),
+        ("compiler", first + json.dumps(dict(json.loads(last), compiler="trial"))),
+        ("sha256", first + json.dumps(dict(json.loads(last), sha256="other"))),
+    ):
+        changed = headers.copy()
+        if replacement is None:
+            del changed[name]
+        else:
+            changed[name] = replacement
+        try:
+            read_records(changed, identity)
+        except Mismatch as error:
+            if not str(error).startswith(label):
+                raise
+            yield str(error)
+        else:
+            raise Mismatch(f"missed delivery control {label}")
+
+    data = (HERE / "pilot-wall.csv").read_text(encoding="utf-8")
+    check_csv(data, identity)
+    lines = data.splitlines(keepends=True)
+    for label, changed in (("timings: missing", "".join(lines[:-1])),
+                           ("duplicate timing", data + lines[-1]),
+                           ("timings: missing", data.replace(PIECE, "other", 1))):
+        try:
+            check_csv(changed, identity)
+        except Mismatch as error:
+            if not str(error).startswith(label):
+                raise
+            yield str(error)
+        else:
+            raise Mismatch(f"missed timing control {label}")
+
+
 def self_test():
     # Each bad input must still fail for its own reason. A valid input must
     # also pass, so rejecting every reading cannot satisfy this test.
     detected = list(negative_controls())
     check_control(control())
-    return {"test": "pass", "detected": detected}
+    return {"test": "pass", "detected": detected, "delivery": list(delivery_controls())}
 
 
 def pilot(scratch, compiler):
@@ -208,5 +354,11 @@ if __name__ == "__main__":
         summarize(self_test())
     elif len(sys.argv) == 3 and sys.argv[1] == "pilot":
         summarize(pilot(Path(os.environ["MEASURE_SCRATCH"]), sys.argv[2]))
+    elif sys.argv[1:] == ["check-preparation"]:
+        verify_slice(Path(os.environ["MEASURE_SCRATCH"]).parent / "details",
+                     current_slice(), downloaded=False)
+    elif len(sys.argv) == 8 and sys.argv[1] == "check-download":
+        verify_slice(Path(sys.argv[2]), slice_identity(*sys.argv[3:]), downloaded=True)
     else:
-        raise SystemExit("usage: evidence.py self-test | pilot COMPILER")
+        raise SystemExit("usage: evidence.py self-test | pilot COMPILER | check-preparation"
+                         " | check-download DIR RUN BASE CANDIDATE FIRST ROUNDS")
