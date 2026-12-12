@@ -329,6 +329,700 @@ private theorem entry_reference [DecidableEq Ty] (tc : TypeCells Ty) (val : Valu
       simp [locHolds, locSelects, concretize, rootSel, hcopy, Held.base,
         Loc.boundedAt, Loc.known, boundedIn]
 
+/-! ## The bindings of the new frame -/
+
+private theorem param_decl {b : Body Ty} {x : String} {t : Ty} {mode : BindMode}
+    (hd : b.boundNames.Nodup) (hp : (x, t, mode) ∈ b.params) :
+    b.decl? x = some (t, mode) := by
+  unfold Body.boundNames at hd
+  have hn : (b.params.map Prod.fst).Nodup := (List.nodup_append.mp hd).1
+  unfold Body.decl?
+  clear hd
+  generalize b.params = ps at hn hp ⊢
+  induction ps with
+  | nil => cases hp
+  | cons p ps ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hp with he | hm
+    · subst p
+      simp [List.find?]
+    · have hne : p.1 ≠ x := by
+        intro he
+        apply hn.1
+        rw [he]
+        exact List.mem_map_of_mem hm
+      simpa [List.find?, hne] using ih hn.2 hm
+
+private theorem entry_live (b : Body Ty) (x : String) :
+    x ∈ (entryState b).live ↔ ∃ t, (x, t, BindMode.own) ∈ b.params := by
+  suffices ∀ (ps : List (String × Ty × BindMode)) (a : AState Ty),
+      x ∈ (ps.foldl (fun st (y, _, m) =>
+        match m with
+        | .own => st.bind y
+        | .ref => st.bindRef y [.path ⟨.refParam y, []⟩]) a).live ↔
+      x ∈ a.live ∨ ∃ t, (x, t, BindMode.own) ∈ ps by
+    simpa [entryState] using this b.params {}
+  intro ps
+  induction ps with
+  | nil => simp
+  | cons p ps ih =>
+    obtain ⟨y, u, mode⟩ := p
+    intro a
+    rw [List.foldl_cons, ih]
+    cases mode with
+    | ref => simp [AState.bindRef]
+    | own =>
+      have hb : x ∈ (a.bind y).live ↔ x ∈ a.live ∨ x = y := by
+        by_cases hy : y ∈ a.live <;> simp [AState.bind, hy] <;> grind
+      change x ∈ (a.bind y).live ∨ _ ↔ _
+      rw [hb]
+      constructor
+      · rintro ((hx | rfl) | ⟨t, ht⟩)
+        · exact .inl hx
+        · exact .inr ⟨u, List.mem_cons_self⟩
+        · exact .inr ⟨t, List.mem_cons_of_mem _ ht⟩
+      · rintro (hx | ⟨t, ht⟩)
+        · exact .inl (.inl hx)
+        rcases List.mem_cons.mp ht with he | hm
+        · cases he
+          exact .inl (.inr rfl)
+        · exact .inr ⟨t, hm⟩
+
+private theorem entry_holder {b : Body Ty} {h : Holder Ty}
+    (hh : h ∈ (entryState b).holders) :
+    ∃ x t, (x, t, BindMode.ref) ∈ b.params ∧
+      h = { name := x, targets := [.path ⟨.refParam x, []⟩] } := by
+  suffices ∀ g ∈ (entryState b).holders, ∃ x t, (x, t, BindMode.ref) ∈ b.params ∧
+      g = { name := x, targets := [.path ⟨.refParam x, []⟩] } from this h hh
+  unfold entryState
+  apply Joins.fold_inv (fun a : AState Ty => ∀ g ∈ a.holders, ∃ x t, (x, t, BindMode.ref) ∈ b.params ∧
+    g = { name := x, targets := [.path ⟨.refParam x, []⟩] })
+  · simp
+  rintro a ha ⟨x, t, mode⟩ hp g hg
+  cases mode with
+  | own => exact ha _ hg
+  | ref =>
+    rcases List.mem_append.mp hg with hm | hm
+    · exact ha _ (List.mem_filter.mp hm).1
+    · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
+
+private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundNames) :
+    (∃ t, (x, t, BindMode.own) ∈ b.params) ∨
+      ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by
+  rcases List.mem_append.mp hx with hp | hs
+  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hp
+    cases mode with
+    | own => exact .inl ⟨t, hm⟩
+    | ref => exact .inr ⟨y, t, hm, .inl rfl⟩
+  · obtain ⟨⟨y, t, mode⟩, hm, rfl⟩ := List.mem_map.mp hs
+    obtain ⟨hp, hm⟩ := List.mem_filter.mp hm
+    have he : mode = .ref := beq_iff_eq.mp hm
+    subst mode
+    exact .inr ⟨y, t, hp, .inr rfl⟩
+
+/-- Neither an ordinary parameter nor a saved entry copy can be
+mistaken for an argument temporary of a self transfer. -/
+private theorem bound_not_arg [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
+    (hf : namesFormed prog = true) (hb : b ∈ prog) :
+    ∀ x ∈ b.boundNames, x.startsWith "$arg" = false := by
+  have h := List.all_eq_true.mp hf b hb
+  rw [Bool.and_eq_true] at h
+  intro x hx
+  rw [String.startsWith_string_eq_false_iff]
+  rcases List.mem_append.mp hx with hp | he
+  · have hh := List.all_eq_true.mp h.2 x (List.mem_append_left _ (List.mem_append_left _
+      (by rw [List.map_append]; exact List.mem_append_left _ hp)))
+    intro hs
+    have hpre : x.startsWith "$" = true := by
+      obtain ⟨ys, hy⟩ := hs
+      exact String.startsWith_string_iff.mpr ⟨['a', 'r', 'g'] ++ ys, hy⟩
+    simp [machineName, hpre] at hh
+  · obtain ⟨p, _, rfl⟩ := List.mem_map.mp he
+    have he : entryName p.1 = "$in" ++ p.1 := by first | rfl | simp [entryName]
+    rw [he, String.toList_append]
+    rintro ⟨ys, hy⟩
+    change ['$','a','r','g'] ++ ys = ['$','i','n'] ++ p.1.toList at hy
+    cases hy
+
+/-- A fold of bindings removes old entries only at their own roots. -/
+private theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
+    ∀ z ∈ (bindArgs store act args).roots, z ∈ store.roots ∨
+      ∃ x v, (x, v) ∈ args ∧ z = (.binding act x, v) := by
+  unfold bindArgs
+  apply Joins.fold_inv (fun st : Store => ∀ z ∈ st.roots, z ∈ store.roots ∨
+    ∃ x v, (x, v) ∈ args ∧ z = (.binding act x, v))
+  · exact fun _ hz => .inl hz
+  rintro st ih ⟨x, v⟩ hv z hz
+  rcases List.mem_cons.mp hz with he | hm
+  · exact .inr ⟨x, v, hv, he⟩
+  · exact ih z (List.mem_filter.mp hm).1
+
+private structure EntryBindings (b : Body Ty) (store : Store) (act : ActId)
+    (args : List (String × Held)) : Prop where
+  fresh : ∀ x v, (.binding act x, v) ∉ store.roots
+  distinct : b.boundNames.Nodup
+  names : args.map Prod.fst = b.boundNames
+  copies : entryArgsMatch b args = true
+  noArgs : ∀ x ∈ b.boundNames, x.startsWith "$arg" = false
+
+namespace EntryBindings
+
+variable {b : Body Ty} {store : Store} {act : ActId} {args : List (String × Held)}
+
+private theorem lookup (h : EntryBindings b store act args) {x : String} {v : Held}
+    (hv : (x, v) ∈ args) : (bindArgs store act args).root? (.binding act x) = some v :=
+  bindArgs_lookup _ _ _ (h.names.symm ▸ h.distinct) hv
+
+private theorem member (h : EntryBindings b store act args) {x : String} {v : Held}
+    (hv : (.binding act x, v) ∈ (bindArgs store act args).roots) : (x, v) ∈ args := by
+  rcases bindArgs_roots store act args _ hv with hm | ⟨y, w, hw, he⟩
+  · exact absurd hm (h.fresh x v)
+  · cases he
+    exact hw
+
+private theorem root (h : EntryBindings b store act args) {r : Root}
+    (hr : r ∈ (bindArgs store act args).activationRoots act) :
+    ∃ x v, r = .binding act x ∧ (x, v) ∈ args ∧ x ∈ b.boundNames := by
+  obtain ⟨⟨r', v⟩, hm, he⟩ := List.mem_filterMap.mp hr
+  cases r' with
+  | binding a x =>
+    by_cases ha : a = act
+    · subst a
+      simp at he
+      have hv := h.member hm
+      exact ⟨x, v, he.symm, hv, by rw [← h.names]; exact List.mem_map_of_mem hv⟩
+    · simp [ha] at he
+  | _ => cases he
+
+private theorem temporary (h : EntryBindings b store act args) (i : Nat) :
+    (bindArgs store act args).root? (.binding act (tempName "arg" i)) = none := by
+  cases he : (bindArgs store act args).root? (.binding act (tempName "arg" i)) with
+  | none => rfl
+  | some v =>
+    have hn := h.noArgs (tempName "arg" i) (by
+      rw [← h.names]
+      exact List.mem_map_of_mem (h.member (ov_root?_mem he)))
+    have ht : tempName "arg" i = "$arg" ++ toString i := by first | rfl | simp [tempName]
+    rw [String.startsWith_string_eq_false_iff, ht, String.toList_append] at hn
+    exact absurd ⟨_, rfl⟩ hn
+
+private theorem owners (h : EntryBindings b store act args) :
+    ownersLive (bindArgs store act args) b act [] [] (entryState b) = true := by
+  unfold ownersLive
+  rw [Bool.and_eq_true]
+  refine ⟨List.all_eq_true.mpr ?_, rfl⟩
+  intro r hr
+  obtain ⟨x, v, rfl, hv, hx⟩ := h.root hr
+  rw [h.lookup hv]
+  rcases bound_name_cases hx with ⟨t, hp⟩ | ⟨y, t, hp, he⟩
+  · have hl := (entry_live b x).mpr ⟨t, hp⟩
+    simp [param_decl h.distinct hp, hl]
+  · obtain ⟨w, hw, hc, ht⟩ := entry_pair h.names h.copies hp
+    have hm : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw) (fun e => e.symm ▸ hc)
+    have heq := Option.some.inj ((h.lookup hv).symm.trans (h.lookup hm))
+    subst v
+    cases w <;> simp [Held.targets, Held.releaseWork] at ht ⊢
+
+end EntryBindings
+
+/-! ## What a reference argument selects
+
+Each selected place has both a value of the expected shape and that
+type in its root. Keep those facts together when the stack grows. -/
+
+private theorem bindArgs_acts (store : Store) (act : ActId) (args : List (String × Held)) :
+    (bindArgs store act args).acts = act :: store.acts := by
+  unfold bindArgs
+  refine Joins.fold_inv (fun st : Store => st.acts = act :: store.acts) rfl ?_
+  rintro st he ⟨x, v⟩ _
+  exact he
+
+private theorem existing_outside {store : Store} {act : ActId} {q : Place}
+    (ha : act ∉ store.acts) (hq : store.placeExists q = true) :
+    ∀ x, q.root ≠ .binding act x := by
+  intro x he
+  simp only [Store.placeExists, Bool.and_eq_true] at hq
+  have hr := hq.1.1
+  rw [he] at hr
+  exact ha (List.contains_iff_mem.mp hr)
+
+private theorem bindArgs_get (store : Store) (act : ActId) (args : List (String × Held))
+    {q : Place} (ho : ∀ x, q.root ≠ .binding act x) :
+    (bindArgs store act args).get? q = store.get? q := by
+  simp only [Store.get?, bindArgs_other store act args q.root ho]
+
+private theorem bindArgs_exists (store : Store) (act : ActId) (args : List (String × Held))
+    {q : Place} (ho : ∀ x, q.root ≠ .binding act x) :
+    (bindArgs store act args).placeExists q = store.placeExists q := by
+  have hr : (bindArgs store act args).rootExists q.root = store.rootExists q.root := by
+    cases he : q.root with
+    | binding a y =>
+      have hn : a ≠ act := by
+        intro h
+        subst a
+        exact ho y he
+      simp [Store.rootExists, bindArgs_acts, hn, Ne.symm hn]
+    | _ => rfl
+  have hg (p : Path) := bindArgs_get store act args (q := ⟨q.root, p⟩) ho
+  simp only [Store.placeExists, hr, Store.holds, hg]
+
+section
+variable [DecidableEq Ty]
+
+private structure TargetAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) (q : Place) : Prop where
+  present : store.placeExists q = true
+  fits : holdsFitExcept tc store t q [] = true
+  typed : typedAt tc store rt t q = true
+
+private def ReferenceAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (t : Ty) : Held → Prop
+  | .owned _ => False
+  | .ref q => TargetAt tc store rt t q
+  | .range base es =>
+    rangeHeldOk (base.root, .range base es) = true ∧
+      ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, TargetAt tc store rt e q
+
+private structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (args : List (String × Held)) : Prop where
+  owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
+    ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
+  reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v
+
+variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Option Ty}
+  {b : Body Ty} {args : List (String × Held)} {t : Ty} {v : Held}
+
+private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
+    (ha : act ∉ store.acts) (args : List (String × Held))
+    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
+    TargetAt tc (bindArgs store act args) rt' t q := by
+  have ho := existing_outside ha h.present
+  refine ⟨(bindArgs_exists store act args ho).trans h.present, ?_, ?_⟩
+  · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
+  · have hg := bindArgs_get store act args (q := ⟨q.root, []⟩) ho
+    simpa only [typedAt, ht q.root ho, typeUnder, hg] using h.typed
+
+private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
+    (ha : act ∉ store.acts) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
+    ArgumentValues tc (bindArgs store act args) rt' b args := by
+  refine ⟨h.owned, ?_⟩
+  intro x t hp v hv
+  have hr := h.reference x t hp v hv
+  cases v with
+  | owned _ => exact False.elim hr
+  | ref q => exact TargetAt.bind hr ha args ht
+  | range base es =>
+    obtain ⟨hw, e, he, hs⟩ := hr
+    exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
+
+private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
+    (v.targets.getD []).all store.placeExists = true := by
+  cases v with
+  | owned _ => exact False.elim h
+  | ref q => exact List.all_eq_true.mpr (fun p hp => by
+      rw [List.mem_singleton.mp hp]
+      exact TargetAt.present h)
+  | range _ es =>
+    obtain ⟨_, _, _, hs⟩ := h
+    exact List.all_eq_true.mpr (fun p hp => (hs p hp).present)
+
+private theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v) :
+    selFitsExcept tc store [] t v.sel? = true := by
+  cases v with
+  | owned _ => exact False.elim h
+  | ref q => exact TargetAt.fits h
+  | range _ es =>
+    obtain ⟨_, e, he, hs⟩ := h
+    simp only [Held.sel?, selFitsExcept, he]
+    exact List.all_eq_true.mpr (fun p hp => (hs p hp).fits)
+
+private theorem ReferenceAt.typed (h : ReferenceAt tc store rt t v) :
+    (match v with
+     | .ref q => typedAt tc store rt t q
+     | .range _ es =>
+       match tc.elem t with
+       | some e => es.all (typedAt tc store rt e)
+       | none => false
+     | _ => true) = true := by
+  cases v with
+  | owned _ => rfl
+  | ref q => exact TargetAt.typed h
+  | range _ es =>
+    obtain ⟨_, e, he, hs⟩ := h
+    simp only [he]
+    exact List.all_eq_true.mpr (fun p hp => (hs p hp).typed)
+
+private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
+    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
+    (hw : rangesWellFormed store = true) :
+    heldWellFormed (bindArgs store act args) act = true := by
+  have both : ∀ z ∈ (bindArgs store act args).roots,
+      entryOutside act z = true ∧ rangeHeldOk z = true := by
+    intro z hz
+    rcases bindArgs_roots store act args z hz with hm | ⟨x, v, hm, rfl⟩
+    · refine ⟨?_, List.all_eq_true.mp hw z hm⟩
+      obtain ⟨r, w⟩ := z
+      cases r with
+      | binding a x =>
+        have hn : a ≠ act := by
+          intro he
+          subst a
+          exact h.fresh x w hm
+        simp [entryOutside, hn]
+      | _ => rfl
+    · have hx : x ∈ b.boundNames := by rw [← h.names]; exact List.mem_map_of_mem hm
+      rcases bound_name_cases hx with ⟨t, hp⟩ | ⟨y, t, hp, he⟩
+      · obtain ⟨u, hu, _⟩ := hv.owned x t hp
+        have heq := Option.some.inj ((h.lookup hm).symm.trans (h.lookup hu))
+        subst v
+        simp [entryOutside, Held.targets, rangeHeldOk]
+      · obtain ⟨w, hw', hc, _⟩ := entry_pair h.names h.copies hp
+        have hmem : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw') (fun e => e.symm ▸ hc)
+        have heq := Option.some.inj ((h.lookup hm).symm.trans (h.lookup hmem))
+        subst v
+        have hr := hv.reference y t hp w hw'
+        constructor
+        · have hout : (w.targets.getD []).all (outsideAct act) = true := by
+            apply List.all_eq_true.mpr
+            intro q hq
+            have ho := existing_outside ha (List.all_eq_true.mp hr.present q hq)
+            cases hroot : q.root with
+            | binding a n =>
+              have hn : a ≠ act := by
+                intro he
+                subst a
+                exact ho n hroot
+              simp [outsideAct, hroot, hn]
+            | _ => simp [outsideAct, hroot]
+          simp [entryOutside, hout]
+        · cases w with
+          | range _ _ => exact hr.1
+          | _ => rfl
+  rw [heldWellFormed, Bool.and_eq_true]
+  exact ⟨List.all_eq_true.mpr (fun z hz => (both z hz).1),
+    List.all_eq_true.mpr (fun z hz => (both z hz).2)⟩
+
+private theorem EntryBindings.fits (h : EntryBindings b store act args)
+    (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
+    fitsIn tc (bindArgs store act args) b act [] (entryState b) = true := by
+  simp only [fitsIn, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · intro x hx
+    obtain ⟨t, hp⟩ := (entry_live b x).mp hx
+    obtain ⟨v, hm, hf⟩ := hv.owned x t hp
+    simpa only [param_decl h.distinct hp, holdsFitExcept, exemptUnder, List.filterMap_nil,
+      Place.binding, Store.get?_root, h.lookup hm, fitsTyExcept, fitsTy] using hf
+  · rintro ⟨x, t, mode⟩ hp
+    cases mode with
+    | own => simp
+    | ref =>
+      obtain ⟨v, hm, hc, _⟩ := entry_pair h.names h.copies hp
+      have hf := (hv.reference x t hp v hm).fits
+      have he : rootSel (bindArgs store act args) act (.refParam x) = v.sel? := by
+        rw [rootSel, h.lookup hc]
+        cases v <;> rfl
+      simp [he, hf]
+  · intro r hr
+    obtain ⟨x, _, rfl, _, hx⟩ := h.root hr
+    simp [h.noArgs x hx]
+
+private theorem EntryBindings.typed (h : EntryBindings b store act args)
+    (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
+    refsTyped tc (bindArgs store act args) rt b act (entryState b) = true := by
+  unfold refsTyped
+  dsimp only
+  rw [Bool.and_eq_true]
+  constructor
+  · apply List.all_eq_true.mpr
+    intro k hk
+    cases hp : b.params[k]? with
+    | none => rfl
+    | some p =>
+      obtain ⟨x, t, mode⟩ := p
+      cases mode with
+      | own => rfl
+      | ref =>
+        have hm := List.mem_of_getElem? hp
+        obtain ⟨v, hx, hc, _⟩ := entry_pair h.names h.copies hm
+        have ht := (hv.reference x t hm v hx).typed
+        rw [Bool.and_eq_true, Bool.or_eq_true]
+        refine ⟨.inr ?_, ?_⟩
+        · rw [h.lookup hc]
+          cases v <;> exact ht
+        · rw [h.temporary] <;> rfl
+  · apply List.all_eq_true.mpr
+    intro g hg
+    obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
+    obtain ⟨v, hx, _, _⟩ := entry_pair h.names h.copies hp
+    have ht := (hv.reference x t hp v hx).typed
+    simp only [param_decl h.distinct hp, h.lookup hx]
+    cases v <;> exact ht
+
+/-- The caller supplies the arguments in its store. Binding them preserves
+their targets, whereas the new binding events establish validity and the
+entry copies witness precisely the locations in the initial state. -/
+private theorem EntryBindings.agree (h : EntryBindings b store act args)
+    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
+    (hw : rangesWellFormed store = true) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
+    (hap : rowsApartHeld (bindArgs store act args) b act = true)
+    (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
+    frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
+      rt' b act [] [] (entryState b) = true := by
+  have hv' := hv.bind ha ht
+  simp only [frameAgrees, Bool.and_eq_true]
+  refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv hw⟩⟩,
+    List.all_eq_true.mpr ?_⟩
+  intro g hg
+  obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
+  obtain ⟨v, ts, hx, hts, hroot, _, hvalid, hloc⟩ :=
+    entry_reference tc val m s act store hr h.distinct h.names h.copies hp
+  have href := hv'.reference x t hp v hx
+  have he := href.present
+  rw [hts] at he
+  have hf := href.fits
+  simp [hroot, hts, hloc, hvalid, heldFits, param_decl h.distinct hp, hf] at he ⊢
+  exact he
+
+end
+
+/-! ## Relating arguments and parameters by position
+
+The event omits the value consumed by an update. The machine prepends
+that value and appends the callee's entry copies. Index into the middle
+part once, for both the declared type and the actual selection. -/
+
+section
+variable [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {st store : Store}
+  {act fresh : ActId} {sa : AState Ty} {b : Body Ty} {args : List (String × Held)}
+  {written : List (Arg Ty)} {off : Nat}
+
+private structure SelectedArgument (c : Ctx Ty) (val : Valuation) (st store : Store)
+    (act : ActId) (sa : AState Ty) (p : RPlace Ty) (v : Held) : Prop where
+  location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
+    locHolds c.tc val st act l ts v.base = true
+  bounded : boundedIn (fun q => q.holds c.tc val store act) p = true
+  selected : resolvePlace c.tc c.body val store act p = v.sel?
+
+private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where
+  referent : argumentReferentTyped c.body p = true
+  storage : stepsTyped c.tc c.body p = true
+  measures : argumentMeasuresTyped c.tc c.body p = true
+  result : ∃ u, c.body.placeTy c.tc p = some u ∧ tyAgrees c.tc p u t = true
+
+private def ArgumentMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
+    (sa : AState Ty) (t : Ty) (v : Held) : Arg Ty → Prop
+  | .own _ => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
+  | .ref p => SelectedArgument c val st store act sa p v
+
+private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} {a : Arg Ty} {v : Held}
+    (hm : argsMatch c val st store act sa ts written vs = true)
+    (ht : ts[i]? = some t) (ha : written[i]? = some a) (hv : vs[i]? = some v) :
+    ArgumentMatch c val st store act sa t v a := by
+  induction ts generalizing written vs i with
+  | nil => simp at ht
+  | cons u us ih =>
+    cases written with
+    | nil => simp at ha
+    | cons arg rest =>
+      cases vs with
+      | nil => simp at hv
+      | cons w ws =>
+        cases i with
+        | succ j =>
+          refine ih (i := j) (written := rest) (vs := ws) ?_ ht ha hv
+          cases arg <;> rw [argsMatch, Bool.and_eq_true] at hm <;> exact hm.2
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at ht ha hv
+          subst u
+          subst arg
+          subst w
+          cases a with
+          | own l =>
+            rw [argsMatch, Bool.and_eq_true] at hm
+            cases v with
+            | owned w => exact ⟨w, rfl, hm.1⟩
+            | _ => cases hm.1
+          | ref p =>
+            simp only [argsMatch, Bool.and_eq_true] at hm
+            refine ⟨?_, hm.1.1.2, ?_⟩
+            · have hl := hm.1.1.1
+              cases he : v.targets with
+              | none => simp [he] at hl
+              | some ts =>
+                simp only [he, List.any_eq_true] at hl
+                obtain ⟨l, hmem, hh⟩ := hl
+                exact ⟨ts, l, rfl, hmem, hh⟩
+            · have hs := hm.1.2
+              cases he : resolvePlace c.tc c.body val store act p with
+              | none => simp [he] at hs
+              | some sel =>
+                cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind
+
+private structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId)
+    (sa : AState Ty) (b : Body Ty) (args : List (String × Held))
+    (written : List (Arg Ty)) (off : Nat) : Prop where
+  typed : argsTyped c.tc c.body b written off = true
+  leading : ∀ k < off, ∀ t v, (b.params.map (·.2.1))[k]? = some t →
+    ((args.take b.params.length).map Prod.snd)[k]? = some v →
+    ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
+  rest : argsMatch c val st store act sa ((b.params.map (·.2.1)).drop off) written
+    (((args.take b.params.length).map Prod.snd).drop off) = true
+
+private theorem EntryBindings.position (h : EntryBindings b store fresh args)
+    {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
+    ∃ v, (x, v) ∈ args ∧ ((args.take b.params.length).map Prod.snd)[k]? = some v := by
+  have hn := h.names
+  unfold Body.boundNames at hn
+  have hf := (split_names args _ _ hn).1
+  rw [List.length_map] at hf
+  have hx := congrArg (fun xs : List String => xs[k]?) hf
+  simp only [List.getElem?_map, hk, Option.map_some] at hx
+  cases he : (args.take b.params.length)[k]? with
+  | none => simp [he] at hx
+  | some z =>
+    obtain ⟨y, v⟩ := z
+    have hy : y = x := by simpa [he] using hx
+    subst y
+    exact ⟨v, List.mem_of_mem_take (List.mem_of_getElem? he), by simp only [List.getElem?_map, he, Option.map_some]⟩
+
+private theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args)
+    {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
+    ∃ v, (x, v) ∈ args ∧
+      (match mode with
+       | .own => ∃ w, v = .owned w ∧ fitsTy c.tc t w = true
+       | .ref => ∃ i p, k = i + off ∧ written[i]? = some (.ref p) ∧
+           TypedArgument c t p ∧ SelectedArgument c val st store act sa p v) := by
+  obtain ⟨v, hx, hv⟩ := hb.position hk
+  refine ⟨v, hx, ?_⟩
+  have ht : (b.params.map (·.2.1))[k]? = some t := by simp only [List.getElem?_map, hk, Option.map_some]
+  by_cases hlt : k < off
+  · obtain ⟨w, rfl, hf⟩ := h.leading k hlt t v ht hv
+    cases mode with
+    | own => exact ⟨_, rfl, hf⟩
+    | ref =>
+      obtain ⟨v', hm, _, hr⟩ := entry_pair hb.names hb.copies (List.mem_of_getElem? hk)
+      have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hx))
+      subst v'
+      cases hr
+  · have hy := h.typed
+    simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at hy
+    have hklt := (List.getElem?_eq_some_iff.mp hk).1
+    let i := k - off
+    have he : i + off = k := Nat.sub_add_cancel (Nat.le_of_not_gt hlt)
+    have hi : i < written.length := by omega
+    have hty := List.all_eq_true.mp hy.2 i (List.mem_range.mpr hi)
+    have ha := List.getElem?_eq_getElem hi
+    have hmatch := argsMatch_at h.rest (i := i) (t := t) (v := v)
+      (by rw [List.getElem?_drop, Nat.add_comm, he, ht]) ha
+      (by rw [List.getElem?_drop, Nat.add_comm, he, hv])
+    rw [he, hk, ha] at hty
+    cases hw : written[i] with
+    | own l =>
+      rw [hw] at hty hmatch
+      cases mode with
+      | ref => cases hty
+      | own => exact hmatch
+    | ref p =>
+      rw [hw] at hty hmatch ha
+      cases mode with
+      | own => cases hty
+      | ref =>
+        simp only [Bool.and_eq_true] at hty
+        refine ⟨i, p, he.symm, ha, ⟨hty.1.1.1, hty.1.1.2, hty.1.2, ?_⟩, hmatch⟩
+        cases hu : c.body.placeTy c.tc p with
+        | none => simp [hu] at hty
+        | some u => exact ⟨u, rfl, by simpa only [hu] using hty.2⟩
+
+/-- The owned values come directly from realization. The remaining
+argument obligation concerns only the actual reference paths, with the
+position in the event and the type and selection checks for each path. -/
+private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args) (rt : Root → Option Ty)
+    (href : ∀ (i : Nat) p t v, written[i]? = some (.ref p) → TypedArgument c t p →
+      SelectedArgument c val st store act sa p v → ReferenceAt c.tc store rt t v) :
+    ArgumentValues c.tc store rt b args := by
+  constructor
+  · intro x t hp
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
+    obtain ⟨v, hm, w, rfl, hf⟩ := h.atParam hb hk
+    exact ⟨w, hm, hf⟩
+  · intro x t hp v hv
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
+    obtain ⟨w, hm, i, p, _, ha, ht, hs⟩ := h.atParam hb hk
+    have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hv))
+    subst w
+    exact href i p t v ha ht hs
+
+private theorem checked_update (ts : List Ty) (front : List (String × Held))
+    (h : (match ts, front with
+          | t :: tys, (_, .owned v) :: rest =>
+            fitsTy c.tc t v && argsMatch c val st store act sa tys written (rest.map Prod.snd)
+          | _, _ => false) = true) :
+    (∀ k < 1, ∀ t v, ts[k]? = some t → (front.map Prod.snd)[k]? = some v →
+      ∃ w, v = .owned w ∧ fitsTy c.tc t w = true) ∧
+    argsMatch c val st store act sa (ts.drop 1) written ((front.map Prod.snd).drop 1) = true := by
+  cases ts with
+  | nil => cases h
+  | cons t ts =>
+    cases front with
+    | nil => cases h
+    | cons z rest =>
+      obtain ⟨x, held⟩ := z
+      cases held with
+      | owned w =>
+        simp only [Bool.and_eq_true] at h
+        refine ⟨?_, h.2⟩
+        intro k hk u v hu hv
+        have he : k = 0 := by omega
+        subst k
+        have ht : t = u := Option.some.inj hu
+        have hw : Held.owned w = v := Option.some.inj hv
+        exact ⟨w, hw.symm, ht ▸ h.1⟩
+      | _ => cases h
+
+/-- Both controls bind the same signature, including its entry copies.
+Only an update has a leading argument outside the event's argument list. -/
+private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev Ty)}
+    {e : Ev Ty} {ws : List (RPlace Ty)} {a : AState Ty} {entry resume : P} {dest : Option Place}
+    (he : evs.getLast? = some e) (hc : e.callee = some (fa, ws)) (hb : prog[fa]? = some b)
+    (ht : evTyped c.tc prog fn c.body e = true)
+    (hm : callArgsMatch c prog val st store act a evs (.call entry args dest resume) = true) :
+    entryArgsMatch b args = true ∧ ∃ written off,
+      e.calledRow prog = some (substRow b written off, ws) ∧
+      CheckedCall c val st store act (stateBeforeLast c a evs) b args written off := by
+  cases e with
+  | call f as writes d tail =>
+    cases tail with
+    | true => cases hc
+    | false =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      simp only [evTyped, hb, Bool.and_eq_true] at ht
+      simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
+        List.length_map, Bool.and_eq_true] at hm
+      exact ⟨hm.2, as, 0, by simp [Ev.calledRow, hb],
+        ht.1.1, fun _ hk => False.elim (Nat.not_lt_zero _ hk), hm.1⟩
+  | update p f as writes =>
+    simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at hc
+    obtain ⟨rfl, rfl⟩ := hc
+    have hty : argsTyped c.tc c.body b as 1 = true := by
+      cases hp : c.body.placeTy c.tc p with
+      | none => simp [evTyped, hb, hp] at ht
+      | some t =>
+        simp only [evTyped, hb, hp, Bool.and_eq_true] at ht
+        exact ht.2
+    simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
+      List.length_map, Bool.and_eq_true] at hm
+    have hu := checked_update (c := c) (val := val) (st := st) (store := store)
+      (act := act) (sa := stateBeforeLast c a evs) (written := as)
+      (b.params.map (·.2.1)) (args.take b.params.length) hm.1
+    exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, hu.1, hu.2⟩
+  | _ => cases hc
+
+end
+
 /-! ## The row and its control -/
 
 private theorem noteClaims_record (as : List Access) (m : Machine P) :
