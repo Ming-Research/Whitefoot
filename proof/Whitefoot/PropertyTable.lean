@@ -645,6 +645,12 @@ def slotOf (head cap : Option Nat) (i : Nat) : Nat :=
   | some c => (head.getD 0 + i) % c
   | none => i
 
+/-- Both storage layouts select within capacity. For a storage with no
+capacity word, the length itself is the bound. -/
+theorem slotOf_lt (head : Option Nat) (cap i : Nat) (hi : i < cap) :
+    slotOf head none i < cap ∧ slotOf head (some cap) i < cap :=
+  ⟨hi, Nat.mod_lt _ (Nat.lt_of_le_of_lt (Nat.zero_le i) hi)⟩
+
 /-- The element `i` places after the start of the run a reference names. -/
 def runSlot (start i : Nat) : Nat := start + i
 
