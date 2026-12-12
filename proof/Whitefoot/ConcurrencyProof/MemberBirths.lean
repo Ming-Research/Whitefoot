@@ -213,8 +213,8 @@ private theorem oneTaken (h : Bounded m) (o : StrandId) (st : Strand P) (k : Mem
     (running : st.completed = false ∧ st.pending = [] ∧ st.mode = .run ∧
       st.member = true ∧ st.resultTo = none) :
     Batch m ((({ m with
-      store, strands := m.strands ++ [st], members := m.members ++ [(st.id, k)] } : Machine P).setCounts o
-        { m.counts o with started := starts m o + 1 }).emit s events) true := by
+      store, strands := m.strands ++ [st], members := m.members ++ [(st.id, k)] } :
+        Machine P).setCounts o { m.counts o with started := starts m o + 1 }).emit s events) true := by
   let n := { m with store, strands := m.strands ++ [st], members := m.members ++ [(st.id, k)] }
   have bound := reserve (n := n) h o rfl (by
     intro y mem
@@ -243,7 +243,10 @@ private theorem takenBatch (h : Bounded m) (s o : StrandId) (site : Nat) (cells 
     obtain ⟨entry, args⟩ := a
     simp only [startMembers]
     refine Batch.chain ?_ (fun hn => ih (k := k + 1) hn)
-    refine oneTaken h o _ _ _ _ _ ?_ ?_ ?_ <;> simp
+    refine oneTaken h o _ _ _ _ _ ?_ ?_ ?_
+    · rfl
+    · rfl
+    · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem oneOrdered (h : Bounded m) (o : StrandId) (k : MemberKey)
     (store : Store) (tag : k.taken = false) :
@@ -538,8 +541,8 @@ private theorem row (h : Bounded m) (present : st.id ∈ ids m)
     split at e
     · cases e
     next store evs ctl _ =>
-      let before := (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-        (RowEvent.accesses evs)
+      let before := (({ m with store } : Machine P).emit st.id
+        (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
       have eq : index before = index m := by
         unfold before
         rw [(claims _ _).1, index_emit]
