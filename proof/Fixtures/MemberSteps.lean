@@ -240,4 +240,64 @@ def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
     !memberCoveredB lostSites m [0] rootFirst &&
     (stepBy keptTarget takeAll m [0]).isSome
 
+/-! ## The cover, site and solo-step boundaries -/
+
+#guard (afterSteps changed takeAll [[], [], [0]]).any fun m =>
+  !coveredInB claimedPrivate m && !memberCoveredB claimedPrivate m [0] rootFirst
+#guard !premisesHold pathJudges writers twoWriters takeAll
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m => !coveredInB unresolvedGap m
+#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
+  !memberCoveredB unresolvedGap m [0] rootFirst
+#guard !sitesFaithfulAt noProof missing lateStuck (Machine.start lateStuck)
+#guard !obligationsSoundB pathJudges privateSites ordered inTurnOrder 3
+#guard !obligationsSoundB pathJudges foreignSites foreignRead foreignOrder 4
+
+def launch (n : Nat) : Script := ⟨[
+  [fun _ => .finish (.overlap (List.replicate n ((1, 0), [])) [] (0, 1)),
+   fun _ => .finish (.ret none)],
+  [fun _ => .finish (.ret none)]
+]⟩
+
+def fits (sv : SiteView Path') (n : Nat) : Bool :=
+  sitesFaithfulAt pathJudges { privateSites with view := fun _ _ => sv } (launch n)
+    (Machine.start (launch n))
+
+-- A singleton statement has no partner. An iteration always uses the
+-- loop's one view, independently of the number of iterations.
+#guard !fits (.run [{ accesses := [] }]) 1
+#guard !fits (.run two) 3
+#guard fits (.run two) 2
+#guard [0, 1, 3].all fun n =>
+  fits (.loop { accesses := [] }) n &&
+    fits (.certified { iteration := { accesses := [] }, steps := [], location := "loop" }) n
+
+/-- The raw step is available even when the effect must wait. When its
+turn arrives the successor includes the effect counts. -/
+def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool) : Bool :=
+  match stepStrand c env m y with
+  | .next n effects =>
+    stepInTurn env m y effects == turn &&
+      match stepBy c env m y with
+      | none => !turn
+      | some after => turn && Probe.Determinism.same after (commit n effects) &&
+          after.hostDone == n.hostDone + effects.count .host
+  | _ => false
+
+#guard (afterSteps ordered inTurnOrder [[]]).any fun m =>
+  nextAt ordered inTurnOrder m [1] false &&
+    (stepBy ordered inTurnOrder.inOrder.unordered m [1]).any fun n =>
+      heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
+#guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+#guard (afterSteps keptTarget takeAll [[], [], [0]]).any fun m =>
+  match stepStrand keptTarget takeAll m [0] with
+  | .stop (.waits (.join [0, 0])) => true
+  | _ => false
+#guard (afterSteps keptTarget takeAll readyJoin).any fun m =>
+  nextAt keptTarget takeAll m [0] true &&
+    (stepBy keptTarget takeAll m [0]).any fun n => nextAt keptTarget takeAll n [0] true
+#guard (afterSteps lateRelease releaseCovered [[], [], [1]]).any fun m =>
+  nextAt lateRelease releaseCovered m [1] true &&
+    (stepBy lateRelease releaseCovered m [1]).any fun n =>
+      (n.strand? [1]).any (fun st => !st.pending.isEmpty) && nextAt lateRelease releaseCovered n [1] true
+
 end Probe.MemberSteps
