@@ -1532,6 +1532,20 @@ distinguish the tags. The old `Ev.places` returned only the optional
 reference for a return and no place for a share. Checking all listed
 places therefore checked nothing in either single-use example.
 
+In [48968821203](https://github.com/Ming-Research/Whitefoot/actions/runs/48968821203)
+on `9008117c8`, the same assertions passed. `Src.places` projects each
+use from the leaves in order for initialization, assignment, return and
+share. A return also retains its optional reference. Both statements
+and both fixture consumers now see those uses through `Ev.places`.
+
+The pointwise `operandTyped` check does not establish that the program
+premise `callsTyped` enforces that check. Test the premise separately
+by applying `stepsTyped` to the places of each event. Require the
+mistagged return, share and reference formation to miss exactly
+`callsTyped` and keep their machine behavior. Reject the change if it
+also excludes the correctly tagged controls, offsets into previously
+selected elements or any accepted case in `labeled`.
+
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's

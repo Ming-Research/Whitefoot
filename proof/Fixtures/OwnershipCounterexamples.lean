@@ -4036,7 +4036,7 @@ def ringFormation (tag : T) : Lowered :=
 #guard premisesHold (ringFormation "Ring<u64>")
 #guard realizedThroughout (checkRun (ringFormation "Ring<u64>"))
 #guard ((checkRun (ringFormation "Ring<u64>")).of "FrameAgrees").isEmpty
-#guard premisesHold (ringFormation "Slots<u64>")
+#guard missesOnly (ringFormation "Slots<u64>") ["callsTyped"]
 #guard realizedThroughout (checkRun (ringFormation "Slots<u64>"))
 #guard ((checkRun (ringFormation "Slots<u64>")).of "RowEventsAgree").head? == some "function 0 node 1"
 #guard ((checkRun (ringFormation "Slots<u64>")).of "FrameAgrees").head? == some "function 0 node 2"
@@ -4095,5 +4095,7 @@ def operandTyped (sharing : Bool) (p : RPlace T) : Bool :=
 
 #guard operandTyped false (ringAt 100) && !operandTyped false (slotsSub 100)
 #guard operandTyped true (ringAt 100) && !operandTyped true (slotsSub 100)
+#guard missesOnly (operandRead false (slotsSub 100)) ["callsTyped"]
+#guard missesOnly (operandRead true (slotsSub 100)) ["callsTyped"]
 
 end OwnCounter
