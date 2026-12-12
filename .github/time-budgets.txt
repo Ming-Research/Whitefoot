@@ -163,8 +163,9 @@ linux-deque-tsan                10         10         10         10          10 
 linux-runtime-tsan              15         15         15         15          15          -      -
 
 # io-hosts.yml, completion-windows: every run step of the job but two runs under
-# run-check.pl and is held to the row its step id names. The Windows column
-# follows the Windows rule above on runs of the job (research/investigations/
+# run-check.pl and is held to the row its step id names. Each check within
+# windows-checks also has its own row. The Windows column follows the Windows
+# rule above on runs of the job (research/investigations/
 # test-economy/time-budgets.md, "Windows I/O host stages"): 1.25 times the
 # slowest run, rounded up to 5 s, with the 10 s floor. Seven runs set the
 # first 16 rows; windows-bounded-connect, a step main added after them, is set
@@ -172,10 +173,15 @@ linux-runtime-tsan              15         15         15         15          15 
 # The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
 # comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
 # overrun").
+# The faster Rust build took at most 199.85 s, giving 250 s. The parallel
+# group took 202.25 s on the exact later-start schedule (255 s by the rule).
+# The slower 7763 sample of 250.61 s included image construction and gives
+# the provisional group budget of 315 s (windows-io.md, "Recommendation").
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
 windows-host                    -          -          -          -           -           -      10
 windows-test-images             -          -          -          -           -           -      15
+windows-checks                  -          -          -          -           -           -      315
 windows-image-imports           -          -          -          -           -           -      10
 windows-sched-deque             -          -          -          -           -           -      10
 windows-sched-cpu-policy        -          -          -          -           -           -      10
@@ -186,7 +192,7 @@ windows-bounded-send            -          -          -          -           -  
 windows-bounded-connect         -          -          -          -           -           -      65
 windows-ordinary-values         -          -          -          -           -           -      10
 windows-bridge-init             -          -          -          -           -           -      10
-windows-corpus-build            -          -          -          -           -           -      400
+windows-corpus-build            -          -          -          -           -           -      250
 windows-corpus                  -          -          -          -           -           -      65
 windows-driver-links            -          -          -          -           -           -      35
 

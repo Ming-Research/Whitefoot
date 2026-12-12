@@ -2,8 +2,8 @@
 # measurement `fast-check` that times them. cargo reads this file as a --config
 # argument, which `.github/fast-state.sh cargo-args` gives together with the
 # profile, on both machines the workflow runs on; no other file, environment
-# variable or command line of the fast workflow sets these. The gate and every
-# other check build the `gate` profile as compiler/Cargo.toml says.
+# variable or command line of the fast workflow sets these. The Windows I/O
+# job sets its own override. The gate uses compiler/Cargo.toml's settings.
 #
 # The crate's own ThinLTO is off: with it a change of two units of code
 # generation made rustc optimise and generate 169 of 256 units again
