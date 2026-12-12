@@ -89,7 +89,7 @@ premise.
 | 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
-| 4b (item 1013), ownership after a row | `OwnProofs/RowOwners.lean` | `RowOwnersLive` covers both the binding roots and the pending destination | none |
+| 4b (item 1013), ownership after a row | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` proves `RowOwnersLive`, both the binding roots and the pending destination, with the header rule and the exchange's typing of "Block D's ownership after a row" below | none |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
 | 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5 supplies `RowAccess.Keeps` at each use |
 
@@ -1778,6 +1778,52 @@ locations name live bindings is false for an accepted program. It cannot
 serve as the premise of `RowOwnersLive`, and no proof of monotonicity
 exists to give. Correcting this changes the draft's loop rule or the
 rejection behaviour of formations.
+
+The owner chose the loop rule (item 1013's question
+`stale-header-summary`, option 1). A reference whose header summary names
+a binding not live at the header is invalid there [REF-1]. `enterHolders`
+in `References.lean` applies it, and the Lean check reads only the
+header's summary (`namesDeadLocal`). On `c2f6e9cc9`
+(`proof` run 49015230881) the fixtures give the rule's effect. The
+redirected `staleWrite` is refused at node 6 (REF-2). `staleSummary`
+remains accepted with every program premise, and `x` is invalid at
+node 5. With both variant facts the header holds `x` valid, its summary
+names no `y`, and the assignment keeps ownership. The same rule makes
+`coverWritesBinding` refuse the exchange at node 4, since `r`'s summary
+names the cover of `pair` and no reference variable is live there. Node
+formation refuses exactly its two backedge nodes, (0, 5) and (0, 6). Its
+other program premises hold. With the referent step on both backedges
+the program is still accepted, realizes every step and keeps ownership
+at (0, 4).
+
+Proving the binding clause found one more gap. An exchange writes into
+existing storage, yet no premise typed its places. An exchange at a field
+of a binding the body does not declare met every premise
+(`swapUndeclared`), and no judgment reads that root's liveness. No run
+holds such a binding, but only an invariant over the whole run shows it.
+Ownership after a row reads only the frame the row starts from. On
+`faa4907e1` (`proof` run 49015225016) the only failure was that this
+fixture met `callsTyped`. `evTyped` now requires an exchange's two places
+to have one type [OP-11]. On `c2f6e9cc9` (`proof` run 49015230881) the
+fixture misses only `callsTyped`, and every other check passed.
+
+The proof of `rowOwnersLive` (`OwnProofs/RowOwners.lean`) follows one
+binding through the row. The concrete accesses that reach the binding
+are tracked in execution order (`tracked`). Either a write reached it,
+or it held release work on entry and no access took it whole. A walk
+over the node's events matches these accesses with the static ones
+(`walk`, `walk_prefix`). Each event leaves the binding in one of four
+states: live; released by a temporary's or the closing scope exit's
+release; bound as a reference, which `boundRefsHeld` excludes; or an
+argument temporary (`event_step`, `writes_owned`). An access through a
+valid reference resolves to a live local root by the header rule.
+`LiveTargets.pass_live` proves this for every state of the settled pass,
+which the walk reads. For the pending destination, a call's or a
+sharing's binding that is dead before the last event holds nothing by
+the same walk (`dead_quiet`). A live one has a primitive type
+(`resultsLandDead`), and its value fits that type (`pendingFit`). An
+update's consumed target is vacant (`vacant_run`); otherwise its type
+is primitive.
 
 ### Block E's corrections (#818)
 

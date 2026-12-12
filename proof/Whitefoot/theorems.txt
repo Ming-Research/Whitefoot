@@ -179,7 +179,7 @@ RowEntryHolder L4 open
 RowLastBinding L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
-RowOwnersLive L4 open
+RowOwnersLive L4 proved rowOwnersLive
 
 # #922 OwnProofs/RowInvalidation.lean, block D, part 5
 RowInvalidationSound L4 open
