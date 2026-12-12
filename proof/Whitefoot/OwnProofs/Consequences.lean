@@ -224,7 +224,7 @@ theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : Program Ty} {fn : N
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hp : p ∈ e.places) :
     stepsTyped tc b p = true :=
-  (callsTyped_at ht hb hn he).2 p hp
+  (callsTyped_at ht hb hn he).2.1 p hp
 
 /-- A slot path supplies both its root and the typing of every step
 needed to carry a value's shape down the path. -/

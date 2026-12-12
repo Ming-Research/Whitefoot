@@ -1197,7 +1197,7 @@ theorem origins {R : Realized C P Ty}
     exact h.bound check hg (List.all_eq_true.mp hl.1 _ he)
   | access acc x =>
     intro claim
-    have hx := List.all_eq_true.mp acts.1.1 _ he
+    have hx := List.all_eq_true.mp acts.1.1.1 _ he
     simp [claim] at hx
     simpa using hx.1
 

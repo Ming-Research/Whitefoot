@@ -728,7 +728,7 @@ private theorem targets_flatMap {α : Type} {ls : List α} {g : α → List (SAc
 
 private theorem targets_bindings {α : Type} {ls : List α} {name : α → String}
     (h : ∀ i ∈ ls, ok (name i)) :
-    Targets (Ty := Ty) ok (ls.map fun i => ⟨.write, [bindingLoc (name i)], false⟩) := by
+    Targets (Ty := Ty) ok (ls.map fun i => ⟨.write, [bindingLoc (name i)], false, none⟩) := by
   intro z hz _ l hl
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hz
   rw [List.mem_singleton.mp hl]
@@ -819,13 +819,13 @@ private theorem targets_resolved (hg : Joins.Good (Joins.Allowed Written) a) {p 
 
 omit [DecidableEq Ty] in
 private theorem targets_binders {bs : List (String × Nat)} (hs : ∀ x ∈ bs.map Prod.fst, Written x) :
-    Targets (Ty := Ty) (Destination b node) (bs.map fun (x, _) => ⟨.write, [bindingLoc x], false⟩) :=
+    Targets (Ty := Ty) (Destination b node) (bs.map fun (x, _) => ⟨.write, [bindingLoc x], false, none⟩) :=
   targets_bindings (name := Prod.fst) fun i hi => .source (hs _ (List.mem_map.mpr ⟨i, hi, rfl⟩))
 
 omit [DecidableEq Ty] in
 private theorem targets_covered (k : Nat) (cov : List Nat) (take : Bool) :
     Targets (Ty := Ty) (Destination b node)
-      (if take then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false⟩ else []) := by
+      (if take then cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false, none⟩ else []) := by
   split
   · exact targets_bindings (name := coverName k) fun i _ => .covered k i
   · exact targets_nil
@@ -1171,7 +1171,7 @@ private def TransferOnly (b : Body Ty) (node : Node Ty) :=
 omit [DecidableEq Ty] in
 private theorem matched_consume {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch tc val store act dest as ss = true) {x : String}
-    (hc : (⟨.consume, [bindingLoc x], false⟩ : SAccess Ty) ∈ ss) :
+    (hc : (⟨.consume, [bindingLoc x], false, none⟩ : SAccess Ty) ∈ ss) :
     ∃ z ∈ as, z.kind = .consume ∧ z.place = Place.binding act x := by
   induction as generalizing ss with
   | nil => cases ss <;> simp [accessesMatch] at hm hc

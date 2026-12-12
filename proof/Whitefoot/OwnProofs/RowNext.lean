@@ -1117,7 +1117,7 @@ private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
 
 private theorem consumes (hi : i < d.c.body.params.length) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act (tempName "arg" i) := by
-  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false⟩ : SAccess Ty) ∈
+  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
       evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
   obtain ⟨u, hu, ok⟩ := (matched d.matchesRow).2 _ hm
@@ -1126,7 +1126,7 @@ private theorem consumes (hi : i < d.c.body.params.length) :
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act x := by
   obtain ⟨_, j, _, hj⟩ := d.param hp
-  have hm : (⟨.write, [bindingLoc x], false⟩ : SAccess Ty) ∈
+  have hm : (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty) ∈
       evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
     simp only [evAccesses]
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
@@ -1918,7 +1918,7 @@ theorem gotoStepAgrees_of_obligations
         exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩
       · simpa only [nodeAccesses, nodeAccessesFrom, List.append_nil, Control.pendingDest, ctxAt] using ac
       · intro x ty hparam u v hmem hu
-        have hc := List.all_eq_true.mp acts.1.1 (.access u v) hmem
+        have hc := List.all_eq_true.mp acts.1.1.1 (.access u v) hmem
         have hit : (b.params.any fun (y, _, mode) => mode == .ref && u.place == Place.binding f.act y) = true :=
           List.any_eq_true.mpr ⟨(x, ty, .ref), hparam, by simp [hu]⟩
         simpa [transfers, hit] using hc

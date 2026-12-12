@@ -787,7 +787,10 @@ structure RowAccess (d : RowContext C P Ty) where
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
 /-- The access index counts only accesses. In the static list it falls
-inside the event after `pre`, at the offset given by `left`. -/
+inside the event after `pre`, at the offset given by `left`. The access is at
+a place a location of that static access selects (`accessMatches`), and at
+its written place as the step resolves it after the records before it
+(`accessHeld`) [REF-1]. -/
 def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
   let c := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
@@ -795,7 +798,8 @@ def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
     d.node.evs = pre ++ e :: post ∧
     evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
-    accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.f.act d.ctl.pendingDest x.access sa = true
+    accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.f.act d.ctl.pendingDest x.access sa = true ∧
+    accessHeld c (d.R.val d.m d.f) d.m.store d.f.act x.prior x.access sa = true
 
 /-- A binding in the records of one access, or in a suffix. -/
 def BindsRoot (r : Root) (es : List RowEvent) : Prop :=
@@ -807,28 +811,77 @@ def RowAccess.Survives {d : RowContext C P Ty} (x : RowAccess d) (h : Holder Ty)
   h ∈ d.output.holders ∧ h.invalid = none ∧
   ∃ tail, d.events = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
 
-/-- The selected reference after a prefix, with bounds in the current
-store. A prefix may end before the row initializes a binding live on
-exit. At the boundary `fitsAfter` supplies the output shapes, so
-`rowSelected_at_finish` gives the fit and type directly there. -/
-structure RowSelected (d : RowContext C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
-    (w : RowSelection Ty) : Prop where
-  root : s.root? (.binding d.f.act h.name) = some w.held
-  places : w.held.targets = some w.targets
-  member : w.loc ∈ h.targets
-  selection : locHolds d.R.tc (d.R.val d.m d.f) s d.f.act w.loc w.targets w.held.base = true
-  existsAt : w.targets.all s.placeExists = true
-  valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true
-  shapes : es = d.events → fitsIn d.R.tc s d.b d.f.act d.ctl.pendingDest.toList d.output = true →
-    heldFits d.R.tc s d.ctl.pendingDest.toList d.b h.name w.held = true ∧
-    holderTyped d.R.tc s (d.R.rootTy d.st.frames) d.b d.f.act h = true
+/-- The selected reference after a prefix of the row whose records are `es`,
+in the store `s` it leaves (`selectedIn`), valued as at the step's machine
+and with the holes of the row (`rowHoles`). It holds at every prefix after
+the reference's last binding, or from the row's start where the row does not
+bind it: its place's typed position, which an access that does not end the
+reference keeps; and, outside the activation, the shape of what the row
+leaves alone. The shape of the rest is asked at the row's end
+(`RowHeldFit`): a prefix may end between the writes of one value, or before
+the row initializes a binding live on exit. -/
+def RowSelected (d : RowContext C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
+    (w : RowSelection Ty) : Prop :=
+  selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames) d.b d.f.act
+    (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) h w = true
 
-/-- The REF-2 tests of this access for the targets and any range path.
-Use the same interpretation of a marked consumption as the trace. -/
-def RowAccess.Keeps {d : RowContext C P Ty} (x : RowAccess d) (w : RowSelection Ty) : Prop :=
-  let e : Event := ⟨d.strand, .access x.access, d.m.originOf d.strand⟩
-  ∀ inv, invEvOf (fun _ => none) e = some inv →
-    w.targets.any (invalidates machineRel inv) = false ∧ w.held.base.any (rangePathEnds inv) = false
+namespace RowSelected
+
+variable {d : RowContext C P Ty} {h : Holder Ty} {s : Store} {es : List RowEvent} {w : RowSelection Ty}
+
+/-- A selection from its clauses. -/
+theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
+    (places : w.held.targets = some w.targets) (member : w.loc ∈ h.targets)
+    (selection : locHolds d.R.tc (d.R.val d.m d.f) s d.f.act w.loc w.targets w.held.base = true)
+    (existsAt : w.targets.all s.placeExists = true)
+    (valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true)
+    (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames) d.b d.f.act h = true)
+    (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+      heldFits d.R.tc s (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) d.b h.name w.held = true) :
+    RowSelected d h s es w :=
+  selectedIn_iff.mpr ⟨root, places, member, selection, existsAt, valid, typed, fits⟩
+
+theorem root (hs : RowSelected d h s es w) : s.root? (.binding d.f.act h.name) = some w.held :=
+  (selectedIn_iff.mp hs).1
+
+theorem places (hs : RowSelected d h s es w) : w.held.targets = some w.targets :=
+  (selectedIn_iff.mp hs).2.1
+
+theorem member (hs : RowSelected d h s es w) : w.loc ∈ h.targets :=
+  (selectedIn_iff.mp hs).2.2.1
+
+theorem selection (hs : RowSelected d h s es w) :
+    locHolds d.R.tc (d.R.val d.m d.f) s d.f.act w.loc w.targets w.held.base = true :=
+  (selectedIn_iff.mp hs).2.2.2.1
+
+theorem existsAt (hs : RowSelected d h s es w) : w.targets.all s.placeExists = true :=
+  (selectedIn_iff.mp hs).2.2.2.2.1
+
+theorem valid (hs : RowSelected d h s es w) :
+    refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true :=
+  (selectedIn_iff.mp hs).2.2.2.2.2.1
+
+theorem typed (hs : RowSelected d h s es w) :
+    holderTyped d.R.tc s (d.R.rootTy d.st.frames) d.b d.f.act h = true :=
+  (selectedIn_iff.mp hs).2.2.2.2.2.2.1
+
+theorem fits (hs : RowSelected d h s es w)
+    (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
+    heldFits d.R.tc s (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) d.b h.name w.held = true :=
+  (selectedIn_iff.mp hs).2.2.2.2.2.2.2 ho
+
+end RowSelected
+
+/-- The access keeps the selection `w` of reference variable `h`
+(`keepsAccess`): it passes REF-2's tests for the places selected and a
+range's path, a marked consumption read as the trace reads it, and writes
+neither `h`'s binding nor a place the selection is read at in the store it is
+made in (`selectionReads`). Part 5 proves it of an access after the last
+binding of a reference the analysis keeps valid, the second clause from
+[TYPE-2]'s measures and [OP-10]'s end take, and part 6 reads it of stores
+alone. -/
+def RowAccess.Keeps {d : RowContext C P Ty} (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
+  keepsAccess d.R.tc (d.R.val d.m d.f) x.before d.f.act d.strand (d.m.originOf d.strand) h.name x.access w = true
 
 end
 
@@ -896,8 +949,10 @@ def RowEntryHolder : Prop :=
     ¬ BindsRoot (.binding d.f.act h.name) d.events → h ∈ d.input.holders
 
 /-- The last binding of a valid output holder establishes its selection,
-bounds, existence and trace validity, with shape and type required at the
-row boundary [REF-1, REF-2, REF-4, OP-4]. -/
+bounds, existence, trace validity and typed position, and the shape of what
+it selects outside the activation (`RowSelected`) [REF-1, REF-2, REF-4, OP-4,
+TYPE-2]. Item 921 proves it, the typed position of a payload selection from
+the variant the scrutinee holds. -/
 def RowLastBinding : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty), x.Matched → x.Survives h →
@@ -907,25 +962,44 @@ def RowLastBinding : Prop :=
 /-! ### Part 5 (#922), survival in the analysis implies survival at this access -/
 
 /-- If the analysis keeps a holder valid, a matching access after its
-last binding invalidates neither a selected place nor its range path
-[REF-2, REF-4, OP-12]. -/
+last binding invalidates neither a selected place nor its range path, and
+writes neither the holder's binding nor a place its selection is read at
+(`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10]. Item 922 proves
+it. -/
 def RowInvalidationSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
-    RowSelected d h x.before x.prior w → x.Keeps w
+    RowSelected d h x.before x.prior w → x.Keeps h w
 
-/-! ### Part 6 (#923), preservation under an access that ends no selection -/
+/-! ### Part 6, preservation under an access that ends no selection
+
+Item 923 restated parts 4 to 6 (`RowAccess.Matched`, `RowSelected`,
+`RowAccess.Keeps`); item 1136 proves `RowSelectionKept`, and item 1137
+`RowHeldFit`. -/
 
 /-- A non-invalidating access after the holder's last binding keeps the
-same selection and its bounds, existence and validity, with shape and
-type required at the row boundary [REF-1, REF-2, REF-4, WIN-1]. -/
+same selection and its bounds, existence, validity and typed position, and
+the shape of what it selects outside the activation [REF-1, REF-2, REF-4,
+WIN-1, TYPE-2]. -/
 def RowSelectionKept : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
-    RowSelected d h x.before x.prior w → x.Keeps w →
+    RowSelected d h x.before x.prior w → x.Keeps h w →
     RowSelected d h x.after (x.prior ++ x.added) w
+
+/-- A valid output holder selected at the row's end selects values of its
+declared referent or element type's shape, but at the place the control
+writes later, where the values the frame holds fit (`fitsIn`): within the
+activation as parts of live bindings, at the entry targets as parts of them,
+and elsewhere as `RowSelected` holds [REF-4, WIN-1, OP-12]. -/
+def RowHeldFit : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
+    RowSelected d h d.store d.events w →
+    fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest.toList d.output = true →
+    heldFits d.R.tc d.store d.ctl.pendingDest.toList d.b h.name w.held = true
 
 /-! ## Edges and waiting frames -/
 

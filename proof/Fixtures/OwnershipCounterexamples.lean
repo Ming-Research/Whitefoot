@@ -4009,16 +4009,17 @@ def shadowedEntry : Lowered :=
 `f(&w.len)` passes a reference to the `len` word of a window of two, and `f`
 writes 1 through it: `main`'s `w` then has two full slots and `len` 1. The
 analysis judges a write of a word as a store to a primitive leaf, and `f`'s
-frame fits, since its parameter's target is a `u64`. In `headWrite`, one
+target is a `u64`; a descriptor word has no typed position (`typeAtPath`),
+so `f`'s frame does not agree on entry. In `headWrite`, one
 frame forms `r = &w[0]` on a full ring and assigns its `head` word, and in
 `headSwap` exchanges it with a local: the ring still has [WIN-1]'s shape, and
 `r`'s location `w[0]` selects another slot than `r` holds. `RealizesProgram`
 now takes a program that writes no descriptor word by an assignment, an
-update, an exchange or a reference argument of a written parameter
-(`measuresKept`) [TYPE-2], which none of the three does; each meets every
-other premise. `summarizedMeasure` writes a descriptor word through a
-reference variable the analysis summarizes, which that clause does not see,
-and the premise's clause on formations refuses it. -/
+update or an exchange, and passes no reference to one (`measuresKept`)
+[TYPE-2], which none of the three does; each meets every other premise.
+`summarizedMeasure` writes a descriptor word through a reference variable
+the analysis summarizes, which that clause does not see, and the premise's
+clause on formations refuses it. -/
 
 /-- `f(&w.len)` on a window of two; `f` assigns 1 through its parameter. -/
 def lenRef : Lowered :=
@@ -4036,8 +4037,11 @@ def lenRef : Lowered :=
 
 #guard missesOnly lenRef ["measuresKept"]
 #guard realizedThroughout (checkRun lenRef)
+/- A descriptor word has no typed position (`typeAtPath`), so `f`'s frame,
+whose parameter's target is `w`'s `len` word, does not agree on entry, before
+its write: a reference to a descriptor word is outside the model. -/
 #eval expectEq "lenRef's frames that do not agree" (((checkRun lenRef).of "FrameAgrees").take 1)
-  ["function 0 node 2"]
+  ["function 1 node 0"]
 
 /-- `f(&w.len)` on a window of two, where `f` only reads its parameter's
 target. A reference to a descriptor word is outside the model: the premise
@@ -4162,8 +4166,11 @@ def summarizedMeasure : Lowered :=
 
 #guard missesOnly summarizedMeasure ["measuresKept"]
 #guard realizedThroughout (checkRun summarizedMeasure)
+/- `r` holds a reference to `w`'s `len` word from node 3 on, a place of no
+typed position (`typeAtPath`), so the frame does not agree from node 4 on,
+before the write the loop's cover hides. -/
 #eval expectEq "summarizedMeasure's frames that do not agree"
-  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 8"]
+  (((checkRun summarizedMeasure).of "FrameAgrees").take 1) ["function 0 node 4"]
 
 /-! ### A write through a loop-carried element reference (#923)
 

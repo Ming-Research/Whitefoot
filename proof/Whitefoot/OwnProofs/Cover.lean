@@ -22,7 +22,7 @@ private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
 
 private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
-    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ : SAccess Ty)).all
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty)).all
       (rowAllows c) = true := by
   apply List.all_eq_true.mpr
   intro a ha
