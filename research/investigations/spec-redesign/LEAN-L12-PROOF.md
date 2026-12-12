@@ -1077,6 +1077,14 @@ these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
 
+`MemberPosition.control` and `TargetsProtected` use `OutsidePreserves`
+over every `stepAt` source between launch and comparison. For a production
+the waiting strand's origin determines which subtree the step concerns.
+In `Fixtures/MemberOrigins.lean`, `outsideProduction` launches two members
+while another context waits. Before either member steps, the host writes
+1 to that context's binding holding 0. The binding therefore fails
+`OutsidePreserves` even though the waiting context has yet to resume.
+
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
 the modes of a strand that is joining, at a host call or in a begun atomic

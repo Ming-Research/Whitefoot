@@ -773,10 +773,12 @@ def PlaceAgrees (s t : Store) (p : Place) : Prop :=
     ∀ q, p.covers q = true → s.get? q = t.get? q
 
 /-- Each step outside the member's subtree preserves the place, from
-launch to the position compared. Inner steps are treated at the join. -/
+launch to the position compared. A host production can write through
+arguments before the waiting strand resumes [HOST-2, HOST-3]. Use that
+strand's origin to locate the step. Inner steps are treated at the join. -/
 def OutsidePreserves (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
-  ∀ u v s, Reaches c env start u → stepBy c env u s = some v → Reaches c env v m →
-    ¬ y <+: u.originOf s → PlaceAgrees u.store v.store p
+  ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
+    ¬ y <+: u.originOf src.concerns → PlaceAgrees u.store v.store p
 
 /-- Steps owed solely to being the last handle can be interspersed with
 the releases of program places [EXEC-2]. -/
