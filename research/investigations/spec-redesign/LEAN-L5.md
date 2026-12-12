@@ -221,6 +221,6 @@ file, line and column (item 780); it writes no temporary workflow. Every
 theorem uses only Lean's three standard axioms, which the build of
 `StandardAxioms` checks. When a piece's proofs push the stages
 `proof-build` or `proof-build-cached` (or `proof-build-cached-wide`, held to
-the row of `proof-build`, when more than a third of the modules rebuild) over
-their budgets in `.github/time-budgets.txt`, it brings the measured times to
-the owner in a question proposing the raise.
+the row of `proof-build`, when the module count or time estimate exceeds a
+third) over their budgets in `.github/time-budgets.txt`, it brings the
+measured times to the owner in a question proposing the raise.
