@@ -292,7 +292,7 @@ def argumentFindings (L : Lowered) : Option (List Finding) :=
   else none
 
 /-- Does this caller node resume here and cover the write in the current store? -/
-def nodeCovers (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
+def nodeCovers (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
     (back : Bool) (node : Node T) : Bool :=
   (node.succ.contains g.point.2 || (back && node.back == some g.point.2)) &&
     match node.evs.getLast?.bind Ev.callee with
@@ -305,7 +305,7 @@ or allowing the same backedge as controlMatches. -/
 def callerCovers (L : Lowered) (m : Machine Pt) (vals : Vals) (f g : Frame Pt) (q : Place)
     (back : Bool) : Bool :=
   match L.prog[g.point.1]? with
-  | some b => b.nodes.any (nodeCovers m vals f g q back)
+  | some b => b.nodes.any (nodeCovers cells m vals f g q back)
   | none => false
 
 /-- The accesses quantified over in CallAliasing. -/
@@ -453,7 +453,7 @@ def coversFromCall (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
   let .ok _ evs _ := execRow st.reach (L.rowAt f.point f.act) m.store [] | none
   let now := stepVals L m vals
   return (externalWrites f evs).map fun q =>
-    (callerCovers L m now f g q true, nodeCovers m now f g q true site)
+    (callerCovers L m now f g q true, nodeCovers cells m now f g q true site)
 
 #guard runPremises (sharedResume true) && cleanRun (sharedResume true)
 #guard runPremises (sharedResume false) && cleanRun (sharedResume false)
@@ -694,6 +694,128 @@ def changedRanges : List Lowered :=
   premisesHold L && exactArgument L (0, 4) 0 == some (false, false)
 #eval expectEq "changed empty base, repeated slot, reversed slots" (changedRanges.map firstUnrealized)
   (List.replicate 3 (some "function 0 node 4: what it leaves"))
+
+/-! ### A segment below a loop cover [REF-4, OWN-9]
+
+Both tables partition two slots into two disjoint segments. Only one
+table moves the middle boundary when the first slot changes. -/
+namespace SegmentCall
+
+def boundary (moving : Bool) (v : Owned) : Nat :=
+  if moving && decide (v.at? [Layout.slots, 0] = some (u 1)) then 0 else 1
+
+def extent (moving : Bool) (v : Owned) (i : Nat) : Option (Nat × Nat) :=
+  if storedLen v = some 2 then
+    match i with
+    | 0 => some (0, boundary moving v)
+    | 1 => some (boundary moving v, 2)
+    | _ => none
+  else none
+
+def table (moving : Bool) : TypeCells T :=
+  { cells with
+    fields := fun t => match t with
+      | "Runs" => ["Box<Segments<u64>>", "Box<Segments<u64>>"]
+      | "Box<Segments<u64>>" => ["Segments<u64>"]
+      | _ => cells.fields t
+    releaseAction := fun t => t == "Box<Segments<u64>>"
+    elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
+    subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }
+    handle := fun _ => false
+    segmented := fun t => t == "Segments<u64>"
+    segmentExtent := fun _ => extent moving }
+
+example (moving : Bool) : LawfulCells (table moving) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro _ _ _ _ _ _ _ _ _ _ h
+    exact h
+  · intro _ _ _ _ _ h
+    exact h
+  · intro _ _
+    rfl
+  · intro _ _
+    rfl
+  · intro t _
+    refine ⟨rfl, ?_⟩
+    intro v i a b _ h
+    change extent moving v i = some (a, b) at h
+    by_cases hn : storedLen v = some 2
+    · have hc : boundary moving v ≤ 1 := by unfold boundary; split <;> decide
+      refine ⟨2, hn, ?_⟩
+      cases i with
+      | zero => simp [extent, hn] at h; omega
+      | succ j => cases j <;> simp [extent, hn] at h <;> omega
+    · simp [extent, hn] at h
+  · intro _ _
+    rfl
+
+/-- The fixture lowering has no segment step. Supply the call's reference
+read and the range passed at that read, identical under both tables. -/
+def program : Lowered :=
+  let run := boxed (full [u 0, u 0])
+  let arg := via "cur" [.segment "Segments<u64>" 0]
+  let store := fun n => Ev.assign (via "p" [.index "Range<u64>" 0]) (.leaf (lit (u n)))
+  let writer : Body T := {
+    params := [("p", "Range<u64>", .ref)], row := [rowWrites "p"]
+    nodes := [nd [store 1, .scopeExit []] [1], nd [store 2, .scopeExit []] [2],
+              nd [.scopeExit [["p"]]] [3], nd [retUnit] []] }
+  let call : Row Pt → Row Pt := fun
+    | .read r _ => .read r fun
+      | .ref q =>
+        let args := bindingsOf (some writer) [.range q [q.below [Layout.slots, 0]]]
+        .finish (.call (1, 0) args none (0, 5))
+      | _ => .outside "the cursor holds no place"
+    | _ => .outside "the call did not read its cursor"
+  { prog := [{
+      locals := [("runs", "Runs", .own), ("more", "bool", .own), ("cur", "Segments<u64>", .ref)],
+      nodes := [
+        nd [.init "runs" (.leaf (lit (strct [run, run])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "runs" [.field 0, .field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.call 1 [.ref arg] [arg] none false] [5],
+        nd [.formRef "cur" (at_ "runs" [.field 1, .field 0])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["runs", "more", "cur"]]] [8],
+        nd [retStatus 0] []] }, writer],
+    patch := [((0, 4), call)] }
+
+def findings (moving : Bool) : Option (List Finding) := do
+  let tc := table moving
+  guard (program.facts.isEmpty && judgedPremisesHold program tc &&
+    (dischargedPremises program tc).all Prod.snd && coveredAt program 0 4 "cur" tc)
+  let report := checkRun program (cells := tc)
+  guard (traceChecks program report && report.releasedOnce)
+  return report.findings
+
+/-- Use the site at the push, following its callee through the release of
+the first displaced value. Both steps must write the same external slot. -/
+def witnesses (moving : Bool) : Option (Bool × Bool) := do
+  let (before, vals) ← arrival program (0, 4)
+  let (_, caller) ← rootFrame before
+  let body ← program.prog[caller.point.1]?
+  let site ← body.nodes[caller.point.2]?
+  let first ← pick program {} before
+  let (_, callee) ← rootFrame first
+  guard (callee.point == (1, 0))
+  let slot := (Place.binding caller.act "runs").below [0, 0, Layout.slots, 0]
+  let witness : Machine Pt → Option Bool := fun m => do
+    let (st, f) ← rootFrame m
+    let [_, g] := st.frames | none
+    guard (f.act == callee.act && g.act == caller.act && g.point == (0, 5))
+    let .ok _ evs _ := execRow st.reach (program.rowAt f.point f.act) m.store [] | none
+    guard (externalWrites f evs == [slot])
+    return nodeCovers (table moving) m vals f g slot true site
+  let w ← witness first
+  let (second, _) ← arrivalFrom program (1, 1) 400 0 first vals
+  return (w, ← witness second)
+
+#eval expectEq "fixed segment, run and frames" (findings false) (some [])
+#eval expectEq "moving segment, run and frames" (findings true) (some [])
+#eval expectEq "fixed segment, both writes" (witnesses false) (some (true, true))
+#eval expectEq "moving segment, both writes" (witnesses true) (some (true, true))
+
+end SegmentCall
 
 /-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
 def rebindBeforeWrite : Lowered :=

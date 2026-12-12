@@ -3019,6 +3019,32 @@ the extra evidence local to this proof. Adding it to `waitsHeld` would
 also change the obligations at call entry and every step that preserves
 the stack. The experiments establish neither preservation lemma.
 
+### A segment selected after a loop summary (#1083)
+
+Can a call pass a segment through a loop-carried reference and lose the
+cover of a later write? `boundedIn` refuses a segment in the known path.
+For a cover, `Loc.boundedAt` tests the anchor. The segment added to the
+suffix by `resolve` is still evaluated by `resolvePlace` at the call.
+`LawfulCells` bounds each successful extent independently. REF-4 and
+OP-4 of the draft select elements between the boundaries of the run.
+
+Keep the code and actual arguments fixed. Let the loop choose between
+two runs held by one owner. Pass segment zero of the selected run and
+write twice to element zero of the passed range, in separate rows.
+Compare two tables with identity slot maps. On a run of two elements
+both start with boundaries 0, 1, 2. One keeps them, the other moves
+the middle boundary to zero when the first element becomes one.
+Even the latter splits the run into disjoint intervals in each store.
+
+Check the cell laws, the program premises, the cover at the call,
+realization throughout the run, the stack and the trace. At both writes
+check the same external slot against the actual calling node in the
+store before the write. Reject this instance if either run misses a
+premise, the first write lacks a witness, the fixed boundaries lose
+the witness, or the moving boundaries keep it. This tests the Lean
+interface. The draft gives no operation to edit a boundary by storing
+an element.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks

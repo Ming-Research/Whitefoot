@@ -526,8 +526,8 @@ another shape than the release's type (`RowsKeepHandles`); or a walk its scope
 exit carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
 consuming its place before the next (`ExitsWalkTheirType`). -/
-def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String) (res : RowResult Pt) :
-    List Finding :=
+def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
+    (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store _ ctl =>
     let rels := (nodeReleases c st0 node.evs).1
@@ -563,7 +563,7 @@ from the strand's frames `frames`): the running frame, but at the places
 but at the places `holes` the frames above it write on their return; and each
 waiting frame that does not cover, or keep its references and dead bindings
 apart from, what the frame `above` it may write (`waitsHeld`). -/
-def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
+def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
   | g :: rest, holes, releasing, above =>
@@ -583,7 +583,9 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Fra
       | none => true
     (if agrees then [] else [("FrameAgrees", here)]) ++
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
-      stackChecks L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+      stackChecksWith cells L vals m frames rest (holes ++ g.dest.toList) [] (some g)
+
+def stackChecks := stackChecksWith cells
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
@@ -596,7 +598,8 @@ writes later and the places it releases, where the node does not transfer
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
-def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
+def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
   | none => [("realizes", s!"no function {fn}")]
@@ -622,8 +625,8 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | _, _ => []
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
-        lostOwners f.act here res ++ premiseFindings L m f here res ++
-        stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow
+        lostOwners f.act here res ++ premiseFindings cells L m f here res ++
+        stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -652,13 +655,13 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
 the frames of every strand about to take a step it owes, the running frame
 but at the places of the releases it owes (`stackChecks`), reported as
 `FrameAgrees owed`. -/
-def machineChecks (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
+def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
-    | .run, [], f :: _ => if st.completed then [] else frameChecks L vals m st f
+    | .run, [], f :: _ => if st.completed then [] else frameChecks cells L vals m st f
     | .run, _ :: _, _ :: _ =>
       if st.completed then [] else
-        (stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
+        (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " owed", w)
     | _, _, _ => []
 
@@ -689,7 +692,8 @@ the references valid on entry to its node name (`AState.heldSyms`) whose
 value is not the one it had there; and for each frame below it, each symbol
 whose value is not. `before` and `now` are the values of the machine before
 and of `m`, and `acts` the activations of the machine before. -/
-def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId) : List Finding :=
+def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId)
+    (cells : TypeCells T := OwnFixture.cells) : List Finding :=
   m.strands.flatMap fun st =>
     match st.frames with
     | [] => []
@@ -716,25 +720,27 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
 symbols each step keeps (`capturesMoved`), and end once the checks of a step
 at a point `stop` names are made. `vals` and `acts` are the values and the
 activations of the machine before. -/
-def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List ActId → List Finding → Report
+def checkFrom (cells : TypeCells T) (L : Lowered) (stop : Pt → Bool) :
+    Nat → Machine Pt → Vals → List ActId → List Finding → Report
   | 0, m, _, _, acc => ⟨m, acc⟩
   | n + 1, m, vals, acts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
     let now := stepVals L m vals
-    let acc := acc ++ capturesMoved L m vals now acts ++ machineChecks L now m
+    let acc := acc ++ capturesMoved L m vals now acts cells ++ machineChecks cells L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
+    | some m' => checkFrom cells L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
     | none => ⟨m, acc⟩
 
-/-- Run lowered code from its start with its checks. -/
-def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
-  checkFrom L (fun _ => false) fuel (Machine.start L) [] [] []
+/-- Check a fixed lowering against the supplied table at every step, including
+the steps a strand owes. Changing the table leaves the machine code fixed. -/
+def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixture.cells) : Report :=
+  checkFrom cells L (fun _ => false) fuel (Machine.start L) [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom L stop fuel (Machine.start L) [] [] []
+  checkFrom cells L stop fuel (Machine.start L) [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=
