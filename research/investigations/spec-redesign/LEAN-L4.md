@@ -1112,6 +1112,33 @@ that applies `OverlapSound` or `SameOrDisjointSound` at a frame obtains
 | F | `SuspendedFramesAgree` | its hypothesis `SuspendedAgree`, each waiting frame's `FrameAgreesAt` |
 | G | the statements that take `FramesAgree` | `FramesAgree`'s `AllAgree`, as above |
 
+### Call entry (#930)
+
+Two calls in `proof/Fixtures/OwnershipCounterexamples.lean` first disagree
+at function 1, node 0. The `proof` check on `08d43b50e` (run 48963840053)
+reported both failures below. These are checks of runs with the fixture's
+cells and valuation. They do not prove the quantified run premises.
+
+* `repeatedParam` calls a function with two own parameters named `x`, first
+  a pair and then a word. The arguments fit in order. `Body.decl?` reads
+  the first declaration and `bindArgs` writes the word last. The program
+  passes the judgment and the fixture's program premises, and each step
+  realizes its node. The check expecting `namesFormed` alone to exclude it
+  found no missed premise (also on `8e3e593e7`, run 48963176620).
+  [TYPE-6] refuses a redeclaration in that parameter scope. The proposed
+  premise requires distinct parameter names within each body.
+* `passCoveredRange` passes a range described by a loop header's cover.
+  Its steps realize their nodes and its frames agree. `repeatedRangeSlot`
+  changes only the call's bindings, replacing the second slot by the first
+  in both the parameter and its entry copy. `locSelects` at a cover checks
+  containment, which both slots satisfy, and `entryArgsMatch` compares
+  two equal lists. The check expecting the step at function 0, node 4 to
+  fail `stepLeaves` found no unrealized step. The callee's range violates
+  `rangesWellFormed`. [REF-1] passes the reference the variable holds.
+  The proposed check keeps the location and bound tests and also compares
+  the passed selection with the actual argument's base and ordered places,
+  as `boundRefsHeld` does for a formation.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
