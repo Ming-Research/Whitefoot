@@ -42,6 +42,10 @@ import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
 import Whitefoot.SyntaxProof.Delivery
 import Whitefoot.SyntaxProof.RenderLex
+import Whitefoot.SyntaxProof.RenderInverseLex
+import Whitefoot.SyntaxProof.RenderInverseTree
+import Whitefoot.SyntaxProof.RenderInverseLayout
+import Whitefoot.SyntaxProof.RenderInverseChunks
 import Whitefoot.SyntaxProof.RenderInverse
 import Whitefoot.SyntaxProof.WorkedData
 import Whitefoot.SyntaxProof.WorkedChars
