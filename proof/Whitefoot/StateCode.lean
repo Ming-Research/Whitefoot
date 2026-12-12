@@ -830,13 +830,14 @@ def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ
         (σ.carriedClause c).2
 
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
-  h.writes.any (·.1 == r)
+  h.writes.any (·.1 == r) || h.summaries.any (·.1 == r)
 
 -- spec STATE-5 76fa11ce9f035fe6
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
-places, each subscript standing for any value, taken from the later. -/
+places, each subscript standing for any value, taken from the later.
+A summarized reference can be rebound as witnessed by `SummaryHolds`. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
@@ -891,7 +892,7 @@ the summary's targets, as its definition gives it in the state, is what the
 root's place holds (L4's `HeaderSummaryCovers`). -/
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   ∀ r ts, (r, ts) ∈ h.summaries → ∀ p, a.place r = some p →
-    a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := h.summaryName r, kind := .val (.ref ts), ty := σ.truth }
+    a.store.get? p = nodeContent σ v (evalAll σ v st) st.tyOf { name := h.summaryName r, kind := .val (.ref (st.summaryTargets ts)), ty := σ.truth }
 
 /-- L4 supplies the new summary captures from the actual bindings.
 The earlier valuation has no assignment to those names yet. -/

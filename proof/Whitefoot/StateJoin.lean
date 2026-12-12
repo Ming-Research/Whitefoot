@@ -644,6 +644,19 @@ def HeaderInvariant.stated : HeaderInvariant → Stated
   | .rel _ r => .rel r
   | .range c => .range c
 
+/-- A summarized binding gets its version from the summary, including
+when the write list also records the rebinding. -/
+def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
+  (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
+
+/-- Resolve the operands in the entering state before adding any header nodes. -/
+def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget) : List RefTarget :=
+  ts.map fun t =>
+    { t with
+      path := t.path.canonical st.canon
+      capture := t.capture.canonical st.canon
+      projection := t.projection.map st.canon }
+
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
   h.invariants.map HeaderInvariant.stated
@@ -697,7 +710,7 @@ derivation proves, on entering the loop, that the lower is at or below the
 upper. No fact of a next-header input enters it. -/
 def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
     (h : HeaderInfo) : State σ :=
-  let written := (h.writes.map (·.1)).eraseDups
+  let written := h.overlayRoots
   let st := written.foldl (fun (st : State σ) r =>
     match st.rootVer r with
     | some ev =>
@@ -712,7 +725,7 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
     match (st.rootVer r).bind st.tyOf with
     | some ty =>
       let hv := h.name ++ " " ++ r
-      let st := st.addValue (h.summaryName r) (.ref ts) ty
+      let st := st.addValue (h.summaryName r) (.ref (entering.summaryTargets ts)) ty
       (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
     | none => st) st
   let st := match h.counted with
@@ -760,7 +773,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
     (h.counted.map (·.name != x)).getD true
   let names := (h.stated.flatMap Stated.names).eraseDups
-  let written := (h.writes.map (·.1)).eraseDups
+  let written := h.overlayRoots
   let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
   let batch := versions ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
@@ -771,8 +784,10 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       (nextBatchState s h).bindingsApart h.endpoints) &&
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
-    h.summaries.all (fun (r, ts) => (entering.versionType r []).isSome && !ts.isEmpty && ts.all fun t =>
-      entering.capturePath t.root t.path && entering.isVer t.ver && t.operands.all entering.readsVal &&
+    h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
+      !ts.isEmpty && (entering.summaryTargets ts).all fun t =>
+      (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
+      t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
       (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     (match h.counted with
      | some b =>
