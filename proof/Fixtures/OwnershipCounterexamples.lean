@@ -209,6 +209,43 @@ def rangeLenAfter (L : Lowered) (pt : Pt) (r : String) : Option Nat :=
 #guard firstUnrealized shortRange == some "function 0 node 1: what it leaves"
 #guard rangeLenAfter shortRange (0, 1) "view" == some 1
 
+/-! ## A page formed through a reference rebound in the same row
+
+The row enters with `r` naming `a`, binds it to `b`, then forms
+`s = &r^.pages[0]`. Both lengths fit on page zero, so the page must
+contain exactly the elements of `b` [REF-4]. -/
+
+private def reboundPage (a b : List Owned) : Lowered :=
+  { prog := [{
+      locals := [("a", "Paged<u64>", .own), ("b", "Paged<u64>", .own),
+        ("r", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full a))), .init "b" (.leaf (lit (full b)))] [1],
+        nd [.formRef "r" (B "a")] [2],
+        nd [.formRef "r" (B "b"), .formRef "s" (via "r" [.page "Paged<u64>" 0])] [3],
+        nd [.scopeExit [["a", "b", "r", "s"]]] [4],
+        nd [retStatus 0] []] }] }
+
+private def checkReboundPage (a b : List Owned) : IO Unit := do
+  let L := reboundPage a b
+  let run := checkRun L
+  expectEq "page formation after rebinding" (premisesHold L, run.findings, run.exit) (true, [], some 0)
+  let some (m, f, .ok store rows _) := stepAt L (0, 2)
+    | throw (IO.userError "missing page formation")
+  let some (.range q es) := store.root? (.binding f.act "s")
+    | throw (IO.userError "missing page")
+  let dest := Place.binding f.act "b"
+  let incoming := lenOf cells id m.store f.act (via "r")
+  let readsLen := (RowEvent.accesses rows).any fun x =>
+    x.kind == .read && x.place == dest.below [Layout.len]
+  expectEq "incoming length, length read at b, page base and element count"
+    (incoming, readsLen, q == dest, es.length) (some a.length, true, true, b.length)
+  let required := incoming.map fun n => min (cells.pageSize "Paged<u64>") n
+  expectEq "RangeLenIsDifference at page zero" required (some es.length)
+
+#eval checkReboundPage [u 1] [u 2, u 3]
+#eval checkReboundPage [u 2, u 3] [u 1]
+
 /-! ## A formation that writes a value in place of its reference
 
 `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`. The
