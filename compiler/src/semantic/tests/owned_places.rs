@@ -183,6 +183,25 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
+/// A declaration's own consumption obligation survives even when moving
+/// its only field would leave no sibling for the compiler to release.
+#[test]
+fn a_field_move_cannot_discharge_a_declared_nodrop_owner() {
+    let source = br#"nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn take(guard: Guard) -> value: Box<u64> pure {
+  return move guard.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_rule_at(source, SemanticRule::Prov6, "guard.value");
+}
+
 /// [PROV-6, WIN-3] the selected field leaves with its caller. Its linearity
 /// therefore imposes no drop obligation on an empty or affine residual.
 #[test]
