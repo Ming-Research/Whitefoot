@@ -268,7 +268,7 @@ theorem assertFold_sat (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : CtxSat
       (∀ i ∈ is, (∀ q ∈ i.prem, q.holds I) → i.concl.holds I) →
       Sat I (is.foldl (assertStep c) b)
   | [], _, hb, _ => hb
-  | i :: is, b, hb, his =>
+  | i :: is, _, hb, his =>
     assertFold_sat hT hc is _ (assertStep_sat hT hc hb (his i List.mem_cons_self))
       (fun j hj => his j (List.mem_cons_of_mem i hj))
 
