@@ -62,6 +62,17 @@ def empty (c : Nat) : Owned := storage 0 c 0 (List.replicate c none)
 /-- A full storage of `vs`. -/
 def full (vs : List Owned) : Owned := storage vs.length vs.length 0 (vs.map some)
 
+/-- An effect row's `reads` entry: reference parameter `x`'s target and the
+steps below it. -/
+def rowReads (x : String) (s : List RowStep := []) : RowEntry := ⟨.reads, ⟨x, s⟩⟩
+
+/-- An effect row's `writes` entry. -/
+def rowWrites (x : String) (s : List RowStep := []) : RowEntry := ⟨.writes, ⟨x, s⟩⟩
+
+/-- The derivation's answer at every node of function `fn` that the places
+`p` and `q` are apart (`Query.apart`), asked in either order. -/
+def apartBoth (fn : Nat) (p q : RPlace T) : List (Nat × Query T) := [(fn, .apart p q), (fn, .apart q p)]
+
 /-! ## Rejections -/
 
 /-- `move window^` consumes a place reached through a reference [OWN-1]. -/
@@ -148,7 +159,7 @@ def branchesDisagree : Case where
         nd [.assign (B "taken") (.leaf (lit (u 7))), .scopeExit []] [7],
         nd [.scopeExit [["c", "flag", "taken", "cond"]]] [8],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)],
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
@@ -327,7 +338,7 @@ def revives : Case where
         nd [.call 1 [.own (mv (B "token"))] [] (some "second") false] [4],
         nd [.scopeExit [["token", "first", "second"]]] [5],
         nd [retStatus 0] []] },
-    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)],
+    { params := [("token", "Token", .own)], locals := [("value", "u64", .own)], result := some "u64",
       nodes := [
         nd [.destructure (mv (B "token")) [("value", 0)] []] [1],
         nd [.ret (some (.leaf (bare (B "value")))) none] []] }] }
@@ -354,7 +365,7 @@ def loopRestores : Case where
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["taken", "values"]]] [] (some 3),
         nd [.scopeExit [["c", "i", "more"]]] [9],
         nd [retStatus 0] []] },
-    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)],
+    { params := [("cell", "Slots<u8>", .own)], locals := [("n", "u64", .own)], result := some "u64",
       nodes := [
         nd [.init "n" (.leaf (bare (at_ "cell" [.measure Layout.len])))] [1],
         nd [.scopeExit [["cell"]]] [2],
@@ -461,14 +472,16 @@ def indexResult : Case where
         nd [.call 1 [.ref (via "part")] [] (some "seen") false] [3],
         nd [.scopeExit [["a", "part", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)],
+    { params := [("values", "Range<u64>", .ref)], locals := [("first", "u64", .own)], result := some "u64",
+      row := [rowReads "values"],
       nodes := [
         nd [.init "first" (.leaf (bare (via "values" [.index "Range<u64>" 0])))] [1],
         nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "a"))] }
 
 /-- `helper(frame: &object, other: &object)` whose row writes only
-`other.value` [OWN-7]. -/
+`other.value` [OWN-7]; its contract's read of `frame^.marker` is no entry of
+its row, so `frame` is reached by no entry. -/
 def disjointFields : Case where
   id := some "eff5-pos-contract-disjoint-fields"
   kind := "accept"
@@ -481,7 +494,7 @@ def disjointFields : Case where
         nd [.call 1 [.ref (B "object"), .ref (B "object")] [at_ "object" [.field 1]] none false] [2],
         nd [.scopeExit [["object"]]] [3],
         nd [retUnit] []] },
-    { params := [("frame", "Pair", .ref), ("other", "Pair", .ref)],
+    { params := [("frame", "Pair", .ref), ("other", "Pair", .ref)], row := [rowWrites "other" [.field 1]],
       nodes := [
         nd [.assign (via "other" [.field 1]) (.leaf (lit (u 1))), .scopeExit []] [1],
         nd [retUnit] []] }] }
@@ -497,7 +510,7 @@ def disjointIndexWrite : Case where
     prog := [
       { nodes := [nd [retStatus 0] []] },
       { params := [("rows", "Range<Slots<u8>>", .ref), ("i", "u64", .own), ("j", "u64", .own), ("k", "u64", .own)],
-        locals := [("value", "u8", .own)],
+        locals := [("value", "u8", .own)], row := [rowWrites "rows"],
         syms := [(100, "i"), (101, "j"), (102, "k")],
         nodes := [
           nd [.assign (via "rows" [.index "Range<Slots<u8>>" 101]) (.leaf (lit (empty 8))), .scopeExit []] [1],
@@ -524,6 +537,7 @@ def selfTransfer : Case where
     { params := [("more", "bool", .own), ("left", "Box<u64>", .own), ("right", "Box<u64>", .own)],
       locals := [("spare", "Box<u64>", .own), ("empty", "Token", .own), ("observed", "Token", .ref),
         ("high", "u64", .own)],
+      result := some "u64",
       nodes := [
         nd [.branch (B "more")] [1, 6],
         nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
@@ -535,6 +549,39 @@ def selfTransfer : Case where
         nd [.init "high" (.leaf (bare (at_ "left" [.field 0])))] [7],
         nd [.scopeExit [["more", "left", "right"]]] [8],
         nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+
+/-- The guaranteed self transfer of `sum`, whose reference parameter `bytes`
+is a range: the transfer passes a reference on as the same parameter
+[FN-10, REF-1]. The case's other functions are left out, its count is the
+Bool `more`, so the transfer runs once, the transfer passes `bytes` itself
+in place of the range `rest` the case forms over it, and the last call reads
+the first element in place of the sum. -/
+def selfTransferRange : Case where
+  id := some "fn10-pos-self-transfer"
+  kind := "accept"
+  oldRules := ["FN-10", "FN-6", "STOR-3", "REF-1"]
+  modelRule := none
+  low := {
+    prog := [{
+        locals := [("bytes", "Array<u8>", .own), ("total", "u8", .own)],
+        nodes := [
+          nd [.init "bytes" (.leaf (lit (full [.int 8 false 3, .int 8 false 3, .int 8 false 3,
+            .int 8 false 3])))] [1],
+          nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])] [] (some "total")
+            false] [2],
+          nd [.scopeExit [["bytes", "total"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)],
+        locals := [("first", "u8", .own)], result := some "u8", row := [rowReads "bytes"],
+        nodes := [
+          nd [.branch (B "more")] [1, 3],
+          nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] none true,
+            .scopeExit [["more", "bytes"]]] [2],
+          nd [.transfer 1 2] [],
+          nd [.init "first" (.leaf (bare (via "bytes" [.index "Range<u8>" 0])))] [4],
+          nd [.scopeExit [["more", "bytes"]]] [5],
+          nd [.ret (some (.leaf (bare (B "first")))) none] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes"))] }
 
 /-! ## Probes -/
 
@@ -662,7 +709,7 @@ def rangeArgUnproved : Case where
 /-- The callee of an atomic update: it releases its second argument and
 returns its first. -/
 def keepFirst : Body T :=
-  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)],
+  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)], result := some "Box<u64>",
     nodes := [
       nd [.scopeExit [["more"]]] [1],
       nd [.ret (some (.leaf (mv (B "old")))) none] []] }
@@ -715,21 +762,270 @@ def updateCopy : Case where
         nd [.init "seen" (.leaf (bare (B "n")))] [3],
         nd [.scopeExit [["n", "seen"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("a", "u64", .own), ("b", "u64", .own)],
+    { params := [("a", "u64", .own), ("b", "u64", .own)], result := some "u64",
       nodes := [nd [.ret (some (.leaf (bare (B "a")))) none] []] }] }
+
+/-- `bump(&o)`, whose body is `set r^.0 = keep(move r^.0)`, an atomic update
+through a reference parameter of a part whose type has no copy [OP-12,
+REF-1]: while the update's callee runs, the caller's `o` holds no value at
+`o.0`. -/
+def updateThroughParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("o", "Outer", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.call 1 [.ref (B "o")] [at_ "o" [.field 0]] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "Outer", .ref)], row := [rowWrites "r" [.field 0]],
+      nodes := [
+        nd [.update (via "r" [.field 0]) 2 [] []] [1],
+        nd [retUnit] []] },
+    { params := [("old", "Inner", .own)], result := some "Inner",
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-! ## Calls that pass references on -/
+
+/-- `f(&o)`, whose body forms `s = &r^.0` and then rebinds its reference
+parameter `r = &local` to a local of the same type [REF-1]: `s` still names
+`o.0`, the place the parameter named on entry. -/
+def rebindParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("o", "Outer", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.call 1 [.ref (B "o")] [] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "Outer", .ref)], locals := [("local", "Outer", .own), ("s", "Inner", .ref)],
+      row := [rowReads "r"],
+      nodes := [
+        nd [.formRef "s" (via "r" [.field 0])] [1],
+        nd [.init "local" (.leaf (lit (strct [strct [u 3], u 4])))] [2],
+        nd [.formRef "r" (B "local")] [3],
+        nd [.scopeExit [["local", "s"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- `f(&w, &w[1])` on a window of two, where `f(p, r)` assigns a window of
+length 1 through `p^` and never reaches `r` [EFF-5]: the call compares only
+the paths the callee's row names. -/
+def paramUnderParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 1])] [B "w"] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- `step(true, &x, &y)`, whose body copies `src^.0` into `dst^.0` and
+transfers to `step(false, &dst^, &src^)`, the two reference parameters
+exchanged [FN-10, EFF-5]. Its row writes both, since the transfer passes
+`&src^` as the written `dst` [EFF-2], and the transfer's node answers that
+the two are apart (`Query.apart`). -/
+def exchangeTransfer : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("x", "Pair", .own), ("y", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [B "x", B "y"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("src", "Pair", .ref), ("dst", "Pair", .ref)],
+      locals := [("v", "u64", .own)], row := [rowWrites "src", rowWrites "dst"],
+      nodes := [
+        nd [.branch (B "more")] [1, 5],
+        nd [.init "v" (.leaf (bare (via "src" [.field 0])))] [2],
+        nd [.assign (via "dst" [.field 0]) (.leaf (bare (B "v"))), .scopeExit []] [3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "dst"), .ref (via "src")] [via "dst", via "src"] none true,
+          .scopeExit [["v"], ["more", "src", "dst"]]] [4],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "src", "dst"]]] [6],
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "src", []⟩ ⟨.refParam "dst", []⟩ }
+
+/-- `f(&x, &y)`, whose row is `writes(p^), reads(r^)`, passes both on as
+`g(&p^, &r^)`, whose row is `writes(q^), reads(s^)`, and `g` writes `q^.0`
+from `s^.0` [EFF-5]. The call's node in `f` answers that `p^` and `r^` are
+apart. -/
+def delegatePair : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("x", "Pair", .own), ("y", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], row := [rowWrites "p", rowReads "r"],
+      nodes := [
+        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p"] none false] [1],
+        nd [retUnit] []] },
+    { params := [("q", "Pair", .ref), ("s", "Pair", .ref)], row := [rowWrites "q", rowReads "s"],
+      nodes := [
+        nd [.assign (via "q" [.field 0]) (.leaf (bare (via "s" [.field 0]))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
+
+/-- `f(&x, &y)`, whose row is `writes(p^), reads(r^)`, calls `g(&p^)`, which
+writes through its parameter, then reads `r^.0` [EFF-5]. The call's write of
+`p^` ends `r` unless `f`'s nodes answer that `p^` and `r^` are apart [REF-2],
+as its row does. -/
+def writeThenRead : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("x", "Pair", .own), ("y", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref), ("r", "Pair", .ref)], row := [rowWrites "p", rowReads "r"],
+      nodes := [
+        nd [.call 2 [.ref (via "p")] [via "p"] none false] [1],
+        nd [.read (via "r" [.field 0])] [2],
+        nd [retUnit] []] },
+    { params := [("q", "Pair", .ref)], row := [rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", []⟩ }
+
+/-- `f(&x, &x.1)`, whose row is `writes(p^.0), reads(r^)`: `f` writes `p^.0`
+from `r^`, beside the field its other argument selects [EFF-5]. -/
+def fieldBeside : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref), ("r", "u64", .ref)], row := [rowWrites "p" [.field 0], rowReads "r"],
+      nodes := [
+        nd [.assign (via "p" [.field 0]) (.leaf (bare (via "r"))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- `fieldBeside`'s call, where `f` passes both on as `g(&p^, &r^)`, whose
+row is `writes(q^.0), reads(s^)` [EFF-5]. The call's node in `f` answers
+that `p^.0` and `r^` are apart. -/
+def narrowRowDelegate : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.call 1 [.ref (B "x"), .ref (at_ "x" [.field 1])] [at_ "x" [.field 0]] none false] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref), ("r", "u64", .ref)], row := [rowWrites "p" [.field 0], rowReads "r"],
+      nodes := [
+        nd [.call 2 [.ref (via "p"), .ref (via "r")] [via "p" [.field 0]] none false] [1],
+        nd [retUnit] []] },
+    { params := [("q", "Pair", .ref), ("s", "u64", .ref)], row := [rowWrites "q" [.field 0], rowReads "s"],
+      nodes := [
+        nd [.assign (via "q" [.field 0]) (.leaf (bare (via "s"))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := apartBoth 1 ⟨.refParam "p", [.field 0]⟩ ⟨.refParam "r", []⟩ }
+
+/-- `f(true, &bytes[0..4])`, whose row writes `bytes^`: `f` passes the
+sub-range `bytes^[1..2]` on to itself by a self transfer [FN-10, REF-1], a
+place strictly below its parameter's target, and the next activation writes
+the first element of what it was passed. -/
+def subRangeTransfer : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := {
+    prog := [{
+        locals := [("bytes", "Array<u8>", .own)],
+        nodes := [
+          nd [.init "bytes" (.leaf (lit (full [.int 8 false 3, .int 8 false 3, .int 8 false 3,
+            .int 8 false 3])))] [1],
+          nd [.call 1 [.own (lit (bool true)), .ref (at_ "bytes" [.range "Array<u8>" 0 4])]
+            [at_ "bytes" [.range "Array<u8>" 0 4]] none false] [2],
+          nd [.scopeExit [["bytes"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)], row := [rowWrites "bytes"],
+        nodes := [
+          nd [.branch (B "more")] [1, 3],
+          nd [.call 1 [.own (lit (bool false)), .ref (via "bytes" [.range "Range<u8>" 1 2])]
+            [via "bytes" [.range "Range<u8>" 1 2]] none true, .scopeExit [["more", "bytes"]]] [2],
+          nd [.transfer 1 2] [],
+          nd [.assign (via "bytes" [.index "Range<u8>" 0]) (.leaf (lit (.int 8 false 9))), .scopeExit []] [4],
+          nd [.scopeExit [["more", "bytes"]]] [5],
+          nd [retUnit] []] }],
+    facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes")), (1, .le 1 2), (1, .leLen 2 ⟨.refParam "bytes", []⟩)] }
+
+/-- `r = &x.0`, then `f(&x)`, whose row writes `p^.0`, then a read of `r^`:
+the call writes the place `r` selects, a write that keeps `r` [REF-2], and
+`main` reads through `r` the value `f` wrote. -/
+def heldAtWrite : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("x", "Pair", .own), ("r", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.formRef "r" (at_ "x" [.field 0])] [2],
+        nd [.call 1 [.ref (B "x")] [at_ "x" [.field 0]] none false] [3],
+        nd [.init "seen" (.leaf (bare (via "r")))] [4],
+        nd [.scopeExit [["x", "r", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("p", "Pair", .ref)], row := [rowWrites "p" [.field 0]],
+      nodes := [
+        nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
 
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
    slotMove, overwriteLinear, refToRef, useAfterMove, dangle, pagedRangeBound,
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
-   twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer,
+   twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer, selfTransferRange,
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
-   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy]
+   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam,
+   rebindParam, paramUnderParam, exchangeTransfer, delegatePair, writeThenRead, fieldBeside, narrowRowDelegate,
+   subRangeTransfer, heldAtWrite]
 
 /-! ## The form of the cases' nodes -/
 
-/-- The cases whose nodes are not all formed (`programFormed`). -/
+/-- The cases whose programs are not of the construct table's form
+(`programFormed`): nodes formed, scopes that agree where edges meet, and
+results a control writes over places that own nothing. -/
 def unformed : List String :=
   (cases.filter fun c => !programFormed cells c.low.pr c.low.prog).map fun c => c.id.getD "probe"
 
@@ -781,7 +1077,7 @@ def updateReadsTarget : Lowered := { prog := [{
       nd [.init "seen" (.leaf (bare (at_ "cell" [.field 0])))] [3],
       nd [.scopeExit [["cell", "seen"]]] [4],
       nd [retStatus 0] []] },
-  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)],
+  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)], result := some "Box<u64>",
     nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
 /-- `peek(r: &x.inner, owner: move x)`: a reference argument names a place
@@ -813,6 +1109,11 @@ none. -/
 def expectNone (what : String) (problems : List String) : IO Unit :=
   if problems.isEmpty then pure () else throw (IO.userError s!"{what}: {problems}")
 
+/-- Fails the module's build with `what`, the value a check gave and the
+value expected, unless they are equal. -/
+def expectEq {α : Type} [BEq α] [ToString α] (what : String) (actual expected : α) : IO Unit :=
+  if actual == expected then pure () else throw (IO.userError s!"{what}: {actual}, expected {expected}")
+
 /-- The cases whose verdict the model does not give as recorded. -/
 def disagreeing : List String :=
   (labeled.filter (!·.2.agrees)).map fun (n, c) => s!"{n}: {c.verdict}"
@@ -823,10 +1124,43 @@ def disagreeing : List String :=
 
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
+/-- The premises of `RealizesProgram` and `RunPremises` beside the
+judgment, the nodes' form and the consumed arguments' apartness that part L6
+discharges, each with whether program `L` meets it: calls typed as their
+callees' signatures say (`callsTyped`), self-tail calls that pass no storage
+of their own activation (`tailArgsFromParams`), rows that cover what the
+bodies reach (`rowsCover`), calls that record their callees' substituted
+`writes` entries (`writesFromRows`), written entries kept apart from another
+parameter's (`refArgsApart`), no name the machine gives a binding declared or
+named (`namesFormed`), no descriptor word written by an assignment, an
+update, an exchange or a call (`measuresKept`), and the named constants held
+by the store the execution starts with (`constantsHeld`). -/
+def dischargedPremises (L : Lowered) : List (String × Bool) :=
+  [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
+   ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
+   ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
+   ("measuresKept", measuresKept cells L.pr L.prog),
+   ("constantsHeld", constantsHeld cells L.prog (Machine.start L).store)]
+
+/-- The premises of `dischargedPremises` program `L` misses. -/
+def premisesMissed (L : Lowered) : List String :=
+  (dischargedPremises L).filterMap fun (p, ok) => if ok then none else some p
+
+/-- The accepted cases that miss a premise part L6 discharges, with the
+premises they miss (`premisesMissed`). -/
+def untyped : List String :=
+  labeled.filterMap fun (n, c) =>
+    let missed := premisesMissed c.low
+    if c.kind == "accept" && !missed.isEmpty then some s!"{n}: {missed}" else none
+
+#eval expectNone "accepted cases that miss a premise part L6 discharges" untyped
+
 /-! ## Runs of the accepted cases
 
 Each accepted case's lowered code realizes it at every step of its run, its
-run ends, with its status where it returns one, and the conclusions of
+run ends, with its status where it returns one, each step keeps the captured
+symbols the frames' agreement reads (`CapturesKept`), every frame agrees with
+the analysis at every step (`FramesAgree`), and the conclusions of
 `ConsumedNotReused`, `ValidReferenceExists`, `StaticValidityIsRefValid`,
 `NoHoleObserved` and `ReleasedExactlyOnce` hold at every step. -/
 
@@ -844,9 +1178,15 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("fieldMove", fieldMove, some 42), ("contentWrite", contentWrite, some 0), ("arrayView", arrayView, some 0),
    ("twoReads", twoReads, some 14), ("indexResult", indexResult, some 0), ("liveSlot", liveSlot, some 0),
    ("ringRelease false", ringRelease false, some 0), ("ringRelease true", ringRelease true, some 0),
-   ("selfTransfer", selfTransfer, some 0), ("disjointFields", disjointFields, none),
+   ("selfTransfer", selfTransfer, some 0), ("selfTransferRange", selfTransferRange, some 0),
+   ("disjointFields", disjointFields, none),
    ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
-   ("updateCopy", updateCopy, some 0)]
+   ("updateCopy", updateCopy, some 0), ("updateThroughParam", updateThroughParam, some 0),
+   ("rebindParam", rebindParam, some 0), ("paramUnderParam", paramUnderParam, some 0),
+   ("exchangeTransfer", exchangeTransfer, some 0), ("delegatePair", delegatePair, some 0),
+   ("writeThenRead", writeThenRead, some 0), ("fieldBeside", fieldBeside, some 0),
+   ("narrowRowDelegate", narrowRowDelegate, some 0), ("subRangeTransfer", subRangeTransfer, some 0),
+   ("heldAtWrite", heldAtWrite, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
@@ -863,18 +1203,226 @@ def rejectedAt (c : Case) (pt : Pt) : Bool :=
   | some b => (analyzeBody cells (c.low.pr pt.1) b).rejections.any (·.node == pt.2)
   | none => false
 
+/-- The root strand and its running frame. -/
+def rootFrame (m : Machine Pt) : Option (Strand Pt × Frame Pt) :=
+  match m.strands with
+  | st :: _ =>
+    match st.frames with
+    | f :: _ => some (st, f)
+    | [] => none
+  | [] => none
+
 /-- The rejected cases whose lowered code does not realize their nodes at a
-step it takes up to the first step at a node the model rejects. Past that
-step the analysis state describes no execution: a rejected program has none,
-and the analysis goes on only to report further rejections, leaving a
-rejected formation's reference unbound, for one. -/
+step it takes up to the first step at a node the model rejects, that step
+judged by its own actions, its accesses and its control (`stepActs`). Past
+that step the analysis state describes no execution: a rejected program has
+none, and the analysis goes on only to report further rejections, leaving a
+rejected formation's reference unbound, for one. The clauses on what a step
+leaves (`stepLeaves`) read the state after the rejected event, and the step
+does what the rejection refuses: it consumes a binding the state still holds
+live, leaves a window with a vacant slot below its length, or binds a
+reference the state never bound. -/
 def unrealized : List String :=
   labeled.filterMap fun (n, c) =>
     if c.kind == "accept" then none else
-    let bad := ((checkRunUntil c.low (rejectedAt c)).findings.filter (·.1 == "realizes")).map (·.2)
+    let r := checkRunUntil c.low (rejectedAt c)
+    let leavesAtStop : Option String :=
+      (rootFrame r.machine).bind fun (_, f) =>
+        if rejectedAt c f.point then some s!"function {f.point.1} node {f.point.2}: what it leaves" else none
+    let bad := (r.of "realizes").filter fun x => some x != leavesAtStop
     if bad.isEmpty then none else some s!"{n}: {bad.take 3}"
 
 #eval expectNone "rejected cases whose lowering does not realize them" unrealized
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame agrees
+with the analysis's state on entry to its node (`frameAgrees`), in the
+machine's store with `edit` applied to it. -/
+def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (st, f), some b =>
+    match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
+    | some a =>
+      f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
+        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act [] [] a
+    | none => false
+  | _, _ => false
+
+/- `FramesAgree`'s check: before `seen = view^[0]`, the frame agrees; with
+`view` rewritten to a reference to the whole of `values`, which its location
+`values[0..2]` does not select, it does not. -/
+#guard agreesAt arrayView (0, 3) fun _ s => s
+#guard !agreesAt arrayView (0, 3) fun act s => s.setRoot (.binding act "view") (some (.ref (Place.binding act "values")))
+
+/- Before the transfer of `selfTransfer`, the frame agrees; with the owned
+temporary `$arg1` rewritten to a `u64`, which `right: Box<u64>` does not take,
+it does not. -/
+#guard agreesAt selfTransfer (1, 5) fun _ s => s
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame agrees,
+after its row's events, with the analysis's state after its node, but at the
+place its control writes later and the places it releases (the conclusion of
+`RowEventsAgree`). -/
+def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (st, f), some b =>
+    match ((analyzeBody cells (c.low.pr pt.1) b).pass.outs[pt.2]?).bind id,
+        execRow st.reach (c.low.rowAt pt f.act) m.store [] with
+    | some o, .ok store evs ctl =>
+      f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
+        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+    | _, _ => false
+  | _, _ => false
+
+/- The transfer of `selfTransfer` writes the parameters `left` and `right`,
+boxes, which the state after its node holds dead, since the analysis's
+transfer changes no state: after its row the frame does not agree with that
+state, so `RowEventsAgree` leaves a transfer's node out, and the step goes on
+with the entry's state. The scope exit before it agrees after its row. -/
+#guard !afterRowAgreesAt selfTransfer (1, 5)
+#guard afterRowAgreesAt selfTransfer (1, 4)
+
+/- At the same point `spare`, which left scope at the node before, is dead:
+the frame still agrees with it rewritten to a `u64`, whose release does no
+work, and does not with it rewritten to a box, which only a live own-mode
+binding may own (`ownersLive`). -/
+#guard agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (u 5)))
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (boxed (u 5))))
+
+/- At the callee's entry in `disjointFields`, the frame agrees; with the
+caller's `object`, the target of `other`, which its row reaches, rewritten to
+a `u64`, which `Pair` does not take, it does not. -/
+#guard agreesAt disjointFields (1, 0) fun _ s => s
+#guard !agreesAt disjointFields (1, 0) fun _ s => s.setRoot (.binding ([], 0) "object") (some (.owned (u 1)))
+
+/-- At the first step of `c`'s run at `pt`, the findings of the strand's
+frames (`stackChecks`), in the machine's store with `edit` applied to it. -/
+def stackAt (c : Case) (pt : Pt) (edit : Store → Store) : List Finding :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match m.strands with
+  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames st.frames [] [] none
+  | [] => [("stackAt", "no strand")]
+
+/-- A store with the place `q` holding `v`, or the store where it cannot. -/
+def putAt (q : Place) (v : Owned) (s : Store) : Store := (s.put q (some (.owned v))).getD s
+
+/- After the self transfer of `selfTransferRange`, the strand's frames
+agree: the callee's `bytes`, and the target it was passed (`$inbytes`), hold
+the elements of `main`'s `bytes` its argument `bytes[0..4]` selects, each a
+`u8` in an `Array<u8>`. With both rewritten to a reference to the whole of
+`main`'s `bytes`, the callee's frame does not agree: its entry target selects
+a place of type `Array<u8>`, no `Range<u8>` (`refsTyped`). -/
+#eval expectEq "selfTransferRange's frames after the transfer" (stackAt selfTransferRange (1, 3) id) []
+#eval expectEq "selfTransferRange's frames with `bytes` and its entry target rewritten"
+  (stackAt selfTransferRange (1, 3) fun s =>
+    ["bytes", entryName "bytes"].foldl (fun s x => s.setRoot (.binding ([], 1) x)
+      (some (.ref (Place.binding ([], 0) "bytes")))) s)
+  [("FrameAgrees", "function 1 node 3")]
+
+/- While the update's callee runs in `updateThroughParam`, `main`'s `o.0`
+holds no value, pending: the strand's frames agree, and still agree with a
+value of another shape written at `o.0`, which the update's return
+overwrites; with one written at `o.1`, the frames of `bump` and `main`, which
+reach it, do not agree. -/
+#eval expectEq "updateThroughParam's frames in the update's callee" (stackAt updateThroughParam (2, 0) id) []
+#eval expectEq "updateThroughParam's frames with `o.0` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9))) []
+#eval expectEq "updateThroughParam's frames with `o.1` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])))
+  [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
+
+/- While the callee of `taken = take(move c)` runs in `loopRestores`, `main`
+waits with `taken`, live at the node it resumes at, as the place the return
+writes: its frame agrees with a `u64` written there, and does not with a
+handle, which the return would overwrite (`ownersLive`). -/
+#eval expectEq "loopRestores's frames in the call's callee" (stackAt loopRestores (1, 0) id) []
+#eval expectEq "loopRestores's frames with `taken` holding a u64"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (u 5)))) []
+#eval expectEq "loopRestores's frames with `taken` holding a handle"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (.handle ([], 0)))))
+  [("FrameAgrees", "function 0 node 5")]
+
+/-- Case `c` with function `fn`'s effect row removed, which the analysis
+does not read. -/
+def withoutRow (c : Case) (fn : Nat) : Case :=
+  { c with low := { c.low with prog := ((List.range c.low.prog.length).zip c.low.prog).map fun (i, b) =>
+      if i == fn then { b with row := [] } else b } }
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame's
+reference parameters' entries are apart (`rowsApartHeld`), in the machine's
+store with `edit` applied to it. -/
+def rowsApartAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (_, f), some b => f.point == pt && rowsApartHeld (edit f.act m.store) b f.act
+  | _, _ => false
+
+/-- `f`'s reference parameter `r` and the target it was passed both
+rewritten to `main`'s `x`, which `p` was passed. -/
+def rToX (act : ActId) (s : Store) : Store :=
+  ["r", entryName "r"].foldl (fun s x => s.setRoot (.binding act x) (some (.ref (Place.binding ([], 0) "x")))) s
+
+/- At `f`'s entry in `delegatePair`, its row's entries are apart and the
+frame agrees. With `r` and its entry target rewritten to `x`, which `p`'s
+`writes` entry selects, the entries are not apart, and the frame does not
+agree; with `f`'s row removed, it agrees, so `rowsApartHeld` is what refuses
+it. -/
+#guard agreesAt delegatePair (1, 0) fun _ s => s
+#guard rowsApartAt delegatePair (1, 0) fun _ s => s
+#guard !rowsApartAt delegatePair (1, 0) rToX
+#guard !agreesAt delegatePair (1, 0) rToX
+#guard agreesAt (withoutRow delegatePair 1) (1, 0) rToX
+
+/- At `f`'s entry in `paramUnderParam` with `f`'s row removed, so that no
+reference parameter is reached and no conjunct on values reads `main`'s `w`,
+the frame agrees. With `w`'s slot 1, the target of the valid reference
+parameter `r: &u64`, rewritten to a struct, which `u64` does not take, it does
+not: a valid reference holds a place of its type's shape. -/
+#guard agreesAt (withoutRow paramUnderParam 1) (1, 0) fun _ s => s
+#guard !agreesAt (withoutRow paramUnderParam 1) (1, 0) fun _ s =>
+  putAt ⟨.binding ([], 0) "w", [Layout.slots, 1]⟩ (strct [u 9]) s
+
+/-- The number of `.apart` answers of a program's derivation that name places
+not under entries of two different reference parameters of the function's
+row, one of them a `writes` entry: only such a pair has every caller compared
+[EFF-5]. -/
+def apartOffRowIn (L : Lowered) : Nat :=
+  (L.facts.filter fun (fn, q) =>
+    match q, L.prog[fn]? with
+    | .apart p p', some b =>
+      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn 0) b.row w (.path r)
+      let differ :=
+        match p.root, p'.root with
+        | .refParam x, .refParam y => x != y
+        | _, _ => false
+      !(differ && under false p && under false p' && (under true p || under true p'))
+    | .apart _ _, none => true
+    | _, _ => false).length
+
+/-- The cases with an `.apart` answer off their rows (`apartOffRowIn`). -/
+def apartOffRow : List String :=
+  labeled.filterMap fun (n, c) =>
+    let k := apartOffRowIn c.low
+    if k == 0 then none else some s!"{n}: {k} answers"
+
+#eval expectNone "cases whose `.apart` answers are not under two parameters' row entries, one written" apartOffRow
+
+/-- `delegatePair` with `f`'s row reading both its parameters. -/
+def delegatePairReads : Lowered :=
+  { delegatePair.low with
+    prog := delegatePair.low.prog.set 1 { (delegatePair.low.prog.getD 1 {}) with row := [rowReads "p", rowReads "r"] } }
+
+/- The check counts an answer off the row: with `f`'s row removed, both of
+`delegatePair`'s answers are, and with only `reads` entries, both are. -/
+#guard apartOffRowIn (withoutRow delegatePair 1).low == 2
+#guard apartOffRowIn delegatePairReads == 2
+
+/- Each case whose `.apart` answer a call needs: without it, the call's
+written entry and the other argument's entry are not apart. -/
+#guard [exchangeTransfer, delegatePair, narrowRowDelegate].all fun c =>
+  refArgsApart cells c.low.pr c.low.prog && !refArgsApart cells (fun _ _ _ => false) c.low.prog
 
 /-! ## The statements' instances
 

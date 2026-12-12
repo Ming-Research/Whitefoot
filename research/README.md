@@ -167,6 +167,13 @@ the work-branch and merge boundary.
   concurrent module verdicts, closure seeds and implicit-only snapshots that
   removed most of it with unchanged verdicts and LLVM, and the costs that
   remain.
+- [Checks whose cost follows the change](investigations/checks-follow-the-change/DESIGN.md):
+  a design with no code yet, for after the redesigned specification and its
+  checker land: tests as kept calls that run from the start with a cache and
+  stop where an output is unchanged, the store, the interpreter of the
+  checked program, the merge rule, the batch class, the rules for the shape
+  of a project, the order up to a compiler written in Whitefoot, the six
+  numbers measured first, and three principles proposed to the owner.
 - [Wide-match checking cost](investigations/check-time/DESIGN.md): the Q140
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
@@ -218,6 +225,10 @@ the work-branch and merge boundary.
   the draft's derivation as the new checker's block on values, run beside the
   active checker over the corpus, the study's probes and chains of joins, and
   the T2 record's derivation problems.
+- [Redundancy judged on values](investigations/redundancy-on-values/README.md):
+  the draft's redundancy rules judged by the new checker's basis beside the
+  active checker over the corpus, against the targets the redesign's works
+  handed to the redundancy block.
 - [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
   [STATE-4]'s four changes from #783, measured one at a time on five chains
   of joins, the derivation study's probes and new witnesses, and the corpus.

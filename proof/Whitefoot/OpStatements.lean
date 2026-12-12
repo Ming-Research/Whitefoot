@@ -4,11 +4,11 @@ import Whitefoot.OpJudgments
 # The statements of part L5
 
 What the operation table's model claims of itself, each a closed `Prop`
-listed in `theorems.txt` with part L5. A statement with a proof here is
-proved; the others are open, each to be proved in a file under `OpProof/` by
-one item, which `research/investigations/spec-redesign/LEAN-L5.md` names with
-the statements it may take as premises. The lemmas before the proofs compute
-which rows a family has (`Op.rows`), by evaluation.
+listed in `theorems.txt` with part L5, which marks each statement proved or
+open. A statement with no proof here belongs to a file under `OpProof/`, of
+the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
+statements that item may take as premises. The lemmas before the proofs
+compute which rows a family has (`Op.rows`), by evaluation.
 -/
 
 namespace Kernel
@@ -30,12 +30,15 @@ def OperandsTyped (inv : Inventory) (tys : List Ty) (vs : List Owned) : Prop :=
   tys.length = vs.length ∧ ∀ p ∈ tys.zip vs, HasType inv p.1 p.2
 
 /-- A row's value at operands of its Operand types is a value of its Result
-type. -/
+type, at a program's inventory: the prelude's, the host modules' and the
+program's own declarations (`Inventory.of`), among them the prelude's `Bool`
+and `Result`, whose values the comparisons, the domain queries and the
+checked rows give. -/
 def ResultsInResultType : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (own : List (String × Decl)) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
     (vs : List Owned) (v : Owned),
-    o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
-      row.eval n o targs vs = some v → HasType inv rt v
+    o.select? (Inventory.of own) [] targs tys = some (row, rt) → OperandsTyped (Inventory.of own) tys vs →
+      row.eval n o targs vs = some v → HasType (Inventory.of own) rt v
 
 /-- The intervals a step reads contain its operands' values. -/
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
@@ -192,8 +195,12 @@ def IdentityLaws (inv : Inventory) (o : Op) (t : Ty) : Prop :=
       (o.apply NanRule.canonical [] [x, y]).isSome = true ∧ HasType inv t (comb x y) ∧
       comb e x = x ∧ comb x e = x ∧ comb x y = comb y x ∧ comb (comb x y) z = comb x (comb y z)
 
+/-- `band`, `bor` and `bxor` at `Bool`, at a program's inventory, the
+prelude's and the host modules' declarations fixed (`Inventory.of`): a value
+has the type `Bool` only where the inventory holds the prelude's declaration
+of `Bool` (`HasType.enum_`), as every program's does. -/
 def AccumulationIdentityBool : Prop :=
-  ∀ inv, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws inv o Ty.bool
+  ∀ own, ∀ o ∈ [Op.band, .bor, .bxor], IdentityLaws (Inventory.of own) o Ty.bool
 
 def AccumulationIdentityMinMax : Prop :=
   ∀ inv, ∀ o ∈ [Op.imin, .imax], ∀ t ∈ IntTy.all, IdentityLaws inv o t.ty
@@ -207,22 +214,35 @@ def AccumulationIdentityBitwise : Prop :=
 def AccumulationIdentitySatUnsigned : Prop :=
   ∀ inv, ∀ t ∈ IntTy.all, t.signed = false → IdentityLaws inv .addSat t.ty
 
-/-- Every family the table gives an overlapped run satisfies the laws. -/
+/-- Every family the table gives an overlapped run satisfies the laws, at a
+program's inventory, the prelude's and the host modules' declarations fixed
+(`Inventory.of`). -/
 def AccumulationIdentityLaws : Prop :=
-  ∀ inv o t fam, Family.ofRow inv o t = some fam → IdentityLaws inv o t
+  ∀ own o t fam, Family.ofRow (Inventory.of own) o t = some fam → IdentityLaws (Inventory.of own) o t
 
 /-- Whether a layout gives a window type a head exactly when its shape is a
 ring [TYPE-12], as the machine's does (`Layouts.machine`). -/
 def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
 
-/-- The facts of a window row hold of the windows before and after it, under a
-layout whose windows are well formed and that gives a head exactly to a
-ring [OP-10]. -/
+/-- Whether a layout reads back each window it stores into a content it reads:
+a window whose length is at most its capacity, whose head is below a positive
+capacity, and whose head is 0 where the layout has none, stored into a
+well-formed content, is the window the new content holds [WIN-1]. The
+machine's layout does (`machine_readsBack`). -/
+def Layouts.ReadsBack (lay : Layouts) : Prop :=
+  ∀ (t : Ty) (L : WindowLayout) (w w' : Owned) (v0 v : View), lay t = some L → L.view w = some v0 →
+    v.len ≤ v.cap → (v.cap = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
+      L.store w v = some w' → L.view w' = some v
+
+/-- The facts of a window row hold of the windows before and after an
+application its Operand types cell admits [OP-17], under a layout that gives a
+head exactly to a ring and reads back each window it stores [OP-10]. -/
 def WindowRowFactsSound : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
-    Layouts.HeadsFollowShapes lay → row ∈ windowRows → row.eval lay tys vs = some res →
-      ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+    Layouts.HeadsFollowShapes lay → Layouts.ReadsBack lay → row ∈ windowRows → (row.admits tys).isSome = true →
+      row.eval lay tys vs = some res →
+        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
 
 -- spec OP-11 dcabcda3d92b3b12
 /-- An exchange of a place with itself leaves every root's content unchanged,
@@ -268,7 +288,7 @@ def FreeEmptyReleasesNoElement : Prop :=
 /-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
-  ∀ (c : Condition) (st : Stage) (site : String) (p : Payload) (keeps : Bool),
+  ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),
     judgeOp5 c = .reject "OP-5" st site p (some (.removeTest keeps)) →
       c.decides (if keeps then c.trueEdge else c.falseEdge) = true
 

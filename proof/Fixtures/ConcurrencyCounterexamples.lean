@@ -118,7 +118,7 @@ def coverGapTaken : Option (Machine Pt) := afterSteps coverGap takeAll [[], [], 
 reads. -/
 def ownGap : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("x", .owned (u8 2))])] [] (0, 1)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .write (Place.binding ([1], 0) "x") (.owned (u8 7)) (.finish (.goto (1, 1))),
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "x") fun _ => .finish (.goto (2, 1)),
@@ -159,7 +159,7 @@ def foreignBinding : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [("x", .owned (u8 1))] none (0, 1)),
     fun _ => .write (Place.binding ([0], 0) "x") (.owned (u8 2)) (.finish (.goto (0, 2))),
     fun _ => .finish (.join (0, 3)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "x") fun _ => .finish (.goto (1, 1)),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -188,7 +188,7 @@ def markRelease : Script := ⟨[
   [ fun a => .write (v a "M") (.owned (u8 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap [((1, 0), [("m", .ref (v a "M"))]), ((2, 0), [])]
       [{ cell := v a "M", family := .mark heapMark }] (0, 2)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "m") fun r =>
       match r with
       | .ref p => .write p (.owned heapMark) (.finish (.goto (1, 1)))
@@ -239,7 +239,7 @@ def heapAccumulate : Script := ⟨[
       [((1, 0), [("c", .ref (v a "C")), ("x", .owned (heapCode 3))]),
        ((1, 0), [("c", .ref (v a "C")), ("x", .owned (heapCode 4))])]
       [{ cell := v a "C", family := .op (heapCode 0) addHeap }] (0, 2)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => accumulateMoved addHeap a (1, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -356,7 +356,7 @@ def laterMemberState : Script := ⟨[
       [((2, 0), [("r", .ref ⟨.state o, [0]⟩)]),
        ((1, 0), [("r", .ref ⟨.state o, [1]⟩), ("x", .owned (u8 2))])] [] (0, 3))),
     fun _ => .finish (.atomicEnd (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "r") fun r =>
@@ -406,7 +406,7 @@ def guardClaimed : Script := ⟨[
       .finish (.atomicBegin o { (nonzero o) with words := [⟨.word wo, []⟩] } (0, 7)))),
     fun _ => .finish (.atomicEnd (0, 8)),
     fun _ => .finish (.join (0, 9)),
-    fun _ => .finish (.ret (some (status 1))) ],
+    fun _ => .finish (.ret (some (statusOwned 1))) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
@@ -473,7 +473,7 @@ def guardForeign : Script := ⟨[
             | _ => false) } (0, 3))),
     fun _ => .finish (.atomicEnd (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .finish (.call (2, 0) [] none (1, 1)),
     fun _ => .finish (.ret none) ],
   [ fun a => .write (v a "g") (.owned (u8 0)) (.finish (.goto (2, 1))),
@@ -515,7 +515,7 @@ def readOnlyRelease : Script := ⟨[[
     .write (v a "d") h
       (.finish (.scopeExit [] [(v a "s", Owned.handles), (v a "d", Owned.handles)] (0, 3))),
   fun _ => .finish (.atomicEnd (0, 4)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
 
 /-- The machine after the creation, the statement's beginning and point, the
@@ -596,7 +596,7 @@ def rootFirst : MemberKey := { origin := [], site := 0, index := 0, taken := tru
 execution. -/
 def memberEnds : Script := ⟨[
   [ fun _ => .finish (.overlap [((2, 0), []), ((1, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .finish (.endExecution (status 7)) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
     fun _ => .finish (.ret none) ]
@@ -624,7 +624,7 @@ def lateRelease : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 7) (v a "s") (0, 1)),
     fun a => .consume (v a "s") fun h =>
       .finish (.overlap [((2, 0), []), ((1, 0), [("h", h)])] [] (0, 2)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
     fun _ => .finish (.ret none) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
@@ -724,7 +724,7 @@ def uncountedStart : Script := ⟨[
     fun a => .read (v a "f") fun h => .finish (.start (1, 0) [("h", h)] none (0, 2)),
     fun a => .finish (.scopeExit [] [(v a "f", Owned.handles)] (0, 3)),
     fun _ => .finish (.join (0, 4)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -780,7 +780,7 @@ def outsiderBetween : Script := ⟨[
 defined. -/
 def lateStuck : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
   [ fun _ => .finish (.goto (1, 0)) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
     fun _ => .finish (.ret none) ]
@@ -801,6 +801,18 @@ def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]
 #guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !someStuck lateStuck {} m
 #guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => someStuck lateStuck takeAll m
+
+/-- The first member overlaps two members of its own, then takes a step that
+is not defined; the second member returns. Taken, the first member reaches
+that step only after its own site's join. -/
+def nestedLateStuck : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun a => .read (v a "missing") fun _ => .finish (.goto (1, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
 
 /-! ## The rows of the fixtures are not lawful over every value (`AccRow.Lawful`) -/
 

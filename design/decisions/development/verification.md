@@ -57,12 +57,15 @@ The budget table has a column for the Xeon 6975P-C, which took 56% of the sample
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision overruns-fail-only-the-final-verdict
-Hosted CI records a budget overrun without changing the stage's status and fails its final verdict for Linux and Windows overruns or a missing budget row; macOS overruns are only reported.
+A budget overrun is recorded without changing a stage's status; the verdict fails on a Linux or Windows one only on main (a push, the nightly run), on a missing row everywhere, and reports macOS ones.
+- replaced: Failing the verdict on a Linux or Windows overrun in the check before a merge was on main; the owner changed it, because 9 of 82 full checks of 12-06 and 12-07 went red only from a stage 1.6% to 25% over its budget (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Failing the verdict on a macOS overrun was on main; the owner changed it, because one macOS runner model varied 1.8 times between runs, so any fixed budget fails often or misses real slowdowns, which Linux catches (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed failing a stage's own command when it exceeds its budget; the owner rejected it, because a step that reads its command's status would mistake or hide the overrun, and the first overrun would stop the job's later stages.
 - rejected: an agent proposed job timeouts sized to the budgets as the only time bound; the owner rejected it, because they stop a job mid-stage and throw away its results and its ranking of slowest cases.
 - rejected: an agent proposed re-running a job automatically when only a budget turned it red; the owner rejected it, because a real slowdown would then need two overruns to show, and a stale budget trips on both attempts.
 - rejected: an agent proposed making Linux overruns report-only too; the owner rejected it, because then no slowdown would ever turn the gate red, and Linux is where slowdowns are caught.
+- rejected: an agent proposed re-running an overrun stage at once before a merge and failing only on two overruns; the owner rejected it, because a re-run on a slow machine often overruns again and costs another stage's time (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed declaring the gate, sanitizers and I/O workflows to the engine so it reads their latest run on main; the owner rejected it, because it could not be shown that a red main would not hold other works there, which would let an occasional overrun block merges.
 
 ### decision overruns-are-judged-from-the-change
 An overrun is judged from the change: a cause found is fixed or its raise goes to the owner, an unclear one is re-run once, and one the change plainly cannot explain is reported as runner variance.
@@ -254,5 +257,9 @@ The backend tests of indexed marks and fields run the host clang's LLVM verifier
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision proof-build-cache-is-saved-only-on-main
-The Lean models' build restores a cache that only main's runs of proof.yml save, and its stage is timed as proof-build-cached when one was restored, proof-build when not.
+The Lean build restores a cache only main's proof.yml runs save; it runs as proof-build-cached when at most a third of the modules rebuild, else as proof-build-cached-wide held to proof-build's row.
+- replaced: One cached row for every restored build was on main; the owner changed it, because a change to files most modules import rebuilds most of the model and reddened main with no real slowdown (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed one budget row for cold and cached builds, recomputed from all runs; the owner rejected it, because cold runs stay in the sample, the budget stays near 115 s and the speed-up does not tighten it (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed raising the one cached row to fit a change that rebuilds most modules; the owner rejected it, because a usual change would then trip it only past 150 s more (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed a build from nothing in each push to main; the owner rejected it, because a push needs 2 to 3 minutes more, merge checks still list base-module overruns and a usual change trips only 20 to 70 s later (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed 15 more hosted replay jobs so more classes had 20 runs first; the owner rejected it, because they cost 3 to 4 hours of shared runner time, while main's runs, now naming the CPU, bring each class to 20 (data: `research/investigations/test-economy/proof-build-cache.md`).

@@ -8,9 +8,18 @@ use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD\n";
+# --row ROW holds the stage to the budget row ROW of the table instead of the
+# row of its LABEL: the stage still prints, records and is told apart in the
+# logs by LABEL, and only the seconds it is compared with come from ROW.
+my $row;
+if (@ARGV && $ARGV[0] eq '--row') {
+    shift;
+    $row = shift // '';
+    $row =~ /^[A-Za-z0-9][A-Za-z0-9_\/.-]*$/ or die $usage;
+}
 @ARGV >= 2 or die $usage;
-if ($ARGV[0] eq '--budget-verdict') {
+if (!defined $row && $ARGV[0] eq '--budget-verdict') {
     @ARGV == 2 && $ARGV[1] ne '' or die $usage;
     budget_verdict($ARGV[1]);
 }
@@ -155,13 +164,16 @@ exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
 # slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated); missing budgets and other
-# Linux/Windows overruns are enforced. The command's own exit status never
-# changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD and checks
-# enforcing entries after every stage has run. Without a record, print only.
+# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). Every other overrun is an
+# ENFORCED entry, which budget_verdict fails on only on main (a push or the
+# nightly run); a missing budget or a table problem is a TABLE entry, which it
+# fails on everywhere. The command's own exit status never changes: CI appends
+# typed entries to WHITEFOOT_TIME_BUDGET_RECORD and judges them after every
+# stage has run. Without a record, print only.
 sub check_budget {
     my ($label, $elapsed) = @_;
-    my ($budget, $problem, $note) = budget_for($label);
+    my ($budget, $problem, $note) = budget_for($row // $label);
+    my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
         record_budget('NOTE', $note);
@@ -169,14 +181,18 @@ sub check_budget {
     my ($verdict, $kind) = ('', 'ENFORCED');
     if (defined $problem) {
         $verdict = $problem;
+        $kind = 'TABLE';
     } elsif (!defined $budget || $budget eq '-') {
         return if $budget_record eq '';
-        $verdict = sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $verdict = defined $row
+            ? sprintf "%s is held to row %s, which has no %s budget in %s", $label, $row, $host, $budget_file
+            : sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
-        $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
+        $verdict = sprintf "%s took %.1f s, over its %d s %s budget%s", $label, $elapsed, $budget, $host, $held;
         $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
     } else {
-        printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
+        printf "== BUDGET %s: %.1f s of %d s (%s%s) ==\n", $label, $elapsed, $budget, $host, $held;
         return;
     }
     warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
@@ -238,18 +254,46 @@ sub budget_for {
     return (undef, undef);
 }
 
+# The final verdict of a job. A single overrun of a stage's budget is often
+# runner noise (research/investigations/test-economy/time-budgets.md, "An
+# overrun no longer fails the check before a merge"), so it fails the verdict
+# only where main is judged: a push to main, and a run of nightly.yml on main
+# (a scheduled one, or one started by hand there), whose called workflows read
+# the caller's name in GITHUB_WORKFLOW and its event, as nightly.yml's header
+# says. In the check before a merge (a manual run, a pull request, a push to
+# another branch, a by-hand run of nightly.yml on a branch) an overrun is
+# listed and the verdict passes. The line printed first names the mode, the
+# event, the workflow and the ref, so a run's log shows how it was judged
+# whether or not a stage overran. A budget that is missing or a table that
+# cannot be read is a fault, not noise, and fails everywhere, as does an entry
+# of a kind this script does not write.
 sub budget_verdict {
     my ($record) = @_;
+    my $event = $ENV{GITHUB_EVENT_NAME} // '';
+    my $workflow = $ENV{GITHUB_WORKFLOW} // '';
+    my $ref = $ENV{GITHUB_REF} // '';
+    my $mode = 'report only';
+    if ($ref eq 'refs/heads/main') {
+        $mode = 'push to main' if $event eq 'push';
+        $mode = 'nightly run on main' if $workflow eq 'nightly';
+    }
+    my $judged = $mode ne 'report only';
+    printf "time budgets judged as: %s (event %s, workflow %s, ref %s)\n",
+        $mode, $event ne '' ? $event : 'unset', $workflow ne '' ? $workflow : 'unset',
+        $ref ne '' ? $ref : 'unset';
     my $over = read_file($record);
     if ($over eq '') {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
-    # Unknown/legacy nonempty entries fail closed rather than being silently
-    # treated as reports when a writer and its final verdict disagree.
-    my @enforcing = grep { /\S/ && !/^  (?:REPORT-ONLY|NOTE): / } split /\n/, $over;
-    if (!@enforcing) {
-        print "time budgets: no enforcing budget violations; reports and notes follow\n$over";
+    my @entries = grep { /\S/ } split /\n/, $over;
+    my @overruns = grep { /^  ENFORCED: / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED): / } @entries;
+    if (!@fixed && (!@overruns || !$judged)) {
+        my $heading = @overruns
+            ? "time budgets: overruns are reported and not judged here; the verdict fails on them only on main (a push or the nightly run)\n"
+            : "time budgets: no enforcing budget violations; reports and notes follow\n";
+        print $heading, $over;
         exit 0;
     }
     print "== TIME BUDGETS EXCEEDED ==\n$over",

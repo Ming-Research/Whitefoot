@@ -37,14 +37,25 @@
 #
 # macos values remain reported references: overruns are report-only, and so are
 # the stages named in WHITEFOOT_BUDGET_REPORT_ONLY (see AGENTS.md "Checks").
-# Linux and Windows overruns fail the final CI verdict; a missing row for the host fails
-# on every host. run-check.pl preserves the command's status and records these
-# results when WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints
-# the comparison only. "-" marks a stage that does not run on that host.
+# Linux and Windows overruns fail the final CI verdict only on main: in a push
+# to it (GITHUB_EVENT_NAME push and GITHUB_REF refs/heads/main) and in the
+# nightly run (GITHUB_WORKFLOW nightly, which the workflows nightly.yml calls
+# read as the caller's name, and GITHUB_REF refs/heads/main). In the check
+# before a merge they are listed in the summary and the verdict passes. A
+# missing row or an unreadable table fails on every host and event.
+# map-sanitizers.yml has no push trigger and nightly.yml does not call it, so
+# its overruns are never judged, and proof.yml judges them only in a push to
+# main that touches the paths it runs on. run-check.pl preserves the
+# command's status and records these results when WHITEFOOT_TIME_BUDGET_RECORD
+# is set. Without a record it prints the comparison only.
+# "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
 # states how to judge an overrun; budget raises need the owner's decision.
 # Windows raises keep the 10 s increment for the stage and its group, if any.
+# A stage run as `run-check.pl --row ROW LABEL ...` is held to the cells of the
+# row ROW and not those of its LABEL, which then needs no row of its own; its
+# log and the recompute tool keep it under LABEL.
 
 cpu epyc-7763  AMD EPYC 7763 64-Core Processor
 cpu epyc-9v74  AMD EPYC 9V74 80-Core Processor
@@ -201,29 +212,69 @@ compiler/build                  130        130        100        130         130
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
 # longest run of the stage's content when they were set, rounded up to 5 s,
 # under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
-# The build row is the owner's raise of 2026-12-07 to 115 s: with the draft
-# model's part L9 the build took 96.5 s on one hosted runner, while the same
-# content took 55.1 s and 88.6 s on two others; it stays provisional until 20
-# runs are recorded. A build that restored the Lake build directory a run on
-# main kept runs as `proof-build-cached` (.github/proof-check.sh, proof.yml).
-# Its row was set once on 2026-12-08 by the rule above from 24 runs of a
-# temporary workflow of item 806, not from runs on main: in each hosted job the
-# stage ran with main's kept directory after one leaf file (Fixtures/Derivation)
-# or the module most others import (Whitefoot/Value, whose change rebuilt 70
-# modules) had a theorem appended, beside a build from nothing of the same
-# content (research/investigations/test-economy/proof-build-cache.md). Each class
-# took the rule's value over its own runs of both changes: epyc-7763 6 runs,
-# epyc-9v74 6, epyc-9v45 2 and xeon-6975p 9 (its own runs give 50 s); xeon-8573c
-# had no run, and the two owner-added columns take the row's largest, as the
-# rule for those columns says. Each value is above the class's slowest
-# foundation-change run (35.19, 33.90, 20.46 and 24.06 s), and since both
-# changes are in every sample the rule's distance above the median is mostly the
-# distance between them, so a leaf change that takes 2 to 3 s trips none of
-# them. A class is short of 20 runs by 14 (epyc-7763), 14 (epyc-9v74), 18
-# (epyc-9v45), 11 (xeon-6975p) and 20 (xeon-8573c); each value is kept until its
-# class has 20 runs of main, and `proof-build` stays
-# the row of a build with nothing restored. The theorems and runs rows are new:
-# each was set once by the rule above from the runs of item 489's temporary
+# The build stage runs under three labels (.github/proof-check.sh). With
+# nothing restored it is `proof-build`, held to the row of that name. A build
+# that restored the Lake build directory a run on main kept rebuilds the
+# modules whose source changed since and every module that imports one of
+# them, counted before it runs: at most a third of the module files is
+# `proof-build-cached`, held to its own row; more than a third, or a directory
+# with no record of its sources, is `proof-build-cached-wide`, which has no row
+# and is held to the row of `proof-build` (run-check.pl --row). A change to a
+# module most others import rebuilds most of the model and costs up to the
+# time of a build from nothing: the merge of item 764 (e41e8aa0b) 60% to 65%
+# of it, part L2's change over main's build 39.5% to 43.5%
+# (research/investigations/test-economy/proof-build-cache.md, "The build's
+# time by how much a change rebuilds"). The label keeps the rows apart, so a
+# row is recomputed from the builds that belong to it. Each cell of both rows
+# is the larger of the cell it had and the rule above over the runs of item
+# 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
+# 48117684869; replays of main's merges: 48120587829, 48120560733,
+# 48120601423, 48120577487, 48120594526, 48120570217; the seconds are in
+# proof-build-rebuilds-2026-12-08.tsv beside that record), as follows.
+#
+# `proof-build` had 170, 170, 155, 170 and 170 s, the owner's raise of
+# 2026-12-08 (item 504, from 115 s) from part L2's builds of main from
+# nothing, 117.4 to 220.9 s over the classes. Builds from nothing of e41e8aa0b
+# (233 modules) took 170.2 and 180.3 s on epyc-9v74 (205 s by the rule), 150.1
+# s on epyc-9v45 (170), 165.0 and 197.9 s on xeon-8573c (235) and 145.2 to
+# 147.0 s on xeon-6975p (165 by its own runs, 205 as an owner-added column,
+# which takes the larger of that and the row's largest class value);
+# epyc-7763 had no run and takes the row's largest, 235. Each class is short
+# of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74, epyc-9v45,
+# xeon-8573c, xeon-6975p, epyc-7763), and the cells are kept until it has 20
+# runs of main. epyc-7763's 235 s is 14 s above main's build from nothing on
+# that class at 7d2b357c2 (220.9 s, 225 modules, and the model has 253 now), so
+# a build from nothing there may exceed it (a guess: that class has had none
+# since); that is a raise for the owner. Item 912's control job built the
+# current model (253 modules) from nothing on two hosted machines of
+# xeon-8573c in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
+# are not in the sample the cells were computed from, and 235 s is 12 s (5%)
+# above the slower, so a build from nothing on a slow machine of that class is
+# close to it; the rule over all five builds of that class gives 285 s
+# (research/investigations/test-economy/proof-build-cache.md, "The control
+# job").
+#
+# `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
+# runs of a temporary workflow of item 806, after a leaf file or the module
+# most others imported (70 modules then) had a theorem appended
+# (research/investigations/test-economy/proof-build-cache.md); the owner raised
+# it the same day (item 504) to 100, 75, 75, 100 and 100 s from part L2's
+# change to the syntax model's shared files over a build of main (51.0 to 87.4
+# s on the four classes timed). That change rebuilds 89 of 245 modules, so it
+# is a wide build now and no longer a reading of this row. The rule over the
+# ten jobs' builds that rebuilt at most a third and changed something gives
+# epyc-7763 75 s (7 runs), epyc-9v74 60 (11), epyc-9v45 45 (7), xeon-8573c 70
+# (11; an owner-added column, so the row's largest, 75) and xeon-6975p 60
+# (22), each lower than the cell, so the cells stay. No change that rebuilds
+# just under a third and changes compiled code was timed, and part L2's, at
+# 39.5% to 43.5% of main's build from nothing, is above these values' share of
+# it (30% to 35% on epyc-9v45 and epyc-9v74, the classes of these jobs with a
+# build from nothing), so they are not lowered until main's runs give each
+# class 20 of its own. Each value stays until its class has 20 runs of main;
+# the logs of proof.yml now name the CPU model, which they did not, so those
+# runs can be told by class.
+#
+# The theorems and runs rows are new: each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
 # of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
 # slowest and 10.5 s at the median. The runs row is the owner's raise of
@@ -242,8 +293,8 @@ compiler/build                  130        130        100        130         130
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     115        115        115        115         115         -      -
-proof-build-cached              75         45         35         75          75          -      -
+proof-build                     235        205        170        235         205         -      -
+proof-build-cached              100        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      45         45         45         45          45          -      -

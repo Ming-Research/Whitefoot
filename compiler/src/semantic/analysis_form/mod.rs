@@ -56,7 +56,8 @@ pub(crate) struct AnalysisInputs<'a> {
 }
 
 /// The source text the new checker's obligation keys and payloads name a
-/// node, a function or a module by [DIAG-1, DIAG-2].
+/// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
+/// definitions the build supplies [SCOPE-3].
 #[derive(Clone, Copy)]
 #[cfg_attr(
     not(test),
@@ -69,6 +70,8 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) function: &'a (dyn Fn(super::model::FunctionId) -> Option<String> + Sync),
     /// A module's source, as its package and path name it.
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
+    /// Whether the build supplies a function instance's definition.
+    pub(crate) supplied: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
 }
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
@@ -97,6 +100,65 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form);
     Ok(())
+}
+
+/// The program tables a build reads, made once from a checked program for
+/// the rewrites that take each function's analysis phase to the run phase.
+pub(crate) struct ProgramAnalysis<'a> {
+    callees: Vec<EntailmentCallee>,
+    constants: &'a [CheckedConstant],
+    nominals: &'a [CheckedNominal],
+    elements: &'a [CheckedType],
+}
+
+impl<'a> ProgramAnalysis<'a> {
+    /// Each function's callee row from its own checked signature: its
+    /// parameters' declarations, modes and types and its declared writes,
+    /// which are all a build reads of a row.
+    pub(crate) fn of(data: &'a super::model::CheckedProgramData) -> Self {
+        let callees = data
+            .functions
+            .iter()
+            .map(|function| {
+                EntailmentCallee::from_signature(
+                    function
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
+                    &function.declared_state_writes,
+                    None,
+                )
+            })
+            .collect();
+        Self {
+            callees,
+            constants: &data.constants,
+            nominals: &data.nominals,
+            elements: &data.elements,
+        }
+    }
+
+    /// Builds `function`'s analysis phase, as the checker built it before
+    /// its proof analysis. The build names no source text and no supplied
+    /// definition: only the new checker's keys, payloads and recorded states
+    /// read them, so none is given.
+    pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
+        build(
+            function,
+            &AnalysisInputs {
+                callees: &self.callees,
+                constants: self.constants,
+                nominals: self.nominals,
+                elements: self.elements,
+                names: SourceNames {
+                    node: &|_: &NodePath| -> Option<String> { None },
+                    function: &|_: super::model::FunctionId| -> Option<String> { None },
+                    module: &|_: crate::ModuleId| -> Option<String> { None },
+                    supplied: &|_: super::model::FunctionId| false,
+                },
+            },
+        )
+    }
 }
 
 /// Builds the analysis phase of one checked function that has a body.

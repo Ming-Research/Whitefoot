@@ -667,7 +667,7 @@ def scopeEnds (m : Machine Pt) : List (StrandId × List Root) :=
 #guard (explore localWrite takeAll 80 (Machine.start localWrite)).map (fun ms => !ms.isEmpty && ms.all fun m =>
     !(scopeEnds m).isEmpty && (scopeEnds m).all (·.1 == [])) == some true
 
-/-! ## A member's steps that no premise makes defined -/
+/-! ## A taken member's steps are defined -/
 
 /-- The machines strand `y` passes through run alone from `m` within `fuel`
 steps. -/
@@ -704,32 +704,76 @@ def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) :
                | none => false)
     | _ => true
 
-/-- `MembersRunAlone` over the executions of `c` under `env`: each taken
-member a step starts, run alone from the machine after that step, is never
-stuck and makes only accesses its view covers. -/
-def membersRunAloneB (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+/-- `ObligationsSound` over the executions of `c` under `env`: each taken
+member a step starts whose obligations `J` proves, run alone and overlapping
+nothing from the machine after that step, is never stuck and makes only
+accesses its view covers. -/
+def obligationsSoundB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
     (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
-      (alone c env y 30 m₀').all fun m₁ => !stuckB c env m₁ y && memberCoveredB S m₁ y k
+      J.obligations ((S.view k.origin k.site).member k.index) != .proved ||
+        (alone c env.inOrder y 30 m₀').all fun m₁ => !stuckB c env.inOrder m₁ y && memberCoveredB S m₁ y k
 
 /-- `TakenMemberStepsDefined` over the executions of `c` under `env`: where
 its premise's form holds, no machine has a stuck member of a taken site. -/
-def takenMembersDefined (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
-  !membersRunAloneB S c env fuel ||
+def takenMembersDefined (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+  !obligationsSoundB J S c env fuel ||
     (machinesOf c env fuel).all fun m => m.members.all fun (y, k) => !k.taken || !stuckB c env m y
 
-#guard membersRunAloneB (oneSite ownParts) localWrite takeAll
-#guard takenMembersDefined (oneSite ownParts) localWrite takeAll
-#guard membersRunAloneB (oneSite reductionViews) reduction takeAll
-#guard takenMembersDefined (oneSite reductionViews) reduction takeAll
-#guard membersRunAloneB (oneSite ownParts) twoHosts { memberOrder with overlap := fun _ _ => true }
-#guard takenMembersDefined (oneSite ownParts) twoHosts { memberOrder with overlap := fun _ _ => true }
+#guard obligationsSoundB pathJudges (oneSite ownParts) localWrite takeAll
+#guard takenMembersDefined pathJudges (oneSite ownParts) localWrite takeAll
+#guard obligationsSoundB pathJudges (oneSite reductionViews) reduction takeAll
+#guard takenMembersDefined pathJudges (oneSite reductionViews) reduction takeAll
+#guard obligationsSoundB pathJudges (oneSite ownParts) twoHosts { memberOrder with overlap := fun _ _ => true }
+#guard takenMembersDefined pathJudges (oneSite ownParts) twoHosts { memberOrder with overlap := fun _ _ => true }
+
+/-- The views of `lateStuck`'s site: the second member reads storage of its
+own. -/
+def lateStuckViews : List (Member Path') :=
+  [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]
+
+/-- Judges that do not prove the obligations of a member that reads
+`missing`. -/
+def missingUnproved : Judges Path' :=
+  pathJudges (unproved := fun m => m.accesses.any (·.place == some ["own", "missing"]))
+
 -- `lateStuck`: the second member, run alone from the site, is stuck at once,
--- so the premise is false; and in an execution of the taken choice it is
--- stuck while the first runs on.
-#guard !membersRunAloneB
-  (oneSite [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }])
-  lateStuck takeAll 4
+-- so judges that prove its obligations are not sound, and in an execution of
+-- the taken choice it is stuck while the first runs on. Judges that are sound
+-- for it do not prove its obligations, and the amended PAR-1 then permits no
+-- site of it, so the taken choice is not permitted.
+#guard !obligationsSoundB pathJudges (oneSite lateStuckViews) lateStuck takeAll 4
 #guard (machinesOf lateStuck takeAll 4).any fun m => m.members.any fun (y, k) => k.taken && stuckB lateStuck takeAll m y
+#guard obligationsSoundB missingUnproved (oneSite lateStuckViews) lateStuck takeAll 4
+#guard !missingUnproved.runPermits lateStuckViews
+
+/-- The views of `nestedLateStuck`'s first site: the first member reads
+storage of its own. -/
+def nestedLateStuckViews : List (Member Path') :=
+  [{ accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }, { accesses := [] }]
+
+/-- Whether each taken member a step starts, run alone under `env` itself
+from the machine after that step, is never stuck: the premise as first
+written, which ran a member under the choice that reached it. -/
+def aloneUnderChoiceB (c : Script) (env : Env) (fuel : Nat) : Bool :=
+  (machinesOf c env fuel).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
+    (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, _) =>
+      (alone c env y 30 m₀').all fun m₁ => !stuckB c env m₁ y
+
+-- `nestedLateStuck`: run alone under the taken choice, the first member
+-- waits at its own site's join, so its step after the join is never run and
+-- the premise as first written holds, while in an execution of the taken
+-- choice that step is not defined. Run alone overlapping nothing, the member
+-- reaches that step, so `ObligationsSound` asks its obligations not to be
+-- proved, and the site is then not permitted. Under judges that prove them,
+-- the permission and the premises `premisesHold` decides hold of it.
+#guard (pathJudges).runPermits nestedLateStuckViews
+#guard premisesHold pathJudges (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
+#guard aloneUnderChoiceB nestedLateStuck takeAll 12
+#guard (machinesOf nestedLateStuck takeAll 12).any fun m =>
+  m.members.any fun (y, k) => k.taken && stuckB nestedLateStuck takeAll m y
+#guard !obligationsSoundB pathJudges (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
+#guard obligationsSoundB missingUnproved (oneSite nestedLateStuckViews) nestedLateStuck takeAll 12
+#guard !missingUnproved.runPermits nestedLateStuckViews
 
 end Probe.ConcurrencyLemmas

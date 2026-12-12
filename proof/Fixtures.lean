@@ -14,6 +14,7 @@ import Fixtures.Certificates
 import Fixtures.CertificatesTesting
 import Fixtures.RelRead
 import Fixtures.Syntax
+import Fixtures.SyntaxStatementChecks
 import Fixtures.Rows
 import Fixtures.Invariants
 import Fixtures.Types
@@ -31,11 +32,17 @@ import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
 import Fixtures.ModuleLocality
+import Fixtures.Chapter6
+import Fixtures.Chapter6Testing
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
+import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipTesting
+import Fixtures.LoweringWalks
+import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas

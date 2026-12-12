@@ -113,6 +113,9 @@ at e2c0ddea3, which added `RelProofs.lean` and `RelReads.lean` and restored the 
 where the engine's records of that job before the change hold 192 runs from 84 s to 207 s. The paired runs from nothing show
 that the cold row of `proof-build` (115 s) is too low for some hosted machines: 119.46 to 127.84 s on epyc-7763 in the 8
 jobs that ran to the end, 116.78 s at most on epyc-9v74 and 115.13 s on the Platinum 8370C, against 115 s; whether to raise it is the owner's decision.
+The owner raised it on 2026-12-08 to 155 s on epyc-9v45 and 170 s on the other Linux classes, from paired readings of
+part L2's shared change built from nothing (`research/investigations/spec-redesign/LEAN-L2.md`, "The route for
+GRAM-1's analysis").
 
 ## The budget of `proof-build-cached`
 
@@ -134,3 +137,251 @@ has no column and has no value.
 These are runs of a temporary workflow, not of main, and each class is short of the 20 runs of the rule by 14, 14, 18, 20
 and 11 (in the table's order); the cells are kept until a class has 20 recorded runs. The computation is
 `budget_for` of `.github/recompute-time-budgets.py` over the cached seconds in hundredths.
+
+The owner raised the row on 2026-12-08 to 100, 75, 75, 100 and 100 s in the table's order (epyc-7763, epyc-9v74,
+epyc-9v45, xeon-8573c, xeon-6975p): part L2's change to the syntax model's shared files, built over a build of main at
+7d2b357c2, took 87.2 to 87.4 s, 64.3 to 66.2 s, 51.0 to 62.4 s and 53.7 to 57.3 s on the four classes timed, 100, 75, 75
+and 70 s by the rule, and the two owner-added columns take the row's largest
+(`research/investigations/spec-redesign/LEAN-L2.md`, "The route for GRAM-1's analysis").
+
+## The build's time by how much a change rebuilds (2026-12-08, item 912)
+
+The row `proof-build-cached` was set from a leaf change and a change to a module 67 of 109 modules imported. On
+2026-12-08 the merge of item 764 (e41e8aa0b) changed modules that most of the 233 modules import, and its check before
+the merge took 141.7 s against the row's 75 s. This section records an exploratory measurement (no criterion was written
+before it) of how the cached build's time depends on what a change rebuilds, for item 912, which re-sets the row.
+
+### Method
+
+Two temporary versions of `.github/proof-check.sh` ran in place of the six stages through the fast workflow's check
+`proof` on GitHub's hosted machines (4 CPUs), each printing its table as the end of a failed step; both are in the history
+of item 912's branch (66ad04561 and cebc0fbde) before the commit that takes them back. The numbers are in
+`proof-build-rebuilds-2026-12-08.tsv`, one row per timed `lake build`:
+
+- edits (4 jobs: runs 48117661778, 48117669403, 48117677446, 48117684869): from main's kept directory of e41e8aa0b
+  (restored as an exact hit: the first build rebuilt nothing), a theorem `True := trivial` appended to one module whose
+  modules importing it, directly or not, number 1, 5, 47, 68, 110, 136 and 179, the directory put back after each
+  (`rsync`), then a build from nothing;
+- replays (6 jobs: runs 48120587829, 48120560733, 48120601423, 48120577487, 48120594526, 48120570217): `proof/` of
+  6cfce147e built from nothing, then the `proof/` of each of the next ten merges of main that changed it, up to e41e8aa0b,
+  put in place in turn and built, as each merge's push run built it from the directory the push before it kept; then a
+  build from nothing of e41e8aa0b. The lakefile and the toolchain did not change in that range.
+
+`predicted` is the number of modules whose source differs from the build before, with every module that imports one of
+them, directly or not, counted from the `import` lines; `built_modules` counts the modules of Lake's `Built` lines.
+
+### Findings
+
+- The import lines predict what Lake rebuilds. In all 28 timed edits, Lake built exactly the predicted modules. In the
+  replays it built them all and, in 9 of the 10 steps, 2 to 9 more: in each step, exactly the modules outside the library
+  `Whitefoot` (whose modules are precompiled) that import one of its modules, with the modules that import those, counted
+  from the import lines of each merge (Fixtures.GraphReader, Fixtures.Select, Syntax and up to three more). They are
+  rebuilt when the library's shared library is linked again, which a change of compiled code causes and an appended
+  theorem does not (the edits relinked nothing). `lake build --no-build` exited 3 and named 5 to 13 modules whatever the
+  edit, so it does not give the set.
+- A change of any module of `Whitefoot` rebuilds at least 47 of the 233 modules: the root module `Whitefoot` imports every
+  module of the library, and 45 modules import it, directly or not (18 fixture files, `StandardAxioms` and `Theorems`
+  directly). Counted from the import lines of each commit, the 18 commits of main's first-parent history that changed
+  `proof/` from 5d8c5eb7b (165 modules) to e41e8aa0b rebuilt 37 to 167 modules, 21% to 72% of the model, and 14 of them
+  at most a third; seven of the ten replayed ones rebuilt 21% to 28%.
+- On one machine, a change's build takes a stable share of that machine's build from nothing (each job's own build from
+  nothing; the share differs by at most 4 points between the CPU models):
+
+| change | rebuilt modules | share of the model | share of the build from nothing |
+|---|---|---|---|
+| appended theorem, 1 importer | 2 of 233 | 1% | 1% to 2% |
+| appended theorem, 5 importers | 6 of 233 | 3% | 3% |
+| merges 786996692, 72b7d64e6, f6e317858, 07a60c36d, 9105b2533 | 44 to 50 of 179 to 212 | 21% to 28% | 15% to 21% |
+| appended theorem, 47 importers | 48 of 233 | 21% | 15% |
+| merges 7d2b357c2, cbfc81627 | 61 of 225, 58 of 210 | 27%, 28% | 22% to 26% |
+| appended theorem, 68 importers | 69 of 233 | 30% | 24% to 27% |
+| merge 7a3a4aab2 | 88 of 197 | 45% | 25% to 28% |
+| appended theorem, 110 and 136 importers | 111 and 137 of 233 | 48% and 59% | 30% to 36% |
+| merge 7d682ca08 | 129 of 225 | 57% | 34% to 39% |
+| appended theorem, 179 importers | 180 of 233 | 77% | 46% to 48% |
+| merge e41e8aa0b (item 764) | 167 of 233 | 72% | 60% to 65% |
+
+- Seconds of the build stage on each CPU model (all runs of the class; the build from nothing is of e41e8aa0b):
+
+| class | jobs | merges rebuilding at most a third | merges rebuilding more | e41e8aa0b's merge | build from nothing |
+|---|---|---|---|---|---|
+| epyc-7763 | 1 | 36.0 to 56.0 | 61.1 to 144.9 | 144.9 | not reached (the job's time ran out) |
+| epyc-9v74 | 2 | 27.4 to 42.8 | 46.0 to 110.0 | 110.0 | 170.2 and 180.3 |
+| epyc-9v45 | 1 | 22.3 to 33.3 | 37.8 to 90.4 | 90.4 | 150.1 |
+| xeon-8573c | 2 | 31.4 to 49.3 | 53.3 to 125.3 | 125.3 | 165.0 and 197.9 |
+| xeon-6975p | 4 | 23.6 to 37.3 | 39.5 to 92.8 | 92.4 and 92.8 | 145.2 to 147.0 |
+
+- The rows of `.github/time-budgets.txt` before the owner's raise of the same day (above) hold neither. `proof-build-cached` (75, 45, 35, 75 and 75 s for
+  epyc-7763, epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p) is under the merge of e41e8aa0b on every class, and on
+  epyc-9v74 within 2.2 s of the slowest merge that rebuilt a third or less (42.8 s against 45 s). `proof-build` (115 s on
+  every class) is under every build from nothing measured, 145.2 to 197.9 s.
+- Applied by the table's rule to the replayed merges, split at a third of the modules (`budget_for` of
+  `.github/recompute-time-budgets.py`; a class's own runs, before the rule for owner-added columns): a third or less gives
+  75, 60, 45, 65 and 50 s (7, 7, 7, 7 and 14 runs), more than a third 220, 170, 140, 190 and 140 s (3, 3, 3, 3 and 6
+  runs), in the order of the columns; the builds from nothing give 205, 170, 235 and 165 s for epyc-9v74, epyc-9v45,
+  xeon-8573c and xeon-6975p (2, 1, 2 and 4 runs).
+- Part L2's changes, whose readings set the owner's raise above, rebuild more than a third of the model by the same
+  count from the import lines: a623fb243 over 7d2b357c2, 89 of 245 modules (36%); its merge 3912e4cc6 over acfda61dd, 89
+  of 253 (35%); the earlier forms 2a0e01a47 over e27f3c7bb, 86 of 195 (44%), and 3c429668a over f6e317858, 104 of 231
+  (45%). Built over main's build, a623fb243 took 39.5% to 43.5% of the same run's build of main from nothing (LEAN-L2.md's
+  third table: 39.5% to 39.6% on epyc-7763, 41.0% to 41.3% on epyc-9v74, 42.7% to 43.5% on epyc-9v45, 39.6% to 41.1% on
+  xeon-6975p), more than 7d682ca08 above with a larger share of the modules. No change rebuilding just under a third and
+  changing compiled code was timed; that one would take a share near part L2's is a guess. At 3912e4cc6 (253 modules) a
+  change to `Analysis.lean` alone rebuilds 87, over a third, and one to `Delivery.lean` alone 80, under it; the library
+  module with the most importers under a third is `Segments.lean` (83).
+- Building from nothing in every push to main, held to the cells the rule gives these builds from nothing (205, 170, 235
+  and 205 s on epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p, the last as an owner-added column), costs 107.9 to 166.5 s
+  more per push than the merges rebuilding at most a third (each class's builds from nothing against its replayed merges:
+  127.4 to 152.9 s on epyc-9v74, 116.8 to 127.8 s on epyc-9v45, 115.7 to 166.5 s on xeon-8573c, 107.9 to 123.4 s on
+  xeon-6975p), and a build from nothing trips its cell only 19.9 to 70.0 s later (24.7 and 34.8 s on epyc-9v74, 19.9 s on
+  epyc-9v45, 37.1 and 70.0 s on xeon-8573c, 58.0 to 59.8 s on xeon-6975p). epyc-7763 had no build from nothing.
+
+## The labels and budgets that follow the rebuild (item 912)
+
+### The design
+
+`.github/proof-check.sh` counts, before the build, how many modules it will rebuild, and gives the build stage a label
+and a budget row by that:
+
+| build | label in the log | budget row |
+|---|---|---|
+| nothing restored | `proof-build` | `proof-build` |
+| restored, with a record of the restored directory's sources, and `3k <= n` | `proof-build-cached` | `proof-build-cached` |
+| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build` (`run-check.pl --row proof-build`) |
+
+`n` is the number of module files (every `*.lean` under `proof/` outside `.lake`, without `lakefile.lean`). `k` counts
+the modules whose source differs from the record or is absent from it, with every module that imports one of them,
+directly or not, read from the `import` lines. The record is `proof/.lake/whitefoot-sources`, one line `SHA-1 PATH` for
+each module file, which a build stage that passed writes and one that failed deletes; it is saved with the directory.
+A wide build is a part of the work of a build from nothing, so the row of a build from nothing bounds it; it keeps its
+own label so that the row of `proof-build` is recomputed from builds from nothing only (`.github/recompute-time-budgets.py`
+groups by label). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
+(above). The threshold is a third of the modules, the owner's choice among the ways to split the row: the replayed merges and
+edits that rebuilt at most a third took 1% to 27% of their machine's build from nothing, those that rebuilt between a third
+and a half 25% to 36%, and more than half 34% to 65% (the table above), so no measured break lies at a third; the share
+rises with the modules rebuilt, and the one threshold keeps the narrow row to the changes a usual work makes (14 of the
+last 18 merges that changed `proof/`).
+
+Before the first push to main that saves a directory with a record, the directory main kept has none, so every restored run
+is wide until then; that only loosens a check.
+
+### The values
+
+No further run was made to set values (the owner's choice: the ten hosted jobs above are the sample). Each Linux cell of
+both rows is the larger of the cell it had and the table's rule over the ten jobs' runs, computed with `budget_for` of
+`.github/recompute-time-budgets.py` over the seconds in `proof-build-rebuilds-2026-12-08.tsv`: for `proof-build-cached`
+every row of a restored build that changed something and has `3 * predicted <= modules` (the replay's steps after the
+first, and the edits `fixture1`, `sealing5`, `leaf47` and `ops68`), and for `proof-build` the builds from nothing of
+e41e8aa0b. A class with 20 runs follows the rule on its own; one with fewer is set once from its runs; the two Xeon columns
+take the larger of the row's largest class value and their own, and a class with no run takes the row's largest.
+
+| row | epyc-7763 | epyc-9v74 | epyc-9v45 | xeon-8573c | xeon-6975p |
+|---|---|---|---|---|---|
+| `proof-build-cached`, runs | 7 | 11 | 7 | 11 | 22 |
+| `proof-build-cached`, the rule on the class's own runs | 75 | 60 | 45 | 70 | 60 |
+| `proof-build-cached`, computed cell | 75 | 60 | 45 | 75 | 60 |
+| `proof-build-cached`, the cell before | 100 | 75 | 75 | 100 | 100 |
+| `proof-build-cached`, the cell now | 100 | 75 | 75 | 100 | 100 |
+| `proof-build`, runs | 0 | 2 | 1 | 2 | 4 |
+| `proof-build`, the rule on the class's own runs | none | 205 | 170 | 235 | 165 |
+| `proof-build`, computed cell | 235 | 205 | 170 | 235 | 205 |
+| `proof-build`, the cell before | 170 | 170 | 155 | 170 | 170 |
+| `proof-build`, the cell now | 235 | 205 | 170 | 235 | 205 |
+
+No cell is lowered. The `proof-build-cached` cells keep the owner's raise of the same day because no change that rebuilds
+just under a third and changes compiled code was timed, and part L2's change, which did, took 39.5% to 43.5% of main's
+build from nothing (above), where the computed values are 30% to 35% of the builds from nothing of the two classes that
+have one in these jobs; whether a change of that kind takes a share like part L2's is a guess, and the larger cells keep
+`main` from going red on one until each class has 20 runs of its own. They are recomputed then. Each build the ten jobs
+timed is under the cell of its class and row: the narrow merges took 22.3 to 56.0 s against the cells' 75 to
+100 s, the wide merge e41e8aa0b 90.4 to 144.9 s and the builds from nothing 145.2 to 197.9 s against `proof-build`'s 170 to
+235 s. Part L2's change (89 of 245 modules, more than a third) is a wide build, and the 53.6 to 87.4 s it took over a build
+of main is far under the row of `proof-build`.
+
+`epyc-7763` has no build from nothing among the ten jobs (the job's time ran out), so its cell, 235 s, is the row's
+largest. Main's own build from nothing on that class at 7d2b357c2 took 220.9 s with 225 modules, and the model has 253
+modules now: a build from nothing there may exceed 235 s (a guess; no run of that class since), and the first one that
+does is a raise for the owner.
+
+### What the new test cases catch
+
+`.github/test-proof-check.sh` runs `proof-check.sh` with a stand-in for `lake` on a model of nine modules and checks the
+label, the row and the printed line for nothing restored, a leaf change, a change under a third, a change that rebuilds
+exactly a third, one more than a third, a new module, a deleted module, no change, no record, a failed build, and a missing
+CPU file; `.github/test-run-check.sh` checks `--row` in its own group; `.github/recompute-time-budgets.py --self-test`
+checks that the wide label's lines parse, each kind of line apart, and that the wide runs neither join another label's
+window nor get a row. Each case was seen to fail under a deliberate fault, as a temporary commit of the branch (taken back
+by the commit after it) through `run_tests` `static`, which stops at the first failing test script, so each fault ran as
+a commit of its own on the same code. The runs of 2026-12-08:
+
+| fault | the case that failed | run |
+|---|---|---|
+| the threshold `4k` instead of `3k` | `test-proof-check`: exactly a third (3 of 9) reported as wide | 48140155850 |
+| the closure counted the direct importers only | `test-proof-check`: the change of module A reported as narrow (3 of 9) | 48140082931 |
+| the record kept after a failed build | `test-proof-check`: a failed build left the record | 48140174152 |
+| no record labelled `proof-build-cached` | `test-proof-check`: a directory with no record not reported wide | 48140110046 |
+| no CPU model line | `test-proof-check`: the CPU model line missing | 48140127337 |
+| the wide build not held to a row | `test-proof-check`: a wide build not reported held to `proof-build` | 48140091704 |
+| the record never written | `test-proof-check`: the record of a build from nothing missing | 48140100829 |
+| the lakefile counted as a module | `test-proof-check`: the record holds a tenth line, `lakefile.lean` | 48140135620 |
+| `--row` ignored (the label's own row read) | `test-run-check`, group `row`: the BUDGET line of `--row within other` | 48138236785 |
+| the END line naming the row | `test-run-check`, group `row` (seen on a copy of `.github/` only, not through `run_tests`) | none |
+| the wide label's runs parsed into `proof-build` | `recompute-time-budgets --self-test`: the wide log's label read as `proof-build` | 48140166104 |
+| the BUDGET line parsed only without a held-to-row suffix | `recompute-time-budgets --self-test`: the wide log's budget read as none | 48140641326 |
+| the overrun line parsed only without a held-to-row suffix | `recompute-time-budgets --self-test`: the wide log's budget read as none | 48140626233 |
+| a label's window taken by prefix (`proof-build` over the cached and wide runs too) | `recompute-time-budgets --self-test`: `proof-build` 370 s and `proof-build-cached` 220 s instead of 55 and 25 | 48140634623 |
+
+The first form of the self-test case did not see the fault of the BUDGET-line parse: it gave one label both a BUDGET line
+and, later, an OVER line, and the tool takes a label's budget from the later of the two, so the fault passed `static`
+(the commit 6351148e4, run 48140118937). The case now reads the two kinds of line in logs of their own, and each fault of the
+two parses fails it (the last three runs above). The faults of `proof-check.sh` and `run-check.pl` were also run on copies of
+`.github/` on the same day; each exited non-zero with the message the CI run shows.
+
+### The control job (2026-12-08)
+
+The criterion was written before the run: with the table as set, (i) a theorem appended to a library module with few
+importers (`Whitefoot/CarriedProofs.lean`, 48 of 253 modules to rebuild) runs as `proof-build-cached` with no overrun;
+(ii) the same with `#eval IO.sleep 90000` runs as `proof-build-cached` with an enforced overrun and a failing verdict under
+a push to main; (iii) the replay of e41e8aa0b's merge over a build of 7d2b357c2's tree runs as `proof-build-cached-wide`
+held to `proof-build`, with no overrun; (iv) a `def` with code appended to every module runs as `proof-build-cached-wide`
+in at most 1.05 times the same job's build from nothing; (v) a `def` with code appended to the module with the most
+importers within a third (`Whitefoot/Segments.lean`, 83 of 253) runs as `proof-build-cached` with no overrun. Any other
+outcome rejects the values, the threshold or the bound.
+
+Two temporary versions of `.github/proof-check.sh` ran the branch's script (cut down to its build stage, so that the real
+labels, record and rows were exercised) through the fast workflow's check `proof` on GitHub's hosted machines; both are in
+the history of item 912's branch (baed94539 and 015c730c5) before the commit that takes them back. Each case ran
+`proof-check.sh` as a workflow would, over main's kept directory brought up to date and given its record (cases i, ii, v:
+the directory put back with `rsync` after each), then judged its budget record as a push to main does. Both jobs ran on
+an Intel Xeon Platinum 8573C (class xeon-8573c): run 48135207529 (cases i, ii, v and a build from nothing) and run
+48135213651 (cases iii and iv). Seconds of the build stage:
+
+| case | modules to rebuild | label, row | seconds | cell | verdict |
+|---|---|---|---|---|---|
+| i: theorem in `CarriedProofs.lean` | 48 of 253 | `proof-build-cached` | 35.9 | 100 | no overrun, exit 0 |
+| ii: i and a 90 s `#eval` | 48 of 253 | `proof-build-cached` | 126.4 | 100 | enforced overrun, exit 1 |
+| v: `def` with code in `Segments.lean` | 83 of 253 | `proof-build-cached` | 54.9 | 100 | no overrun, exit 0 |
+| build from nothing, 253 modules (job of i, ii, v) | | `proof-build` | 184.3 | 235 | no overrun |
+| iii: build from nothing of 7d2b357c2's `proof/` | | `proof-build` | 181.1 | 235 | no overrun |
+| iii: e41e8aa0b's merge over it | 167 of 233 (28 changed) | `proof-build-cached-wide`, held to `proof-build` | 123.4 | 235 | no overrun |
+| iv: build from nothing, 253 modules (job of iii, iv) | | `proof-build` | 222.8 | 235 | no overrun |
+| iv: `def` with code in every module | 253 of 253 (253 changed) | `proof-build-cached-wide`, held to `proof-build` | 223.0 | 235 | no overrun |
+
+Against the criterion: (i) holds; (ii) holds, at 26% over the cell; (iii) holds, at 53% of the cell and 68% of the
+7d2b357c2 tree's build from nothing in the same job; (iv) holds, 223.0 s against 222.8 s, 1.001 times, so a wide build that
+rebuilds everything costs what a build from nothing costs and the row of `proof-build` is the right bound for it; (v) holds,
+54.9 s, 30% of the 184.3 s build from nothing of the job of case v (25% of the other job's 222.8 s), so a change of compiled
+code that rebuilds just under a third took a smaller share of a build from nothing than part L2's change did (39.5% to
+43.5%), and the cell of 100 s leaves 45 s over it. The values, the threshold and the bound stand. The jobs also show:
+
+- The job restored main's kept directory, which has no record of its sources; a plain `lake build` brought it up to date
+  and case `setup`, run with nothing restored, wrote the record (0.4 s). The cases then counted from it: 48 modules for
+  `CarriedProofs.lean` and 83 for `Segments.lean`, the numbers the two modules were chosen by. Lake's own `Built` lines also
+  print the steps it replays, so their counts (216 and 266) do not say how many it rebuilt.
+- Case v built one more `c.o` than case i (1 against 0) and 50 more steps, as a def with code appended is expected to
+  (fact 4 of the plan).
+- A build from nothing of the same 253 modules took 184.3 s and 222.8 s on two hosted machines of one CPU model, 21% apart,
+  against the cell of 235 s of `proof-build` on that class; the second is 12 s under it. These two are not in the sample
+  the cells were computed from (the owner's choice not to run more jobs to set values), so a build from nothing on a slow
+  machine of that model is close to the cell, and with the earlier builds of that class (165.0 and 197.9 s at 233 modules)
+  the rule over all of them would give 285 s (265 s over the two builds of 253 modules alone).

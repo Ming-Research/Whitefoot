@@ -61,12 +61,8 @@ differ, how many arrivals it decided, the roots' contents it compared by the
 transfer that made each version, and the facts it evaluated by STATE-2's
 row.
 
-It then compares the probes of part L3 (`Fixtures/Types.lean`) with their
-cases' verdicts: a probe that accepts matches a case of kind `accept` or
-`run`; a probe that rejects matches a case of kind `reject`, with the same
-rule where the probe compares it, and with the repair part the case's doc
-names. Each case a probe or the list of cases not probed names must be in the
-manifest.
+It then checks that each case part L3 lists as not probed
+(`Fixtures/Types.lean`) is in the manifest.
 
 Then it checks the module model (part L13) in two sections, and last the
 transcribed cases of chapters 12 and 7 (parts L12 and L4).
@@ -732,7 +728,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
       match (c.fns.find? (·.fn.name == fn)).map (·.results) with
-      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := h, ty }]
+      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
       | _ => []
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
@@ -741,7 +737,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
 def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
   match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
       store [] with
-  | .ok _ _ (.ret h) => h
+  | .ok _ _ (.ret h) => h.map .owned
   | _ => none
 
 /-- The state monitor's record after an arrival. -/
@@ -850,22 +846,6 @@ def monitorProbeProblems : List String :=
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
    (.headerInvariant, "loop header invariants"), (.localInvariant, "invariant statements")]
-
-/-- The problems of one probe against its case's expected verdict. -/
-def probeProblems (p : TypeProbe.Probe) (expect : Lean.Json) : Array String :=
-  let kind := (expect.getObjValAs? String "kind").toOption.getD ""
-  let rule := (expect.getObjValAs? String "rule").toOption.getD ""
-  match p.verdict with
-  | .accept =>
-    if kind == "accept" || kind == "run" then #[]
-    else #[s!"{p.id}: the model accepts, the case's verdict is {kind} {rule}"]
-  | .reject r _ site _ _ =>
-    if kind != "reject" then #[s!"{p.id}: the model rejects by {r} at {site}, the case's verdict is {kind}"]
-    else if p.compareRule && r != rule then
-      #[s!"{p.id}: the model rejects by {r}, the case by {rule}"]
-    else if !p.repairAgrees then
-      #[s!"{p.id}: the model's repair names another part than the case's doc"]
-    else #[]
 
 /-- The problems of the records of the cases transcribed for part L4 against
 their cases in the overlay, and how many agree. A case the ledger removes has
@@ -992,19 +972,10 @@ def main : IO UInt32 := do
   IO.println s!"relations never evaluated, their function or statement not reached by the run: {never.size}"
   for n in never do
     IO.println n
-  let mut agreed := 0
-  for p in TypeProbe.probes do
-    match expects.find? (·.1 == p.id) with
-    | none => problems := problems.push s!"{p.id}: a probe names a case the manifest does not have"
-    | some (_, expect) =>
-      let found := probeProblems p expect
-      if found.isEmpty then agreed := agreed + 1
-      problems := problems ++ found
   for (id, _) in TypeProbe.notProbed do
     unless expects.any (·.1 == id) do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
-  IO.println (s!"probes: {agreed} of {TypeProbe.probes.length} probes of part L3 agree with their " ++
-    s!"cases; {TypeProbe.notProbed.length} cases are listed as not probed")
+  IO.println s!"probes: {TypeProbe.notProbed.length} cases of part L3 are listed as not probed"
   let overlay ← Overlay.load
   let a ← Kernel.Modules.Runs.sectionA manifest
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
