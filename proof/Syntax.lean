@@ -1,7 +1,6 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
-import Fixtures.SyntaxStatementChecks
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
@@ -323,134 +322,7 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
-namespace Kernel.RenderLex
-
-/-- A field step has a name on its right. On its left the grammar can end
-a place with a name, a close delimiter or a dereference. -/
-def fieldName (t : Terminal) : Bool := t == .ident || t == .typeid
-
-def placeEnd (t : Terminal) : Bool :=
-  fieldName t || t == .fixed ")" || t == .fixed "]" || t == .fixed "^"
-
-/-- A range can also follow a literal. The comma and opening parenthesis
-admit the rest marker in a pattern. -/
-def rangeEnd (t : Terminal) : Bool :=
-  placeEnd t || t == .literal || t == .digits || t == .fixed "," || t == .fixed "("
-
-/-- Each row gives a class on the left and a class on the right whose
-concatenation needs to be ruled out. The two sides can be tabulated
-separately, so the kernel need only compare spellings once per row. -/
-def hazards : List ((Terminal → Bool) × (Terminal → Bool)) :=
-  [(fun a => a == .fixed ".", fun b => !fieldName b),
-   (fun a => !placeEnd a, fun b => b == .fixed "."),
-   (fun a => !rangeEnd a, fun b => b == .fixed ".."),
-   (fun a => a == .fixed "<", fun b => b == .fixed "=" || b == .fixed "==" || b == .fixed "=>"),
-   (fun a => a == .fixed "-" || a == .fixed "=", fun b => b == .fixed ">"),
-   (fun a => a == .fixed ":", fun b => b == .fixed ":" || b == .fixed "::")]
-
-def pairSafe (a b : Terminal) : Bool := !hazards.any fun h => h.1 a && h.2 b
-
-/-- A bit for each terminal in a class. -/
-def termMask (p : Terminal → Bool) : List Terminal → Nat
-  | [] => 0
-  | a :: rest => (if p a then 1 else 0) ||| (termMask p rest <<< 1)
-
-/-- Left terminals excluded by the right terminal. -/
-def unsafeLeft (rows : List (Nat × (Terminal → Bool))) (b : Terminal) : Nat :=
-  rows.foldr (fun row m => if row.2 b then row.1 ||| m else m) 0
-
-def unsafeMasks (ts : List Terminal) : List Nat :=
-  ts.map (unsafeLeft (hazards.map fun h => (termMask h.1 ts, h.2)))
-
-abbrev Rules := List (Nat × List ISym)
-
-def nullable (eps : List Bool) : ISym → Bool
-  | .t _ => false
-  | .n a => eps.getD a false
-
-def lastMask (last : List Nat) : ISym → Nat
-  | .t i => bit i
-  | .n a => last.getD a 0
-
-/-- The rightmost nonempty symbol can precede a nullable suffix. -/
-def ends (eps : List Bool) (last : List Nat) : List ISym → Nat
-  | [] => 0
-  | x :: xs => (if xs.all (nullable eps) then lastMask last x else 0) ||| ends eps last xs
-
-def lastTable (rs : Rules) (eps : List Bool) : List Nat := Id.run do
-  let mut table := Array.replicate eps.length 0
-  for _ in [0:eps.length + 1] do
-    let old := table.toList
-    for (a, rhs) in rs do
-      table := table.set! a (table.getD a 0 ||| ends eps old rhs)
-    if table.toList == old then break
-  return table.toList
-
-def firstBlocked (bad : List Nat) (f : F2) : Nat :=
-  (maskIndices f.firsts).foldl (fun m i => m ||| bad.getD i 0) 0
-
-def blocked (bad before : List Nat) : ISym → Nat
-  | .t i => bad.getD i 0
-  | .n a => before.getD a 0
-
-def begins (eps : List Bool) (bad before : List Nat) : List ISym → Nat
-  | [] => 0
-  | x :: xs => blocked bad before x ||| (if nullable eps x then begins eps bad before xs else 0)
-
-def lastClosed (eps : List Bool) (last : List Nat) (rs : Rules) : Bool :=
-  rs.all fun (a, rhs) => (ends eps last rhs ||| last.getD a 0) == last.getD a 0
-
-def firstClosed (eps : List Bool) (bad before : List Nat) (rs : Rules) : Bool :=
-  rs.all fun (a, rhs) => (begins eps bad before rhs ||| before.getD a 0) == before.getD a 0
-
-/-- For each left position, consider all right positions up to and including
-the first one that cannot derive the empty string. -/
-def adjacent (eps : List Bool) (last bad before : List Nat) : List ISym → Bool
-  | [] => true
-  | x :: xs => (lastMask last x &&& begins eps bad before xs) == 0 &&
-      adjacent eps last bad before xs
-
-def pairsOK (eps : List Bool) (last bad before : List Nat) (rs : Rules) : Bool :=
-  rs.all fun r => adjacent eps last bad before r.2
-
-end Kernel.RenderLex
-
-open Kernel.RenderLex
-
-/-- Compare the rule check with an explicit listing of each adjacent
-terminal pair, keeping its rule number and both positions on failure. -/
-def probePairs : Array String := Id.run do
-  let eps := firstLit.map (·.eps)
-  let last := lastTable rulesLit eps
-  let bad := unsafeMasks grammarTerms
-  let before := firstLit.map (firstBlocked bad)
-  let mut report := #[]
-  let mut pairs := 0
-  let mut failures := 0
-  let mut positions := 0
-  for (r, _, rhs) in numbered rulesLit do
-    for (p, x) in numbered rhs do
-      for (q, y) in numbered rhs do
-        if p >= q then continue
-        positions := positions + 1
-        let heads := match y with
-          | .t i => bit i
-          | .n a => (firstLit.getD a F2.empty).firsts
-        for i in maskIndices (lastMask last x) do
-          for j in maskIndices heads do
-            pairs := pairs + 1
-            let a := termsArray.getD i default
-            let b := termsArray.getD j default
-            if !pairSafe a b then
-              failures := failures + 1
-              report := report.push s!"rule {r} positions {p},{q}: {repr a} then {repr b}"
-        if !nullable eps y then break
-  report := report.push s!"adjacency: rules={rulesLit.length} positions={positions} pairs={pairs} failing={failures}"
-  report := report.push s!"LAST closed={lastClosed eps last rulesLit}, FIRST exclusions closed={firstClosed eps bad before rulesLit}, pairsOK={pairsOK eps last bad before rulesLit}"
-  return report
-
 def main : IO UInt32 := do
-  let startMs ← IO.monoMsNow
   let mut problems : Array String := #[]
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
@@ -490,10 +362,6 @@ def main : IO UInt32 := do
   match ← Overlay.load with
   | .error why => problems := problems.push s!"overlay: {why}"
   | .ok cases =>
-    let mut derivedCases := 0
-    let mut derivedTrees := 0
-    let mut applicable := 0
-    let mut failing := 0
     let mut compared := 0
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
@@ -511,19 +379,6 @@ def main : IO UInt32 := do
         rejections := [[rule]]
       let records ← caseRecords source
       let judged := judgeCase records
-      let oldCount := derivedTrees
-      for (file, kind, bs) in records do
-        if let .derived t _ := judgeRecord kind bs then
-          derivedTrees := derivedTrees + 1
-          if t.tokens.all (·.shaped) && modeStepFree t.tokens then
-            applicable := applicable + 1
-          if !SyntaxStatementChecks.checkRenderLexes t then
-            failing := failing + 1
-            problems := problems.push s!"RenderLexes failed for {id} in {file}"
-      if oldCount != derivedTrees then derivedCases := derivedCases + 1
-      if compared % 500 == 0 then
-        IO.println s!"RenderLexes: {compared} cases complete"
-        (← IO.getStdout).flush
       compared := compared + 1
       if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
         uncompared := uncompared.push id
@@ -547,10 +402,6 @@ def main : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
-    -- A throwaway run reports its totals in the failed stage's tail.
-    let elapsed := (← IO.monoMsNow) - startMs
-    problems := problems.push s!"RenderLexes: {compared}/{cases.length} overlay cases, {derivedCases} with {derivedTrees} derived trees, applicable={applicable}, failing={failing}, {elapsed} ms"
-    for line in probePairs do problems := problems.push line
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0
