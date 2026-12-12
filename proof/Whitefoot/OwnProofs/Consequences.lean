@@ -505,11 +505,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  have hrb := (stepLeaves_parts hleaves).1
-  unfold refBindsMatch at hrb
-  simp only [List.all_eq_true] at hrb
-  have hx := hrb _ hmem
-  simp only at hx
+  obtain ⟨_, hx⟩ := refBindsMatch_record (stepLeaves_parts hleaves).1 hmem
   cases r with
   | binding a x =>
     unfold refBindMatches at hx
