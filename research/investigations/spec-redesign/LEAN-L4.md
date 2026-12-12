@@ -1900,6 +1900,33 @@ The remaining arguments proposed for items 1037 to 1039 are as follows.
   membership check of `windowShapedExcept` and successful `endHandles`
   suffice. A further premise would need a failing instance on the model.
 
+### Handles at termination (#1039)
+
+In `OwnProofs/TerminalHandles.lean`, `terminalHandles` proves C2 under the
+premises of `Realized.TerminalHandles`. It uses C5 at the returning row and
+`HandlesCountedIn` at the final machine. The realized controls in
+`OwnProofs/Common.lean` allow only the entry return to end the execution.
+The general machine also admits an explicit end without cleanup [EXEC-8].
+C2 requires that the returned status carry no handle.
+
+All creations in this fragment have one origin. The invariant in
+`Terminal.Safe` bounds each handle number in the store by the next creation
+number. At creation, `RowsKeepHandles` puts that same strict bound on the
+handles the new state receives. Thus a state holds handles of strictly
+earlier objects. There is no atomic holding under which a row could write
+the state. A state that remains after its object's count reaches zero
+still owes the end of life or the release of its root. Dead objects have
+zero count.
+
+The entry returns with no pending work or callers. C5 leaves no handle
+in its bindings. With no result awaiting a join or atomic statement in
+progress, every positive count must therefore come from a handle in a
+newer object's state, and that object must itself have positive count.
+Induction on the distance to the next creation number rules this out.
+`ReleaseTrace.ended_eq` gives equality for every identity, including one
+absent from the table. This argument needs no further assumption on the
+walk applied to a created state.
+
 ## Block G's proofs
 
 `proof/Whitefoot/OwnProofs/Consequences.lean`, on the day of item 820's last
