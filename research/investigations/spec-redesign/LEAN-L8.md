@@ -854,8 +854,7 @@ signature as well.
 The `proof` job of [run 48970034222](https://github.com/Ming-Research/Whitefoot/actions/runs/48970034222/job/150618513124)
 passed on `2b895bd3e`. The five sections below in
 `proof/Fixtures/StateCounterexamples.lean` assert the failures of the
-existing definitions and their controls. The proposed repairs still need
-the converse checks on the revised library.
+existing definitions and their controls. The revised guards check the converse on the corrected definitions.
 
 **RetainedRead.** A call returning zero has no arguments, writes or
 clauses. Its store stays put. Removing the reference root from the history
@@ -1140,33 +1139,55 @@ Generate the observations from the signature once for the activation.
    write need not still exist. Do not infer validity from a capture or
    use an absent or defaulted value as a successful read.
 
-**Separation evidence.** L6 supplies the substituted EFF-1 paths,
-EFF-2 attribution of actual writes including nested calls, and the
-EFF-5 comparisons. Include every required contract footprint even for
-entry reads. Keep positions free of binders and result when in a
-requirement or formed by arithmetic from the allowed constants and
-whole by-value parameters. Freeze them at the call. Widen the others
-to the whole run at that position for comparison. A footprint compares
-only with effects supplied by other arguments. Widening supplies no
-extra effect or fact. L4's `underRow` checks resolution and its
-`refArgsApart` compares different arguments' row accesses. The link
-from contracts to the compared paths remains an explicit L6 premise.
-L4 supplies actual targets, capture preservation, validity, and the
-physical consequences of OWN-7 with L3 layout laws. Slot distinctness
-within one capture says nothing about two arguments.
+**Separation evidence.** L6 supplies the EFF-1 declarations
+(`rowPaths` for reads, `rowWrites` for writes) and the by-value
+accesses of each argument, including position reads. `RowRegion`
+keeps the selector and suffix. `CallInfo.actualWrite` substitutes
+the caller's evaluated arguments and resolves aliases through
+`canon`. A missing position prevents formation. `rowPlaces` checks
+that the selected physical places agree with the version addresses.
+L3 supplies the type and slot layout, the measure's supporting word
+(`measurePath`) and the meaning of page, segment and window
+positions (`rowOffsets` with L6). An interval takes its two frozen
+arguments. For a group, `Ver.region` reads one input in version
+coordinates. `RangeSource.applyRegion` copies only the selected
+descendants from it. The callee's return store supplies this input.
 
-In `PlaceApart` compare the resolved write with other ordinary roots
-and with other formals' protected paths. Use the concrete suffix after
-the slot. Carry the argument comparison and containment evidence from
-entry. Require the actual write to lie under its attributed path and
-each protected observation under its compared path. Prove preservation
-using physical disjointness and the store update lemma. Account for
-prefix resolution, tags and layout with the formation and validity
-evidence for these selections. A competing ancestor replacement cannot
-use a sibling proof. For a write to the same formal use STATE-3's
-version cases, including rebuilding an ancestor from its parts. Only
-the chosen target changes under its condition. Aliasing alone gives
-another formal neither a new version nor a new current read.
+L6 owes the EFF-2 attribution of every write, including those made by
+nested calls. `attributedWrite` checks containment of the resolved
+write in a declared write of that formal. `EntryArrival` uses
+`comparedApart` and `CallReturned` uses `callCompared` for the
+concrete consequence of EFF-5. `comparisonParts` forms a separate
+contract footprint, including entry reads. `keepPosition` and
+`frozenIndex` retain the permitted positions in the entry frame.
+The other positions use `every` for comparison. `ComparedPart.compatible`
+compares a contract read only with another argument's effects.
+For two row accesses of a single argument, `overlapAtEveryPosition`
+uses the original declarations, before two different positions can
+receive equal argument values. Widening grants no new symbolic read.
+
+L4's `underRow` checks resolution and `refArgsApart` compares different
+arguments' row accesses. L6 must supply the complete row, value accesses
+and separate contract comparison. The physical consequences come from
+OWN-7 and REF-2 using L4 validity, realized targets and captured symbols
+and the L3 layout laws. Internal slot distinctness gives no separation
+between arguments.
+
+`PlaceApart` checks the actual write against other placed roots and
+other formals' protected observations. `physicalObservation` maps the
+logical slot to its captured place before descending to the field.
+A traversal prefix forbids an ancestor replacement. The terminal
+observation excludes any overlap. `get?_put_apart`,
+`projectRange_put_apart` and `projectRange_preserved` give the
+unchanged component, including an absent suffix. For the same
+formal use `get?_put_self`, `setAt_reads` and `projectRange_put_self`
+for the update and rebuild enclosing parts. At calls the frame on
+disjoint places needs `ancestorsKept` as well. A leaf write preserves
+the enclosing aggregate's tag, storage kind and part count. Without
+this property even exact agreement on every sibling would allow a
+tag change. `OverlappingActuals` compares the same two field values
+with and without that change. Only the chosen conditional target
+changes. Aliasing alone leaves another formal's version untouched.
 
 **Independent reads.** In `OverlappingActuals.pairedObservation`,
 the expression comparing the entry and current reads of `p^[1]`
@@ -1207,13 +1228,30 @@ selected for that leg. `prepare_inputs` installs the batch with
 only the source facts about an independent input. It cannot infer
 equality from a shared version or use a missing replacement.
 
-The revised guards must use the actual L8 entry and write, check
-`ActTaken` in full, both store comparisons and the corresponding
-frame after the write, and retain the conflicting read control.
-Check a contract-only conflict, kept and widened positions, the two
-fields, a wrong protected value, a wrong entry snapshot and a fresh
-independent observation after the change. The passing job above only
-establishes the original mismatch and its controls.
+The syntax-correct probes on `20d2829cb` in
+[run 48994343931](https://github.com/Ming-Research/Whitefoot/actions/runs/48994343931/job/150695903034)
+failed the derivation, unused-read and both forwarding assertions.
+On `ff19bc0f9` in
+[run 48994339717](https://github.com/Ming-Research/Whitefoot/actions/runs/48994339717/job/150695889425)
+only the two forwarding assertions failed. In `forwardOK`, after
+the write through `q`, both of the nested call's stores hold 9 at
+the second slot. Reading the enclosing activation's snapshot would
+give 7. `callReadMap` now uses `mapSelections` with the pre-call
+version and independent inputs for the two unprotected legs.
+[Run 48994346677](https://github.com/Ming-Research/Whitefoot/actions/runs/48994346677/job/150695912548)
+on `fd6f2851e` also failed the substitution and resulting content
+assertions for `setAt`. The declared position `i` names the caller's
+`position` at that call. `setSlice` separately supplies 88 at the
+first slot of the returned input for a write of the second alone.
+The recomposed version must keep 3 there.
+
+`EqualExtents` instantiates `ArgsBind`, `EntryArrival` and `ReturnArgs`
+for the same ordered capture. The actual either names the temporary
+created at formation or reads a binding containing it. The callee
+observes length 1 and element 7 at offset zero. `OverlappingActuals`
+instantiates `ActTaken` and `CallReturned` for a write of 9 to the
+second element through the other argument. The contract-only controls
+vary the position, the store and the dependence on the result.
 
 ## The table of conjuncts
 
@@ -1222,8 +1260,8 @@ Each row traces a statement's conjuncts to its premises, the laws of
 allowed by "The pieces of the proofs". "prem" marks a premise. The block
 is the piece's number. The rows cover the nodes and facts of a join's
 other inputs too. The read map and frame tables below distinguish what
-the premises supply from what the examples in "Which reads the map must
-preserve" show is missing.
+the premises supply from the failures of the earlier interfaces in
+"Which reads the map must preserve".
 
 For the statements that conclude that a state covers an arrival, the
 columns are the conjuncts of `CoversUnder` and the new state's
@@ -1231,14 +1269,16 @@ columns are the conjuncts of `CoversUnder` and the new state's
 supplies both the content and its typing. `content_sub` preserves the
 content, `tyOf_of_mem` the type. The entry store and old places stay fixed.
 In the old facts column `holds_sub` transports truth with the stores
-and history fixed. Rows marked "stable transport" need the proposed
-cross-store lemma above and its premises. `content_sub` transports each
+and history fixed. Rows marked "stable transport" use
+`factsHold_of_agreement` with old-node contents, active conditions
+and `ConstantsKept` in each store. It applies `holds_stable` across
+changes of history and transports the route test before the body. `content_sub` transports each
 active type fact's content under the same valuation. A changed valuation
 also needs agreement on the old nodes. For new type facts
 `typeFacts_hold` supplies truth in the frame of values. The source of
 the actual content is given separately in the same cell.
 
-For formal referents the following proposed cells refine the current
+For formal referents the following cells refine the current
 store columns here and in the frame table. Every row keeps the original
 capture and complete entry snapshot by fixed entry storage, old lookup
 agreement and freshness. A local range follows its backing root, including
