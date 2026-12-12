@@ -439,6 +439,19 @@ only on one side (`Objects.lean`, `endHandle` and `endOfLife`). Prove
 those pending steps from the owned handles, live roots and release walks
 [EXEC-2, EXEC-6], allowing cleanup steps without a matching user row.
 
+For a running or pending step and a ready nested join, use one witness for
+definedness and preservation. In the actual environment, produce `n` and
+`effects` with `stepStrand c env m y = .next n effects`. This excludes a
+stuck stop even when the effects are out of turn. Prove the successor
+comparison for `commit n effects` conditional on
+`stepInTurn env m y effects = true`. For an actual transition, rewriting
+`stepBy` with that same equality recovers the turn and identifies the
+committed successor (`Interpreter.lean`). The converse information in
+`stepBy_next` (`Determinism.lean`) alone loses that identification and
+already requires a successful transition. An incomplete join waits legally.
+After a completed join, apply the ordinary transfer to the continuation
+using the restored comparison, including after intervening outside steps.
+
 Neither `FrameRepeatsFor` nor `SerialMatchesInOrder` gives this induction.
 The former requires reachability from the start under one choice and
 agreement on whole records, the latter compares whole runs and their
@@ -730,8 +743,8 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
 | #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement on the places needed by a prospective solo step from the comparison so far and the intervening outside steps, including the continued existence of the places. |
-| #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to transfer an ordinary step, call, return or pending cleanup, giving definedness and the comparison needed after a successful step. |
-| #1034 | `MemberJoin.lean` | `MemberJoinTransfers` uses completed children's comparisons to justify a nested join, the in-order cell values and the first step after the join. It may use the place and step statements. |
+| #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
+| #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
 
 The prefix comparison records the solo positions, pending work and
