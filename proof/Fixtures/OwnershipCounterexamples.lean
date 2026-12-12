@@ -4940,11 +4940,14 @@ def locationsAt (L : Lowered) (j : Nat) (x : String) : List (Loc T) :=
 #eval expectEq "stale target, rejections" (rejectionsOf staleTarget) []
 #eval expectEq "stale target, premises missed" (premisesMissed staleTarget) []
 #eval expectEq "stale target, judged premises" (judgedPremisesHold staleTarget) true
-#eval expectEq s!"stale target, y at the assignment holds x's identity, of {repr (locationsAt staleTarget 9 "y")}"
-  ((locationsAt staleTarget 9 "y").contains
-    (.cover ⟨.binding "arr", []⟩ (8, "x") [.index "Range<Outer>" 1, .field 0])) true
-#eval expectEq s!"stale target, x at the assignment, of {repr (locationsAt staleTarget 9 "x")}"
-  ((locationsAt staleTarget 9 "x").contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
+/-- What the analysis gives `y` and `x` on entry to the assignment's node. -/
+def staleY : List (Loc T) := locationsAt staleTarget 9 "y"
+def staleX : List (Loc T) := locationsAt staleTarget 9 "x"
+
+#eval expectEq s!"stale target, y at the assignment holds x's identity, of {repr staleY}"
+  (staleY.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [.index "Range<Outer>" 1, .field 0])) true
+#eval expectEq s!"stale target, x at the assignment, of {repr staleX}"
+  (staleX.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
 #eval expectEq "stale target, exit" (checkRun staleTarget).exit (some 0)
 #eval expectEq "stale target, first unrealized step" (firstUnrealized staleTarget) none
 #eval expectEq "stale target, findings" ((checkRun staleTarget).findings.map fun (k, w) => s!"{k} at {w}")
