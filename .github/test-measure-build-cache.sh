@@ -179,18 +179,21 @@ ok
 
 echo "measure build cache: $passed checks passed"
 
-# The mutants: each copy of the script must fail this file's checks.
+# Each mutant must fail this file's checks. A named diagnostic pins the failure
+# to the assertion the mutant exercises.
 if [ -z "${TEST_HELPER:-}" ]; then
     mutant() {
-        name=$1
-        expression=$2
-        copy=$work/mutant-$name.sh
+        local name=$1 expression=$2 diagnostic=${3:-}
+        local copy=$work/mutant-$name.sh output=$work/mutant-$name.txt
         sed -e "$expression" "$here/measure-build-cache.sh" > "$copy"
         if cmp -s "$copy" "$here/measure-build-cache.sh"; then
             die "mutant $name: the expression changed nothing"
         fi
-        if TEST_HELPER=$copy bash "$0" > /dev/null 2>&1; then
+        if TEST_HELPER=$copy bash "$0" > "$output" 2>&1; then
             die "mutant $name: its checks passed, so they do not detect $name"
+        fi
+        if [ -n "$diagnostic" ] && ! grep -Fxq "test-measure-build-cache: $diagnostic" "$output"; then
+            die "mutant $name: expected '$diagnostic', got: $(cat "$output")"
         fi
     }
     # The key without the overlay.
@@ -200,7 +203,7 @@ if [ -z "${TEST_HELPER:-}" ]; then
     # The key without the pinned LLVM major.
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
     # The key without the host's clang.
-    mutant clang-out-of-key 's|^    clang=.*$|    clang=none|'
+    mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.

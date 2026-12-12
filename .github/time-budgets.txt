@@ -26,11 +26,9 @@
 # 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
 # 20 runs of its class keeps its value, except in a column the owner added (see
 # xeon-8573c and xeon-6975p below) and in a row new to the table, which has no
-# value to keep, or whose timed content a change altered, whose old runs time
-# other content: its cell is set once by the rule above from the runs of the new
-# content it has (a class with no run takes the row's largest) and kept like any
-# other until its class has 20 runs; a later recompute of such a row reads only
-# runs from the change on.
+# value to keep: its cell is set once by the rule above from the runs it has (a
+# class with no run takes the row's largest) and kept like any other until its
+# class has 20 runs.
 # A model with fewer than 20 runs has no column unless the owner adds one. An
 # unmapped model uses the stage's largest Linux class budget and is reported by
 # name. Unsampled rows
@@ -90,21 +88,8 @@ check/static                    120        120        105        115         120
 # report-only macos cell keeps its value. The owner raised the epyc-9v45 cell
 # from 25 s to 30 s on 2026-12-07, after the stage took 25.8 s on that class in
 # the full check of a change that touched none of its inputs, and 25.7 s in a
-# run of main on 2026-11-26. The stage's content changed on 2026-12-10: its test
-# of proof-check.sh built the model's baseline once for each of nine cases, every
-# run-check.pl call waited 0.1 s for a command that ended at once, and the test
-# of the measurement cache read the real clang's version, which costs seconds on
-# a machine that has not read it yet (the nightly runs of main on b6312c727,
-# which carries the first two, took 39.5 s and 39.8 s). The cells are set from
-# the 30 runs of the changed stage on GitHub's Linux runners in run 48529678685
-# (jobs stage 1 to 30, commit 2088c4882) of the temporary workflow
-# tmp-cold-invariants.yml, each after the gate's own steps before the stage:
-# epyc-7763 3 runs, epyc-9v74 5, epyc-9v45 3, xeon-6975p 16, xeon-8573c 2; the
-# two xeon columns take the larger of the row's largest cell and their own runs
-# (research/investigations/test-economy/time-budgets.md, "The
-# repository-invariants stage on 2026-12-10"). The report-only macos cell keeps
-# its value.
-repository-invariants           40         40         30         40          40          30     -
+# run of main on 2026-11-26.
+repository-invariants           35         35         30         35          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than

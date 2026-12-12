@@ -2941,23 +2941,20 @@ changed.
 ### The `repository-invariants` stage on 2026-12-10
 
 **The problem.** The nightly run on main at `b6312c727` took 39.5 s and 39.8 s
-in this stage against its 35 s. All numbers below are seconds on GitHub's
-`ubuntu-24.04` runners, from the annotations of the temporary workflow
-`tmp-time-invariants.yml` (runs 48523567787, 48524393492, 48525057799,
-48526297292 and 48526731307) and `tmp-cold-invariants.yml` (runs 48529039702
-and 48529678685), one job a machine, the workflows taken back before the merge, read from the check-runs API.
+in this stage against its 35 s budget (run 48356039797). The hosted measurements
+below are from GitHub's `ubuntu-24.04` runners, one job per machine. The runs
+are from the temporary workflows `tmp-time-invariants.yml` (48523567787,
+48524393492, 48525057799, 48526297292 and 48526731307) and
+`tmp-cold-invariants.yml` (48529039702 and 48529678685).
 
 **Where the time went.** One job a commit timed each command of the stage's
 recipe twice in a row, then the whole stage under `run-check.pl` (the stage
 column), on a machine whose class is in the third column. The sum of the
-commands is the better of the two passes, so these are warm numbers: they
-compare scripts and commits, and are not the seconds the gate's stage takes as
-the first command of a job on a new machine (the gate's 30.6 s and 30.7 s of
-12-07 are above this table's 15.7 to 23.0 s of that day, and the difference is
-the cost of a first run, which this table does not show). The classes differ (a 7763
-takes 1.4 to 1.7 times a 6975P on the same command: `check-research-inputs.py`
-6.8 s against 4.1 s), so compare a row with the rows of its own class. This
-table is run 48523567787.
+commands is the better of the two passes. These warm measurements compare
+scripts and commits. The gate times the stage on the first pass through its
+recipe on a fresh runner. Runner speeds also differ. For example,
+`check-research-inputs.py` took 6.8 s on a 7763 and 4.1 s on a 6975P. Compare
+rows of the same class in run 48523567787.
 
 | Commit | Date | Class | Stage s | Sum of the commands s | check-research-inputs.py | test-measure-build-cache.sh | measure-firn.py --self-test | test-run-check.sh | host-toolchain.sh --self-test | test-proof-check.sh |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -3007,17 +3004,19 @@ of 12-07 that raised the cells to 35 s, whose class is not known.
 **The cause of the 19.3 s.** `test-proof-check.sh` runs `proof-check.sh` 27
 times (162 calls of `run-check.pl`, counted in the scratch copy of the script on
 the workstation: 162 `== START` lines, mean 0.214 s a call, 34.7 s of 42.4 s
-wall, 8 s of user and system time). The wrapper polled a child's end every
-0.1 s and slept before its first look, so a command that ends at once cost
-0.1 to 0.2 s. On the workstation, ten calls of `run-check.pl x true` took
+wall, 8 s of user and system time). After an unsuccessful check for child
+exit, the wrapper slept 0.1 s before trying again, so a command that ended
+just after that check incurred nearly 0.1 s of waiting. On the workstation,
+ten calls of `run-check.pl x true` took
 2.48 s and, with a 0.01 s sleep, 0.95 s. The 27 runs were 5 at `fc0f52a48^`;
 #738 added 22, 10 of them baseline builds that all build the same model.
 
 **The change.** `run-check.pl` polls from 5 ms and doubles up to the 0.1 s it
 had; `test-proof-check.sh` builds the baseline once and copies it for the other
 cases. On one machine, three alternations of the tree before the change
-(`b06ceac6a`) and the tree after it, six machines in the five classes
-(run 48524393492, jobs `ab`):
+(`b06ceac6a`) and the tree after it, on six machines in four CPU classes
+(run 48524393492, jobs `ab`). Both scripts returned `rc=0` before and after
+in all 18 pairs and both were faster after the change in every pair.
 
 | Machine | `test-proof-check.sh` before | after | `test-run-check.sh` before | after |
 |---|---|---|---|---|
@@ -3031,37 +3030,40 @@ run (the machines were not the same, and 24 jobs started together): before 44.96
 to 55.37 (median 49.8), after 29.09 to 35.69 (median 32.9; run 48524393492).
 With the gate's steps before the stage (the toolchain install that runs in the
 background, run 48526297292): before 42.65 to 49.06 (median 47.0), after 25.69
-to 33.20 (median 28.9). The nightly's own 39.5 s and 39.8 s on the same commit
-are below the harness's 42.65 s, so the harness is a little slower than the
-gate; the cells below are set from it and so are on the loose side.
+to 33.20 (median 28.9). The nightly run's 39.5 s and 39.8 s were below the
+lowest time in the before group of the timing workflow.
 
 **The first run of `test-measure-build-cache.sh`.** In the gate the stage is the
 first command of a job, and this test's first run took 8.7 to 13.3 s on a 6975P
 against 2.2 s for the next ones (run 48525057799: four jobs as the test was,
 8.66 to 13.28 s, and two with `core.fsync=none` in git's environment, 9.90 s and
-10.38 s, so it is not git's fsync). With the gate's steps before the test and
-`PS4` giving every trace line the time (run 48529039702, jobs `cold`), the
-traced run itself took 0.4 to 0.7 s and the extra seconds were in the first
-read of `/usr/bin/clang --version`, which the test's key reads: 3.78 s, 6.74 s
+10.38 s, so disabling git's fsync did not remove the delay). Run 48529039702
+used the gate's setup and timed the first `/usr/bin/clang --version` probe
+before tracing the self-test. The probe took 3.78 s, 6.74 s
 and 2.54 s on three 6975P machines, 0.27 s on an 8370C; the reads of `rustc -vV`
-and of git took 0.00 to 0.05 s. The test needs no real clang, so
-`measure-build-cache.sh` reads the clang of `MEASURE_CLANG` (default
-`/usr/bin/clang`) and the test gives it a stand-in, with a check that another
-clang version is another key (the key's clang had no check; its mutant is the
-seventh). The seconds are not gone from every job: a stage that reads the real
-clang later pays them there; the static group's other stages do not.
+and of git in those jobs took 0.00 to 0.05 s. Across eleven 6975P jobs the
+first Clang probe took 2.54 to 6.74 s. After the probes the traced passes took
+0.42 to 0.90 s across all machines. The measurements identify Clang as a
+contributor to the cold delay. The rest of the first-pass cost in run
+48525057799 remains unattributed.
+
+`measure-build-cache.sh` reads the Clang named by `MEASURE_CLANG`, defaulting
+to `/usr/bin/clang`. The self-test supplies a stand-in, checks that another
+version gives another key and requires that removing Clang from the key
+triggers that assertion. Jobs that need the real Clang still pay for their
+own first read.
 
 **The stage after the change.** The same job as above, thirty machines (run
 48529678685, commit `2088c4882`, the gate's steps before the stage):
 
-| Class | Runs | Seconds |
-|---|---:|---|
-| `xeon-6975p` | 16 | 22.08 to 23.90 |
-| `epyc-9v45` | 3 | 23.19, 25.19, 25.89 |
-| `epyc-9v74` | 5 | 27.10 to 31.40 |
-| `xeon-8573c` | 2 | 26.90, 29.39 |
-| `epyc-7763` | 3 | 31.90 to 33.10 |
-| 8370C (no column) | 1 | 27.50 |
+| Class | Runs | Seconds | Existing budget (s) |
+|---|---:|---|---:|
+| `xeon-6975p` | 16 | 22.08 to 23.90 | 35 |
+| `epyc-9v45` | 3 | 23.19, 25.19, 25.89 | 30 |
+| `epyc-9v74` | 5 | 27.10 to 31.40 | 35 |
+| `xeon-8573c` | 2 | 26.90, 29.39 | 35 |
+| `epyc-7763` | 3 | 31.90 to 33.10 | 35 |
+| 8370C (no column) | 1 | 27.50 | 35 (largest Linux budget) |
 
 Before the clang change the same harness gave 25.39 to 31.20 s on 20 runs of a
 6975P and 25.69 to 35.7 s over the other classes (runs 48526297292 and
@@ -3072,26 +3074,12 @@ the table above shows them; `host-toolchain.sh --self-test` waits out a
 four-second install by design (5.6 to 6.4 s), which is a quarter of the stage
 on a fast class and is left as it is.
 
-**The budget row.** The rule needs the runs of the stage as it now is, so the
-cells are set from these 30 runs only (the earlier runs time the stage with the
-clang read). `recompute-time-budgets.py table --reset repository-invariants`,
-with the counts of runs of each class:
-
-| Class | Runs | Median | Maximum | Old cell | Cell by the rule |
-|---|---:|---:|---:|---:|---:|
-| `epyc-7763` | 3 | 32.0 | 33.1 | 35 | 40 |
-| `epyc-9v74` | 5 | 27.4 | 31.4 | 35 | 40 |
-| `epyc-9v45` | 3 | 25.2 | 25.9 | 30 | 30 |
-| `xeon-6975p` | 16 | 22.9 | 23.9 | 35 | 40 (the row's largest) |
-| `xeon-8573c` | 2 | 28.1 | 29.4 | 35 | 40 (the row's largest) |
-
-Four cells of the five rise by 5 s, one stays; the 6975P's and the 8573C's
-cells are the owner columns', the larger of the row's largest and their own
-runs, so the 7763's three runs set them. A stage of the size before the
-change (42.65 to 49.06 s in the harness) is over every one of these cells; the
-nightly's 39.8 s on `b6312c727` would have been under them on the four cells of
-40 s. The cells stay until each class has 20 runs of the stage as it is, when
-`recompute-time-budgets.py table` reads only runs from the merge on.
+**The budget row.** All 30 post-fix timing jobs completed the stage within the
+existing budgets. The closest sample was the EPYC 7763 at 33.10 s against
+35 s, with three runs on that model. The owner kept the existing budgets so
+they continue to catch the measured regression. Recompute by the existing
+rule once each modeled CPU class has at least 20 post-fix runs, using the
+post-fix measurements.
 
 ## Daily loop
 

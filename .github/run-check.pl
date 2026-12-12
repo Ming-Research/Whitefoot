@@ -144,8 +144,8 @@ while (1) {
         printf "== RUNNING %s: %.0f s, child %d, group %d ==\n", $label, $now - $started, $child, $group;
         $next_report = $now + 30;
     }
-    # A command that ends at once is seen at once: the wait starts at 5 ms and
-    # doubles up to 0.1 s, the wait of a command that runs long.
+    # Short commands are detected sooner. Start at 5 ms and double up to the
+    # 0.1 s polling interval for longer commands.
     sleep $poll;
     $poll = $poll * 2 > 0.1 ? 0.1 : $poll * 2;
 }

@@ -211,7 +211,7 @@ test ! -s "$work/fresh-record" || fail "a build within its row left an entry in 
 # it runs as proof-build-cached, held to its own row (0 s here, so it
 # overruns), with no change in the stages that follow.
 export WHITEFOOT_PROOF_CACHE=restored
-keep_build leaf
+keep_build
 echo "-- changed" >> "$tree/proof/Sub/C.lean"
 run_model leaf
 expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
@@ -223,7 +223,7 @@ grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budg
 # Sub.C, Sub.D and E, 5 of 9, which is more than a third, so the build is held
 # to the row of a build from nothing. It keeps the label proof-build-cached-wide,
 # the record names that row and no entry says the label has none.
-keep_build wide
+keep_build
 echo "-- changed" >> "$tree/proof/A.lean"
 run_model wide
 expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
@@ -233,29 +233,29 @@ test ! -s "$work/wide-record" || fail "a wide build within the row of proof-buil
 
 # A third exactly is narrow and one module over it is wide: a change of F
 # rebuilds F, G and H, 3 of 9 and then 3 of 8 once I is gone.
-keep_build third
+keep_build
 echo "-- changed" >> "$tree/proof/F.lean"
 run_model third
 expect_build third proof-build-cached "3 of 9 modules to rebuild (1 changed since the kept directory was built)"
-keep_build over
+keep_build
 echo "-- changed" >> "$tree/proof/F.lean"
 rm "$tree/proof/I.lean"
 run_model over
 expect_build over proof-build-cached-wide "3 of 8 modules to rebuild (1 changed since the kept directory was built)"
 
 # A new module is changed, and a deleted one adds nothing by itself.
-keep_build new
+keep_build
 module J.lean A
 run_model new
 expect_build new proof-build-cached "1 of 10 modules to rebuild (1 changed since the kept directory was built)"
-keep_build deleted
+keep_build
 rm "$tree/proof/I.lean"
 run_model deleted
 expect_build deleted proof-build-cached "0 of 8 modules to rebuild (0 changed since the kept directory was built)"
 
 # No change at all rebuilds nothing; a lakefile or a file that is not a module
 # does not count as a module or as a change.
-keep_build same
+keep_build
 echo "-- changed" >> "$tree/proof/lakefile.lean"
 run_model same
 expect_build same proof-build-cached "0 of 9 modules to rebuild (0 changed since the kept directory was built)"
@@ -263,7 +263,7 @@ expect_build same proof-build-cached "0 of 9 modules to rebuild (0 changed since
 # A restored directory with no record of its sources, as one saved before
 # the record, or after a failed build, is wide, held to the row of a build from
 # nothing.
-keep_build norecord
+keep_build
 rm -f "$tree/proof/.lake/whitefoot-sources"
 echo "-- changed" >> "$tree/proof/Sub/C.lean"
 run_model norecord
@@ -273,7 +273,7 @@ grep -q '^proof-build-cached-wide 0$' "$work/logs-norecord/stages" || fail "a re
 
 # The record stays only where the build passed: a failed build deletes it, so
 # the next restore of that directory is wide; the stages after it still run.
-keep_build failed
+keep_build
 echo "-- changed" >> "$tree/proof/Sub/C.lean"
 run_model failed build
 grep -q '^proof-build-cached 1$' "$work/logs-failed/stages" || fail "the failed narrow build was not in the stages file"
@@ -284,7 +284,7 @@ grep -q 'the kept directory has no record of its sources' "$work/after-failed.tx
 [ -s "$tree/proof/.lake/whitefoot-sources" ] || fail "the passing build after it did not write the record again"
 
 # Without a CPU file the check prints no model line and goes on.
-keep_build nocpu
+keep_build
 ( cd "$tree" && WHITEFOOT_CPUINFO=$work/absent WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
     bash "$script" "$work/logs-nocpu" > "$work/nocpu.txt" 2>&1 ) || fail "a check without a CPU file failed"
 if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model line with no CPU file"; fi

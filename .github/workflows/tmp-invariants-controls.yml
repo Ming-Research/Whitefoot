@@ -1,0 +1,88 @@
+# Temporary W960 evidence for the cache-key and proof-check self-tests.
+name: tmp-invariants-controls
+
+on:
+  push:
+    branches: ['wf-try/work-960-26e0fade/**', 'work-960-26e0fade']
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    if: contains(github.event.head_commit.message, 'time-invariants-controls')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check how the cache-key test reports failure
+        run: |
+          cat > "$RUNNER_TEMP/cache-controls.sh" <<'BASH'
+          set -euo pipefail
+          test_script=.github/test-measure-build-cache.sh
+          helper=.github/measure-build-cache.sh
+          prior=26827642a1680393ff1b6029ee189a85f266be2c
+          legacy=edd13ac61f22f63d92cf9e114caf37586790dd60
+          scratch=$(mktemp -d)
+          diagnostic="test-measure-build-cache: the key ignores the host's clang"
+
+          bash "$test_script"
+          git show "$legacy:$helper" > "$scratch/legacy.sh"
+          sed 's|^    clang=.*$|    clang=none|' "$helper" > "$scratch/without-clang.sh"
+          for control in legacy without-clang; do
+            status=0
+            TEST_HELPER="$scratch/$control.sh" bash "$test_script" > "$scratch/$control.log" 2>&1 || status=$?
+            cat "$scratch/$control.log"
+            test "$status" -ne 0
+            grep -Fxq "$diagnostic" "$scratch/$control.log"
+          done
+
+          mkdir "$scratch/before" "$scratch/after"
+          git show "$prior:$test_script" > "$scratch/before.sh"
+          cp "$test_script" "$scratch/after.sh"
+          for side in before after; do
+            cp "$helper" "$scratch/$side/"
+            awk '
+              /^    mutant clang-out-of-key / {
+                changed += sub(/s\|\^    clang=\.\*\$\|    clang=none\|/, "1i echo injected early failure; exit 7")
+              }
+              { print }
+              END { if (changed != 1) exit 1 }
+            ' "$scratch/$side.sh" > "$scratch/$side/${test_script##*/}"
+          done
+          bash "$scratch/before/${test_script##*/}"
+          if bash "$scratch/after/${test_script##*/}" > "$scratch/early.log" 2>&1; then
+            echo 'The unrelated failure was accepted as evidence of the Clang assertion' >&2
+            exit 1
+          fi
+          cat "$scratch/early.log"
+          grep -Fq "mutant clang-out-of-key: expected 'the key ignores the host's clang'" "$scratch/early.log"
+          grep -Fq 'injected early failure' "$scratch/early.log"
+          BASH
+          perl .github/run-check.pl repository-invariants bash "$RUNNER_TEMP/cache-controls.sh"
+
+      - name: Check that the proof self-test still detects both faults
+        run: |
+          cat > "$RUNNER_TEMP/proof-controls.sh" <<'BASH'
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          cp .github/{test-proof-check.sh,run-check.pl,proof-summary.pl,time-budgets.txt} "$scratch/"
+
+          expect_failure() {
+            local diagnostic=$1 status=0
+            bash "$scratch/test-proof-check.sh" > "$scratch/failure.log" 2>&1 || status=$?
+            cat "$scratch/failure.log"
+            test "$status" -ne 0
+            grep -Fq "$diagnostic" "$scratch/failure.log"
+          }
+
+          sed 's/3 \* rebuilt/4 * rebuilt/' .github/proof-check.sh > "$scratch/proof-check.sh"
+          expect_failure "test-proof-check: third did not report '3 of 9 modules to rebuild"
+          sed 's@rm -f proof/\.lake/whitefoot-sources@:@' .github/proof-check.sh > "$scratch/proof-check.sh"
+          expect_failure 'test-proof-check: a failed build left the record of its sources'
+          bash .github/test-proof-check.sh
+          BASH
+          perl .github/run-check.pl repository-invariants bash "$RUNNER_TEMP/proof-controls.sh"

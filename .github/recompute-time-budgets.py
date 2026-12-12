@@ -18,12 +18,7 @@ comparison in `run-check.pl`.
             start with a prefix (each repeatable); --reserve keeps part of
             the hour's API requests for others and stops before them
   table     print each Linux cell's count, median, maximum, old and new
-            budget; with --write, rewrite the table file; --reset names a
-            stage whose timed content a change altered (its samples then hold
-            only runs of the new content): each class with a run is set from
-            the runs it has, and a class with none, and an owner's column
-            with fewer than 20 runs, take the larger of the stage's recomputed
-            cells and, for the owner's column, its own runs by the rule
+            budget; with --write, rewrite the table file
   headroom  print, per CPU class, how far above its median a typical run of a
             stage can grow before the budget trips, under each rule
   replay    apply the rule to the recorded runs as a table recomputed every
@@ -203,15 +198,8 @@ def window_of(rows, label, model, size):
     return ok[-size:]
 
 
-def recompute(table, rows, size, keep=(), owner_columns=OWNER_COLUMNS, rule=None, reset=()):
-    """Set the new cells in `table`; return one record per changed-or-checked cell.
-
-    A row named in `reset` is one whose timed content a change altered, so its
-    old runs time other content: each class column other than the owner's with
-    any run is set from the runs it has, and one with none takes the row's
-    largest cell, as an owner's column does. `rows` then holds only runs of the
-    new content.
-    """
+def recompute(table, rows, size, keep=(), owner_columns=OWNER_COLUMNS, rule=None):
+    """Set the new cells in `table`; return one record per changed-or-checked cell."""
     report = []
     for label in table.rows:
         if label in keep:
@@ -223,7 +211,7 @@ def recompute(table, rows, size, keep=(), owner_columns=OWNER_COLUMNS, rule=None
             if cells.get(column, "-") == "-":
                 continue
             used = window_of(rows, label, model, size)
-            if len(used) >= (1 if label in reset and column not in owner_columns else MINIMUM_RUNS):
+            if len(used) >= MINIMUM_RUNS:
                 new[column] = budget_for([r["cs"] for r in used], rule)
                 report.append((label, column, len(used), statistics.median(r["cs"] for r in used) / 100,
                                max(r["cs"] for r in used) / 100, cells[column], new[column]))
@@ -240,10 +228,10 @@ def recompute(table, rows, size, keep=(), owner_columns=OWNER_COLUMNS, rule=None
             own = thin.get(column)
             used = own[2] if own else []
             value = cells[column]
-            if column in owner_columns or label in reset:
+            if column in owner_columns:
                 value = max(largest, own[1]) if own else largest
                 table.set(label, column, value)
-            if used or column in owner_columns or label in reset:
+            if used or column in owner_columns:
                 report.append((label, column, len(used),
                                statistics.median(r["cs"] for r in used) / 100 if used else None,
                                max(r["cs"] for r in used) / 100 if used else None, cells[column], value))
@@ -788,20 +776,6 @@ def self_test():
     assert recompute(again, rows, DEFAULT_WINDOW, keep=("stage/two",)) and again.text() == table.text()
     assert any(entry[0] == "stage/one" and entry[1] == "big-1" and entry[2] == 25 and entry[6] == 140 for entry in report)
 
-    # A reset row is set from the runs each class has, whatever their number:
-    # stage/one's Small CPU has ten runs of 80 s (1.1 * 80 = 88 -> 90), its
-    # Big CPU the 25 runs as before; the owner's column, with one run of
-    # 150 s, takes the larger of the row's 140 and its own 165; a kept stage
-    # is not touched.
-    reset_table = Table(table_text)
-    reset_report = recompute(reset_table, rows, DEFAULT_WINDOW, keep=("stage/two",), reset=("stage/one", "stage/eight"))
-    assert reset_table.cells("stage/one") == {"big-1": "140", "small-2": "90", owner: "165", "macos": "60", "windows": "-"}
-    # Big CPU has 25 runs of 70 s (77 -> 80), Thin CPU 3 runs of 40 s; Small CPU has no run of
-    # stage/eight and takes the row's largest, 80, where an ordinary recompute leaves its 45.
-    assert reset_table.cells("stage/eight") == {"big-1": "80", "small-2": "80", owner: "80", "macos": "50", "windows": "-"}
-    assert reset_table.cells("stage/two") == Table(table_text).cells("stage/two")
-    assert any(entry[0] == "stage/eight" and entry[1] == "small-2" and entry[2] == 0 and entry[6] == 80 for entry in reset_report)
-
     # A recorded series that is stable: no job is over its recomputed budget
     # without a slowdown, every job is over it at +30%, and none at +5%, so
     # the replay can tell a slow stage from the margin's own noise.
@@ -1096,8 +1070,6 @@ def main():
             continue
         command.add_argument("--rule", choices=sorted(RULES), default=DEFAULT_RULE)
         if name == "table":
-            command.add_argument("--reset", action="append", default=[],
-                                 help="a stage whose timed content changed, set from the runs it has")
             command.add_argument("--write", action="store_true")
         else:
             command.add_argument("--from", dest="since", required=True, help="first day judged, YYYY-MM-DD")
@@ -1129,7 +1101,7 @@ def main():
         return
     rule = RULES[args.rule]
     if args.command == "table":
-        print_report(recompute(table, rows, args.window, tuple(args.keep), OWNER_COLUMNS, rule, tuple(args.reset)))
+        print_report(recompute(table, rows, args.window, tuple(args.keep), OWNER_COLUMNS, rule))
         if args.write:
             with open(args.budgets, "w") as handle:
                 handle.write(table.text())
