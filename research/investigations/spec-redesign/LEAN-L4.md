@@ -1741,6 +1741,46 @@ the exchange and its execution as witnesses. Checking only the resolved
 targets of writes for local ownership and liveness would miss malformed
 projections on a path that no write uses.
 
+Is a valid holder's local location live at a loop header when the location
+comes from the settled summary [REF-1, REF-2, OWN-17]? `settle` stops
+once a pass adds nothing. It keeps every contribution of earlier passes
+(`keepHolders`), and `addBack` contributes a backedge's locations even
+while the header holds the holder invalid. A pass can differ from the
+last one where a judgment depends on the summaries. `payloadRejection`
+asks for the variant of the resolved path when the reference names a
+path and for the variant of the written place when it names a cover.
+`formRef` keeps the old binding when it refuses. The hypothesis is that
+an earlier pass can leave a location rooted at a binding that the last
+pass holds dead at the header.
+
+In `staleSummary` (`proof/Fixtures/OwnershipCounterexamples.lean`) the
+derivation proves the variant of `q^` and not of `e.0`. In the first
+pass `q` names `e.0` and both payload formations of `x` are refused.
+`x` reaches the second header invalid, and its backedge brings `y`.
+In the last pass `q` is the cover `e.**` and the formations pass.
+`staleWrite` adds an assignment through `x^` at the start of the second
+body over boxes. The patched row writes the location `y` that the
+header's description holds instead of the payload. The program must be
+accepted with every program premise. The patched step must realize its
+node from an agreeing frame. If ownership still holds, the hypothesis is
+refuted. Without the patch, ownership must hold.
+
+On `66cae3c5b` (`proof` run 49009093134) the hypothesis held. Both
+programs are accepted, meet every program premise and have no unformed
+node. At node 5 the last pass holds `x` valid with a location rooted at
+`y`, and `y` is not live there. The settled summary holds that location
+valid. The frame agrees on entry to (0, 6), and the redirected step
+realizes its node. The step leaves the box at `y` with no release owed
+there, and ownership fails. The unredirected assignment keeps ownership.
+
+So the model's analysis is not monotone across its passes, and the
+settled summary keeps a location that the last pass's backedges do not
+delivers. A static statement that a valid header holder's summary
+locations name live bindings is false for an accepted program. It cannot
+serve as the premise of `RowOwnersLive`, and no proof of monotonicity
+exists to give. Correcting this changes the draft's loop rule or the
+rejection behaviour of formations.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
