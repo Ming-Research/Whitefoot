@@ -2,8 +2,7 @@ name: Compare Windows host inventory
 
 on:
   push:
-    branches: [work-1022-26e0fade]
-    paths: [.github/workflows/tmp-windows-host.yml, .github/workflows/io-hosts.yml]
+    branches: [work-1022-26e0fade, 'wf-try/work-1022-26e0fade/**']
 
 permissions:
   contents: read
