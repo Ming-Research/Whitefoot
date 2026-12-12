@@ -992,7 +992,8 @@ function 0 node 2 leaves. Lean also checked the conditional proof
 
 Two cases in `proof/Fixtures/OwnershipCounterexamples.lean` exercise the
 premises of part 4. On `d6575e0ef` (`proof` run 48952446782) both frames
-agreed on entry. On `0ecbbbecd` (run 48952448933) the checks below passed.
+agreed on entry. On `0ecbbbecd` (run 48952448933) the model rejected both
+counterexamples at the points below.
 
 - `claimRebind` replaces only the write of `r = &y` in `rebindXY` with a
   claim. Both change the reference from `&x` to `&y`, and the valid output
@@ -1006,7 +1007,9 @@ agreed on entry. On `0ecbbbecd` (run 48952448933) the checks below passed.
   reference, a range or a selection). Other claims still undergo the usual
   access and control checks. The control `claimValue` uses a claim to
   change an owned scalar from 1 to 2, where there is no binding record
-  to require. This checks the scope of the L4 premise only.
+  to require. On `c352b9cd6` (`proof` run 48960966614), the blanket
+  exclusion of claims rejected this assignment at function 0 node 1.
+  This control checks the scope of the L4 premise only.
 - `undeclaredOnReturn` initializes an undeclared `x` with a heap aggregate
   and returns in the same node. All program premises previously held.
   The step realizes its node and leaves `x` live with release work, but

@@ -217,7 +217,8 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
   | succ n ih =>
     intro t v ps
     by_cases exempt : ps.contains [] = true
-    · simp [fitsF, exempt]
+    · intro _
+      rw [fitsF, ite_eq_left exempt]
     have empty : ¬ ([] : List Path).contains [] = true := by decide
     simp only [fitsF, ite_eq_right empty, ite_eq_right exempt]
     cases v with
@@ -242,7 +243,7 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
           cases hs : (fields :: more)[tag]? with
           | none => simp [he, hv, hs] at body
           | some fs =>
-            simp only [he, hv, hs] at body
+            simp only [he, hv, hs] at body ⊢
             exact partsFitF_with_holes _ ih ps _ _ _ body
     | _ => exact id
 
