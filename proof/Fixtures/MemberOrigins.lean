@@ -313,6 +313,137 @@ def guardSource (viaState : Bool) : Bool :=
 #guard guardSource true
 #guard guardSource false
 
+/-! ## A word access between the end of life and the queued release -/
+
+def wordPlace : Place := ⟨.word firstObject, []⟩
+
+def wordAction (claims : Bool) : Row Pt :=
+  if claims then .claim wordPlace (claimWith 1) fun _ => .finish (.ret none)
+  else .read wordPlace fun _ => .finish (.ret none)
+
+def wordMembers (second : Row Pt) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
+    fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => second, fun _ => .finish (.ret none) ],
+  [ fun _ => wordAction false ]
+]⟩
+
+def wordJudges : Judges Path' :=
+  { pathJudges with
+    nodes := [.callable 0, .type 1], oneWord := fun t => t == 1
+    next := fun n => if n == .callable 0 then [.type 1] else [] }
+
+def wordView (claims declared : Bool) : SiteView Path' :=
+  .run [{ accesses := [] },
+        { accesses := [if claims then wr ["W"] else rd ["W"]],
+          calls := if declared then [.callable 0] else [] }]
+
+def wordSites (claims declared : Bool) (inner : Bool := false) : Sites :=
+  { view := fun o n =>
+      if o.isEmpty && n == 0 then wordView claims declared
+      else if o == [1] && n == 0 then wordView claims inner
+      else .run [],
+    place := fun _ _ _ p => if p == ["W"] then some wordPlace else none }
+
+def wordDeath : List StrandId := [[], [], [0], [0], [0]]
+def wordRace := wordDeath ++ [[1], [0]]
+
+-- The former site checks see a fitting launch and no waiting step.
+-- Even the count and the access cover hold throughout this schedule.
+def wordWitness (claims : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  let s := wordSites claims false
+  (s.view [] 0).permits wordJudges &&
+    ((List.range (wordRace.length + 1)).all fun i =>
+      (afterSteps c takeAll (wordRace.take i)).any fun m =>
+        siteChecks (fun o n sv count => sv.fitsLaunch (takeAll.overlap o n) count) wordJudges s c m &&
+          handlesCountedAt m && coveredInB s m) &&
+    ((afterSteps c takeAll wordDeath).any fun m =>
+      (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+        (m.store.get? wordPlace).isSome && sitesFaithfulAt wordJudges s c m) &&
+    (afterSteps c takeAll wordRace).any fun m =>
+      let t := m.trace
+      let a : Access := { kind := if claims then .write else .read, place := wordPlace, claim := claims }
+      let i := t.toList.findIdx fun e => e.strand == [1] && e.kind == .access a
+      let j := t.size - 1
+      apartB m [0] [1] && m.objectReleaseAt j && (m.store.get? wordPlace).isNone &&
+        conflict t i j && !hb t i j && races t && !oldCover s m
+
+#guard wordWitness false
+#guard wordWitness true
+
+-- An accurate boundary records the access, so PAR-1 denies overlap.
+-- Leaving it out must fail site correspondence independently of locality.
+def checkWordSite (claims declared : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  let s := wordSites claims declared
+  (s.view [] 0).permits wordJudges == !declared &&
+    (afterSteps c takeAll wordRace).any fun m => sitesFaithfulAt wordJudges s c m == declared
+
+#guard checkWordSite false false
+#guard checkWordSite true false
+#guard checkWordSite false true
+#guard checkWordSite true true
+
+-- The read is by [1,1]. Both the inner and the enclosing member need
+-- the boundary, even though the parent is waiting at the join.
+def nestedWordSite (outer inner : Bool) : Bool :=
+  let c := wordMembers (.finish (.overlap [((2, 1), []), ((3, 0), [])] [] (2, 1)))
+  (afterSteps c takeAll [[], [], [1], [1, 1]]).any fun m =>
+    sitesFaithfulAt wordJudges (wordSites false outer inner) c m == (outer && inner)
+
+#guard nestedWordSite false true
+#guard nestedWordSite true false
+#guard nestedWordSite true true
+
+-- Neither initialization nor the final consumption is a read or claim.
+def wordCleanup := wordMembers (.finish (.ret none))
+#guard (afterSteps wordCleanup takeAll wordRace).any fun m =>
+  let s := oneSite two
+  m.objectReleaseAt (m.trace.size - 1) && !races m.trace && coveredInB s m &&
+    sitesFaithfulAt wordJudges s wordCleanup m
+
+-- A started context has no member view. Naming a word by object id
+-- alone is insufficient even while the starter holds the handle.
+def wordContext (claims : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "h") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (0, 3)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun _ => wordAction claims ]
+]⟩
+
+#guard [false, true].all fun b =>
+  (afterSteps (wordContext b) {} [[], [], [], [], [], [0], []]).any fun m =>
+    m.members.isEmpty && handlesCountedAt m && races m.trace
+def missingWordSource (claims : Bool) : Bool :=
+  let c := wordMembers (wordAction claims)
+  (afterSteps c takeAll wordDeath).any (fun m => !rowsStayLocalAt c takeAll m) &&
+    (afterSteps (wordContext claims) {} [[], []]).any fun m =>
+      !rowsStayLocalAt (wordContext claims) {} m
+
+#guard missingWordSource false
+#guard missingWordSource true
+#guard localPremisesHold twoClaims {} 12
+
+def wordGuard (viaHandle : Bool) : Script := ⟨[[
+  fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+  fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+  fun a => .read (v a "s") (handleOf fun o =>
+    let beginAt : ObjId → Row Pt := fun w => .finish (.atomicBegin o { words := [⟨.word w, []⟩] } (0, 3))
+    if viaHandle then .read (v a "w") (handleOf beginAt) else beginAt firstObject),
+  fun _ => .finish (.atomicEnd (0, 4)),
+  fun _ => .finish (.ret (some (statusOwned 0)))
+]]⟩
+
+#guard [false, true].all fun b =>
+  (afterSteps (wordGuard b) {} [[], []]).any fun m =>
+    (stepBy (wordGuard b) {} m []).isSome && rowsStayLocalAt (wordGuard b) {} m == b
+
 /-! ## A private mark copy has no program name -/
 
 -- Checking an ordinary operand preserves an in-place update's take
