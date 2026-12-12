@@ -1563,6 +1563,7 @@ theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
         cases h with
         | owned w =>
           simp only [List.nil_append, ownedAt, Store.get?, hr]
+          change _ = w.at? (i :: tail)
           cases w.at? (i :: tail) <;> rfl
         | _ => simp [ownedAt, Store.get?, hr]
   | cons i path =>
@@ -1576,7 +1577,9 @@ theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
         simp only [ownedAt, Store.get?, List.cons_append, hr, ha]
         cases w.at? (i :: path) with
         | none => rfl
-        | some u => simp only [Option.bind_some]; cases u.at? rest <;> rfl
+        | some u =>
+          change _ = u.at? rest
+          cases u.at? rest <;> rfl
       | _ => simp [ownedAt, Store.get?, hr]
 
 /-- Physical resolution of a logical read, including failure at either
@@ -1714,13 +1717,13 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
       have h1 : ¬ (i :: rest) <+: tail := by
         intro hp
         have hc : (Place.mk r (i :: rest)).covers ⟨r, tail⟩ = true :=
-          Bool.and_eq_true.mpr ⟨by simp, List.isPrefixOf_iff_prefix.mpr hp⟩
+          by simp [Place.covers, List.isPrefixOf_iff_prefix, hp]
         rw [Place.overlaps, hc] at ha
         contradiction
       have h2 : ¬ tail <+: (i :: rest) := by
         intro hp
         have hc : (Place.mk r tail).covers ⟨r, i :: rest⟩ = true :=
-          Bool.and_eq_true.mpr ⟨by simp, List.isPrefixOf_iff_prefix.mpr hp⟩
+          by simp [Place.covers, List.isPrefixOf_iff_prefix, hp]
         rw [Place.overlaps, hc, Bool.or_true] at ha
         contradiction
       cases tail with
