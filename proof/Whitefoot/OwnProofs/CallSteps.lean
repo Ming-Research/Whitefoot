@@ -1103,7 +1103,7 @@ private theorem window_slot {tc : TypeCells Ty} {t : Ty} {v : Owned} {q : Place}
   · simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
     obtain ⟨rfl, rfl, rfl⟩ := hd
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hw
-    have hj := hw.1.2 _ hm
+    have hj := hw.1.2.2 _ hm
     have ho := hw.2 _ (List.mem_range.mpr hj)
     simp only [Bool.false_or] at ho
     split at ho

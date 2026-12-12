@@ -2102,7 +2102,7 @@ theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store
     simp [Owned.at?, Parts.get?, Layout.len, Layout.cap] at hl hc
     subst hl
     subst hc
-    exact hw.1.1.1.2
+    exact hw.1.1.2
   · cases hw
 
 theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = true) :

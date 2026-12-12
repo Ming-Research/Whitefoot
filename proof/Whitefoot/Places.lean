@@ -687,8 +687,8 @@ def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → 
       (.full (.agg _ _ slots) .nil)))) =>
     let sub := tc.subscript t
     let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
-      filled.all (fun j => decide (j < cap.toNat)) &&
+    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) &&
+      ((tc.window t || len == cap) && filled.all (fun j => decide (j < cap.toNat))) &&
       (List.range cap.toNat).all fun j =>
         free j ||
         match slots.get? j with
