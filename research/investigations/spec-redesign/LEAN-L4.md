@@ -2624,8 +2624,15 @@ pair. The binding and call checks gave `(false, true)` for the ordinary
 row and `(true, true)` for the changed row. Only the ordinary run reported
 a finding, at function 0 node 5. Both calls passed the reference r held
 and its matching entry copy. The binding check resolved the second source
-in the node's entry store, where s still named y. The further control
-`d78673f16` changes only that store to the one left by the row.
+in the node's entry store, where s still named y.
+
+Reading all sources in the final store instead (`d78673f16`, run
+48991538157) failed the existing `resliced` control. That row rebinds a
+range to a slice of itself. The failure in the imported module prevented
+the new call tests from running. A separate control (`f72b938e0`) starts
+binding resolution in the argument store only at nodes ending in a call
+or update. This tests whether `capturedCall` detects the later r being
+read when s is bound.
 
 `formedRefs` resolves the written sources in event order. Each event
 reads the selections captured by preceding events, using the entry store
@@ -2635,6 +2642,11 @@ final reference with its last captured selection and keeps the existing
 bounded static-location check. This changes the binding premise used by
 `stepLeaves`. The call still checks its arguments against the references
 in the store left by the row. No intermediate machine state is needed.
+
+Run 48991535441 on `9f2343fbb` passed both proof and static. The same
+fixtures gave `(true, true)` for the ordinary row and `(false, true)` for
+the changed row. Only the changed run failed realization at node 5.
+`capturedCall` and `resliced` both passed.
 
 #### Proof obligations after those corrections
 
