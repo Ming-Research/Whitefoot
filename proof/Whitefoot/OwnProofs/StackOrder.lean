@@ -579,7 +579,7 @@ private theorem handle_acts {os : List ObjId} (h : endHandles m sid os = .ok (u,
     · cases h
     · rename_i m₁ p h₁
       have eq : (m₁.counts []).acts = (m.counts []).acts := by
-        unfold endHandle at h₁
+        simp only [endHandle] at h₁
         repeat' split at h₁
         all_goals first | (cases h₁; done) | (cases h₁; rw [emit_acts]; rfl)
       split at h
@@ -635,14 +635,13 @@ private theorem Refs.life {o : ObjId} {recv : Option Place} (h : Refs acts m.sto
             · cases he
             · rename_i hp
               cases he
-              simp only [Machine.counts, Machine.emit_origins, Machine.emit_store]
-              refine ⟨rfl, ?_⟩
+              simp only [Machine.counts, Machine.emit_origins, Machine.emit_store, true_and]
               exact (h.set _ none (by simp)).put hp (by simp [h.object hv])
 
 private theorem Refs.write {p : Place} {v : Owned} {holding : List ObjId}
     (h : Refs acts m.store) (hw : lifecycleWrite m sid holding p (.owned v) = .ok u) :
     (u.counts []).acts = (m.counts []).acts ∧ Refs acts u.store := by
-  unfold lifecycleWrite at hw
+  simp only [lifecycleWrite] at hw
   split at hw
   · rename_i t hd hp
     cases hw
@@ -701,7 +700,8 @@ private theorem control {st x : Strand P} {env : Env} {ctl : Control P}
     refine install (x := x) ?_ hx hi hm ?_ ?_
     · simp only [Machine.setCounts, Machine.emit_strands, hs]
     · rw [count_after_set]
-      exact ⟨rfl, Nat.lt_succ_self _, push.2, advance resume⟩
+      refine ⟨rfl, Nat.lt_succ_self _, push.2, ?_⟩
+      simpa only [ho] using advance resume
     · simp only [Machine.setCounts, Machine.emit_store]
       exact hr.bind ([], (m.counts []).acts) args push.1
   case ret result =>
@@ -760,8 +760,9 @@ private theorem control {st x : Strand P} {env : Env} {ctl : Control P}
         refine install (x := x) ?_ hx hi hm ?_ ?_
         · exact (create_strands he).trans hs
         · rw [count_after_set]
-          exact advance p
-        · exact (hr.set _ (some (.owned v)) (by simp [Held.targets])).put
+          simpa only [ho] using advance p
+        · change Refs (f.act :: fs.map Frame.act) mc.store
+          exact (hr.set _ (some (.owned v)) (by simp [Held.targets])).put
             (create_ok_store he) (by simp [Held.targets])
       · cases hc
     all_goals exact False.elim go
@@ -803,8 +804,7 @@ private theorem reached (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.
   obtain ⟨st, hs, hi, hm, hf, hr⟩ := inv
   obtain ⟨u, e, hu⟩ := stepBy_next step
   have eq : m' = commit u e := by
-    unfold stepBy at step
-    rw [hu] at step
+    simp only [stepBy, hu] at step
     split at step
     · exact (Option.some.inj step).symm
     · cases step
@@ -833,7 +833,7 @@ private theorem reached (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.
         obtain ⟨post, go, push⟩ := row (R := R) real run hf hr res
         simp only [he, res] at hu
         refine control (m := m.afterRow st.id t evs)
-          (st := { st with steps := st.steps + 1 }) (x := st)
+          (st := { st with steps := st.steps + 1, frames := f :: fs }) (x := st)
           ?_ hi he hm hi hm ?_ ?_ go ?_ hu
         · rw [Machine.afterRow_strands]; exact hs
         · rw [Machine.afterRow_counts]; exact hf
