@@ -496,7 +496,7 @@ Each is a statement or a definition of the model, not a rule of the draft,
 except where it says so. Item 504's work corrected each statement in
 `proof/Whitefoot/SyntaxStatements.lean` as said here, and
 `proof/Fixtures/SyntaxStatementChecks.lean` keeps the witness against each
-earlier form; `canonicalFloat` is the float piece's to correct (item 868).
+earlier form. Item 868 corrected `canonicalFloat` in `Literals.lean`.
 
 - **Tokens that raw formation never gives.** `satisfies` reads a token's
   shape and text, and `laOverlap` assumes a token's shape is its bytes'. The
@@ -514,19 +514,21 @@ earlier form; `canonicalFloat` is the float piece's to correct (item 868).
 - **A float that rounds to zero.** `1.0e-400_f64` denotes the bits
   `m = 0`, whose canonical spelling `0.0` denotes a zero and no bits (`Z1`),
   so `FloatCanonicalIsLeast` needs `b.m ≠ 0`.
-- **`canonicalFloat` is not FORM-5's least.** It compares the candidates
+- **`canonicalFloat` missed FORM-5's least spelling.** It compared the candidates
   with the fewest significant digits and with one more. For
   `2^52 + 14`, `4503599627370510.0` has 15 digits and
   `4503599627370509.5`, which has 17, as many bytes and comes first; the
-  model judges the first legal and the second illegal (`F1`), and so for 27
+  old model judged the first legal and the second illegal (`F1`), and so for 27
   of the 300 values `2^52 + j`, 20 of 200 `2^53 + 2j` and 20 of 200
   `10^16 + 2j` (`W1` to `W3`; none of the `f32` families of `W4`). The
-  active compiler accepts the second and rejects the first, as FORM-5
-  reads, so the model is wrong and no conformance case holds such a value.
-  A plain spelling's bytes are its integer digits, the point and its
-  fraction digits, at least one: the least plain candidate is the least
-  multiple of `10^-j` in the rounding interval for the least `j ≥ 1` that
-  has one, whatever its digit count.
+  active compiler accepts the second and rejects the first (run
+  47989583779). The conformance cases `form7-pos-float-tie-below-integer-tens`
+  and `form7-neg-float-integer-tens-above-tie` now require those verdicts.
+  The corrected model searches by byte length. At each length it tries
+  every position of the decimal point in a plain spelling and every
+  scientific exponent between the decimal exponents of the interval's
+  ends. Each layout fixes the widths of both digit strings, so its least
+  coefficient in the interval also gives its lexicographically least bytes.
 - **The compiler, on the other side.** It searches at most 17 significant
   digits for `f64` (`compiler/src/semantic/check/floats.rs`), so it rejects
   `10000000000000001.1_f64` for `10000000000000002.0_f64`, which has as
@@ -618,7 +620,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 865 | `Lexer.lean` | `LexLossless`, `LexDeterministic`, `LexShaped`, `SegmentsPartition`, `SegmentLocal` | none | nothing: the probes ran them on 111,151 byte strings | induction along `formTokens`; a form reads only bytes from its cursor on | 1,800 to 2,400 |
 | 866 | `Spelling.lean` | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal` and `AtomOnlyPositionsDeriveNoCall` as `atomOnlyPositionsDeriveNoCall_of_grammarUnambiguous` | `GrammarUnambiguous` | the six probes below | recover numeric text from its shape, compare integer digits from the units end and check the construct selectors in table order. Distinct alternatives of `expr` give different trees on the same tokens | 531 actual |
 | 867 | `Rounding.lean` | `RoundBinaryExact` | none | the statement on a dense sample | `roundBinary` gives nonzero bits exactly on their rounding interval | 1,200 to 1,800 |
-| 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
+| 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, with `canonicalFloat` corrected and two conformance cases for the tie at the lower end of the interval of `2^52 + 14` | `RoundBinaryExact` | compare with the probe's `canonicalWide` through three extra significant digits on the families of `W1` to `W4` | the exact decimal bounds the search, each candidate belongs to a plain or scientific layout (shorten `e-0` to `e0`), and the first nonempty length gives the least of the layout minima | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
 | 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on the positions whose other positions derive no token and a bound on empty derivations; a `FIRST_2` and a `FOLLOW_2` string of each nonterminal, in the order the rules and the start productions reach them ("Item 871's certificates") | 1,000 to 1,400 |
@@ -688,8 +690,8 @@ The shared files are `Grammar.lean` to `Constructs.lean` of
 `proof/Whitefoot/` along their imports (`Lexer`, `Literals`, `Terminals`,
 `Analysis`, `Derive`, `Segments`, `Front`, `Render`, `Delivery`) and
 `Example.lean`; `SyntaxStatements.lean`; `SyntaxProof/FloatInterval.lean`,
-the rounding interval of a float value (`FloatBits.lower`, `upper`,
-`closed`, `holds` and `valid`); `SyntaxProof/Lowered.lean`, the definitions
+the test for a nonzero finite bit pattern (`FloatBits.valid`);
+`SyntaxProof/Lowered.lean`, the definitions
 the joints share; `SyntaxProof/Embedded.lean`, the literals;
 `SyntaxProof/Shared.lean`, the lemmas more than one piece needs
 (`derives_iff_shapes`, `LTree.tokens_flatten`, `satisfies_of_shape_text`,
@@ -701,14 +703,11 @@ interpreter): `Tree.all`, `Tree.subtrees`, `formBlocks` and `valueForm?`,
 which the statements read, are in `Delivery.lean`, so a change to the
 machine rebuilds no piece.
 
-The interval is kept out of `Literals.lean` because 106 of main's 234
-modules import that file at e41e8aa0b, part L5's operation table among them,
-and a change to it rebuilds them ("The route for GRAM-1's analysis"). Until
-item 868 redefines `canonicalFloat`, which computes the same ends in its own
-body, the interval is stated twice. That edit of `Literals.lean` rebuilds
-its importers whatever it holds, so it moves `FloatBits.lower`, `upper` and
-`closed` into `Literals.lean` and has the new definition call them, and the
-interval is stated once from then (item 868's row of the table).
+`Literals.lean` states the rounding interval once. The search for a
+spelling and the statement `RoundBinaryExact` share `FloatBits.lower`,
+`upper`, `closed` and `holds`. The search uses the lower end to compute
+the first possible coefficient and checks it against both ends with
+`holds`.
 
 ### How a piece starts
 
@@ -733,11 +732,13 @@ interval is stated once from then (item 868's row of the table).
   another file under the statements rebuilds every merged piece's proofs as
   well, so its build over main's kept directory grows as the pieces merge.
   The engine reports the duration of a passing job. Where available, the
-  full GitHub Actions job log gives the CPU model and each stage's time
-  and budget ("Item 873's proof"). Before its full check, such a piece times
-  that build as item 504 did ("The route for GRAM-1's analysis"), from a
-  throwaway commit that builds main and then the piece over it on one
-  machine and prints the CPU model.
+  full GitHub Actions job log gives the CPU model, the number of modules
+  to rebuild after a cache restore and each stage's time and budget
+  ("Item 868's float spelling checks" and "Item 873's proof"). Before its
+  full check, such a piece times the build over main's kept directory.
+  For a comparison on one machine, item 504 used a throwaway commit that
+  builds main and then the piece over it and prints the CPU model
+  ("The route for GRAM-1's analysis").
 
 ### The run over the conformance cases
 
@@ -962,6 +963,52 @@ by comparing two equal terms; every other lemma about the copies holds with
 `arms` or the recognizer a variable, where their matches stop. `rec_n_some`
 rewrites with `rw`. A proof that unfolds `recognize` at a nonterminal,
 `chooseArm` or `derive` can go through the same equations.
+
+### Item 868's float spelling checks
+
+The old model with just the two conformance cases (6525c54da, run
+48961508080) failed `proof-syntax` on exactly those cases out of 3,364.
+It rejected the lower tie and accepted the later spelling. Both cases
+passed against the compiler. With the same old model under the new
+fixtures (temporary b929dab27, run 48961510551), both the pair's legality
+guard and the guard evaluating `FloatCanonicalIsLeast` on tokens failed.
+
+Before the proof, temporary 49ad11d96 over b31dfeee7 ran the corrected
+model on every formed float token of the overlay (run 48961513175).
+Of 3,364 cases, 26 contained 68 float literals, 59 of them candidates
+of nonzero bits, including `1.5e-0_f64`. There were zero failures of the
+statement and zero differences from the overlay. The same run compared
+the search with the probe's search by significant digit count. The latter
+enumerates through three digits beyond the minimum (`canonicalWide … 3`),
+so agreement covers these samples. The last column uses one extra digit,
+as the old model did.
+
+| Family | Values | Different with three extra digits | Different with one |
+| --- | ---: | ---: | ---: |
+| W1, f64 `2^52 + j` | 300 | 0 | 27 |
+| W2, f64 `2^53 + 2j` | 200 | 0 | 20 |
+| W3, f64 `10^16 + 2j` | 200 | 0 | 20 |
+| W4, f32 `2^23 + j` | 300 | 0 | 0 |
+| W4, f32 `2^24 + 2j` | 200 | 0 | 0 |
+| W4, f32 `10^8 + 8j` | 150 | 0 | 0 |
+
+The temporary run reported its six lines of counts as problems so they
+would appear in the returned log. Its `proof-syntax` exited 1 in 6.11 s.
+
+`FloatLeast.lean` proves `floatCanonicalIsLeast_of_roundBinaryExact`.
+`layout_sound` reads each layout minimum back as a candidate.
+`cover_candidate` gives every candidate a layout minimum that comes
+no later in FORM-5's order, shortening `e-0` to `e0` when necessary.
+`exact_layout` places the exact decimal within the bound, so the search
+reaches a nonempty length. The implication leaves `RoundBinaryExact`
+to the composition in item 864.
+
+With the proof and the original check driver, commit 08b27fcaf passed
+`proof` on 2026-12-12 (run 48964069801, job 150599718454). The syntax
+stage judged 3,364 cases with zero differences in 4.71 s. On a Xeon
+Platinum 8370C the restored build counted 159 of 289 modules to rebuild.
+`proof-build-cached-wide` took 195.47 s against a 235 s budget, with
+8.1 s for `Whitefoot.SyntaxProof.FloatLeast`.
 
 ### Item 869's grammar data
 
