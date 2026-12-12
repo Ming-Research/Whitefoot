@@ -1395,6 +1395,10 @@ both malformed literals corrected. The syntax errors in run
 49018371292 give no evidence about the model. The two operations
 factored out for the comparison were the written-root test in
 `UnwrittenKept` and the change of join choice in `SymRun.join`.
+[Run 49020352426](https://github.com/Ming-Research/Whitefoot/actions/runs/49020352426/job/150780247555)
+on `3bf62ffe0` passed all 22 assertions and their controls, including
+the build of `evalAll_prepareConstants` and `coversUnder_prepareConstants`.
+The 222 seconds cover the entire fast proof job.
 
 | Witness | Failed assertions and controls on the earlier definitions | Source of the correction |
 | --- | --- | --- |
