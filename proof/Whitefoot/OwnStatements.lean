@@ -80,15 +80,67 @@ reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
 
-/-- The subscript cells are lawful: a cell that says distinct offsets select
-distinct slots (`injective`) does so below a window's length whenever the
-length is at most the capacity, the form of part L3's `SlotMapInjective`. -/
-def LawfulSubscripts {Ty : Type} (tc : TypeCells Ty) : Prop :=
-  ∀ t, (tc.subscript t).injective = true → ∀ h c n, n ≤ c →
-    ∀ i k, i < n → k < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k
+/-- Whether a binding's name is that of the binding holding the target a
+reference parameter was passed on entry (`entryName`). -/
+def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
+
+/-- Whether a place lies outside activation `act`: its root is no binding of
+`act`. -/
+def outsideAct (act : ActId) (q : Place) : Bool :=
+  match q.root with
+  | .binding a _ => a != act
+  | _ => true
+
+/-- Whether a root's entry is no binding of activation `act` that holds the
+target a reference parameter was passed on entry, or holds targets outside
+`act`. -/
+def entryOutside (act : ActId) : Root × Held → Bool
+  | (.binding a n, h) => a != act || !isEntryName n || (h.targets.getD []).all (outsideAct act)
+  | _ => true
+
+/-- Whether each binding of activation `act` that holds the target a
+reference parameter was passed on entry holds targets outside `act`: a
+caller passes places of its own storage, a constant's or an object's state,
+never a binding of the activation it begins [REF-1]. -/
+def entryTargetsOutside (store : Store) (act : ActId) : Bool :=
+  store.roots.all (entryOutside act)
+
+/-- Whether places are pairwise distinct. -/
+def distinctPlaces : List Place → Bool
+  | [] => true
+  | e :: es => !es.contains e && distinctPlaces es
+
+/-- Whether a root's entry holds no range reference, or one whose elements
+are distinct slots of its base. -/
+def rangeHeldOk : Root × Held → Bool
+  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | _ => true
+
+/-- Whether every range reference the store holds holds distinct slots of its
+base: each element is a slot under the base's slots part, as a range, a page,
+a segment and `all` select them [REF-4], and no two are one slot. -/
+def rangesWellFormed (store : Store) : Bool :=
+  store.roots.all rangeHeldOk
+
+/-- What the references a store holds give the overlap judgment of a frame of
+activation `act`, which no judgment at a node states: the targets its
+reference parameters were passed on entry lie outside it, so that `rootsApart`
+separates them from its own bindings (`entryTargetsOutside`); and every range
+reference holds distinct slots of its base, so that two offsets proved
+distinct select different elements (`rangesWellFormed`). -/
+def heldWellFormed (store : Store) (act : ActId) : Bool :=
+  entryTargetsOutside store act && rangesWellFormed store
 
 section
 variable {Ty : Type} [DecidableEq Ty]
+
+/-- Whether, in a store and under the values of the captured symbols, every
+subscript of a place is below its base's `len` and every range step's end at
+most it, and the place has no segment step: `boundedIn` with the questions'
+meaning in the store (`Query.holds`), the bounds as they hold there rather
+than as the state proves them. -/
+def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
+  boundedIn (fun q => q.holds tc val st act) p
 
 /-- Whether the value at the one place a store's selection of `p` gives has
 [WIN-1]'s shape of storage type `t` (`windowShaped`); a selection of elements
@@ -116,25 +168,29 @@ end
 
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects: for places whose subscripts and ranges the
-state bounds by their bases' `len` (`boundedIn`), through storage of
-[WIN-1]'s shape (`shapedAlong`), under lawful subscript cells. A subscript
-past `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
+overlaps one the other selects: for places whose subscripts and ranges are
+within their bases' `len` in the machine's store, under the run's values of
+their captured symbols (`boundsHold`), through storage of [WIN-1]'s shape
+(`shapedAlong`), in a store whose references the frame
+agrees with (`heldWellFormed`, a conjunct of the frame invariant); the cells
+are lawful (`LawfulCells`, which `RealizesProgram` holds). A subscript past
+`len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
 offset below it selects. -/
 def OverlapSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j → LawfulSubscripts R.tc →
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
-      boundedIn (R.pr fn j) p = true → boundedIn (R.pr fn j) q = true →
+      boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
 the same machine places; where it says equal or disjoint, every pair of them
-is equal or does not overlap, which the exchange reads [OP-11]. -/
+is equal or does not overlap, which the exchange reads [OP-11], in a store
+whose references the frame agrees with (`heldWellFormed`). -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
