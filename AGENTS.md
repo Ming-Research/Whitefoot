@@ -289,15 +289,11 @@ program execution.
   second gate, I/O or sanitizer run for it. A red is fixed
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
-- Request a performance measurement only when the task itself is to improve
-  performance or investigate or fix a slowdown. For other tasks, leave
-  regression monitoring to the engine and CI.
-  In a performance task, say which result would change the decision. Reuse
-  evidence that still answers the question after a merge. For compiler or CI
-  speed, use the affected build or check's own timings. When the task needs
-  the running time of a compute kernel affected by the generated code or
-  runtime, request `compute-regression` through `run_tests` before merge and
-  report the result in the pull request.
+- When a task calls for a performance measurement, use the affected build
+  or check's own timings for compiler or CI speed. If the task needs fresh
+  timings of generated programs on the compute kernels, request
+  `compute-regression` through `run_tests` before merge and report the result
+  in the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
