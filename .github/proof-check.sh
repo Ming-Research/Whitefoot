@@ -139,7 +139,7 @@ sub skip_header_space {
 
 sub header_keyword {
     my ($source, $keyword) = @_;
-    return 0 unless $$source =~ /\G\Q$keyword\E(?!$id_rest|$name_dot)/gc;
+    return 0 unless $$source =~ /\G\Q$keyword\E(?![\w\p{N}!?'.])/gc;
     skip_header_space($source);
     return 1;
 }
