@@ -112,6 +112,19 @@ delays. Reject the change if a delayed optional step cancels a timing job, if
 a stop or skip lacks a warning, or if the ordinary job loses either artifact.
 Download and check the three timing rows from the jobs that skip or stop.
 
+[Hosted run 49008213544](https://github.com/Ming-Research/Whitefoot/actions/runs/49008213544)
+finished all four jobs successfully. The late job warned and skipped
+publication. GitHub stopped the delayed staging and Node upload steps at
+their respective step limits. Each logged a warning that identified the
+failed step, then completed scratch cleanup. The ordinary job published both
+artifacts through the pinned action.
+
+The four downloaded timing archives each held three valid rows for round 1
+and piece `sample`, one for each side with `wall=1`. The ordinary details
+archive held the three expected preparation records in `counts.tsv`. The
+delay controls exercise GitHub's job and step limits. The engine's separate
+cumulative request budget still applies.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
