@@ -266,4 +266,16 @@ def rebindAliasDelegate : Lowered := {
 -- What the premise keeps out: `g`'s two entries select one place.
 #guard ((checkRun rebindAliasDelegate).of "FrameAgrees").contains "function 2 node 0"
 
+/-! ## Release at termination (STOR-3, EXEC-2)
+
+The terminal proof must fit the composition using just the frame, row,
+scope and counting obligations, with no extra assumption about the final store. -/
+
+example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    (hFrames : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ReachableFrames)
+    (hScope : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ScopeAndReturn)
+    (hCount : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.CountHandles) :
+    ReleasedExactlyOnce :=
+  releasedExactlyOnce_of_obligations hWF hRow hEdge hFrames hScope hCount terminalHandles
+
 end OwnTesting

@@ -1175,17 +1175,17 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     refine ⟨?_, ⟨x, hk.1.2⟩, ?_⟩
     · have hd : node.evs.dropLast.all (fun e => !e.endsStep) = true := by
         unfold nodeFormed at hf
-        simp only [Bool.and_eq_true] at hf
-        exact hf.1.1.1.1.1
+        simp only [Bool.and_eq_true, and_assoc] at hf
+        exact hf.1
       unfold Node.transfers
       rw [last_split _ hl, List.any_append]
       have ht : ∀ e ∈ node.evs.dropLast, e.endsStep = false := by
         simpa using hd
-      simp only [List.any_cons, List.any_nil, Bool.or_false]
+      simp only [List.any_cons, List.any_nil, Ev.isTransfer, Bool.or_false]
       apply List.any_eq_false.mpr
       intro e he
       have hn := ht e he
-      cases e <;> simp [Ev.endsStep] at hn ⊢
+      cases e <;> simp [Ev.endsStep, Ev.isTransfer] at hn ⊢
     · rw [hk.1.1.1]
       exact release_visits hk.1.1.2
   · contradiction
