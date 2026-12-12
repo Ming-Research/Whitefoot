@@ -155,7 +155,7 @@ model() {
 # WHITEFOOT_PROOF_CACHE as the caller sets it; the output is $work/NAME.txt,
 # the stages' file $work/logs-NAME/stages and the budget record $work/NAME-record.
 run_model() {
-    name=$1
+    local name=$1
     (
         cd "$tree"
         WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets WHITEFOOT_CPUINFO=$work/proof-cpuinfo \
@@ -283,32 +283,38 @@ printf '%s\n' "$FAKE_PROCESSORS"
 STANDIN
 chmod +x "$work/bin/nproc"
 export FAKE_PROCESSORS=4
-time_pair() {
-    local stem=$1 duration=$2
+time_pairs() {
     perl -MTime::HiRes=utime -e '
-        my ($start, $duration, @files) = (1700000000, @ARGV);
-        for my $file (@files) {
-            open my $out, ">", $file or die "$file: $!";
-            close $out or die "$file: $!";
-            utime($start, $start, $file) == 1 or die "$file: $!";
-            $start += $duration;
+        my ($dir, $duration, @stems) = @ARGV;
+        for my $stem (@stems) {
+            my $start = 1700000000;
+            for my $path ("ir/$stem.setup.json", "lib/lean/$stem.trace") {
+                my $file = "$dir/$path";
+                open my $out, ">", $file or die "$file: $!";
+                close $out or die "$file: $!";
+                utime($start, $start, $file) == 1 or die "$file: $!";
+                $start += $duration;
+            }
         }
-    ' "$duration" "$tree/proof/.lake/build/ir/$stem.setup.json" \
-        "$tree/proof/.lake/build/lib/lean/$stem.trace"
+    ' -- "$tree/proof/.lake/build" "$@" || fail 'could not write timing fixture'
 }
 timed_model() {
     local count=$1 index stem
+    local -a stems=()
     rm -rf "$tree/proof"
     mkdir -p "$tree/proof/.lake/build/ir" "$tree/proof/.lake/build/lib/lean"
     for ((index = 1; index <= count; index++)); do
         printf -v stem 'M%02d' "$index"
-        module "$stem.lean"
-        time_pair "$stem" 1
+        printf 'def %s := 1\n' "$stem" > "$tree/proof/$stem.lean"
+        stems+=("$stem")
     done
+    time_pairs 1 "${stems[@]}"
 }
 keep_timed() {
-    WHITEFOOT_PROOF_CACHE=none run_model "seed-$1"
-    [ -s "$record" ] || fail "$1 has no source record to restore"
+    # The cold-build tests already check record creation. Prepare just the
+    # previous hashes here so each fixture runs the six stages only once.
+    ( cd "$tree/proof" && perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_), " $ARGV\n"' *.lean ) \
+        > "$record" || fail "$1 could not write a source record"
 }
 edit_modules() {
     local stem
@@ -362,9 +368,8 @@ independent() {
 timing_case independent
 
 parallel_work() {
-    local stem
     timed_model 18
-    for stem in M01 M02 M03 M04 M05 M06; do time_pair "$stem" 2; done
+    time_pairs 2 M01 M02 M03 M04 M05 M06
     keep_timed parallel-work
     edit_modules M01 M02 M03 M04 M05 M06
     check_estimate parallel-work wide 6 6 18 \
@@ -375,7 +380,7 @@ timing_case parallel_work
 time_boundary() {
     local name=$1 duration=$2 kind=$3 rebuild=$4 whole=$5 reason=$6
     timed_model 12
-    time_pair M01 "$duration"
+    time_pairs "$duration" M01
     keep_timed "$name"
     edit_modules M01
     check_estimate "$name" "$kind" 1 1 12 \
@@ -398,12 +403,12 @@ timing_case shared_predecessor
 
 partial_history() {
     timed_model 8
-    time_pair M01 4
-    time_pair M02 2
-    time_pair M03 0.5
-    time_pair M05 -1
-    time_pair M06 0
-    time_pair M07 60
+    time_pairs 4 M01
+    time_pairs 2 M02
+    time_pairs 0.5 M03
+    time_pairs -1 M05
+    time_pairs 0 M06
+    time_pairs 60 M07
     rm "$tree/proof/.lake/build/ir/M04.setup.json" "$tree/proof/.lake/build/lib/lean/M08.trace"
     keep_timed partial
     edit_modules M01
@@ -416,7 +421,7 @@ timing_case partial_history
 
 count_wide() {
     timed_model 12
-    time_pair M12 100
+    time_pairs 100 M12
     keep_timed count-wide
     edit_modules M01 M02 M03 M04 M05
     check_estimate count-wide wide 5 5 12 \
