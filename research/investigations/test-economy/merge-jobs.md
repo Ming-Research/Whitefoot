@@ -645,3 +645,57 @@ from 286.79 to 289.91 s in part 3. The sum over parts 2–4 went from
 745.55 to 748.62 s. Adding part 1 gives 959.40 and 962.47 s with the
 same maxima. Keep the shorter cycle. This comparison rejects the longer
 one on these hosts and does not establish a ranking on every CPU.
+
+### Cold unit jobs on December 12
+
+[Run 48970589118](https://github.com/Ming-Research/Whitefoot/actions/runs/48970589118)
+at `f96b94289` ran the unit steps of the Linux gate in eight fresh
+jobs, with checkout pinned to `b98b807f7` or `9b7db62d6`. Both used the
+same compiler, inputs, tests, toolchain and budget rows. The intervening
+main merge changed Lean and its research record. The candidate grouped
+the readers, used cycle 2,3,4 and disabled Rust local ThinLTO for the
+hosted Linux unit parts. Both built the optimized gate profile with
+incremental compilation off and debug assertions and overflow checks on.
+Each job installed LLVM alongside compilation, reported its slowest
+tests, judged budgets and uploaded JUnit. These are individual jobs,
+excluding queue time and the separate gate selection and final jobs.
+
+Job seconds are GitHub's `completed_at` minus `started_at` on attempt 1.
+Build and test seconds are the two compiler stage end lines as above.
+Other seconds are the remainder of the job, including setup and reporting.
+
+| Arm | Part | Job | CPU | Job s | Build | Tests | Other | Passes |
+|---|---:|---|---|---:|---:|---:|---:|---:|
+| Baseline | 1 | 150620250684 | 7763 | 378 | 232.70 | 131.07 | 14.23 | 931 |
+| Baseline | 2 | 150620250701 | 6975P-C | 324 | 202.18 | 97.30 | 24.52 | 931 |
+| Baseline | 3 | 150620250650 | 7763 | 429 | 244.57 | 169.44 | 14.99 | 931 |
+| Baseline | 4 | 150620250731 | 6975P-C | 349 | 200.00 | 123.22 | 25.78 | 930 |
+| Candidate | 1 | 150620250521 | 8573C | 306 | 197.11 | 94.66 | 14.23 | 11 |
+| Candidate | 2 | 150620250760 | 6975P-C | 280 | 159.62 | 94.95 | 25.43 | 1266 |
+| Candidate | 3 | 150620250635 | 6975P-C | 241 | 154.04 | 66.55 | 20.41 | 1223 |
+| Candidate | 4 | 150620250706 | 6975P-C | 238 | 157.62 | 54.52 | 25.86 | 1223 |
+
+The maximum fell from 429 to 306 s and the sum from 1,480 to 1,065 s
+(24.67 to 17.75 job-minutes). Build totals were 879.45 and 668.39 s,
+tests 521.03 and 310.68 s, other work 79.52 and 85.93 s. Parts 2 and 4
+had matching CPU models across arms. CPU placement differed elsewhere,
+so the difference in maxima includes machine variation. For each job
+the JUnit testcase names matched its logged passes, with no failures or
+skips. In both arms the sorted union with multiplicities matched the
+unfiltered 3,723 names from job 150617848164 on the same compiler sources.
+Part 1 missed five minutes by 6 s.
+
+## Can bounded parallel checks shorten the two shared initializations?
+
+Measure the corpus initializer and its case walk in part 1, the active
+and draft repair checks in part 2, and the whole test stage in each.
+The time libtest reports for several readers can include the same wait.
+Compare the current fixed chunks of cases with the compiler's ordered
+worker helper, and the sequential single-source repairs with the same
+helper running one pair per item. Leave module and library checks alone.
+Keep each part on one hosted executable with two fresh processes and
+scratch roots. Reverse the order on a second host. Reject a change if
+the tests or their outcomes differ, or if either its own measured work
+or its whole test stage fails to fall in both orders. Include a cold
+build per host. This measures the test stage with instrumentation.
+Any selected change still needs a complete job comparison.
