@@ -139,14 +139,13 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
   | zero => rfl
   | succ n ih =>
     rw [settle]
-    dsimp only
     split
     · rfl
     · exact ih _
 
 theorem entry_empty (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (hp : b.params = []) (hn : 0 < b.nodes.length) :
-    (analyzeBody tc pr b).pass.ins[0]? = some (some {}) := by
+    (analyzeBody tc pr b).pass.ins[0]? = some (some ({} : AState Ty)) := by
   change (settle tc pr b (summaryFuel b) []).1.ins[0]? = _
   rw [settle_pass, (recorded tc pr b _ hn).before]
   simp [input, passInput, entryState, hp, ctxAt, enterHolders]
@@ -193,5 +192,218 @@ theorem startAgrees : StartAgrees := by
       have heq := List.mem_singleton.mp hx
       subst strand
       exact ⟨⟨0, 0, b, {}, he, hb, hin, Joins.empty_agrees _ _ _ b hem⟩, trivial⟩
+
+namespace Joins
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-! ## What a shorter anchor still selects -/
+
+def Under (o : Option Sel) (q : Place) : Prop := ∃ p ∈ ovPlaces o, p.covers q = true
+
+def UnderBase (o : Option Sel) (q : Place) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
+
+def Encloses (o : Option Sel) (ts : List Place) (base : Option Place) : Prop :=
+  (∀ q ∈ ts, Under o q) ∧ ∀ q, base = some q → UnderBase o q
+
+def Resolved (l : Loc Ty) : Prop := ∀ s ∈ l.known.steps, s ≠ .deref
+
+section
+variable {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId}
+  {a : RPlace Ty} {ts : List Place} {base : Option Place}
+
+omit [DecidableEq Ty] in
+theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} :
+    locSelects tc v st act (.cover a t s) ts base = true ↔
+      Encloses (concretize tc v st act a) ts base := by
+  unfold locSelects concretizesB Encloses UnderBase Under
+  cases base <;> cases ho : concretize tc v st act a with
+  | none => simp [ovPlaces]
+  | some sel => cases sel <;> simp [ovPlaces, eq_comm]
+
+omit [DecidableEq Ty] in
+theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base = true) :
+    Encloses (concretize tc v st act l.known) ts base := by
+  cases l with
+  | cover => exact cover_iff.mp hs
+  | path p =>
+    simp only [Loc.known]
+    cases h : concretize tc v st act p with
+    | none => simp [locSelects, h] at hs
+    | some sel =>
+      cases sel with
+      | one q =>
+        simp [locSelects, h] at hs
+        obtain ⟨rfl, rfl⟩ := hs
+        exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
+      | elems b es =>
+        simp [locSelects, h] at hs
+        obtain ⟨rfl, rfl⟩ := hs
+        refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
+        intro q hq
+        cases hq
+        exact .inr ⟨_, rfl⟩
+
+omit [DecidableEq Ty] in
+theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
+    (h : Under (ovStep tc v st o s) q) : Under o q := by
+  obtain ⟨x, hx, hxq⟩ := h
+  obtain ⟨y, hy, hyx⟩ := ov_step_covers o s (.inl hs) x hx
+  exact ⟨y, hy, ov_covers_trans hyx hxq⟩
+
+/-- A new range starts at a selected place. A subrange retains its base
+even if it selects no elements. -/
+omit [DecidableEq Ty] in
+theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
+    (h : UnderBase (ovStep tc v st o s) q) : UnderBase o q := by
+  rcases h with h | ⟨xs, e⟩
+  · exact .inl (under_step hs h)
+  cases o with
+  | none => cases e
+  | some sel =>
+    rw [ov_step_some] at e
+    cases sel with
+    | one p =>
+      rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs with
+        h | ⟨_, _, h⟩ | ⟨_, h, _⟩ <;> rw [h] at e <;> cases e
+      exact .inl ⟨p, ov_mem_one.mpr rfl, ov_covers_refl p⟩
+    | elems p ps =>
+      rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
+        h | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
+      exact .inr ⟨_, rfl⟩
+
+omit [DecidableEq Ty] in
+theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
+    (hd : ∀ s ∈ ss, s ≠ .deref)
+    (h : Encloses (ss.foldl (ovStep tc v st) o) ts base) : Encloses o ts base := by
+  induction ss generalizing o with
+  | nil => exact h
+  | cons s ss ih =>
+    have h' := ih (ovStep tc v st o s) (fun x hx => hd x (by simp [hx])) h
+    have hs := hd s (by simp)
+    exact ⟨fun q hq => under_step hs (h'.1 q hq), fun q hq => base_step hs (h'.2 q hq)⟩
+
+omit [DecidableEq Ty] in
+theorem bounded_prefix {p : RPlace Ty} {pr : Query Ty → Bool}
+    (hr : a.root = p.root) (hp : a.steps <+: p.steps)
+    (hb : boundedIn pr p = true) : boundedIn pr a = true := by
+  obtain ⟨rest, he⟩ := hp
+  simp only [boundedIn, List.all_eq_true, List.mem_range] at hb ⊢
+  intro i hi
+  have h := hb i (by rw [← he, List.length_append]; omega)
+  have ht : p.take i = a.take i := by
+    simp [RPlace.take, hr, ← he, List.take_append_of_le_length hi.le]
+  have hi' : p.steps[i]? = a.steps[i]? := by
+    rw [← he, List.getElem?_append_left hi]
+  rw [hi', ht] at h
+  exact h
+
+/-- A location predicate that survives shortening to a cover. -/
+def Stable (P : Loc Ty → Prop) : Prop :=
+  ∀ {l : Loc Ty} {p : RPlace Ty} {t : Nat × String}, P l → p.root = l.known.root →
+    p.steps <+: l.known.steps → P (.cover p t [])
+
+omit [DecidableEq Ty] in
+theorem stable_holds (tc : TypeCells Ty) (v : Valuation) (st : Store) (act : ActId)
+    (ts : List Place) (base : Option Place) :
+    Stable (fun l => Resolved l ∧ locHolds tc v st act l ts base = true) := by
+  intro l p t h hr hp
+  have hd := h.1
+  obtain ⟨hs, hb⟩ := Bool.and_eq_true_iff.mp h.2
+  have hen := encloses_of_selects hs
+  have hbp := bounded_prefix hr hp (pr := fun q => q.holds tc v st act) hb
+  obtain ⟨rest, he⟩ := hp
+  unfold Resolved at hd
+  rw [← he] at hd
+  refine ⟨fun s hx => hd s (List.mem_append.mpr (.inl hx)), Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr ?_, hbp⟩⟩
+  unfold concretize at hen
+  rw [← he, List.foldl_append, ← hr] at hen
+  exact enclose_prefix (tc := tc) (v := v) (st := st) rest (concretize tc v st act p)
+    (fun s hx => hd s (List.mem_append.mpr (.inr hx))) hen
+
+end
+
+/-! ## A contribution keeps a witness from either input -/
+
+def Has (P : Loc Ty → Prop) (xs : List (Loc Ty)) : Prop := ∃ l ∈ xs, P l
+
+theorem common_pre (xs ys : List (StepR Ty)) :
+    commonPrefix xs ys <+: xs ∧ commonPrefix xs ys <+: ys := by
+  induction xs generalizing ys with
+  | nil => simp [commonPrefix]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [commonPrefix]
+    | cons y ys =>
+      by_cases h : x = y
+      · subst y
+        obtain ⟨⟨us, hu⟩, ⟨vs, hv⟩⟩ := ih ys
+        simp only [commonPrefix, beq_self_eq_true, ↓reduceIte]
+        exact ⟨⟨us, by simp only [List.cons_append, hu]⟩, ⟨vs, by simp only [List.cons_append, hv]⟩⟩
+      · simp [commonPrefix, h]
+
+def anchor (xs : List (Loc Ty)) (steps : List (StepR Ty)) :=
+  xs.foldl (fun pre l => commonPrefix pre l.known.steps) steps
+
+theorem anchor_pre (xs : List (Loc Ty)) (steps : List (StepR Ty)) :
+    anchor xs steps <+: steps ∧ ∀ l ∈ xs, anchor xs steps <+: l.known.steps := by
+  induction xs generalizing steps with
+  | nil => simp [anchor]
+  | cons x xs ih =>
+    obtain ⟨hl, hr⟩ := common_pre steps x.known.steps
+    obtain ⟨hp, h⟩ := ih (commonPrefix steps x.known.steps)
+    refine ⟨hp.trans hl, ?_⟩
+    intro l hm
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact hp.trans hr
+    · exact h l hm
+
+omit [DecidableEq Ty] in
+theorem known_root (l : Loc Ty) : l.known.root = l.root := by cases l <;> rfl
+
+theorem contribute_has {P : Loc Ty → Prop} (hs : Stable P) (t : Nat × String)
+    (xs : List (Loc Ty)) (l : Loc Ty) (h : Has P xs ∨ P l) : Has P (contribute t xs l) := by
+  unfold contribute
+  split
+  · exact h.elim id (fun hl => ⟨l, by simpa using ‹xs.contains l = true›, hl⟩)
+  let same := xs.filter (·.root == l.root)
+  let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+  change Has P (if same.isEmpty then xs ++ [l] else
+    if same == [cov] then xs else xs.filter (·.root != l.root) ++ [cov])
+  split
+  · rcases h with ⟨x, hx, hpx⟩ | hl
+    · exact ⟨x, List.mem_append.mpr (.inl hx), hpx⟩
+    · exact ⟨l, by simp, hl⟩
+  have hc : P cov ∨ ∃ x ∈ xs, x.root ≠ l.root ∧ P x := by
+    obtain ⟨ha, hall⟩ := anchor_pre same l.known.steps
+    rcases h with ⟨x, hx, hpx⟩ | hl
+    · by_cases he : x.root = l.root
+      · have hm : x ∈ same := List.mem_filter.mpr ⟨hx, by simp [he]⟩
+        exact .inl (hs hpx (by simp [known_root, he]) (hall x hm))
+      · exact .inr ⟨x, hx, he, hpx⟩
+    · exact .inl (hs hl (known_root l).symm ha)
+  split
+  · rename_i he
+    rcases hc with hcov | ⟨x, hx, _, hpx⟩
+    · have hm : cov ∈ same := by rw [eq_of_beq he]; simp
+      exact ⟨cov, (List.mem_filter.mp hm).1, hcov⟩
+    · exact ⟨x, hx, hpx⟩
+  · rcases hc with hcov | ⟨x, hx, hne, hpx⟩
+    · exact ⟨cov, by simp, hcov⟩
+    · exact ⟨x, List.mem_append.mpr (.inl (List.mem_filter.mpr ⟨hx, by simp [hne]⟩)), hpx⟩
+
+theorem fold_has {P : Loc Ty → Prop} (hs : Stable P) (t : Nat × String)
+    (xs ys : List (Loc Ty)) (h : Has P xs ∨ Has P ys) : Has P (ys.foldl (contribute t) xs) := by
+  induction ys generalizing xs with
+  | nil => simpa [Has] using h
+  | cons y ys ih =>
+    apply ih
+    rcases h with h | ⟨x, hx, hp⟩
+    · exact .inl (contribute_has hs t xs y (.inl h))
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inl (contribute_has hs t xs _ (.inr hp))
+    · exact .inr ⟨x, hx, hp⟩
+
+end Joins
 
 end Kernel
