@@ -1577,6 +1577,12 @@ rebinds `r` through `s` and captures `r^`. Both targets now fit the static
 locations of `r`, but only `q` is the reference read by the call [REF-1,
 FN-10]. The same distinction applies when both ranges are empty.
 
+The [proof check at `ae91e682d`](https://github.com/Ming-Research/Whitefoot/actions/runs/48978285530)
+failed four expectations. For both plain references and empty ranges,
+capturing `q` failed the check of what function 1 node 4 left. Changing
+only the first argument temporary to hold `p` let every step through.
+The control that captured before rebinding passed.
+
 `refBindsMatchRev` walks the row backwards. At the write of an argument
 temporary, the remaining records are the preceding events, newest first.
 `rowSelection` finds the latest binding of the argument's reference

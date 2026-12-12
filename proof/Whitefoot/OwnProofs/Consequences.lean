@@ -334,8 +334,8 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCov
   obtain ⟨l, hl, hlh⟩ := List.any_eq_true.mp hany
   exact ⟨l, hl, locHolds_concretizesB hlh q hq⟩
 
-/-- A binding in the reversed row is checked against the records preceding
-its write, independently of all later bindings. -/
+/-- Each binding is checked against earlier records in the row,
+independently of all later bindings. -/
 private theorem refBindMatches_at {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
     {st0 : AState Ty} {es : List (Ev Ty)} {accs : List Access}
     {later earlier : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
@@ -346,8 +346,12 @@ private theorem refBindMatches_at {c : Ctx Ty} {val : Valuation} {st : Store} {a
     rw [List.nil_append, refBindsMatchRev, Bool.and_eq_true] at h
     exact h.1
   | cons e later ih =>
-    rw [List.cons_append, refBindsMatchRev, Bool.and_eq_true] at h
-    exact ih h.2
+    rw [List.cons_append] at h
+    cases e with
+    | access _ => exact ih h
+    | refBind _ _ _ =>
+      rw [refBindsMatchRev, Bool.and_eq_true] at h
+      exact ih h.2
 
 /-- REF-3: every reference a realized step writes into a root is a binding of
 the step's own activation (`refBindMatches`). -/
