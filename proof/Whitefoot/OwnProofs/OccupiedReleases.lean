@@ -862,7 +862,7 @@ private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
     | _ => none
 
 private def take (a : AState Ty) (p : RPlace Ty) : SAccess Ty :=
-  ⟨.consume, Kernel.resolve a p, false⟩
+  ⟨.consume, Kernel.resolve a p, false, some p⟩
 
 omit [DecidableEq Ty] in
 private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -909,17 +909,17 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     staticTakes (evAccesses c a k e) = (moves e.operands).map (take a) ∧
     e.edgeTakes = (moves e.operands).map some := by
   have binder (bs : List (String × Nat)) :
-      staticTakes (bs.map fun z => (⟨.write, [bindingLoc z.1], false⟩ : SAccess Ty)) = [] :=
+      staticTakes (bs.map fun z => (⟨.write, [bindingLoc z.1], false, none⟩ : SAccess Ty)) = [] :=
     static_map _ _ (by intros; simp)
   have covered (cov : List Nat) (b : Bool) :
-      staticTakes (if b then cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ :
+      staticTakes (if b then cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ :
         SAccess Ty) else []) = [] := by
     split
     · exact static_map _ _ (by intros; simp)
     · rfl
   have tail (args : List (Arg Ty)) (b : Bool) :
       staticTakes (if b then (List.range args.length).map fun i =>
-        (⟨.write, [bindingLoc (tempName "arg" i)], false⟩ : SAccess Ty) else []) = [] := by
+        (⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) else []) = [] := by
     split
     · exact static_map _ _ (by intros; simp)
     · rfl
@@ -1125,7 +1125,7 @@ private theorem killed {a : AState Ty} {k : Nat} {e : Ev Ty}
 /-! ## Values written before cleanup -/
 
 private def FilledBy (xs : List (SAccess Ty)) (x : String) : Prop :=
-  ∃ pre post, xs = pre ++ post ∧ (⟨.write, [bindingLoc x], false⟩ : SAccess Ty) ∈ post ∧
+  ∃ pre post, xs = pre ++ post ∧ (∃ pl, (⟨.write, [bindingLoc x], false, pl⟩ : SAccess Ty) ∈ post) ∧
     staticTakes post = []
 
 private theorem preserves {x : String} {live : String → Prop} (h : live x)
@@ -1135,8 +1135,8 @@ private theorem preserves {x : String} {live : String → Prop} (h : live x)
   intro l hl a ha
   exact .inr ⟨hl, fun hc => hn a (List.mem_filter.mpr ⟨ha, by simp [hc]⟩)⟩
 
-private theorem Matched.writes {x : String} (h : Matched c val initial act as ss)
-    (hw : (⟨.write, [bindingLoc x], false⟩ : SAccess Ty) ∈ ss) :
+private theorem Matched.writes {x : String} {pl : Option (RPlace Ty)} (h : Matched c val initial act as ss)
+    (hw : (⟨.write, [bindingLoc x], false, pl⟩ : SAccess Ty) ∈ ss) :
     ∃ a ∈ as, a.kind = .write ∧ a.place = Place.binding act x := by
   have hm := h.accesses
   clear h
@@ -1158,7 +1158,7 @@ private theorem Matched.writes {x : String} (h : Matched c val initial act as ss
 
 private theorem Matched.fills {x : String} (h : Matched c val initial act as ss)
     (hw : FilledBy ss x) (live : String → Prop) : as.foldl (advance act) live x := by
-  obtain ⟨pre, post, rfl, hwrite, hn⟩ := hw
+  obtain ⟨pre, post, rfl, ⟨_, hwrite⟩, hn⟩ := hw
   obtain ⟨xs, ys, rfl, _, hm⟩ := h.split
   obtain ⟨a, ha, hk, hp⟩ := hm.writes hwrite
   have he := hm.count
@@ -1176,14 +1176,14 @@ private theorem Matched.fills {x : String} (h : Matched c val initial act as ss)
 omit [DecidableEq Ty] in
 private theorem filled_binder (bs : List (String × Nat)) (pre post : List (SAccess Ty))
     (hn : staticTakes post = []) (x : String) (hx : x ∈ bs.map Prod.fst) :
-    FilledBy (pre ++ bs.map (fun z => ⟨.write, [bindingLoc z.1], false⟩) ++ post) x := by
+    FilledBy (pre ++ bs.map (fun z => ⟨.write, [bindingLoc z.1], false, none⟩) ++ post) x := by
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
-  refine ⟨pre, _, List.append_assoc .., List.mem_append_left post (List.mem_map_of_mem hz), ?_⟩
+  refine ⟨pre, _, List.append_assoc .., ⟨_, List.mem_append_left post (List.mem_map_of_mem hz)⟩, ?_⟩
   rw [static_append, static_map _ _ (by intros; simp), hn]; rfl
 
 omit [DecidableEq Ty] in
 private theorem covered_writes (k : Nat) (cov : List Nat) (b : Bool) :
-    staticTakes (if b then cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ :
+    staticTakes (if b then cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ :
       SAccess Ty) else []) = [] := by
   split
   · exact static_map _ _ (by intros; simp)
@@ -1196,12 +1196,12 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
   all_goals simp only [binds, List.not_mem_nil, List.mem_singleton] at hx
   case init =>
     subst x
-    exact ⟨_, [_], rfl, .head _, rfl⟩
+    exact ⟨_, [_], rfl, ⟨_, .head _⟩, rfl⟩
   case assign p src =>
     obtain ⟨r, path⟩ := p
     cases r <;> cases path <;> simp [RPlace.wholeBinding] at hx
     subst x
-    exact ⟨_, [_], rfl, .head _, rfl⟩
+    exact ⟨_, [_], rfl, ⟨_, .head _⟩, rfl⟩
   case select l v bs cov =>
     exact filled_binder bs _ _ (covered_writes k cov l.consumes) x hx
   case destructure l bs cov =>
@@ -1211,13 +1211,13 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
   case pop b dest =>
     subst x
     -- The element take precedes both the result write and the length update.
-    have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) :
+    have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) (pl : Option (RPlace Ty)) :
         FilledBy (resolveAccesses c a b ++ [r, s, t, u,
-          ⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩]) dest := by
-      let post : List (SAccess Ty) := [⟨.write, [bindingLoc dest], false⟩, ⟨.write, ls, false⟩]
+          ⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]) dest := by
+      let post : List (SAccess Ty) := [⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]
       exact ⟨resolveAccesses c a b ++ [r, s, t, u], post,
-        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, .head _, rfl⟩
-    exact writes _ _ _ _ _
+        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, ⟨_, .head _⟩, rfl⟩
+    exact writes _ _ _ _ _ _
 
 /-! ## Sources of temporary releases -/
 
@@ -1254,7 +1254,7 @@ omit [DecidableEq Ty] in
 private theorem covered_full {k : Nat} {pre : List (SAccess Ty)}
     {fields : List Ty} {cov : List Nat}
     (h : ∀ x, machineName x = true → FilledBy
-      (pre ++ cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ : SAccess Ty)) x →
+      (pre ++ cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty)) x →
         present act store x) :
     Full c val store act (cov.filterMap fun i => (fields[i]?).map fun t => (bindingLoc (coverName k i), t)) := by
   intro l t hm q hq
@@ -1262,7 +1262,7 @@ private theorem covered_full {k : Nat} {pre : List (SAccess Ty)}
   obtain ⟨ty, _, eq⟩ := Option.map_eq_some_iff.mp he
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   rw [binding_eq hq]
-  exact h _ (reserved _ _) ⟨pre, _, rfl, List.mem_map_of_mem hi, covered_writes k cov true⟩
+  exact h _ (reserved _ _) ⟨pre, _, rfl, ⟨_, List.mem_map_of_mem hi⟩, covered_writes k cov true⟩
 
 private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     (ho : Ordinary e) (parts : PartsPresent c val store act e.edgeTakes)
@@ -1290,7 +1290,7 @@ private theorem temp_full {a : AState Ty} {k : Nat} {e : Ev Ty}
     apply hw _ (reserved _ _)
     simp only [evAccesses, hd]
     rw [List.append_assoc]
-    exact ⟨_, _, rfl, by simp, rfl⟩
+    exact ⟨_, _, rfl, ⟨none, by simp⟩, rfl⟩
   case call f args ws d tail =>
     apply full_flat
     intro arg ha
