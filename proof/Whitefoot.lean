@@ -171,7 +171,14 @@ import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.Waiting
+import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.Resolution
+import Whitefoot.OwnProofs.OccupiedSlots
+import Whitefoot.OwnProofs.RangeLength
+import Whitefoot.OwnProofs.DistinctReleases
+import Whitefoot.OwnProofs.OccupiedReleases
+import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.HandleCount
