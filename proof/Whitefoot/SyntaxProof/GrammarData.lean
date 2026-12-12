@@ -46,10 +46,10 @@ agree. A missing index would give a longer list with no duplicates. -/
 theorem coversRange {ids : List Nat} {n : Nat} (nd : ids.Nodup) (len : ids.length = n)
     (bound : (ids.all fun i => decide (i < n)) = true) : ids.Perm (List.range n) := by
   have sub : ids ⊆ List.range n :=
-    fun i hi => List.mem_range.mpr (of_decide_eq_true (List.all_eq_true.mp bound i hi))
+    fun {i} hi => List.mem_range.mpr (of_decide_eq_true (List.all_eq_true.mp bound i hi))
   apply (List.perm_ext_iff_of_nodup nd List.nodup_range).mpr
   intro i
-  refine ⟨sub i, fun hi => ?_⟩
+  refine ⟨fun hi => sub hi, fun hi => ?_⟩
   apply Classical.byContradiction
   intro absent
   have extra : (i :: ids).Nodup := List.nodup_cons.mpr ⟨absent, nd⟩
