@@ -3879,9 +3879,9 @@ def repeatedParam : Lowered :=
 
 /-! ### Passing a range through a loop summary
 
-The loop gives `cur` two possible ranges. In the changed call, both the
-parameter and its entry binding take the first slot twice. Each slot lies
-under the summary but the list differs from the argument's selection. -/
+The loop gives `cur` two possible ranges. The changed calls alter both
+the parameter and its entry binding. Each slot lies under the summary
+but the list differs from the argument's selection. -/
 
 def passCoveredRange : Lowered :=
   { prog := [{
@@ -3900,16 +3900,23 @@ def passCoveredRange : Lowered :=
     { params := [("p", "Range<u8>", .ref)], nodes := [nd [retUnit] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "values")), (0, .le 1 3), (0, .leLen 3 (B "values"))] }
 
-def repeatedRangeSlot : Lowered :=
+def changeRangeSlots (change : List Place → List Place) : Lowered :=
   { passCoveredRange with
     patch := [((0, 4), patchRow (fun _ v => v) fun c =>
       match c with
       | .call e args d r =>
         .call e (args.map fun (n, h) =>
           match h with
-          | .range b (p :: _ :: rest) => (n, .range b (p :: p :: rest))
+          | .range b es => (n, .range b (change es))
           | _ => (n, h)) d r
       | _ => c)] }
+
+def repeatedRangeSlot : Lowered := changeRangeSlots fun
+  | p :: _ :: rest => p :: p :: rest
+  | es => es
+
+/-- Even a permutation with no duplicates changes what the callee indexes. -/
+def reversedRangeSlots : Lowered := changeRangeSlots List.reverse
 
 #guard premisesHold passCoveredRange && coveredAt passCoveredRange 0 4 "cur"
 #guard realizedThroughout (checkRun passCoveredRange)
@@ -3919,25 +3926,51 @@ def repeatedRangeSlot : Lowered :=
   (((checkRun repeatedRangeSlot).of "FrameAgrees").take 1) ["function 1 node 0"]
 #eval expectEq "repeatedRangeSlot's first unrealized step" (firstUnrealized repeatedRangeSlot)
   (some "function 0 node 4: what it leaves")
+#guard premisesHold reversedRangeSlots
+#eval expectEq "reversedRangeSlots' first unrealized step" (firstUnrealized reversedRangeSlots)
+  (some "function 0 node 4: what it leaves")
+
+/-- The call reads the new binding of `r`, made earlier in this same node. -/
+def rebindThenPass : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.formRef "r" (B "y"), .call 1 [.ref (via "r")] [] none false] [3],
+        nd [.scopeExit [["x", "y", "r"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+#guard premisesHold rebindThenPass
+#guard realizedThroughout (checkRun rebindThenPass)
+#guard ((checkRun rebindThenPass).of "FrameAgrees").isEmpty
+#guard (match stepAt rebindThenPass (1, 0) with
+  | some (m, f, _) => heldTargets m.store (.binding f.act "p") == [Place.binding ([], 0) "y"]
+  | none => false)
 
 /-! ### Passing a ring element with a subscript of a different storage type
 
 Both calls pass index 0 below length 1. Only the ring's slot map accounts
 for the head at slot 1 [WIN-1]. The callee reads the selected element. -/
 
-def ringArg (storageTy : T) : Lowered :=
+def readArgument (ty : T) (value : Owned) (steps : List (StepR T)) : Lowered :=
   { prog := [{
-      locals := [("w", "Ring<u64>", .own)],
+      locals := [("w", ty, .own)],
       nodes := [
-        nd [.init "w" (.leaf (lit ringHeadOne))] [1],
-        nd [.call 1 [.ref (at_ "w" [.index storageTy 0])] [] none false] [2],
+        nd [.init "w" (.leaf (lit value))] [1],
+        nd [.call 1 [.ref (at_ "w" steps)] [] none false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowReads "p"],
       nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
 
+def ringArg (storageTy : T) : Lowered :=
+  readArgument "Ring<u64>" ringHeadOne [.index storageTy 0]
+
 /-- Check the parameter's actual target on entry and whether it holds a value. -/
-def ringArgAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
+def argSlotAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
   match stepAt L (1, 0) with
   | some (m, f, _) =>
     let q := (Place.binding ([], 0) "w").below [Layout.slots, slot]
@@ -3945,17 +3978,86 @@ def ringArgAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
   | none => false
 
 #guard premisesHold (ringArg "Ring<u64>")
-#guard ringArgAt (ringArg "Ring<u64>") 1 true
+#guard argSlotAt (ringArg "Ring<u64>") 1 true
 #guard realizedThroughout (checkRun (ringArg "Ring<u64>"))
 #guard ((checkRun (ringArg "Ring<u64>")).of "FrameAgrees").isEmpty
 #guard (checkRun (ringArg "Ring<u64>")).exit == some 0
 
 #guard judgedPremisesHold (ringArg "Slots<u64>")
-#guard ringArgAt (ringArg "Slots<u64>") 0 false
+#guard argSlotAt (ringArg "Slots<u64>") 0 false
 #guard realizedThroughout (checkRun (ringArg "Slots<u64>"))
 #guard (checkRun (ringArg "Slots<u64>")).stuck (ringArg "Slots<u64>")
 #eval expectEq "ringArg's frame disagreement" ((checkRun (ringArg "Slots<u64>")).of "FrameAgrees")
   ["function 1 node 0"]
 #eval expectEq "ringArg's missing premises" (premisesMissed (ringArg "Slots<u64>")) ["callsTyped"]
+
+/-- Offset zero of the selected range is slot one of the array. The
+offset step reads no descriptor and needs no storage type. -/
+def rangeOffsetArg : Lowered :=
+  { readArgument "Array<u64>" (full [u 3, u 5]) [.range "Array<u64>" 1 2, .index "Slots<u64>" 0] with
+    facts := [(0, .le 1 2), (0, .leLen 2 (B "w"))] }
+
+#guard premisesHold rangeOffsetArg
+#guard argSlotAt rangeOffsetArg 1 true
+#guard realizedThroughout (checkRun rangeOffsetArg)
+#guard ((checkRun rangeOffsetArg).of "FrameAgrees").isEmpty
+#guard (checkRun rangeOffsetArg).exit == some 0
+
+/-! ### A reference argument that names a measure
+
+A ring's length is a word. Its slots are no measure, and a word has no
+length field [MSR-1]. All three calls use the same read-only parameter. -/
+
+def ringLenArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layout.len]
+def ringSlotsArg : Lowered := readArgument "Ring<u64>" ringHeadOne [.measure Layout.slots]
+def wordLenArg : Lowered := readArgument "u64" (u 1) [.measure Layout.len]
+
+#guard premisesHold ringLenArg && realizedThroughout (checkRun ringLenArg)
+#guard ((checkRun ringLenArg).of "FrameAgrees").isEmpty && (checkRun ringLenArg).exit == some 0
+
+#guard judgedPremisesHold ringSlotsArg && realizedThroughout (checkRun ringSlotsArg)
+#eval expectEq "ringSlotsArg's first frame disagreement"
+  (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped"]
+
+#guard judgedPremisesHold wordLenArg && realizedThroughout (checkRun wordLenArg)
+#guard (checkRun wordLenArg).stuck wordLenArg
+#eval expectEq "wordLenArg's first frame disagreement"
+  (((checkRun wordLenArg).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped"]
+
+/-! ### An index below a loop summary
+
+The two fields of `top` have length one. The summary for `cur` has
+anchor `top`, so the index in the call's argument is outside the
+known prefix checked by `Loc.boundedAt`. The callee reads the element. -/
+
+def coveredIndexArg (i : Sym) : Lowered :=
+  let w := storage 1 2 0 [some (strct [u 3, u 5]), none]
+  { prog := [{
+      locals := [("top", "Top", .own), ("more", "bool", .own), ("cur", "Slots<E>", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [w, w])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "top" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.call 1 [.ref (via "cur" [.index "Slots<E>" i])] [] none false] [5],
+        nd [.formRef "cur" (at_ "top" [.field 1])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["top", "more", "cur"]]] [8],
+        nd [retStatus 0] []] },
+    { params := [("p", "E", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+#guard premisesHold (coveredIndexArg 0) && coveredAt (coveredIndexArg 0) 0 4 "cur"
+#guard realizedThroughout (checkRun (coveredIndexArg 0))
+#guard ((checkRun (coveredIndexArg 0)).of "FrameAgrees").isEmpty
+#guard (checkRun (coveredIndexArg 0)).exit == some 0
+#guard premisesHold (coveredIndexArg 1) && coveredAt (coveredIndexArg 1) 0 4 "cur"
+#guard (checkRun (coveredIndexArg 1)).stuck (coveredIndexArg 1)
+#eval expectEq "coveredIndexArg 1's first frame disagreement"
+  (((checkRun (coveredIndexArg 1)).of "FrameAgrees").take 1) ["function 1 node 0"]
+#eval expectEq "coveredIndexArg 1's first unrealized step" (firstUnrealized (coveredIndexArg 1))
+  (some "function 0 node 4: what it leaves")
 
 end OwnCounter
