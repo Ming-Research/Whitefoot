@@ -233,22 +233,6 @@ def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
     | some (.payload v _) => pr (.variant (p.take n) v)
     | _ => true
 
-/-- Whether each step of a place that selects by a window's descriptor (a
-subscript, range, page, part or segment step) names the type the body gives
-the place it steps from (`Body.placeTy`), but below a step that selects a
-range's elements, where the step selects among them by offset alone
-[TYPE-8]. -/
-def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    let belowElems : Bool :=
-      match (p.take n).steps.getLast? with
-      | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
-      | _ => false
-    match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t)
-    | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
-    | _ => true
-
 end
 
 /-- WIN-1, line 3: in a realized run, every place that the run-time

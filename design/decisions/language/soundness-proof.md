@@ -135,6 +135,10 @@ Part L4's frame invariant says each reference parameter's entry target lies outs
 Part L4 reads the type cells' lawfulness (`LawfulCells`: injective slot maps where ranges, pages or segments are formed) as one conjunct of `RealizesProgram`, which part L3 discharges.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 
+### decision l4-call-bindings-are-checked-in-the-shared-premises
+Part L4's shared premises require distinct parameter names in each body and match a call's reference arguments to the selected places, including each range's base and ordered elements.
+- rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
+
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
 - rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
