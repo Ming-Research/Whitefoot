@@ -1,7 +1,9 @@
 name: Temporary hosted Ubuntu APT setup
 on:
   push:
-    branches: [work-1151-26e0fade]
+    branches:
+      - work-1151-26e0fade
+      - 'wf-try/work-1151-26e0fade/call/**'
     paths: [.github/workflows/tmp-ubuntu-apt-setup.yml]
 permissions:
   contents: read
