@@ -416,6 +416,44 @@ theorem RunShape.strand_eq {P : Type} {m : Machine P} {x st : Strand P} {s : Str
   rw [hsts] at hmem
   simpa using hmem
 
+/-- A production needs a strand waiting on the host. -/
+theorem RunShape.no_production {C P : Type} [Code C P] {c : C} {env : Env}
+    {m m' : Machine P} {x : Strand P} {s : StrandId}
+    (hsts : m.strands = [x]) (hxm : x.mode = .run)
+    (hstep : stepAt c env m (.host s) = some m') : False := by
+  simp only [stepAt] at hstep
+  split at hstep
+  · unfold produceStep at hstep
+    cases hs : m.strand? s with
+    | none => simp [hs] at hstep
+    | some st =>
+      have hstx := RunShape.strand_eq hsts hs
+      subst hstx
+      simp [hs, hxm] at hstep
+  · cases hstep
+
+/-- Termination records one host event and leaves strands and objects alone. -/
+theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    (hstep : stepAt c env m .terminate = some m') :
+    ∃ status, m'.ended = some status ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
+      m'.objects = m.objects ∧ (m.record = true → m'.trace = m.trace.push
+        { strand := [], kind := .hostTermination status, origin := [], byHost := true }) := by
+  simp only [stepAt] at hstep
+  split at hstep
+  · cases ht : env.inputs.termination with
+    | none => simp [terminateStep, ht] at hstep
+    | some ks =>
+      obtain ⟨k, status⟩ := ks
+      simp only [terminateStep, ht] at hstep
+      by_cases hk : k ≤ m.hostDone
+      · simp only [if_pos hk] at hstep
+        obtain rfl := Option.some.inj hstep
+        refine ⟨status, rfl, rfl, rfl, rfl, ?_⟩
+        intro hrec
+        simp [commit, hrec]
+      · simp [hk] at hstep
+  · cases hstep
+
 /-- Every machine a realized run reaches has one strand, in the mode that runs
 rows, each of whose frames is at a point of a node (`RunShape`): the run
 starts with the entry's one frame at node 0 of the entry function, a step it
@@ -441,33 +479,10 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
   · intro m m' src hrm hsh hstep
     obtain ⟨x, hsts, hxm, hxf⟩ := hsh
     cases src with
-    | host s =>
-      exfalso
-      simp only [stepAt] at hstep
-      split at hstep
-      · unfold produceStep at hstep
-        cases hs : m.strand? s with
-        | none => simp [hs] at hstep
-        | some st =>
-          have hstx := RunShape.strand_eq hsts hs
-          subst hstx
-          simp [hs, hxm] at hstep
-      · cases hstep
+    | host s => exact (RunShape.no_production hsts hxm hstep).elim
     | terminate =>
-      simp only [stepAt] at hstep
-      split at hstep
-      · cases ht : env.inputs.termination with
-        | none => simp [terminateStep, ht] at hstep
-        | some ks =>
-          obtain ⟨k, status⟩ := ks
-          simp only [terminateStep, ht] at hstep
-          by_cases hk : k ≤ m.hostDone
-          · simp only [if_pos hk] at hstep
-            obtain rfl := Option.some.inj hstep
-            refine ⟨x, ?_, hxm, hxf⟩
-            first | exact hsts | simpa [commit] using hsts
-          · simp [hk] at hstep
-      · cases hstep
+      obtain ⟨_, _, _, hs, _, _⟩ := stepAt_terminate hstep
+      exact ⟨x, hs.trans hsts, hxm, hxf⟩
     | strand s =>
       have hstep : stepBy c env m s = some m' := hstep
       obtain ⟨m'', e, hss⟩ := stepBy_next hstep

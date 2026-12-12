@@ -325,6 +325,14 @@ def Ev.valueWrites : Ev Ty → List String
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
   | _ => []
 
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
+  | _ => true
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -337,7 +345,9 @@ a creation, a transfer or a branch. A reference variable is not storage
 [REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
 into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
 and the construct table never writes of a binding it initializes or binds.
-Every binding the state holds live on entry to the node is an own-mode
+Each event binding a reference has the referent step in the position
+resolution replaces, if present (`Ev.referentFormed`). Every binding
+the state holds live on entry to the node is an own-mode
 binding the body declares (`Body.isOwn`): the state's live bindings are
 own-mode bindings in scope [OWN-17], and a name the construct table binds is
 one the source declares. -/
@@ -349,6 +359,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
+    evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
@@ -474,11 +485,15 @@ parameter's entry binding (`rootSel`), and a node's step writes its
 temporaries, so a body that named one of them would read or overwrite what
 the machine keeps there. A source name is of a name class that begins with
 neither character [FORM-3], so the construct table gives every name a body
-declares or names this form. Here it is a premise of `RealizesProgram`. -/
+declares or names this form. Each call binds distinct names [TYPE-6]:
+parameters have distinct names and `entryName` prefixes the reference
+parameters' names with `$in`. Otherwise binding one argument can overwrite
+another before the callee starts. -/
 def namesFormed (prog : Program Ty) : Bool :=
   prog.all fun b =>
-    ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
-      fun x => !machineName x
+    decide b.boundNames.Nodup &&
+      ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
+        fun x => !machineName x
 
 /-- Whether a place's last step forms a range reference [REF-4]: a range, a
 page, a segment or the selector `all`. -/
@@ -1402,15 +1417,17 @@ def storedLen : Owned → Option Nat
 [TYPE-12]: the subscript cells (`LawfulSubscripts`); a type whose row gives a
 range kind, is paged or is a run of segments has an injective slot map, so
 that the elements a range, a page, a segment or `all` selects are distinct
-slots; and a segment's extent in a run of segments of [WIN-1]'s shape lies
-within its `len` [OP-4]. Part L3, which models the table, discharges it. -/
+slots; a segment's extent in a run of segments of [WIN-1]'s shape lies
+within its `len` [OP-4], and no primitive type is a handle. Part L3,
+which models the table, discharges it. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
   (∀ t, tc.rangeKind t ≠ none → (tc.subscript t).injective = true) ∧
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     ∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
-      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n)
+      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+  (∀ t, tc.primitive t = true → tc.handle t = false)
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
@@ -1421,12 +1438,12 @@ meet and whose controls write results only over places that own nothing
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths
 (`writesFromRows`) and keep a written entry apart from another parameter's
-(`refArgsApart`), these six read over chapter 7's view and following, once
-#762 reads that view and chapter 9's from one program, from the judgments
-their own doc comments name, of parts L2, L3, L5 and L6; whose names are none
-the machine gives a binding of its own (`namesFormed`) and which write no
-measure (`measuresKept`): its entry is the entry function's node 0, an entry
-that takes no parameter (`entryTakesNothing`), every step of a running frame
+(`refArgsApart`). Once #762 reads chapter 7's and chapter 9's views from
+one program, these six premises follow from the judgments of parts L2, L3,
+L5 and L6 named in their doc comments. Calls bind distinct names and source
+names avoid the machine's bindings (`namesFormed`). The program writes no
+measure (`measuresKept`). Its entry is the entry function's node 0, an entry
+that takes no parameter (`entryTakesNothing`). Every step of a running frame
 realizes the frame's node under the valuation `val` gives the run's captured
 symbols there, every creation carries its type's walk
 (`CreationsWalkTheirType`), each step keeps the values of the captured

@@ -68,34 +68,11 @@ theorem hostStepsAgree : HostStepsAgree := by
   obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hr
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s =>
-    exfalso
-    simp only [stepAt] at hstep
-    split at hstep
-    · unfold produceStep at hstep
-      cases hs : m.strand? s with
-      | none => simp [hs] at hstep
-      | some st =>
-        have hstx := RunShape.strand_eq hsts hs
-        subst hstx
-        simp [hs, hxm] at hstep
-    · cases hstep
+  | host s => exact (RunShape.no_production hsts hxm hstep).elim
   | terminate =>
-    simp only [stepAt] at hstep
-    split at hstep
-    · cases ht : R.env.inputs.termination with
-      | none => simp [terminateStep, ht] at hstep
-      | some ks =>
-        obtain ⟨k, status⟩ := ks
-        simp only [terminateStep, ht] at hstep
-        by_cases hk : k ≤ m.hostDone
-        · simp only [if_pos hk] at hstep
-          obtain rfl := Option.some.inj hstep
-          refine ⟨?_, ?_⟩
-          · first | exact hq.1 | simpa [commit] using hq.1
-          · intro h
-            simp [commit] at h
-        · simp [hk] at hstep
-    · cases hstep
+    obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
+    refine ⟨hrec.trans hq.1, ?_⟩
+    intro h
+    simp [hend] at h
 
 end Kernel

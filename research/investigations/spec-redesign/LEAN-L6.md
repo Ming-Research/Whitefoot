@@ -412,13 +412,14 @@ against the host's production of an outcome:
     owner for that statement, for instance that what the execution observed
     before the termination is a prefix of what some execution in order
     observes, with `terminatedLocal` and `terminatedHosts` as its witnesses.
-- L4's `ReleasedExactlyOnce`: its end clause was false of a realized run the
-  host terminates after a creation, one handle given and none ended. It now
-  speaks of an execution the root's return ended: the trace holds no
-  `hostTermination` event, since an execution the host terminates ends with
-  its handles as they are. `Report.releasedOnce` reads it with the same
-  condition, and `Fixtures/OwnershipCounterexamples.lean` shows the run
-  (`terminatedAfterShare`).
+- L4's `ReleasedExactlyOnce` requires all handles to have ended only when
+  the root returns a status holding no handle. Its end clause
+  (`AllHandlesEnded`) and `Report.releasedOnce` both exclude traces with a
+  `hostTermination` event. In `Fixtures/OwnershipCounterexamples.lean`,
+  `terminatedAfterShare` shows why. The host ends the execution just after
+  creation with one handle given and none ended. `ReleaseTrace.of_reaches`
+  preserves the handle balance and the order of consumption and free even
+  across this step.
 
 ## Readings of the text
 

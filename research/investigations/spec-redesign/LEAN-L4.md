@@ -9,9 +9,9 @@ the lemmas the blocks share, stated the invariant thirteen statements rest on
 (`FramesAgree`) and proved it from one obligation per kind of step. Block H's
 item, 821, corrected `ReleasedExactlyOnce` and the shared definitions it rests
 on before any block had proved against them, and merged without block H's
-proofs, which item 942 writes (the owner's answer to item 821's question
-`land-shared-first`, option 1), so that blocks D, E and F prove against the
-corrected statements from their start. This note
+proofs (item 821's `land-shared-first`, option 1), so that blocks D, E and F
+prove against the corrected statements from their start. Item 942 gives
+block H its trace proof and the statements joining its four parts. This note
 gives each block what it proves, what it may take as a premise and where it
 writes, and records the corrections and their instances. It is a design
 record of the day it names; it is deleted with `spec/next/` at the switch
@@ -30,14 +30,14 @@ other.
 
 | Block | Item | File | Statements | Premises it may take |
 | --- | --- | --- | --- | --- |
-| A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas; `framesAgree_of_obligations` | none |
+| A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas, `allAgree_of_reached` and `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
-| H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce`, whose end clause speaks of an execution the root's return ended | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
+| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 Item 816 first held block C. Its research found the pass over a body and
@@ -48,11 +48,14 @@ them; item 916 proves the block's three statements.
 The premises have no cycle. The three statements other blocks take from D, E
 and F (`RowEventsAgree`, `EdgeKeepsAgreement`, `SuspendedFramesAgree`) take
 nothing from D, E or F but `WritesUnderRow`, which takes nothing from them.
+`WritesUnderRow` and `EffectCover` follow directly from the same lemma
+about a realized step (`stepWriteCover` in `OwnProofs/Cover.lean`).
 Item 814 can use B, C, `WritesUnderRow` and those three first, then the step
-obligations, then `FramesAgree` by `framesAgree_of_obligations`, then the
-statements of G, H and `CallAliasing` that take `FramesAgree`. H also needs
-part L1's `ReachableWellFormed`, which item 777 proves. `EffectCover` and
-`WritesUnderRow` follow directly from the same lemma about a realized step.
+obligations. Applying `allAgree_of_reached` to the nine obligations gives
+`Realized.ReachableFrames` for H, which also needs part L1's
+`ReachableWellFormed` (item 777). The same obligations give `FramesAgree`
+by `framesAgree_of_obligations` for the statements of G that use it and
+for `CallAliasing`.
 
 A block that finds a statement it shares with another block wrong commits, in
 its own work, the instance in `proof/Fixtures/OwnershipCounterexamples.lean`
@@ -370,7 +373,7 @@ conjuncts 1 and 4.
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
-`framesAgree_of_obligations` proves `FramesAgree` from nine obligations by
+`allAgree_of_reached` proves agreement from nine obligations by
 induction on the run (`reaches_invariant`). A step is a step of the host
 (`HostStepsAgree`), a step the strand owes after a scope exit
 (`OwedStepAgrees`), a row step that ends with one of the five controls a
@@ -583,10 +586,12 @@ gives and the analysis does not judge:
   an update's target is consumed by its first argument (`targetConsumed`), or
   is of a primitive type.
 
-`ReleasedExactlyOnce` takes three premises of its own, also the construct
-table's to give, the owner's answer to item 821's question `handle-premise`
-(option 1), with the corrections of its question `release-premises-more`
-(option 1):
+The construct table owes `ReleasedExactlyOnce` three premises outside
+`RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
+both option 1). The independent count `Realized.CountHandles` also takes
+the first two. Part L2 must supply both before race freedom is available.
+The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
+row and in an exit walk respectively.
 
 - `RowsKeepHandles`: a row neither makes nor drops a handle (the store's
   handles after it, with those its control carries, are those before it, as
@@ -1371,15 +1376,16 @@ judge a write against a place cut to its depth (`takeLevels`), and the cut
 keeps a leading referent step, whose level is 0, so `rootsApartFor` sees it;
 `ContentWriteKeepsValidity` reads them on one root.
 
-`LawfulCells` (`proof/Whitefoot/Realizes.lean`) holds four clauses, each
-resting on cells of the property table (`proof/Whitefoot/PropertyTable.lean`)
+The first four clauses of `LawfulCells` (`proof/Whitefoot/Realizes.lean`) each
+rest on cells of the property table (`proof/Whitefoot/PropertyTable.lean`)
 that are all `injective`: `LawfulSubscripts`; a type with a range kind has an
 injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
 `slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
 origin `run`); a type with a positive page size (`paged`); and a run of
-segments (`segments`), whose segment extents also lie within its `len`. It
-is a `Prop` over every type and value, so the fixtures' cells are not checked
-against it; `nonInjectiveRange`'s guard shows the clause `keyCells` breaks.
+segments (`segments`), whose segment extents also lie within its `len`.
+The fifth separates primitive and handle types (item 942). The full
+`Prop` quantifies over all types and values. The fixtures check individual
+clauses, including the one `keyCells` breaks in `nonInjectiveRange`.
 
 What gives the range clause of conjunct 9 for each formation, from the
 judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
@@ -1410,20 +1416,95 @@ that applies `OverlapSound` or `SameOrDisjointSound` at a frame obtains
 | F | `SuspendedFramesAgree` | its hypothesis `SuspendedAgree`, each waiting frame's `FrameAgreesAt` |
 | G | the statements that take `FramesAgree` | `FramesAgree`'s `AllAgree`, as above |
 
-## Block H's proofs: the method for item 942
+### Block H's instances in item 942
 
-What item 821 found the proofs need, from the model, before writing them:
+The Lean model admitted two inputs that the draft excludes. The `proof`
+check on `cab8eb8d9` ([run 48963896039](https://github.com/Ming-Research/Whitefoot/actions/runs/48963896039/job/150599177206))
+failed on the three observations below in
+`proof/Fixtures/OwnershipCounterexamples.lean`. The guards on the programs
+and the steps passed. These are runs of the model with the fixtures'
+lowering. Neither input needs a change to a source judgment.
 
-- The realized steps, by `controlMatches` and the machine: the run has one
-  strand, in mode `run`, with no redirect and an empty holding list; a step is
-  a pending `release` or `endOfLife`, or a row step ending with `goto`,
-  `scopeExit`, `call`, `ret` or the creation of a shared object.
-- C1 and C3 from an invariant of the trace, `handlesEnded + live handles <=
-  handlesGiven` with each free following a consume of its place by the strand
-  (closed under appending a step's events).
+- `repeatedHandleParam` creates two objects and passes both handles by
+  value to two parameters named `p`. The row carries both handles, so
+  `RowsKeepHandles` holds at the call. At the callee's entry the first
+  object is live with count 1 and `handlesHeld` is 0. The entry returns
+  status 0 with no end of the first handle. The ordinary frame checks
+  report no finding. The same two assertions failed on `d62d47335`
+  ([run 48963572189](https://github.com/Ming-Research/Whitefoot/actions/runs/48963572189/job/150598140681)).
+  `controlMatches` compares the names with `Body.boundNames`, which repeats
+  `p`. In `Interpreter.lean`, `bindArgs` writes both arguments to that one
+  root. [TYPE-6] excludes two value parameters of one spelling in one
+  signature. The earlier `twiceDeclared` probe below checked frame
+  agreement, which does not count handles.
+- `primitiveHandleCells` changes only the primitive flag of `Shared` in
+  `returnLiveHandle`. With the ordinary cells that program fails
+  `programReleasesOwners`. With the changed cells the return satisfies it
+  and both rows satisfy `stepRealizes`, yet the binding left at the
+  return has `releaseWork = true`. The return premise reads
+  `TypeCells.primitive` and `fitsF` admits a handle by `TypeCells.handle`.
+  The subscript, range, page and segment laws are unchanged. [TYPE-12]
+  assigns primitives and handles separate rows.
+
+Item 942's `model-premises`, option 1, puts both facts in the shared
+realization premises. The declaration inventory supplies distinct names
+for a function's parameters. `namesFormed` checks `Body.boundNames` including
+the generated `entryName` bindings of reference parameters, whose prefix
+`$in` a source name cannot use. The property table supplies the last clause
+of `LawfulCells`, that a primitive type cannot be a handle.
+
+The guards keep both erroneous outcomes and check the exclusions separately.
+On `4b97d159c` the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/48965664725/job/150604772427)
+found that the duplicate still passed `namesFormed` and the cell law lacked
+the new clause. The [same check on the correction](https://github.com/Ming-Research/Whitefoot/actions/runs/48965884534/job/150605460390)
+passed on `d239086ea`. With parameters `p` and `q` each object has one
+handle at call entry and one end at exit. The ordinary fixture rows keep
+the two type classifications disjoint.
+
+## Block H's parts
+
+Item 942's `split-release`, option 1, divides H into four parts. Item 1036
+groups them for item 814. The three proofs after item 942 can proceed in
+parallel, each importing `OwnProofs/Handles.lean` and using the other
+parts' statements. C1 to C5 follow the order in `ReleasedExactlyOnce`.
+
+| Item | File in `OwnProofs/` | Result | Inputs |
+| --- | --- | --- | --- |
+| 942 | `Handles.lean` | C1 and C3, and `releasedExactlyOnce_of_obligations` | The trace uses realization, reachability and `ReachableWellFormed`. The composition also takes the frame, row, edge and three remaining obligations. |
+| 1037 | `ReleaseOwners.lean` | `Realized.ScopeAndReturn` gives C4 and C5 | Run premises, the three construct facts and the common inputs below |
+| 1038 | `HandleCount.lean` | `Realized.CountHandles` gives the count at every passed machine | `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
+| 1039 | `TerminalHandles.lean` | `Realized.TerminalHandles` gives C2 | The inputs of 1037, its row conclusions, the count throughout the run and `ReleaseTrace` |
+
+The common inputs of the last three parts are `ReachableWellFormed`,
+`RowEventsAgree`, `EdgeKeepsAgreement` and `Realized.ReachableFrames`.
+The last gives `AllAgree` at any machine satisfying `Reached`. At a prefix,
+the first conjunct of `PassesThrough` supplies reachability from the start
+and the other facts of `Reached` concern the same program. Thus the count
+has exactly the form of `StepsFaithful.counted` without needing race freedom.
+The composition passes the two handle premises to the count and supplies
+that count and the row conclusions to the terminal proof. Item 814 can
+close the theorem table entry only after discharging the obligations.
+
+Item 942 proves `ReleaseTrace.of_reaches` by induction from the empty trace.
+`reached_shape` gives a running strand and `stepRealizes_realizable` restricts
+row controls to a jump, scope exit, call, return or shared creation.
+Each write of an ordered return preserves the balance and free ordering.
+The only possible host step here is termination. Its event leaves counts and
+objects unchanged and appends no free. Only C2 excludes this step.
+For each object, `handlesEnded + outstanding = handlesGiven`, where
+`outstanding` reads the object table and gives zero for an absent object.
+The creation counter bound in `ReachableWellFormed` gives a fresh identity.
+Each successful `endHandle` subtracts one from a positive count, and
+induction over `endHandles` covers a release of any number of handles.
+The equality gives C1. A release that frees allocations emits its consume
+and free together in that order on one strand. Appending such a pair or
+any list with no free preserves C3, including during pending work.
+
+The remaining arguments proposed for items 1037 to 1039 are as follows.
+
 - C4 and C5 speak of the row's result, and the machine after the step exists
   only if `stepInTurn` allows it, so they need block D's `RowEventsAgree`
-  beside `FramesAgree`. C4 then follows from conjunct 7's first clause after
+  beside reachable frame agreement. C4 then follows from conjunct 7's first clause after
   the row, with `releasing` the exit's places, `scopesNameDeclared`,
   `releasesMatch` and `siblingReleases` (every release of a part of a binding
   comes with the binding's own); C5 from that clause and the fit after the
@@ -1432,8 +1513,9 @@ What item 821 found the proofs need, from the model, before writing them:
   a transfer's holds no value in an argument temporary. Only a self-tail call
   writes one, its node goes on only to a transfer (`tailCallsTransfer`), and
   the transfer consumes them all.
-- C2 needs `HandlesCountedIn` for realized runs, the realized-run case of the
-  count part L12's `StepsFaithful.counted` takes: rows by `RowsKeepHandles`,
+- At the root's return with a handle-free status, C2 needs `HandlesCountedIn`
+  for realized runs, the realized-run case of the count part L12's
+  `StepsFaithful.counted` takes: rows by `RowsKeepHandles`,
   calls and creations by what the control carries, returns by the machine's
   refusal to drop an owner, a control's write by conjunct 7's second clause,
   releases by `ExitsWalkTheirType`. Beside it: an object's state is not
@@ -1443,16 +1525,13 @@ What item 821 found the proofs need, from the model, before writing them:
   objects created before it; object ids are fresh (`ReachableWellFormed`).
 - An object's end of life walks its state with its creation's walk
   (`CreationsWalkTheirType`), and realization fits the created value
-  (`fitsTy`), but `releaseWalk` ends exactly a fitting window's handles only
-  where the window's subscript is injective below its length, which
-  `LawfulSubscripts` gives only where the cell says `injective`. The proofs
-  take either a creation clause in `RowsKeepHandles` (a creation's walk ends
-  exactly the handles of the value it creates), which the fixtures can check
-  at each creation and which keeps the theorem off the type table, or
-  `LawfulSubscripts` with every window type's subscript injective. Every
-  window form of the property table marks its subscript `injective`
-  (`proof/Whitefoot/PropertyTable.lean`), so no instance shows the need yet;
-  item 942 settles it with one, or finds none.
+  (`fitsTy`). To conclude that `releaseWalk` ends exactly a fitting
+  window's handles, account for the slots visited and their multiplicities.
+  `LawfulSubscripts` gives injectivity only where the cell says
+  `injective`. Neither the count nor the terminal interface assumes
+  a permutation for every creation walk. Investigate whether the slot
+  membership check of `windowShapedExcept` and successful `endHandles`
+  suffice. A further premise would need a failing instance on the model.
 
 ## Block G's proofs
 
@@ -1502,47 +1581,42 @@ corrections only, and block E's four statements are proved by two items
 after it, each in a file of its own and each reading the other's statement
 only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
 `OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
-`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote. What follows is the argument item 818's research
-reached for each. It is reasoned from the definitions and is no theorem; the
-proofs confirm it or correct it.
+`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote.
 
-`EdgeKeepsAgreement` and `StartAgrees`:
+`startAgrees` uses `realizes_at` on the initial machine to obtain the entry
+body and its first node. By `entryTakesNothing` the body has no parameters.
+Even at a loop head, `enterHolders` maps an empty list there. The empty
+state agrees with the initial store and trace without any restriction on
+the body's effect row.
 
-1. The pass `analyzeBody` reads is `runPass` at the summaries `settle` ended
-   with, and `converged` gives the round's fixpoint equation; `ins[k]` is
-   built from the final `outs` of `preds b k`, each index being set once.
-2. Two facts of every state of the pass, proved once for the state's
-   primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
-   `joinLive`, the holders' joins) and then for each case of `evStep` as a
-   composition of them, so that a change of which events invalidate needs no
-   new argument: `live ⊆ scope`; and every holder target is rooted at a
-   declared binding, a reference parameter's target or a constant (from
-   `callsTyped`: a formation's place has a type). Where the proof needs a
-   target free of `.deref`, no premise gives it: `stepTy` types a referent
-   step below any place. The proof finds whether it needs that, and a
-   condition for it comes with an instance.
-3. On an edge, the state on entry holds live only what the state after the
-   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`).
-   The converse is needed only by the conjunct block H adds to the invariant
-   (a dead binding owns nothing) and comes from the scope condition block H
-   adds to `programFormed` with it (`scopesClosed`).
-4. A holder valid on entry has, after each node whose edge arrives, a valid
-   holder of its name whose every target is absorbed by its own: in its
-   target list, or under a cover of the same root whose anchor's steps are a
-   prefix of the target's known steps. `contribute` absorbs the location it is
-   given and keeps absorbed what was absorbed, so at a head the fixpoint
-   equation gives it for each entering and each backedge target, with no
-   argument that an unchanged fold changed nothing.
-5. The places a path selects lie under the places a prefix of it selects, a
-   range's base lies under them or is the prefix's own base, and a prefix
-   holds only subscripts the path holds; so a reference one of the absorbed
-   targets selects (`locHolds`) is one the absorbing target selects.
-6. Each conjunct of `frameAgrees` then follows, the store and the trace being
-   the same on both sides. `StartAgrees`: the step clause at `Machine.start`
-   gives the entry's body and state, `entryTakesNothing` makes that state
-   empty, and the start's store has no root.
+`edgeKeepsAgreement` uses the following facts in `OwnProofs/Joins.lean`.
 
-`ScopeExitStepAgrees` and `OwedStepAgrees`:
+1. The shared `settle_eq_runPass` and `body_not_rejected` in
+   `OwnProofs/NodeAcceptance.lean` identify the final pass and rule out
+   rejections. Acceptance includes convergence, so `settled` gives the
+   fixed point without assuming `HeaderSummaryConverges`. Each input uses
+   the final outputs of its earlier predecessors (`recorded`).
+2. Every pass keeps live bindings in scope, holder names unique and
+   targets free of residual referent steps. The final pass supplies a
+   recorded input at every node, so `programNodesFormed` gives the
+   restriction on binding events for all passes (`bindings_formed`).
+   The edge statement takes no `callsTyped`.
+3. With `scopesClosed`, the absence of rejections in `joinLive` and
+   `loopAgreement` gives equality of live membership. Both directions
+   matter for `fitsIn` and `ownersLive`.
+4. Every holder valid at the destination has a valid holder of the same
+   name on each incoming edge. A witness to a property preserved under
+   covering a target by a shorter prefix survives `contribute` and its
+   fold. At the fixed point a backedge witness is either already at the
+   head or passes through the summary (`carries_back`).
+5. For a resolved target, `stable_holds` proves that `locHolds` has this
+   property using the selection and containment lemmas in
+   `OwnProofs/Overlap.lean`. A range's base may be the prefix's own base,
+   even when no element covers it. `Transfer.agrees` uses this witness
+   with the same store, trace, valuation and root types on both sides.
+
+The argument item 818 proposed for `ScopeExitStepAgrees` and
+`OwedStepAgrees` follows.
 
 1. A fact of the run's shape, proved by `reaches_invariant` and used only in
    that file: one strand, in mode `run`; the frames' activations distinct,
@@ -1567,6 +1641,55 @@ proofs confirm it or correct it.
    between two machines that owe a step (`capturedThenOwed`) and across a
    scope-exit step for the references its own node formed; and every waiting
    frame keeps every symbol.
+
+### Two backedges (#926)
+
+`EdgeKeepsAgreement` quantifies over a store and a trace independently of
+any run. In `proof/Fixtures/OwnershipCounterexamples.lean`, `rebindEdge`
+checks `accepted`, `programFormed` and the self-backedge, then compares
+`frameAgrees` at its source's output and destination's input for a single
+store and trace. The reference `r` holds a reference to the constant `Y`.
+
+* In `rebindAtEntry`, a parameter originally naming `X` is rebound to `Y`
+  on the backedge to node 0. The entry state alone still selects `X`.
+  This is a function body with a parameter. `StartAgrees` concerns the
+  machine's parameterless entry.
+* In `rebindAcrossRoots`, the paths entering node 1 are `X` and `X^`.
+  The store holds a reference to `Y` at `X`. The referent step selects
+  `Y`, outside the common prefix's cover `X.**`. This is a model input.
+  [TYPE-7] excludes a referent step on a constant, and [REF-1] and [OWN-7]
+  replace a step through a reference variable with the path it names.
+  `stepTy` alone passes the type through a referent step.
+
+The `proof` runs compare the same instances. Each pair gives the output
+then the input. The guards on the first two revisions check the observed
+pairs. The last two revisions have identical guards for the intended result.
+
+| Commit | Run | Model | Entry | Across roots |
+| --- | --- | --- | --- | --- |
+| `3a7013716` | 48962780920 | As merged from #818 with the other blocks' changes | true, false | true, false |
+| `04352472d` | 48963211335 | Only `References.lean` from #816 added | true, true | true, false |
+| `2face2364` | 48963208810 | Also check the written steps of reference bindings in `nodeFormed` | true, true | accepted, fails program form |
+| `9a2951e05` | 48963647342 | Both trial changes removed | agreement guard failed | program form guard failed |
+
+The second trial checks `formRef`, `formRange` and `selectRef` with
+`writtenSteps`. A leading referent step through a reference variable is
+consumed by resolution. No step left after it may be a referent step. The
+positive control rebinds `r` through `r^` and keeps agreement. The trials
+establish the behavior of these instances only.
+
+With #816 on the branch, run 48964793332 at `bc1226044` passed the entry
+guard and failed the three program-form checks for a referent step on a
+constant, a second referent step in a range and a referent step after a
+field in a selection. Run 48964790257 at `172927b6b` passed the same guards
+with `Ev.referentFormed`, including the legal forms of all three bindings.
+The ownership checker still accepts the cross-root instance. Program
+form excludes it before the edge theorem applies.
+
+The `proof` check at `6cafa3213` (run 48967709968) passed the fixtures,
+the exact theorem types `StartAgrees` and `EdgeKeepsAgreement` and the
+`StandardAxioms` check for dependencies outside `propext`,
+`Classical.choice` and `Quot.sound`.
 
 ## Instances found before block F's proofs
 

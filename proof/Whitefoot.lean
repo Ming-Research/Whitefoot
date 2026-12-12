@@ -33,6 +33,7 @@ import Whitefoot.SyntaxProof.Lexer
 import Whitefoot.SyntaxProof.Spelling
 import Whitefoot.SyntaxProof.Rounding
 import Whitefoot.SyntaxProof.FloatLeast
+import Whitefoot.SyntaxProof.GrammarDataKernel
 import Whitefoot.SyntaxProof.GrammarData
 import Whitefoot.SyntaxProof.Tables
 import Whitefoot.SyntaxProof.ShapeCert
@@ -157,6 +158,9 @@ import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.OwnProofs.ReleaseOwners
+import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops

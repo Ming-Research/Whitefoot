@@ -998,9 +998,9 @@ def self_test():
 
     # The build stage of the Lean models runs under three labels
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
-    # when at most a third of the model rebuilds, and proof-build-cached-wide,
-    # which is held to the row of proof-build and has no row of its own. A wide
-    # run's lines name that row after the budget they give, and still parse.
+    # when at most a third of the model rebuilds by count and estimated time,
+    # and proof-build-cached-wide, which is held to the row of proof-build and
+    # has no row of its own. A wide run's lines name the row after the budget.
     # The rows are recomputed from their own labels' runs, so the wide runs,
     # which are slower than a build from nothing's share of them, change
     # neither row and get none.
