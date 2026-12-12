@@ -1082,6 +1082,87 @@ at the other start and reachability. Check locality and the isolated
 obligations separately. An example that fails either does not refute an
 implication that assumes `MemberFacts`.
 
+**Result on the machine.** In the [first completed probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48995999427/job/150701223751)
+both deliberately contrary assertions failed. The launches separated
+by a `goto` differed, and the child that read the parameter did not
+return in isolation from before the call. In the [check with those
+outcomes asserted](https://github.com/Ming-Research/Whitefoot/actions/runs/48996719629/job/150703579367)
+the only reported error was the missing `memberPrefixesMatch_of` at the
+composition example. These are executable checks and an argument about
+the witnesses below. They do not prove a negation of a transfer in Lean.
+
+In `launchOrder`, the root starts [0] and [1]. Strand [0] takes a
+`goto`, calls a function with parameter x and returns from the call.
+Strand [1] starts [1,0] and [1,1]. Child [1,0] starts and joins two
+children itself, then returns. In isolation it executes those two as
+frames in order. At the common endpoint both children of [1] have
+returned and [1] can join. The step of [0] after its call visits an
+empty site. This puts its counts at the head of the list in both runs.
+`sameEndpoint` compares all the machine fields in order and checks that
+the endpoints contain no function-valued operations to compare.
+
+| Position of [0] when [1] launches | Steps of [0] at isolated return | Child independent of x | Child reading x |
+| --- | --- | --- | --- |
+| Before the call, after the goto | 1 | Returns | Stuck on the read |
+| Inside the call | 2 | Returns | Returns, fails locality |
+
+Moving only the `goto` also gives a common machine. The isolated
+returns of the independent child keep step counts 0 and 1 respectively
+for [0]. So even when both executions succeed, the **same** solo machine
+cannot serve at both starts. Only [1,0] steps in `StepsAlone`, its
+in-order site starts no strand and the completed child can step no
+further (`stepBy_completed`). The independent child does have another
+witness. The changed step count alone says nothing against that.
+
+Nor is `OutsidePreserves` independent of its left endpoint. Move the
+return of [0] with **no arguments** across the launch. The two machines
+coincide just after both steps. From the earlier launch this return
+itself refutes protection for the binding x of activation ([0],1).
+Its value is absent on both sides, but its existence changes. From the
+later launch the activation is gone and cannot be recreated in this
+script. The test checks the return, the common machine and the two
+existence bits. Extending a path on the right is different. Protection
+on the longer interval implies protection on the shorter one by
+extending each suffix in the definition.
+
+**What fails if only the comparison is used.** Take the child reading x
+and the two starts in the table. Each is a birth of the same member
+on a path to the common endpoint. From the second it has a completed
+position there. Its frames and pending work are empty, its reach is
+unchanged and its inner site advances the same origin counts under
+either choice. The isolated store retains [0]'s call. Every whole
+binding of that activation fails protection by [0]'s return. Strict
+subpaths are absent in both stores since x is scalar. The other
+activations and values agree, with the inner activations gone in both
+executions. From the first start no isolated machine can supply the
+completed position. The only solo path executes the site and the two
+returns, then has no step at the read. Thus a `MemberPosition` from
+some start and a `MemberStart` at the retained launch do not by
+themselves give a position from the latter, even with a fresh choice of
+solo endpoint. The missing read violates `ObligationsSound`. The
+successful read of [0]'s parameter violates `RowSources` since there
+is no reference to it. This example cannot refute the statements with
+their full premises or show a stuck accepted program.
+
+**Proposed composition.** Keep the birth supplied to the ordinary
+transfer in its running or completed result. On suspension keep the
+input position at the row and identify the launch's before and after
+machines with this step's two machines. For the join, let a witness of
+`MemberWaiting.paused` select the birth in the successor position.
+The in-order suffix already relates the two solo endpoints. These are
+stronger preservation conclusions only. Forgetting the extra information
+must recover the old conclusions, including definedness before the turn
+test. No new condition on programs, schedule record or equality of
+arbitrary starts is needed.
+
+Keeping the existential results would require a separate replay argument
+using the semantic premises, including locality, across the whole
+isolated prefix. Allowing each child its own start at the join would put
+that argument into the use of `MemberSite.Contributions` and
+`MemberSite.CopyStarts`, both about the particular launch. Retaining
+the birth where the step is proved instead lets the induction use
+the same transfer for a child at any depth.
+
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
 the modes of a strand that is joining, at a host call or in a begun atomic
