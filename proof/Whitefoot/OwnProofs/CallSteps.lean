@@ -361,7 +361,8 @@ private theorem entry_live (b : Body Ty) (x : String) :
         | .own => st.bind y
         | .ref => st.bindRef y [.path ⟨.refParam y, []⟩]) a).live ↔
       x ∈ a.live ∨ ∃ t, (x, t, BindMode.own) ∈ ps by
-    simpa [entryState] using this b.params {}
+    refine (this b.params {}).trans ?_
+    simp
   intro ps
   induction ps with
   | nil => simp
@@ -561,7 +562,7 @@ private theorem bindArgs_exists (store : Store) (act : ActId) (args : List (Stri
         intro h
         subst a
         exact ho y he
-      simp [Store.rootExists, bindArgs_acts, hn, Ne.symm hn]
+      simp [Store.rootExists, bindArgs_acts, hn]
     | _ => rfl
   have hg (p : Path) := bindArgs_get store act args (q := ⟨q.root, p⟩) ho
   simp only [Store.placeExists, hr, Store.holds, hg]
@@ -601,7 +602,11 @@ private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
   refine ⟨(bindArgs_exists store act args ho).trans h.present, ?_, ?_⟩
   · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
   · have hg := bindArgs_get store act args (q := ⟨q.root, []⟩) ho
-    simpa only [typedAt, ht q.root ho, typeUnder, hg] using h.typed
+    have hr := ht q.root ho
+    have hq := h.typed
+    unfold typedAt at hq ⊢
+    cases he : q.root <;> rw [he] at hg hr hq <;>
+      simpa only [hr, typeUnder, hg] using hq
 
 private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
     (ha : act ∉ store.acts) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
@@ -711,7 +716,7 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
   · intro x hx
     obtain ⟨t, hp⟩ := (entry_live b x).mp hx
     obtain ⟨v, hm, hf⟩ := hv.owned x t hp
-    simpa only [param_decl h.distinct hp, holdsFitExcept, exemptUnder, List.filterMap_nil,
+    simpa [param_decl h.distinct hp, holdsFitExcept, exemptUnder,
       Place.binding, Store.get?_root, h.lookup hm, fitsTyExcept, fitsTy] using hf
   · rintro ⟨x, t, mode⟩ hp
     cases mode with
@@ -831,18 +836,23 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
         cases i with
         | succ j =>
           refine ih (i := j) (written := rest) (vs := ws) ?_ ht ha hv
-          cases arg <;> rw [argsMatch, Bool.and_eq_true] at hm <;> exact hm.2
+          cases arg with
+          | own _ =>
+            cases w <;> simp only [argsMatch, Bool.and_eq_true] at hm <;> exact hm.2
+          | ref _ =>
+            simp only [argsMatch, Bool.and_eq_true] at hm
+            exact hm.2
         | zero =>
           simp only [List.getElem?_cons_zero, Option.some.injEq] at ht ha hv
           subst u
           subst arg
           subst w
           cases a with
-          | own l =>
-            rw [argsMatch, Bool.and_eq_true] at hm
-            cases v with
-            | owned w => exact ⟨w, rfl, hm.1⟩
-            | _ => cases hm.1
+          | own _ =>
+            cases v <;> simp only [argsMatch, Bool.and_eq_true] at hm
+            · exact ⟨_, rfl, hm.1⟩
+            · cases hm.1
+            · cases hm.1
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
             refine ⟨?_, hm.1.1.2, ?_⟩
@@ -869,6 +879,7 @@ private structure CheckedCall (c : Ctx Ty) (val : Valuation) (st store : Store) 
   rest : argsMatch c val st store act sa ((b.params.map (·.2.1)).drop off) written
     (((args.take b.params.length).map Prod.snd).drop off) = true
 
+omit [DecidableEq Ty] in
 private theorem EntryBindings.position (h : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
     ∃ v, (x, v) ∈ args ∧ ((args.take b.params.length).map Prod.snd)[k]? = some v := by
@@ -955,6 +966,7 @@ private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args
     subst w
     exact href i p t v ha ht hs
 
+omit [DecidableEq Ty] in
 private theorem checked_update (ts : List Ty) (front : List (String × Held))
     (h : (match ts, front with
           | t :: tys, (_, .owned v) :: rest =>
@@ -1017,7 +1029,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
       List.length_map, Bool.and_eq_true] at hm
     have hu := checked_update (c := c) (val := val) (st := st) (store := store)
       (act := act) (sa := stateBeforeLast c a evs) (written := as)
-      (b.params.map (·.2.1)) (args.take b.params.length) hm.1
+      (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1
     exact ⟨hm.2, as, 1, by simp [Ev.calledRow, hb], hty, hu.1, hu.2⟩
   | _ => cases hc
 
