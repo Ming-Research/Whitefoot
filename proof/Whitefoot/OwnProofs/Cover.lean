@@ -79,7 +79,7 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act
     {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val store act dest as ss = true) (hr : ss.all (rowAllows c) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
-    ∃ l, underRow c.tc c.proves c.body.row true l = true ∧
+    ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
       concretizesB c.tc val store act l a.place = true := by
   induction as generalizing ss with
   | nil => simp at ha
@@ -97,8 +97,25 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act
         have he := List.all_eq_true.mp hr.1 l hl
         unfold Access.writes at hw
         rw [← beq_iff_eq.mp kind, hw] at he
-        exact ⟨l, he, (Bool.and_eq_true_iff.mp h).1⟩
-      · exact ih hm.2 hr.2 ha
+        exact ⟨s, .head _, beq_iff_eq.mp kind, l, hl, he, (Bool.and_eq_true_iff.mp h).1⟩
+      · obtain ⟨t, ht, h⟩ := ih hm.2 hr.2 ha
+        exact ⟨t, .tail _ ht, h⟩
+
+/-- The same static access witnesses both the kind of a recorded write
+and the row check on the location selecting its place. -/
+theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
+    {val : Valuation} {store : Store} {act : ActId} {dest : Option Place} {as : List Access}
+    (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
+    (hm : accessesMatch c.tc val store act dest as (nodeAccesses c st node.evs) = true)
+    {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
+    ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
+      ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
+        concretizesB c.tc val store act l a.place = true := by
+  unfold rowsCover at hr
+  exact matchedWrite hm (allowsAtNode hn hr (by
+    intro s e h
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)) ha hw
 
 end
 
@@ -245,13 +262,9 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   rw [hres] at hstep
   obtain ⟨c, st0, node, hat, hacts, _⟩ := stepRealizes_ok hstep
   obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
-  unfold rowsCover at hrows
-  have hall := allowsAtNode hat hrows (by
-    intro s e h
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  obtain ⟨l, hu, hc⟩ := matchedWrite hacts.1.2 hall ha hw
+  obtain ⟨_, _, _, l, _, hu, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
