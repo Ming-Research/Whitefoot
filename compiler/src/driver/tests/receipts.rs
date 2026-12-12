@@ -32,7 +32,7 @@ fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
     let directory = CacheDirectory::new("receipt-batch-retry");
     let cache = directory.open();
     let mut retry_counts = Vec::new();
-    let actual = driver::check_receipt_batch_using(&inputs, limits, &cache, || {
+    let actual = driver::cache::check_receipt_batch_using(&inputs, limits, &cache, || {
         retry_counts.push(counts(&cache));
     });
     let actual = actual
@@ -49,7 +49,7 @@ fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
         driver::check_with_cache(std::slice::from_ref(input), limits, &control)
             .expect("the warm control accepts");
     }
-    let warm = driver::check_receipt_batch_using(&inputs, limits, &cache, || {
+    let warm = driver::cache::check_receipt_batch_using(&inputs, limits, &cache, || {
         panic!("a fully warmed batch needs no serial retry");
     });
     assert!(warm.into_iter().all(|result| result.is_ok()));

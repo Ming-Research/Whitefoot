@@ -28,7 +28,7 @@ mod pinned_repairs;
 mod pinned_sentences;
 
 use cache::Fields;
-pub use cache::{BuildCache, content_digest, running_compiler_identity};
+pub use cache::{BuildCache, check_receipt_batch, content_digest, running_compiler_identity};
 use draft_rules::FrontEnd;
 pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
 pub use lowering_comparison::{
@@ -811,43 +811,6 @@ fn check_with_proof_receipts(
         Some(receipts),
         |_, _| Ok(()),
     )
-}
-
-/// Checks each single-source input as its own program for the receipt corpus
-/// test. The caller keeps the cache free of outside writes until this returns.
-/// A batch that would publish receipts runs in input order on the writable
-/// cache, so each input can read what the preceding inputs recorded.
-#[doc(hidden)]
-pub fn check_receipt_batch(
-    inputs: &[SourceInput<'_>],
-    limits: CompilerLimits,
-    cache: &BuildCache,
-) -> Vec<Result<(), CompilationFailure>> {
-    check_receipt_batch_using(inputs, limits, cache, || {})
-}
-
-fn check_receipt_batch_using(
-    inputs: &[SourceInput<'_>],
-    limits: CompilerLimits,
-    cache: &BuildCache,
-    mut retry_progress: impl FnMut(),
-) -> Vec<Result<(), CompilationFailure>> {
-    if let Some(results) = cache.try_without_receipt_publication(|receipts| {
-        crate::in_parallel(inputs, |input| {
-            check_with_proof_receipts(std::slice::from_ref(input), limits, receipts)
-        })
-    }) {
-        return results;
-    }
-    retry_progress();
-    inputs
-        .iter()
-        .map(|input| {
-            let result = check_with_cache(std::slice::from_ref(input), limits, cache);
-            retry_progress();
-            result
-        })
-        .collect()
 }
 
 /// [`compile_with_overlap`] reusing and recording proof receipts in `cache`

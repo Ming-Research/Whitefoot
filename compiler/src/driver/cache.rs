@@ -31,6 +31,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
+use super::{CompilationFailure, CompilerLimits, check_with_cache, check_with_proof_receipts};
+use crate::SourceInput;
+
 /// Runtime hashing uses the host implementation behind a safe API; the
 /// specification's constant-evaluation SHA-256 remains independent.
 fn digest(bytes: &[u8]) -> [u8; 32] {
@@ -141,7 +144,7 @@ impl BuildCache {
     }
 
     /// Keeps a batch's reads only if it had no receipts to publish.
-    pub(super) fn try_without_receipt_publication<T>(
+    fn try_without_receipt_publication<T>(
         &self,
         check: impl FnOnce(&ReadOnlyProofReceipts<'_>) -> T,
     ) -> Option<T> {
@@ -323,7 +326,7 @@ impl crate::semantic::ProofReceipts for BuildCache {
 
 /// Workers read the same receipts and keep their counts apart until they all
 /// finish. A worker cannot publish a receipt for another worker to read.
-pub(super) struct ReadOnlyProofReceipts<'cache> {
+struct ReadOnlyProofReceipts<'cache> {
     cache: &'cache BuildCache,
     reused: AtomicU64,
     missed: AtomicU64,
@@ -351,6 +354,43 @@ impl crate::semantic::ProofReceipts for ReadOnlyProofReceipts<'_> {
             self.keyless.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+/// Checks each single-source input as its own program for the receipt corpus
+/// test. The caller keeps the cache free of outside writes until this returns.
+/// A batch that would publish receipts runs in input order on the writable
+/// cache, so each input can read what the preceding inputs recorded.
+#[doc(hidden)]
+pub fn check_receipt_batch(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: &BuildCache,
+) -> Vec<Result<(), CompilationFailure>> {
+    check_receipt_batch_using(inputs, limits, cache, || {})
+}
+
+pub(super) fn check_receipt_batch_using(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: &BuildCache,
+    mut retry_progress: impl FnMut(),
+) -> Vec<Result<(), CompilationFailure>> {
+    if let Some(results) = cache.try_without_receipt_publication(|receipts| {
+        crate::in_parallel(inputs, |input| {
+            check_with_proof_receipts(std::slice::from_ref(input), limits, receipts)
+        })
+    }) {
+        return results;
+    }
+    retry_progress();
+    inputs
+        .iter()
+        .map(|input| {
+            let result = check_with_cache(std::slice::from_ref(input), limits, cache);
+            retry_progress();
+            result
+        })
+        .collect()
 }
 
 /// The identity of the running compiler: the SHA-256 of its executable.
