@@ -191,10 +191,12 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberObjectPlaces` in
+`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberLineage.lean`
+proves `MemberLineage` directly from the actual execution and
+`MemberFacts` (#1119). The proof of `MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
 frozen objects and rules out outside claims on a private word. The other
-four premises and `MemberPlacesStable` remain open.
+three premises and `MemberPlacesStable` remain open.
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five open statements. Each paused start

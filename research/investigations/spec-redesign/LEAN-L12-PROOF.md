@@ -1352,10 +1352,29 @@ Section 4 records which local implications Lean has already checked.
 | Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
-| #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
+| #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
 | #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+
+**Launches and frame lifetimes (#1119).** `memberLineage` proves
+`MemberLineage` directly. In the modules under
+`ConcurrencyProof/MemberLineage/`, `Owner` identifies a frame's
+strand by the longest strand prefix of its origin. Both choices at a
+site reserve child numbers. An in-order member gets a frame on the
+existing strand, so its origin can extend that strand's identity.
+An ordinary return removes its top activation. A strand's last
+return leaves its initial activation for the join.
+
+`Waiting` retains the suspended starter and its list of direct children.
+`Preserves.history` fixes each enclosing launch at the protected member's
+birth. On every path to the unfinished endpoint, completion persists
+and a join cannot pass an unfinished child. The same starters therefore
+still supply the inherited redirects and the object held by an enclosing
+atomic statement. Within one context, `Preserves.fork` finds two distinct
+indices in a retained list. `protect` excludes reads, writes and changes
+to activation membership under the protected origin. This includes a
+join's reads of completed children's copies and delivery of results.
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
