@@ -108,8 +108,12 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
               (List.range fs.length).filterMap fun k =>
                 if k == i then none else (fs[k]?).map fun w => (.path ⟨.binding x, pre ++ [.payload v k]⟩, w)
             | _ => []
+          -- Descend where this field occurs in the enclosing walk [STOR-3].
+          let i := match s with
+            | .field i | .payload _ i => i
+            | _ => 0
           match stepTy c.tc u s with
-          | some w => sib ++ go w (pre ++ [s]) rest
+          | some w => sib.take i ++ go w (pre ++ [s]) rest ++ sib.drop i
           | none => sib
       go t [] p.steps ++ [(bindingLoc x, t)]
     | none => []
@@ -631,12 +635,15 @@ def Body.edgesFormed (b : Body Ty) : Bool :=
 def AState.sameScope (s t : AState Ty) : Bool :=
   s.scope.all t.scope.contains && t.scope.all s.scope.contains
 
-/-- Whether a node's events include a transfer. -/
-def Node.transfers (node : Node Ty) : Bool :=
-  node.evs.any fun e =>
+/-- Whether a list of events includes a self transfer. -/
+def transfersIn (evs : List (Ev Ty)) : Bool :=
+  evs.any fun e =>
     match e with
     | .transfer .. => true
     | _ => false
+
+/-- Whether a node's events include a transfer. -/
+def Node.transfers (node : Node Ty) : Bool := transfersIn node.evs
 
 /-- Whether the scopes of every function's states agree where its edges meet,
 which part L2's construct table owes, since it closes a binding's scope on the
@@ -881,7 +888,8 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
   let (rels, ends) := nodeReleases c st0 evs
   match ctl with
   | .scopeExit es rs n =>
-    es == ends.map (Root.binding act) && releasesMatch c.tc val store act rels rs && next n
+    -- The scope exit that cleans up a self-tail call precedes the transfer.
+    !transfersIn evs && es == ends.map (Root.binding act) && releasesMatch c.tc val store act rels rs && next n
   | .call entry args dest resume =>
     let params := fun (f : Nat) => ((prog[f]?).map Body.boundNames).getD []
     rels.isEmpty &&
