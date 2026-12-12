@@ -3643,6 +3643,51 @@ def claimValue : Lowered :=
   | _ => false)
 #eval expectEq "claim outside a reference binding" (firstUnrealized claimValue) none
 
+/-! ### A claim just before scope exit
+
+The analysis has removed `x` from the live bindings, but the store still
+holds it until the control releases it. A claim writes a word [SHARE-3].
+It cannot put a reference there, even when no event forms one [REF-1]. -/
+
+def claimAtExit (value : Place → Held) : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .assign (B "x") (.leaf (lit (u 2))),
+          .scopeExit [["x"]]] [1],
+        nd [retStatus 0] []] }],
+    patch := [((0, 0), fun
+      | .write init v (.read p k) => .write init v (.read p fun h =>
+        match k h with
+        | .write tmp old (.write x _ next) =>
+          .write tmp old (.claim x (fun _ => some (value x)) (fun _ => next))
+        | row => row)
+      | row => row)] }
+
+def claimRepeatedSlot : Lowered := claimAtExit fun b =>
+  let q := b.below [Layout.slots, 0]
+  .range b [q, q]
+
+#guard premisesHold claimRepeatedSlot && agreesIn claimRepeatedSlot (0, 0) (fun _ s => s)
+#guard (match stepAt claimRepeatedSlot (0, 0), claimRepeatedSlot.prog[0]? with
+  | some (_, f, .ok store evs ctl), some b =>
+    let x := Place.binding f.act "x"
+    let q := x.below [Layout.slots, 0]
+    let old := Place.binding f.act (tempName "old" 1)
+    match store.get? x, (analyzeBody cells (claimRepeatedSlot.pr 0) b).pass.outs[0]? with
+    | some (.range base es), some (some o) =>
+      base == x && es == [q, q] && (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
+        ctl.releasedPlaces == [old, x] && !o.live.contains "x" && fitsIn cells store b f.act [] o &&
+        entryTargetsOutside store f.act && !rangesWellFormed store && !heldWellFormed store f.act
+    | _, _ => false
+  | _, _ => false)
+#guard (let r := checkRun (claimAtExit fun _ => .owned (u 2))
+        r.exit == some 0 && realizedThroughout r && (r.of "RowEventsAgree").isEmpty)
+#eval expectEq "claim writes a range naming one slot twice" (firstUnrealized claimRepeatedSlot)
+  (some "function 0 node 0")
+#eval expectEq "claim writes a plain reference before release" (firstUnrealized (claimAtExit Held.ref))
+  (some "function 0 node 0")
+
 /-! ### An undeclared owner introduced on a return row
 
 With no successor, no later node can check that this live name has a
