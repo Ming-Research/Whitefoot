@@ -60,6 +60,7 @@ def rows : List TRow := [
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
+  { name := "ArrayPair", copy := true, fields := ["Array<u64>", "Array<u64>"] },
   { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },

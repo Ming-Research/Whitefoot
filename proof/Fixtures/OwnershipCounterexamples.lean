@@ -5720,21 +5720,39 @@ private def sliceAfterShortening (lo hi : Nat) : Lowered :=
     nodeFacts := [((0, 2), .leLen 2 (B "a")), ((0, 5), .leLen 1 (B "a")),
       ((0, 4), .leLen 1 (via "r")), ((0, 4), .leLen hi (via "r"))] }
 
-private def checkShortenedSlice (lo hi count : Nat) (errors : List String) : IO Unit := do
-  let L := sliceAfterShortening lo hi
-  let label := s!"slice [{lo}..{hi}] after shortening r"
+/-- The same change of length through a reference to a storage. The
+loop joins the two fields in p. At node 4, r changes from the longer
+array to the shorter one before the empty slice is formed. -/
+private def sliceAfterArrayChange (endAt : Nat) : Lowered :=
+  { prog := [{
+      locals := [("a", "ArrayPair", .own), ("more", "bool", .own), ("p", "Array<u64>", .ref),
+        ("r", "Array<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.agg false 0 [lit (full [u 1, u 2]), lit (full [u 3])])] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "p" (at_ "a" [.field 1]), .formRef "r" (at_ "a" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 7],
+        nd [.formRef "r" (via "p"), .formRange "s" (via "r") endAt endAt] [5],
+        nd [.formRef "p" (at_ "a" [.field 0])] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["a", "more", "p", "r", "s"]]] [8],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le endAt endAt)],
+    nodeFacts := [((0, 4), .leLen endAt (via "r"))] }
+
+private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Nat)
+    (errors : List String) : IO Unit := do
   let run := checkRun L
   expectEq (label ++ " premises, cover, facts and exit")
-    (premisesHold L, coveredAt L 0 4 "r", factsHoldAt L (fun _ => true), run.exit)
+    (premisesHold L, coveredAt L 0 4 cover, factsHoldAt L (fun _ => true), run.exit)
     (true, true, true, some 0)
   let some (m, f, .ok store _ _) := stepAt L (0, 4)
     | throw (IO.userError "missing slice after shortening")
-  let some (.range _ rs) := store.root? (.binding f.act "r")
-    | throw (IO.userError "missing shortened range")
   let some (.range _ ss) := store.root? (.binding f.act "s")
     | throw (IO.userError "missing slice")
   expectEq (label ++ " incoming, source and resulting lengths")
-    (lenOf cells id m.store f.act (via "r"), rs.length, ss.length) (some 2, 1, count)
+    (lenOf cells id m.store f.act (via "r"), lenOf cells id store f.act (via "r"), ss.length)
+    (some 2, some 1, count)
   expectEq label run.findings (errors.map fun e => ("realizes", e))
 
 -- The same upper bound on r would be false at the next node.
@@ -5744,10 +5762,15 @@ private def checkShortenedSlice (lo hi count : Nat) (errors : List String) : IO 
   let bad := { L with nodeFacts := ((0, 5), q) :: L.nodeFacts }
   L.pr 0 4 q && !L.pr 0 5 q && !factsHoldAt bad (· == 5)
 
-#eval checkShortenedSlice 0 1 1 []
-#eval checkShortenedSlice 1 1 0 []
-#eval checkShortenedSlice 0 2 1 ["function 0 node 4: what it leaves"]
-#eval checkShortenedSlice 2 2 0 ["function 0 node 4: what it leaves"]
+#eval checkShortenedSlice (sliceAfterShortening 0 1) "r" "range prefix" 1 []
+#eval checkShortenedSlice (sliceAfterShortening 1 1) "r" "empty at range end" 0 []
+#eval checkShortenedSlice (sliceAfterShortening 0 2) "r" "truncated prefix" 1
+  ["function 0 node 4: what it leaves"]
+#eval checkShortenedSlice (sliceAfterShortening 2 2) "r" "empty past range end" 0
+  ["function 0 node 4: what it leaves"]
+#eval checkShortenedSlice (sliceAfterArrayChange 1) "p" "empty at array end" 0 []
+#eval checkShortenedSlice (sliceAfterArrayChange 2) "p" "empty past array end" 0
+  ["function 0 node 4: what it leaves"]
 
 /-! ## The subscript cell a reference formation uses
 
