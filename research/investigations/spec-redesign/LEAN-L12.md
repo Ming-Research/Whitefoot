@@ -205,10 +205,12 @@ and `MemberFacts` at the committed successor. These implications leave
 the join itself open in the table.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
-from `MemberPrefixPositions`. Of the induction's three machine premises,
-`ConcurrencyProof/MemberBirths.lean` proves `MemberBirths`. The
-[prefix proof](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
-describes the remaining obligations.
+from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
+proves `MemberFactsRestrict`, the induction's premise that the same
+source facts hold at earlier machines. `ConcurrencyProof/MemberBirths.lean`
+proves `MemberBirths`, which supplies fresh identities and initial
+comparisons for new taken members. The [prefix proof](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
+still needs preservation by other strands and the induction itself.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
