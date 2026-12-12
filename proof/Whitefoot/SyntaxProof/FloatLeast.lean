@@ -133,8 +133,8 @@ theorem whole_spec {cs : List Char} :
         · intro h
           exact False.elim ((Nat.not_le_of_gt (less h.1.2)) (h.2.2 (by simp)))
     · have test : noLeadingZero (c :: cs) = (c.isDigit && cs.all Char.isDigit) := by
-        unfold noLeadingZero
-        split <;> simp_all
+        have nz : (c != '0') = true := bne_iff_ne.mpr hc
+        cases cs <;> simp [noLeadingZero, hc, nz]
       rw [test, Bool.and_eq_true]
       refine ⟨fun h => ⟨h, Nat.succ_pos _, fun _ => ?_⟩, fun h => h.1⟩
       have a := digit_bounds h.1
@@ -147,7 +147,7 @@ theorem whole_head {c : Char} {cs : List Char} (h : noLeadingZero (c :: cs) = tr
     (hne : c :: cs ≠ ['0']) : pow10 cs.length ≤ value (c :: cs) := by
   have t := whole_spec.mp h
   by_cases hl : (c :: cs).length = 1
-  · have e : cs = [] := List.length_eq_zero_iff.mp (by simp at hl; omega)
+  · have e : cs = [] := List.length_eq_zero_iff.mp (Nat.succ.inj hl)
     subst cs
     have a := digit_bounds (digits_cons.mp t.1).1
     have ne : c.toNat ≠ 48 := fun he => hne (by rw [show c = '0' from Char.toNat_inj.mp he])
@@ -177,9 +177,8 @@ theorem whole_length {ds : List Char} (h : noLeadingZero ds = true) :
     intro hx
     have hn : value ds ≠ 0 := by
       intro hz
-      rw [hz, ndigits] at hx
-      simp at hx
-      omega
+      rw [hz, show ndigits 0 = 1 by rw [ndigits]; decide] at hx
+      exact hx hp
     exact (Nat.not_le_of_gt hu) (Nat.le_trans (mono (by omega)) (l hn))
   · apply Classical.byContradiction
     intro hx
@@ -342,19 +341,26 @@ theorem exp_normal {neg : Bool} {ds : List Char} (h : noLeadingZero ds = true) :
     t = u ∨ u.length < t.length := by
   have e : digitsW (ndigits (value ds)) (value ds) = ds := by
     rw [whole_length h, write_read (whole_spec.mp h).1]
-  dsimp only [tailText, exponent]
   cases neg
   · left
-    simp [expText, sign, e]
+    change 'e' :: ds = 'e' :: expText (value ds : Int)
+    unfold expText
+    rw [ite_eq_right (show ¬(value ds : Int) < 0 by omega), Int.toNat_natCast, e]
   · by_cases hz : value ds = 0
     · right
       have := (whole_spec.mp h).2.1
-      have he : expText 0 = ['0'] := by decide
-      simp [hz, he, sign]
+      have he : expText 0 = ['0'] := by
+        change digitsW (ndigits 0) 0 = ['0']
+        rw [show ndigits 0 = 1 by rw [ndigits]; decide] <;> rfl
+      change ('e' :: expText (-(value ds : Int))).length < ('e' :: '-' :: ds).length
+      rw [hz, show -((0 : Nat) : Int) = 0 from rfl, he]
+      simp only [List.length_cons, List.length_nil]
       omega
     · left
       have hn : -(value ds : Int) < 0 := by omega
-      simp [expText, hn, sign, e]
+      change 'e' :: '-' :: ds = 'e' :: expText (-(value ds : Int))
+      unfold expText
+      rw [ite_eq_left hn, Int.neg_neg, Int.toNat_natCast, e]
 
 def parseExp : List Char → Option Exponent
   | [] => some none
@@ -408,7 +414,7 @@ theorem suffix_facts {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (
   have both (x y : Char) (hx : (x != '_') = true) (hy : (y != '_') = true) :
       splitSuffix (a ++ ['_', 'f', x, y]) =
       some (a, charsText ['f', x, y]) := by
-    have hlen : (3 == a.length + 4) = false := by simp; omega
+    have hlen : (3 == a.length + 4) = false := by simp
     simp [splitSuffix, List.reverse_append, List.takeWhile_cons, hx, hy, hlen]
   rcases hs with rfl|rfl
   · exact ⟨both '3' '2' rfl rfl, by decide +kernel⟩
@@ -440,7 +446,13 @@ theorem shape_body {s : String} {f : FloatFmt} (h : floatFormat? s = some f) (a 
   | cons c cs =>
     by_cases hc : c = '-'
     · subst c; simp only [hi, h] <;> rfl
-    · simp only [hc, hi, h, signedBody] <;> rfl
+    · have sig : (match c :: cs with
+          | '-' :: rest => (true, rest)
+          | _ => (false, c :: cs)) = (false, c :: cs) := by
+        split <;> simp_all
+      have hsigned : signedBody s (c :: cs) = body s false (c :: cs) := by
+        simp [signedBody, hc]
+      simp only [hi, h, hsigned, sig] <;> rfl
 
 theorem take_drop (p : Char → Bool) (ds : List Char) :
     ds.takeWhile p ++ ds.drop (ds.takeWhile p).length = ds := by
@@ -519,11 +531,11 @@ theorem write_shape {s : String} {f : FloatFmt} (hf : floatFormat? s = some f)
     contradiction
   have stop : (tailText e).takeWhile Char.isDigit = [] := by
     rcases e with _|⟨n, ds⟩ <;> rfl
+  have dot : ('.' :: (r ++ tailText e)).takeWhile (· != '.') = [] := rfl
   have ne : r.isEmpty = false := by cases r <;> simp_all
   rw [hs]
   unfold body
-  simp only [List.takeWhile_append_of_pos nw, List.takeWhile_cons_of_neg
-    (show ¬('.' != '.') = true by decide), List.append_nil, List.drop_append_length,
+  simp only [List.takeWhile_append_of_pos nw, dot, List.append_nil, List.drop_append_length,
     List.takeWhile_append_of_pos (List.all_eq_true.mp hr), stop, parse_tail he, hw, ne]
   rfl
 
@@ -831,16 +843,44 @@ theorem pair_holds {b : FloatBits} (hm : b.m ≠ 0) (f : FloatFmt) :
 
 /-! ## From a minimum to a candidate -/
 
+/-- The exponent fold in `floatDenotes` subtracts character codes in
+`Int`. On digits the subtractions in `value` never truncate. -/
+theorem exponent_digits {ds : List Char} (hd : Digits ds) (k : Nat) :
+    ds.foldl (fun (n : Int) c => n * 10 + ((c.toNat : Int) - ('0'.toNat : Int))) (k : Int) =
+      (ds.foldl (fun n c => n * 10 + (c.toNat - '0'.toNat)) k : Nat) := by
+  induction ds generalizing k with
+  | nil => rfl
+  | cons c cs ih =>
+    obtain ⟨hc, ht⟩ := digits_cons.mp hd
+    have h : '0'.toNat ≤ c.toNat := (digit_bounds hc).1
+    rw [List.foldl_cons, List.foldl_cons, ← Int.ofNat_sub h]
+    exact ih ht (k * 10 + (c.toNat - '0'.toNat))
+
+def readExponent : Exponent → Int
+  | none => 0
+  | some (neg, ds) =>
+    let n := ds.foldl (fun (n : Int) c => n * 10 + ((c.toNat : Int) - ('0'.toNat : Int))) 0
+    if neg then -n else n
+
+theorem read_exponent {e : Exponent} (he : expOK e) : readExponent e = exponent e := by
+  rcases e with _|⟨neg, ds⟩
+  · rfl
+  have eq := exponent_digits (whole_spec.mp (show noLeadingZero ds = true from he)).1 0
+  change ds.foldl (fun (n : Int) c => n * 10 + ((c.toNat : Int) - ('0'.toNat : Int))) 0 =
+    (value ds : Int) at eq
+  simp only [readExponent, exponent, eq]
+
 theorem denotes_iff (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
     (hf : floatFormat? s = some f) {b : FloatBits} (hm : b.m ≠ 0)
-    (neg : Bool) (w r : List Char) (e : Exponent) :
+    (neg : Bool) (w r : List Char) (e : Exponent) (he : expOK e) :
     floatDenotes (.float neg w r e s) = some (s, neg, some b) ↔
       0 < value (w ++ r) ∧ b.valid f = true ∧ b.neg = neg ∧
         b.holds f (D (value (w ++ r)) (exponent e - r.length)) = true := by
   simp only [floatDenotes, hf]
   change (if value (w ++ r) == 0 then some (s, neg, none) else
-    (roundBinary f neg (D (value (w ++ r)) (exponent e - r.length))).map
+    (roundBinary f neg (D (value (w ++ r)) (readExponent e - r.length))).map
       (fun a => (s, neg, some a))) = some (s, neg, some b) ↔ _
+  rw [read_exponent he]
   by_cases h : value (w ++ r) = 0
   · simp [h]
   have hp := Nat.pos_of_ne_zero h
@@ -907,7 +947,7 @@ theorem make_candidate (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
     refine ⟨ew.trans (hs h), ?_⟩
     rw [a]
     simp [nz]
-  · rw [denotes_iff rounds hf hm, cat, eq, er]
+  · rw [denotes_iff rounds hf hm _ _ _ _ he, cat, eq, er]
     exact ⟨coeff_pos hm hin, hv, rfl, hin⟩
 
 theorem plain_eq (l r n : Nat) : plainLaid l r n = dotted l (digitsW (l + r) n) [] := by
@@ -1043,7 +1083,7 @@ theorem cover_digits {f : FloatFmt} {b : FloatBits} (hm : b.m ≠ 0)
     · right
       rw [before]
       left
-      simp only [List.length_append, List.length_cons] at lt ⊢
+      simp only [x, List.length_append, List.length_cons] at lt ⊢
       omega
 
 theorem cover_candidate (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
@@ -1052,7 +1092,7 @@ theorem cover_candidate (rounds : RoundBinaryExact) {s : String} {f : FloatFmt}
     b.valid f = true ∧ ∃ t, a = sign b.neg ++ t ∧ Covered f b t := by
   obtain ⟨neg, w, r, e, shape, sci, val⟩ := h
   obtain ⟨hw, hr, hp, he, ha⟩ := read_shape hf shape
-  obtain ⟨_, hv, hn, hin⟩ := (denotes_iff rounds hf hm neg w r e).mp val
+  obtain ⟨_, hv, hn, hin⟩ := (denotes_iff rounds hf hm neg w r e he).mp val
   rw [← hn] at ha
   exact ⟨hv, _, ha, cover_digits hm hw hr hp he sci hin⟩
 
@@ -1097,6 +1137,7 @@ theorem best (ss : List (List Char)) :
         | none => some x
         | some a => if spellingBefore x a then some x else some a := by
       simp only [firstSpelling, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      rfl
     right
     rcases ih with ⟨_, empty⟩|⟨a, ha, mem, earlier⟩
     · rw [empty]
