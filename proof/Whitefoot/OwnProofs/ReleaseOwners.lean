@@ -410,7 +410,7 @@ private theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev T
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)
     {v : Owned} (hv : fitsTyExcept tc t v [] = true) : v.releaseWork = false := by
-  have hh := law.2.2.2.2 t ht
+  have hh := law.2.2.2.2.2 t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
 private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
@@ -786,7 +786,8 @@ private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr lt)
   simp only [hb] at h
-  exact List.all_eq_true.mp (List.all_eq_true.mp h node (List.mem_of_getElem? hj)) e he
+  have hevent := List.all_eq_true.mp (List.all_eq_true.mp h node (List.mem_of_getElem? hj)) e he
+  exact (Bool.and_eq_true_iff.mp hevent).1
 
 private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
