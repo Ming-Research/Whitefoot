@@ -744,23 +744,42 @@ unchanged under it (`6b3a9aced`, run 48128800228).
 | `afterLoop`: `r = &w[1]`, a loop that takes `w`'s last element, then a loop whose head reads `r^` | `StaticValidityIsRefValid` and `FramesAgree`; the read is not defined | from the second round on, a loop head's state held the first round's summary in place of its entering edges' description (`overrideHolders`), so the validity the first loop's summary ended never reached the second loop | `enterHolders`: a head's state reads its entering edges' description in every round, validity meeting over them and the backedges, and joins with it what the header's backedges added [REF-1] |
 | `insideLoop`: `r = &a`, an outer loop holding an inner loop that reads `r^`, then `r = &b` | `FramesAgree` and `HeaderSummaryCovers`, at the inner head | as above: the root `b` the outer summary gained never reached the inner head | as above |
 | `entryLoop`: `walk(p, q)` branches on `p^` at node 0, and its body rebinds `p = &q^` and returns to node 0 | `FramesAgree`, at node 0 | the state on entry to node 0 was the entry state alone, whatever returned to it | the entry state's reference variables are joined with the summary of a header at node 0 as any header's entering description is |
-| `shellOfLinear`: `b = move g.0` with `g: Guard`, a type that lacks drop whose one field has it | `NodropNeverReleased` | `siblingReleases` lists the owner's remaining node last, with the owner's type, and [PROV-7] judges only the parts a consumption leaves; [WIN-3] makes the consumption out of a field the consumption of the whole owner | the statement excepts the last release of a consumption out of a field among the node's operands; `spec/next/` is unchanged, since PROV-7 and WIN-3 admit the program |
+| `shellOfLinear`: `b = move g.0` with `g: Guard`, a type that lacks drop whose one field has it | `NodropNeverReleased` | `siblingReleases` lists the owner's remaining node last, with the owner's type, and [PROV-7] judges only the parts a consumption leaves; [WIN-3] makes the consumption out of a field the consumption of the whole owner | the first correction excepted the last release of a field move because the rules then admitted the program |
 
-The owner then chose, in item 816's question `nodrop-field-move`, to amend
-the specification: a consumption out of a field of an owner whose type is
-declared `nodrop` is to be refused, in an item of its own on main, with the
-compiler, the conformance cases and this model following. Until that lands,
-`spec/next/` admits `shellOfLinear` and `NodropNeverReleased` keeps its
-exception. The amendment does not remove the exception. `shellOfKeeper`
-(`h: Keeper`, a type that lacks drop only because its field 0, a `Ticket`,
-does; `t = move h.0`, then `t` destructured whole) meets every premise that
-judges a program, runs clean, and its node 1 releases the box and then the
-owner's remaining node, of type `Keeper` (commit `59d01483f`, run
-48135538006); that owner is not declared `nodrop`, and the amendment leaves
-the program accepted. After the amendment the exception can be narrowed to
-the remaining node of an owner whose type is not declared `nodrop`, for which
-the type cells must tell a declared `nodrop` from a type that lacks drop
-through a part; the amending item states it.
+In #816 the architect chose for the owner to refuse a field move through
+an explicitly declared `nodrop` owner. The amendment in #936 checks every
+proper prefix of the consumed place [PROV-7, WIN-3]. The declaration check
+is independent of the parts left behind. For a nonempty path the root is
+checked even when the last step cannot be typed. The statement ranges over
+the ownership judgment alone, and `siblingReleases` records the root in
+that case too.
+
+The remaining owner keeps its original type. In `shellOfKeeper`, the
+program moves a `Ticket` out of a `Keeper` and destructures the ticket.
+The run is clean and node 1 releases the box followed by the remaining
+`Keeper` (commit `59d01483f`, run 48135538006). The type lacks drop through
+the ticket alone. Requiring drop for every record would still rule out
+this legal move. The architect chose for the owner to retain the release
+representation and exclude declared `nodrop` even for that last record.
+`TypeCells.dropStatus` distinguishes this declaration from lack of drop
+through an owned part [TYPE-12].
+
+With the old consumption judgment the strengthened predicate failed for
+`shellOfLinear`, `shellOfParcel` and `unresolvedGuard` (commit `61b04f936`,
+run 48972330334). Those three and `nestedGuard` were accepted on
+`528d240f9` (run 48972965054). With the prefix check all four give PROV-7
+at node 1 and then PROV-6 for the binding still live at node 2, while
+`shellOfKeeper` keeps its run, release order and strengthened predicate
+(`5b8cbe4a8`, proof job of run 48972962754).
+
+The compiler remembers the enclosing declaration during member resolution.
+To check the cost of this choice, compare the same pinned Firn program's
+single-thread check time on the base and candidate with `firn-check-time`.
+Compare generated code on the five kernels at each worker count with
+`compute-regression`. A reproducible wall-time increase beyond the declared
+2% resolution with the twin within resolution calls for isolating the cost
+by repeating the comparison without the change before accepting the
+implementation.
 
 What a header's summary holds, and `summaryFuel`, changed with the first
 correction; neither change has an instance among the statements.
@@ -885,9 +904,9 @@ binding, whose type has drop where `scopeExitRejections` gives nothing
 [PROV-7]; and for a consumed operand `useLeaf` gives no rejection only where
 `consumeRejection` gives none, so every type of `leftBehind` has drop, the
 types `siblingReleases` lists before its last are `leftBehind`'s, and its
-last is the excepted owner's node. This is the statement as it stands: the
-specification amendment the owner chose narrows its exception, and the last
-step changes with it.
+last is the remaining owner's node. For that last node use
+`consumeRejection_noDeclaredNodrop`. For every release with drop use
+`TypeCells.declaredNodrop_excludes_drop` to exclude a nodrop declaration.
 
 `HeaderSummaryConverges`:
 Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`

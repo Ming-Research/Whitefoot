@@ -184,7 +184,7 @@ pub(super) struct ElaboratedPlace {
     pub(super) mode: CheckedMode,
     pub(super) expression: CheckedExpression,
     pub(super) resolved: ResolvedPlaceSet,
-    /// [PROV-6] An enclosing declaration that requires whole consumption.
+    /// [PROV-6] The first enclosing nodrop declaration from the root.
     /// Reads and atomic updates use the same place without ending its owner.
     pub(super) nodrop_owner: Option<NominalId>,
     /// [OP-15, MSR-1] the measure a trailing `.len`, `.cap` or
@@ -894,7 +894,9 @@ impl<'unit> Checker<'_, 'unit> {
             let member = self
                 .types
                 .elaborate_place_member(check_context, suffix, place.ty)?;
-            if let PlaceMember::Field { nominal, .. } | PlaceMember::Payload { nominal, .. } = member
+            if place.nodrop_owner.is_none()
+                && let PlaceMember::Field { nominal, .. } | PlaceMember::Payload { nominal, .. } =
+                    member
                 && self.types.nominal(nominal)?.linear
             {
                 place.nodrop_owner = Some(nominal);

@@ -1883,7 +1883,7 @@ pub(super) fn nodrop_projection_repair(kind: LinearValueKind) -> &'static str {
     match kind {
         LinearValueKind::Struct => "destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field",
         LinearValueKind::Enum => "match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm",
-        _ => "move the nodrop value whole into a consuming function provided by its module",
+        _ => "when its module provides a consuming function, move the nodrop value whole into it",
     }
 }
 

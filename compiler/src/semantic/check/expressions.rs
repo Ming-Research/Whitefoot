@@ -1096,12 +1096,8 @@ impl<'unit> Checker<'_, 'unit> {
                 if !copy && !read_out && !fields.is_empty() {
                     self.types
                         .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
-                    self.types.reject_partial_consume(
-                        check_context,
-                        local.ty,
-                        &fields,
-                        use_node,
-                    )?;
+                    self.types
+                        .reject_partial_consume(check_context, local.ty, &fields, node)?;
                 }
                 let residual_drops = if copy || read_out || fields.is_empty() {
                     Vec::new()
