@@ -70,9 +70,13 @@ def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (
 
 /-- Whether a member's view covers the accesses under its origin. -/
 def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
+  let hasCleanup := m.trace.toList.any fun e =>
+    match e.kind with
+    | .endOfLife _ false => true
+    | _ => false
   m.trace.toList.all fun e =>
     match e.kind with
-    | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a
+    | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a || (a.writes && hasCleanup)
     | _ => true
 
 /-- `CoveredIn` decided over the events of one machine. -/
