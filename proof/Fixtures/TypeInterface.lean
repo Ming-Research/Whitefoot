@@ -717,4 +717,68 @@ private def unresolvedEntry (arg : TyW) (shape : List Staged) : Bool :=
   (wrongKinds "FN-3" 3 (cat 15 30) "I" ["type"] ["const"])
 #guard unresolvedEntry (tyP "u8") []
 
+-- The header fixes the number of positions a binding can contribute.
+-- Only B has a complete list that disagrees with its own header.
+private def repeatedBindings : NameScope :=
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  let a := bindingView "A" "I" [tyP "u8"] [] (cat 10 19)
+  let twice (name prev : String) (s : Site) :=
+    bindingView name "I" [tyN prev, tyN prev] [] s
+  let b := twice "B" "A" (cat 20 29)
+  let c := twice "C" "B" (cat 30 39)
+  let d := twice "D" "C" (cat 40 49)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+
+#guard
+  let sc := repeatedBindings
+  shapeReports sc.p sc.d (wrongKinds "FN-3" 3 (cat 20 29) "I" ["type"] ["type", "type"])
+#guard
+  let sc := repeatedBindings
+  ["B", "C", "D"].all fun n =>
+    (elabTy sc none sc.d.site (tyN "Option" [tyN n])).toOption.isNone
+#guard
+  let sc := repeatedBindings
+  (elabTy sc none sc.d.site (tyN "Option" [tyN "A"])).toOption == some (Ty.option Ty.u8)
+#guard
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  let j := ifaceView "J" [] (cat 10 19) [{ name := "T" }, { name := "U" }]
+  let a := bindingView "A" "I" [tyP "u8"] [] (cat 20 29)
+  let b := bindingView "B" "J" [tyN "A", tyN "A"] [] (cat 30 39)
+  let p := constructed [.decl i, .decl j, .decl a, .decl b]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+  shapeReports p b [] && (elabTy sc none b.site (tyN "Result" [tyN "B"])).toOption ==
+    some (Ty.prelude "Result" [Ty.u8, Ty.u8])
+
+-- DIAG-4: an unfinished child supplies no evidence of a missing
+-- argument at the parent. The use of A has the same site in all three.
+private def nestedUse (build : TyW → DeclView) (args : List TyW) (shape : List Staged) : Bool :=
+  let hdr : Sig := { generics := [{ name := "T" }] }
+  let i := ifaceView "I" [] (cat 2 9) hdr.generics
+  let a := bindingView "A" "I" [tyP "u8"] [] (cat 10 19)
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 20 25, header := hdr }
+  let outer := { tag with name := "Outer", site := cat 26 30 }
+  let f := fnView "f" hdr [] (cat 31 36)
+  let item := build (tyN "Tag" [tyN "A" args])
+  let root := if item.constTy.isEmpty then 0 else 1
+  let d := { item with argumentSites := [((root, 2), { argument := cat 48 52 })] }
+  shapeReports (constructed [.decl i, .decl a, .decl tag, .decl outer, .decl f, .decl d]) d shape
+
+private def takingCall (arg : TyW) : DeclView :=
+  fnView "caller" {} [stmt (.call (callW (here "f") (cat 41 56) [] [arg])) (cat 40 57)] (cat 37 39)
+
+private def takingBinding (arg : TyW) : DeclView :=
+  bindingView "B" "I" [arg] [] (cat 37 57)
+
+private def takingConstructor (arg : TyW) : DeclView :=
+  constItem "item" (tyN "Outer" [tyN "Tag" [tyP "u8"]])
+    [.construct (here "Outer") [arg] none []] (cat 37 57)
+
+#guard nestedUse takingCall [[.const { left := .num 2 }]] appliedBinding
+#guard nestedUse takingCall [] []
+#guard nestedUse takingBinding [[.const { left := .num 2 }]] appliedBinding
+#guard nestedUse takingBinding [] []
+#guard nestedUse takingConstructor [[.const { left := .num 2 }]] appliedBinding
+#guard nestedUse takingConstructor [] []
+
 end Kernel.Modules.Fixtures
