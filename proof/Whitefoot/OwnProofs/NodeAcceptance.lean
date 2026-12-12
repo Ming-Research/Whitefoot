@@ -42,7 +42,7 @@ private theorem entries_record {tc : TypeCells Ty} {pr : Nat → Query Ty → Bo
   obtain ⟨hlt, hget⟩ := List.getElem?_eq_some_iff.mp ha
   by_cases hij : i = j
   · subst j
-    simp [List.getElem_set] at hget
+    simp at hget
     subst a
     rw [hn] at he
     exact (congrArg Prod.snd he).trans hrs
@@ -93,7 +93,8 @@ private theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool)
 private theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : Program Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
     (hb : prog[fn]? = some b) : (analyzeBody tc (pr fn) b).rejections = [] := by
-  have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp (Bool.and_eq_true.mp ha).1
+  simp only [accepted, Bool.and_eq_true] at ha
+  have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
   have hf := (List.getElem?_eq_some_iff.mp hb).1
   cases hr : (analyzeBody tc (pr fn) b).rejections with
   | nil => rfl
