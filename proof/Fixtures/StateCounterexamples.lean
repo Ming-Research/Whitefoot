@@ -257,7 +257,7 @@ the ownership and effect rules give. -/
 
 /-- `PlaceApart`, decided: no root of the state but `root` is placed where
 it overlaps `p`. -/
-def apart (st : Cx) (a : ArrivalAt cx) (root : String) (p : Place) : Bool :=
+def apart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) (p : Place) : Bool :=
   st.roots.all fun r => r.1 == root || (a.place r.1).all fun q => !q.overlaps p
 
 namespace SharedPlace
@@ -3235,6 +3235,73 @@ def actual := frameOf cx recorded memo a.entry a.store a.history
 #guard factBad recorded a (val a [])
 
 end EqualExtents
+
+/-! ## An unused range and a write through another parameter
+
+Use the flat array of the relation probes. Its two slots are the whole
+projection in order. The range is supplied directly as in EqualExtents,
+since entryRoots constructs only plain references. Test the whole-root
+comparison for both kinds of capture. The corresponding call and its
+read/write control are overlappingRangeArgs in OwnershipCounterexamples. -/
+
+namespace OverlappingActuals
+
+def slot (i : Nat) := (pl "xs").below [i]
+def capture (isRange : Bool) : Held :=
+  if isRange then .range (pl "xs") [slot 0, slot 1] else .ref (pl "xs")
+def a (isRange : Bool) : ArrivalAt stSetting :=
+  { arrive [("xs", .owned EqualExtents.xs), ("p", capture isRange), ("q", .ref (slot 1))] with
+    place := fun r => if r == "q^" then some (slot 1) else if r == "p^" then some (pl "xs") else some (pl r)
+    history := [rootOf "p", rootOf "q"] }
+def v (isRange : Bool) := witness (a isRange)
+  [("entry p^", EqualExtents.xs), ("entry q^", u 7)] [("&p", capture isRange)]
+def fSig := sig [("p", T.ref (T.arr u64), true), ("q", T.ref u64, true)]
+  [.rel (.cmp .eq (deref "q") (lit 7))]
+def before (isRange : Bool) : St :=
+  let st := stateAtEntry stSetting fSig
+  let ns := st.nodes.map fun m =>
+    if isRange && m.name == "&p" then { m with kind := .val .own } else m
+  ({ st with nodes := ns } : St).perform (.lit "nine" (u 9) u64)
+def act : Act stSetting := .through "&q" [] (.value "nine") "written"
+def after (isRange : Bool) := (before isRange).perform act
+def put (isRange : Bool) := (a isRange).store.put (slot 1) (some (o 9))
+def left (isRange : Bool) : ArrivalAt stSetting :=
+  { a isRange with store := (put isRange).getD (a isRange).store }
+
+#guard (knownPaths stSetting fSig "p").isEmpty
+#guard [false, true].all fun r =>
+  let st := before r
+  let t := after r
+  let m := evalAll stSetting (v r) t
+  let f := pointFrame stSetting t (v r) (left r)
+  st.WellFormed && act.formedIn st && covered st (a r) (v r) &&
+    (modelsProblems st (pointFrame stSetting st (v r) (a r)) (v r)).isEmpty &&
+    (st.targetsOf st.nodes.length "&q").any (fun d => d.root == "q^" && d.path.isEmpty && (v r).holds d.cond) &&
+    placeUnder stSetting st (v r) "q^" [] == some (slot 1) &&
+    sameHeld (contentIn (evalAll stSetting (v r) st) "nine") (some (o 9)) && (put r).isSome &&
+    t.rootVer "p^" == some "entry p^" && t.rootVer "q^" == some "written?0" &&
+    sameHeld (contentIn m "entry p^") (some (.owned EqualExtents.xs)) &&
+    sameHeld (contentIn m "entry q^") (some (o 7)) && sameHeld (contentIn m "written?0") (some (o 9)) &&
+    sameHeld (f.now.get? (pl "xs")) (some (.owned (arrV [3, 9]))) &&
+    sameHeld (f.now.get? (pl "p")) (some (capture r)) &&
+    evalInt setting f (.index (.deref (.entry (n "p"))) (lit 1)) == some 7 &&
+    evalInt setting f (.index (deref "p") (lit 1)) == some 9 &&
+    !apart st (a r) "q^" (slot 1) &&
+    problems t (left r) (v r) == ["the root p^ does not hold the content of its version entry p^"] &&
+    modelsProblems t f (v r) == ["the store at the root p^"]
+
+-- A selection of a field needs the path below the slot. Comparing the
+-- element itself would exclude a write to its other field.
+def pairSlot := slot 1
+def lo := pairSlot.below [0]
+def hi := pairSlot.below [1]
+def pairs := storeOf [("xs", .owned (.agg false 0 (Parts.ofList [none, some (arrV [3, 7])])))]
+#guard pairSlot.overlaps hi && !lo.overlaps hi && hi.overlaps hi
+#guard (pairs.put hi (some (o 9))).any fun s =>
+  sameHeld (pairs.get? lo) (some (o 3)) && sameHeld (s.get? lo) (some (o 3)) &&
+    sameHeld (s.get? hi) (some (o 9)) && !sameHeld (pairs.get? pairSlot) (s.get? pairSlot)
+
+end OverlappingActuals
 
 /-! ## An entry selection whose index depends on a returned field
 

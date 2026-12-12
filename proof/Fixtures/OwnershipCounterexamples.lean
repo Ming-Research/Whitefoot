@@ -3620,6 +3620,33 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
+/-! ### A leaf write inside an unused range argument
+
+The caller passes both slots to p and the second slot to q. Only the
+version of q's referent changes in the callee [STATE-6]. Adding a read
+of that slot through p adds a compared pair to the same call [EFF-5]. -/
+
+def overlappingRangeArgs (readSlot : Bool) : Lowered :=
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3, u 7])))] [1],
+        nd [.call 1 [.ref (at_ "xs" [.range "Array<u64>" 0 2]), .ref (at_ "xs" [.index "Array<u64>" 1])]
+          [at_ "xs" [.index "Array<u64>" 1]] none false] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := (if readSlot then [rowReads "p"] else []) ++ [rowWrites "q"],
+      nodes := [
+        nd (if readSlot then [.read (via "p" [.index "Range<u64>" 1])] else []) [1],
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [2],
+        nd [retUnit] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "xs"))] }
+
+#guard premisesHold (overlappingRangeArgs false)
+#guard realizedThroughout (checkRun (overlappingRangeArgs false))
+#guard rowsMissed (overlappingRangeArgs true) == ["refArgsApart"]
+
 /-! ### An atomic update of a place a reference names
 
 `s = &x`, then `set x = f(move x)`. The analysis judges the update's commit a
