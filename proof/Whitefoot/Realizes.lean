@@ -375,7 +375,9 @@ a creation, a transfer or a branch. A reference variable is not storage
 [REF-1]: no operand is one (`namesRefAsValue`), and no event writes a value
 into one's binding (`Ev.valueWrites`), which TYPE-7 refuses of an assignment
 and the construct table never writes of a binding it initializes or binds.
-Every binding the state holds live on entry to the node is an own-mode
+Each reference formation, including an argument, has the referent step
+in the position resolution replaces, if present (`Ev.referentFormed`). Every binding
+the state holds live on entry to the node is an own-mode
 binding the body declares (`Body.isOwn`): the state's live bindings are
 own-mode bindings in scope [OWN-17], and a name the construct table binds is
 one the source declares. -/

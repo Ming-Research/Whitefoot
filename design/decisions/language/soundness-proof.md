@@ -144,6 +144,10 @@ Part L4's graph keeps a field move's owner free of whole writes until the row's 
 In part L4 a self transfer writes each reference parameter with an ordinary write that records its new binding, leaving claims at unrelated places available.
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
+### decision l4-program-form-limits-referent-steps-at-bindings
+Part L4's program form allows a referent step in a reference binding or a reference argument only as the first step through a reference variable.
+- rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
+
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
 Part L4's frame invariant says each reference parameter's entry target lies outside its activation and each range reference holds distinct slots of its base (`heldWellFormed`).
 - rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.

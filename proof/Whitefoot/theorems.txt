@@ -172,8 +172,8 @@ GotoStepAgrees L4 open
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
-StartAgrees L4 open
-EdgeKeepsAgreement L4 open
+StartAgrees L4 proved startAgrees
+EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 
 # #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
 ExitStackOrigins L4 open
