@@ -687,6 +687,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
 
 /-! ## Combining the events and final scope exit -/
 
+omit [DecidableEq Ty] in
 /-- The exit filters each scope in reverse order. Its input has no
 repetition even between two distinct scopes. -/
 theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)

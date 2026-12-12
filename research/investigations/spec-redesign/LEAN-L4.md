@@ -2152,6 +2152,18 @@ machine's exchange unchanged. A captured list of elements supplies its
 own length. An ordinary call or update ends its row and `argsMatch`
 already checks the actual selection in the output store.
 
+The [entry descriptor comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49016484203/job/150767736250)
+at `ccd119690` kept the preceding bindings but read the last formation's
+descriptor on entry, including in the page length statement and proof.
+Six assertions failed. The check refused the legal empty slice after
+growth, the staged exchange, the page and the first ring element. It
+admitted the empty slice past the new end and the literal slice past
+the new end. The [output descriptor comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49016480074/job/150767724020)
+at `2f965b39b` passed the same fixtures and the proof of
+`RangeLenIsDifference`. Both comparisons checked the range and page
+length equations. The fixtures distinguish which executions meet the
+premises of those equations.
+
 #### A ring index after an exchange
 
 In `indexAfterSwap`, the loop gives `s` the cover `a.**` and the run
