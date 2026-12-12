@@ -74,6 +74,16 @@ warning names the failed step, whose log records the underlying error.
 [Earlier run](https://github.com/Ming-Research/Whitefoot/actions/runs/49003864856) ·
 [Revised run](https://github.com/Ming-Research/Whitefoot/actions/runs/49004048456)
 
+## Filename and job deadline controls
+
+Run the same one-round probe on the old and revised workflows on GitHub-hosted
+runners. Supply a valid details file alongside a filename containing a colon
+in one job. The revision fails this control if the valid file cannot be
+downloaded with its original name and contents or the rejected name gives no
+warning. In a separate job, delay staging past the job deadline after timing
+succeeds. Check whether the timing archive already exists and contains the
+three timing rows. The deadline should still cancel the job.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
