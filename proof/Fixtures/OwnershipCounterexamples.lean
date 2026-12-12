@@ -4628,6 +4628,59 @@ def validTargetDead (L : Lowered) (j : Nat) (x y : String) : Bool × Bool :=
     unformedNodes staleSummary, validTargetDead staleSummary 5 "x" "y", firstUnrealized staleSummary)
   (true, true, [], (true, true), none)
 
+/-- The same loops over boxes, with an assignment through `x^` that opens
+the second body. The machine enters that body once. With `redirect`, the
+assignment's write goes to `y`, a location the header's description of
+`x` holds, instead of the payload `x` names. -/
+def staleWrite (redirect : Bool) : Lowered :=
+  let root := Place.binding ([], 0)
+  let src := (root "e").below [0, 0]
+  let rec move : Row Pt → Row Pt
+    | .read p k => .read p fun h => move (k h)
+    | .consume p k mark => .consume p (fun h => move (k h)) mark
+    | .write p v next => .write (if p == src then root "y" else p) v (move next)
+    | .claim p u k => .claim p u fun h => move (k h)
+    | r => r
+  { prog := [{
+      locals := [("e", "PairEB", .own), ("t", "Box<u64>", .own), ("y", "Box<u64>", .own),
+        ("q", "EB", .ref), ("x", "Box<u64>", .ref)],
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (strct [boxed (u 1)]), lit (strct [boxed (u 2)])]),
+          .formRef "q" (at_ "e" [.field 0]), .init "t" (.leaf (lit (boxed (u 0)))), .formRef "x" (B "t")] [1],
+        nd [.scopeExit [["t"]]] [2],
+        nd [] [4, 3],
+        nd [.formRef "q" (at_ "e" [.field 1])] [] (some 2),
+        nd [.formRef "x" (via "q" [.payload 0 0])] [5],
+        nd [] [6, 8],
+        nd [.assign (via "x") (.leaf (lit (boxed (u 9)))), .scopeExit []] [7],
+        nd [.init "y" (.leaf (lit (boxed (u 5)))), .formRef "x" (B "y"), .formRef "x" (via "q" [.payload 0 0]),
+          .scopeExit [["y"]]] [] (some 5),
+        nd [.scopeExit [["e", "y", "q", "x"]]] [9],
+        nd [retStatus 0] []] }],
+    facts := [(0, .variant (via "q") 0)],
+    patch := if redirect then [((0, 6), move)] else [] }
+
+/-- Whether the row at `pt` leaves the box at `y` with no release of `y`. -/
+def leftAtY (L : Lowered) (pt : Pt) : Bool :=
+  match stepAt L pt with
+  | some (_, f, .ok store _ ctl) =>
+    let y := Place.binding f.act "y"
+    store.get? y == some (.owned (boxed (u 9))) && !ctl.releasedPlaces.any (·.root == y.root)
+  | _ => false
+
+#eval expectEq "the second header of the boxed loops"
+  (accepted cells (staleWrite true).pr (staleWrite true).prog, premisesHold (staleWrite true),
+    unformedNodes (staleWrite true), validTargetDead (staleWrite true) 5 "x" "y")
+  (true, true, [], (true, true))
+#eval expectEq "the frame on entry to the assignment through x^ and its realization"
+  (agreesIn (staleWrite true) (0, 6) (fun _ s => s),
+    ((checkRun (staleWrite true)).of "realizes").contains "function 0 node 6")
+  (true, false)
+#eval expectEq "ownership after the redirected and the ordinary assignment"
+  (rowOwnership (staleWrite true) (0, 6), rowOwnership (staleWrite false) (0, 6),
+    leftAtY (staleWrite true) (0, 6))
+  (some false, some true, true)
+
 /-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
