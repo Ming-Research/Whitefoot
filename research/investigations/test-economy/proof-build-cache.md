@@ -468,3 +468,122 @@ row for item 875 separately. A cold-row overrun is a separate issue.
 Use the existing evidence above for the earlier merges, deleted imports,
 builds from nothing and all-module edits. No change to the proof or budget
 verdict is part of the experiment.
+
+### Restored times and the same-cache comparison
+
+[The hosted probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48962416239/job/150594436520)
+at a92271c40 ran on four processors of an EPYC 9V74. It ran only the build
+stage of the driver, including the cleanup, source record, row choice and
+`run-check.pl`. The step deliberately exited 1 to print its table in the
+engine's failure report. Setup and all three Lake builds exited 0. The
+probe judged each budget record with the event and ref of a push to main.
+
+The restore matched the key saved by edd13ac61. All 281 modules had both
+files and a positive interval. The build to put the cache back at 48dfda044
+took 49.81 s. All 277 modules then had a positive interval. The interval
+of `Select` was 48.629 s both times against the earlier 48 s log. In each
+of setup, ordinary, item 875 and delay, every timed module had a pair and
+the largest absolute differences from Lake's printed times were 0.992,
+0.977, 0.980 and 0.991 s. The interval source passed the two-second test
+on this restore. It requires no change to what a push saves.
+
+Each case used a separate copy preserving the timestamps of that same
+277-module build. The ordinary edit appended
+`theorem replayControl : True := trivial` to `Whitefoot/CarriedProofs.lean`.
+The delayed edit added `#eval IO.sleep 105000` as well. Item 875 used
+e772c0e09. The probe floored each known weight at 1 s and used the median
+of the known intervals of current modules, floored at 1 s, for the eight
+additions (about 1.18 s each). Both controls had complete history.
+
+| Case | Predicted / current | Timed modules | W, rebuild / all (s) | L, rebuild / all (s) | max(W/4, L), rebuild / all (s) | Wall (s) | Old main verdict |
+|---|---|---|---|---|---|---|---|
+| Ordinary | 48 / 277 | 48 | 139.32 / 721.60 | 26.71 / 91.42 | 34.83 / 180.40 | 42.09 | pass |
+| Item 875 | 74 / 285 | 85 | 223.55 / 731.07 | 75.20 / 91.42 | 75.20 / 182.77 | 114.23 | fail |
+| Delay | 48 / 277 | 48 | 139.32 / 721.60 | 26.71 / 91.42 | 34.83 / 180.40 | 146.63 | fail |
+
+The sum alone misses item 875 at 30.6%. Even substituting its largest
+module (48.63 s) for the chain in the combined estimate leaves the same
+30.6%. The chain through the expensive module includes work before and
+after it. The combined estimate puts item 875 at 41.1% and both controls
+at 19.3%. Applying the existing 205 s wide and 75 s narrow cells would
+pass the first two builds and fail the delayed one. These are comparisons
+with the recorded wall times. The probe ran the old classifier.
+
+All predicted names appeared among timed module jobs. Both controls
+matched exactly. The eleven extra jobs in item 875 were `Syntax` and the
+following modules of `Fixtures` — `Chapter6`, `Chapter6Testing`, `GraphReader`,
+`IntVectors`, `ModuleLocality`, `Modules`, `OpCounterexamples`, `OpFactTesting`,
+`Probes` and `Select`. Together they cost 23.95 job seconds. This is the
+kind of difference seen on the earlier merge replays. Adding all eleven
+unconditionally would overcount the controls. The estimate is for choosing
+a row, and Lake still determines what to build.
+
+### Cross-check against main
+
+The push that merged item 875 differed from its earlier probe. In the
+[actual push](https://github.com/Ming-Research/Whitefoot/actions/runs/48962604214/job/150595024459)
+at 4640f1df1 the closure was 78 of 289 on an EPYC 7763 and `Select` took
+70 s. The [preceding push](https://github.com/Ming-Research/Whitefoot/actions/runs/48961890874/job/150592771169)
+at f369dccb2 (item 815) had another expensive closure, without rebuilding
+`Select`. Both pushes passed all six commands and failed the final verdict
+on the cached build alone.
+
+The following is a retrospective calculation, using four processors for
+each estimate. The wall times are observations. The percentages are
+reconstructions from preceding module times, not readings of those jobs'
+initial directories. Each row uses the current revision's import graph and
+its changed Lean files against the first parent. From left to right the
+time shares are W, L and max(W/4, L), each divided by the corresponding
+whole-model value. The last column shows the measured wall time against
+the two existing cells, narrow then wide.
+
+| Push | Predicted / current | Timed | Work | Chain | Combined | Wall / narrow / wide (s) |
+|---|---|---|---|---|---|---|
+| [caa46fce3](https://github.com/Ming-Research/Whitefoot/actions/runs/48563268854/job/149211049122) | 48 / 277 | 59 | 16.7% | 24.9% | 16.7% | 43.10 / 100 / 205 |
+| [edd13ac61](https://github.com/Ming-Research/Whitefoot/actions/runs/48576661626/job/149258902370) | 52 / 281 | 63 | 17.2% | 27.4% | 17.2% | 71.47 / 75 / 205 |
+| f369dccb2 | 90 / 281 | 98 | 41.7% | 78.5% | 41.7% | 101.65 / 75 / 205 |
+| 4640f1df1 | 78 / 289 | 89 | 32.7% | 82.2% | 40.5% | 146.90 / 100 / 235 |
+
+[Module inputs](proof-build-costs-2026-12-12.tsv) are in seconds. A dash
+means no reading. `seed_s` is the probe's per-module weight after setup,
+rounded to milliseconds. The other columns are durations of timed `Built`
+lines matching a Lean module name exactly, for setup, the three trials and
+the named pushes. The probe's summary used unrounded intervals.
+
+To reconstruct the four rows, start with the seed, discarding every module
+timed in setup. Fill those gaps where possible from the 48dfda044 push.
+The remaining seed entries come from the restored edd13ac61 cache and
+none was built in either of the next two pushes after 48dfda044. The cache
+keys in the linked logs connect each push to the next. At each step use
+the median for a missing time as above, then replace just the times that
+push reports, **after** calculating its shares. No trial timing enters the
+reconstruction. It lacks two old module times at caa46fce3, five at
+edd13ac61 including four additions, none at f369dccb2 and only the eight
+additions at 4640f1df1.
+
+### What the comparisons distinguish
+
+The proposed extension keeps a rebuild wide when the count already says
+so, and also uses the wide row when the combined share exceeds a third.
+A build with many jobs that can overlap and a build that must perform
+much of its work in sequence can each be costly. Dividing the total job
+time by available processors accounts for the former. The longest chain
+accounts for the latter. Their maximum avoids charging for both when the
+jobs on the chain already contribute to the sum.
+
+A chain share alone also separates the three trials, but gives up some
+sensitivity. For example, applying the same `CarriedProofs` edit to the
+reconstructed inputs before f369dccb2 gives 34.01 / 98.73 s along the
+chain (34.5%) and 44.00 / 194.96 s combined (22.6%). A largest-module
+share alone also separates the trials, but an edit to
+`WhitefootProof.GenGrows` at that point would take the wide row for a
+four-module closure, at 25.96 / 48.63 s for the largest module and
+29.16 / 194.96 s combined. These two examples are calculations on the
+recorded weights, with no wall-time claim.
+
+The estimate does not identify new expensive proofs before their first
+build. The cached prices mix machines, the restore may lose timestamps,
+and the module graph omits some jobs. The comparison tested a single
+parallelism level. Neither the percentages nor the threshold guarantee a
+wall time as the proof grows. A timing from the build being judged would
+let a slowdown help select its own larger budget.
