@@ -3023,6 +3023,22 @@ def unreachedBelow : Lowered :=
 #eval expectEq "unreachedBelow's frames that do not agree" ((checkRun unreachedBelow).of "FrameAgrees")
   ([] : List String)
 
+/-- The update in `updateRuns` takes the old value of `cell` and then
+`extra`. Pass them in reverse order, keeping the names and destination.
+Both fit the first parameter's type, but only the first came from the
+target [OP-12]. -/
+def swappedUpdateArgs : Lowered :=
+  { updateRuns.low with
+    patch := [((0, 2), patchRow (fun _ v => v) fun ctl =>
+      match ctl with
+      | .call e ((x, a) :: (y, b) :: rest) d r => .call e ((x, b) :: (y, a) :: rest) d r
+      | c => c)] }
+
+#guard premisesHold swappedUpdateArgs
+#guard realizedThroughout (checkRun updateRuns.low)
+#eval expectEq "swappedUpdateArgs' first unrealized step" (firstUnrealized swappedUpdateArgs)
+  (some "function 0 node 2: what it leaves")
+
 /-! ### An atomic update of a place a reference names
 
 `s = &x`, then `set x = f(move x)`. The analysis judges the update's commit a
