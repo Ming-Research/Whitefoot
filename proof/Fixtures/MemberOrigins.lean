@@ -168,6 +168,75 @@ def frozenReads := oneSite [{ accesses := [{ use := .read, place := none }] }, {
 #guard obligationsSoundB pathJudges frozenReads (throughFrozen true) takeAll 2
 #guard !obligationsSoundB pathJudges frozenReads (throughFrozen false) takeAll 2
 
+/-! ## The last reader releases the object [EXEC-2, EXEC-4, SHARE-1] -/
+
+/-- Each reader gets its own handle. With two readers, neither ends the
+object's life running alone. With one reader, its solo run owes cleanup too. -/
+def frozenMembers (both : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
+    fun a => if both then
+        .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2)))
+      else .finish (.goto (0, 2)),
+    fun a => .consume (v a "a") fun h =>
+      if both then .consume (v a "b") fun k =>
+        .finish (.overlap [((1, 0), [("h", h)]), ((1, 0), [("h", k)])] [] (0, 3))
+      else .finish (.overlap [((1, 0), [("h", h)]), ((1, 2), [])] [] (0, 3)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .read (v a "h") (handleOf fun o =>
+      .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 2)),
+    fun a => .write (v a "done") (.owned (u8 1)) (.finish (.ret none)) ]
+]⟩
+
+def readsObject : Member Path' := { accesses := [{ use := .read, place := none }] }
+def twoReaders := oneSite [readsObject, readsObject]
+def objectValue : Place := ⟨.frozen firstObject, []⟩
+def consumedObject : Access := { kind := .consume, place := objectValue }
+
+-- Interleave the first member's private write between the second's end
+-- of life and the release of the frozen value.
+def beforeRelease := afterSteps (frozenMembers true) takeAll
+  [[], [], [], [0], [1], [0], [0], [1], [1], [1], [0]]
+def afterRelease := beforeRelease.bind fun m => stepBy (frozenMembers true) takeAll m [1]
+
+#guard (twoReaders.view [] 0).permits pathJudges
+#guard !(pathJudges).runPermits [readsObject, unresolvedWrite]
+#guard obligationsSoundB pathJudges twoReaders (frozenMembers true) takeAll 2
+#guard beforeRelease.any fun m =>
+  coveredInB twoReaders m && handlesCountedAt m && (m.store.get? objectValue).isSome
+#guard afterRelease.any fun m =>
+  let t := m.trace
+  let j := t.size - 1
+  let death := t.toList.findIdx (·.kind == .endOfLife firstObject false)
+  t[j]? == some ⟨[1], .access consumedObject, [1]⟩ && (m.store.get? objectValue).isNone &&
+    apartB m [0] [1] && !races t && nextAt (frozenMembers true) takeAll m [1] true &&
+    [[0], [1]].all fun y =>
+      let i := t.toList.findIdx fun e =>
+        e.strand == y && e.kind == .access { kind := .read, place := objectValue }
+      let k := t.toList.findIdx fun e => e.strand == y && e.kind == .handleEnd firstObject
+      direct t i k && direct t k death && direct t death j && hb t i j &&
+        (y != [0] || conflict t i j)
+#guard exitOf (run (frozenMembers true) takeAll) == some 0
+
+-- The read view itself never covers consumption. Both the actual prefix
+-- and the solo prefix must account for the machine's release separately.
+#guard afterRelease.any fun m =>
+  !oldCover twoReaders m && !accessCoveredB twoReaders m [1] ⟨[], 0, 1, true⟩ consumedObject
+#guard afterRelease.any (coveredInB twoReaders)
+#guard obligationsSoundB pathJudges frozenReads (frozenMembers false) takeAll 2
+
+-- Keep the program reads, writes and scope releases subject to cover.
+#guard afterRelease.any fun m => !coveredInB frozenReads m
+#guard (afterSteps (lastHandle false true) takeAll [[], [], [0], [0]]).any fun m =>
+  !coveredInB twoReaders m
+#guard beforeRelease.any fun m =>
+  let emit := fun a => coveredInB twoReaders (m.emit [1] [.access a])
+  !coveredInB twoReaders (m.emit [0] [.access consumedObject]) &&
+    !emit { consumedObject with kind := .write } &&
+    !emit { consumedObject with place := { objectValue with path := [0] } } &&
+    !emit { consumedObject with place := v ([], 0) "a" }
+#guard afterRelease.any fun m => !coveredInB twoReaders (m.emit [1] [.access consumedObject])
+
 /-! ## A private mark copy has no program name -/
 
 inductive MarkBody where
