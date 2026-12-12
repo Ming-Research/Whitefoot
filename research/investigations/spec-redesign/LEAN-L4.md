@@ -2346,6 +2346,21 @@ sees `a` and then `b`. The final store is still checked against the last
 binding. Self-tail argument temporaries and transfer copies use the full
 node, since neither has a named formation.
 
+#### Replaced writes through a cover
+
+Does checking each write against its own static location suffice when
+the location is a cover? In `coveredWrites`, node 4 starts with two
+elements of `a` in `cur`. Bind `cur` twice to its own slice `[0..2]`,
+then restore the two elements directly from `a`. Compare the faithful
+row with three changes to the first write alone. Keep only the first
+element, reverse the elements, or change the base under the same anchor.
+The second write should repeat the first selection and the last write
+should restore the original one. Check the facts at node 4 only.
+
+If the record check already rejects the shorter write, the suspected
+omission for a covered re-slice is absent. The same-length comparisons
+test whether the record also preserves order and base [REF-1, REF-4].
+
 #### A slice written directly in an argument
 
 REF-4 includes a call argument. Would the bound still be checked if

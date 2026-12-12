@@ -5288,6 +5288,47 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) 
 #eval expectEq "empty slice beyond end" (shorteningChecks (sliceAfterShortening 2 2 false) 0)
   (some (false, some "function 0 node 4: what it leaves"))
 
+/-- Change only the first range write. The next formation reads the
+reference the machine actually wrote. -/
+def changeFirstRange (change : Place → List Place → Place × List Place) : Row Pt → Row Pt
+  | .read p k => .read p fun h => changeFirstRange change (k h)
+  | .write p (.range b es) next =>
+    let (b', es') := change b es
+    .write p (.range b' es') next
+  | row => row
+
+/-- Re-slice a covered reference twice and then restore it from its
+owner. The final binding cannot distinguish the first two writes. -/
+def coveredWrites (change : Place → List Place → Place × List Place) (valid : Bool) : IO Unit := do
+  let l := sliceAfterShortening 0 2 false
+  let b := l.prog.getD 0 {}
+  let slice : Ev T := .formRange "cur" (via "cur") 0 2
+  let node := nd [slice, slice, .formRange "cur" (B "a") 0 2] [5]
+  let l := { l with
+    prog := [{ b with nodes := b.nodes.set 4 node }]
+    patch := [((0, 4), changeFirstRange change)] }
+  expectEq "covered bindings and node facts"
+    (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4)) true
+  let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
+  let some (c, a, _) := nodeAt? cells l.prog l.pr 0 4 | throw (IO.userError "no formation node")
+  let root := Root.binding f.act "cur"
+  let some (.range base [p, q]) := m.store.root? root | throw (IO.userError "expected two elements")
+  let writes := rows.filterMap fun
+    | .refBind r es (some b) => if r == root then some (b, es) else none
+    | _ => none
+  let first := change base [p, q]
+  expectEq "second slice reads the first write, third restores the input"
+    (writes == [first, first, (base, [p, q])]) true
+  expectEq "same final binding" (boundRefsHeld c id m.store f.act a node.evs store) true
+  expectEq "covered writes and first unrealized step"
+    (refBindsMatch c id m.store f.act a node.evs rows, firstUnrealized l)
+    (if valid then (true, none) else (false, some "function 0 node 4: what it leaves"))
+
+#eval coveredWrites (fun b es => (b, es)) true
+#eval coveredWrites (fun b es => (b, es.take 1)) false
+#eval coveredWrites (fun b es => (b, es.reverse)) false
+#eval coveredWrites (fun b es => (b.below [Layout.slots], es)) false
+
 inductive SliceCall where
   | ordinary | update | tail
 
