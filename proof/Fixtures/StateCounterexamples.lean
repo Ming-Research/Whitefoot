@@ -1388,7 +1388,7 @@ def after : Cx := callContinuation cx st info
 def retWith (ty : T) : RelFrame cx.toRelSetting :=
   returnFrame cx [entryOf "p" ty (.owned (branch 4 6))] (entryOf "result" u64 (o 0)) a.store a.store a.history
 
-#guard info.formedIn st && st.WellFormed
+#guard info.argumentsFormed st && st.WellFormed
 #guard !info.formedIn st
 #guard
   let valid := { info with contract := { info.contract with
@@ -3972,7 +3972,7 @@ def forwardOK (r : Bool) : Bool :=
     else if State.has (after r) x then old.own x
     else some (.owned (arrV [3, 9]))
   let w := { old with own := supply }
-  forwarded.formedIn (after r) && t.sameFormals (after r) &&
+  forwarded.argumentsFormed (after r) && t.sameFormals (after r) &&
     (t.facts.any (·.id == "forward postcondition 0")) &&
     (t.facts.any (·.id == "forward postcondition 1")) &&
     covered t (left r) w

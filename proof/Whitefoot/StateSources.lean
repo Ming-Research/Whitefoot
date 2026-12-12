@@ -825,6 +825,13 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
 
+/-- A carried invariant is rewritten in its own binder frame. Formation
+uses the type of that binder and the declaration's constants. -/
+def carriedFormed (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (ty : σ.Ty)
+    (c : σ.Carried) : Bool :=
+  let (b, s) := σ.carriedClause c
+  (statedFailure σ.toRelSetting { ctx with binder := some (b, ty) } .typeInvariant s).isNone
+
 /-- Each binding and each private referent has a distinct root.
 Only a parameter of reference type can introduce a range projection,
 with one kind and an element type supplied by the signature. -/
@@ -832,7 +839,13 @@ def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
   let names := sig.params.map (·.1)
   let refs := sig.params.filter (·.2.2)
   let privateRoots := refs.map fun p => referentName p.1
-  names == sig.contract.params && decide (names ++ privateRoots).Nodup &&
+  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
+  let clauses := sig.contract.requires.all fun s =>
+    (statedFailure σ.toRelSetting ctx .requirement s).isNone
+  let carried := (invariantPositions σ.toRelSetting sig.ctx).all fun (x, c, k) =>
+    k != .requirement || sig.params.any fun (y, ty, isRef) =>
+      y == x && (if isRef then σ.referent ty else some ty).any fun bt => carriedFormed σ ctx bt c
+  clauses && carried && names == sig.contract.params && decide (names ++ privateRoots).Nodup &&
     !names.contains sig.contract.result &&
     sig.params.all (fun (x, ty, isRef) =>
       (σ.constant x).isNone && (σ.referent ty).isSome == isRef) &&

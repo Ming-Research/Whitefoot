@@ -436,13 +436,21 @@ def Stated.hasUnchanged : Stated → Bool
   | .rel r => r.hasUnchanged
   | .range c => c.guards.any Rel.hasUnchanged || c.concl.any Rel.hasUnchanged
 
+/-- Formation evidence for the clause fed to the checked rewrite.
+A selected postcondition has already undergone L7's simultaneous
+substitution. Its source is the formed clause under the route binders. -/
+def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated) : Prop :=
+  statedFailure σ ctx k s = none ∨
+    (k = .postcondition ∧ ∃ (e : Ensures) (result : String) (ty : σ.Ty),
+      ctx.results = [(result, ty)] ∧ e.formedForMap σ ctx = true ∧ (e.atResult result).1 = s)
+
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
 selection has a separate occurrence for each version. Piece 4 (#897). -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
-    StateLaws σ → statedFailure σ.toRelSetting ctx k s = none →
+    StateLaws σ → MapSource σ.toRelSetting ctx k s →
     s.checkedValues σ m avoid = some body → ReadMapAgrees σ m s f g →
     (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g body)
 

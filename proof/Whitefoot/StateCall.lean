@@ -134,11 +134,30 @@ def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : 
         { name := fun y => if y == binder then some v else none } .call
     | none => st) st
 
-/-- Whether a call is formed in the state before it: each value and
+/-- Check a routed clause where it was written. Replacing its binders
+by payload paths at the call can increase the size of the expression. -/
+def Ensures.formedForMap (σ : RelSetting) (ctx : PlaceCtx σ) (e : Ensures) : Bool :=
+  match e.route with
+  | none => (statedFailure σ ctx .postcondition e.body).isNone
+  | some rt => (routeFailure σ ctx rt).isNone &&
+    (statedFailure σ (routedCtx σ ctx rt) .postcondition e.body).isNone
+
+def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
+  { info.ctx with results := [(info.contract.result, info.resultTy)] }
+
+def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
+  let ctx := info.returnCtx
+  info.contract.ensures.all (Ensures.formedForMap σ.toRelSetting ctx) &&
+    (invariantPositions σ.toRelSetting info.ctx).all fun (x, c, k) =>
+      let ty := if x == info.contract.result then some info.resultTy
+        else (ctx.params.lookup x).bind σ.referent
+      k != .postcondition || ty.any fun bt => carriedFormed σ ctx bt c
+
+/-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
 each of which begins with the call's site. -/
-def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
+def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
   let arg := fun (x : String) (ty : σ.Ty) =>
     let args := if (σ.referent ty).isSome then info.refs else info.values
@@ -160,6 +179,9 @@ def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) :
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
+
+def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
+  info.argumentsFormed st && info.clausesFormed
 
 -- spec CALL-6 f88c91ea213986e4
 /-- The frame a callee's exit is read in from a call: each parameter passed
