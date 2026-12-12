@@ -3382,6 +3382,45 @@ private theorem drop (u : Store) (act : ActId) : BelowView act.2 u (u.dropActiva
     | _ => rfl
   simp only [Store.placeExists, existsRoot, Store.holds, Store.get?, same p.root hp]
 
+/-- Committing an owned result in the resuming activation leaves every
+older root unchanged, including the prefixes used to test existence. -/
+private theorem commit (u : Store) (act : ActId) (name : String) (value : Owned) :
+    BelowView act.2 u (u.setRoot (.binding act name) (some (.owned value))) := by
+  refine ⟨fun _ hr => Store.root?_setRoot_other _ _ (RootBelow.outside hr name), ?_, ?_⟩
+  · intro p hp
+    have same := Store.root?_setRoot_other u (some (.owned value)) (RootBelow.outside hp name)
+    have existsRoot : (u.setRoot (.binding act name) (some (.owned value))).rootExists p.root =
+        u.rootExists p.root := by cases p.root <;> rfl
+    simp only [Store.placeExists, existsRoot, Store.holds, Store.get?, same]
+  · intro a ha x w hm
+    rcases List.mem_cons.mp hm with he | old
+    · have eq : Root.binding a x = .binding act name := congrArg Prod.fst he
+      exact False.elim (RootBelow.outside (r := .binding a x) (act := act) ha name eq)
+    exact (List.mem_filter.mp old).1
+
+/-- Any pending sites removed at this step are outside the activations
+under consideration. In particular a local result cannot fill a hole
+in any value an older frame sees. -/
+private def Outside (n : Nat) (extra : List Place) : Prop :=
+  ∀ d ∈ extra, ¬RootBelow n d.root
+
+private theorem noChange (n : Nat) : Outside n [] := by simp [Outside]
+
+private theorem Outside.exempt {extra : List Place} (he : Outside n extra)
+    {q : Place} (hq : RootBelow n q.root) (holes : List Place) :
+    exemptUnder q (extra ++ holes) = exemptUnder q holes := by
+  induction extra with
+  | nil => rfl
+  | cons d ds ih =>
+    have ne : d.root ≠ q.root := by
+      intro eq
+      exact he d List.mem_cons_self (eq.symm ▸ hq)
+    have hd : q.covers d = false := by simp [Place.covers, ne]
+    have hq' : d.covers q = false := by simp [Place.covers, Ne.symm ne]
+    rw [List.cons_append]
+    exact Eq.trans (by simp [exemptUnder, hd, hq'])
+      (ih fun z hz => he z (List.mem_cons_of_mem _ hz))
+
 private theorem dropRanges (act : ActId) (hw : rangesWellFormed u = true) :
     rangesWellFormed (u.dropActivation act) = true :=
   List.all_eq_true.mpr fun z hz => List.all_eq_true.mp hw z (List.mem_filter.mp hz).1
@@ -3495,25 +3534,26 @@ variable {rt rt' : Root → Option Ty}
   (ht : ∀ r, RootBelow n r → rt' r = rt r)
 
 omit [DecidableEq Ty] in
-private theorem fit {q : Place} (hq : RootBelow n q.root) (tc : TypeCells Ty)
-    (holes : List Place) (t : Ty) :
-    holdsFitExcept tc v t q holes = holdsFitExcept tc u t q holes := by
-  simp only [holdsFitExcept, h.get hq]
+private theorem fit {extra : List Place} (he : Outside n extra)
+    {q : Place} (hq : RootBelow n q.root) (tc : TypeCells Ty) (holes : List Place) (t : Ty) :
+    holdsFitExcept tc v t q holes = holdsFitExcept tc u t q (extra ++ holes) := by
+  simp only [holdsFitExcept, h.get hq, he.exempt hq]
 
 omit [DecidableEq Ty] in
-private theorem selected {sel : Option Sel} (hs : SelectionBelow n sel) (tc : TypeCells Ty)
+private theorem selected {extra : List Place} (he : Outside n extra)
+    {sel : Option Sel} (hs : SelectionBelow n sel) (tc : TypeCells Ty)
     (holes : List Place) (t : Ty) :
-    selFitsExcept tc v holes t sel = selFitsExcept tc u holes t sel := by
+    selFitsExcept tc v holes t sel = selFitsExcept tc u (extra ++ holes) t sel := by
   cases sel with
   | none => rfl
   | some y =>
     cases y with
-    | one q => exact h.fit (q := q) hs tc holes t
+    | one q => exact h.fit he (q := q) hs tc holes t
     | elems b es =>
       simp only [selFitsExcept]
       cases tc.rangeElem? t with
       | none => rfl
-      | some e => exact own_all_congr (fun q hq => h.fit (q := q) (hs.2 q hq) tc holes e)
+      | some e => exact own_all_congr (fun q hq => h.fit he (q := q) (hs.2 q hq) tc holes e)
 
 include ht in
 private theorem typed {q : Place} (hq : RootBelow n q.root) (tc : TypeCells Ty) (t : Ty) :
@@ -3541,14 +3581,15 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
 
 include ha hr in
 omit [DecidableEq Ty] in
-private theorem fits {b : Body Ty} {a : AState Ty} {holes : List Place}
-    (hf : fitsIn tc u b act holes a = true) : fitsIn tc v b act holes a = true := by
-  have same (x : String) := h.fit (q := Place.binding act x) ha tc holes
+private theorem fits {extra : List Place} (outside : Outside n extra)
+    {b : Body Ty} {a : AState Ty} {holes : List Place}
+    (hf : fitsIn tc u b act (extra ++ holes) a = true) : fitsIn tc v b act holes a = true := by
+  have same (x : String) := h.fit outside (q := Place.binding act x) ha tc holes
   have entry (x : String) (t : Ty) :
       selFitsExcept tc v holes t (rootSel v act (.refParam x)) =
-        selFitsExcept tc u holes t (rootSel u act (.refParam x)) := by
+        selFitsExcept tc u (extra ++ holes) t (rootSel u act (.refParam x)) := by
     rw [h.rootSelection ha]
-    exact h.selected (hr.root ha _) tc holes t
+    exact h.selected outside (hr.root ha _) tc holes t
   simp only [fitsIn, temporariesFit, Bool.and_eq_true] at hf ⊢
   refine ⟨⟨?_, ?_⟩, List.all_eq_true.mpr ?_⟩
   · simpa only [liveFit, same] using hf.1.1
@@ -3561,7 +3602,7 @@ private theorem fits {b : Body Ty} {a : AState Ty} {holes : List Place}
     | none => simpa only [hw] using before
     | some w =>
       have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
-      have he := h.selected hs tc holes
+      have he := h.selected outside hs tc holes
       rw [hw] at before
       cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
       | none => simpa only [hi] using before
@@ -3572,8 +3613,8 @@ private theorem fits {b : Body Ty} {a : AState Ty} {holes : List Place}
 
 include ha in
 omit [DecidableEq Ty] in
-private theorem owners {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
-    (ho : ownersLive u b act holes releasing a = true) :
+private theorem owners {extra : List Place} {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
+    (ho : ownersLive u b act (extra ++ holes) releasing a = true) :
     ownersLive v b act holes releasing a = true := by
   simp only [ownersLive, Bool.and_eq_true, List.all_eq_true] at ho ⊢
   constructor
@@ -3581,7 +3622,7 @@ private theorem owners {b : Body Ty} {a : AState Ty} {holes releasing : List Pla
     obtain ⟨x, rfl, hx⟩ := h.activation ha hm
     simpa only [h.binding ha] using ho.1 _ hx
   · intro q hq
-    have before := ho.2 q hq
+    have before := ho.2 q (List.mem_append.mpr (.inr hq))
     cases he : q.root with
     | binding a x =>
       by_cases eq : a = act
@@ -3593,15 +3634,16 @@ private theorem owners {b : Body Ty} {a : AState Ty} {holes releasing : List Pla
     | _ => rfl
 
 include ha hr ht in
-private theorem frame {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
+private theorem frame {extra : List Place} (outside : Outside n extra)
+    {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
     {tr tr' : History} (hv : KeepsHeldValid n u tr tr')
     (hw : rangesWellFormed v = true)
-    (hag : frameAgrees tc val u tr rt b act holes releasing a = true) :
+    (hag : frameAgrees tc val u tr rt b act (extra ++ holes) releasing a = true) :
     frameAgrees tc val v tr' rt' b act holes releasing a = true := by
   have old := hag
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at old ⊢
   obtain ⟨⟨⟨hf, ho⟩, ⟨⟨hap, hty⟩, hp, _⟩⟩, _⟩ := old
-  refine ⟨⟨⟨h.fits ha hr hf, h.owners ha ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
+  refine ⟨⟨⟨h.fits ha hr outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
   · simpa only [refsTyped, entriesTyped, holderTyped, h.bindingType ha hr ht] using hty
@@ -3618,7 +3660,7 @@ private theorem frame {b : Body Ty} {a : AState Ty} {holes releasing : List Plac
         rw [h.existsAt q (targets.1 q hq)]
         exact List.all_eq_true.mp he q hq
       have hf' : heldFits tc v holes b g.name w = true := by
-        simpa only [heldFits, h.selected hs tc holes] using hfit
+        simpa only [heldFits, h.selected outside hs tc holes] using hfit
       simp only [Option.isSome_none, Bool.false_or, h.binding ha, hx, hts,
         h.location ha hr, hl, he', hv (.binding act g.name) ha w ts hx hts ht0, hf', Bool.true_and]
 
@@ -3629,10 +3671,12 @@ private theorem writes (b : Body Ty) :
   simp only [writeEntryPlaces, heldTargets, h.binding ha]
 
 include ha in
-private theorem waits {above : ActId} (hab : above.2 < n) (tc : TypeCells Ty) (prog : Program Ty)
+private theorem waits {above : ActId}
+    (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
+    (tc : TypeCells Ty) (prog : Program Ty)
     (pr : Nat → Nat → Query Ty → Bool) (fn j fa : Nat) :
     waitsHeld tc prog pr v fn j act fa above = waitsHeld tc prog pr u fn j act fa above := by
-  simp only [waitsHeld, coverHeld, protectHeld, liveHeld, h.writes ha, h.writes hab, h.binding ha]
+  simp only [waitsHeld, coverHeld, protectHeld, liveHeld, h.writes ha, hab, h.binding ha]
 
 end BelowView
 
@@ -4757,37 +4801,40 @@ private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' fra
 
 omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
-call link when it stays in the same function. The lower frames keep
-their pending destinations and the valuation used for the row. -/
+call link when it stays in the same function. The link reads only its entry writes.
+A local result can leave the list of pending sites at the same time. -/
 private theorem BelowView.suspended {x y : Machine P} {n : Nat}
     {before after : List (Frame P)} (view : BelowView n x.store y.store)
     (hr : EarlierRefs n x.store) (ht : ∀ r, RootBelow n r → R.rootTy after r = R.rootTy before r)
     (hv : KeepsHeldValid n x.store x.trace y.trace)
     (hw : rangesWellFormed y.store = true)
     {above next : Frame P} {holes : List Place}
-    (ha : above.act.2 < n) (hs : ∀ z ∈ fs, z.act.2 < n)
+    {extra : List Place} (outside : BelowView.Outside n extra)
+    (writes : ∀ b : Body Ty, writeEntryPlaces y.store b above.act = writeEntryPlaces x.store b above.act)
+    (hs : ∀ z ∈ fs, z.act.2 < n)
     (hact : next.act = above.act) (hd : next.dest = above.dest)
     (hfn : (R.nodeOf next.point).map Prod.fst = (R.nodeOf above.point).map Prod.fst)
-    (old : (R.valuedAt m).SuspendedAgree x before holes above fs) :
+    (old : (R.valuedAt m).SuspendedAgree x before (extra ++ holes) above fs) :
     (R.valuedAt m).SuspendedAgree y after holes next fs := by
   induction fs generalizing above next holes with
   | nil => trivial
   | cons z zs ih =>
     rw [Realized.SuspendedAgree] at old ⊢
     rw [hd]
+    rw [List.append_assoc] at old
     obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, ja, hg, hab, hwait⟩, tail⟩ := old
     have hz := hs z List.mem_cons_self
     refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ?_⟩
-    · exact view.frame hz hr ht hv hw hf
+    · exact view.frame hz hr ht outside hv hw hf
     · change R.nodeOf above.point = some (fa, ja) at hab
       rw [hab, Option.map_some] at hfn
       obtain ⟨⟨fa', ja'⟩, hn', eq⟩ := Option.map_eq_some_iff.mp hfn
       change fa' = fa at eq
       subst fa'
       refine ⟨fg, k, fa, ja', hg, hn', ?_⟩
-      rw [hact, view.waits hz ha]
+      rw [hact, view.waits hz writes]
       exact hwait
-    · exact ih hz (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
+    · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.
 Realization at the reached machine supplies it before judging that row. -/
@@ -5023,13 +5070,14 @@ private theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (Str
     intro z hz
     exact hlt z (by rw [hs]; exact List.mem_cons_of_mem _ hz)
   apply h.callVal (g := caller) hs hk hb hu rfl callee hi head
-  · apply view.frame hfa href ht hv ranges
+  · apply view.frame hfa href ht (BelowView.noChange _) hv ranges
     rw [hrow]
     exact hag
   · refine ⟨fn, k, fa, 0, hk, hen, ?_⟩
     rw [hst]
     exact waits
-  · refine view.suspended (R := R) href ht hv ranges (above := f) hfa hfs rfl rfl ?_
+  · refine view.suspended (R := R) href ht hv ranges (above := f) (BelowView.noChange _)
+      (view.writes hfa) hfs rfl rfl ?_
       (h.waitingAfterRow hw hp hm hs hr)
     change (R.nodeOf resume).map Prod.fst = (R.nodeOf f.point).map Prod.fst
     rw [hk, hfn]
@@ -5079,8 +5127,9 @@ private theorem Realized.StepFrom.afterDrop {r : Option Owned} {y : Machine P}
       exact hf.1.2.2.2
     rw [hstore, ← hrow]
     exact BelowView.dropRanges f.act before
-  refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty valid ranges hf⟩, ?_⟩
-  exact view.suspended (R := R) (above := g) (next := g) closed ty valid ranges middle
+  refine ⟨⟨fn, j, b, a, hn, hb, hu, view.frame middle closed ty (BelowView.noChange _) valid ranges hf⟩, ?_⟩
+  exact view.suspended (R := R) (above := g) (next := g) closed ty valid ranges
+    (BelowView.noChange _) (view.writes middle)
     (fun z hz => older z (List.mem_cons_of_mem _ hz)) rfl rfl rfl tail
 
 /-- A lifecycle write of an owned result changes the store by a single
@@ -5158,6 +5207,118 @@ private theorem Realized.StepFrom.returnControl {r : Option Owned} (h : R.StepFr
         .inr ⟨d, v, rfl, rfl, hput, ?_, fn, j, t, hn, hfit, hsite⟩⟩
       exact ht.trans (emit_trace_store ended dropped st.id _)
     · cases hc
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The result and the argument temporaries have different names.
+Consequently a local commit preserves both sources of entry writes. -/
+private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned)
+    (user : machineName name = false) (b : Body Ty) :
+    writeEntryPlaces (u.setRoot (.binding act name) (some (.owned v))) b act =
+      writeEntryPlaces u b act := by
+  have same (x : String) (hx : machineName x = true) :
+      (u.setRoot (.binding act name) (some (.owned v))).root? (.binding act x) =
+        u.root? (.binding act x) := by
+    apply Store.root?_setRoot_other
+    intro eq
+    cases eq
+    simp [user] at hx
+  have entry (x : String) := same _ (Creation.entry_machine x)
+  have arg (i : Nat) := same _ (Creation.argument_machine i)
+  unfold writeEntryPlaces
+  apply congrArg (fun k : RowEntry → List Place => b.row.flatMap k)
+  funext e
+  cases b.params.findIdx? (·.1 == e.path.param) with
+  | none => simp [heldTargets, entry]
+  | some i => simp [heldTargets, entry, arg]
+
+/-- A return writes an owned value. Even for a nested target, the
+binding that changes therefore holds an owned value afterwards. -/
+private theorem resultRoot {u v : Store} {d : Place} {w : Owned}
+    (put : u.put d (some (.owned w)) = some v) :
+    ∃ z, v = u.setRoot d.root (some (.owned z)) := by
+  simp only [Store.put] at put
+  split at put
+  · exact ⟨w, (Option.some.inj put).symm⟩
+  · split at put
+    all_goals first
+      | (cases put; done)
+      | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
+
+omit [Code C P] [DecidableEq Ty] in
+private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d : Place}
+    (hr : EarlierRefs n u) (hd : ¬RootBelow n d.root)
+    (view : BelowView n u m'.store) (safe : Creation.Safe m')
+    (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a⟩) :
+    KeepsHeldValid n u tr m'.trace := by
+  intro r below w ts hw targets valid
+  obtain ⟨i, last⟩ := recordedHolder safe ((view.root r below).trans hw) targets
+  rw [ht] at last ⊢
+  simp only [Creation.last_push, Creation.written] at last
+  have bound := (selection_targets targets).mp (hr _ (ov_root?_mem hw) below)
+  have other (q : Place) (hq : RootBelow n q.root) : q.root ≠ d.root := by
+    intro eq
+    exact hd (eq ▸ hq)
+  exact Creation.write_valid last valid (fun q hq => .inl (other q (bound.1 q hq)))
+    (fun q hq => other q (bound.2 q hq)) s a
+
+/-- A return to a binding of the caller, or to a part of that binding,
+discharges the pending destination throughout the older stack. Earlier
+activations cannot refer into the caller, even through a range base. -/
+private theorem Realized.StepFrom.localReturnBelow {r : Option Owned} {d : Place} {name : String}
+    (h : R.StepFrom m s st m') (hw : SuspendedFramesAgree)
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: g :: fs)
+    (hr : R.result m st f = .ok store evs (.ret r)) (hd : f.dest = some d)
+    (root : d.root = .binding g.act name) (user : machineName name = false) :
+    (R.valuedAt m).SuspendedAgree m' (g :: fs) [] g fs := by
+  obtain ⟨_, control⟩ := h.returnControl hp hm hs hr
+  rcases control with ⟨discard, _⟩ | ⟨q, v, hq, _, put, trace, _⟩
+  · rw [hd] at discard
+    cases discard
+  have eq := Option.some.inj (hq.symm.trans hd)
+  subst q
+  let ended := (m.afterRow st.id store evs).emit st.id (activationEnd store f.act)
+  let x := { ended with store := store.dropActivation f.act }
+  obtain ⟨head, tail⟩ := h.afterDrop (y := x) hw hp hm hs hr rfl rfl
+  rw [hd] at tail
+  obtain ⟨z, commit⟩ := resultRoot put
+  rw [root] at commit
+  have view : BelowView g.act.2 x.store m'.store := by
+    rw [commit]
+    exact BelowView.commit _ _ _ _
+  have ranges : rangesWellFormed m'.store = true := by
+    obtain ⟨_, _, _, _, _, _, _, hf⟩ := head
+    simp only [frameAgrees, Bool.and_eq_true] at hf
+    rw [commit]
+    exact (Bool.and_eq_true_iff.mp (Creation.held_set (.binding g.act name) z hf.1.2.2)).2
+  have earlier : EarlierRefs g.act.2 x.store := by
+    have cut := (h.rowBound hp hm hs hr).1.earlier g.act.2
+      (by rw [hs]; simp [frameCuts])
+    exact fun p mem => cut p (List.mem_filter.mp mem).1
+  have away : ¬RootBelow g.act.2 d.root := by
+    rw [root]
+    exact Nat.lt_irrefl _
+  have safe := Creation.safe_reached h.1.1 (Creation.origins (R := R) h.1.1)
+    (h.1.2.2.1.tail h.2.2.2)
+  have valid : KeepsHeldValid g.act.2 x.store x.trace m'.trace := by
+    apply earlier.writeValid away view safe st.id (ended.originOf st.id)
+    have recOn : ended.record = true := by
+      simp [ended, Machine.emit, afterRow_record h.2.1.1]
+    rw [trace]
+    change (ended.emit st.id [Creation.written d]).trace =
+      ended.trace.push ⟨st.id, Creation.written d, ended.originOf st.id⟩
+    simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
+    simp
+  obtain ⟨_, _, _, stack⟩ := h.1.stack h.2.2.1
+  simp only [hs, StackBelow] at stack
+  have outside : BelowView.Outside g.act.2 [d] := by
+    intro p hmem
+    obtain rfl := List.mem_singleton.mp hmem
+    exact away
+  refine view.suspended (R := R) (x := x) (y := m') (before := g :: fs) (above := g) (next := g)
+    earlier (fun _ _ => rfl) valid ranges outside ?_ (StackBelow.lt stack.2.2.2.2.2.2)
+    rfl rfl rfl tail
+  rw [commit]
+  exact localWrites _ _ _ _ user
 
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
