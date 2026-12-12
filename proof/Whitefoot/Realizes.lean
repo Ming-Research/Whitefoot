@@ -1100,8 +1100,8 @@ value the step itself read or consumed, written unchanged, as a transfer
 moves an argument into a parameter [FN-10]. A step of another node writes
 no reference it read: a tail call passes the reference its argument's place
 names, not another its node read. Static locations are concretized in the
-store before the step. `boundRefsHeld` checks the actual selections in
-binding order. -/
+store before the step. `bindingPrefix` checks each named write against
+its captured selection and `boundRefsHeld` checks the final store. -/
 def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (base : Option Place) : Bool :=
   match r with
@@ -1129,16 +1129,29 @@ def refBindMatches (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st
         tail || copied)
   | _ => false
 
-/-- Pair a named write with the next binder in source order. The index is
-the length of the event prefix through that binder, so `boundTargets` reads
-its locations even if the same name is rebound later. Argument temporaries
-and transfer copies have no named formation and use the whole node. -/
-def bindingPrefix (evs : List (Ev Ty)) (pending : List (String × Nat)) :
-    Root → Option (Nat × List (String × Nat))
+/-- A named formation awaiting its write. The prefix length includes the
+event that captured the selection, so `boundTargets` reads its locations
+even if the same name is rebound later. -/
+structure PendingRef where
+  name : String
+  through : Nat
+  selection : Option Sel
+
+/-- A cover alone cannot distinguish different selections beneath its
+anchor. Match the place or the range's base and ordered elements [REF-1,
+REF-4] before consuming the binder. Argument temporaries and transfer
+copies have no named formation and use the whole node. -/
+def bindingPrefix (evs : List (Ev Ty)) (pending : List PendingRef)
+    (ts : List Place) (base : Option Place) : Root → Option (Nat × List PendingRef)
   | .binding _ x =>
     if evs.any (fun e => e.boundRefs.contains x) then
       match pending with
-      | (y, n) :: rest => if x == y then some (n, rest) else none
+      | w :: rest =>
+        let selected := match w.selection with
+          | some (.one p) => ts == [p] && base.isNone
+          | some (.elems b es) => ts == es && base == some b
+          | none => false
+        if x == w.name && selected then some (w.through, rest) else none
       | [] => none
     else some (evs.length, pending)
   | _ => none
@@ -1146,22 +1159,15 @@ def bindingPrefix (evs : List (Ev Ty)) (pending : List (String × Nat)) :
 /-- Each named formation must have its own record, including one whose
 result a later write replaces. Access records do not consume binders. -/
 def refWritesMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (accs : List Access) : List (String × Nat) → List RowEvent → Bool
+    (evs : List (Ev Ty)) (accs : List Access) : List PendingRef → List RowEvent → Bool
   | pending, [] => pending.isEmpty
   | pending, .access _ _ :: rows => refWritesMatch c val st act st0 evs accs pending rows
   | pending, .refBind r ts base :: rows =>
-    match bindingPrefix evs pending r with
+    match bindingPrefix evs pending ts base r with
     | none => false
     | some (n, rest) =>
       refBindMatches c val st act st0 (evs.take n) accs r ts base &&
         refWritesMatch c val st act st0 evs accs rest rows
-
-/-- Match the references written into whole roots in order [REF-1].
-All payload binders of one selection share its post-event state. -/
-def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
-  let pending := evs.zipIdx.flatMap fun (e, i) => e.boundRefs.map fun x => (x, i + 1)
-  refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending rows
 
 /-- The selection a reference holds: its place, or its base and elements. -/
 def Held.sel? : Held → Option Sel
@@ -1222,14 +1228,28 @@ def resolveFormation (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) : RPlace Ty → Option Sel :=
   resolvePlaceWith (formationStep c.tc val st) c.body st act refs
 
-/-- Capture each binding in source order [REF-1]. All payload binders of
-one selection read the same earlier bindings. A later rebinding leaves
-the selections already captured through that name unchanged. -/
+/-- Capture one event's bindings in source order [REF-1]. All payload
+binders of one selection read the same earlier bindings. -/
+def eventRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (e : Ev Ty) : List (String × Option Sel) :=
+  let resolveAtEvent := resolveFormation c val st act refs
+  e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)
+
+/-- Later rebindings shadow the name and leave earlier selections intact. -/
 def formedRefs (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List (Ev Ty)) :
     List (String × Option Sel) :=
-  evs.foldl (fun refs e =>
-    let resolveAtEvent := resolveFormation c val st act refs
-    (e.boundRefs.map fun x => (x, (e.formedPlace c x).bind resolveAtEvent)) ++ refs) []
+  evs.foldl (fun refs e => eventRefs c val st act refs e ++ refs) []
+
+/-- Match writes to whole roots in order [REF-1]. Keep earlier selections
+for resolution and queue each binding with its own selection for the row.
+All payload binders of one selection share its post-event state. -/
+def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
+  let bindings : List (String × Option Sel) × List PendingRef :=
+    evs.zipIdx.foldl (fun (refs, prev) (e, i) =>
+      let bs := eventRefs c val st act refs e
+      (bs ++ refs, bs.foldl (fun ws (x, sel) => ⟨x, i + 1, sel⟩ :: ws) prev)) ([], [])
+  refWritesMatch c val st act st0 evs (RowEvent.accesses rows) bindings.2.reverse rows
 
 /-- Resolve a base just before the last formation, using the bindings
 captured by the preceding events. -/

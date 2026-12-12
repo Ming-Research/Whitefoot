@@ -500,7 +500,7 @@ theorem refBindsMatch_record {c : Ctx Ty} {val : Valuation} {st : Store} {act : 
     {r : Root} {ts : List Place} {base : Option Place}
     (h : refBindsMatch c val st act st0 evs rows = true) (hm : RowEvent.refBind r ts base ∈ rows) :
     ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true := by
-  suffices ∀ (xs : List RowEvent) (pending : List (String × Nat)),
+  suffices ∀ (xs : List RowEvent) (pending : List PendingRef),
       refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending xs = true →
       RowEvent.refBind r ts base ∈ xs →
       ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true by
