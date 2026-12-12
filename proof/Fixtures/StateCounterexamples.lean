@@ -3052,7 +3052,9 @@ namespace UnchangedBits
 
 def scalar := T.pair
 def rel : RelSetting :=
-  { RelProbe.setting with field := fun _ _ => none, carries := fun _ => [],
+  { RelProbe.setting with
+    field := fun _ _ => none
+    carries := fun _ => []
     isEquality := fun t => t != scalar && tEquality t }
 def typed : Owned → T → Bool
   | .float 32 b, .pair => decide (b < 2 ^ 32)
@@ -3064,8 +3066,10 @@ def bits (b : Nat) : Owned := .float 32 b
 def post : Stated := .rel (.unchanged (deref "p"))
 def ctx : PlaceCtx rel := { params := [("p", T.ref scalar)], written := ["p"] }
 def info : CallInfo cfg :=
-  { callee := "keep", contract := { params := ["p"], result := "out", requires := [],
-      ensures := [{ route := none, body := post }] },
+  { callee := "keep"
+    contract :=
+      { params := ["p"], result := "out", requires := []
+        ensures := [{ route := none, body := post }] }
     values := [], refs := [("p", "r")], result := "ret", resultTy := u64, ctx, site := "call" }
 def before : State cfg :=
   ({} : State cfg).applyAll [.lit "zero" (bits 0) scalar, .declare "x" "x" "zero" "x0",
@@ -3083,7 +3087,8 @@ def v (b : Nat) : SValuation :=
     place := (a b).place, took := (a b).took }
 def failures (b : Nat) := (checkCovers cfg after (a b) (v b) (fun _ => "")).problems
 
-#guard !rel.isEquality scalar && (statedFailure rel ctx .postcondition post).isNone
+#guard !rel.isEquality scalar
+#guard (statedFailure rel ctx .postcondition post).isNone
 #guard before.WellFormed && info.formedIn before && after.WellFormed
 #guard (checkCovers cfg before (a 0) (v 0) (fun _ => "")).problems.isEmpty
 #guard (bits 0).same (bits 0) && !eqValue (bits 0) (bits 0)
@@ -3104,9 +3109,10 @@ namespace EarlierBinder
 
 def elem : Term := .index (n "xs") (n "i")
 def body (endI : Int) : Stated :=
-  .range { name := "bounds",
-    binders := [{ var := "i", lo := lit 0, hi := lit endI }, { var := "j", lo := lit 0, hi := elem }],
-    guards := [], concl := [.cmp .le (lit 0) (n "j")] }
+  .range
+    { name := "bounds"
+      binders := [{ var := "i", lo := lit 0, hi := lit endI }, { var := "j", lo := lit 0, hi := elem }]
+      guards := [], concl := [.cmp .le (lit 0) (n "j")] }
 def rt : Route := { result := none, variant := "Branch", binds := [{ field := "t", bound := "xs" }] }
 def contract (route : Option Route) : Contract :=
   { params := if route.isSome then [] else ["xs"], result := "out", requires := [],
@@ -3131,7 +3137,8 @@ def ordinary : RelFrame cx.toRelSetting :=
 
 -- Here the field t of Branch is an array.
 def rel : RelSetting :=
-  { RelProbe.setting with payloadField := fun ty variant field =>
+  { RelProbe.setting with
+    payloadField := fun ty variant field =>
       if ty == T.insn && variant == "Branch" && field == "t" then some (0, T.arr u64)
       else tPayloadField ty variant field }
 def cfg : StateSetting := { cx with toRelSetting := rel }
@@ -3159,8 +3166,9 @@ namespace ExitRootRoles
 
 def fSig (x : String) : EntrySig stSetting :=
   { fn := "f", params := [(x, u64, false)], ctx := {},
-    contract := { params := [x], result := "out", requires := [],
-      ensures := [{ route := some OnRoute.rRoute, body := OnRoute.rBody }] } }
+    contract :=
+      { params := [x], result := "out", requires := []
+        ensures := [{ route := some OnRoute.rRoute, body := OnRoute.rBody }] } }
 def st (x : String) : St := (stateAtEntry stSetting (fSig x)).addValue "ret" .own T.insn
 def a (x : String) := arrive [(x, o 3)]
 def v (x : String) := witness (a x) [(entryVerName x, u 3)] [("ret", .owned (branch 4 6))]
@@ -3168,7 +3176,8 @@ def ordinary (x : String) :=
   returnFrame stSetting [entryOf x u64 (o 3)] (entryOf "out" T.insn (.owned (branch 4 6)))
     (a x).entry (a x).store []
 def selected (x : String) : RelFrame stSetting.toRelSetting :=
-  { ordinary x with roots := (ordinary x).roots ++ [entryOf "bt" u64 (o 4), entryOf "bc" u64 (o 6)] }
+  { ordinary x with
+    roots := List.append (ordinary x).roots [entryOf "bt" u64 (o 4), entryOf "bc" u64 (o 6)] }
 def view (x : String) := exitView (fSig x) (st x) "ret"
 def routed (x : String) := exitState (fSig x) (st x) "ret" (.routed 0 1 OnRoute.rBody)
 def reads (x : String) (s : St) (y : String) (h : Held) : Bool :=
