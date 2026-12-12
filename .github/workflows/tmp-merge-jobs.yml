@@ -3,7 +3,6 @@ name: tmp-merge-jobs
 on:
   push:
     branches: ['work-*', 'wf-try/work-*/call/*']
-    paths: ['.github/workflows/tmp-merge-jobs.yml']
 permissions:
   contents: read
 env:
