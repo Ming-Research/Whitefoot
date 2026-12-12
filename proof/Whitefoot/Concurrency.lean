@@ -150,7 +150,7 @@ strand's pending steps. Its next event consumes the object's root. Other
 strands may run between the two events [EXEC-2, EXEC-4, STOR-8]. -/
 def Machine.objectReleaseAt {P : Type} (m : Machine P) (i : Nat) : Bool :=
   match m.trace[i]? with
-  | some ⟨s, .access ⟨.consume, p, false, _⟩, origin⟩ =>
+  | some ⟨s, .access ⟨.consume, p, false, false⟩, origin⟩ =>
     (m.cleanupObject? p).any fun o =>
       ((m.trace.toList.take i).reverse.find? (·.strand == s)) ==
         some ⟨s, .endOfLife o false, origin⟩
@@ -506,8 +506,8 @@ def Row.checkCopyNames {P : Type} : Row P → Row P
   | .read p k =>
     if p.outsideCopies then .read p (fun h => Row.checkCopyNames (k h))
     else .outside "read names a copy"
-  | .consume p k _ =>
-    if p.outsideCopies then .consume p (fun h => Row.checkCopyNames (k h))
+  | .consume p k updateTarget =>
+    if p.outsideCopies then .consume p (fun h => Row.checkCopyNames (k h)) updateTarget
     else .outside "consumption names a copy"
   | .write p h next =>
     if p.outsideCopies && h.places.all Place.outsideCopies then

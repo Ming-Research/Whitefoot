@@ -85,10 +85,14 @@ statements then took, and section 3 gives the corrections.
   `emptyCell`, which `CellsLawfulIn` excludes by asking that a listed cell
   hold a value of its type where the site is reached, and `heapAccumulate`,
   which the correction of `markRelease` removes.
-- `ChapterTwelveRaceFree`: a start may pass a copy of a handle that no share
-  counted; the starter then ends the object's life while the started context
-  reads its value. Instance `uncountedStart`; the count of handles on the
-  store (`HandlesCountedIn`) excludes it.
+- `ChapterTwelveRaceFree` needs the count of handles on the store
+  (`HandlesCountedIn`). In `uncountedStart` the starter gives a copy of a
+  handle to a context without a share. The store then holds two handles
+  and the object counts one. In `readBeforeEnd` the context reads the
+  value while the handle is live. Every prefix passes the source checks
+  but the read races with the starter's release. In other schedules
+  the context can read after the count reaches zero and before the
+  release. Those steps also fail `FrozenSources` (section 4).
 - `PermissionKeepsInOrder` (b) and the two statements after it compare an
   execution of the taken choice with one that overlaps nothing; a step of a
   strand outside the site that conflicts with two members' accesses (possible
@@ -124,7 +128,8 @@ separate step to release the object after the last handle ends. STOR-8
 gives that release no effect entry. `Machine.objectReleaseAt` checks the
 event at its index. The strand's immediately preceding event must be
 `endOfLife o false` at the same origin, and the event must consume exactly
-the root of that dead object with zero handles. Other strands can run in
+the root of that dead object with zero handles. A claim or an in-place
+update's marked take cannot be a release. Other strands can run in
 between. This follows the pending queue in `Interpreter.lean`'s `pendingStep` and
 the release that `endOfLife` in `Objects.lean` puts first. The release of
 the binding that held the handle still needs ordinary cover.
