@@ -950,6 +950,34 @@ def dangling := st.setRoot (State.constRootName "N") "missing"
 #guard !again.formedIn aliased
 #guard !again.formedIn dangling
 
+-- A base version may already exist in the union of two arms, even
+-- if the join did not keep the root. It must have the declared type.
+def retained (ty : T) := st.addNode "K N" (.ver .base) ty
+def spurious := st.addNode (entryVerName (State.constRootName "N")) (.ver .base) u64
+
+#guard again.formedIn (retained u64)
+#guard !again.formedIn (retained u8)
+#guard spurious.WellFormed && covers spurious aN v && contentBad (spurious.perform again) aN v
+#guard !again.formedIn spurious
+
+example : ActTaken cx st other aN aN (.constant "x" "N") := by
+  refine ⟨rfl, ?_, pl (State.constRootName "N"), o 8, rfl, rfl, ?_⟩
+  · intro node hn _
+    change node ∈ ([⟨"x", .val (.read "K N" []), u64⟩,
+      ⟨"K N", .ver .base, u64⟩] : List (SNode cx)) at hn
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl
+    all_goals
+      refine ⟨rfl, ?_⟩
+      intro h he
+      change some (o 7) = some h at he
+      cases he
+      rfl
+  · intro ty z hz
+    change some (u64, some (8 : Int)) = some (ty, some z) at hz
+    cases hz
+    exact ⟨64, false, rfl⟩
+
 end ConstantRoot
 
 /-! ## SourceFactsHold: a binding placed where another root is
