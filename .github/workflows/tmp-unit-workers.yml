@@ -1,0 +1,167 @@
+# Temporary comparison for #851, removed after timing the unit jobs.
+name: tmp-unit-workers
+on:
+  push:
+    branches: ['work-851-26e0fade', 'wf-try/work-851-26e0fade/call/*']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    name: ${{ matrix.arm }} unit ${{ matrix.part }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+        arm: [candidate, baseline]
+        include:
+          - arm: baseline
+            revision: b98b807f749a004400199293a8fe57145cb29b95
+          - arm: candidate
+            revision: 9312f884d22a7c2726ae7f5de10562d3e7f936e3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          python3 --version
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Decline core dumps
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          cat /proc/sys/kernel/core_pattern
+
+      - name: Record the host
+        run: |
+          uname -a
+          if [ "$RUNNER_OS" = Linux ]; then
+            nproc
+            grep -m 1 'model name' /proc/cpuinfo
+            echo "core_pattern: $(cat /proc/sys/kernel/core_pattern)"
+          else
+            sysctl -n hw.ncpu
+            sysctl -n machdep.cpu.brand_string
+          fi
+          echo "core file limit: $(ulimit -c)"
+          df -h .
+
+      - name: unit ${{ matrix.part }} of 4
+        id: stage
+        env:
+          STAGE_LOG: ${{ runner.temp }}/stage.log
+          CHECK_GROUP: unit
+          CHECK_SHARD: ${{ matrix.part }}/4
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          set -o pipefail
+          make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD" 2>&1 | perl -MTime::HiRes=time -e '
+            open(my $stamped, ">", $ENV{STAGE_LOG}) or die "$ENV{STAGE_LOG}: $!";
+            $| = 1;
+            while (my $line = <STDIN>) {
+              printf $stamped "%.3f %s", time, $line;
+              print $line;
+            }'
+
+      - name: Ten slowest tests in unit ${{ matrix.part }} of 4
+        if: always()
+        run: |
+          test -s "$RUNNER_TEMP/stage.log" || exit 0
+          {
+            echo "### unit ${{ matrix.part }} of 4 (ubuntu-24.04) — ten slowest tests"
+            echo
+            echo 'Seconds libtest reported for each test.'
+            echo
+            echo '```text'
+            sed -nE 's/^[0-9.]+ +(test .* \.\.\. .*) <([0-9.]+)s>$/\2 \1/p' \
+              "$RUNNER_TEMP/stage.log" \
+              | sort -rn | head -10
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - name: Hold every stage to its time budget
+        id: budget
+        if: always()
+        run: |
+          if [ -s "$WHITEFOOT_TIME_BUDGET_RECORD" ]; then
+            {
+              echo "### unit ${{ matrix.part }} of 4 (ubuntu-24.04) — time budget reports"
+              echo
+              echo '```text'
+              cat "$WHITEFOOT_TIME_BUDGET_RECORD"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          JOB: unit ${{ matrix.part }} of 4 (ubuntu-24.04) of ${{ matrix.revision }}
+          STAGE: unit ${{ matrix.part }} of 4
+          STAGE_OUTCOME: ${{ steps.stage.outcome }}
+          BUDGET_OUTCOME: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job "$JOB" --out "$RUNNER_TEMP/junit/$JOB.xml" \
+            --log "$RUNNER_TEMP/stage.log" --stamped --tests-step "$STAGE" \
+            --step "$STAGE_OUTCOME" "$STAGE" --step "$BUDGET_OUTCOME" "Hold every stage to its time budget"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-${{ matrix.arm }}-unit ${{ matrix.part }} of 4-ubuntu-24.04
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  certificates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f66e0b291378bc7bd13d350c7e45333e849c7e36
+      - name: Build the instrumented test executable
+        run: |
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          make -C compiler test-build-unit
+          sh .github/host-toolchain.sh wait
+      - name: Compare the other caller of the walk in both orders
+        run: |
+          set -eu -o pipefail
+          test_name=driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target
+          for step in ordinary-1 parallel-1 parallel-2 ordinary-2; do
+            echo "=== $step ==="
+            export ASSIGNMENT="${step%-*}"
+            export TRACE_DIR="$RUNNER_TEMP/$step"
+            mkdir "$TRACE_DIR"
+            export WHITEFOOT_SCRATCH_ROOT="$TRACE_DIR/scratch"
+            perl .github/run-check.pl compiler/test-unit-shard cargo test --manifest-path compiler/Cargo.toml --lib --profile gate --locked --offline -- --exact "$test_name" 2>&1 | tee "$TRACE_DIR/log"
+            grep -F 'test result: ok. 1 passed' "$TRACE_DIR/log"
+            cat "$TRACE_DIR/walk"
+          done
