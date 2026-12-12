@@ -1844,7 +1844,7 @@ parts' statements. C1 to C5 follow the order in `ReleasedExactlyOnce`.
 | Item | File in `OwnProofs/` | Result | Inputs |
 | --- | --- | --- | --- |
 | 942 | `Handles.lean` | C1 and C3, and `releasedExactlyOnce_of_obligations` | The trace uses realization, reachability and `ReachableWellFormed`. The composition also takes the frame, row, edge and three remaining obligations. |
-| 1037 | `ReleaseOwners.lean` | `Realized.ScopeAndReturn` gives C4 and C5 | Run premises, the three construct facts and the common inputs below |
+| 1037 | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5) | Run premises, the three construct facts and the common inputs below |
 | 1038 | `HandleCount.lean` | `countHandles_of_suspended` proves `Realized.CountHandles` at every passed machine | `SuspendedFramesAgree`, `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
 | 1039 | `TerminalHandles.lean` | `Realized.TerminalHandles` gives C2 | The inputs of 1037, its row conclusions, the count throughout the run and `ReleaseTrace` |
 
@@ -1869,6 +1869,29 @@ induction over `endHandles` covers a release of any number of handles.
 The equality gives C1. A release that frees allocations emits its consume
 and free together in that order on one strand. Appending such a pair or
 any list with no free preserves C3, including during pending work.
+
+Item 1037's `scopeAndReturn` uses `RowEventsAgree` at the successful row's
+result, before `stepInTurn` can prevent a commit. For C4 the exit removes
+each listed name from liveness and `scopesNameDeclared` rules out argument
+temporaries. Thus `ownersLive` puts a release at the binding's root.
+The walk of siblings left by a field move includes the whole binding after
+its parts. Induction over the release list and `releasesMatch` therefore
+gives membership of the whole binding in the machine's release list.
+
+For C5 a live own-mode binding fits a primitive type at return by
+`programReleasesOwners` and row agreement. Such a value has no release
+work. To exclude the argument temporaries that `ownersLive` also allows,
+an induction over execution prefixes keeps each occupied argument slot in
+the top frame at a transfer-only node, even during pending releases.
+The analysis pass preserves the exclusion of machine names from local
+reference roots. A reached reference parameter's entry binding belongs to
+a declared parameter, so its typed targets also exclude those names.
+This covers indirect writes and saved update destinations. Matching the
+recorded accesses to the events then leaves only a self-tail call able to
+write an argument slot. Its successors are transfers by `tailCallsTransfer`,
+and the transfer consumes every slot in the parameter range. This argument
+also covers the entry return, which ends execution without checking the
+activation for owners.
 
 Item 1038 proves `HandleCount.invariant_of_reached` by induction on successful
 steps. For every identity, even an absent one, the outstanding count equals
@@ -1907,20 +1930,6 @@ bounds each multiplicity in the value by one, and successful `endHandles`
 bounds each multiplicity in the walk by one. Hence membership gives equal
 counts (`removed_count`) without an injectivity premise. This bound relies
 on the absence of controls that share an existing object.
-
-The remaining arguments proposed for item 1037 are as follows.
-
-- C4 and C5 speak of the row's result, and the machine after the step exists
-  only if `stepInTurn` allows it, so they need block D's `RowEventsAgree`
-  beside reachable frame agreement. C4 then follows from conjunct 7's first clause after
-  the row, with `releasing` the exit's places, `scopesNameDeclared`,
-  `releasesMatch` and `siblingReleases` (every release of a part of a binding
-  comes with the binding's own); C5 from that clause and the fit after the
-  row, with `programReleasesOwners`'s return clause.
-- C5 also needs an invariant of block H's own: a frame at a node that is not
-  a transfer's holds no value in an argument temporary. Only a self-tail call
-  writes one, its node goes on only to a transfer (`tailCallsTransfer`), and
-  the transfer consumes them all.
 
 ### Handles at termination (#1039)
 
