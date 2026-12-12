@@ -3098,6 +3098,36 @@ the witness, or the moving boundaries keep it. This tests the Lean
 interface. The draft gives no operation to edit a boundary by storing
 an element.
 
+On `0a4c87b18`, [run 48998560571](https://github.com/Ming-Research/Whitefoot/actions/runs/48998560571)
+failed only at the assertion that both writes had a witness with moving
+boundaries. The pair was `(true, false)`. With fixed boundaries it was
+`(true, true)`. In `SegmentCall` in `proof/Fixtures/OwnershipTesting.lean`,
+Lean proved both tables meet `LawfulCells`. With each table the program
+passed the static premises and the loop summary was a cover. The run
+exited with status zero, recorded its trace, had no race and had no
+findings from the step, frame or release checks. The program has one
+strand, no creations, no symbol bindings and no proved queries. As with
+the other probes these are executable checks of the runs. The fixture
+does not prove the universally quantified `RealizesProgram`.
+
+The only calling node passes one range, selected through the cursor.
+The ordinary fixture lowering has no segment selector. Its replacement
+row at the call reads the cursor and passes the same single slot in
+both runs, checked by `callArgsMatch`. The callee keeps that slot.
+The caller's path, evaluated again for the second write, selects the
+empty interval in the moving table. This qualifies the earlier statement
+about `pastLen` excluding segment steps. It excludes one in an exact
+location or anchor, and leaves the suffix of a cover unchecked.
+
+Compare two corrections on these inputs. Test whether checking for a
+segment in the suffix as well would exclude the stable control. Test
+the alternative law that changing one slot or any part of it by
+`Owned.setAt`, including making a hole, preserves each extent.
+Reject the law if the moving table meets it or the fixed table fails
+it. A law about one value at a time, even disjointness of all segments
+in it, cannot distinguish these two tables. OP-13 builds the boundaries
+from the list of lengths, and REF-4 selects between them.
+
 ## The shared lemmas
 
 `OwnProofs/NodeAcceptance.lean` (#933) gives block G and the other blocks

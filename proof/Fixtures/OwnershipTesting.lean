@@ -813,7 +813,65 @@ def witnesses (moving : Bool) : Option (Bool × Bool) := do
 #eval expectEq "fixed segment, run and frames" (findings false) (some [])
 #eval expectEq "moving segment, run and frames" (findings true) (some [])
 #eval expectEq "fixed segment, both writes" (witnesses false) (some (true, true))
-#eval expectEq "moving segment, both writes" (witnesses true) (some (true, true))
+
+/-- The call resolves to one cover. Would excluding a segment anywhere
+in its suffix still admit the control? -/
+def bounds (moving : Bool) : Option (Bool × Bool) := do
+  let (m, _) ← arrival program (0, 4)
+  let (_, f) ← rootFrame m
+  let tc := table moving
+  let (_, a, node) ← nodeAt? tc program.prog program.pr 0 4
+  let [.call _ [.ref p] _ _ false] := node.evs | none
+  let [.cover anchor name suffix] := resolve a p | none
+  let l := Loc.cover anchor name suffix
+  let kept := l.boundedAt tc id m.store f.act
+  return (kept, kept && !suffix.any fun | .segment .. => true | _ => false)
+
+#eval expectEq "segment bound on anchor, then excluding a segment in the suffix"
+  ([false, true].map bounds) [some (true, false), some (true, false)]
+
+/-- Changing an element or a part of it leaves the boundaries of its
+containing run alone [OP-13, REF-4], even during a take. -/
+def Stable {Ty : Type} (tc : TypeCells Ty) : Prop :=
+  ∀ t, tc.segmented t = true → ∀ (v v' : Owned) (j : Nat) (s : Path) (w : Option Owned),
+    v.setAt (Layout.slots :: j :: s) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i
+
+private theorem lenFromFirst (heap : Bool) (tag : Nat) (ps : Parts) :
+    storedLen (.agg heap tag ps) =
+      match ps.get? 0 with
+      | some (some (.int _ _ n)) => some n.toNat
+      | _ => none := by
+  cases ps with
+  | full x _ => cases x <;> rfl
+  | _ => rfl
+
+private theorem lenKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
+    (h : v.setAt (Layout.slots :: j :: s) w = some v') : storedLen v = storedLen v' := by
+  cases v with
+  | agg heap tag ps =>
+    rw [Owned.setAt] at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    obtain ⟨ps', hs, rfl⟩ := WinFacts.map_some h
+    rw [lenFromFirst, lenFromFirst, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide)]
+  | _ => simp [Owned.setAt] at h
+
+example : Stable (table false) := by
+  intro t _ v v' j s w h i
+  change extent false v i = extent false v' i
+  simp [extent, boundary, lenKept h]
+
+/- The table that loses coverage at the second write violates the cell
+law on that very write. Check both the lost witness and the reason. -/
+example : ¬ Stable (table true) := by
+  intro h
+  have bad := h "Segments<u64>" (by decide) (full [u 0, u 0]) (full [u 1, u 0])
+    0 [] (some (u 1)) (by decide) 0
+  exact (by decide : (table true).segmentExtent "Segments<u64>" (full [u 0, u 0]) 0 ≠
+    (table true).segmentExtent "Segments<u64>" (full [u 1, u 0]) 0) bad
+
+#eval expectEq "unstable cell loses coverage only after changing the first element"
+  (witnesses true) (some (true, false))
 
 end SegmentCall
 
