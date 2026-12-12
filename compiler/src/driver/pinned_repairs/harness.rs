@@ -289,7 +289,18 @@ fn checked<'pairs>(
     rule_set: RuleSet,
     printed: &mut Vec<String>,
 ) -> Vec<Result<String, String>> {
-    pairs
+    let started = std::time::Instant::now();
+    let results: Vec<_> = if std::env::var("ASSIGNMENT").unwrap() == "parallel" {
+        let inputs: Vec<_> = pairs.collect();
+        crate::in_parallel(&inputs, |pair| guarded(pair.name, || check_pair(pair, rule_set)))
+            .into_iter()
+            .map(|outcome| outcome.map(|reached| {
+                printed.push(reached.text);
+                reached.kind
+            }))
+            .collect()
+    } else {
+        pairs
         .map(|pair| {
             guarded(pair.name, || check_pair(pair, rule_set)).map(|reached| {
                 printed.push(reached.text);
@@ -297,6 +308,15 @@ fn checked<'pairs>(
             })
         })
         .collect()
+    };
+    let elapsed = started.elapsed();
+    let dir = std::path::PathBuf::from(std::env::var_os("TRACE_DIR").unwrap());
+    std::fs::write(
+        dir.join(format!("timing-{rule_set:?}")),
+        format!("pairs {rule_set:?} {elapsed:?} for {} results\n", results.len()),
+    ).unwrap();
+    std::fs::write(dir.join(format!("results-{rule_set:?}")), format!("{results:?}\n{printed:?}")).unwrap();
+    results
 }
 
 /// Checks every pinned pair under the active rules once for the whole test

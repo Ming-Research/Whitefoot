@@ -80,6 +80,24 @@ pub(super) fn over_cases<T: Send>(
     cases: &[PathBuf],
     each: impl Fn(&Path) -> T + Sync,
 ) -> Vec<(PathBuf, T)> {
+    let started = std::time::Instant::now();
+    let results = if std::env::var("ASSIGNMENT").unwrap() == "parallel" {
+        crate::in_parallel(cases, |case| (case.clone(), each(case)))
+    } else {
+        chunked_cases(cases, each)
+    };
+    let elapsed = started.elapsed();
+    std::fs::write(
+        std::path::PathBuf::from(std::env::var_os("TRACE_DIR").unwrap()).join("walk"),
+        format!("case walk {elapsed:?} for {} cases\n", results.len()),
+    ).unwrap();
+    results
+}
+
+fn chunked_cases<T: Send>(
+    cases: &[PathBuf],
+    each: impl Fn(&Path) -> T + Sync,
+) -> Vec<(PathBuf, T)> {
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     let chunk = cases.len().div_ceil(threads).max(1);
     let each = &each;
