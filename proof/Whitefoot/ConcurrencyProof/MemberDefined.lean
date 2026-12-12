@@ -27,12 +27,11 @@ theorem takenMemberStepsDefined_of (places : MemberPlacesStable)
           ⟨start, n, pos⟩ | ⟨b, ids, n, wait⟩
         · exact (ordinary C P Q c env J V den T m facts y k st start n member taken ended
             pos done (stable.1 start n pos)).defined
-        · cases ready : waitingForMember m ids with
+        · cases ready : waitingAtJoin m ids with
           | none =>
             exact (join C P Q c env J V den T m facts y k st b ids n member taken ended
               wait done ready (stable.2 b ids n wait)).defined
           | some child =>
-            unfold waitingForMember at ready
             cases exhausted : m.exhausted env <;>
               simp [stepStrand, ended, current, done, exhausted, wait.pending, wait.waiting, ready]
 

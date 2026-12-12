@@ -456,6 +456,13 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         if claimed then .next (m.setStrand { st with mode := .atomic o h [] next }) []
         else .stop (.waits (.atomic o))
 
+/-- The first strand the join still waits for [WAIT-2, WAIT-3]. -/
+def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
+  ids.find? fun i =>
+    match m.strand? i with
+    | some x => !x.completed
+    | none => false
+
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec EXEC-8 c5792c7f782b4389
 -- spec WAIT-3 2b1e5ce64c3d94a3
@@ -486,11 +493,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
           match st.mode with
           | .run => rowStep c env m st
           | .joining ids cells next =>
-            let waiting := ids.find? fun i =>
-              match m.strand? i with
-              | some x => !x.completed
-              | none => false
-            match waiting with
+            match waitingAtJoin m ids with
             | some i => .stop (.waits (.join i))
             | none =>
               let acts : List ActId := ids.map fun i => (i, 0)

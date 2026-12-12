@@ -845,13 +845,6 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     simp [turn] at step
     exact step ▸ keep turn
 
-/-- The machine waits exactly when this search finds an unfinished child. -/
-def waitingForMember (m : Machine P) (ids : List StrandId) : Option StrandId :=
-  ids.find? fun i =>
-    match m.strand? i with
-    | some x => !x.completed
-    | none => false
-
 end
 
 /-- #1032. Protect the next isolated step, and every pending target against
@@ -883,7 +876,7 @@ def MemberJoinTransfers : Prop :=
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       MemberWaiting c env m y k st b ids n → st.completed = false →
-      waitingForMember m ids = none → TargetsProtected c env m y b →
+      waitingAtJoin m ids = none → TargetsProtected c env m y b →
       MemberStepResult c env m y (fun next =>
         ∃ t start u, MemberPosition c env next y k t start u ∧
           StepsAlone c env.solo y (fun _ => True) n u ∧
