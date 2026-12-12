@@ -3033,18 +3033,20 @@ its write of `p` as a claim of the same value. A claim now writes no
 reference (`stepActs`, item 1010's correction) [SHARE-3, REF-1], so the
 transfer's step is the first not to realize its node. -/
 
-/-- A row with its first write of a binding named `p` made as a claim that
-writes the same value. -/
-def claimParameter : Row Pt → Row Pt
-  | .consume p k mark => .consume p (fun h => claimParameter (k h)) mark
+/-- Replace the first write of the named parameter by a claim, choosing
+its update from the value the transfer would write. -/
+def claimParameter (name : String) (update : Held → Option Held) : Row Pt → Row Pt
+  | .consume p k mark => .consume p (fun h => claimParameter name update (k h)) mark
   | .write p v next =>
-    match p.root with
-    | .binding _ "p" => .claim p (fun _ => some v) (fun _ => next)
-    | _ => .write p v (claimParameter next)
+    let target := match p.root with
+      | .binding _ x => x == name
+      | _ => false
+    if target then .claim p (fun _ => update v) (fun _ => next)
+    else .write p v (claimParameter name update next)
   | row => row
 
 def claimedTransfer : Lowered :=
-  { twoKindsTransfer with patch := [((1, 2), claimParameter)] }
+  { twoKindsTransfer with patch := [((1, 2), claimParameter "p" some)] }
 
 #guard premisesHold claimedTransfer
 #guard ((checkRunUntil claimedTransfer (· == (1, 2))).of "FrameAgrees").isEmpty
@@ -3055,6 +3057,22 @@ def claimedTransfer : Lowered :=
   ((checkRun claimedTransfer).of "FrameAgrees").head? (some "function 1 node 0")
 #eval expectEq "claimedTransfer's invalid reference"
   ((checkRun claimedTransfer).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+
+/-- The old binding still holds the argument's target, but its scope ended.
+Keeping it without a write records no new binding at the transfer [FN-10,
+REF-2]. The program has no captured indices, creations or supplied facts. -/
+def claimKeepsParameter : Lowered :=
+  { twoKindsTransfer with patch := [((1, 2), claimParameter "p" (fun _ => none))] }
+
+#guard premisesHold claimKeepsParameter
+#guard ((checkRunUntil claimKeepsParameter (· == (1, 2))).of "FrameAgrees").isEmpty
+#guard entryHeldAt claimKeepsParameter (1, 2) == some true
+#eval expectEq "unchanged parameter's first frame disagreement"
+  ((checkRun claimKeepsParameter).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "unchanged parameter's invalid reference"
+  ((checkRun claimKeepsParameter).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
+#eval expectEq "a claim without an update cannot bind a reference parameter"
+  ((checkRun claimKeepsParameter).of "realizes") ["function 1 node 2"]
 
 /-! ## A tail argument copied from another reference the step read
 
@@ -3074,14 +3092,14 @@ call's step is the first not to realize its node; and the frame invariant now
 holds a temporary's targets outside its activation (`passedRefsOutside`), so
 the frame does not agree at the transfer's node. -/
 
-/-- `main` calls `f(true, &x, 5)`; `f` forms `r = &k` and transfers to
+/-- `main` calls `f(true, &x, initial)`. Then `f` forms `r = &k` and transfers to
 `f(false, &p^, 7)`, leaving `k` in scope to its return. -/
-def ownParamTransfer : Lowered :=
+def transferWithK (initial : Nat) : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1)))] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u 5))] [] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u initial))] [] none false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "u64", .ref), ("k", "u64", .own)],
@@ -3096,6 +3114,38 @@ def ownParamTransfer : Lowered :=
         nd [.transfer 1 3] [],
         nd [.scopeExit [["more", "p"]]] [5],
         nd [retUnit] []] }] }
+
+def ownParamTransfer : Lowered := transferWithK 5
+
+/-- At the transfer the reference parameter `p` still needs its ordinary
+write. The scalar parameter `k` can take its argument by a claim, including
+one with no update when it already holds that value. -/
+def claimTransfersValue : Lowered :=
+  { ownParamTransfer with patch := [((1, 3), claimParameter "k" some)] }
+
+def claimKeepsScalarParameter : Lowered :=
+  { transferWithK 7 with patch := [((1, 3), claimParameter "k" (fun _ => none))] }
+
+/-- Check the actual claim and the captured argument so an unapplied row
+patch cannot make the positive control pass. -/
+def scalarClaimAtTransfer (L : Lowered) (initial : Nat) (written : Option Nat) : Bool :=
+  match stepAt L (1, 3) with
+  | some (m, f, .ok store evs (.goto (1, 0))) =>
+    let k := Place.binding f.act "k"
+    (m.store.get? k).map natOf == some initial &&
+      (m.store.get? (Place.binding f.act (tempName "arg" 2))).map natOf == some 7 &&
+      (store.get? k).map natOf == some 7 &&
+      evs.any fun
+        | .access a v => a.claim && a.place == k && v.map natOf == written
+        | _ => false
+  | _ => false
+
+#guard premisesHold claimTransfersValue && scalarClaimAtTransfer claimTransfersValue 5 (some 7)
+#eval expectEq "a claim updates a scalar parameter at a transfer"
+  ((checkRun claimTransfersValue).findings, (checkRun claimTransfersValue).exit) ([], some 0)
+#guard premisesHold claimKeepsScalarParameter && scalarClaimAtTransfer claimKeepsScalarParameter 7 none
+#eval expectEq "a claim keeps an equal scalar parameter at a transfer"
+  ((checkRun claimKeepsScalarParameter).findings, (checkRun claimKeepsScalarParameter).exit) ([], some 0)
 
 /-- `ownParamTransfer` with its tail call writing into `p`'s argument
 temporary the reference to `k` it read from `r`. -/
@@ -5055,11 +5105,15 @@ reference still has to respect the parameter's kind. -/
 def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
-  argsMatch c id (pageStore held) oneAct a [t] [.ref (via "r")] [arg]
+  let st := pageStore held
+  argsMatch c id st st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
 #guard !coveredArg "Paged<u64>" (.ref pageRoot) heldPage
+-- Isolate the kind and the selection checks under the same cover.
+#guard !coveredArg "Paged<u64>" heldPage heldPage
+#guard !coveredArg "Range<u64>" heldPage (.ref pageRoot)
 
 /-- Reaching through an ordinary parameter binding uses its held reference.
 The internal entry target instead needs the parameter's row entry. -/
@@ -5116,9 +5170,9 @@ def tailDestination : Lowered :=
 /-! ## A rebinding and a slice in one row
 
 The first element is common to the old and new ranges. The second belongs
-only to the new range. The lowering reads the binding after the first
-write, while boundRefsHeld resolves the written base in the initial store.
-Compare just the formation step and its facts. -/
+only to the new range. The lowering and boundRefsHeld must both read
+the binding after the first write [REF-1]. Compare the formation step
+and its facts. -/
 
 def sliceAfterRebind (hi : Nat) : Lowered :=
   { prog := [{
@@ -5139,7 +5193,7 @@ def sliceAfterRebind (hi : Nat) : Lowered :=
 #guard premisesHold (sliceAfterRebind 2)
 #guard factsHoldAt (sliceAfterRebind 2) (· == 2)
 #guard rangeLenAfter (sliceAfterRebind 2) (0, 2) "s" == some 2
-#guard firstUnrealized (sliceAfterRebind 2) == some "function 0 node 2: what it leaves"
+#guard firstUnrealized (sliceAfterRebind 2) == none
 
 /-! ## The subscript cell a reference formation uses
 

@@ -245,7 +245,7 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
     | nil => exact h
     | cons step rest =>
       cases step <;> try exact h
-      simp only [resolvePlace] at h
+      simp only [resolvePlace, resolvePlaceWith, List.lookup] at h
       split at h
       · change rest.foldl (ovStep tc v s)
           (selStep tc v s (.one ⟨.binding act x, []⟩) .deref) = some sel
