@@ -125,7 +125,13 @@ def siteChecks (fits : StrandId → Nat → SiteView Path' → Nat → Bool)
 /-- Check actual launches and the word effects already in the trace. -/
 def sitesAtChoice (env : Env) (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
-    wordCallsIn J S.view m
+    wordCallsIn J S.view m && m.trace.toList.all fun e =>
+      match e.kind with
+      | .access a =>
+        match a.place.root with
+        | .word _ => a.kind == .write && !a.claim
+        | _ => true
+      | _ => true
 
 /-- A site considered for overlap, including the partner condition. -/
 def sitesFaithfulAt := sitesAtChoice takeAll

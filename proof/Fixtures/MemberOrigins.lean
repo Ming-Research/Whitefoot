@@ -439,7 +439,7 @@ def wordGuard (viaHandle : Bool) : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o =>
     let beginAt : ObjId → Row Pt := fun w => .finish (.atomicBegin o { words := [⟨.word w, []⟩] } (0, 3))
-    if viaHandle then .read (v a "w") (handleOf beginAt) else beginAt firstObject),
+    if viaHandle then .read (v a "s") (handleOf beginAt) else beginAt firstObject),
   fun _ => .finish (.atomicEnd (0, 4)),
   fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
