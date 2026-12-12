@@ -38,6 +38,7 @@ import Whitefoot.SyntaxProof.ShapeCert
 import Whitefoot.SyntaxProof.Shape
 import Whitefoot.SyntaxProof.SelectData
 import Whitefoot.SyntaxProof.Select
+import Whitefoot.SyntaxProof.LoweringNames
 import Whitefoot.SyntaxProof.Lowering
 import Whitefoot.SyntaxProof.Recognize
 import Whitefoot.SyntaxProof.DeliveryGrammar
@@ -140,6 +141,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.Static

@@ -39,11 +39,11 @@ SegmentsPartition L2 open
 SegmentLocal L2 open
 
 # #866 SyntaxProof/Spelling.lean
-IntegerSpellingUnique L2 open
-TextItemSpellingUnique L2 open
-FloatSpellingUnique L2 open
-IntegerMatchSelectsOne L2 open
-ConstructTableTotal L2 open
+IntegerSpellingUnique L2 proved integerSpellingUnique
+TextItemSpellingUnique L2 proved textItemSpellingUnique
+FloatSpellingUnique L2 proved floatSpellingUnique
+IntegerMatchSelectsOne L2 proved integerMatchSelectsOne
+ConstructTableTotal L2 proved constructTableTotal
 
 # #867 SyntaxProof/Rounding.lean
 RoundBinaryExact L2 proved roundBinaryExact
@@ -55,7 +55,7 @@ GrammarDataLiteral L2 open
 TablesClosed L2 proved tablesClosed
 
 # #873 SyntaxProof/Lowering.lean
-LoweringExact L2 open
+LoweringExact L2 proved loweringExact
 
 # #875 SyntaxProof/Delivery.lean
 DeliveryRecursionExact L2 proved deliveryRecursionExact
