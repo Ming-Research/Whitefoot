@@ -292,7 +292,7 @@ which the operand is taken, even after writes in the same row. -/
 def Row.beforeAccess {P : Type} (point : P) : Nat → Row P → Row P
   | 0, _ => .finish (.goto point)
   | n + 1, .read p k => .read p fun v => beforeAccess point n (k v)
-  | n + 1, .consume p k => .consume p fun v => beforeAccess point n (k v)
+  | n + 1, .consume p k mark => .consume p (fun v => beforeAccess point n (k v)) mark
   | n + 1, .write p v next => .write p v (beforeAccess point n next)
   | n + 1, .claim p u k => .claim p u fun v => beforeAccess point n (k v)
   | _ + 1, row => row
