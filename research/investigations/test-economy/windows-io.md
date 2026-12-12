@@ -131,3 +131,28 @@ In the last case the verdict listed both `windows-test-images` and
 `windows-corpus`. The successful commands also checked their own
 timeouts and the program test thread count. This tests the propagation
 of the settings, not the stopping of a process at its deadline.
+
+## Timing evidence, December 12, 2026
+
+The program comparison uses the seconds on each wrapper's `END` line.
+The schedule comparison uses the outer `windows-checks` line for elapsed
+time. The individual stages overlap in the parallel arm. The workflow
+at each cited revision supplies the shell commands and their order.
+
+### Variation in program time
+
+In [the parallel-first job](https://github.com/Ming-Research/Whitefoot/actions/runs/48969706625/job/150617481263)
+at `6e254f474` on an EPYC 9V74, the **serial** program step took
+65.38 s against 65 s. Cargo reported 2.01 s and libtest reported
+63.24 s. All 33 cases passed. The branch verdict listed the overrun.
+The trial printed the captured output after each arm and there are no
+per-test times in that log. By the wrapper's 30 s message six tests
+had reported success. Two had still to report at 60 s. This does not
+identify a cause or a slowest test.
+
+On the same runner the parallel program step took 36.53 s, but its
+build took 158.40 s against 134.23 s in serial. The build, cases and
+links together took 211.17 s in parallel and 214.96 s in serial.
+The complete serial arm of [the fresh job comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48969999133/job/150618398826)
+on an EPYC 7763 ran the same program selection in 45.66 s. Keep the
+65 s limit and include the slow observation in the comparison.
