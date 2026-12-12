@@ -304,7 +304,7 @@ def movePathMatches (tc : TypeCells Ty) : Ty → Owned → List (StepR Ty) → P
   | t, v, s :: ss, i :: is =>
     let selected := match s, v with
       | .field j, _ => i == j
-      | .payload k _, .agg _ tag _ => k == tag
+      | .payload k j, .agg _ tag _ => i == j && k == tag
       | _, _ => false
     selected && fieldStepTyped tc t s &&
       match stepTy tc t s, v.at? [i] with
@@ -321,8 +321,7 @@ def projectedMoveFits (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (store : S
   | .binding x =>
     match b.decl? x, store.root? (.binding act x) with
     | some (t, .own), some (.owned v) =>
-      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path &&
-        later.all fun a => !a.writes || a.place.root != q.root
+      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path
     | _, _ => false
   | _ => false
 
