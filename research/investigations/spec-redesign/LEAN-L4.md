@@ -1321,6 +1321,14 @@ of `RowEventsAgree` without borrowing the release theorem's graph premises.
   true and end orders `[]`, `[0, 1, 2]` and `[0, 1, 2, 3]`. The ordinary
   move and `walkOnShell` used their original checks.
 
+The trial built the list of all whole writes in each suffix. The same
+test can search the suffix only after finding a proper move with an owned
+root `x`. Membership of `x` in `suffix.flatMap Ev.valueWrites` is equivalent
+to some event of the suffix having `x` in its `valueWrites`. Include the
+current event because the assignment's right side can move the field.
+This avoids constructing the lists and allows the search to stop at the
+first match. No timing comparison was made.
+
 On the owner's behalf, the architect chose to carry the result across the
 releases (#927, `release-before-reuse`, option 1). It costs a binding and
 another row where the owner is reused. An ordinary move keeps its existing
@@ -1549,14 +1557,14 @@ The planned division under `OwnProofs/` is as follows.
 
 1. #927 supplies the shared corrections and counterexamples and writes
    the statements in `ExitFacts.lean`. They describe which roots the surviving
-   references and their trace records can name at a scope exit, and where
-   the work of a pending queue comes from. They assume neither step's
-   conclusion. They add no premise to the program or the machine.
+   references and their trace records can name, and what the head of a
+   nonempty pending queue can affect. They assume neither step's conclusion.
+   They add no premise to the program or the machine.
 2. `ExitHistory.lean` proves these facts from reachable executions.
 3. `Exits.lean` proves `ScopeExitStepAgrees` using the facts about the
    records and the row, edge and suspended-frame statements.
 4. `Owed.lean` proves `OwedStepAgrees` using the facts about the records
-   and queue.
+   and the head of the queue.
 
 Parts 2 to 4 can proceed independently after part 1. Each reads a
 concurrent proof only through its statement as a premise. #814 discharges
@@ -1620,21 +1628,32 @@ the proposed argument. These are proof obligations still to discharge.
    `pendingPlaces`. Obtain the successor or backedge's input state from
    the analysis pass even when work is pending and no row can run there.
    Use `EdgeKeepsAgreement` to go from the output state to this input.
-3. Recover the queued binding releases from the exit that created them
-   (`nodeReleasesFrom`, `releasesMatch`). Distinguish displaced and covered
+3. Inside `ExitHistory.lean`, recover the queued binding releases from the
+   exit that created them (`nodeReleasesFrom`, `releasesMatch`).
+   Distinguish displaced and covered
    temporaries, consumed owners protected against reuse, and live bindings
    leaving scope. Use `event_not_rejected` from [the shared lemmas](#the-shared-lemmas)
    at the specific occurrence of each move and exit, after its prefix.
    Show that their roots are outside the successor's live
    set and valid selections. A release of a proper part still has the
-   owner's final release behind it. This last fact preserves `ownersLive`
-   as the list shrinks. A whole release clears the binding.
+   owner's final release behind it. Keep these facts for every nonempty
+   suffix in the induction. The tail inherits them, and new entries before
+   it concern objects only.
 4. A successful `pendingStep` takes the head and prepends any new work to
    the tail. `endHandles` calls `endHandle` with no receiver. Prove that
    this is the only source of pending ends of life in these runs. Such an
    end can add a release at an object root, outside the bindings. This
    accounts for nested handle ends without assuming a walk is correct as
    a function, a premise of `ReleasedExactlyOnce` alone.
+
+   Expose only the current head to `Owed.lean`. It is an end of life
+   without a receiver, an object-root release, or a release under a
+   binding of the top frame apart from live values and protected references.
+   For a proper part, give a place of the same root in `pendingPlaces` of
+   the tail. This suffices for the existential check in `ownersLive`.
+   A whole release clears the binding. The new pending list keeps the
+   entire tail, so every other root covered there stays covered. The
+   step proof needs no identity of the original exit or order of its walks.
 5. Prove the store and trace facts for a consumption and the events that
    follow it, preserving the top and suspended frames, including
    `heldWellFormed` and `waitsHeld`. Use `frameAgrees_of_capturesKept` at
