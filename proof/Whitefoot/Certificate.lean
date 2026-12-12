@@ -96,6 +96,7 @@ def Rel.writtenKey : Rel → String
     s!"(cmp {w.2.cmp.tag} {w.1.norm.key})"
   | .defined q a b => s!"(defined {q.quote} {a.norm.key} {b.norm.key})"
   | .isV t neg v => s!"(is {t.norm.key} {neg} {v.quote})"
+  | .paired a b => s!"(paired {a.norm.key} {b.norm.key})"
   | .unchanged t => s!"(unchanged {t.norm.key})"
   | .bare t => s!"(bare {t.norm.key})"
 

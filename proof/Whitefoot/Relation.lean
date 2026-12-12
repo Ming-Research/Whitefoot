@@ -101,6 +101,8 @@ inductive Rel where
   | defined (q : String) (a b : Term)
   | isV (t : Term) (neg : Bool) (v : String)
   | unchanged (t : Term)
+  /-- Internal MSR-3 selection pair after mapping the two versions. -/
+  | paired (current initial : Term)
   | bare (t : Term)
 
 -- spec REL-1 31c62e59581c5c93
@@ -488,6 +490,7 @@ def substMany (m : List (String × Term)) : Rel → Rel
   | .truth1 k a => .truth1 k (substMany m a)
   | .truth2 k a b => .truth2 k (substMany m a) (substMany m b)
   | .cmp op a b => .cmp op (a.substMany m) (b.substMany m)
+  | .paired a b => .paired (a.substMany m) (b.substMany m)
   | .defined q a b => .defined q (a.substMany m) (b.substMany m)
   | .isV t neg v => .isV (t.substMany m) neg v
   | .unchanged t => .unchanged (t.substMany m)
@@ -498,7 +501,7 @@ selection [REL-4]. -/
 def reads : Rel → List Term
   | .truth1 _ a => reads a
   | .truth2 _ a b => reads a ++ reads b
-  | .cmp _ a b => a.reads ++ b.reads
+  | .cmp _ a b | .paired a b => a.reads ++ b.reads
   | .defined _ a b => a.reads ++ b.reads
   | .isV t _ _ => t.reads
   | .unchanged t => t.reads ++ (Term.entry t).reads
@@ -508,7 +511,7 @@ def reads : Rel → List Term
 def size : Rel → Nat
   | .truth1 _ a => size a + 1
   | .truth2 _ a b => size a + size b + 1
-  | .cmp _ a b => a.size + b.size + 1
+  | .cmp _ a b | .paired a b => a.size + b.size + 1
   | .defined _ a b => a.size + b.size + 1
   | .isV t _ _ => t.size + 1
   | .unchanged t => t.size + 1
@@ -518,7 +521,7 @@ def size : Rel → Nat
 def payloads : Rel → List (Term × String)
   | .truth1 _ a => payloads a
   | .truth2 _ a b => payloads a ++ payloads b
-  | .cmp _ a b => a.payloads ++ b.payloads
+  | .cmp _ a b | .paired a b => a.payloads ++ b.payloads
   | .defined _ a b => a.payloads ++ b.payloads
   | .isV t _ _ => t.payloads
   | .unchanged t => t.payloads

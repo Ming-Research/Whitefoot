@@ -32,6 +32,7 @@ variable {σ : RelSetting}
 def relNames : Rel → List String
   | .truth1 _ a => relNames a
   | .truth2 _ a b => relNames a ++ relNames b
+  | .paired a b => Frames.occ a ++ Frames.occ b
   | .cmp _ a b => Frames.occ a ++ Frames.occ b
   | .defined _ a b => Frames.occ a ++ Frames.occ b
   | .isV t _ _ => Frames.occ t
@@ -64,6 +65,7 @@ end
 def mapR (φ : String → Term) : Rel → Rel
   | .truth1 k a => .truth1 k (mapR φ a)
   | .truth2 k a b => .truth2 k (mapR φ a) (mapR φ b)
+  | .paired a b => .paired (mapT φ a) (mapT φ b)
   | .cmp op a b => .cmp op (mapT φ a) (mapT φ b)
   | .defined q a b => .defined q (mapT φ a) (mapT φ b)
   | .isV t neg v => .isV (mapT φ t) neg v
@@ -99,6 +101,7 @@ end
 theorem substR_eq_map (m : List (String × Term)) : ∀ R : Rel, R.substMany m = mapR (img m) R
   | .truth1 _ a => by simp only [Rel.substMany, mapR, substR_eq_map m a]
   | .truth2 _ a b => by simp only [Rel.substMany, mapR, substR_eq_map m a, substR_eq_map m b]
+  | .paired a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .cmp _ a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .defined _ a b => by simp only [Rel.substMany, mapR, subst_eq_map m a, subst_eq_map m b]
   | .isV t _ _ => by simp only [Rel.substMany, mapR, subst_eq_map m t]
@@ -129,6 +132,7 @@ end
 theorem mapR_map (φ χ : String → Term) : ∀ R : Rel, mapR χ (mapR φ R) = mapR (fun y => mapT χ (φ y)) R
   | .truth1 _ a => by simp only [mapR, mapR_map φ χ a]
   | .truth2 _ a b => by simp only [mapR, mapR_map φ χ a, mapR_map φ χ b]
+  | .paired a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .cmp _ a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .defined _ a b => by simp only [mapR, map_map φ χ a, map_map φ χ b]
   | .isV t _ _ => by simp only [mapR, map_map φ χ t]
@@ -194,6 +198,7 @@ too begins at no name. -/
 def RelOk : Rel → Prop
   | .truth1 _ a => RelOk a
   | .truth2 _ a b => RelOk a ∧ RelOk b
+  | .paired a b => EntryOk a ∧ EntryOk b
   | .cmp _ a b => EntryOk a ∧ EntryOk b
   | .defined _ a b => EntryOk a ∧ EntryOk b
   | .isV t _ _ => EntryOk t
@@ -226,6 +231,7 @@ end
 def RelNoEntry : Rel → Prop
   | .truth1 _ a => RelNoEntry a
   | .truth2 _ a b => RelNoEntry a ∧ RelNoEntry b
+  | .paired a b => NoEntry a ∧ NoEntry b
   | .cmp _ a b => NoEntry a ∧ NoEntry b
   | .defined _ a b => NoEntry a ∧ NoEntry b
   | .isV t _ _ => NoEntry t
@@ -288,6 +294,7 @@ theorem relOk_of_relNoEntry : ∀ R : Rel, RelNoEntry R → RelOk R
   | .truth1 _ a, h => relOk_of_relNoEntry a h
   | .truth2 _ a b, h =>
     And.intro (relOk_of_relNoEntry a (And.left h)) (relOk_of_relNoEntry b (And.right h))
+  | .paired a b, h => And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
   | .cmp _ a b, h => And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
   | .defined _ a b, h =>
     And.intro (entryOk_of_noEntry a (And.left h)) (entryOk_of_noEntry b (And.right h))
@@ -383,6 +390,13 @@ theorem relNames_root : ∀ R : Rel, ∀ y ∈ relNames R, ∃ r ∈ R.reads, r.
       exact ⟨r, by simp [Rel.reads, hr], h⟩
     · obtain ⟨r, hr, h⟩ := relNames_root b y hy
       exact ⟨r, by simp [Rel.reads, hr], h⟩
+  | .paired a b, y, hy => by
+    simp only [relNames, List.mem_append] at hy
+    rcases hy with hy | hy
+    · obtain ⟨r, hr, h⟩ := Frames.occ_formed a false y hy
+      exact ⟨r, by simp [Rel.reads, Term.reads, Term.norm, hr], h⟩
+    · obtain ⟨r, hr, h⟩ := Frames.occ_formed b false y hy
+      exact ⟨r, by simp [Rel.reads, Term.reads, Term.norm, hr], h⟩
   | .cmp _ a b, y, hy => by
     simp only [relNames, List.mem_append] at hy
     rcases hy with hy | hy
@@ -1853,6 +1867,10 @@ theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String
     have hb := simRel hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha, hb]
+  | .paired a b, h, hN => by
+    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
+    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    simp only [mapR, evalRel, ha, hb]
   | .cmp op a b, h, hN => by
     obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
     obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
@@ -1948,6 +1966,9 @@ theorem relOk_of_reads : ∀ R : Rel, (∀ t ∈ R.reads, t.hasEntry = false) �
   | .truth2 _ a b, h =>
     ⟨relOk_of_reads a (fun t ht => h t (by simp [Rel.reads, ht])),
       relOk_of_reads b (fun t ht => h t (by simp [Rel.reads, ht]))⟩
+  | .paired a b, h =>
+    ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
+      (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
   | .cmp _ a b, h =>
     ⟨(ok_of_reads false a (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1,
       (ok_of_reads false b (fun t ht => h t (by simp [Rel.reads, Term.reads, Term.norm, ht]))).1⟩
@@ -2325,6 +2346,7 @@ theorem formed_rel {ctx : PlaceCtx σ} {B : List String} :
       rcases hy with hy | hy
       · exact b1 y hy
       · exact b2 y hy
+  | .paired _ _, h => by simp [relFailure] at h
   | .cmp _ a b, h => by
     cases ha : termFailure σ ctx .requirement B a with
     | some e => simp [relFailure, ha] at h
@@ -2916,6 +2938,13 @@ theorem defined_transferR (hmeas : σ.IntsHaveNoMeasure) {F1 F2 : RelFrame σ} {
     · exact defined_transferR hmeas hnow a hne.1 (fun y hy => hN y (by simp [relNames, hy]))
         (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
     · exact defined_transferR hmeas hnow b hne.2 (fun y hy => hN y (by simp [relNames, hy]))
+        (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
+  | .paired a b, hne, hN, hd, t', ht => by
+    simp only [mapR, Rel.reads, List.mem_append] at ht
+    rcases ht with ht | ht
+    · exact defined_transfer hmeas hnow a hne.1 (fun y hy => hN y (by simp [relNames, hy]))
+        (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
+    · exact defined_transfer hmeas hnow b hne.2 (fun y hy => hN y (by simp [relNames, hy]))
         (fun s hs => hd s (by simp [Rel.reads, hs])) t' ht
   | .cmp _ a b, hne, hN, hd, t', ht => by
     simp only [mapR, Rel.reads, List.mem_append] at ht

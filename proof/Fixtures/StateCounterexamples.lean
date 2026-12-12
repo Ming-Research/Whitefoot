@@ -1066,15 +1066,8 @@ end RouteNumber
 
 /-! ## CallContinuationCovered: a routed postcondition where the result holds another variant
 
-A routed postcondition enters the continuation as the disjunction of "the
-result does not hold the variant" and its body read through the result's
-payload (`routedFact`), and a disjunction has a truth value only where both
-sides have one. Where the call returns another variant the payload read has
-no value, so the fact is not true under the valuation that gives the call's
-result the value it returned. The statement's conclusion asks for some
-valuation and takes the result's entry of the return frame with any value,
-so a valuation that gives the result a value holding the variant covers the
-arrival, and the statement says nothing of the value the call returned. -/
+A route guards the entire fact. The other variant has no payload field
+for the postcondition, but its actual value still covers the arrival. -/
 
 namespace RoutedElsewhere
 
@@ -2920,7 +2913,8 @@ end TypeFactLaws
 
 The two frames have the same stores and history. The mapped name has
 the same type and reference in both, but only one root is valid. With
-no referent mapping the selection survives the rewrite. -/
+no referent mapping the raw substitution retains the selection.
+The checked rewrite rejects it. -/
 
 namespace UnmappedReferent
 
@@ -2975,6 +2969,15 @@ def later : Stated :=
 #guard decideStated cx.toRelSetting (UnmappedReferent.frameAt "p") later
 #guard (later.toValues sel).names.contains "i"
 #guard decideStated cx.toRelSetting (frameFor "i") (later.toValues sel)
+
+#guard (later.checkedValues cx sel).isSome
+#guard (UnmappedReferent.clause.checkedValues cx UnmappedReferent.m).isNone
+#guard (UnmappedReferent.clause.checkedValues cx sel).isSome
+
+-- Only the second occurrence needs the base itself.
+def both : Stated := .rel (.cmp .eq (deref "p") (n "p"))
+#guard (both.checkedValues cx sel).isNone
+#guard (both.checkedValues cx { sel with name := UnmappedReferent.m.name }).isSome
 
 end CapturedName
 
@@ -3046,6 +3049,9 @@ def w := val prior [] [("ret", o 0)]
 -- A typed reference alone supplies no equality with the extent.
 #guard (form 2).formedIn base && factBad (base.perform (form 2)) prior w
 
+#guard extentAt cx base w prior "xs" [] (T.ref (T.arr u64)) (some (lit 1))
+#guard !extentAt cx base w prior "xs" [] (T.ref (T.arr u64)) (some (lit 2))
+
 def live := len (deref "r")
 #guard !(.arm "arr" [.literal live] 0 "arm" : Act cx).formedIn formedRef
 #guard !(.form "other" "xs" [] (T.ref (T.arr u64)) (some live) : Act cx).formedIn formedRef
@@ -3062,6 +3068,13 @@ def src : ArrivalAt cx := { arriveCx [] with entry := withTable 10, store := wit
 
 #guard table.WellFormed && covers table src (val src [])
 #guard factBad table { src with store := withTable 11 } (val src [])
+#guard !constantsKept cx.toRelSetting src.store (withTable 11)
+#guard !constantsKept cx.toRelSetting src.store (storeOf [])
+#guard !constantsKept cx.toRelSetting (storeOf []) src.store
+
+def unrelated := { src.store with roots := (rootOf "other", o 9) :: src.store.roots }
+#guard constantsKept cx.toRelSetting src.store unrelated
+#guard covers table { src with store := unrelated } (val src [])
 
 end RetainedRead
 
@@ -3101,6 +3114,9 @@ def atJoin (k : Nat) (z : Int) (ret : Owned) : Bool :=
 #guard (joined 4).facts.any (·.source == .call)
 #guard atJoin 0 4 (jump 4)
 #guard atJoin 0 4 (branch 4 6) && !atJoin 0 3 (branch 4 6) && atJoin 1 3 (branch 4 6)
+
+#guard !((after 4).facts.any fun f => f.source == .call && f.plain)
+#guard !((joined 4).facts.any fun f => f.source == .call && f.plain)
 
 end RoutedBound
 
@@ -3159,6 +3175,33 @@ def failures (b : Nat) := (checkCovers cfg after (a b) (v b) (fun _ => "")).prob
 #guard after.facts.any (·.source == .call)
 #guard (failures 0).isEmpty
 #guard (failures 1).any (·.startsWith "the fact call postcondition 0")
+
+-- The two selections can differ in content but agree in length. An
+-- out-of-bounds conclusion does not suppress a separate false conclusion.
+def arrays (xs : List Int) (i : Int) : RelFrame cx.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [entryOf "old" (T.arr u64) (.owned (arrV [3, 7])),
+              entryOf "new" (T.arr u64) (.owned (arrV xs)),
+              entryOf "idx" u64 (o i)] }
+
+def arrayMap : ReadMap :=
+  { name := fun x => if x == "i" then some "idx" else none,
+    deref := fun x => if x == "p" then some "new" else none,
+    entryDeref := fun x => if x == "p" then some "old" else none }
+
+def compareAt (xs : List Int) (i : Int) (ts : List Term) : Bool :=
+  let s := Stated.range { name := "unchanged", binders := [], guards := [],
+                          concl := ts.map Rel.unchanged }
+  match s.checkedValues cx arrayMap with
+  | some body => decideStated cx.toRelSetting (arrays xs i) body
+  | none => false
+
+def elem : Term := .index (deref "p") (n "i")
+#guard !cx.isEquality (T.arr u64)
+#guard compareAt [3, 7] 0 [deref "p"] && !compareAt [3, 9] 0 [deref "p"]
+#guard compareAt [3, 9] 0 [len (deref "p")] && !compareAt [3] 0 [len (deref "p")]
+#guard compareAt [3, 9] 0 [elem] && !compareAt [3, 9] 1 [elem]
+#guard compareAt [3, 9] 2 [elem] && !compareAt [3, 9] 2 [elem, deref "p"]
 
 end UnchangedBits
 
@@ -3367,6 +3410,26 @@ def actual := frameOf cx recorded memo a.entry a.store a.history
 #guard evalInt cx.toRelSetting actual (atOffset 0) == some 3
 #guard evalInt cx.toRelSetting actual (atOffset 1) == some 7
 #guard factBad recorded a (val a [])
+
+-- The physical store supplies the slots in the order of the capture.
+-- An absent element and an absent offset are different observations.
+def p0 := (pl "xs").below [0]
+def p1 := (pl "xs").below [1]
+#guard (projectRange a.store [p0, p1]).same xs
+#guard !(projectRange a.store [p1, p0]).same xs
+#guard (projectRange later [p1]).same (arrV [9])
+#guard (projectRange later []).same (arrV [])
+#guard ((projectSlots (storeOf []) [p1]).get? 0).isSome
+#guard ((projectSlots later [p1]).get? 1).isNone
+
+-- A fresh observation can read 9 without rebinding the earlier 7.
+def seven : Cx := base.addValue "old" .own u64
+def atSeven := val a [] [("old", o 7)]
+def published : Cx := seven.addFact "seven" [] (.rel (.cmp .eq (n "old") (lit 7))) .entry
+#guard covers published a atSeven
+#guard covers published a (atSeven.supply [("new", later.get? p1)])
+#guard sameHeld ((atSeven.supply [("new", later.get? p1)]).own "new") (some (o 9))
+#guard factBad published a (atSeven.supply [("old", later.get? p1)])
 
 end EqualExtents
 

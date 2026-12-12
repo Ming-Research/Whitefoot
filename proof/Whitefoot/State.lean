@@ -69,6 +69,20 @@ structure Fact where
   cond : Cond
   stated : Stated
   source : FactSource
+  /-- Result value and required variant, tested before even the first bound. -/
+  route : Option (String × String) := none
+
+def Fact.plain (f : Fact) : Bool := f.cond.isEmpty && f.route.isNone
+
+def routeTest (x variant : String) : Stated := .rel (.isV (.name x) false variant)
+
+def Fact.Selected (fact : Fact) {σ : RelSetting} (f : RelFrame σ) : Prop :=
+  match fact.route with
+  | none => True
+  | some (x, v) => Holds σ f (routeTest x v)
+
+def Fact.selectedAt (fact : Fact) {σ : RelSetting} (f : RelFrame σ) : Bool :=
+  fact.route.all fun (x, v) => decideStated σ f (routeTest x v)
 
 /-- A form a join carries [STATE-4], `F <= k` over the state's values: no
 fact, which only a later join whose fork the carrying join dominates reads.
@@ -152,9 +166,10 @@ def setRoot (st : State σ) (r ver : String) : State σ :=
   { st with roots := (r, ver) :: st.roots.filter (·.1 != r) }
 
 /-- The state with a fact, unless a fact of that name is in it already. -/
-def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) : State σ :=
+def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String) := none) : State σ :=
   if st.facts.any (·.id == id) then st
-  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src }] }
+  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src, route }] }
 
 /-- The state with a form a join carries, unless a form of that name is in
 it already. -/
@@ -218,10 +233,30 @@ structure SValuation where
   took : String → Option Nat
   place : String → Option Place
 
+/-- Supply fresh inputs from the observation that allocated them.
+A failed selection has a slot in the batch and supplies no content. -/
+def SValuation.supply (v : SValuation) (batch : List (String × Option Held)) : SValuation :=
+  { v with own := fun x => (batch.lookup x).getD (v.own x) }
+
 /-- Whether a condition holds under a valuation: each join it names took the
 input it names. -/
 def SValuation.holds (v : SValuation) (c : Cond) : Bool :=
   c.all fun t => v.took t.join == some t.input
+
+/-- Optional owned contents at a physical slot. A range projection has
+one slot for each element of the capture in logical order. -/
+def ownedAt (s : Store) (p : Place) : Option Owned :=
+  match s.get? p with
+  | some (.owned w) => some w
+  | _ => none
+
+def projectSlots (s : Store) (es : List Place) : Parts :=
+  Parts.ofList (es.map (ownedAt s))
+
+/-- The private representation of the contents selected by a range.
+The base's other elements and its layout are absent from this value. -/
+def projectRange (s : Store) (es : List Place) : Owned :=
+  .agg false 0 (projectSlots s es)
 
 /-- The number of parts of a value. -/
 def Owned.partCount : Owned → Nat
@@ -483,7 +518,7 @@ def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SN
 -- spec STATE-1 6b86ef172e8ca499
 /-- The frame a state's facts are read in under a valuation: each value the
 state names, bound to its content, with its type (`frameEntry`); the stores
-are the arrival's, which only a referent selection reads. -/
+are the arrival's. Constant selections can read either store. -/
 def frameOf (σ : StateSetting) (st : State σ) (memo : List (String × Option Held)) (entry now : Store)
     (history : σ.History) : RelFrame σ.toRelSetting :=
   { entry, now, history, roots := st.nodes.filterMap (frameEntry σ memo) }
@@ -512,7 +547,8 @@ type facts' conditions do not hold at the arrival. -/
 def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : Store)
     (history : σ.History) : Prop :=
   ∀ fact ∈ st.facts, v.holds fact.cond = true →
-    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated ∧
+    (fact.Selected (frameOf σ st (evalAll σ v st) entry now history) →
+      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
       (contentIn (evalAll σ v st) x).isSome = true)
 
@@ -689,7 +725,7 @@ def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
   st.facts.foldl (fun r fact =>
     if v.holds fact.cond then
       let r := { r with facts := r.facts ++ [fact.source] }
-      let r := if decideStated σ.toRelSetting fr fact.stated then r
+      let r := if !fact.selectedAt fr || decideStated σ.toRelSetting fr fact.stated then r
         else { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) is not true"] }
       if fact.source == .type && fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone) then
         { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) names a value with no content"] }

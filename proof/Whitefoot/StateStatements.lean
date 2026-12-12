@@ -310,7 +310,7 @@ second from the same source whose condition holds under each such valuation
 wherever the old one does, and so is each join it records. -/
 def ExtendsWhere (P : SValuation → Prop) (st st' : State σ) : Prop :=
   (∀ n ∈ st.nodes, n ∈ st'.nodes) ∧
-  (∀ f ∈ st.facts, ∃ f' ∈ st'.facts, f'.stated = f.stated ∧ f'.source = f.source ∧
+  (∀ f ∈ st.facts, ∃ f' ∈ st'.facts, f'.stated = f.stated ∧ f'.source = f.source ∧ f'.route = f.route ∧
     ∀ v, P v → v.holds f.cond = true → v.holds f'.cond = true) ∧
   (∀ e ∈ st.joins, ∃ e' ∈ st'.joins, e'.2 = e.2 ∧ ∀ v, P v → v.holds e.1 = true → v.holds e'.1 = true)
 
@@ -350,23 +350,29 @@ def TransfersExtend : Prop :=
         (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
         State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
 
-/-- A read map agrees with a frame `f` that reads the names a point reads
-and a frame `g` of a state's values: the two frames have one store at the
-point, one at entry and one history, and bind no variable; each name the map
-maps is a root of `f` whose value and type are those of the value it maps to
-in `g`; each referent it maps, at the point or at entry, is what `f`'s store
-there holds at the place the name's valid reference names, with the
-referent's type. -/
-def ReadMapAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting) : Prop :=
-  f.entry = g.entry ∧ f.now = g.now ∧ f.history = g.history ∧ f.bound = [] ∧ g.bound = [] ∧
-  (∀ x y, m.name x = some y → ∃ e e', f.lookup x = some e ∧ g.lookup y = some e' ∧
-    e'.held = e.held ∧ e'.ty = e.ty) ∧
-  (∀ x y, m.deref x = some y → ∃ e p rty e', f.lookup x = some e ∧ e.held = .ref p ∧
-    σ.refValid f.history e.root = true ∧ σ.referent e.ty = some rty ∧ g.lookup y = some e' ∧
-    some e'.held = f.now.get? p ∧ e'.ty = rty) ∧
-  (∀ x y, m.entryDeref x = some y → ∃ e p rty e', f.lookup x = some e ∧ e.held = .ref p ∧
-    σ.refValid f.history e.root = true ∧ σ.referent e.ty = some rty ∧ g.lookup y = some e' ∧
-    some e'.held = f.entry.get? p ∧ e'.ty = rty)
+/-- A root occurrence can read a mapped name or a declared constant
+with the same placement (including absence for a folded constant).
+A direct selection needs only the chosen leg of the referent mapping.
+Its validity is that of the source binding even for an entry read. -/
+def ReadUse.Agrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
+    (u : ReadUse) : Prop :=
+  match u.selection, u.mapped m with
+  | none, none =>
+    (σ.constant u.root).isSome = true ∧ f.lookup u.root = none ∧ g.lookup u.root = none ∧
+    f.now.get? ⟨.constant u.root, []⟩ = g.now.get? ⟨.constant u.root, []⟩ ∧
+    f.entry.get? ⟨.constant u.root, []⟩ = g.entry.get? ⟨.constant u.root, []⟩
+  | none, some y =>
+    ∃ e e', f.lookup u.root = some e ∧ g.lookup y = some e' ∧
+      e'.held = e.held ∧ e'.ty = e.ty ∧ typedHeld σ e.held e.ty = true
+  | some atEntry, some y =>
+    ∃ e p ty e' w, f.lookup u.root = some e ∧ e.held = .ref p ∧
+      σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
+      (if atEntry then f.entry else f.now).get? p = some (.owned w) ∧
+      typedHeld σ (.owned w) ty = true ∧ g.lookup y = some e' ∧ e'.ty = ty ∧ e'.held = .owned w
+  | some _, none => False
+
+def ReadMapAgrees (σ : StateSetting) (m : ReadMap) (s : Stated) (f g : RelFrame σ.toRelSetting) : Prop :=
+  f.bound = [] ∧ g.bound = [] ∧ ∀ u ∈ s.readUses, u.Agrees σ m f g
 
 /-- Whether a clause has a relation `P unchanged`. -/
 def Rel.hasUnchanged : Rel → Bool
@@ -380,22 +386,15 @@ def Stated.hasUnchanged : Stated → Bool
   | .rel r => r.hasUnchanged
   | .range c => c.guards.any Rel.hasUnchanged || c.concl.any Rel.hasUnchanged
 
-/-- A clause over the names a point reads means, in a frame that reads them,
-what its form over a state's values (`Stated.toValues`) means in the frame
-of those values, where the read map agrees with both frames and each name
-the form reads is a value the map maps a name or a referent to, or a named
-const no root of either frame has. A clause with `P unchanged` is left out:
-its form compares the two values with `==`, which differs from MSR-3's
-comparison of the two values for a value with a float. Proved by piece 4
-(#897). -/
+/-- A successful, capture-avoiding rewrite has the source meaning.
+The frames need agree only on the reads being replaced. A paired
+selection has a separate occurrence for each version. Piece 4 (#897). -/
 def ReadMapMeans : Prop :=
-  ∀ (σ : StateSetting) (m : ReadMap) (s : Stated) (f g : RelFrame σ.toRelSetting),
-    ReadMapAgrees σ m f g → s.hasUnchanged = false →
-    (∀ y ∈ (s.toValues m).names,
-      (∃ x, m.name x = some y ∨ m.deref x = some y ∨ m.entryDeref x = some y) ∨
-        ((σ.constant y).isSome = true ∧ f.lookup y = none ∧ g.lookup y = none)) →
-    (∀ x ∈ s.names, (m.name x).isSome = true ∨ (σ.constant x).isSome = true) →
-    (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g (s.toValues m))
+  ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
+    (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),
+    statedFailure σ.toRelSetting ctx k s = none →
+    s.checkedValues σ m avoid = some body → ReadMapAgrees σ m s f g →
+    (Holds σ.toRelSetting f s ↔ Holds σ.toRelSetting g body)
 
 /-- The reads `valuesFor` makes keep an arrival covered under the valuation
 that covered it, where they hold values there (`HeldAt`), and its map agrees

@@ -40,15 +40,6 @@ which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) : List (String × SPath) :=
   (σ.rowWrites info.callee).filterMap fun (p, path) => (info.refs.lookup p).map fun r => (r, path)
 
-/-- A postcondition as a fact: an unrouted one as it is, and a routed one as
-a clause guarded by the result's holding its variant, which holds where the
-result holds another variant, where its body's reads through the result's
-payload are not defined [REL-4]. -/
-def routedFact (result : String) : Stated × Option String → Stated
-  | (s, none) => s
-  | (.rel r, some v) => .range { name := "", binders := [], guards := [.isV (.name result) false v], concl := [r] }
-  | (.range c, some v) => .range { c with guards := .isV (.name result) false v :: c.guards }
-
 -- spec CALL-6 2ff3f8b53d2e4429
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 59b9399e4e65b8ce
@@ -62,7 +53,7 @@ new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
 then each type invariant REL-3 gives as a postcondition. A referent of
 several paths is no one value, so a postcondition that reads it adds
-nothing (`State.addRead`). -/
+nothing (`State.addMapped`). -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let before := st
   let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
@@ -80,18 +71,19 @@ def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : 
     | _, _ => acc) (st, [], [])
   let names := (info.contract.result, info.result) :: info.values.map fun (p, v) => (p, st.canon v)
   let m : ReadMap :=
-    { name := fun y => names.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y }
+    { name := fun y => names.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y,
+      shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    st.addRead s!"{info.site} postcondition {k}" []
-      (routedFact info.result ((e.atResult info.contract.result).1.toValues m, (e.atResult info.contract.result).2)) .call) st
+    let (body, tag) := e.atResult info.contract.result
+    st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
   let posts := (invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)
   posts.zipIdx.foldl (fun (st : State σ) ((x, c, _), k) =>
     let (binder, s) := σ.carriedClause c
     let value := if x == info.contract.result then some info.result else ds.lookup x
     match value with
     | some v =>
-      st.addRead s!"{info.site} invariant {k}" []
-        (s.toValues { name := fun y => if y == binder then some v else none }) .call
+      st.addMapped s!"{info.site} invariant {k}" s
+        { name := fun y => if y == binder then some v else none } .call
     | none => st) st
 
 /-- Whether a call is formed in the state before it: each value and
@@ -161,12 +153,6 @@ structure RejectionCall6 where
   postconditions : List Stated
   repair : String
   stage : Modules.Stage := .semantic
-
-/-- Reserve each synthetic name against all earlier allocations, including
-aliases for reads the state had already made. -/
-def State.unused {σ : StateSetting} (st : State σ) (base : String) (extra : List String := []) : String :=
-  freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
-    st.roots.map (·.1) ++ st.facts.map (·.id)) base
 
 -- spec CALL-6 462ec65049a03fc7
 -- spec CALL-6 f88c91ea213986e4
@@ -280,7 +266,7 @@ def routeState (σ : StateSetting) (sig : EntrySig σ) (resultTy : σ.Ty) (route
     | some v => st.onRoute r v [] "route"
     | none => st
   posts.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    st.addRead s!"postcondition {k}" [] ((e.atResult sig.contract.result).1.toValues m) .call) st
+    st.addMapped s!"postcondition {k}" (e.atResult sig.contract.result).1 m .call) st
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The judgment of a contract at its function's declaration: a contract

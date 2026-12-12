@@ -172,7 +172,7 @@ def modelsProblems (st : St) (f : RelFrame stSetting.toRelSetting) (v : SValuati
     | none => none
   let fr := frameOf stSetting st memo f.entry f.now f.history
   let facts := st.facts.filterMap fun fact =>
-    if v.holds fact.cond && !decideStated stSetting.toRelSetting fr fact.stated then some s!"the fact {fact.id}"
+    if v.holds fact.cond && fact.selectedAt fr && !decideStated stSetting.toRelSetting fr fact.stated then some s!"the fact {fact.id}"
     else none
   let unread := st.facts.filterMap fun fact =>
     if v.holds fact.cond && fact.source == .type &&
@@ -602,15 +602,17 @@ def bumpInfo : CallInfo stSetting :=
     ctx := { params := [("p", T.ref T.pair)], written := ["p"] },
     values := [], refs := [("p", "rs")], result := "br", resultTy := u64, site := "call bump" }
 
-def beforeActs : List (Act stSetting) :=
-  [.lit "S" (pairV 1 2 0) T.pair, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref T.pair) none,
+def actsFor (hi : Int) : List (Act stSetting) :=
+  [.lit "S" (pairV 1 hi 0) T.pair, .declare "s" "s" "S" "s0", .form "rs" "s" [] (T.ref T.pair) none,
      .declare "r" "r" "rs" "r1"]
+
+def beforeActs := actsFor 8
 
 def before : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
 
 def after : St := callContinuation stSetting before bumpInfo
 
-def a : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
+def a : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 8 0)), ("r", .ref (pl "s"))]
 def v : SValuation := witness a [] [("call bump write 0#0", o 7), ("br", o 0)]
 
 def aHi : ArrivalAt stSetting := arrive [("s", .owned (pairV 7 9 0)), ("r", .ref (pl "s"))]
@@ -618,7 +620,15 @@ def vHi : SValuation := witness aHi [] [("call bump write 0#0", o 7), ("br", o 0
 
 def wrong : St := after.setRoot "s" "s0"
 
+-- Keep the former arrival. It satisfies the written postcondition but
+-- violates Pair's ordered invariant, which a written parameter carries.
+#guard (let old := (stateAtEntry stSetting (sig [])).applyAll (actsFor 2)
+        let bad := arrive [("s", .owned (pairV 7 2 0)), ("r", .ref (pl "s"))]
+        problems (callContinuation stSetting old bumpInfo) bad
+          (witness bad [] [("call bump write 0#0", o 7), ("br", o 0)])) ==
+  ["the fact call bump invariant 0 (a call) is not true"]
 #guard covered after a v
+#guard after.facts.any fun f => f.id == "call bump invariant 0" && f.source == .call
 #guard after.facts.any fun f => f.id == "call bump postcondition 0" && f.source == .call
 #guard contentFails after aHi vHi
 #guard contentFails wrong a v
@@ -626,7 +636,7 @@ def wrong : St := after.setRoot "s" "s0"
 #guard before.WellFormed && after.WellFormed
 
 def prior : ArrivalAt stSetting :=
-  { arrive [("s", .owned (pairV 1 2 0)), ("r", .ref (pl "s"))] with history := [rootOf "r"] }
+  { arrive [("s", .owned (pairV 1 8 0)), ("r", .ref (pl "s"))] with history := [rootOf "r"] }
 
 #guard covered before prior (witness prior [])
 #guard heldAt stSetting before prior ["r"] && heldAt stSetting after a ["r"]
@@ -766,7 +776,7 @@ def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
   let lit : Cond := [{ join := j, input := i }]
   st.nodes.all (fun n => st'.nodes.any (SNode.same n)) &&
     st.facts.all (fun f => st'.facts.any fun f' =>
-      f'.stated.same f.stated && f'.source == f.source && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
+      f'.stated.same f.stated && f'.source == f.source && f'.route == f.route && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
     st.joins.all (fun e => st'.joins.any fun e' => e'.2 == e.2 && (e'.1 == e.1 || e'.1 == lit ++ e.1))
 
 /-! ### `TransfersExtend` -/

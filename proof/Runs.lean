@@ -637,6 +637,14 @@ def checkReads (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (w : Witne
       let key := b.roots.map fun r => store.get? (Place.binding act r)
       (cv, { w with seen := w.seen.insert b.index (key, w.gen) })
 
+/-- The fragment has no named constants. This discharges constant
+preservation even on repeated arrivals, for any two stores. -/
+theorem fragment_constants_kept (s t : Store) :
+    ConstantsKept Fixture.sourceStateSetting.toRelSetting s t := by
+  intro x ty k h
+  change (none : Option (Whitefoot.Ty × Option Int)) = some (ty, k) at h
+  contradiction
+
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
 roots' contents and the same witness. -/

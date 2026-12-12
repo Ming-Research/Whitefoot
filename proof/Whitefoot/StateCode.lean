@@ -133,9 +133,36 @@ def NewNodesTaken (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
     (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true ∧
     ∀ h, contentIn (evalAll σ v (st.perform act)) n.name = some h → typedHeld σ h n.ty = true
 
-/-- An arrival with nothing changed but the store. -/
+/-- The erased expressions retained by STATE-1 can still read constants
+in the store. This includes absence for a folded integer with no place. -/
+def ConstantsKept (τ : RelSetting) (s t : Store) : Prop :=
+  ∀ x ty k, τ.constant x = some (ty, k) → s.root? (.constant x) = t.root? (.constant x)
+
+/-- A finite check includes newly present and newly absent constant roots. -/
+def constantsKept (τ : RelSetting) (s t : Store) : Bool :=
+  (s.roots ++ t.roots).all fun (r, _) => match r with
+    | .constant x => (τ.constant x).isNone || sameHeld (s.root? r) (t.root? r)
+    | _ => true
+
+/-- An arrival with unchanged placements, choices, entry store and constants. -/
 def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
-  a'.entry = a.entry ∧ a'.place = a.place ∧ a'.took = a.took
+  a'.entry = a.entry ∧ a'.place = a.place ∧ a'.took = a.took ∧
+    ConstantsKept σ.toRelSetting a.store a'.store
+
+/-- Formation reads the selected object once. The supplied extent must
+denote its measured length before the history or the storage can change. -/
+def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
+  match extent with
+  | none => true
+  | some e =>
+    let f := frameOf σ st (evalAll σ v st) a.entry a.store a.history
+    match σ.referent ty, (placeUnder σ st v root path).bind a.store.get? with
+    | some target, some (.owned w) =>
+      match σ.measure target "len" w with
+      | some k => evalInt σ.toRelSetting f e == some k
+      | none => false
+    | _, _ => false
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -163,6 +190,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
+      ConstantsKept σ.toRelSetting a.store a'.store ∧
       PlaceApart st a root p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a'
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
@@ -180,6 +208,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.constant name k) ∧
       ∃ p h, a.place (State.constRootName k) = some p ∧ a.store.get? p = some h ∧
         ∀ ty z, σ.constant k = some (ty, some z) → ∃ b s, h = .owned (.int b s z)
+  | .form name root path ty extent =>
+    a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
+      extentAt σ st v a root path ty extent = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- The concrete effect of a list of acts: each in turn, from the state the
@@ -295,7 +326,7 @@ one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
 places, each subscript standing for any value, taken from the later. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
-  a'.place = a.place ∧ a'.entry = a.entry ∧
+  a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
     match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
     | some (.owned o), some (.owned o'), some ty =>
@@ -474,6 +505,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
   measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
+  row_facts_stable : ∀ (r : String) (args : List Term) (res : Term),
+    args.all Term.stable = true → res.stable = true → ∀ rel ∈ σ.rowFacts r args res, rel.stable = true
+  measure_facts_stable : ∀ (ty : σ.Ty) (m : String) (x y : Term),
+    x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true
   ranges : ∀ (w : Owned) (ty : σ.Ty) (lo hi : Int), σ.typed w ty = true → σ.range ty = some (lo, hi) →
     ∃ b s z, w = .int b s z ∧ lo ≤ z ∧ z ≤ hi
   variants : ∀ (w : Owned) (ty : σ.Ty) (vs : List String), σ.typed w ty = true → σ.variants ty = some vs →

@@ -1,5 +1,7 @@
 import Whitefoot.StateStatements
 import Whitefoot.RelSubstitution
+import Whitefoot.OwnProofs.Store
+import Whitefoot.OpProof.WindowFacts
 
 /-!
 # What part L8's proof pieces share
@@ -19,6 +21,12 @@ pieces of the proofs".
   truth value (`holds_roots`), part L7's reads lemma for frames that differ
   in their roots; so a fact of a well-formed state means the same in the
   frame of a larger well-formed state (`holds_sub`).
+- `holds_stable` and `factsHold_of_agreement` allow storage, history and
+  valuation changes while preserving old lookups and observable constants.
+  `coversUnder_supply` prepares fresh inputs without disturbing old nodes.
+- `projectRange_at` relates logical positions to physical slots.
+  `setAt_reads` and `get?_put_apart` give the effects of writes on
+  the selected part and on disjoint observations.
 - `State.Extends` is reflexive and transitive; under it the facts of the
   larger state hold where those of the smaller do (`factsHold_of_extends`),
   and a contradictory state stays contradictory
@@ -736,6 +744,10 @@ theorem evalRel_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     cases k with
     | bnot => rfl
     | _ => simp only [evalRel, iha, ihb]
+  | .paired a b, h => by
+    have ha := evalVal_roots f rs a fun y hy => h y (by simp [RelSubst.relNames, hy])
+    have hb := evalVal_roots f rs b fun y hy => h y (by simp [RelSubst.relNames, hy])
+    simp only [evalRel, ha, hb]
   | .cmp op a b, h => by
     have ha := evalVal_roots f rs a fun y hy => h y (by simp [RelSubst.relNames, hy])
     have hb := evalVal_roots f rs b fun y hy => h y (by simp [RelSubst.relNames, hy])
@@ -892,6 +904,12 @@ theorem rel_reads_occ : ∀ (r : Rel) (s : Term), s ∈ r.reads → ∀ y ∈ Fr
     rcases hs with hs | hs
     · exact Or.inl (rel_reads_occ a s hs y hy)
     · exact Or.inr (rel_reads_occ b s hs y hy)
+  | .paired a b, s, hs, y, hy => by
+    simp only [Rel.reads, Term.reads, Term.norm, List.mem_append] at hs
+    simp only [RelSubst.relNames, List.mem_append]
+    rcases hs with hs | hs
+    · exact Or.inl (occ_normAt a false y (occ_formedReads _ s hs y hy))
+    · exact Or.inr (occ_normAt b false y (occ_formedReads _ s hs y hy))
   | .cmp _ a b, s, hs, y, hy => by
     simp only [Rel.reads, Term.reads, Term.norm, List.mem_append] at hs
     simp only [RelSubst.relNames, List.mem_append]
@@ -1114,6 +1132,592 @@ theorem statedAgree_of_names (rs : List (RootEntry τ)) (f : RelFrame τ) (s : S
 
 end Roots
 
+/-! ## Retaining facts across transfers -/
+
+section Stable
+
+variable {τ : RelSetting} {f g : RelFrame τ}
+
+theorem get?_of_same_root {s t : Store} (p : Place)
+    (h : s.root? p.root = t.root? p.root) : s.get? p = t.get? p := by
+  unfold Store.get?
+  rw [h]
+
+theorem constantsKept_of_entry (hf : ConstantsInStore τ f) (hg : ConstantsInStore τ g)
+    (he : f.entry = g.entry) : ConstantsKept τ f.now g.now := by
+  intro x ty k hx
+  have h := (hf x ty k hx).1
+  rw [he] at h
+  exact h.symm.trans (hg x ty k hx).1
+
+/-- A retained read can have a different store in its cursor when
+it projects an unchanged constant. Its path and root content agree. -/
+inductive StableRead {τ : RelSetting} : Option (ReadSoFar τ) → Option (ReadSoFar τ) → Prop where
+  | same (o) : StableRead o o
+  | placed (s t : Store) (p : Place) (ty : τ.Ty) (e : Bool)
+      (h : s.root? p.root = t.root? p.root) :
+      StableRead (τ := τ) (some (.place s p, ty, e)) (some (.place t p, ty, e))
+
+namespace StableRead
+
+variable {a b : Option (ReadSoFar τ)}
+
+theorem present (h : StableRead a b) : a.isSome = b.isSome := by cases h <;> rfl
+
+theorem value (h : StableRead a b) : relValueOf a = relValueOf b := by
+  cases h with
+  | same => rfl
+  | placed s t p ty e hp => simp only [relValueOf, Option.bind_some, Cursor.value?, get?_of_same_root p hp]
+
+theorem measure (h : StableRead a b) (m : String) : relMeasureOf τ m a = relMeasureOf τ m b := by
+  cases h with
+  | same => rfl
+  | placed s t p ty e hp =>
+    simp only [relMeasureOf, Cursor.measure, Cursor.value?, get?_of_same_root p hp]
+
+theorem variant (h : StableRead a b) (neg : Bool) (v : String) :
+    a.bind (RelSubst.isVOf τ neg v) = b.bind (RelSubst.isVOf τ neg v) := by
+  cases h with
+  | same => rfl
+  | placed s t p ty e hp =>
+    simp only [Option.bind_some, RelSubst.isVOf, Cursor.value?, get?_of_same_root p hp]
+
+theorem flag (h : StableRead a b) : StableRead (a.map (relFlag true)) (b.map (relFlag true)) := by
+  cases h with
+  | same => exact .same _
+  | placed s t p ty e hp => exact .placed s t p ty true hp
+
+theorem part (h : StableRead a b) (sel : τ.Ty → Option Owned → Option (Nat × τ.Ty)) :
+    StableRead (a.bind (RelSubst.partStep sel)) (b.bind (RelSubst.partStep sel)) := by
+  cases h with
+  | same => exact .same _
+  | placed s t p ty e hp =>
+    have hv : (Cursor.place s p).value? = (Cursor.place t p).value? := by
+      simp only [Cursor.value?, get?_of_same_root p hp]
+    simp only [Option.bind_some, RelSubst.partStep, hv]
+    cases sel ty (Cursor.place t p).value? with
+    | none => exact .same _
+    | some res =>
+      obtain ⟨i, u⟩ := res
+      let q : Place := ⟨p.root, p.path ++ [i]⟩
+      have hq : s.get? q = t.get? q := get?_of_same_root q hp
+      simp only [Option.bind_some, Cursor.part, show s.get? ⟨p.root, p.path ++ [i]⟩ =
+        t.get? ⟨p.root, p.path ++ [i]⟩ from hq]
+      split
+      · exact .placed s t q u e hp
+      · exact .same _
+
+theorem index (h : StableRead a b) (z : Int) :
+    StableRead (a.bind (stepIndex τ z)) (b.bind (stepIndex τ z)) := by
+  cases h with
+  | same => exact .same _
+  | placed s t p ty e hp =>
+    rw [RelSubst.bind_index (σ := τ) z (some (.place s p, ty, e))
+          (by intros c u d he; cases he; intro s' hd; contradiction),
+        RelSubst.bind_index (σ := τ) z (some (.place t p, ty, e))
+          (by intros c u d he; cases he; intro s' hd; contradiction)]
+    exact (StableRead.placed (τ := τ) s t p ty e hp).part _
+
+theorem subscript {t i : Term} {e : Bool} (hi : evalVal τ f i = evalVal τ g i)
+    (ht : StableRead (readAt τ f e t) (readAt τ g e t)) :
+    StableRead (readAt τ f e (.index t i)) (readAt τ g e (.index t i)) := by
+  cases hz : (evalVal τ g i).bind Val.asInt with
+  | none =>
+    rw [rel_readAt_index_none τ f (by rw [hi]; exact hz), rel_readAt_index_none τ g hz]
+    exact .same _
+  | some z =>
+    rw [rel_readAt_index_some τ f (by rw [hi]; exact hz), rel_readAt_index_some τ g hz]
+    exact ht.index z
+
+end StableRead
+
+structure StableFrame (f g : RelFrame τ) : Prop where
+  roots : f.roots = g.roots
+  bound : f.bound = g.bound
+  entry : ConstantsKept τ f.entry g.entry
+  now : ConstantsKept τ f.now g.now
+
+namespace StableFrame
+
+theorem bind (h : StableFrame f g) (x : String) (z : Int) :
+    StableFrame (f.bind x z) (g.bind x z) :=
+  ⟨h.roots, congrArg ((x, z) :: ·) h.bound, h.entry, h.now⟩
+
+theorem types (h : StableFrame f g) : f.tyOf = g.tyOf := by
+  funext x
+  simp only [RelFrame.tyOf, RelFrame.lookup, h.bound, h.roots]
+
+theorem constant (h : StableFrame f g) (e : Bool) (x : String) :
+    StableRead (constRead τ f e x) (constRead τ g e x) := by
+  unfold constRead
+  cases hc : τ.constant x with
+  | none => exact .same _
+  | some d =>
+    obtain ⟨ty, k⟩ := d
+    let p : Place := ⟨.constant x, []⟩
+    let s := if e then f.entry else f.now
+    let t := if e then g.entry else g.now
+    have hp : s.root? p.root = t.root? p.root := by
+      cases e
+      · exact h.now x ty k hc
+      · exact h.entry x ty k hc
+    change StableRead (τ := τ) (if (s.get? p).isSome then some (.place s p, ty, false) else none)
+      (if (t.get? p).isSome then some (.place t p, ty, false) else none)
+    rw [get?_of_same_root p hp]
+    split
+    · exact .placed s t p ty false hp
+    · exact .same _
+
+theorem readName (h : StableFrame f g) (x : String) (e : Bool) :
+    StableRead (readAt τ f e (.name x)) (readAt τ g e (.name x)) := by
+  have hl : f.lookup x = g.lookup x := by simp only [RelFrame.lookup, h.roots]
+  simp only [readAt, h.bound, hl]
+  cases List.lookup x g.bound with
+  | some => exact .same _
+  | none =>
+    cases g.lookup x with
+    | some => exact .same _
+    | none => exact h.constant e x
+
+theorem valueName (h : StableFrame f g) (x : String) :
+    evalVal τ f (.name x) = evalVal τ g (.name x) := by
+  have hl : f.lookup x = g.lookup x := by simp only [RelFrame.lookup, h.roots]
+  simp only [evalVal, h.bound, hl]
+  cases List.lookup x g.bound with
+  | some => rfl
+  | none =>
+    cases g.lookup x with
+    | some => rfl
+    | none =>
+      generalize ha : constRead τ f false x = a
+      generalize hb : constRead τ g false x = b
+      have hc := h.constant false x
+      rw [ha, hb] at hc
+      cases hc with
+      | same => rfl
+      | placed s t p ty e hp => simp only [Cursor.value?, get?_of_same_root p hp]
+
+mutual
+theorem read (h : StableFrame f g) :
+    ∀ (t : Term) (e : Bool), t.stable = true →
+      StableRead (readAt τ f e t) (readAt τ g e t)
+  | .name x, e, _ => h.readName x e
+  | .entry t, _, hs => by
+    rw [rel_readAt_entry, rel_readAt_entry]
+    exact (read h t true hs).flag
+  | .field t fl, e, hs => by
+    rw [rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
+    exact (read h t e hs).part _
+  | .payload t v fl, e, hs => by
+    rw [rel_readAt_payload, rel_readAt_payload, RelSubst.stepPayload_eq]
+    exact (read h t e hs).part _
+  | .index t i, e, hs => by
+    simp only [Term.stable, Bool.and_eq_true] at hs
+    exact StableRead.subscript (val h i hs.2) (read h t e hs.1)
+  | .deref _, _, hs => by simp [Term.stable] at hs
+  | .lit .., _, _ | .measure .., _, _ | .row .., _, _
+  | .add .., _, _ | .sub .., _, _ | .mul .., _, _ => by
+    simp only [readAt]
+    exact .same _
+
+theorem val (h : StableFrame f g) :
+    ∀ t : Term, t.stable = true → evalVal τ f t = evalVal τ g t
+  | .name x, _ => h.valueName x
+  | .lit .., _ => rfl
+  | .entry t, hs => entryVal h t hs
+  | .field t fl, hs => by
+    rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
+    exact ((read h t false hs).part _).value
+  | .payload t v fl, hs => by
+    rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload,
+        RelSubst.stepPayload_eq]
+    exact ((read h t false hs).part _).value
+  | .deref _, hs => by simp [Term.stable] at hs
+  | .index t i, hs => by
+    simp only [Term.stable, Bool.and_eq_true] at hs
+    rw [rel_evalVal_index, rel_evalVal_index]
+    exact (StableRead.subscript (val h i hs.2) (read h t false hs.1)).value
+  | .measure t m, hs => by
+    rw [rel_evalVal_measure, rel_evalVal_measure]
+    exact (read h t false hs).measure m
+  | .row r tys args, hs => by simp only [evalVal, h.types, vals h args hs]
+  | .add a b, hs | .sub a b, hs | .mul a b, hs => by
+    simp only [Term.stable, Bool.and_eq_true] at hs
+    simp only [evalVal, val h a hs.1, val h b hs.2]
+
+theorem entryVal (h : StableFrame f g) :
+    ∀ t : Term, t.stable = true → evalVal τ f (.entry t) = evalVal τ g (.entry t)
+  | .entry t, hs => by
+    rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
+    exact entryVal h t hs
+  | .measure t m, hs => by
+    rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure]
+    exact (read h t true hs).measure m
+  | .name x, _ => by
+    rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name]
+    exact (h.readName x true).value
+  | .field t fl, hs => by
+    rw [rel_evalVal_entry_field, rel_evalVal_entry_field, rel_readAt_field, rel_readAt_field,
+        RelSubst.stepField_eq]
+    exact ((read h t true hs).part _).value
+  | .payload t v fl, hs => by
+    rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, rel_readAt_payload, rel_readAt_payload,
+        RelSubst.stepPayload_eq]
+    exact ((read h t true hs).part _).value
+  | .deref _, hs => by simp [Term.stable] at hs
+  | .index t i, hs => by
+    simp only [Term.stable, Bool.and_eq_true] at hs
+    rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
+    exact (StableRead.subscript (val h i hs.2) (read h t true hs.1)).value
+  | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .row .., _ => by simp only [rel_evalVal_entry_row]
+  | .add .., _ => by simp only [rel_evalVal_entry_add]
+  | .sub .., _ => by simp only [rel_evalVal_entry_sub]
+  | .mul .., _ => by simp only [rel_evalVal_entry_mul]
+
+theorem vals (h : StableFrame f g) :
+    ∀ ts : Terms, ts.stable = true → evalVals τ f ts = evalVals τ g ts
+  | .nil, _ => rfl
+  | .cons t ts, hs => by
+    simp only [Terms.stable, Bool.and_eq_true] at hs
+    simp only [evalVals, val h t hs.1, vals h ts hs.2]
+end
+
+theorem rel (h : StableFrame f g) :
+    ∀ r : Rel, r.stable = true → evalRel τ f r = evalRel τ g r
+  | .truth1 k a, hs => by
+    cases k with
+    | bnot => simp only [evalRel, rel h a hs]
+    | _ => rfl
+  | .truth2 k a b, hs => by
+    simp only [Rel.stable, Bool.and_eq_true] at hs
+    cases k with
+    | bnot => rfl
+    | _ => simp only [evalRel, rel h a hs.1, rel h b hs.2]
+  | .cmp _ a b, hs | .paired a b, hs => by
+    simp only [Rel.stable, Bool.and_eq_true] at hs
+    simp only [evalRel, h.val a hs.1, h.val b hs.2]
+  | .defined q a b, hs => by
+    simp only [Rel.stable, Bool.and_eq_true] at hs
+    have hv := h.vals (.cons a (.cons b .nil)) (by simp [Terms.stable, hs.1, hs.2])
+    simp only [evalRel, evalQuery, h.types, hv]
+  | .isV t neg v, hs => by
+    rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV]
+    exact (h.read t false hs).variant neg v
+  | .unchanged _, hs => by simp [Rel.stable] at hs
+  | .bare t, hs => by
+    cases t with
+    | row q tys args => simp only [evalRel, evalQuery, h.types, h.vals args hs]
+    | _ => rfl
+
+theorem definedIn (h : StableFrame f g) (t : Term) (hs : t.stable = true) :
+    t.definedIn τ f = t.definedIn τ g := by
+  unfold Term.definedIn
+  rw [h.val t hs, (h.read t false hs).present]
+
+mutual
+theorem stable_norm (e : Bool) : ∀ t : Term, (t.normAt e).stable = t.stable
+  | .lit .. => rfl
+  | .name _ => by cases e <;> rfl
+  | .entry t => stable_norm true t
+  | .deref _ => rfl
+  | .field t _ | .payload t _ _ | .measure t _ => stable_norm e t
+  | .index a b => by simp only [Term.normAt, Term.stable, stable_norm e a, stable_norm false b]
+  | .add a b | .sub a b | .mul a b => by
+    simp only [Term.normAt, Term.stable, stable_norm e a, stable_norm e b]
+  | .row _ _ ts => stable_norms ts
+
+theorem stable_norms : ∀ ts : Terms, ts.normAt.stable = ts.stable
+  | .nil => rfl
+  | .cons t ts => by simp only [Terms.normAt, Terms.stable, stable_norm false t, stable_norms ts]
+end
+
+mutual
+theorem stable_formed : ∀ t : Term, t.stable = true → t.formedReads.all Term.stable = true
+  | .lit .., _ | .name _, _ => rfl
+  | .entry t, h => by simp only [Term.formedReads, List.all_cons, h, List.all_nil, Bool.and_true]
+  | .field t _, h | .payload t _ _, h | .measure t _, h => by
+    simp only [Term.formedReads, List.all_append, List.all_cons, stable_formed t h,
+      h, List.all_nil, Bool.and_true]
+  | .deref _, h => by simp [Term.stable] at h
+  | .index a b, h | .add a b, h | .sub a b, h | .mul a b, h => by
+    simp only [Term.stable, Bool.and_eq_true] at h
+    simp [Term.formedReads, stable_formed a h.1, stable_formed b h.2, Term.stable, h.1, h.2]
+  | .row _ _ ts, h => stable_formeds ts h
+
+theorem stable_formeds : ∀ ts : Terms, ts.stable = true → ts.formedReads.all Term.stable = true
+  | .nil, _ => rfl
+  | .cons t ts, h => by
+    simp only [Terms.stable, Bool.and_eq_true] at h
+    simp [Terms.formedReads, stable_formed t h.1, stable_formeds ts h.2]
+end
+
+theorem stable_reads (t : Term) (h : t.stable = true) : t.reads.all Term.stable = true :=
+  stable_formed t.norm ((stable_norm false t).trans h)
+
+theorem stable_rel_reads : ∀ r : Rel, r.stable = true → r.reads.all Term.stable = true
+  | .truth1 _ r, h => stable_rel_reads r h
+  | .truth2 _ a b, h => by
+    simp only [Rel.stable, Bool.and_eq_true] at h
+    simp [Rel.reads, stable_rel_reads a h.1, stable_rel_reads b h.2]
+  | .cmp _ a b, h | .paired a b, h | .defined _ a b, h => by
+    simp only [Rel.stable, Bool.and_eq_true] at h
+    simp [Rel.reads, stable_reads a h.1, stable_reads b h.2]
+  | .isV t _ _, h | .bare t, h => stable_reads t h
+  | .unchanged _, h => by simp [Rel.stable] at h
+
+theorem conclusion (h : StableFrame f g) (gs : List Rel) (r : Rel)
+    (hg : ∀ a ∈ gs, a.stable = true) (hr : r.stable = true) :
+    concludes τ f gs r ↔ concludes τ g gs r := by
+  have hd : ∀ t ∈ gs.flatMap Rel.reads ++ r.reads, t.definedIn τ f = t.definedIn τ g := by
+    intro t ht
+    apply h.definedIn
+    rcases List.mem_append.1 ht with ht | ht
+    · obtain ⟨a, ha, ht⟩ := List.mem_flatMap.1 ht
+      exact List.all_eq_true.1 (stable_rel_reads a (hg a ha)) t ht
+    · exact List.all_eq_true.1 (stable_rel_reads r hr) t ht
+  have hg' := fun a ha => h.rel a (hg a ha)
+  unfold concludes
+  rw [h.rel r hr]
+  constructor
+  · intro H Hdef Hgs
+    exact H (fun t ht => (hd t ht).trans (Hdef t ht)) (fun a ha => (hg' a ha).trans (Hgs a ha))
+  · intro H Hdef Hgs
+    exact H (fun t ht => (hd t ht).symm.trans (Hdef t ht)) (fun a ha => (hg' a ha).symm.trans (Hgs a ha))
+
+theorem range (c : RangeClause) (hg : ∀ r ∈ c.guards, r.stable = true)
+    (hc : ∀ r ∈ c.concl, r.stable = true) :
+    ∀ (bs : List Binder) {f g : RelFrame τ}, StableFrame f g →
+      bs.all (fun b => b.lo.stable && b.hi.stable) = true →
+      (holdsFrom τ c f bs ↔ holdsFrom τ c g bs)
+  | [], f, g, h, _ => by
+    simp only [holdsFrom]
+    constructor
+    · exact fun H r hr => (h.conclusion c.guards r hg (hc r hr)).1 (H r hr)
+    · exact fun H r hr => (h.conclusion c.guards r hg (hc r hr)).2 (H r hr)
+  | b :: bs, f, g, h, hb => by
+    simp only [List.all_cons, Bool.and_eq_true] at hb
+    have ih := fun z => range c hg hc bs (h.bind b.var z) hb.2
+    simp only [holdsFrom, evalInt, h.val b.lo hb.1.1, h.val b.hi hb.1.2]
+    constructor
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z hz1 hz2 => (ih z).1 (h3 z hz1 hz2)⟩
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z hz1 hz2 => (ih z).2 (h3 z hz1 hz2)⟩
+
+theorem holds (h : StableFrame f g) :
+    ∀ s : Stated, s.stable = true → (Holds τ f s ↔ Holds τ g s)
+  | .rel r, hs => Iff.of_eq (congrArg (· = some true) (h.rel r hs))
+  | .range c, hs => by
+    simp only [Stated.stable, Bool.and_eq_true] at hs
+    exact range c (List.all_eq_true.1 hs.1.2) (List.all_eq_true.1 hs.2) c.binders h hs.1.1
+
+end StableFrame
+
+/-- The target can have new bindings. Agreement on the old free names
+includes the types and permits a changed store and arbitrary history. -/
+theorem holds_stable (s : Stated) (hs : s.stable = true) (hsc : s.scoped = true)
+    (hl : ∀ x ∈ s.names, f.lookup x = g.lookup x) (hb : f.bound = g.bound)
+    (he : ConstantsKept τ f.entry g.entry) (hn : ConstantsKept τ f.now g.now) :
+    Holds τ f s ↔ Holds τ g s := by
+  have h : StableFrame { f with roots := g.roots } g := ⟨rfl, hb, he, hn⟩
+  exact (holds_roots f g.roots s (statedAgree_of_names _ _ s hsc hl)).trans (h.holds s hs)
+
+end Stable
+
+/-! ## Ordered projections and physical writes -/
+
+theorem get?_ofList : ∀ (xs : List (Option Owned)) (i : Nat),
+    (Parts.ofList xs).get? i = xs[i]?
+  | [], _ => by simp [Parts.ofList, Parts.get?]
+  | none :: _, 0 | some _ :: _, 0 => rfl
+  | none :: xs, i + 1 | some _ :: xs, i + 1 => get?_ofList xs i
+
+/-- An absent offset differs from a selected but vacant slot. -/
+theorem projectSlots_get (s : Store) (es : List Place) (i : Nat) :
+    (projectSlots s es).get? i = es[i]?.map (ownedAt s) := by
+  rw [projectSlots, get?_ofList, List.getElem?_map]
+
+theorem ownedAt_suffix (s : Store) (p : Place) (rest : Path) :
+    ownedAt s ⟨p.root, p.path ++ rest⟩ = (ownedAt s p).bind (fun w => w.at? rest) := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    cases rest with
+    | nil => cases h : ownedAt s ⟨r, []⟩ <;> simp [h, Owned.at?]
+    | cons i tail =>
+      cases hr : s.root? r with
+      | none => simp [ownedAt, Store.get?, hr]
+      | some h => cases h <;> simp [ownedAt, Store.get?, hr]
+  | cons i path =>
+    cases hr : s.root? r with
+    | none => simp [ownedAt, Store.get?, hr]
+    | some h =>
+      cases h with
+      | owned w =>
+        have ha := rel_at?_append w (i :: path) rest
+        rw [List.cons_append] at ha
+        simp only [ownedAt, Store.get?, List.cons_append, hr, ha]
+        cases w.at? (i :: path) with
+        | none => rfl
+        | some u => cases u.at? rest <;> rfl
+      | _ => simp [ownedAt, Store.get?, hr]
+
+/-- Physical resolution of a logical read, including failure at either
+the offset or the suffix. No assumption about the layout of the base. -/
+theorem projectRange_at (s : Store) (es : List Place) (i : Nat) (rest : Path) :
+    (projectRange s es).at? (i :: rest) =
+      es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
+  simp only [projectRange, Owned.at?, projectSlots_get]
+  cases es[i]? with
+  | none => rfl
+  | some p =>
+    simp only [Option.map_some, Option.bind_some, ownedAt_suffix]
+    cases ownedAt s p <;> rfl
+
+theorem projected_snapshot {s : Store} {es : List Place} {w : Owned}
+    (hw : w = projectRange s es) (i : Nat) (rest : Path) :
+    w.at? (i :: rest) = es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
+  rw [hw, projectRange_at]
+
+/-- A write reconstructs every ancestor. Its target now has the supplied
+optional content. No other path changes if neither path prefixes the other. -/
+theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Owned),
+    w.setAt (i :: rest) x = some w' →
+    w'.at? (i :: rest) = x ∧ ∀ q : Path, ¬ (i :: rest) <+: q → ¬ q <+: (i :: rest) →
+      w'.at? q = w.at? q := by
+  intro rest
+  induction rest with
+  | nil =>
+    intro i w w' x h
+    cases w
+    case agg hp tg ps =>
+      simp only [Owned.setAt] at h
+      obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
+      constructor
+      · rw [Owned.at?, WinFacts.get?_set?_self ps i x ps' hps]
+        cases x <;> rfl
+      · intro q h1 h2
+        cases q with
+        | nil => exact False.elim (h2 ⟨[i], rfl⟩)
+        | cons j tail =>
+          have hji : j ≠ i := by
+            intro he
+            subst j
+            exact h1 ⟨tail, rfl⟩
+          simp only [Owned.at?, WinFacts.get?_set?_ne ps i x ps' j hps hji]
+    all_goals simp [Owned.setAt] at h
+  | cons k ks ih =>
+    intro i w w' x h
+    cases w
+    case agg hp tg ps =>
+      simp only [Owned.setAt] at h
+      split at h
+      next child hchild =>
+        split at h
+        next changed hchanged =>
+          obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
+          obtain ⟨hself, hapart⟩ := ih k child changed x hchanged
+          have hnew := WinFacts.get?_set?_self ps i (some changed) ps' hps
+          constructor
+          · simp only [Owned.at?, hnew, hself]
+          · intro q h1 h2
+            cases q with
+            | nil => exact False.elim (h2 ⟨i :: k :: ks, rfl⟩)
+            | cons j tail =>
+              by_cases he : j = i
+              · subst j
+                have htail : child.at? tail = changed.at? tail := by
+                  symm
+                  apply hapart
+                  · rintro ⟨s, hs⟩
+                    exact h1 ⟨s, by rw [List.cons_append, hs]⟩
+                  · rintro ⟨s, hs⟩
+                    exact h2 ⟨s, by rw [List.cons_append, hs]⟩
+                simp only [Owned.at?, hnew, hchild, htail]
+              · simp only [Owned.at?, WinFacts.get?_set?_ne ps i _ ps' j hps he]
+        next => cases h
+      next => cases h
+    all_goals simp [Owned.setAt] at h
+
+/-- Intra-root writes use precisely the part update used by a version.
+A successful non-root write cannot install a reference. -/
+theorem put_part {s t : Store} {r : Root} {i : Nat} {rest : Path} {h : Option Held}
+    (hw : s.put ⟨r, i :: rest⟩ h = some t) :
+    ∃ (x : Option Owned) (v v' : Owned), h = x.map Held.owned ∧ s.root? r = some (.owned v) ∧
+      v.setAt (i :: rest) x = some v' ∧ t = s.setRoot r (some (.owned v')) := by
+  cases hr : s.root? r with
+  | none => simp [Store.put, hr] at hw
+  | some old =>
+    cases old with
+    | owned v =>
+      cases h with
+      | none =>
+        simp only [Store.put, hr] at hw
+        obtain ⟨v', hx, ht⟩ := WinFacts.map_some hw
+        exact ⟨none, v, v', rfl, rfl, hx, ht.symm⟩
+      | some y =>
+        cases y with
+        | owned u =>
+          simp only [Store.put, hr] at hw
+          obtain ⟨v', hx, ht⟩ := WinFacts.map_some hw
+          exact ⟨some u, v, v', rfl, rfl, hx, ht.symm⟩
+        | _ => simp [Store.put, hr] at hw
+    | _ => simp [Store.put, hr] at hw
+
+theorem get?_put_self {s t : Store} {p : Place} {h : Option Held}
+    (hw : s.put p h = some t) : t.get? p = h := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    rw [Store.put_root] at hw
+    rw [← Option.some.inj hw, Store.get?_root, Store.root?_setRoot_self]
+  | cons i rest =>
+    obtain ⟨x, v, v', he, _, hx, ht⟩ := put_part hw
+    rw [ht, he]
+    simp only [Store.get?, Store.root?_setRoot_self, (setAt_reads rest i v v' x hx).1]
+
+theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
+    (hw : s.put p h = some t) (ha : p.overlaps q = false) : t.get? q = s.get? q := by
+  obtain ⟨r, path⟩ := p
+  cases path with
+  | nil =>
+    have hne : q.root ≠ r := by
+      intro he
+      simp [Place.overlaps, Place.covers, he, List.isPrefixOf_iff_prefix] at ha
+    rw [Store.put_root] at hw
+    rw [← Option.some.inj hw]
+    exact Store.get?_setRoot_other _ _ hne
+  | cons i rest =>
+    obtain ⟨x, v, v', _, hr, hx, ht⟩ := put_part hw
+    rw [ht]
+    by_cases he : q.root = r
+    · obtain ⟨r', tail⟩ := q
+      change r' = r at he
+      subst r'
+      have h1 : ¬ (i :: rest) <+: tail := by
+        intro hp
+        simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix, hp] at ha
+      have h2 : ¬ tail <+: (i :: rest) := by
+        intro hp
+        simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix, hp] at ha
+      cases tail with
+      | nil => exact False.elim (h2 ⟨i :: rest, rfl⟩)
+      | cons j js =>
+        have hq := (setAt_reads rest i v v' x hx).2 _ h1 h2
+        simp only [Store.get?, Store.root?_setRoot_self, hr, hq]
+    · exact Store.get?_setRoot_other _ _ he
+
+theorem projectRange_put_apart {s t : Store} {p : Place} {h : Option Held}
+    (hw : s.put p h = some t) (es : List Place) (i : Nat) (rest : Path)
+    (ha : ∀ q, es[i]? = some q → p.overlaps ⟨q.root, q.path ++ rest⟩ = false) :
+    (projectRange t es).at? (i :: rest) = (projectRange s es).at? (i :: rest) := by
+  rw [projectRange_at, projectRange_at]
+  cases hi : es[i]? with
+  | none => rfl
+  | some q => simp only [Option.bind_some, ownedAt, get?_put_apart hw (ha q hi)]
+
+
 /-! ## Facts in a larger state -/
 
 theorem frameEntry_name {memo : List (String × Option Held)} {n : SNode σ} {e : RootEntry σ.toRelSetting}
@@ -1250,17 +1854,60 @@ theorem holds_sub (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
   exact holds_roots (frameOf σ st (evalAll σ v st) entry now history)
     (frameOf σ st' (evalAll σ v st') entry now history).roots s (statedAgree_of_names _ _ s hsc hn)
 
+
+/-- Transport already published facts to a new valuation and arrival.
+Only the old nodes need matching contents. A change in a join choice is
+harmless when every active old fact was active before the change. -/
+theorem factsHold_of_agreement {st : State σ} (hw : st.WellFormed = true)
+    {v w : SValuation} {entry now entry' now' : Store} {history history' : σ.History}
+    (hc : ∀ n ∈ st.nodes, contentIn (evalAll σ v st) n.name = contentIn (evalAll σ w st) n.name)
+    (ha : ∀ fact ∈ st.facts, w.holds fact.cond = true → v.holds fact.cond = true)
+    (he : ConstantsKept σ.toRelSetting entry entry') (hn : ConstantsKept σ.toRelSetting now now')
+    (hf : FactsHold σ st v entry now history) : FactsHold σ st w entry' now' history' := by
+  let f := frameOf σ st (evalAll σ v st) entry now history
+  let g := frameOf σ st (evalAll σ w st) entry' now' history'
+  have hl : ∀ x, f.lookup x = g.lookup x := by
+    intro x
+    unfold f g
+    rw [frame_lookup _ _ _ _ (wf_parts hw).1, frame_lookup _ _ _ _ (wf_parts hw).1]
+    unfold State.node?
+    cases h : st.nodes.find? (·.name == x) with
+    | none => rfl
+    | some n => exact frameEntry_eq n (hc n (List.mem_of_find?_eq_some h))
+  intro fact hmem hactive
+  obtain ⟨hbody, hty⟩ := hf fact hmem (ha fact hmem hactive)
+  have hsc := ((wf_parts hw).2.2.2 fact hmem).2
+  have hs : fact.stated.stable = true := by
+    simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
+    exact (hw.2.1.2 fact hmem).2.1
+  constructor
+  · intro hsel
+    apply (holds_stable (f := f) (g := g) fact.stated hs hsc (fun x _ => hl x) rfl he hn).1
+    apply hbody
+    unfold Fact.Selected at hsel ⊢
+    cases hr : fact.route with
+    | none => trivial
+    | some p =>
+      obtain ⟨x, tag⟩ := p
+      rw [hr] at hsel
+      exact (holds_stable (f := f) (g := g) (routeTest x tag) rfl rfl
+        (fun y _ => hl y) rfl he hn).2 hsel
+  · intro ht x hx hv
+    obtain ⟨n, hmem, rfl⟩ := node_of_has (has_of_isVal hv)
+    rw [← hc n hmem]
+    exact hty ht n.name hx hv
+
 /-! ## Extending a state -/
 
 theorem extendsWhere_refl (P : SValuation → Prop) (st : State σ) : State.ExtendsWhere P st st :=
-  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
+  ⟨fun _ h => h, fun f hf => ⟨f, hf, rfl, rfl, rfl, fun _ _ h => h⟩, fun e he => ⟨e, he, rfl, fun _ _ h => h⟩⟩
 
 theorem extendsWhere_trans {P : SValuation → Prop} {a b c : State σ} (h1 : State.ExtendsWhere P a b)
     (h2 : State.ExtendsWhere P b c) : State.ExtendsWhere P a c := by
   refine ⟨fun n hn => h2.1 n (h1.1 n hn), fun f hf => ?_, fun e he => ?_⟩
-  · obtain ⟨f1, hf1, hs1, hr1, hc1⟩ := h1.2.1 f hf
-    obtain ⟨f2, hf2, hs2, hr2, hc2⟩ := h2.2.1 f1 hf1
-    exact ⟨f2, hf2, hs2.trans hs1, hr2.trans hr1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
+  · obtain ⟨f1, hf1, hs1, hr1, ht1, hc1⟩ := h1.2.1 f hf
+    obtain ⟨f2, hf2, hs2, hr2, ht2, hc2⟩ := h2.2.1 f1 hf1
+    exact ⟨f2, hf2, hs2.trans hs1, hr2.trans hr1, ht2.trans ht1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
   · obtain ⟨e1, he1, hs1, hc1⟩ := h1.2.2 e he
     obtain ⟨e2, he2, hs2, hc2⟩ := h2.2.2 e1 he1
     exact ⟨e2, he2, hs2.trans hs1, fun v hv hc => hc2 v hv (hc1 v hv hc)⟩
@@ -1303,11 +1950,24 @@ theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw :
     {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
     FactsHold σ st v entry now history := by
   intro fact hf hc
-  obtain ⟨f', hf', hst, hsrc, hcond⟩ := hx.2.1 fact hf
+  obtain ⟨f', hf', hst, hsrc, hroute, hcond⟩ := hx.2.1 fact hf
   obtain ⟨h1, h2⟩ := h f' hf' (hcond v hP hc)
   rw [hst] at h1
   have hfs := (wf_parts hw).2.2.2 fact hf
-  refine ⟨(holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2 h1, ?_⟩
+  refine ⟨fun hsel => (holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2
+    (h1 ?_), ?_⟩
+  · have hr : st.routeReads fact.route = true := by
+      simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
+      exact (hw.2.1.2 fact hf).1
+    unfold Fact.Selected at hsel ⊢
+    rw [hroute]
+    cases he : fact.route with
+    | none => trivial
+    | some p =>
+      obtain ⟨x, tag⟩ := p
+      rw [he] at hsel hr
+      simp only [State.routeReads, Bool.and_eq_true] at hr
+      exact (holds_sub v hw hw' hx.1 entry now history (routeTest x tag) hr.2 rfl).1 hsel
   intro hty x hxn hval
   obtain ⟨n, hn, hne, sv, hk⟩ := isVal_mem hval
   obtain ⟨hnr', _, _, _⟩ := wf_parts hw'
@@ -1404,6 +2064,46 @@ theorem foldMemo_retook (v : SValuation) (j : String) (k : Option Nat) (tyOf : S
   | n :: ns, h => by
     have ih := foldMemo_retook v j k tyOf ns (fun m hm => h m (List.mem_cons_of_mem _ hm))
     rw [foldMemo_cons, foldMemo_cons, ih, evalNode_retook v j k _ tyOf n (h n List.mem_cons_self)]
+
+/-- Preparing a batch changes no earlier own value, including the
+private inputs of earlier effects and header overlays. -/
+theorem supply_own (v : SValuation) {batch : List (String × Option Held)}
+    {x : String} {h : Option Held} (hx : batch.lookup x = some h) :
+    (v.supply batch).own x = h := by simp [SValuation.supply, hx]
+
+theorem evalNode_supply (v : SValuation) (batch : List (String × Option Held))
+    (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty) (n : SNode σ)
+    (hn : batch.lookup n.name = none) :
+    evalNode σ (v.supply batch) memo tyOf n = evalNode σ v memo tyOf n := by
+  have hown : (v.supply batch).own n.name = v.own n.name := by simp [SValuation.supply, hn]
+  unfold evalNode nodeContent
+  rw [hown] <;> rfl
+
+theorem foldMemo_supply (v : SValuation) (batch : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) :
+    ∀ ns : List (SNode σ), (∀ n ∈ ns, batch.lookup n.name = none) →
+      foldMemo σ (v.supply batch) tyOf ns = foldMemo σ v tyOf ns
+  | [], _ => rfl
+  | n :: ns, h => by
+    have ih := foldMemo_supply v batch tyOf ns fun m hm => h m (List.mem_cons_of_mem _ hm)
+    rw [foldMemo_cons, foldMemo_cons, ih, evalNode_supply v batch _ tyOf n (h n List.mem_cons_self)]
+
+theorem evalAll_supply (v : SValuation) (st : State σ) (batch : List (String × Option Held))
+    (h : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
+    evalAll σ (v.supply batch) st = evalAll σ v st :=
+  foldMemo_supply v batch st.tyOf st.nodes h
+
+theorem coversUnder_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (batch : List (String × Option Held)) (hfresh : ∀ n ∈ st.nodes, batch.lookup n.name = none)
+    (h : CoversUnder σ st a v) : CoversUnder σ st a (v.supply batch) := by
+  obtain ⟨ht, hp, hc, hr, hf⟩ := h
+  have he := evalAll_supply v st batch hfresh
+  refine ⟨ht, hp, hc, ?_, ?_⟩
+  · rw [he]
+    exact hr
+  · intro fact hm ha
+    rw [he]
+    exact hf fact hm ha
 
 /-- The parts of a state's not naming a join. -/
 theorem namesJoin_parts {st : State σ} {j : String} (h : st.namesJoin j = false) :

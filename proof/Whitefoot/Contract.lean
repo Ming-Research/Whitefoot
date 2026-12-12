@@ -452,6 +452,7 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
         match (typeOf σ (ctx.rootTy k bound) t).bind σ.variants with
         | some vs => if vs.contains v then none else some (fail k 2 s!"{v} is no variant of the type")
         | none => some (fail k 2 "a variant atom of a type with no variants")
+  | .paired .. => some (fail k 2 "internal selection pair in a source relation")
   | .unchanged t =>
     if k != .postcondition then some (fail k 2 "unchanged outside a postcondition")
     else

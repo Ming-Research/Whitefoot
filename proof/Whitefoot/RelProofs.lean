@@ -261,6 +261,11 @@ theorem rel_evalRel_agree {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.
     cases k with
     | bnot => rfl
     | _ => simp only [evalRel, iha, ihb]
+  | .paired a b, h => by
+    have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
+    have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl
+    have hb := (rel_reads_agree_term f g hty b false (RelAgree.right h')).2.1 rfl
+    simp only [evalRel, ha, hb]
   | .cmp op a b, h => by
     have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
     have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl

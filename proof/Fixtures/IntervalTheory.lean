@@ -137,13 +137,12 @@ def negation : Rel → Option Rel
   | .cmp .ne a b => some (.cmp .eq a b)
   | _ => none
 
-/-- The relations a list of clauses states, as relations over a state's
-values. -/
-def relsOf (m : ReadMap) (ss : List Stated) : List Rel :=
-  ss.filterMap fun s =>
-    match s.toValues m with
-    | .rel r => some r
-    | _ => none
+/-- Missing inputs leave a premise unavailable. A supported premise
+is checked by the same traversal as a published fact. -/
+def relsOf (σ : StateSetting) (m : ReadMap) (ss : List Stated) : Option (List Rel) :=
+  ss.mapM fun s => do
+    let .rel r ← s.checkedValues σ m | none
+    return r
 
 /-- Each integer literal value of a state as an equality with its literal:
 the derivation reads a literal value as the constant it is
@@ -158,14 +157,13 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
   let (st', m) := st.valuesFor names
-  let facts := litRels st' ++ st'.plainRels ++ relsOf m ps
-  σ.theoryContra facts ||
-    match g.toValues m with
-    | .rel r =>
-      match negation r with
-      | some n => σ.theoryContra (n :: facts)
-      | none => false
-    | _ => false
+  match relsOf σ m ps, g.checkedValues σ m with
+  | some premises, some (.rel r) =>
+    let facts := litRels st' ++ st'.plainRels ++ premises
+    match negation r with
+    | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
+    | none => false
+  | _, _ => false
 
 /-- The stand-in derivation. -/
 def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
@@ -176,8 +174,8 @@ def derives (σ : StateSetting) (st : State σ) : Obligation → Bool
     let (st', rm) := st.valuesFor [x]
     match rm.name x with
     | some v => ((st'.tyOf v).map fun ty => σ.hasMeasure ty m).getD false || σ.theoryContra st'.plainRels
-    | none => σ.theoryContra st.plainRels
-  | .defined _ _ _ => σ.theoryContra st.plainRels
+    | none => false
+  | .defined _ _ _ => false
   | .scopedDefined .. => false
 
 end IntervalTheory

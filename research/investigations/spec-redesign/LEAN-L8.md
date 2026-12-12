@@ -1363,6 +1363,17 @@ amendment on main.
 
 ## What the checks cover
 
+In [run 48980342995](https://github.com/Ming-Research/Whitefoot/actions/runs/48980342995/job/150651482111)
+on `5484fae9c`, the coverage guard in `States.Bump` failed. The call now
+supplies the written reference parameter and its type. This activates the
+carried `Pair` invariant through `invariantPositions`. The former return
+`(7, 2, 0)` meets the written postcondition `lo >= 5` but violates
+`lo <= hi`. The fixture keeps that arrival and requires the invariant
+to be its sole failed fact. In the positive case `hi` stays 8 while
+`lo` changes from 1 to 7. The two negative controls still change the
+unwritten field to 9 and keep the pre-call version respectively.
+
+
 ### The probes
 
 `proof/Fixtures/States.lean` builds states by the library's rules over a

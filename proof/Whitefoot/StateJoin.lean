@@ -177,11 +177,11 @@ def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option 
 /-- Whether a state holds, with no condition, a fact of a value's type that
 names a value: the state read it on every path to its point. -/
 def readPlain (st : State σ) (x : String) : Bool :=
-  st.facts.any fun f => f.source == FactSource.type && f.cond.isEmpty && f.stated.names.contains x
+  st.facts.any fun f => f.source == FactSource.type && f.plain && f.stated.names.contains x
 
 /-- The facts of a state with no condition, as relations. -/
 def plainRels (st : State σ) : List Rel :=
-  (st.facts.filter (·.cond.isEmpty)).filterMap fun f =>
+  (st.facts.filter (·.plain)).filterMap fun f =>
     match f.stated with
     | .rel r => some r
     | _ => none
@@ -189,7 +189,7 @@ def plainRels (st : State σ) : List Rel :=
 /-- The facts of a state with no condition that `keep` admits, as
 relations. -/
 def plainRelsWhere (st : State σ) (keep : Fact → Bool) : List Rel :=
-  (st.facts.filter fun f => f.cond.isEmpty && keep f).filterMap fun f =>
+  (st.facts.filter fun f => f.plain && keep f).filterMap fun f =>
     match f.stated with
     | .rel r => some r
     | _ => none
@@ -222,7 +222,7 @@ def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred
           barred.any (fun x => l.coeffOf x != 0) then none
       else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
                    state := true, const := -l.k, sources } : Form)
-  ((fork.facts.filter fun f => f.source != FactSource.join && f.cond.isEmpty).flatMap fun f =>
+  ((fork.facts.filter fun f => f.source != FactSource.join && f.plain).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
     | _ => []) ++
@@ -274,7 +274,7 @@ over values that all exist at the fork, the bounds of a join nested in that
 input among them. -/
 def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) : List Form :=
   inputs.flatMap fun (_, st) =>
-    (st.facts.filter fun f => f.cond.isEmpty && !fork.facts.any (·.id == f.id)).flatMap fun f =>
+    (st.facts.filter fun f => f.plain && !fork.facts.any (·.id == f.id)).flatMap fun f =>
       match f.stated with
       | .rel r =>
         if r.names.all fork.has then
@@ -520,6 +520,7 @@ def Rel.same : Rel → Rel → Bool
   | .cmp op a b, .cmp op' a' b' => op == op' && a.beq a' && b.beq b'
   | .defined q a b, .defined q' a' b' => q == q' && a.beq a' && b.beq b'
   | .isV t n v, .isV t' n' v' => t.beq t' && n == n' && v == v'
+  | .paired a b, .paired a' b' => a.beq a' && b.beq b'
   | .unchanged t, .unchanged t' => t.beq t'
   | .bare t, .bare t' => t.beq t'
   | _, _ => false
@@ -541,7 +542,7 @@ def Stated.same : Stated → Stated → Bool
 
 /-- Whether two facts are one. -/
 def Fact.same (f g : Fact) : Bool :=
-  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source
+  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route
 
 /-- Whether two nodes are one: one name, one form and one type. -/
 def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=
@@ -727,7 +728,7 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
   if h.batch.all (derives (baseBatchState entering h)) then
     let ss := h.invariants.map HeaderInvariant.stated
     let (st, m) := st.valuesFor (ss.flatMap Stated.names).eraseDups
-    ss.zipIdx.foldl (fun st (s, i) => st.addRead s!"{h.name} invariant {i}" [] (s.toValues m) .header) st
+    ss.zipIdx.foldl (fun st (s, i) => st.addMapped s!"{h.name} invariant {i}" s m .header) st
   else st
 
 /-- Whether a loop's header is formed for the state on entering the loop and

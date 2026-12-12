@@ -129,6 +129,12 @@ def constRead (st : State σ) (name c : String) : State σ :=
     st.addFact s!"{name}:const1" [] (.rel (.cmp .le (.name x) (.lit 128 true hi))) .constant
   | none => st
 
+/-- Reserve each synthetic name against all earlier allocations, including
+aliases for reads the state had already made. -/
+def unused (st : State σ) (base : String) (extra : List String := []) : String :=
+  freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)) base
+
 -- spec STATE-2 bbc481745a3eb4c7
 /-- A reference's formation, its value named `name`: the path of a root's
 current version, and, where the formation captures an extent, that the
@@ -139,7 +145,12 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
   | some ver =>
     let st := st.addValue name (.ref [{ cond := [], root, ver, path }]) ty
     match extent with
-    | some e => st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.measure (.deref (.name name)) "len") e)) .formation
+    | some e =>
+      let selected := st.unused (name ++ " target")
+      let st := st.readVer selected ver path
+      let len := st.unused (name ++ " length")
+      let st := st.measureRead len selected "len"
+      st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation
     | none => st
   | none => st
 
@@ -228,6 +239,7 @@ structure ReadMap where
   name : String → Option String := fun _ => none
   deref : String → Option String := fun _ => none
   entryDeref : String → Option String := fun _ => none
+  shadowed : String → Bool := fun _ => false
 
 mutual
 /-- A term over the names a point reads as a term over the state's values:
@@ -267,20 +279,108 @@ def Rel.toValues (m : ReadMap) (bound : List String) : Rel → Rel
   | .defined q a b => .defined q (Term.toValues m bound a.norm) (Term.toValues m bound b.norm)
   | .isV t neg v => .isV (Term.toValues m bound t.norm) neg v
   | .unchanged t =>
-    .cmp .eq (Term.toValues m bound t.norm) (Term.toValues m bound (Term.entry t).norm)
+    .paired (Term.toValues m bound (t.normAt false)) (Term.toValues m bound (t.normAt true))
+  | .paired a b => .paired (Term.toValues m bound a.norm) (Term.toValues m bound b.norm)
   | .bare t => .bare (Term.toValues m bound t.norm)
 
-/-- What a clause states, over the state's values; a range clause's bound
-variables stay its own. -/
-def Stated.toValues (m : ReadMap) : Stated → Stated
+/-- The read at a particular occurrence. The term includes the whole suffix
+and each subscript. A selection consumes its own base, so a second use of
+the name contributes a separate read. -/
+structure ReadUse where
+  scope : List Binder
+  root : String
+  term : Term
+  selection : Option Bool -- none for a name, some atEntry for a referent
+
+mutual
+/-- Follow a normalized spine once. An index is itself a new expression. -/
+def Term.usesIn (bs : List Binder) (whole : Term) : Term → List ReadUse
+  | .lit .. => []
+  | .name x =>
+    if bs.any (·.var == x) then [] else [⟨bs, x, whole, none⟩]
+  | .deref (.name x) => [⟨bs, x, whole, some false⟩]
+  | .deref (.entry (.name x)) => [⟨bs, x, whole, some true⟩]
+  | .entry t | .field t _ | .payload t _ _ | .measure t _ | .deref t => Term.usesIn bs whole t
+  | .index t i => Term.usesIn bs whole t ++ Term.usesIn bs i i
+  | .row _ _ args => Terms.usesIn bs args
+  | .add a b | .sub a b | .mul a b => Term.usesIn bs a a ++ Term.usesIn bs b b
+
+def Terms.usesIn (bs : List Binder) : Terms → List ReadUse
+  | .nil => []
+  | .cons t ts => Term.usesIn bs t t ++ Terms.usesIn bs ts
+end
+
+def Term.readUses (bs : List Binder) (t : Term) : List ReadUse :=
+  Term.usesIn bs t.norm t.norm
+
+def Rel.readUses (bs : List Binder) : Rel → List ReadUse
+  | .truth1 _ a => a.readUses bs
+  | .truth2 _ a b => a.readUses bs ++ b.readUses bs
+  | .cmp _ a b | .defined _ a b | .paired a b => a.readUses bs ++ b.readUses bs
+  | .isV t _ _ | .bare t => t.readUses bs
+  | .unchanged t => t.readUses bs ++ (Term.entry t).readUses bs
+
+def binderUses (bs : List Binder) : List Binder → List ReadUse
+  | [] => []
+  | b :: rest => b.lo.readUses bs ++ b.hi.readUses bs ++ binderUses (bs ++ [b]) rest
+
+def Stated.readUses : Stated → List ReadUse
+  | .rel r => r.readUses []
+  | .range c =>
+    binderUses [] c.binders ++ (c.guards ++ c.concl).flatMap (Rel.readUses c.binders)
+
+def ReadUse.mapped (m : ReadMap) (u : ReadUse) : Option String :=
+  match u.selection with
+  | none => m.name u.root
+  | some true => m.entryDeref u.root
+  | some false => m.deref u.root
+
+/-- Read each endpoint before binding the variable it introduces. -/
+def bindersToValues (m : ReadMap) (bound : List String) : List Binder → List Binder
+  | [] => []
+  | b :: bs =>
+    { b with lo := Term.toValues m bound b.lo.norm, hi := Term.toValues m bound b.hi.norm } ::
+      bindersToValues m (b.var :: bound) bs
+
+/-- Capture-avoiding replacement. A producer checks availability at the
+original occurrences with checkedValues before using the result. -/
+def Stated.toValues (m : ReadMap) (s : Stated) (avoid : List String := []) : Stated :=
+  match s with
   | .rel r => .rel (r.toValues m [])
   | .range c =>
+    let c := c.renameApart (avoid ++ s.readUses.filterMap (ReadUse.mapped m))
     let bound := c.binders.map (·.var)
     .range { c with
-      binders := c.binders.map fun b =>
-        { b with lo := Term.toValues m bound b.lo.norm, hi := Term.toValues m bound b.hi.norm },
+      binders := bindersToValues m [] c.binders,
       guards := c.guards.map (·.toValues m bound),
       concl := c.concl.map (·.toValues m bound) }
+
+mutual
+/-- A retained value expression never follows a reference into a live store. -/
+def Term.stable : Term → Bool
+  | .lit .. | .name _ => true
+  | .deref _ => false
+  | .entry t | .field t _ | .payload t _ _ | .measure t _ => t.stable
+  | .index a b | .add a b | .sub a b | .mul a b => a.stable && b.stable
+  | .row _ _ ts => ts.stable
+
+def Terms.stable : Terms → Bool
+  | .nil => true
+  | .cons t ts => t.stable && ts.stable
+end
+
+def Rel.stable : Rel → Bool
+  | .truth1 _ a => a.stable
+  | .truth2 _ a b => a.stable && b.stable
+  | .cmp _ a b | .defined _ a b | .paired a b => a.stable && b.stable
+  | .isV t _ _ | .bare t => t.stable
+  | .unchanged _ => false
+
+def Stated.stable : Stated → Bool
+  | .rel r => r.stable
+  | .range c =>
+    c.binders.all (fun b => b.lo.stable && b.hi.stable) &&
+      c.guards.all Rel.stable && c.concl.all Rel.stable
 
 /-- Whether each binder's range reads, of a range clause's bound variables
 `vars`, only those bound by the binders before it (`bound`), which hold
@@ -298,6 +398,17 @@ def Stated.scoped : Stated → Bool
   | .rel _ => true
   | .range c => scopedFrom (c.binders.map (·.var)) [] c.binders
 
+/-- A missing selection is never supplied by a same-spelled constant
+or value. An ordinary free constant may stay in the clause. -/
+def Stated.checkedValues (σ : StateSetting) (m : ReadMap) (s : Stated)
+    (avoid : List String := []) : Option Stated := do
+  guard s.scoped
+  guard (s.readUses.all fun u => (u.mapped m).isSome ||
+    (u.selection.isNone && !m.shadowed u.root && (σ.constant u.root).isSome))
+  let body := s.toValues m avoid
+  guard (body.stable && body.scoped)
+  return body
+
 namespace State
 
 variable {σ : StateSetting}
@@ -309,14 +420,27 @@ clause's own bound variables. -/
 def readsValues (st : State σ) (s : Stated) : Bool :=
   s.names.all fun x => st.isVal x || ((σ.constant x).isSome && !st.has x)
 
+def routeReads (st : State σ) : Option (String × String) → Bool
+  | none => true
+  | some (x, v) => st.isVal x && st.readsValues (routeTest x v)
+
 /-- The state with a clause over its values as a fact, where each name the
 clause reads is one a fact may read and each range reads only the variables
 of the binders before it: a clause one of whose reads has no value in the
 state, such as the referent of a reference of several paths, adds no fact.
 REL-1 puts a bound variable in scope only in the ranges after its own, so
 no written clause reads one before (`Stated.scoped`). -/
-def addRead (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) : State σ :=
-  if st.readsValues s && s.scoped then st.addFact id c s src else st
+def addRead (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String) := none) : State σ :=
+  if st.readsValues s && s.scoped && s.stable && route.all (fun p => st.isVal p.1) then
+    st.addFact id c s src route
+  else st
+
+def addMapped (st : State σ) (id : String) (s : Stated) (m : ReadMap) (src : FactSource)
+    (route : Option (String × String) := none) : State σ :=
+  match s.checkedValues σ m (route.toList.map Prod.fst) with
+  | some body => st.addRead id [] body src route
+  | none => st
 
 /-- A reference value's one path, where it has one. -/
 def singleTarget (st : State σ) (x : String) : Option RefTarget :=
@@ -358,7 +482,8 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
         | none => (st, ns, ds, es)
       | none => (st, ns, ds, es)
     | none => (st, ns, ds, es)) (st, [], [], [])
-  (st, { name := fun y => ns.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y })
+  (st, { name := fun y => ns.lookup y, deref := fun y => ds.lookup y, entryDeref := fun y => es.lookup y,
+         shadowed := fun y => (st.names.lookup y).isSome })
 
 end State
 
@@ -574,11 +699,12 @@ def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
   let (st, m) := st.valuesFor names st.rootVer
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
-    st.addRead s!"entry requirement {i}" [] (s.toValues m) .entry) st
+    st.addMapped s!"entry requirement {i}" s m .entry) st
   invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
     let value := if isRef then m.deref x else m.name x
     match value with
-    | some v => st.addRead s!"entry invariant {i}" [] (s.toValues { name := fun y => if y == binder then some v else none }) .entry
+    | some v => st.addMapped s!"entry invariant {i}" s
+        { name := fun y => if y == binder then some v else none } .entry
     | none => st) st
 
 namespace State
@@ -605,7 +731,7 @@ def localInvariant (derives : State σ → Obligation → Bool) (st : State σ) 
   if (owedAtInvariant inv).all (derives st) then
     let s := Stated.rel inv.rel
     let (st, m) := st.valuesFor s.names
-    st.addRead site [] (s.toValues m) .invariant
+    st.addMapped site s m .invariant
   else st
 
 end State
@@ -688,7 +814,7 @@ def readsVal (st : State σ) (x : String) : Bool :=
 
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
-  t.names.all st.isVal
+  t.stable && t.names.all st.isVal
 
 /-- Whether a write's value is a value of the state. -/
 def writeReads (st : State σ) : WriteKind → Bool
@@ -780,7 +906,9 @@ def WellFormed (st : State σ) : Bool :=
   noRepeat (st.nodes.map (·.name)) && readsOlder st.nodes &&
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
-    st.nodes.all readNamed
+    ((st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
+      (f.stated.stable && (f.route.isNone || f.source == .call)))) &&
+      st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)))
 
 end State
 
