@@ -757,14 +757,13 @@ true in none, so a theory step may find `F >= c + 1` contradictory for a form
 `F` that no frame gives a value, and stay sound. In the setting below the
 step does so for every form with a read of the field `zz`, which no type
 has, for each `c` from 0 on, so 0 is its least bound of such a form, as
-`TheorySup` asks. A fact of the fork under a condition that names `x` beside
-such a read gives the join a state form, each input has the supremum 0, and
+`TheorySup` asks. A fact of the first input that names `x` beside
+such a read gives the join an arm form, each input has the supremum 0, and
 the join records a bound that has no truth value at any arrival.
 `StateLaws.sup_holds` now asks that a recorded supremum holds in every frame
 where the relations it was computed from hold, which this step's 0 does not:
-the form has no value in any frame. The corrected join also gives the theory
-step only an input's facts with no condition, so that fact gives it no
-relation; the setting's supremum needs none. -/
+the form has no value in any frame. The arrival takes the second input,
+which has no such fact. -/
 
 namespace UnreadForm
 
@@ -796,11 +795,9 @@ def sigU : EntrySig cxU :=
 
 def odd : Term := .field (n "vx") "zz"
 
-def fork : CxU :=
-  ((stateAtEntry cxU sigU).applyAll [.read "vx" "x" []]).addFact "odd" [{ join := "K", input := 1 }]
-    (.rel (.cmp .le (n "vx") odd)) .branch
-def wrote : CxU := fork.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
-def joined : CxU := join cxU "J" fork [wrote, fork]
+def fork : CxU := (stateAtEntry cxU sigU).applyAll [.read "vx" "x" []]
+def first : CxU := fork.addFact "odd" [] (.rel (.cmp .le (n "vx") odd)) .branch
+def joined : CxU := join cxU "J" fork [first, fork]
 
 def a : ArrivalAt cxU :=
   { store := storeOf [("x", o 3)], entry := storeOf [("x", o 3)], history := ([] : List Root),
@@ -815,6 +812,7 @@ def probsU (st : CxU) : List String := (checkCovers cxU st a v (fun _ => "")).pr
 -- No type of the setting has the field, so no frame reads it.
 #guard [T.bool, T.pair, T.insn, u64, T.arr u64, T.ref T.pair].all fun ty => (cxU.field ty "zz").isNone
 #guard (probsU fork).isEmpty
+#guard joinFormed "J" fork [first, fork] && first.WellFormed
 #guard !(probsU joined).isEmpty
 #guard (probsU joined).all (·.startsWith "the fact J bound")
 -- `StateLaws.sup_holds` fails: the supremum is given from no relation, and
@@ -831,11 +829,9 @@ def sigU0 : EntrySig cxU0 :=
   { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
     contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
 
-def fork0 : State cxU0 :=
-  ((stateAtEntry cxU0 sigU0).applyAll [.read "vx" "x" []]).addFact "odd" [{ join := "K", input := 1 }]
-    (.rel (.cmp .le (n "vx") odd)) .branch
-def wrote0 : State cxU0 := fork0.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
-def joined0 : State cxU0 := join cxU0 "J" fork0 [wrote0, fork0]
+def fork0 : State cxU0 := (stateAtEntry cxU0 sigU0).applyAll [.read "vx" "x" []]
+def first0 : State cxU0 := fork0.addFact "odd" [] (.rel (.cmp .le (n "vx") odd)) .branch
+def joined0 : State cxU0 := join cxU0 "J" fork0 [first0, fork0]
 
 def a0 : ArrivalAt cxU0 :=
   { store := storeOf [("x", o 3)], entry := storeOf [("x", o 3)], history := ([] : List Root),
@@ -2844,5 +2840,38 @@ def tyMatches (s : EntrySig stSetting) : Bool :=
   (·.startsWith "the root s")
 
 end ExitVersionType
+
+/-! ## The two laws for type facts in the frame of values
+
+The lower endpoint cannot witness an empty interval. For an enum, a tag
+below the number of variants need not satisfy any of the type's variant
+atoms if two names coincide. Each atom tests its name's first index. -/
+
+namespace TypeFactLaws
+
+def ordered (hi : Int) : StateSetting := { stSetting with range := fun _ => some (1, hi) }
+
+def lowerFits (hi : Int) : Bool :=
+  (defaultHeld (ordered hi) u64).any fun h => inTypeRange (ordered hi) h u64
+
+#guard !decide ((1 : Int) ≤ 0) && !lowerFits 0
+#guard decide ((1 : Int) ≤ 1) && lowerFits 1
+
+def named (second : String) : StateSetting :=
+  { stSetting with toRelSetting := { RelProbe.setting with variants := fun _ => some ["A", second] } }
+
+def secondHolds (second : String) : Bool × Bool :=
+  let σ := named second
+  let h := Held.owned (branch 4 6)
+  let st := ({} : State σ).addValue "v1" .own T.insn
+  let v := witness (arrive []) [] [("v1", h)]
+  let f := frameOf σ st (evalAll σ v st) (storeOf []) (storeOf []) []
+  (st.WellFormed && inTypeRange σ h T.insn && !st.facts.isEmpty,
+    st.facts.all fun fact => decideStated σ.toRelSetting f fact.stated)
+
+#guard !noRepeat ["A", "A"] && secondHolds "A" == (true, false)
+#guard noRepeat ["A", "B"] && secondHolds "B" == (true, true)
+
+end TypeFactLaws
 
 end StateCounter
