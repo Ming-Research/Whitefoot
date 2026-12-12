@@ -874,6 +874,27 @@ private theorem movingNotLawful : ¬ LawfulCells (table true) := by
 
 end SegmentCall
 
+/-- Probe only the outer caller's waiting diagnostic. Treating Pair as
+primitive changes the protection of a whole local destination and may
+also affect unrelated shape checks. -/
+def waitingCellsAtDepth : Option (List Bool) := do
+  let L := delegatePair.low
+  let (m, vals) ← arrival L (2, 0)
+  let (st, _) ← rootFrame m
+  let [f, g, outer] := st.frames | none
+  let x := Place.binding outer.act "x"
+  let y := Place.binding outer.act "y"
+  let word : TypeCells T := { cells with primitive := fun t => t == "Pair" || cells.primitive t }
+  let fails := fun (tc : TypeCells T) (d : Option Place) =>
+    let fs := [f, { g with dest := d }, outer]
+    (stackChecksWith tc L vals m fs fs [] [] none).contains
+      ("FrameAgrees", "function 0 node 3: what the frame above writes")
+  return [fails cells none, fails cells (some x), fails word (some x),
+    fails word (some (x.below [0])), fails cells (some y)]
+
+#eval expectEq "saved destination under supplied cells at depth" waitingCellsAtDepth
+  (some [false, true, false, true, false])
+
 /-- Bind r to x.0, then to y.0. Replacing x leaves the latter reference valid. -/
 def rebindBeforeWrite : Lowered :=
   { prog := [{
