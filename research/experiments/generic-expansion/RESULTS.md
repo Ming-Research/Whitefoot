@@ -61,8 +61,8 @@ paired change was −6.55% to +3.08% for the candidate and −8.70% to +8.24%
 for the twin. Both include zero. This sample establishes a time scale
 for the small check only. It measures no instrumented compiler.
 
-The diagnostic rows remain unverified. The [reader](evidence.py) appends
-them to the preparation step summary. The job log contains the three
+The diagnostic rows from that run remain unverified. At `37ad8c5f1` the
+reader appended them to the preparation step summary. The job log contains the three
 preparation messages but none of the JSON rows. The
 [harness](../../../ci/measure.py) prints captured output on failure only.
 The [workflow](../../../.github/workflows/measure.yml) uploaded just the
@@ -71,6 +71,26 @@ the public run page did not show the rows. This leaves the self-test
 details, compiler version string, source and IR hashes, IR size and
 definition counts unconfirmed. No choice of larger sample rests on
 these missing observations.
+
+### Repeating the pilot with downloadable records
+
+Use the manual request above with a workflow that publishes
+`measurement-details`. Keep the two artifacts for **each** slice separate
+from other slices. The trial writes only `expansion-base.jsonl`,
+`expansion-twin.jsonl` and `expansion-candidate.jsonl` in the shared
+`details` directory. Each file contains a self-test record and one
+preliminary check and emission record. Both belong to preparation.
+The measured checks produce only the timing rows.
+
+The [reader](evidence.py) checks the three files in CI at the end of
+preparation. To check a retained slice in the manual research workflow,
+place the files from both archives in one directory and invoke
+`evidence.py check-download DIR RUN BASE CANDIDATE FIRST ROUNDS`.
+Use the run ID, full revisions, first round and round count of the
+requested slice. The reader matches the source digest to the fixture
+beside the script and checks all side, piece and round identities in
+`measurement.csv`. A missing details artifact leaves the diagnostic
+observations unverified even when the timing job succeeds.
 
 ## Existing controls
 

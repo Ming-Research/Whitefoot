@@ -340,20 +340,30 @@ def pilot(scratch, compiler):
     }
 
 
-def summarize(row):
-    # Successful preparation has no stdout in the harness log. The timing
-    # CSV contains only the measured check, never these diagnostics.
-    row.update(side=os.environ["MEASURE_SIDE"], candidate=os.environ["COMMIT"],
-               compiler=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write("\n```json\n" + json.dumps(row, separators=(",", ":")) + "\n```\n")
+def publish(kind, row):
+    # Only these selected records are public. Leave working files and
+    # diagnostic streams in the side's private scratch directory.
+    scratch = Path(os.environ["MEASURE_SCRATCH"])
+    side = os.environ["MEASURE_SIDE"]
+    details = scratch.parent / "details"
+    details.mkdir(exist_ok=True)
+    record = current_slice()
+    record.update(kind=kind, side=side, phase=os.environ["MEASURE_PHASE"],
+                  piece=os.environ["MEASURE_PIECES"],
+                  compiler=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  candidate=subprocess.check_output(["git", "-C", os.environ["MEASURE_CANDIDATE"],
+                                                     "rev-parse", "HEAD"], text=True).strip(),
+                  sha256=sha256((scratch / "source" / "pilot.wf").read_bytes()).hexdigest())
+    record.update(row)
+    with (details / f"expansion-{side}.jsonl").open("a", encoding="utf-8") as output:
+        output.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["self-test"]:
-        summarize(self_test())
+        publish("self-test", self_test())
     elif len(sys.argv) == 3 and sys.argv[1] == "pilot":
-        summarize(pilot(Path(os.environ["MEASURE_SCRATCH"]), sys.argv[2]))
+        publish("pilot", pilot(Path(os.environ["MEASURE_SCRATCH"]), sys.argv[2]))
     elif sys.argv[1:] == ["check-preparation"]:
         verify_slice(Path(os.environ["MEASURE_SCRATCH"]).parent / "details",
                      current_slice(), downloaded=False)
