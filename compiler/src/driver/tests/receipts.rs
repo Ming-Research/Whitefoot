@@ -4,6 +4,55 @@
 use super::CacheDirectory;
 use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
 
+#[test]
+fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    let inputs = [
+        SourceInput::from_host_path("main.wf", "old/main.wf", source),
+        SourceInput::from_host_path("main.wf", "new/main.wf", source),
+    ];
+    let limits = CompilerLimits::default();
+    let control_directory = CacheDirectory::new("receipt-batch-control");
+    let control = control_directory.open();
+    let counts = |cache: &driver::BuildCache| (cache.receipt_counts(), cache.receipt_misses());
+
+    let mut expected_counts = vec![counts(&control)];
+    let mut expected_results = Vec::new();
+    for input in &inputs {
+        let result = driver::check_with_cache(std::slice::from_ref(input), limits, &control);
+        expected_results.push(result.map_err(|failure| failure.to_string()));
+        expected_counts.push(counts(&control));
+    }
+    assert_eq!(expected_results, [Ok(()), Ok(())]);
+    let (first, second) = (expected_counts[1].0, expected_counts[2].0);
+    assert!(first.1 > 0, "the first case publishes");
+    assert!(second.0 > first.0, "the second case reuses the receipt");
+    assert_eq!(second.1, first.1, "the second case adds no receipt");
+
+    let directory = CacheDirectory::new("receipt-batch-retry");
+    let cache = directory.open();
+    let mut retry_counts = Vec::new();
+    let actual = driver::check_receipt_batch_using(&inputs, limits, &cache, || {
+        retry_counts.push(counts(&cache));
+    });
+    let actual = actual
+        .into_iter()
+        .map(|result| result.map_err(|failure| failure.to_string()))
+        .collect::<Vec<_>>();
+    assert_eq!(actual, expected_results);
+    assert_eq!(retry_counts, expected_counts, "the retry sees only its own writes");
+
+    for input in &inputs {
+        driver::check_with_cache(std::slice::from_ref(input), limits, &control)
+            .expect("the warm control accepts");
+    }
+    let warm = driver::check_receipt_batch_using(&inputs, limits, &cache, || {
+        panic!("a fully warmed batch needs no serial retry");
+    });
+    assert!(warm.into_iter().all(|result| result.is_ok()));
+    assert_eq!(counts(&cache), counts(&control));
+}
+
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check

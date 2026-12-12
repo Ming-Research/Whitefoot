@@ -803,6 +803,24 @@ pub fn check_with_cache(
     )
 }
 
+#[cfg(test)]
+fn check_receipt_batch_using(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: &BuildCache,
+    mut retry_progress: impl FnMut(),
+) -> Vec<Result<(), CompilationFailure>> {
+    retry_progress();
+    inputs
+        .iter()
+        .map(|input| {
+            let result = check_with_cache(std::slice::from_ref(input), limits, cache);
+            retry_progress();
+            result
+        })
+        .collect()
+}
+
 /// [`compile_with_overlap`] reusing and recording proof receipts in `cache`
 /// [MOD-8], whatever the overlap lowering: a receipt retains the permission
 /// evidence the permission table is judged from.
