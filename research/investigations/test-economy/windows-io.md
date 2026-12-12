@@ -217,3 +217,21 @@ before starting the two chains. Recheck that layout with all programs,
 links and native probes on fresh machines, counting preparation and
 result handling as above. Reject it if the complete comparison loses
 the gain against serial, requires a budget increase or loses evidence.
+
+[Native construction](https://github.com/Ming-Research/Whitefoot/actions/runs/48971080781)
+at `70de58100` used two EPYC 7763 runners with four logical processors
+on image `20261207.335.1`. Each comparison produced the same ten image
+names and passed the import checks in both arms.
+
+| Job | Make workers in order | Build s in order | Imports s in order |
+|---|---|---|---|
+| 150621822006 | 2, 4 | 12.15, 9.33 | 1.73, 1.58 |
+| 150621822171 | 4, 2 | 9.87, 12.01 | 1.72, 1.83 |
+
+Using the processor count saved 2.82 and 2.14 s in these pairs and
+kept construction under 15 s. Compare serial, one machine with a
+parallel start after the images, and separate machines with that Make
+setting and the selected Cargo settings. Take two fresh samples of the
+later start. Keep downloads in the timed Windows jobs. The temporary
+outer limit now excludes image construction, which keeps its own
+budget and step timeout.
