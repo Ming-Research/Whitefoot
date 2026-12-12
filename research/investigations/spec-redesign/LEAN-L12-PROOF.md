@@ -769,6 +769,34 @@ in the safety theorem. In particular the current L4 realization covers
 one strand (`LEAN-L4.md`, `controlMatches`) and `stepRealizes` alone
 accepts a stuck result. It cannot supply the proposed transfer theorem.
 
+### What can be proved before the next step (#1032)
+
+Can the comparison use a step from the isolated execution and a write
+from the actual one without assuming either that the member has already
+stepped in the actual execution or that its parent will join? Test the
+following implications separately in Lean against the definitions above.
+
+* For two covers in different machines, keep the common launch and the
+  two member indices fixed. Given the permitted pair and its denotation
+  facts, an overlap with a write should force the prospective access
+  under a listed accumulation cell. Check whether redirection on that
+  side alone excludes the case.
+* For a handle selected through earlier reads, give agreement on the
+  binding or held state at the start of the selection. Give protection
+  of a frozen root only after establishing that its object lives in the
+  actual machine. Try to derive actual liveness at the end of the chain
+  from these facts and the ownership of stored handles.
+* Two aggregates can differ by a vacant last slot. Reading that slot
+  gives the same result in both. Test a successful `Store.put` instead,
+  at a place apart from the slot. It should preserve existence even if
+  the two parents differ.
+
+Discard a route that needs a common trace, equality of the whole
+aggregate, equal handle counts across executions or the actual next
+step. A failure of an intermediate implication is a reason to change
+the proof. A counterexample to `MemberPlacesStable` must also exhibit
+the reachable prefix, its premises and the position or waiting starter.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).
