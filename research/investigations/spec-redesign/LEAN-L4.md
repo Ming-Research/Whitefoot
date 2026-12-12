@@ -2189,6 +2189,18 @@ the entire first event's `Ev.places` even on a stuck row. It requires
 a valid holder through each reference and a live root for an owned
 projection. A whole binding may be reinitialized.
 
+### Which binding does the length check see? (#1078)
+
+In `sliceAfterRebind`, keep the actual result of node 2 and repeat
+`boundRefsHeld` and `stepLeaves` with just the input binding of `r`
+replaced by its value after the first formation. The second formation
+writes only `s`, so the output still supplies that value of `r`.
+If the old binding accounts for the disagreement, both checks will
+accept the one-element result with either input, and accept the
+two-element result only with the replacement. Any other answer rules
+out that explanation on this example. This comparison does not test
+whether replacing the input store would be correct for other events.
+
 ### Where to supply the missing facts
 
 In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)
