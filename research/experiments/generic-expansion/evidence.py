@@ -166,7 +166,9 @@ def check_csv(data, identity):
     same_members("timings", seen, expected)
 
 
-def read_records(files, identity):
+def read_records(files, identity, timing_csv=None):
+    if timing_csv is not None:
+        check_csv(timing_csv, identity)
     # Preparation happens once per side, before the timed rounds start.
     records = {}
     for side in SIDES:
@@ -372,10 +374,8 @@ def probe_pilot(scratch, stock, instrument, module):
 
 def verify_slice(directory, identity, *, downloaded):
     files = {p.name: p.read_bytes() for p in directory.glob("expansion-*.jsonl")}
-    records = read_records(files, identity)
-    check_pilot(records)
-    if downloaded:
-        check_csv((directory / "measurement.csv").read_text(encoding="utf-8"), identity)
+    timing_csv = (directory / "measurement.csv").read_text(encoding="utf-8") if downloaded else None
+    check_pilot(read_records(files, identity, timing_csv))
 
 
 def negative_controls():
@@ -468,6 +468,44 @@ def delivery_controls():
             yield str(error)
         else:
             raise Mismatch(f"missed timing control {label}")
+
+    # A different slice can have exactly the same sides, rounds and piece.
+    # Build matching detail rows, then change one reading at a time.
+    try:
+        read_records(headers, identity, data)
+    except Mismatch as error:
+        if not str(error).startswith("checks: missing"):
+            raise
+        yield str(error)
+    else:
+        raise Mismatch("accepted timing CSV with preparation records alone")
+    timed = headers.copy()
+    for row in csv.DictReader(io.StringIO(data)):
+        side = row["side"]
+        filename = f"expansion-{side}.jsonl"
+        item = dict(identity, side=side, phase="time", kind="check",
+                    compiler="trial" if side == "candidate" else "reference",
+                    round=int(row["round"]), wall=float(row["wall"]), exit=0)
+        timed[filename] += json.dumps(item) + "\n"
+    prefix, sample = timed[name].rstrip().rsplit("\n", 1)
+    for label, replacement in (
+        ("checks: missing", ""),
+        ("duplicate check", sample + "\n" + sample),
+        ("check round", json.dumps(dict(json.loads(sample), round=0))),
+        ("check exit", json.dumps(dict(json.loads(sample), exit=1))),
+        ("check wall", json.dumps(dict(json.loads(sample), wall=1.0))),
+    ):
+        changed = timed.copy()
+        changed[name] = prefix + "\n" + replacement
+        try:
+            read_records(changed, identity, data)
+        except Mismatch as error:
+            if not str(error).startswith(label):
+                raise
+            yield str(error)
+        else:
+            raise Mismatch(f"missed timed record control {label}")
+    read_records(timed, identity, data)
 
 
 def model_tests():
