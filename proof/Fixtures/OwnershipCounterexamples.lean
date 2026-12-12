@@ -3651,4 +3651,120 @@ def constLocal : Lowered :=
 #guard !agreesIn constLocal (0, 1) fun _ s => s
 #guard agreesIn constLocal (0, 1) withC
 
+/-! ## The release list before any pending release
+
+Each run has one strand and no calls, facts, captured symbols, constants
+or shared objects. The row ending in the scope exit must succeed even when
+a later pending release cannot run. -/
+
+/-- One live owner listed twice at the exit. -/
+def repeatedExit : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.scopeExit [["x", "x"]]] [2],
+        nd [retStatus 0] []] }] }
+
+/-- The same field listed twice in the complement of a destructuring. -/
+def repeatedCover : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("a", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.destructure (mv (B "x")) [("a", 1)] [0, 0], .scopeExit []] [2],
+        nd [.scopeExit [["x", "a"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The move leaves the sibling and shell to release. A whole assignment
+reuses the shell's binding before the same row exits its scope. -/
+def reusedShell : Lowered :=
+  { prog := [{
+      locals := [("o", "Outer", .own), ("i", "Inner", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.init "i" (.leaf (mv (at_ "o" [.field 0]))),
+          .assign (B "o") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit [["o"]]] [2],
+        nd [.scopeExit [["i"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- As in missingField, the initializer omits the sibling. This time the
+same node consumes the field, so its owner is dead at the row's end. -/
+def missingSibling : Lowered :=
+  { prog := [{
+      locals := [("o", "Outer", .own), ("i", "Inner", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1]]))),
+          .init "i" (.leaf (mv (at_ "o" [.field 0]))), .scopeExit []] [1],
+        nd [.scopeExit [["o", "i"]]] [2],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold repeatedExit
+#guard realizedThroughout (checkRun repeatedExit)
+#guard releasedAt repeatedExit (0, 1) == [Place.binding oneAct "x", Place.binding oneAct "x"]
+#guard !releasesEmptyPlace repeatedExit (0, 1)
+#guard premisesHold repeatedCover
+#guard realizedThroughout (checkRun repeatedCover)
+#guard releasedAt repeatedCover (0, 1) == List.replicate 2 (Place.binding oneAct (coverName 0 0))
+#guard !releasesEmptyPlace repeatedCover (0, 1)
+#guard premisesHold reusedShell
+#guard realizedThroughout (checkRun reusedShell)
+#guard releasedAt reusedShell (0, 1) ==
+  [(Place.binding oneAct "o").below [1], Place.binding oneAct "o", Place.binding oneAct "o"]
+#guard !releasesEmptyPlace reusedShell (0, 1)
+#guard premisesHold missingSibling
+#guard realizedThroughout (checkRun missingSibling)
+#guard releasedAt missingSibling (0, 0) == [(Place.binding oneAct "o").below [1], Place.binding oneAct "o"]
+#guard releasesEmptyPlace missingSibling (0, 0)
+
+/-! ## A bounded subscript of a fitting value
+
+The cells below have injective maps (identity or successor), and no segment
+type. A single strand initializes w and reads offset zero. The only positive
+query is at the read. There are no captures, calls, constants or objects. -/
+
+/-- A window whose offset map skips slot zero, and a struct with three
+word fields where a storage descriptor would have its length, capacity and
+head. -/
+def offsetCells : TypeCells T :=
+  { cells with
+    fields := fun t => if t == "Triple" then ["u64", "u64", "u64"] else cells.fields t
+    subscript := fun t =>
+      { reads := false, injective := true, slot := fun _ _ i => if t == "Slots<u64>" then i + 1 else i }
+    segmented := fun _ => false }
+
+/-- Check the program and the two rows with the same cells. The ordinary
+fixture lowering reads slot zero, so supply the read of the cell's slot. -/
+def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool) : Bool :=
+  let p := at_ "w" [.index t 0]
+  let b : Body T := {
+    locals := [("w", t, .own)]
+    nodes := [
+      nd [.init "w" (.leaf (lit v))] [1],
+      nd [.read p] [2],
+      nd [.scopeExit [["w"]]] [3],
+      nd [retStatus 0] []] }
+  let q := (Place.binding oneAct "w").below [Layout.slots, slot]
+  let L : Lowered := { prog := [b], patch := [((0, 1), fun _ => .read q fun _ => .finish (.goto (0, 2)))] }
+  let bound : Query T := .ltLen 0 (B "w")
+  let pr := fun (_ : Nat) (j : Nat) (a : Query T) => j == 1 && a == bound
+  accepted tc pr L.prog && programFormed tc pr L.prog && programArgsApart tc pr L.prog &&
+    callsTyped tc L.prog && tailArgsFromParams tc pr L.prog && rowsCover tc pr L.prog &&
+    writesFromRows L.prog && refArgsApart tc pr L.prog && namesFormed L.prog && measuresKept tc pr L.prog &&
+    entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store &&
+    fitsTy tc t v && boundedIn (pr 0 1) p && variantsProved (pr 0 1) p && stepsTyped tc b p && !namesPart p &&
+    ([0, 1].all fun j =>
+      match stepAt L (0, j) with
+      | some (m, f, res) =>
+        stepRealizes tc id L.prog some pr 0 j m.store f.act res &&
+          (j == 0 || (bound.holds tc id m.store f.act &&
+            (resolvePlace tc b id m.store f.act p).any (fun s => s.places == [q]) &&
+            (!m.store.holds q) == empty &&
+            (match res with | .stuck _ => empty | .ok .. => !empty)))
+      | none => false)
+
+#guard offsetRead cells "Slots<u64>" (full [u 1]) 0 false
+#guard offsetRead offsetCells "Slots<u64>" (storage 1 1 0 [none]) 1 true
+#guard offsetRead offsetCells "Triple" (strct [u 1, u 1, u 0]) 0 true
+
 end OwnCounter

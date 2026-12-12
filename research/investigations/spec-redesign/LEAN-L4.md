@@ -1195,6 +1195,26 @@ Each statement left open needs a lemma none of the blocks has yet:
   binding live after the node's events still holds its value at the exit;
   and that the node's release locations select distinct places.
 
+### Which premises give the remaining consequences?
+
+For `ReleaseFixedPerEdge`, try the lowering of a scope exit with one
+binding listed twice, a consuming destructuring with one field covered
+twice, and a field move with its owner initialized again before cleanup.
+Compare the places of the successful row's release list, before any pending
+release runs. Also try `missingField` with initialization and consumption in
+one node. If the current premises exclude the programs or the row cannot
+finish, that example gives no reason to add a premise. A list of distinct
+places with one empty at row end would refute sufficiency of uniqueness
+alone. A repeated place with every place occupied would refute sufficiency
+of checking shape alone.
+
+For `NoHoleObserved`, vary the subscript cell and the type of the base
+separately. Can a bounded read of offset zero select a missing slot in a
+value that fits its type? Check the read at entry, even when the row gets
+stuck (`stepRealizes`). A failed shape, typing, bound or program premise
+would rule the instance out. Compare with an ordinary window with the
+same length and capacity and its slot filled.
+
 ## Block E's proofs, left to two items
 
 By the owner's answer to item 818's question `split`, item 818 merges the
