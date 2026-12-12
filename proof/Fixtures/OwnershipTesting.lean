@@ -21,6 +21,21 @@ namespace OwnTesting
 
 open Kernel OwnFixture OwnCounter
 
+/-! ## A read in an accepted node (OWN-8, OWN-17, REF-2)
+
+The read sees the state left by the preceding events, even when the same
+place is read more than once. No premise about a run is needed. -/
+
+example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
+    (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node))
+    (pre post : List (Ev Ty)) (p : RPlace Ty) (he : node.evs = pre ++ (.read p :: post)) :
+    accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p = none := by
+  have h := event_not_rejected ha hn pre (.read p) post he
+  cases hr : accessRejection c (pre.foldl (fun s e => (evStep c s e).1) a) p with
+  | none => rfl
+  | some r => simp [evStep, hr] at h
+
 /-- The place `x^` followed by steps `s`, rooted at reference parameter `x`'s
 target. -/
 def rp (x : String) (s : List (StepR T) := []) : RPlace T := ⟨.refParam x, s⟩
