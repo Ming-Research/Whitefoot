@@ -953,7 +953,9 @@ as Lean errors. These are the commands of c1a6d74d7, copied into a fixture.
 
 The sum was 25.889 s, above the aim of about 20 s. The direct check of
 distinct names took 11.806 s in run 48961548246 (b0273080a, Xeon 6975P-C).
-On the same runner within run 48962238242 (155d17687, EPYC 7763), the
+Coverage also reported the two probe fixtures missing from the fixture
+imports in that run. The later probes included both imports.
+In run 48962238242 (155d17687, EPYC 7763), the
 direct check took 13.729 s and checking a permutation and adjacent
 `String.lt` comparisons took 22.163 s. Two changes gave the check above.
 In run 48962982411 (502694a0c, Xeon 6975P-C), adjacent comparisons alone
@@ -961,7 +963,10 @@ took 5.951 s on characters and 2.284 s on UTF-8 bytes. Strict byte order
 suffices for distinctness. In run 48963384137, checking the permutation
 by distinctness, bounds and membership of every index took 6.185 s,
 checking just length and bounds 0.020 s. The proof derives distinct indices
-from distinct names and coverage from length and bounds.
+from distinct names and coverage from length and bounds. In that run the
+masks took 4.904 s if distinct indices of fixed atoms were assumed to have
+different spellings. The proof keeps the model's spelling comparison,
+which also covers arbitrary indices in the equality of the two functions.
 
 Build times in seconds, run 48963843126 (4719537d1, Xeon 6975P-C,
 2026-12-12). After the ordinary checks the probe built main (4640f1df1)
@@ -980,10 +985,20 @@ The incremental builds fit the 100 s `proof-build-cached` budget. Main
 alone exceeded the 205 s `proof-build` budget both times. Adding the two
 modules' job times to main gives about 285.7 and 292.2 s. This estimate
 counts the entire build of the changed module and ignores parallelism.
-The comparison for a raise is a cold build of the branch in the ordinary
-sequence of stages, against its runner's `proof-build` budget. A build
-within that budget would give no grounds for a raise on that CPU from
-that run.
+Run 48965303818 (a201f6053, EPYC 9V45, 2026-12-12) built the branch at
+5ebcd2928 from nothing in the ordinary sequence of stages, after merging
+main at 13479eb36. All stages passed and the probe exited 1 to report
+the times. The build took 243.43 s against 170 s. Lake reported 37 s for
+`GrammarDataKernel` and 14 s for `GrammarData`. The CPU and revision both
+differ from the paired builds, so these readings do not measure what the
+change adds to a cold build.
+
+Applying the Linux budget formula to the two measured Xeon 6975P-C
+cold builds of main gives 290 s (1.1 × 257.32 + 2.695, rounded up to
+5 s), and to the one measured EPYC 9V45 cold build of the branch gives
+270 s (1.1 × 243.43, rounded up). These samples fall short of 20 runs
+per CPU model. The incremental measurements and the estimates above
+contribute no cold-build readings.
 
 ### Item 871's certificates
 
