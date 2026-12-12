@@ -382,7 +382,7 @@ private theorem payload_step {v i : Nat} (ht : fieldStepTyped tc t (.payload v i
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp ht.2
     cases hs
     refine ⟨e, he, ?_, trivial⟩
-    unfold stepTy at he
+    change (tc.variants t)[v]?.bind (fun fs => fs[i]?) = some e at he
     cases hfs : (tc.variants t)[v]? with
     | none => simp [hfs] at he
     | some fs =>
@@ -464,6 +464,7 @@ private def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
   ∀ sel, concretize tc val st act p = some sel →
     ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel
 
+omit [DecidableEq Ty] in
 private theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
     (hs : stepTy tc t s = some e) : b.placeTy tc (p.extend [s]) = some e := by
   have aux (root : Option Ty) (xs : List (StepR Ty))
@@ -555,6 +556,7 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root �
       rw [matchSel] at fit
       cases sel <;> exact held_selection fit
 
+omit [DecidableEq Ty] in
 private theorem entry_start {x : String}
     (fit : entryTargetsFit tc st b act [] = true)
     (row : b.inRow x = true)
@@ -575,6 +577,7 @@ private theorem entry_start {x : String}
     apply held_selection
     simpa [row, hc] using he
 
+omit [DecidableEq Ty] in
 private theorem constant_start {x : String} {prog : Program Ty}
     (fit : constantsHeld tc prog st = true) (hm : b ∈ prog)
     (decl : b.consts.any (·.1 == x) = true) :
@@ -627,7 +630,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Pr
   | binding x =>
     simp only [slotRootTyped, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at root
     rcases root with own | ⟨ref, hd⟩
-    · have nd : ∀ n, steps[n]? ≠ some .deref := by
+    · have nd : ∀ n : Nat, steps[n]? ≠ some (StepR.deref : StepR Ty) := by
         intro n h
         obtain ⟨_, y, eq, href⟩ := deref n h
         cases eq
@@ -665,6 +668,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Pr
         have eq := (deref n h).1
         omega
 
+omit [DecidableEq Ty] in
 private theorem occupied {u : Ty} {i : Sym}
     (last : p.steps.getLast? = some (.index u i))
     (h : PrefixFits tc b val st act p)
