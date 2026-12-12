@@ -146,29 +146,32 @@ def slice_identity(run, base, candidate, first, rounds, piece=PIECE):
 
 
 def current_slice():
+    piece = "MEASURE_PIECE" if os.environ["MEASURE_PHASE"] == "time" else "MEASURE_PIECES"
     return slice_identity(*(os.environ[name] for name in
-                            ("GITHUB_RUN_ID", "BASE", "COMMIT", "FIRST", "ROUNDS", "MEASURE_PIECES")))
+                            ("GITHUB_RUN_ID", "BASE", "COMMIT", "FIRST", "ROUNDS", piece)))
 
 
 def check_csv(data, identity):
     start = identity["first"]
     expected = {(side, str(i), identity["piece"]) for side in SIDES
                 for i in range(start, start + identity["rounds"])}
-    seen = set()
+    walls = {}
     reader = csv.DictReader(io.StringIO(data))
     expect("CSV columns", reader.fieldnames, ["side", "round", "piece", "took", "wall"])
     for row in reader:
         key = row["side"], row["round"], row["piece"]
-        if key in seen:
+        if key in walls:
             raise Mismatch(f"duplicate timing {key}")
-        seen.add(key)
-        check_reading({k: float(row[k]) for k in ("took", "wall")}, ("took", "wall"))
-    same_members("timings", seen, expected)
+        values = {k: float(row[k]) for k in ("took", "wall")}
+        check_reading(values, ("took", "wall"))
+        walls[key] = values["wall"]
+    same_members("timings", set(walls), expected)
+    return walls
 
 
 def read_records(files, identity, timing_csv=None):
-    if timing_csv is not None:
-        check_csv(timing_csv, identity)
+    walls = check_csv(timing_csv, identity) if timing_csv is not None else {}
+    checks = set()
     # Preparation happens once per side, before the timed rounds start.
     records = {}
     for side in SIDES:
@@ -183,14 +186,30 @@ def read_records(files, identity, timing_csv=None):
             for field, value in identity.items():
                 expect(field, row.get(field), value)
             expect("side", row.get("side"), side)
-            expect("phase", row.get("phase"), "prepare")
             expect("compiler", row.get("compiler"), identity["candidate" if side == "candidate" else "base"])
+            if row["kind"] == "check":
+                expect("phase", row.get("phase"), "time")
+                number = row.get("round")
+                key = side, str(number), row["piece"]
+                if type(number) is not int or key not in walls:
+                    raise Mismatch(f"check round {key} has no timing")
+                if key in checks:
+                    raise Mismatch(f"duplicate check {key}")
+                checks.add(key)
+                expect("check exit", row.get("exit"), 0)
+                check_reading(row, ["wall"])
+                expect(f"check wall {key}", row["wall"], walls[key])
+                continue
+            expect("phase", row.get("phase"), "prepare")
+            if "round" in row:
+                raise Mismatch("preparation record has a round")
             key = side, row["kind"]
             if key in records:
                 raise Mismatch(f"duplicate record {key}")
             records[key] = row
     expected = {(side, kind) for side in SIDES for kind in ("self-test", "pilot")}
     same_members("records", set(records), expected)
+    same_members("checks", checks, set(walls))
     return records
 
 
@@ -436,6 +455,7 @@ def delivery_controls():
     for label, replacement in (
         ("missing file", None), ("records: missing", first), ("duplicate record", first + first + last),
         ("invalid JSON", first + last[:-2]), ("side", headers["expansion-base.jsonl"]),
+        ("preparation record", first + json.dumps(dict(json.loads(last), round=1))),
         ("run", first + json.dumps(dict(json.loads(last), run="other"))),
         ("compiler", first + json.dumps(dict(json.loads(last), compiler="trial"))),
         ("sha256", first + json.dumps(dict(json.loads(last), sha256="other"))),
@@ -579,7 +599,6 @@ def publish(kind, row):
     details.mkdir(exist_ok=True)
     record = current_slice()
     record.update(kind=kind, side=side, phase=os.environ["MEASURE_PHASE"],
-                  piece=os.environ["MEASURE_PIECES"],
                   compiler=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   candidate=subprocess.check_output(["git", "-C", os.environ["MEASURE_CANDIDATE"],
                                                      "rev-parse", "HEAD"], text=True).strip(),

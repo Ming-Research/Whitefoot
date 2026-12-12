@@ -121,7 +121,7 @@ source_root() {
 # where EXPECT is not empty, and are written to KEEP, where KEEP is not empty; the
 # wall seconds go to ROWS (`/dev/null` for a trial).
 check_once() {
-  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" << 'PY'
+  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" "$expansion" << 'PY'
 import difflib
 import os
 import shutil
@@ -193,6 +193,11 @@ if keep:
 if rows != "/dev/null":
     with open(rows, "w") as out:
         out.write(f"wall,{seconds!r}\n")
+    if sys.argv[9]:
+        # Record the same reading after the timed compiler process has exited.
+        import runpy
+        publish = runpy.run_path(os.path.join(sys.argv[9], "evidence.py"))["publish"]
+        publish("check", {"round": int(os.environ["MEASURE_ROUND"]), "wall": seconds, "exit": done.returncode})
 PY
 }
 

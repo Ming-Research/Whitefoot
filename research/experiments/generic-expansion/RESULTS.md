@@ -80,7 +80,10 @@ from other slices. The trial writes only `expansion-base.jsonl`,
 `expansion-twin.jsonl` and `expansion-candidate.jsonl` in the shared
 `details` directory. Each file contains a self-test record and one
 preliminary check and emission record. Both belong to preparation.
-The measured checks produce only the timing rows.
+After each timed check exits, the trial appends its round, exit code and
+the same wall seconds it sent to the harness. This happens outside
+`wall` and inside the harness's enclosing `took` interval. It adds no
+metric to the timing table.
 
 The [reader](evidence.py) checks the three files in CI at the end of
 preparation. To check a retained slice in the manual research workflow,
@@ -88,8 +91,14 @@ place the files from both archives in one directory and invoke
 `evidence.py check-download DIR RUN BASE CANDIDATE FIRST ROUNDS`.
 Use the run ID, full revisions, first round and round count of the
 requested slice. The reader matches the source digest to the fixture
-beside the script and checks all side, piece and round identities in
-`measurement.csv`. A missing details artifact leaves the diagnostic
+beside the script. It requires exactly one successful check for each
+side, piece and round in `measurement.csv` and compares its wall
+seconds exactly. Both writers preserve the same float through
+[the harness's CSV conversion](../../../ci/measure.py). This catches
+mixing in another slice with matching keys and different readings.
+The self-test pairs the first timing table with synthetic detail rows
+to exercise missing, duplicated, misnumbered, failed and altered checks.
+A missing details artifact leaves the diagnostic
 observations unverified even when the timing job succeeds.
 
 ### Direct-call probe on the same input
