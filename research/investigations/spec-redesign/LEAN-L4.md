@@ -69,9 +69,9 @@ it only through its statement as a premise.
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
 | 1 (item 817) | `Realizes.lean`, `References.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean` | the six corrections of "Block D's instances", and the shared lemmas: a frame's agreement is the same under the valuations before and after a step of a realized run (`frameAgrees_of_capturesKept`), and the agreement of a frame and of the frames that wait depends on a machine only through its store, its trace and the frames' valuations | none |
-| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the ten statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
+| 2, the skeleton | `OwnProofs/RowSteps.lean` | Proves `HeldFitsWithHoles` and derives `RowEventsAgree` from the eleven statements below by `rowEventsAgree_of_obligations` | parts 4 to 6 |
 | 3 (item 920), the steps | `OwnProofs/RowNext.lean` | `GotoStepAgrees`, the transfer's edge to node 0 included, and `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
-| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowEntryHolder` and `RowLastBinding` | B's |
+| 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
 | 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
 | 6 (item 923), what a write keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5 supplies `RowAccess.Keeps` at each use |
 

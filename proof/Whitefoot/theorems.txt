@@ -175,6 +175,7 @@ RowTemporariesFit L4 open
 RowOwnersLive L4 open
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
+RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
 

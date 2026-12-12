@@ -97,7 +97,7 @@ end
 /-! ## From a machine prefix to a static event -/
 
 section
-variable {Ty : Type} [DecidableEq Ty]
+variable {Ty : Type}
 
 private theorem access_at {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : ActId}
     {dest : Option Place} (pre : List Access) (a : Access) (post : List Access) (ss : List (SAccess Ty))
@@ -137,7 +137,7 @@ private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α
       · exact .inl ⟨a :: l, r, by simp [he], by simp [hi]⟩
       · exact .inr ⟨j, hj, by simp only [List.length_cons]; omega⟩
 
-private theorem event_at (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
+private theorem event_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
     (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom c k st es)[i]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
       es = pre ++ e :: post ∧
@@ -218,7 +218,7 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
     intro t v ps
     by_cases exempt : ps.contains [] = true
     · intro _
-      rw [fitsF, ite_eq_left exempt]
+      simp only [fitsF, ite_eq_left exempt]
     have empty : ¬ ([] : List Path).contains [] = true := by decide
     simp only [fitsF, ite_eq_right empty, ite_eq_right exempt]
     cases v with
@@ -339,7 +339,8 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     have agree := d.agrees
     unfold frameAgrees refsTyped at agree
     simp only [Bool.and_eq_true, List.all_eq_true] at agree
-    have typed := agree.1.2.2.2 h hin
+    obtain ⟨⟨_, ⟨_, _, holders⟩, _⟩, _⟩ := agree
+    have typed := holders h hin
     simp only [hv, Option.isSome_none, Bool.false_or] at typed
     exact ⟨heldFitsWithHoles Ty _ _ _ _ _ _ fit, typed⟩
 
@@ -385,7 +386,8 @@ end
 to prove. In particular, no invariant of all reached machines is assumed. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
     (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
-    (typed : RowEntriesTyped) (entry : RowEntryHolder) (bound : RowLastBinding)
+    (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
+    (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (kept : RowSelectionKept) :
     RowEventsAgree := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
@@ -398,7 +400,8 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   have selected := rowSelected_at_finish entry bound sound kept d fit
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]
-  refine ⟨⟨⟨fit, owners C P Ty d⟩, apart C P Ty d, typed C P Ty d, ?_⟩, ?_⟩
+  refine ⟨⟨⟨fit, owners C P Ty d⟩, ⟨apart C P Ty d, typed C P Ty d, ?_⟩,
+    wellFormed C P Ty d⟩, ?_⟩
   · intro h hm
     cases hv : h.invalid with
     | some _ => rfl

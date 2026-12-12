@@ -749,6 +749,12 @@ def RowEntriesTyped : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     entriesTyped d.R.tc d.store (d.R.rootTy d.st.frames) d.b d.f.act = true
 
+/-- After the row, entry targets lie outside the current activation and
+every stored range selects distinct slots of its base [REF-1, REF-4]. -/
+def RowHeldWellFormed : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    heldWellFormed d.store d.f.act = true
+
 /-- A valid output holder with no binding record in this row was already
 present with the same description on entry [REF-1, REF-2]. -/
 def RowEntryHolder : Prop :=
