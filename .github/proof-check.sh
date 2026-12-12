@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+if [[ ${GITHUB_ACTIONS:-} == true && ${WHITEFOOT_PROOF_CACHE_TEST_CHILD:-} != 1 ]]; then
+    export WHITEFOOT_PROOF_CACHE_TEST_CHILD=1
+    exec bash .github/test-proof-cache.sh
+fi
+
 # The six stages that check the Lean models of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
