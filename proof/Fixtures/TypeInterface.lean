@@ -192,4 +192,59 @@ example : ¬ (visitKeys [bufferVisit 0 1 (cat 20 30), bufferVisit 1 1 (cat 40 50
 #guard (nominalFaults (Inventory.ofProgram fixtureParams l3Fixture bufferScope.p)
   (bufferVisit 1 1 (cat 40 50)).2).isEmpty
 
+-- CONST-2 permits copying the whole item. Only its declaration spells S.
+private def itemReader : NameScope :=
+  let s : DeclView := {
+    kind := .struct, name := "S", site := cat 2 10,
+    fields := [{ name := "x", ty := tyP "u8", site := cat 11 15 }] }
+  let item := constItem "item" (tyN "S")
+    [.construct (here "S") [] none ["x"], .num 1 "u8"] (cat 16 29)
+  let d := mainView [stmt (.letE "x" (.atom (rd "item" (cat 38 42)))) (cat 30 43),
+    exitWith "0" (cat 45 60)] (cat 30 65)
+  let p := constructed [.decl s, .decl item, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard !(itemReader.d.writtenTypes.any fun x => x.2.1 == tyN "S")
+#guard (constantSources itemReader).map (fun (s, sc) => (s, sc.d.constTy)) ==
+  [(cat 38 42, tyN "S")]
+
+-- MOD-8 permits checking the caller before sign_of has a body.
+private def pendingSign : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems })]
+
+#guard (definitionOf pendingSign (.decl dataMod "sign_of")).isNone
+#guard (boundaryScope fixtureParams l3Fixture pendingSign (.decl dataMod "sign_of")).map
+  (fun sc => (sc.f, sc.d.header.results.map (·.ty))) == some (dataIface, [tyN "Sign"])
+
+-- Substitution at the signature keeps a function inside the result key.
+#guard match substitute [.function (.decl dataMod "sign_of") []]
+    (.nominal (.program dataMod "Wrap") [.fnParam 0]) with
+  | some (.nominal _ [.function r []]) => r == .decl dataMod "sign_of"
+  | _ => false
+
+-- Feed chosen schedules through the entry consumer. An empty report
+-- alone cannot distinguish skipping a successful visit from repeating it.
+private def bufferChecks (ns : List Nat) :=
+  entryChecks (fun _ _ _ _ => #[ns.map fun n => (bufferVisit 0 n (cat 40 50)).2])
+    fixtureParams l3Fixture bufferScope.p
+
+private def checkedBuffers (ns : List Nat) : List Ty :=
+  let run := runEntry fixtureParams (bufferChecks ns) bufferScope.p (.decl bundleModule "main")
+  (visitKeys (inspectedNominals run)).filterMap typePart
+
+private def bufferReports (ns : List Nat) : List (String × Site) :=
+  let p := bufferScope.p
+  match boundUnit p, namedEntries p with
+  | .ok u, [e] =>
+    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied p u e).map fun x =>
+      (x.2.rule, x.2.site)
+  | _, _ => [("missing entry", default)]
+
+#guard checkedBuffers [] == [] && (bufferReports []).isEmpty
+#guard checkedBuffers [1] == inferredBuffer 1 && (bufferReports [1]).isEmpty
+#guard checkedBuffers [1, 1] == inferredBuffer 1 ++ inferredBuffer 1 && (bufferReports [1, 1]).isEmpty
+#guard checkedBuffers [0, 1] == inferredBuffer 0 ++ inferredBuffer 1
+#guard bufferReports [0, 1] == [("CONST-1", cat 12 25)]
+
 end Kernel.Modules.Fixtures
