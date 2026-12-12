@@ -502,6 +502,29 @@ frozen field, among the accesses in the solo extension. Each is covered
 by the enclosing views and compared by `MemberNeeds`. The view that
 includes the read of p conflicts with the sibling's unresolved write.
 
+**Private copies.** In `markCode` both the parameter and the direct write
+leave C at 0 in order. Overlapped, a parameter called `%copy0` fills a
+supposedly empty copy with 0. The direct write fills it with 1. Either
+presence marks C at the join, and the next row fails at `unexpected mark`.
+The direct write even passes the two-start test for writing a mark.
+
+The machine alone allocates the names from `copyName`. L4 already excludes
+machine names from source bindings (`machineName` in `Realizes.lean`).
+`CopyNamesApart` requires the same distinction for the original operands
+and parameters in this model. `Row.checkCopyNames` follows the row with
+the same continuations and rejects direct uses before `redirectBy`. The
+check is a premise about a successful row and leaves the interpreter
+unchanged. A genuine reference to C still writes the redirected copy.
+
+`MemberSite.Contributions` checks the actual initial copies against
+`Family.initialCopy` and includes that store in `CopyStarts` without
+reordering its roots. The other start can use the cell contents the
+member would see in order. An operation starts with a typed value and
+a mark can start absent or with a typed value. Both executions obey
+the name restriction. Thus the original row names the same cell on
+either path. The proof that the in-order execution follows those rows,
+using protection of the other locations, belongs to #1034.
+
 ### The local simulation for the member statement
 
 The interfaces and the composition are in Lean. The four component

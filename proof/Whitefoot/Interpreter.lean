@@ -92,9 +92,19 @@ def Strand.goto (st : Strand P) (next : P) : Strand P :=
   | f :: rest => { st with frames := { f with point := next } :: rest }
   | [] => st
 
+/-- The namespace reserved for the machine's accumulation copies. -/
+def copyPrefix := "%copy"
+
+def copyName (i : Nat) : String := copyPrefix ++ toString i
+
 /-- The binding of member activation `act` that holds its copy of the site's
 cell number `i` [WAIT-2]. -/
-def copyPlace (act : ActId) (i : Nat) : Place := Place.binding act s!"%copy{i}"
+def copyPlace (act : ActId) (i : Nat) : Place := Place.binding act (copyName i)
+
+/-- A mark records presence only. An operation starts at its identity. -/
+def Family.initialCopy : Family → Option Held
+  | .op identity _ => some (.owned identity)
+  | .mark _ => none
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec WAIT-2 b9f9ca221f21ee68
@@ -118,9 +128,7 @@ def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : Lis
     let act : ActId := (child, 0)
     let numbered := (List.range cells.length).zip cells
     let initial : List (String × Held) := numbered.filterMap fun (i, cl) =>
-      match cl.family with
-      | .op identity _ => some (s!"%copy{i}", .owned identity)
-      | .mark _ => none
+      cl.family.initialCopy.map fun h => (copyName i, h)
     let member : Strand P :=
       { id := child, frames := [{ point := entry, act, origin := child }], member := true,
         starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,

@@ -451,6 +451,51 @@ inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P)
 def ReadIn (accesses : List Access) (p : Place) : Prop :=
   { kind := .read, place := p : Access } ∈ accesses
 
+/-- The construct table gives operands at the source places [GRAM-13].
+Only the machine's redirection can turn one into a copy [WAIT-2]. -/
+def Place.outsideCopies (p : Place) : Bool :=
+  match p.root with
+  | .binding _ name => !name.startsWith copyPrefix
+  | _ => true
+
+def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
+  let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
+  (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
+    match ctl with
+    | .call _ args _ _ | .start _ args _ _ => namesOk args
+    | .overlap entries _ _ => entries.all fun e => namesOk e.2
+    | .atomicBegin _ h _ => h.words.all Place.outsideCopies
+    | _ => true
+
+/-- Check the original operands on the path a row takes. A trace alone
+cannot distinguish a write through the cell from a direct write to its
+copy. This check uses `execRow` with the same reads and continuations.
+It is used only to state a property of a successful row. -/
+def Row.checkCopyNames {P : Type} : Row P → Row P
+  | .read p k =>
+    if p.outsideCopies then .read p (fun h => Row.checkCopyNames (k h))
+    else .outside "read names a copy"
+  | .consume p k =>
+    if p.outsideCopies then .consume p (fun h => Row.checkCopyNames (k h))
+    else .outside "consumption names a copy"
+  | .write p h next =>
+    if p.outsideCopies && h.places.all Place.outsideCopies then
+      .write p h (Row.checkCopyNames next)
+    else .outside "write names a copy"
+  | .claim p update k =>
+    if p.outsideCopies then .claim p update (fun h => Row.checkCopyNames (k h))
+    else .outside "claim names a copy"
+  | .finish ctl => if ctl.outsideCopies then .finish ctl else .outside "control names a copy"
+  | .outside why => .outside why
+
+/-- Reserved names are disjoint from the program's names on the actual
+path, in order and with varied copy starts. A failing row owes no event. -/
+def CopyNamesApart {C P : Type} [Code C P] (c : C) (m : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, m.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] = .ok store evs ctl
+
 /-- Row facts for the successful isolated step [GRAM-13, REF-1, REF-3,
 WAIT-3, PAR-1]. In particular an input or host result cannot import a
 reference, a one-word cell cannot be reached, and a frozen read or share
@@ -492,7 +537,7 @@ def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views
     J.obligations ((V k.origin k.site).member k.index) = .proved →
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
       (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧
-      SoloRow c env n y ∧
+      SoloRow c env n y ∧ CopyNamesApart c n y ∧
       ∀ e ∈ n.trace.toList, ∀ a, y <+: e.origin → e.kind = .access a → EnclosingCover V den n y a
 
 /-- What part L2 gives of each cell a site lists, from the construct table's
@@ -637,18 +682,20 @@ def MemberSite.Targets (b : MemberSite P) (V : Views Q) (den : Denotes Q)
   b.cells.Pairwise (fun x z => (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
   ∀ cl ∈ b.cells,
     (match cl.family with
-     | .mark v => T cl.cell v
+     | .mark v => T cl.cell v ∧
+       (b.store.get? (b.starter.reached cl.cell) = none ∨
+         ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T cl.cell w)
      | .op _ _ => True) ∧
     ∀ a ∈ cl.reductionAccesses b.starter.reach,
       LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
       a.defined b.store (if a.writes then b.starter.writes else b.starter.reach.holding) = true ∧
       EnclosingCover V den b.before b.frame.origin a
 
-/-- Change the starts of the copies only. A mark may be absent. A present
-value has the type of its cell. -/
+/-- Change only the initial copies. Include the actual launch verbatim:
+rewriting an unchanged binding can reorder the store's roots. -/
 def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y : StrandId)
     (s : Store) : Prop :=
-  (∃ init : Nat → Option Held,
+  (s = b.start.store ∨ ∃ init : Nat → Option Held,
     s = (List.range b.cells.length).foldl (fun store i =>
       store.setRoot (copyPlace (y, 0) i).root (init i)) b.start.store) ∧
   ∀ i cl, b.cells[i]? = some cl →
@@ -663,8 +710,12 @@ Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     (T : Place → Owned → Prop) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
+    (∀ i cl, b.cells[i]? = some cl →
+      b.start.store.get? (copyPlace (y, 0) i) = cl.family.initialCopy) ∧
+    b.CopyStarts T y b.start.store ∧
     ∀ s t, b.CopyStarts T y s → b.CopyStarts T y t →
     ∀ u, StepsAlone c env.solo y (fun _ => True) { b.start with store := s } u →
+      CopyNamesApart c u y ∧
       ∃ v, StepsAlone c env.solo y (fun _ => True) { b.start with store := t } v ∧
         v.strand? y = u.strand? y ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
         v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
@@ -704,6 +755,7 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   reached : Reaches c env (Machine.start c) m
   faithful : StepsFaithful c env J V den m
   lawful : CellsLawfulIn c T env m
+  names : ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
   sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st

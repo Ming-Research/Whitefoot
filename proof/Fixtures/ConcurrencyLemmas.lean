@@ -706,11 +706,12 @@ def handleReadsB (s : Store) (holding : List ObjId) (ctl : Control Pt) :
       | _, _ => []
     allowed && handleReadsB s holding ctl rest (found ++ seen)
 
-/-- The selection, handle and input checks of `SoloRow`. -/
+/-- The isolated row and its original operands. Checking the names
+preserves every operation on a valid path and stops on a copy name. -/
 def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
   match st.mode, st.pending, st.frames with
   | .run, [], f :: _ =>
-    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    match execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] with
     | .ok _ evs ctl =>
       !ctl.waits && rowSourcesB env m st f evs ctl &&
         handleReadsB m.store st.reach.holding ctl (RowEvent.accesses evs) []
