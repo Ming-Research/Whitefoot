@@ -3478,6 +3478,43 @@ def left := slice "i0" "i1"
 def right := slice "i1" "i2"
 def whole := slice "i0" "i2"
 
+-- The version recorded in a reference is a node dependency. A root
+-- spelling alone cannot supply it, including at a payload reborrow.
+def missing := base.setRoot "xs" "gone"
+#guard missing.WellFormed && !(missing.perform (RetainedRead.form 2)).WellFormed
+#guard !(RetainedRead.form 2).formedIn missing
+#guard !(formSlice left 1).formedIn (operands.setRoot "xs" "gone")
+def optionRef := ({} : Cx).applyAll [.own "arg" (T.opt u64),
+  .declare "opt" "opt" "arg" "opt0", .form "r" "opt" [] (T.ref (T.opt u64)) none]
+def payload : Act cx := .payloadRef "p" "r" "Some" "value" (T.ref u64)
+#guard optionRef.WellFormed && payload.formedIn optionRef && (optionRef.perform payload).WellFormed
+#guard !payload.formedIn (optionRef.setRoot "opt" "gone")
+def missingField : Act cx := .form "r" "xs" [.field "missing"] refTy (some (lit 2))
+#guard !(base.perform missingField).WellFormed
+#guard !missingField.formedIn base
+
+-- An index can be an alias. Both the physical place and the new node
+-- must read the value it names, even through a reference.
+def indexed := (base.perform (.lit "ix" (u 1) u64)).alias "j" "ix"
+def pointed : Act cx := .form "point" "xs" [.index "j"] (T.ref u64) none
+def directWrite : Act cx := .write "xs" [.index "j"] (.value "ix") "xs1"
+def refState := indexed.perform (.form "whole" "xs" [] refTy none)
+def viaRef : Act cx := .through "whole" [.index "j"] (.value "ix") "update"
+#guard indexed.WellFormed && pointed.formedIn indexed && directWrite.formedIn indexed
+#guard !(.own "j" u64 : Act cx).formedIn indexed
+#guard (indexed.perform pointed).WellFormed
+#guard sameHeld (contentIn (evalAll cx (val a []) (indexed.perform pointed)) "point") (some (.ref p1))
+#guard placeUnder cx indexed (val a []) "xs" [.index "j"] == some p1
+#guard (indexed.perform directWrite).WellFormed
+#guard sameHeld (contentIn (evalAll cx (val a []) (indexed.perform directWrite)) "xs1")
+  (some (.owned (arrV [3, 1])))
+#guard refState.WellFormed && viaRef.formedIn refState
+#guard (refState.perform viaRef).WellFormed
+#guard (refState.singleTarget "whole").any fun t =>
+  throughPlace cx refState (val a []) a.store "whole" t [.index "j"] == some p1
+#guard sameHeld (contentIn (evalAll cx (val a []) (refState.perform viaRef)) "update?0")
+  (some (.owned (arrV [3, 1])))
+
 #guard realizesSlice left [slot 0] 1 && realizesSlice right [slot 1] 1
 #guard realizesSlice whole [slot 0, slot 1] 2
 #guard realizesSlice (slice "i2" "i2") [] 0
