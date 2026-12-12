@@ -327,6 +327,31 @@ made, and the skeleton follows only the holders valid after the row. This
 is inferred from the definitions and tested by no run; items 921 and 922
 own those statements.
 
+### Does the final selection suffice for fit? (#1137)
+
+Test `RowHeldFit` on the unmodified lowering in
+`proof/Fixtures/OwnershipCounterexamples.lean` (`slotAfterTake`). Two
+fields of one owner are windows. A loop rebinds a reference from the
+first to the second, giving it a cover. Take the last element of the
+second window, then in a separate node form a reference through the
+cursor. This separates the question from #921's `bindAfterPop` (a
+formation in the same node) and `indexThroughCover` (no slot at that
+address). Compare offsets 0 and 1. Both are below capacity. Only 0
+is below the length when the reference is formed [OP-4, WIN-1].
+Repeat with the owner passed to a parameter reached by the effect row,
+so that the selection lies under an entry target in `rowHoles`.
+
+The proposed deduction from the existing premises fails if the program
+meets the program checks, the run realizes every step and agrees on entry,
+and a valid output holder passes `selectedIn`, `fitsIn` and even
+`entriesTyped`, yet fails `heldFits` with just the pending destination
+exempt. The occupied control must pass the same checks including fit.
+A missing premise or a loss of selection would fail to show this defect.
+In particular, the check must distinguish a failed `RowLastBinding` from
+failure only at the end. There are no proved queries, variable symbols,
+creations or other strands in these programs. The test uses the fixture
+table's identity and ring slot maps and no segmented types.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

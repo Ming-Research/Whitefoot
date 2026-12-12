@@ -5893,4 +5893,80 @@ example (hf : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
 
 end
 
+/-! ### A subscript below a cover after an end take (#1137)
+
+The two fields both start full. The loop leaves the cursor at field 1.
+Its location is a cover of the pair. Node 5 takes the last element.
+Node 6 forms a reference to offset i, in a local or in a reached parameter.
+Both offsets are below capacity and only offset zero is below length. -/
+
+def slotAfterTake (passed : Bool) (i : Nat) : Lowered :=
+  let e := strct [u 1, u 2]
+  let w := full [e, e]
+  let init : Ev T := .init "t" (.leaf (lit (strct [w, w])))
+  let field := fun k => if passed then via "t" [.field k] else at_ "t" [.field k]
+  let body : Body T := {
+    params := if passed then [("t", "Top", .ref)] else []
+    row := if passed then [rowWrites "t"] else []
+    locals := (if passed then [] else [("t", "Top", .own)]) ++
+      [("more", "bool", .own), ("cur", "Slots<E>", .ref), ("taken", "E", .own), ("r", "E", .ref)]
+    nodes := [
+      nd ((if passed then [] else [init]) ++ [.init "more" (.leaf (lit (bool true)))]) [1],
+      nd [.formRef "cur" (field 0)] [2],
+      nd [.branch (B "more")] [3, 5],
+      nd [.formRef "cur" (field 1)] [4],
+      nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+      nd [.pop (via "cur") "taken"] [6],
+      nd [.formRef "r" (via "cur" [.index "Slots<E>" i])] [7],
+      nd [.scopeExit [["t", "more", "cur", "taken", "r"]]] [8],
+      nd [if passed then retUnit else retStatus 0] []] }
+  if passed then
+    { prog := [{ locals := [("t", "Top", .own)], nodes := [
+        nd [init] [1], nd [.call 1 [.ref (B "t")] [B "t"] none false] [2],
+        nd [.scopeExit [["t"]]] [3], nd [retStatus 0] []] }, body] }
+  else { prog := [body] }
+
+/-- Test the final selection and the shape premises separately from fit.
+The actual reference must name the expected slot even when it is empty. -/
+def slotAfterTakeFit (passed : Bool) (i : Nat) : Option (Bool × Bool) := do
+  let L := slotAfterTake passed i
+  let fn := if passed then 1 else 0
+  let pt := (fn, 6)
+  guard (premisesHold L && entryTakesNothing L.prog && coveredAt L fn 6 "cur" && agreesIn L pt (fun _ s => s))
+  let (m, f, .ok s es ctl) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let (c, _, node) ← nodeAt? cells L.prog L.pr fn 6
+  let b := c.body
+  let some out ← (analyzeBody cells (L.pr fn) b).pass.outs[6]? | none
+  let h ← out.holders.find? (·.name == "r")
+  let [loc] := h.targets | none
+  let q := (Place.binding oneAct "t").below [1, Layout.slots, i]
+  let ty := frameTypes L st.frames
+  let holes := rowHoles m.store b f.act ctl.pendingDest
+  guard (!node.transfers && ctl.pendingDest.isNone && h.invalid.isNone && m.store.placeExists q &&
+    holes.any (·.covers q) == passed && entriesTyped cells s ty b f.act && fitsIn cells s b f.act [] out &&
+    selectedIn cells id s (m.afterRow st.id s es).trace ty b f.act holes h ⟨.ref q, [q], loc⟩)
+  return (s.holds q, heldFits cells s [] b "r" (.ref q))
+
+#eval expectEq "local slot after take" (slotAfterTakeFit false 0) (some (true, true))
+#eval expectEq "local last slot after take" (slotAfterTakeFit false 1) (some (false, false))
+#eval expectEq "passed slot after take" (slotAfterTakeFit true 0) (some (true, true))
+#eval expectEq "passed last slot after take" (slotAfterTakeFit true 1) (some (false, false))
+
+/-- The occupied offset must realize every step. The vacant one should
+fail realization at formation even though its address exists. -/
+def checkSlotAfterTake (passed : Bool) (i : Nat) : IO Unit := do
+  let r := checkRun (slotAfterTake passed i)
+  let fn := if passed then 1 else 0
+  let label := s!"function {fn} slot {i} after take"
+  expectEq label r.exit (some 0)
+  expectNone label (r.of "CapturesKept")
+  expectEq label r.rowStatements []
+  expectEq label (r.of "realizes") (if i == 0 then [] else [s!"function {fn} node 6: what it leaves"])
+
+#eval checkSlotAfterTake false 0
+#eval checkSlotAfterTake false 1
+#eval checkSlotAfterTake true 0
+#eval checkSlotAfterTake true 1
+
 end OwnCounter
