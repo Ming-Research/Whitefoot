@@ -371,6 +371,33 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
   let .elems b es := sel | none
   return .range b es
 
+/-- A named reference uses the history and content of its binding.
+A parent still held as a temporary can instead have its capture in
+the valuation alone. Its temporary root still needs current validity. -/
+private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
+  let x := st.canon ref
+  let held := contentIn memo x
+  let valid := fun root temporary => (a.place root).any fun p =>
+    let stored := a.store.get? p
+    σ.refValid a.history p.root && held.isSome &&
+      ((temporary && stored.isNone) || sameHeld stored held)
+  let sources := st.roots.filter fun (_, ver) =>
+    (match st.node? x with
+     | some ⟨_, .val (.read u []), _⟩ => u == ver
+     | _ => false) ||
+    (match st.node? ver with
+     | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
+     | _ => false)
+  if sources.isEmpty then valid ref allowTemporary else sources.any fun r => valid r.1 false
+
+/-- A through access uses the binding from which the reference value
+was read. For a directly evaluated temporary L4 supplies its own
+placement. Equal target addresses do not identify the binding. -/
+def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) : Bool :=
+  validReferenceSource st a (evalAll σ v st) ref false
+
 /-- Source evidence for the two new nodes, checked before adding any
 fact. Length is taken from the actual ordered capture. Even a capture of
 the correct length fails if it names different slots. -/
@@ -386,6 +413,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let some cellEl := tc.elem baseTy | return false
   let some p := a.place root | return false
   let memo := evalAll σ v st
+  let selector := selector.canonical st.canon
+  if let .interval _ _ _ (some parent) := selector then
+    if !validReferenceSource st a memo parent true then return false
   let src := match st.formal? root with
     | none => some (Held.ref p)
     | some d => do
@@ -396,7 +426,7 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   let base := if path.isEmpty then some p else
     (st.tyOf ver).bind fun t => selectedPlace σ a.store (contentIndex memo) t source path
   let some b := base | return false
-  let some h := selectionAt tc a.store b baseTy (contentIn memo) (selector.canonical st.canon)
+  let some h := selectionAt tc a.store b baseTy (contentIn memo) selector
     | return false
   let some (.inr n) := derefStep h .len | return false
   let f := frameOf σ st memo a.entry a.store a.history
@@ -410,24 +440,6 @@ its parameter at this arrival, independently of version reuse. -/
 def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Bool :=
   (st.formal? root).all fun d =>
     (a.place d.parameter).any fun p => σ.refValid a.history p.root
-
-/-- A through access uses the binding from which the reference value
-was read. For a directly evaluated temporary L4 supplies its own
-placement. Equal target addresses do not identify the binding. -/
-def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (ref : String) : Bool :=
-  let x := st.canon ref
-  let held := contentIn (evalAll σ v st) x
-  let valid := fun root => (a.place root).any fun p =>
-    σ.refValid a.history p.root && held.isSome && sameHeld (a.store.get? p) held
-  let sources := st.roots.filter fun (_, ver) =>
-    (match st.node? x with
-     | some ⟨_, .val (.read u []), _⟩ => u == ver
-     | _ => false) ||
-    (match st.node? ver with
-     | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
-     | _ => false)
-  if sources.isEmpty then valid ref else sources.any fun r => valid r.1
 
 /-- The source of a direct read outside a formal's known paths. The
 original binding was valid on entry. L4 supplies the validity of the
