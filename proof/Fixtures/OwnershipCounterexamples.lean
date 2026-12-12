@@ -3941,7 +3941,7 @@ def offsetCells : TypeCells T :=
 
 /-- Check the program and the two rows with the same cells. The ordinary
 fixture lowering reads slot zero, so supply the read of the cell's slot. -/
-def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool) : Bool :=
+def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool) (typed : Bool := true) : Bool :=
   let p := at_ "w" [.index t 0]
   let b : Body T := {
     locals := [("w", t, .own)]
@@ -3955,10 +3955,10 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
   let bound : Query T := .ltLen 0 (B "w")
   let pr := fun (_ : Nat) (j : Nat) (a : Query T) => j == 1 && a == bound
   accepted tc pr L.prog && programFormed tc pr L.prog && programArgsApart tc pr L.prog &&
-    callsTyped tc L.prog && tailArgsFromParams tc pr L.prog && rowsCover tc pr L.prog &&
+    (callsTyped tc L.prog == typed) && tailArgsFromParams tc pr L.prog && rowsCover tc pr L.prog &&
     writesFromRows L.prog && refArgsApart tc pr L.prog && namesFormed L.prog && measuresKept tc pr L.prog &&
     entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store &&
-    fitsTy tc t v && boundedIn (pr 0 1) p && variantsProved (pr 0 1) p && stepsTyped tc b p && !namesPart p &&
+    fitsTy tc t v && boundedIn (pr 0 1) p && variantsProved (pr 0 1) p && (stepsTyped tc b p == typed) && !namesPart p &&
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
@@ -3971,7 +3971,34 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
 
 #guard offsetRead cells "Slots<u64>" (full [u 1]) 0 false
 #guard offsetRead offsetCells "Slots<u64>" (storage 1 1 0 [none]) 1 true
-#guard offsetRead offsetCells "Triple" (strct [u 1, u 1, u 0]) 0 true
+
+-- Only the fields of Triple differ from the ordinary cells. The row still
+-- gets stuck independently of the two typing checks.
+def tripleCells : TypeCells T := { cells with fields := offsetCells.fields }
+
+#guard offsetRead offsetCells "Triple" (strct [u 1, u 1, u 0]) 0 true false
+#guard offsetRead tripleCells "Triple" (strct [u 1, u 1, u 0]) 0 true false
+
+example : ¬ LawfulCells offsetCells := by
+  intro h
+  have bad := h.slot_lt "Slots<u64>" (by decide) 0 1 0 (by decide)
+  exact (by decide : ¬ (offsetCells.subscript "Slots<u64>").slot 0 1 0 < 1) bad
+
+def tripleRange : Body T := {
+  locals := [("w", "Triple", .own), ("r", "Triple", .ref)]
+  nodes := [nd [.formRange "r" (B "w") 0 1] []] }
+
+#guard !callsTyped tripleCells [tripleRange]
+
+/-- Reaching through an ordinary parameter binding uses its held reference.
+The internal entry target instead needs the parameter's row entry. -/
+def entrySlotBody : Body T := { params := [("r", "Range<u64>", .ref)] }
+
+#guard stepsTyped cells entrySlotBody (via "r" [.index "Range<u64>" 0])
+#guard !stepsTyped cells entrySlotBody (paramAt 0)
+#guard stepsTyped cells { entrySlotBody with row := [⟨.reads, ⟨"r", []⟩⟩] } (paramAt 0)
+#guard !stepsTyped cells { locals := [("w", "Slots<u64>", .own)] }
+  (at_ "w" [.deref, .index "Slots<u64>" 0])
 
 /-! ## A result destination on a self-tail transfer
 
@@ -4098,4 +4125,121 @@ def operandTyped (sharing : Bool) (p : RPlace T) : Bool :=
 #guard missesOnly (operandRead false (slotsSub 100)) ["callsTyped"]
 #guard missesOnly (operandRead true (slotsSub 100)) ["callsTyped"]
 
+/-! ## Inputs to the edge release proof -/
+
+/-- The projected move sees the complete owner, and reinitialization is
+in the node after the release of its sibling and shell. -/
+def afterCleanup : Lowered :=
+  { prog := [{
+      locals := [("o", "Outer", .own), ("i", "Inner", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2]))),
+          .init "i" (.leaf (mv (at_ "o" [.field 0]))), .scopeExit []] [1],
+        nd [.assign (B "o") (.leaf (lit (strct [strct [u 3], u 4])))] [2],
+        nd [.scopeExit [["o", "i"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard premisesHold afterCleanup && realizedThroughout (checkRun afterCleanup)
+#guard releasedAt afterCleanup (0, 0) == releasedAt missingSibling (0, 0)
+#guard !releasesEmptyPlace afterCleanup (0, 0)
+
+#guard !releaseInputsFormed repeatedExit.prog
+#guard !releaseInputsFormed repeatedCover.prog
+#guard !releaseInputsFormed reusedShell.prog
+#guard !releaseInputsFormed tailDestination.prog
+#guard releaseInputsFormed missingSibling.prog
+#guard releaseInputsFormed afterCleanup.prog
+#guard releaseInputsFormed twoCovers.prog && releaseInputsFormed twoDisplacements.prog
+#guard releaseInputsFormed selfTransfer.low.prog
+#eval expectNone "accepted cases missing release inputs" (labeled.filterMap fun (name, c) =>
+  if c.kind == "accept" && !releaseInputsFormed c.low.prog then some name else none)
+
+/-- Check the move in the actual row, including its earlier initialization. -/
+def movesAtEntry (L : Lowered) : Bool :=
+  let m := Machine.start L
+  match rootFrame m, L.prog[0]? with
+  | some (st, f), some b =>
+    let row := L.rowAt f.point f.act
+    match b.nodes[0]?, execRow st.reach row m.store [] with
+    | some node, .ok _ es (.scopeExit ..) =>
+      edgeMovesFit cells b f.act st.reach row f.point m.store node.evs (RowEvent.accesses es)
+    | _, _ => false
+  | _, _ => false
+
+#guard !movesAtEntry missingSibling
+#guard movesAtEntry afterCleanup
+
+-- A cover may include the root itself. An end take always consumes a
+-- slot under it, so the binding still holds the shortened window.
+def popFrom (path : Path) : Bool :=
+  let m := Machine.start afterCleanup
+  match rootFrame m with
+  | some (st, f) =>
+    edgeMovesFit cells { locals := [("s", "Slots<u64>", .own)] } f.act st.reach
+      (.finish (.goto f.point)) f.point m.store [.pop (B "s") "x"]
+      [{ kind := .consume, place := (Place.binding f.act "s").below path }]
+  | none => false
+
+#guard popFrom [Layout.slots, 0]
+#guard !popFrom []
+
+/-- Both variants have two fields. Only the active one's path is legal.
+A later overwrite under the same root can destroy the remaining sibling. -/
+def payloadMove (tag i : Nat) (later : List Access) : Bool :=
+  let q := Place.binding oneAct "e"
+  let s := (Machine.start afterCleanup).store.setRoot q.root (some (.owned (strct [u 1, u 2])))
+  projectedMoveFits cells { locals := [("e", "E", .own)] } oneAct s
+    (at_ "e" [.payload tag 0]) (q.below [i]) later
+
+#guard payloadMove 0 0 []
+#guard !payloadMove 1 0 []
+#guard !payloadMove 0 1 []
+#guard !payloadMove 0 0 [{ kind := .write, place := (Place.binding oneAct "e").below [1] }]
+#guard !payloadMove 0 0 [{ kind := .consume, place := Place.binding oneAct "e" }]
+#guard payloadMove 0 0 [{ kind := .write, place := Place.binding oneAct "other" }]
+
+/-! ## Applications of the shared proof interfaces -/
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+example {tc : TypeCells Ty} {b : Body Ty} {v : Valuation} {s : Store} {act : ActId}
+    {p : RPlace Ty} {sel : Sel} (h : resolvePlace tc b v s act p = some sel) :
+    concretize tc v s act p = some sel := concretize_of_resolvePlace h
+
+example {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
+    {ls : List (Loc Ty × Ty)} {rs : List (Place × (Owned → List ObjId))} {k : Nat} {q : Place}
+    {w : Owned → List ObjId} (h : releasesMatch tc val store act ls rs = true)
+    (hk : rs[k]? = some (q, w)) :
+    ∃ l t, ls[k]? = some (l, t) ∧ concretizesB tc val store act l q = true ∧
+      ∀ v, store.get? q = some (.owned v) → w v = releaseWalk tc t v :=
+  releasesMatch_at h hk
+
+example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {rel : List (Place × (Owned → List ObjId))} {n : P}
+    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
+    ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
+        ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v :=
+  releaseWalkOrder_edges hr hres hb hn ha
+
+example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
+  releaseFixedPerEdge_of_parts
+
+-- The same first-event statement applies to a return or share, with
+-- either a single or an aggregate source, even if execution gets stuck.
+example (h : FirstEventReady) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+    {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (src : Src Ty) (x : String) (t : Ty) (p : RPlace Ty) (hp : p ∈ src.places)
+    (he : node.evs.head? = some (.ret (some src) none) ∨ node.evs.head? = some (.share x src t)) :
+    placeReady (ctxAt R.tc (R.pr fn) b j) a p := by
+  rcases he with he | he
+  · exact h C P Ty R m st f fn j hr b node a hb hn ha (.ret (some src) none) (by simp [he]) p
+      (by simpa [Ev.places] using hp)
+  · exact h C P Ty R m st f fn j hr b node a hb hn ha (.share x src t) (by simp [he]) p hp
+
+end
 end OwnCounter
