@@ -1884,6 +1884,78 @@ path against a cover, two covers of different identities, a consumption, a
 marked take and a range's base, reads only `OverlapSound`, the invariant's
 conjuncts 2, 8 and 9 and the corrected meaning of `.apart`.
 
+#### The corrections, tried before the plan (#922)
+
+The architect answered item 922's two questions for the owner on
+2026-12-12. `split`, option 1: item 922 makes the shared corrections and
+merges first, item 1139 then proves `RowInvalidationSound` with the case of
+two references below one target identity as a premise, and item 1140 gives
+the invariant what that case needs, the two beside each other. `apart-base`,
+option 1: `.apart` speaks of a range's base, and the invariant gains no
+conjunct. Item 923 merged meanwhile (`4cd1c7b8f`) with the clause
+`writeCoverAnchor` needs (`accessHeld`, "What one access preserves (#923)"
+above), so item 922 makes the other two corrections and restates the three
+sections.
+
+Three runs of the `proof` check on 2026-12-12 tried them. The two
+experiments are commits beside the branch, not on it. Each run's build
+reported the errors listed and no other.
+
+| Commit | Run | What was built | What the build reported |
+| --- | --- | --- | --- |
+| `c2a97aebb` | 49020218916 | the branch with item 923 merged, no correction of item 922's | `firstUnrealized writeCoverAnchor` is `some "function 0 node 4"`, where the section expected `none`; `staleTarget`'s first findings are `RowEventsAgree at function 0 node 9`, then `RowInvalidationSound at function 0 node 9: y`, the finding the harness's check of the row statements now gives (`rowFindings`) |
+| `a37ac240a` | 49020221967 | `c2a97aebb` with the two definitions changed and the proofs that read them repaired | `emptyUnderWrite`'s `.apart` answer holds at no machine of function 1; a check of every listed fact at every machine was too wide, since a bound listed for a function does not hold before its binding is initialized; `staleTarget` no longer meets the judged premises, since the model rejects it. `rejectionsOf staleTarget` is `["REF-2 at node 10"]`, and `y` at node 9 holds `.cover ⟨arr, []⟩ (8, "y") []` and no cover of identity `(8, "x")` |
+| `d1bc30cb3` | 49020878183 | main at `7fa195695` with the same changes, the check narrowed to `.apart` answers, a program `emptyBeside`, and one theorem left unproved on purpose | the axiom check names the unproved theorem alone, so `contribute_has`, `Paths.add` and `overlapSound` are proved as repaired; two guards of `staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`), below |
+
+The two definitions as tried. `Query.holds` of `.apart p q` also asks that no
+place `p` selects covers the base of the elements `q` selects, and the
+reverse (`Sel.base?`), which is `rangePathRel`'s proper prefix of a range's
+path. `contribute`, where the description holds no location of the delivered
+location's root, adds a delivered path as it is and a delivered cover
+`.cover a _ _` as `.cover a tgt []` (`Loc.asOwn`). The proofs that read them
+are `overlapSound`'s `.apart` case, which takes the first conjunct, and
+`contribute_has` and `Paths.add`, whose new case `Stable` gives with the
+anchor as its own prefix.
+
+What held in run 49020878183. Every transcribed case keeps its recorded
+verdict and every accepted case's run has no finding (`disagreeing`,
+`unclean`). No accepted case lists an `.apart` answer that fails at a machine
+whose running frame is in the answer's function; four cases list such
+answers (`exchangeTransfer`, `delegatePair`, `writeThenRead` and
+`narrowRowDelegate`), each of two reference parameters' places with no range
+step, so this shows no regression and not that callers establish the
+stronger meaning, which item 494 owes. `emptyBeside` is `emptyUnderWrite`
+with two arrays and both parameters in the row: it is accepted, its answer is
+under the row's entries and holds at every machine, its run ends with status
+0 and no finding, and the analysis and the trace both keep the empty range
+across the assignment. No other fixture's expectation changed.
+
+`staleKey` under the changed `contribute`. Its inner loop rebinds `k` to
+`&r^.key`, where `r` is the outer loop's cursor, so the inner backedge
+delivers `k` as a cover of the outer head's identity for `r` with the suffix
+`key`, under a root `k` did not hold at the inner head. As delivered, that
+location kept `k` across the write of `r^.val`, a sibling below one target,
+and the model's rejection came only from the first round's shape that the
+summary keeps ("What a header's summary holds" above). Taken as `k`'s own,
+it relates `k` to no target of `r`, so the write may be a proper prefix of
+it: the pass settled again from the emptied inner header now gives
+`REF-2 at node 5` too, and its summaries equal the settled ones. The model's
+verdict on `staleKey` does not change. The outer head's identity for `r` is
+not taken anew while the inner loop runs, so keeping such a location as
+delivered would be sound there; it is unsound where the identity is the
+header's own or an inner header's (`staleTarget`), and telling the two apart
+needs the loops' nesting in the fold. The same-root case of `contribute`
+already gives the holder's own cover whatever identity is delivered, and
+REF-1 says each rebound header holder has a distinct target identity, so the
+changed case follows it; which projections of an enclosing loop's cursor a
+header may keep is a question for the draft's rule (item 1141).
+
+Read from the definitions, not proved: with the change a header's seed
+carries no cover of that header's identity or of a header inside its loop,
+since such a cover reaches an enclosing head only on a backedge, as a
+contribution, and is taken there as the holder's own; item 1140's statement
+rests on it.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
