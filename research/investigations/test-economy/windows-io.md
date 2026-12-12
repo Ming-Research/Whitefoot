@@ -235,3 +235,68 @@ setting and the selected Cargo settings. Take two fresh samples of the
 later start. Keep downloads in the timed Windows jobs. The temporary
 outer limit now excludes image construction, which keeps its own
 budget and step timeout.
+
+### Complete jobs with two Make workers
+
+At `56423ffcf`, [run A](https://github.com/Ming-Research/Whitefoot/actions/runs/48969999133)
+and [run B](https://github.com/Ming-Research/Whitefoot/actions/runs/48970509823)
+used image `20261207.335.1` and four logical processors. Reference
+keeps the two Cargo workers and the ordinary gate profile. The other
+jobs use the selected Rust settings. Parallel starts both builds
+together. Native and programs are the two jobs of the split.
+
+Each row gives a job ID for the log of the individual stages, in
+seconds. Setup sums the installation, Clang identity and diagnostic
+stages. Probes sums the import check and the remaining native checks
+after construction. Group is the outer wrapper including both builds
+and both sets of checks where they overlap.
+
+| Run | Job | Layout | CPU | Setup | Images | Probes | Rust build | Cases | Links | Group |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| A | 150618398659 | reference | 9V74 | 15.66 | 11.26 | 52.17 | 309.72 | 44.85 | 27.35 | |
+| A | 150618398826 | serial | 7763 | 17.38 | 12.30 | 53.84 | 188.01 | 45.66 | 22.81 | |
+| A | 150618398843 | parallel | 9V45 | 10.63 | 7.76 | 55.09 | 119.05 | 29.55 | 12.30 | 161.14 |
+| A | 150618398848 | native | 7763 | 14.74 | 11.58 | 52.95 | | | | |
+| A | 150618398880 | programs | 8573C | 13.03 | | | 148.44 | 35.16 | 15.85 | |
+| B | 150620000096 | reference | 7763 | 14.00 | 12.15 | 52.36 | 318.20 | 69.48 | 21.09 | |
+| B | 150619999819 | serial | 7763 | 15.09 | 11.85 | 52.54 | 181.67 | 43.62 | 20.57 | |
+| B | 150620000035 | parallel | 9V74 | 15.55 | 9.91 | 55.79 | 150.47 | 37.24 | 17.21 | 205.27 |
+| B | 150620000067 | native | 7763 | 16.68 | 11.73 | 52.46 | | | | |
+| B | 150620000045 | programs | 9V74 | 13.05 | | | 148.42 | 35.54 | 15.82 | |
+
+All layouts passed the same 33 distinct cases, the three links,
+imports and executions, and the native checks including the three
+connect controls (each exited 1) and the bridge control (86).
+The only overrun in these complete jobs was the reference program
+step in B, at 69.48 s. It ran the original commands in serial.
+Libtest reported 69.11 s. The first case result, the file replacement
+listing, appeared 18.47 s after the step started. Two threads ran
+the cases and their individual durations are unknown. The corresponding
+step in A took 44.85 s. Variation is present even without a change
+to scheduling. Neither observation explains the overrun.
+
+The following times include checkout and post-job work. Queues and
+runner durations list the Windows job or jobs first (native then
+programs for a split), then the result job. Windows is elapsed from
+the first start through the last Windows completion. From start and
+from creation end when the uploaded result is ready. Usage sums the
+runner durations. The Actions API timestamps have second precision.
+
+| Run | Layout | Result job | Queues | Runner durations | Windows | From start | From creation | Usage |
+|---|---|---|---|---|---:|---:|---:|---:|
+| A | reference | 150620691474 | 2, 3 | 485, 5 | 485 | 493 | 495 | 490 |
+| A | serial | 150620126206 | 3, 3 | 365, 7 | 365 | 375 | 378 | 372 |
+| A | parallel | 150619283773 | 2, 3 | 188, 13 | 188 | 204 | 206 | 201 |
+| A | split | 150619511386 | 2, 3, 4 | 102, 234, 12 | 235 | 251 | 253 | 348 |
+| B | reference | 150622432795 | 2, 2 | 510, 11 | 510 | 523 | 525 | 521 |
+| B | serial | 150621692908 | 2, 2 | 351, 7 | 351 | 361 | 363 | 358 |
+| B | parallel | 150621167600 | 2, 3 | 240, 10 | 240 | 253 | 255 | 250 |
+| B | split | 150621130160 | 2, 2, 2 | 103, 232, 11 | 232 | 246 | 248 | 346 |
+
+The serial job with the Rust changes took 363 s from creation against
+525 s on the same CPU model in B. In B both layouts that overlapped
+work ran the programs on a 9V74. The split finished 7 s sooner but
+occupied runners for 96 s more. In A the CPU models differed and the
+split cost more on both measures. These samples do not support adding
+a machine. They do not establish that simultaneous builds fit the
+image budget on a 7763.
