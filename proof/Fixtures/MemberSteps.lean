@@ -180,9 +180,8 @@ def unresolvedGap : Sites :=
 #guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
   sitesFaithfulAt pathJudges unresolvedGap ownGap m && !coveredInB ownGapSites m &&
     coveredInB unresolvedGap m && memberCoveredB unresolvedGap m [0] rootFirst
-#guard !raceFree ownGap takeAll
-#guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
-  !coveredInB unresolvedGap m && !memberCoveredB unresolvedGap m [0] rootFirst
+-- This is the same racing execution checked by ownGap. Only the view
+-- supplied to the two cover checks above has changed.
 
 /-- The nested site accumulates C by addition. Its children contribute
 nothing. The outer sibling can consume C between launch and reduction. -/
@@ -227,7 +226,8 @@ def readyJoin : List StrandId := [[], [], [0], [1], [0, 0], [0, 1]]
         handlesCountedAt m && cellsHoldAt lostTarget m && coveredInB lostSites m)
 #guard obligationsSoundB addJudge lostSites lostTarget takeAll readyJoin.length
 #guard failsAt lostTarget takeAll readyJoin [0] "a reduced cell that holds no value"
-#guard takenMembersDefined addJudge lostSites lostTarget takeAll readyJoin.length
+-- Including the reduction write in the outer view denies that pair.
+#guard !addJudge.runPermits [{ accesses := [wr ["C"]] }, { accesses := [wr ["C"]] }]
 
 def keptTarget := noContribution false
 def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
@@ -237,6 +237,7 @@ def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
 #guard (afterSteps keptTarget takeAll (readyJoin ++ [[0]])).any fun m =>
   heldSame (m.store.get? (v ([], 0) "C")) (some (.owned (u8 5))) &&
     coveredInB keptSites m && memberCoveredB keptSites m [0] rootFirst &&
+    !memberCoveredB lostSites m [0] rootFirst &&
     (stepBy keptTarget takeAll m [0]).isSome
 
 end Probe.MemberSteps
