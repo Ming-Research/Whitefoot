@@ -120,7 +120,8 @@ theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
     · subst g
       refine ⟨(stack f List.mem_cons_self).1, rfl, r.frame.above, r.frame.same, ?_, by simp⟩
       intro p found
-      exact loc.control _ (by simp [Control.places, found])
+      change dest = some p at found
+      exact loc.control p (by simp [Control.places, found])
     · exact stack.here k g caller
   · change entered.strands = u.strands
     unfold entered
@@ -229,9 +230,11 @@ theorem overlap {out : List Effect} {accs : List Access}
         · exact .inr (fresh _ (fun _ h => h))
   · cases run : inOrderMembers before f.origin site 0 entries with
     | mk state gs =>
-      let ks := (gs.zip entries).flatMap fun (g, (_, args)) => bindEvents g.act args
+      let bindings (frames : List (Frame P)) :=
+        (frames.zip entries).flatMap fun (g, (_, args)) => bindEvents g.act args
+      let ks := bindings gs
       change (let (x, ys) := inOrderMembers before f.origin site 0 entries;
-        let y := x.emit a.id ((ys.zip entries).flatMap fun (g, (_, args)) => bindEvents g.act args);
+        let y := x.emit a.id (bindings ys);
         StrandStep.next (y.setStrand { a with
           steps := a.steps + 1
           frames := ys ++ { f with point := next } :: fs }) eff) = _ at step
@@ -246,7 +249,7 @@ theorem overlap {out : List Effect} {accs : List Access}
       have logged := batch.emit r.cur ks (by
         intro k hk
         obtain ⟨⟨g, _, args⟩, _, event⟩ := List.mem_flatMap.mp hk
-        exact bindChecks _ _ _ _ event)
+        exact bindChecks _ g.act args k event)
       refine r.cur.finish logged (r.resume logged ?_) (.none ?_)
       · intro g hg
         rcases List.mem_append.mp hg with born | old
@@ -634,7 +637,7 @@ private theorem strandMove (facts : MemberFacts c env J V den T last)
       · rename_i after write
         cases step
         have value := facts.faithful.stayLocal.2.1 u a dest k taken cur.mem mode pending
-        exact cur.host mode pending value write
+        simpa only [pending, active] using cur.host mode pending value write
       · cases step
     | atomic o h seen k =>
       refine cur.atomicStep (eff := eff) mode pending ?_
@@ -651,7 +654,7 @@ private theorem strandMove (facts : MemberFacts c env J V den T last)
         split at step
         · rename_i joined second
           cases step
-          exact cur.join mode pending ready first second
+          simpa only [pending, active] using cur.join mode pending ready first second
         · cases step
       · cases step
 
