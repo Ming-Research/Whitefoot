@@ -1577,6 +1577,23 @@ reference there. The trace still records just the access. The two changed
 assignments must fail at function 0 node 0 and the scalar assignment in
 the same row must still realize its node.
 
+### Block D's ownership after a row (#1013)
+
+Do the program and step premises imply both clauses of `RowOwnersLive`?
+In `proof/Fixtures/OwnershipCounterexamples.lean`, compare `structArm`
+with `structCover`, changing only the selection of a nonexistent variant
+to a destructuring of the same struct field [OWN-13]. Compare
+`scalarBeforeCall` with `boxBeforeCall`, changing only the machine's
+initial write to a primitive destination in the call's own row. The
+return would overwrite that value [STOR-3].
+
+Check entry agreement, run the actual row and evaluate `ownersLive` with
+the control's pending destination and releases. A failed ownership check
+with program premises and realization intact refutes the implication.
+For the second pair also remove only the pending destination from the
+check to isolate that clause. A correction must exclude the ill-formed
+selection and the incorrect machine write while preserving both controls.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through

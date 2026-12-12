@@ -4313,6 +4313,60 @@ def undeclaredOnReturn : Lowered :=
 #eval expectEq "undeclaredOnReturn's program premises and unformed nodes"
   (premisesHold undeclaredOnReturn, unformedNodes undeclaredOnReturn) (false, [(0, 0)])
 
+/-! ### Release work after a row [OWN-13, STOR-3, FN-1]
+
+Check the ownership conjunct itself, with the destinations and releases
+of the control the machine actually reached. -/
+
+def rowOwnership (L : Lowered) (pt : Pt) : Option Bool :=
+  match stepAt L pt, L.prog[pt.1]? with
+  | some (_, f, .ok store _ ctl), some b =>
+    (((analyzeBody cells (L.pr pt.1) b).pass.outs[pt.2]?).bind id).map fun o =>
+      ownersLive store b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+  | _, _ => none
+
+/-- The same field is covered by a struct destructuring, with its release. -/
+def structCover : Lowered :=
+  let b := structArm.prog.getD 0 {}
+  let n := nd [.destructure (mv (B "parcel")) [] [0], .scopeExit []] [2]
+  { structArm with prog := [{ b with nodes := b.nodes.set 1 n }] }
+
+#guard agreesIn structArm (0, 1) (fun _ s => s)
+#guard rowOwnership structArm (0, 1) == some false
+#guard premisesHold structCover && realizedThroughout (checkRun structCover)
+#guard rowOwnership structCover (0, 1) == some true
+
+/-- A scalar is initialized in the same row as the call that replaces it.
+Only the initial write differs in the second run. -/
+def scalarBeforeCall : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .call 1 [] [] (some "x") false] [1],
+        nd [.scopeExit [["x"]]] [2],
+        nd [retStatus 0] []] },
+    { result := some "u64", nodes := [nd [.ret (some (.leaf (lit (u 2)))) none] []] }] }
+
+def boxBeforeCall : Lowered :=
+  { scalarBeforeCall with patch := [((0, 0), patchRow (fun _ _ => .owned (boxed (u 1))) id)] }
+
+#guard premisesHold scalarBeforeCall && realizedThroughout (checkRun scalarBeforeCall)
+#guard rowOwnership scalarBeforeCall (0, 0) == some true
+#guard premisesHold boxBeforeCall && agreesIn boxBeforeCall (0, 0) (fun _ s => s)
+#guard rowOwnership boxBeforeCall (0, 0) == some false
+#guard (match stepAt boxBeforeCall (0, 0), boxBeforeCall.prog[0]? with
+  | some (_, f, .ok store _ ctl), some b =>
+    let x := Place.binding f.act "x"
+    match ((analyzeBody cells (boxBeforeCall.pr 0) b).pass.outs[0]?).bind id, store.get? x with
+    | some o, some (.owned v) => ctl.pendingDest == some x && v == boxed (u 1) &&
+      ownersLive store b f.act [] ctl.releasedPlaces o
+    | _, _ => false
+  | _, _ => false)
+
+#eval expectEq "a covered temporary without a field type" (premisesHold structArm) false
+#eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
+  (some "function 0 node 0: what it leaves")
+
 /-! ### The value and destination of an update -/
 
 /-- The update in `updateRuns` takes the old value of `cell` and then
