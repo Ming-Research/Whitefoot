@@ -1,0 +1,42 @@
+# Generic expansion measurements
+
+The [comparison and rejection criteria](../../investigations/generic-expansion/README.md)
+were recorded in `d38b44bb56906d0fd625c1ee55912a8528bc30fa`. The first
+pilot checks the evidence reader and whether CI can deliver its data.
+
+## Negative controls
+
+On 2026-12-12 the manual `firn-check-time` request with
+`arguments=generic-expansion=pilot` ran the script from
+`58b768300884502041892ef924dba0ed8ae4c6a3` in the base checkout
+`0c6b1d3161bc3e87c86fc2b66d347f817c199a98`. Preparation in Actions run
+`48990813112`, job `150684675260`, exited with status 1 before timing.
+Its 17 diagnostics came from deliberately altered readings in
+[negative_controls](evidence.py). The run produced no compiler measurements.
+
+| Altered observation | Errors detected |
+| --- | --- |
+| Requests | Lost second site for the same instance, spurious third site |
+| Origins and vectors | Unrelated eligible source, lost origin, lost vector, enlarged union |
+| Decisions | Wrong B and C minima, duplicate witness vector, pending work on completion |
+| Callback | Missing component edge, changed caller verdict, spurious execution edge |
+| Other readings | Extra step key, duplicated shared child, missed terminal error, missing proof root field |
+
+The self-test keeps these inputs. Each must fail at its intended comparison
+and the unaltered input must pass. This checks the reader alone.
+
+## Delivery pilot
+
+In [pilot.wf](pilot.wf) two different call sites request the same leaf.
+Expect one emitted entry each for the fork and the leaf. Count public LLVM
+entries separately from any internal `.body` definitions, following
+[the backend tests](../../../compiler/src/backend/tests/generics.rs).
+An emitted entry cannot establish how many times a body was checked.
+
+Each side prepares the same source, runs the self-test and checks the
+source with its own stock compiler. The preparation also runs
+`--emit-llvm` separately. Its step summary carries the self-test results,
+input and output hashes, verdict, emission status, bytes and definitions.
+The timed command checks only the pilot source on one core without a
+program cache. Use a relative resolution of 0.2 for this first sample to
+inspect the spread of short checks. No speed comparison rests on it.

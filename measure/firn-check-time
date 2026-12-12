@@ -209,7 +209,7 @@ case "$MEASURE_PHASE" in
     if [ -n "$expansion" ]; then
       mkdir -p "$MEASURE_SCRATCH/source"
       cp "$expansion/pilot.wf" "$MEASURE_SCRATCH/source/"
-      python3 -I -B "$expansion/evidence.py"
+      python3 -I -B "$expansion/evidence.py" self-test
     fi
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
@@ -229,6 +229,10 @@ case "$MEASURE_PHASE" in
       # the base's verdict, and warms the files it reads.
       check_once "$tree/compiler/target/gate/whitefootc" "$piece" "$root" "$expect" \
         "$MEASURE_SCRATCH/verdict-$piece" /dev/null
+      if [ "$piece" = expansion-pilot ]; then
+        perl .github/run-check.pl expansion-pilot \
+          python3 -I -B "$expansion/evidence.py" pilot "$tree/compiler/target/gate/whitefootc"
+      fi
     done
     ;;
 

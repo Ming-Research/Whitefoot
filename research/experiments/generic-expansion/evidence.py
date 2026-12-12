@@ -5,8 +5,14 @@ resolved, comparable keys here, including the phase and site on each edge.
 The timing harness has no way to check sets of requests or refusal witnesses.
 """
 
+import json
+import os
+import subprocess
+import sys
 from copy import deepcopy
+from hashlib import sha256
 from math import isfinite
+from pathlib import Path
 
 
 class Mismatch(ValueError):
@@ -154,7 +160,53 @@ def negative_controls():
             raise Mismatch(f"missed control {label}")
 
 
+def self_test():
+    # Each bad input must still fail for its own reason. A valid input must
+    # also pass, so rejecting every reading cannot satisfy this test.
+    detected = list(negative_controls())
+    check_control(control())
+    return {"test": "pass", "detected": detected}
+
+
+def pilot(scratch, compiler):
+    source = (scratch / "source" / "pilot.wf").read_bytes()
+    verdict = (scratch / "verdict-expansion-pilot").read_text()
+    emitted = subprocess.run(
+        ["taskset", "-c", os.environ["MEASURE_CORE"], compiler, "--emit-llvm", "pilot.wf"],
+        cwd=scratch / "source", stdout=subprocess.PIPE, check=True,
+    )
+    module = emitted.stdout
+    # Count public entries as in backend/tests/generics.rs. These are
+    # emission observations only, independent of body and proof counts.
+    entries = [line.split(b"@", 1)[1].split(b"(", 1)[0].strip(b'"')
+               for line in module.splitlines() if line.startswith(b"define ")]
+    definitions = {
+        name: sum(symbol.startswith(f"wf_{name}$instance$".encode())
+                  and not symbol.endswith(b".body") for symbol in entries)
+        for name in ("fork", "leaf")
+    }
+    return {
+        "input": "pilot.wf", "bytes": len(source), "sha256": sha256(source).hexdigest(),
+        "verdict": verdict, "llvm_bytes": len(module), "llvm_sha256": sha256(module).hexdigest(),
+        "definitions": definitions, "emit_exit": emitted.returncode,
+        "rustc": subprocess.check_output(["rustc", "-V"], text=True).strip(),
+        "profile": "gate", "core": os.environ["MEASURE_CORE"], "cache": False,
+    }
+
+
+def summarize(row):
+    # Successful preparation has no stdout in the harness log. The timing
+    # CSV contains only the measured check, never these diagnostics.
+    row.update(side=os.environ["MEASURE_SIDE"], candidate=os.environ["COMMIT"],
+               compiler=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write("\n```json\n" + json.dumps(row, separators=(",", ":")) + "\n```\n")
+
+
 if __name__ == "__main__":
-    failures = list(negative_controls())
-    if failures:
-        raise Mismatch("\n".join(failures))
+    if sys.argv[1:] == ["self-test"]:
+        summarize(self_test())
+    elif len(sys.argv) == 3 and sys.argv[1] == "pilot":
+        summarize(pilot(Path(os.environ["MEASURE_SCRATCH"]), sys.argv[2]))
+    else:
+        raise SystemExit("usage: evidence.py self-test | pilot COMPILER")
