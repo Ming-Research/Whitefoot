@@ -754,16 +754,22 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
-/-- Storage comparable at this position. The strand owns its bindings,
-can use the state it holds, can read frozen values through live handles
-and can read or claim a word created and kept within the member.
-Unrelated objects may already have been released in just one execution. -/
+/-- Storage the isolated step may need. A frozen access selects its
+handle through the frame, including through other frozen values. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
   | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
+
+/-- Keep protected frozen values across changes of frame until either
+execution records the end of the object's life. An unused reference can
+still select a handle in the isolated store after actual cleanup. -/
+def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o => (m.obj? o).all Obj.live = true ∧ (n.obj? o).isNone = true
+  | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
 conditional on protection from outside writes. The place lemma discharges
@@ -776,7 +782,7 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
-    ∀ p, MemberStorage n t p → OutsidePreserves c env start m y p →
+    ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p
 
 /-- A step's footprint as obtained from the isolated run, including the

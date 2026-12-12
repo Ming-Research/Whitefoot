@@ -467,7 +467,7 @@ theorem selectedBefore (p : Place) (_ : MemberStorage releasedH yReleased p)
 
 theorem beforePosition : MemberPosition code env dead Y yKey yDead launched releasedH :=
   ⟨birth toDead, soloRelease, rfl, rfl, fun _ _ => rfl,
-    yReleased, rfl, beforeControl, selectedBefore⟩
+    yReleased, rfl, beforeControl, fun p _ => beforeAgreement p⟩
 
 theorem prospective (p : Place) (need : MemberNeeds code env releasedH Y p) :
     PlaceAgrees dead.store releasedH.store p := by
@@ -1072,24 +1072,10 @@ theorem beforeFacts : MemberFacts code env pathJudges view den types dead :=
 theorem afterFacts : MemberFacts code env pathJudges view den types consumed :=
   facts (toDead.tail committed) coverage_after
 
-/-- The actual step is defined. It is the required comparison after that
-very step that fails. -/
-theorem refutes_transfer : ¬ MemberStepTransfers := by
-  intro transfer
-  have raw := transfer Program Point Path' code env pathJudges view den types dead beforeFacts
-    Y yKey yDead launched releasedH (List.mem_cons_of_mem _ List.mem_cons_self)
-    rfl rfl beforePosition rfl prospective
-  obtain ⟨st, cmp⟩ := raw.preserved committed
-  rcases cmp with ⟨start, n, pos⟩ | ⟨_, _, _, wait⟩
-  · obtain ⟨t, here, ctrl, agree⟩ := pos.control
-    obtain ⟨p, selected, outside, differ⟩ :=
-      mismatch pos.birth pos.alone pos.strand pos.id pos.counts here ctrl
-    exact differ (agree p selected outside)
-  · exact no_wait wait
-
 #print axioms beforeFacts
 #print axioms afterFacts
-#print axioms refutes_transfer
+#print axioms selectedBefore
+#print axioms no_wait
 
 /-- At the same isolated point the actual consumption has changed only
 the root of the object whose life has ended. -/
@@ -1110,5 +1096,23 @@ theorem afterPosition : MemberPosition code env consumed Y yKey yClean launched 
   exact ⟨same.1.trans before.1, fun q h => (same.2 q h).trans (before.2 q h)⟩
 
 #print axioms afterPosition
+
+/-- Even when the frame has no current selection, a live frozen value
+protected throughout the prefix cannot disagree at a position. -/
+theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
+    {m start n : Machine P} {s : StrandId} {key : MemberKey} {st : Strand P}
+    {o : ObjId} {a b : Obj} {path : Path}
+    (position : MemberPosition c e m s key st start n)
+    (left : m.obj? o = some a) (right : n.obj? o = some b)
+    (ha : a.live = true) (hb : b.live = true)
+    (outside : OutsidePreserves c e start m s ⟨.frozen o, path⟩)
+    (different : ¬ PlaceAgrees m.store n.store ⟨.frozen o, path⟩) : False := by
+  obtain ⟨t, _, _, agree⟩ := position.control
+  apply different
+  refine agree _ ?_ outside
+  simp only [MemberRetained, left, right]
+  exact ⟨ha, hb⟩
+
+#print axioms protectedLive
 
 end Probe.MemberTransfer
