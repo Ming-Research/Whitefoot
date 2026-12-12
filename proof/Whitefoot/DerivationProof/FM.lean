@@ -42,7 +42,7 @@ theorem mem_foldl_dedup {α : Type} [DecidableEq α] (a : α) (l : List α) :
     rw [List.foldl_cons, ih]
     by_cases hx : x ∈ acc
     · have hc : acc.contains x = true := List.contains_iff_mem.mpr hx
-      rw [if_pos hc, List.mem_cons]
+      rw [ite_eq_left hc, List.mem_cons]
       constructor
       · rintro (h | h)
         · exact Or.inl h
@@ -52,7 +52,7 @@ theorem mem_foldl_dedup {α : Type} [DecidableEq α] (a : α) (l : List α) :
         · subst h; exact Or.inl hx
         · exact Or.inr h
     · have hc : ¬ acc.contains x = true := fun h => hx (List.contains_iff_mem.mp h)
-      rw [if_neg hc, List.mem_append, List.mem_singleton, List.mem_cons]
+      rw [ite_eq_right hc, List.mem_append, List.mem_singleton, List.mem_cons]
       constructor
       · rintro ((h | h) | h)
         · exact Or.inl h
@@ -200,7 +200,7 @@ theorem cf_of_mem {l : List (Atom × Int)} (h : l.Pairwise (fun s t => s.1 < t.1
       rw [Affine.cf_cons, Affine.cf_of_not_key rest b (fun u hu => (Nat.ne_of_lt (h.1 u hu)).symm)]
       simp
     · have hne : ¬ b = t.1 := Nat.ne_of_lt (h.1 t h1)
-      rw [Affine.cf_cons, if_neg hne, ih h.2 h1, Int.zero_add]
+      rw [Affine.cf_cons, ite_eq_right hne, ih h.2 h1, Int.zero_add]
 
 /-- The coefficient elimination reads of a normal row is the row's whole
 coefficient of the atom. -/
@@ -315,10 +315,10 @@ theorem terms_extendAt (x : Atom) (v k : Int) (y : Atom → Int) (l : List (Atom
     have key : c * (if b = x then v else k * y b) =
         (if b = x then c else 0) * v + k * (c * (if b = x then 0 else y b)) := by
       by_cases hb : b = x
-      · rw [if_pos hb, if_pos hb, if_pos hb]
+      · rw [ite_eq_left hb, ite_eq_left hb, ite_eq_left hb]
         omega
       · have h1 : c * (k * y b) = k * (c * y b) := Int.mul_left_comm c k (y b)
-        rw [if_neg hb, if_neg hb, if_neg hb]
+        rw [ite_eq_right hb, ite_eq_right hb, ite_eq_right hb]
         omega
     omega
 
@@ -532,11 +532,11 @@ theorem fmElim_unfold (ch : TheoryChoice) (vars : List Atom) (rows : List Affine
     fmElim ch vars rows = true ↔ ¬ Feasible rows := by
   rw [fmElim]
   by_cases hb : rows.any (fun r => r.coeffs.isEmpty && decide (r.const > 0)) = true
-  · rw [if_pos hb]
+  · rw [ite_eq_left hb]
     exact ⟨fun _ => bad_infeasible hb, fun _ => rfl⟩
-  · rw [if_neg hb]
+  · rw [ite_eq_right hb]
     by_cases hv : vars.length = 0
-    · rw [if_pos hv]
+    · rw [ite_eq_left hv]
       cases vars with
       | cons a l => simp at hv
       | nil =>
@@ -545,7 +545,7 @@ theorem fmElim_unfold (ch : TheoryChoice) (vars : List Atom) (rows : List Affine
           simp at h
         · intro h
           exact (h (good_feasible hb hk)).elim
-    · rw [if_neg hv]
+    · rw [ite_eq_right hv]
       have hi : ch.elim vars % vars.length < vars.length := Nat.mod_lt _ (by omega)
       obtain ⟨x, ⟨rest, hr⟩, he, _, hall⟩ := takeAt_spec vars _ hi
       rw [he]
