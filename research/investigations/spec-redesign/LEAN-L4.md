@@ -1683,6 +1683,13 @@ Part 1 assigns the facts as follows.
   `fitsIn`, for an ordinary reference `heldFits`, for a constant
   `constantsHeld` and for a direct entry target the reached parameter
   clause of `fitsIn`. Only this last form requires a row entry.
+  It also requires the first parameter of that name to be a reference.
+  In [48973244494](https://github.com/Ming-Research/Whitefoot/actions/runs/48973244494)
+  on `30e3dfd21`, `entryRingBody` put an owned Slots parameter before
+  a Ring reference of the same name in the model. `fitsIn` checked the
+  entry target as a Ring, but `Body.placeTy` used the first declaration.
+  Accepting any matching reference let the Slots subscript select an
+  empty slot. `slotRootTyped` now uses the first match too.
 - L2 supplies `EdgeInputs` for `ReleaseFixedPerEdge` and its two clauses.
   `releaseInputsFormed` requires unique names across the scopes of an
   exit, unique covered fields per consuming event, cleanup before reuse

@@ -494,12 +494,13 @@ def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   tp == tk || (p.formsRange && (tc.elem tp).isSome && tc.elem tp == tc.elem tk)
 
 /-- The root of a path selecting slots [REF-1]. A written reference goes
-through its binding. The internal entry target is available directly only
-for a reference parameter reached by the row [EFF-1]. -/
+through its binding. A direct entry target requires a parameter reached
+by the row [EFF-1]. Its mode must come from the same first declaration
+as its type in `Body.placeTy`. -/
 def slotRootTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
   match p.root with
   | .binding x => b.isOwn x || (b.isRef x && p.steps.head? == some .deref)
-  | .refParam x => b.inRow x && b.params.any fun (y, _, m) => x == y && m == .ref
+  | .refParam x => b.inRow x && (b.params.find? (·.1 == x)).map (·.2.2) == some .ref
   | .constant x => b.consts.any (·.1 == x)
   | .state _ => false
 
