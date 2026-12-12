@@ -305,6 +305,15 @@ def ArrivalAt.sameBut {σ : StateSetting} (a a' : ArrivalAt σ) : Prop :=
   a'.entry = a.entry ∧ a'.place = a.place ∧ a'.took = a.took ∧
     ConstantsKept σ.toRelSetting a.store a'.store
 
+/-- Resolve a formal observation against the capture and the current
+store. The formal's version can lack the selected content. -/
+def formalPlace (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (root : String) (path : SPath) : Option Place := do
+  let d ← st.formal? root
+  let ty ← (st.rootVer root).bind st.tyOf
+  let h ← a.capture d
+  selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (path.canonical st.canon)
+
 /-- Formation reads the selected object once. The supplied extent must
 denote its measured length before the history or the storage can change. -/
 def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
@@ -313,7 +322,9 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
   | none => true
   | some e =>
     let f := frameOf σ st (evalAll σ v st) a.entry a.store a.history
-    match σ.referent ty, (placeUnder σ st v root path).bind a.store.get? with
+    let p := placeUnder σ st v root path
+    let actual := if (st.formal? root).isSome then formalPlace σ st v a root path else p
+    p == actual && match σ.referent ty, actual.bind a.store.get? with
     | some target, some (.owned w) =>
       match σ.measure target "len" w with
       | some k => evalInt σ.toRelSetting f e == some k
@@ -423,16 +434,9 @@ original binding was valid on entry. L4 supplies the validity of the
 reference at use and L3 the selected type. -/
 def independentRead (σ : StateSetting) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (name root : String) (path : SPath) : Bool :=
-  let memo := evalAll σ v st
-  let path := path.canonical st.canon
-  match st.formal? root, (st.rootVer root).bind st.tyOf with
-  | some d, some ty =>
-    match a.capture d, a.place d.parameter, pathTy σ ty path with
-    | some h, some b, some el =>
-      let actual := (selectedPlace σ a.store (contentIndex memo) ty h path).bind a.store.get?
-      σ.refValid a.history b.root && actual.any (fun w => typedHeld σ w el) && sameHeld (v.own name) actual
-    | _, _, _ => false
-  | _, _ => false
+  let actual := (formalPlace σ st v a root path).bind a.store.get?
+  formalValid st a root && (st.versionType root path).any fun ty =>
+    actual.any (fun w => typedHeld σ w ty) && sameHeld (v.own name) actual
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -490,7 +494,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       (st.versionRead root path || independentRead σ st v a name root path) = true
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
-      formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true
+      formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
+      (extent.isNone || st.versionRead root path ||
+        independentRead σ st v a (st.formationTarget name) root path) = true
   | .payloadRef name s variant field ty =>
     a' = a ∧ NewNodesTaken σ st v (.payloadRef name s variant field ty) ∧
       referenceValid st a v s = true

@@ -141,27 +141,6 @@ def unused (st : State σ) (base : String) (extra : List String := []) : String 
   freshName (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
     st.roots.map (·.1) ++ st.facts.map (·.id)) base
 
--- spec STATE-2 bbc481745a3eb4c7
-/-- A reference's formation, its value named `name`: the path of a root's
-current version, and, where the formation captures an extent, that the
-length of the reference it forms is that extent. -/
-def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) :
-    State σ :=
-  match st.rootVer root with
-  | some ver =>
-    let target : RefTarget :=
-      { cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }
-    let st := st.addValue name (.ref [target]) ty
-    match extent with
-    | some e =>
-      let selected := st.unused ("target " ++ name)
-      let st := st.readInto selected root path
-      let len := st.unused ("length " ++ name)
-      let st := st.measureRead len selected "len"
-      st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation
-    | none => st
-  | none => st
-
 /-- The selector and its operands belong to the reference's formation.
 Later selections read the captured length even if a descriptor changes. -/
 def formRange (st : State σ) (name length root : String) (path : SPath)
@@ -980,6 +959,31 @@ def readPlace (st : State σ) (name root : String) (path : SPath) : State σ :=
     match ((st.rootVer root).bind st.tyOf).bind (fun ty => pathTy σ ty path) with
     | some ty => st.addValue name .own ty
     | none => st
+
+/-- The private observation used by both the extent fact and its source check. -/
+def formationTarget (st : State σ) (name : String) : String :=
+  st.unused ("target " ++ name) [name]
+
+-- spec STATE-2 bbc481745a3eb4c7
+/-- A reference's formation, its value named `name`: the path of a root's
+current version, and, where the formation captures an extent, that the
+length of the reference it forms is that extent. -/
+def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) :
+    State σ :=
+  match st.rootVer root with
+  | some ver =>
+    let target : RefTarget :=
+      { cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }
+    let withRef := st.addValue name (.ref [target]) ty
+    match extent with
+    | some e =>
+      let selected := st.formationTarget name
+      let st := withRef.readPlace selected root path
+      let len := st.unused ("length " ++ name)
+      let st := st.measureRead len selected "len"
+      st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name len) e)) .formation
+    | none => withRef
+  | none => st
 
 /-- A write's kind with its value's name resolved. -/
 def canonWrite (st : State σ) : WriteKind → WriteKind
