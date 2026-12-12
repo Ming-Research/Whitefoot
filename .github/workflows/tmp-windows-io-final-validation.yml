@@ -1,0 +1,460 @@
+name: Recheck Windows I/O and upload after stage process isolation
+on:
+  push:
+    branches: ['wf-try/work-1075-26e0fade/**']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  completion-windows:
+    name: completion-windows (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # The C compiler for the runtime units and the test images: clang from
+      # llvm-mingw, naming the target explicitly as every whitefootc clang
+      # command does.
+      WINDOWS_CLANG: clang --target=x86_64-w64-windows-gnu
+      # This changes the Rust compiler build, independently of the Whitefoot
+      # driver's own plain, ThinLTO and full-LTO links checked below.
+      CARGO_PROFILE_GATE_LTO: 'off'
+    defaults:
+      run:
+        # Every run step of the job runs under run-check.pl, held to the budget
+        # of the label that its own `id` names: GitHub writes the step's script
+        # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
+        # __run_2, ... for a step without one, so a step added without an id
+        # or without a row in the table fails the final verdict for want of a
+        # budget. The two steps that say `shell: bash` below are not timed.
+        shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8aab9e81ce993e3e810ab33632afbbe6b3789869
+
+      # run-check.pl appends every stage over its budget in
+      # .github/time-budgets.txt, or without one, to this record, an absolute
+      # path in the form the msys perl that runs it reads; the stages
+      # themselves keep their own statuses. The step is not timed: it names
+      # the record the timed steps write.
+      - name: Name the time budget record
+        shell: bash
+        run: |
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned llvm-mingw
+        id: windows-llvm-mingw
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+          # Only llvm-mingw's bin goes ahead of everything else on PATH.
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+
+      # Every later step that says `clang` must reach llvm-mingw's, not the
+      # image's own LLVM.
+      - name: Require llvm-mingw's clang to be the job's clang
+        id: windows-clang-identity
+        run: |
+          set -euo pipefail
+          ours="$(cygpath -u "$LLVM_MINGW_ROOT")/bin/clang"
+          resolved="$(which clang)"
+          if [ "$resolved" != "$ours" ]; then
+            echo "clang resolves to $resolved, not llvm-mingw's $ours" >&2
+            exit 1
+          fi
+          clang --version | tee "$RUNNER_TEMP/clang-version.txt"
+          grep -F 'clang version 22.1.8' "$RUNNER_TEMP/clang-version.txt"
+          installed="$(sed -n 's/^InstalledDir: //p' "$RUNNER_TEMP/clang-version.txt" | tr -d '\r')"
+          if [ "$(cygpath -u "$installed")" != "$(cygpath -u "$LLVM_MINGW_ROOT")/bin" ]; then
+            echo "clang's InstalledDir $installed is not llvm-mingw's bin" >&2
+            exit 1
+          fi
+
+      # The processor's name says whether a stage that ran over its budget ran
+      # on a slow machine.
+      - name: Record the host
+        id: windows-host
+        run: |
+          rustc -vV
+          MSYS2_ARG_CONV_EXCL='*' reg.exe query \
+            'HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0' /v ProcessorNameString || true
+
+      # The step timeouts only stop a stuck run; the budgets in
+      # .github/time-budgets.txt are what notice a stage growing.
+      - name: Construct Windows native test images once
+        id: windows-test-images
+        timeout-minutes: 5
+        run: |
+          if ! command -v make > /dev/null; then
+            choco install make --yes --no-progress
+          fi
+          make --version
+          echo "Make workers: $NUMBER_OF_PROCESSORS"
+          make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
+            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
+
+      # Both chains start after image construction and share this step's lock.
+      # Each stage owns its command group and keeps its own status and timing.
+      - name: Run native and program checks together
+        id: windows-checks
+        run: |
+          set -euo pipefail
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          scratch=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/windows-checks.XXXXXX")
+          stage_script() {
+            cat > "$scratch/$1.sh"
+          }
+          stage() {
+            WHITEFOOT_CHECK_STAGE_GROUP=1 \
+              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
+          }
+
+          # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
+          # ucrtbase and never Visual C++'s runtime; an image the Visual Studio
+          # toolchain linked imports VCRUNTIME140.
+
+          stage_script windows-image-imports <<'STAGE'
+          set -euo pipefail
+          for image in "$(cygpath -u "$RUNNER_TEMP")"/completion/*.exe; do
+            llvm-readobj --coff-imports "$image" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$image.imports"
+            echo "--- $(basename "$image") ---"; cat "$image.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$image.imports"; then
+              echo "$image imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$image.imports" > /dev/null
+          done
+          STAGE
+
+          stage_script windows-sched-deque <<'STAGE'
+          "$RUNNER_TEMP/completion/windows-sched-deque.exe"
+          "$RUNNER_TEMP/completion/windows-sched-deque-no-stats.exe"
+          STAGE
+
+          stage_script windows-sched-cpu-policy <<'STAGE'
+          WF_WORKERS=2 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" host
+          "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" wake
+          make -C compiler sched-split-policy-cases WINDOWS_CC="$WINDOWS_CLANG" \
+            WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion" \
+            SCHED_POLICY_EXE="$(cygpath -u "$RUNNER_TEMP")/completion/windows-sched-cpu-levels.exe"
+          for mode in fit oversubscribed unknown-count mixed; do
+            WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-cpu-levels.exe" "$mode"
+          done
+          STAGE
+
+          stage_script windows-sched-startup <<'STAGE'
+          for mode in normal owner-fail worker-fail partial partial-three startup-delayed startup-partial; do
+            WF_WORKERS=4 "$RUNNER_TEMP/completion/windows-sched-smoke.exe" "$mode"
+          done
+          WF_WORKERS=1 "$RUNNER_TEMP/completion/windows-sched-smoke.exe"
+          set +e
+          WF_WORKERS=invalid "$RUNNER_TEMP/completion/windows-sched-smoke.exe" \
+            > "$RUNNER_TEMP/completion/startup.out" 2> "$RUNNER_TEMP/completion/startup.err"
+          status=$?
+          set -e
+          test "$status" = 1
+          test ! -s "$RUNNER_TEMP/completion/startup.out"
+          tr -d '\r' < "$RUNNER_TEMP/completion/startup.err" > "$RUNNER_TEMP/completion/startup.normalized"
+          printf '%s\n' 'whitefoot scheduler: WF_WORKERS must be an integer from 0 through 64' | \
+            cmp - "$RUNNER_TEMP/completion/startup.normalized"
+          STAGE
+
+          stage_script windows-default-route <<'STAGE'
+          # Show every run before judging it.  A process that ends through
+          # `abort()` under the release UCRT takes the fast-fail path, which
+          # Git bash reports as exit 127, and the only thing that says which
+          # fail-stop fired is the line the runtime wrote on its way out.  A
+          # step that stops at the failing command under `set -e` never shows
+          # that line, which is how the previous shape of this step turned an
+          # named fail-stop into an undiagnosable number.
+          show() {
+            echo "--- $1: stdout ---"
+            tr -d $'\r' < "$2" || true
+            echo "--- $1: stderr ---"
+            tr -d $'\r' < "$3" || true
+            echo "--- $1: exit status: $4 ---"
+          }
+          record="$RUNNER_TEMP/completion/windows-default-route"
+          set +e
+          "$RUNNER_TEMP/completion/windows-default-route-probe.exe" \
+            "$RUNNER_TEMP/completion" \
+            > "$record-ring.out" 2> "$record-ring.txt"
+          ring_status=$?
+          set -e
+          show "native ring" "$record-ring.out" "$record-ring.txt" "$ring_status"
+          test "$ring_status" -eq 0 || exit "$ring_status"
+          tr -d $'\r' < "$record-ring.txt" | grep -F 'route=native-ring' > /dev/null
+          set +e
+          WF_IO_NO_NATIVE_RING=1 \
+            "$RUNNER_TEMP/completion/windows-default-route-probe.exe" \
+            "$RUNNER_TEMP/completion" \
+            > "$record-adapter.out" 2> "$record-adapter.txt"
+          adapter_status=$?
+          set -e
+          show "bounded adapter" "$record-adapter.out" "$record-adapter.txt" \
+            "$adapter_status"
+          test "$adapter_status" -eq 0 || exit "$adapter_status"
+          tr -d $'\r' < "$record-adapter.txt" | grep -F 'route=posix-adapter' > /dev/null
+          STAGE
+
+          # This image owns direct engine publication and shares compatible native
+          # objects with the bridge images. The ring's real operations are evidence.
+
+          stage_script windows-adapter-probe <<'STAGE'
+          probe_dir="$RUNNER_TEMP/completion"
+          set +e
+          "$probe_dir/windows-adapter-probe.exe" \
+            "$probe_dir/adapter.data" \
+            > "$probe_dir/adapter-probe.out" 2> "$probe_dir/adapter-probe.err"
+          status=$?
+          set -e
+          echo "--- native adapter probe: stdout ---"
+          tr -d $'\r' < "$probe_dir/adapter-probe.out" || true
+          echo "--- native adapter probe: stderr ---"
+          tr -d $'\r' < "$probe_dir/adapter-probe.err" || true
+          echo "--- native adapter probe: exit status: ${status} ---"
+          exit "$status"
+          STAGE
+
+          stage_script windows-bounded-send <<'STAGE'
+          WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 \
+            "$RUNNER_TEMP/completion/windows-bounded-send-test.exe"
+          STAGE
+
+          # A connect that carries a deadline or a watch ends at its bound on the
+          # helper route (`windows_bounded_connect_test.c`), where `connect` runs
+          # on a helper thread, and on the default route as the control. The three
+          # controls make the one-second bound, the handle comparison and the
+          # blocking-mode probe fail on purpose, so a pass is known to be able to
+          # fail.
+
+          stage_script windows-bounded-connect <<'STAGE'
+          set -u
+          test_exe="$RUNNER_TEMP/completion/windows-bounded-connect-test.exe"
+          WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe"
+          "$test_exe"
+          for control in control-bound control-leak control-blocking; do
+            case "$control" in
+              control-bound) expected='over the 0 ms bound' ;;
+              control-leak) expected='handle count' ;;
+              control-blocking) expected='WSAETIMEDOUT' ;;
+            esac
+            set +e
+            WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=2 "$test_exe" "$control" \
+              > "$RUNNER_TEMP/completion/$control.out" 2> "$RUNNER_TEMP/completion/$control.err"
+            status=$?
+            set -e
+            echo "--- $control: exit status $status ---"
+            tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err"
+            if [ "$status" -eq 0 ]; then
+              echo "$control passed, so the check it breaks cannot fail" >&2
+              exit 1
+            fi
+            if ! tr -d $'\r' < "$RUNNER_TEMP/completion/$control.err" | grep -F "$expected" > /dev/null; then
+              echo "$control failed, but not through the check it breaks ($expected)" >&2
+              exit 1
+            fi
+          done
+          STAGE
+
+          stage_script windows-ordinary-values <<'STAGE'
+          probe_dir="$RUNNER_TEMP/completion/ordinary-values"
+          mkdir -p "$probe_dir"
+          "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" text
+          for helpers in 0 2; do
+            for group in file directory tcp; do
+              WF_IO_HELPERS="$helpers" \
+                "$RUNNER_TEMP/completion/windows-ordinary-values-probe.exe" "$probe_dir" "$group"
+            done
+          done
+          STAGE
+
+          # Only the bridge object replaces initialization and the terminal abort.
+          # Other objects retain their production definitions and are reused.
+
+          stage_script windows-bridge-init <<'STAGE'
+          fault_dir="$RUNNER_TEMP/completion/windows-bridge-init-fault"
+          mkdir -p "$fault_dir"
+          set +e
+          WF_IO_NO_NATIVE_RING=0 WF_IO_HELPERS=1 \
+            "$RUNNER_TEMP/completion/windows-bridge-init-fail-stop-probe.exe" \
+            > "$fault_dir/stdout.txt" 2> "$fault_dir/stderr.txt"
+          status=$?
+          set -e
+          echo "--- bridge initialization fault: stdout ---"
+          tr -d $'\r' < "$fault_dir/stdout.txt" || true
+          echo "--- bridge initialization fault: stderr ---"
+          tr -d $'\r' < "$fault_dir/stderr.txt" || true
+          echo "--- bridge initialization fault: exit status: ${status} ---"
+          if [ "$status" -ne 86 ]; then
+            echo "bridge initialization fault exited ${status}, expected 86" >&2
+            exit 1
+          fi
+          if [ -s "$fault_dir/stdout.txt" ]; then
+            echo "bridge initialization fault wrote program output" >&2
+            exit 1
+          fi
+          # The bridge's fail-stop names itself before it ends the process
+          # (`completion/bridge.c`, `wf_bridge_fail`), and that line is the
+          # evidence that the *initialization* fail-stop is the one that fired
+          # rather than some other abort on the way.
+          tr -d $'\r' < "$fault_dir/stderr.txt" > "$fault_dir/stderr.normalized"
+          printf '%s\n' 'whitefoot completion: the completion bridge could not initialize' \
+            > "$fault_dir/expected.txt"
+          cmp "$fault_dir/expected.txt" "$fault_dir/stderr.normalized"
+          STAGE
+
+          # A native adapter probe can pass while the compiler still emits a Unix
+          # bootstrap or the shipped driver forgets one Windows runtime unit. This
+          # is the production boundary: native whitefootc emits and links a real
+          # .wf program, whose two argument paths are UTF-16, whose files are
+          # opened relative to Inputs.cwd, whose first independent read_at must
+          # submit to IOCP, and whose bytes leave through OutputStream.write_once. The
+          # opt-in runtime assertion aborts at process exit unless at least one
+          # IOCP submission was also reaped, so a silent direct fallback cannot
+          # satisfy this step.
+          # conformance::file_replacement includes writable-subdirectory cases
+          # on default and native-disabled routes through the shared file adapter.
+          # programs::stop_signals also runs its PRE-2 lifecycle manifest case in
+          # an isolated console, plus real control events on both host routes.
+          # programs::host_paths opens host paths in the Win32 dialect and from
+          # UTF-8 and UTF-16 byte windows; the conformance adapter is POSIX-only,
+          # so this is the Windows evidence for the host-path opens.
+          # programs::open_read_paths looks a relative path up component by
+          # component on the Win32 host, refusing a parent component and a link or
+          # junction at any component; the conformance adapter is POSIX-only.
+          # programs::wfgrep_hosts searches a two-level tree and must publish the
+          # lines it publishes on Linux, and conformance::file_replacement also
+          # runs the listing case, whose names are the same bytes as on POSIX.
+          # The build and the cases are two steps, and so two budgets: the build
+          # is most of the time and varies by minutes, so one budget for both
+          # would not notice the cases taking twice as long.
+
+          stage_script windows-corpus-build <<'STAGE'
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus --no-run
+          STAGE
+
+          stage_script windows-corpus <<'STAGE'
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked \
+            --test corpus -- programs::windows:: programs::network:: programs::file_replacement:: programs::stop_signals:: programs::process_exit:: programs::driver_count:: programs::host_paths:: programs::open_read_paths:: programs::wfgrep_hosts:: conformance::file_replacement:: native_windows::
+          STAGE
+
+          # The driver itself on this target: the module names the MinGW triple,
+          # and an ordinary link, a cached ThinLTO link of function fragments (the
+          # MinGW driver's --thinlto-cache-dir) and a full-LTO link each produce a
+          # UCRT image that runs.
+
+          stage_script windows-driver-links <<'STAGE'
+          set -euo pipefail
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+          wfc=compiler/target/gate/whitefootc.exe
+          out="$(cygpath -u "$RUNNER_TEMP")/driver"
+          mkdir -p "$out"
+          "$wfc" --emit-llvm -o "$out/geometry_vectors.ll" tests/programs/geometry_vectors.wf
+          grep -F 'target triple = "x86_64-w64-windows-gnu"' "$out/geometry_vectors.ll"
+          check_imports() {
+            llvm-readobj --coff-imports "$1" | sed -n 's/^ *Name: //p' | tr -d '\r' | sort -u > "$1.imports"
+            echo "--- $(basename "$1") imports ---"; cat "$1.imports"
+            if grep -i -E '^(vcruntime|msvcp)' "$1.imports"; then
+              echo "$1 imports the Visual C++ runtime" >&2; exit 1
+            fi
+            grep -i -E '^(api-ms-win-crt-|ucrtbase)' "$1.imports" > /dev/null
+          }
+          "$wfc" -o "$out/plain.exe" tests/programs/geometry_vectors.wf
+          "$out/plain.exe"; check_imports "$out/plain.exe"
+          "$wfc" --cache "$out/cache" --fragments function -o "$out/thin.exe" tests/programs/geometry_vectors.wf
+          "$out/thin.exe"; check_imports "$out/thin.exe"
+          test -n "$(ls -A "$out/cache")"
+          "$wfc" --full-lto -o "$out/full.exe" tests/programs/geometry_vectors.wf
+          "$out/full.exe"; check_imports "$out/full.exe"
+          STAGE
+
+
+          native() {
+            export WHITEFOOT_TIME_BUDGET_RECORD="$record.native"
+            stage windows-image-imports
+            stage windows-sched-deque
+            stage windows-sched-cpu-policy
+            stage windows-sched-startup
+            stage windows-default-route
+            stage windows-adapter-probe
+            stage windows-bounded-send
+            stage windows-bounded-connect
+            stage windows-ordinary-values
+            stage windows-bridge-init
+          }
+          programs() {
+            export WHITEFOOT_TIME_BUDGET_RECORD="$record.programs"
+            WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus-build
+            RUST_TEST_THREADS=2 RUST_MIN_STACK=8388608 WHITEFOOT_CHECK_TIMEOUT=480 stage windows-corpus
+            WHITEFOOT_CHECK_TIMEOUT=480 stage windows-driver-links
+          }
+
+          native &
+          native_pid=$!
+          programs &
+          programs_pid=$!
+          native_status=0
+          programs_status=0
+          wait "$native_pid" || native_status=$?
+          wait "$programs_pid" || programs_status=$?
+          echo "native exit $native_status, programs exit $programs_status"
+          if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
+          exit "$programs_status"
+
+      # Collect records outside the owned group, which a deadline may stop
+      # before the launcher can finish waiting. The wrapper's verdict treats a
+      # missing file as empty, so check each required input before judging.
+      - name: Hold every stage to its time budget
+        if: always()
+        shell: bash
+        env:
+          WINDOWS_CHECKS_OUTCOME: ${{ steps.windows-checks.outcome }}
+        run: |
+          record=${WHITEFOOT_TIME_BUDGET_RECORD:-}
+          merged=$(mktemp)
+          trap 'rm -f "$merged"' EXIT
+          status=0
+          if [ ! -f "$record" ] || ! cat "$record" >> "$merged"; then
+            echo "no stage ran under run-check.pl or the time budget record '$record' is unreadable" >&2
+            status=1
+          fi
+          if [ -n "$record" ] && [ "${WINDOWS_CHECKS_OUTCOME:-skipped}" != skipped ]; then
+            for chain in native programs; do
+              child_record="$record.$chain"
+              if [ ! -f "$child_record" ] || ! cat "$child_record" >> "$merged"; then
+                echo "the $chain time budget record '$child_record' is missing or unreadable" >&2
+                status=1
+              fi
+            done
+          fi
+          perl .github/run-check.pl --budget-verdict "$merged" || status=$?
+          exit "$status"
+
+  results:
+    name: Test results
+    needs: completion-windows
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8aab9e81ce993e3e810ab33632afbbe6b3789869
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Name the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -B .github/junit.py needs --out "$RUNNER_TEMP/junit/Test results.xml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
