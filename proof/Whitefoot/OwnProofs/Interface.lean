@@ -159,17 +159,19 @@ reaches, argument temporaries); it holds a value whose release does work only
 where it owns one, and none at its holes (`ownersLive`); its reference
 parameters' entries are apart where one writes (`rowsApartHeld`); each place
 its references select is the part of the reference's type in its root, whose
-declared type `rootTy` gives (`refsTyped`); and each reference variable `a`
-holds valid holds a reference that one of its locations selects (`locHolds`),
-to places that exist, valid by the trace (`refValid`), whose place, or each
-of whose elements, holds a value of the variable's declared referent or
-element type (`heldFits`). -/
+declared type `rootTy` gives (`refsTyped`); the targets its reference
+parameters were passed lie outside its activation and every range reference
+holds distinct slots of its base (`heldWellFormed`), which the overlap
+judgment reads; and each reference variable `a` holds valid holds a reference
+that one of its locations selects (`locHolds`), to places that exist, valid
+by the trace (`refValid`), whose place, or each of whose elements, holds a
+value of the variable's declared referent or element type (`heldFits`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
-  (rowsApartHeld store b act && refsTyped tc store rootTy b act a) &&
+  (rowsApartHeld store b act && refsTyped tc store rootTy b act a && heldWellFormed store act) &&
   (a.holders.all fun h =>
     h.invalid.isSome ||
       (match store.root? (.binding act h.name) with
