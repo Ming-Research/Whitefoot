@@ -880,7 +880,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
-          ∀ i cl, b.cells[i]? = some cl → cl.copyAccess b.starter.reach y i a.place = true) ∧
+          ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach y i a.place = true) ∧
         (∀ st, u.strand? y = some st → st.completed = true →
           ∀ i cl, b.cells[i]? = some cl →
             let p := copyPlace (y, 0) i
