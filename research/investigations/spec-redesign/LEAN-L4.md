@@ -1408,6 +1408,26 @@ check from the place it checks.
   function 1, node 0, after the call. The separate case without a read
   did not run in this job because its body update failed to parse.
 
+The `proof` check on `3e46fe6e8` (run 48967945650) ran that case too.
+`unusedSlotsArg` has the same argument as `ringSlotsArg`, but the callee
+has an empty effect row and returns immediately. It missed no program
+premise and every step realized its node. The parameter failed its shape
+check and the frame first disagreed at function 1, node 0. Checking a
+read in the callee cannot establish the argument's type on entry.
+The only failures in this run were the guards expecting `callsTyped` to
+exclude the three invalid measures and `stepLeaves` to exclude the two
+out-of-bounds selections.
+
+The proposed checks belong to different parts of the call premises.
+For [OP-4, REF-4], apply `boundedIn` to the written argument with
+`Query.holds` in the store used for `resolvePlace`. Keep the existing
+known-prefix check. For [MSR-1], the model's `typeAtPath` gives a
+descriptor word only on a storage and at a part below `Layout.slots`.
+Apply that distinction when typing a reference argument. This checks
+the machine layout represented in part L4. `TypeCells` does not list
+each type's declared readonly measure fields, so the layout check
+alone cannot decide every source-level measure lookup.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
