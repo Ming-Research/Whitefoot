@@ -4041,4 +4041,59 @@ def ringFormation (tag : T) : Lowered :=
 #guard ((checkRun (ringFormation "Slots<u64>")).of "RowEventsAgree").head? == some "function 0 node 1"
 #guard ((checkRun (ringFormation "Slots<u64>")).of "FrameAgrees").head? == some "function 0 node 2"
 
+/-! ## Places used to compute a return or a shared value
+
+The only use of symbol 100 is in the source of the final operation at
+node 2. The binding gives it value 0. At head 1 the first element is in
+slot 1, while reading the same index as a Slots subscript finds a hole. -/
+
+def operandEvent (sharing : Bool) (s : Src T) : Ev T :=
+  if sharing then .share "x" s "u64" else .ret (some s) none
+
+def operandRead (sharing : Bool) (p : RPlace T) : Lowered :=
+  let e := operandEvent sharing (.leaf (bare p))
+  let rest := if sharing then
+      [nd [e] [3], nd [.scopeExit [["x", "i", "w"]]] [4], nd [retStatus 0] []]
+    else [nd [e] []]
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own), ("i", "u64", .own), ("x", "Shared", .own)],
+      syms := [(100, "i")], result := some (if sharing then "Status" else "u64"),
+      nodes := [nd [.init "w" (.leaf (lit ringHeadOne))] [1],
+        nd [.init "i" (.leaf (lit (u 0)))] [2]] ++ rest }],
+    facts := [(0, .ltLen 100 (B "w"))] }
+
+/-- Check the row independently of the list of places used by the statements. -/
+def operandResult (sharing : Bool) : Bool :=
+  let good := operandRead sharing (ringAt 100)
+  let bad := operandRead sharing (slotsSub 100)
+  premisesHold good && holeAtFrame bad (slotsSub 100) &&
+    (match stepAt bad (0, 2) with | some (_, _, .stuck _) => true | _ => false) &&
+    match stepAt good (0, 2) with
+    | some (_, _, .ok _ _ (.ret (some v))) => !sharing && natOf (.owned v) == 1
+    | some (_, _, .ok _ _ (.create .shared _ v _ _)) => sharing && natOf (.owned v) == 1
+    | _ => false
+
+#guard operandResult false
+#guard operandResult true
+
+def operandIndex (sharing : Bool) : Option Nat :=
+  let L := operandRead sharing (ringAt 100)
+  (stepAt L (0, 2)).map fun (m, f, _) => valOf (stepVals L m []) f.act 100
+
+#eval expectEq "return index" (operandIndex false) (some 0)
+#eval expectEq "share index" (operandIndex true) (some 0)
+#guard (operandEvent false (.leaf (bare (ringAt 100)))).places == [ringAt 100]
+#guard (operandEvent true (.leaf (bare (ringAt 100)))).places == [ringAt 100]
+
+def mixedOperand : Src T := .agg false 0 [bare (ringAt 100), lit (u 0), mv (B "q")]
+
+#guard (Ev.ret (some mixedOperand) (some (via "r"))).places == [ringAt 100, B "q", via "r"]
+#guard (operandEvent true mixedOperand).places == [ringAt 100, B "q"]
+
+def operandTyped (sharing : Bool) (p : RPlace T) : Bool :=
+  (operandEvent sharing (.leaf (bare p))).places.all (typedIn (operandRead sharing p))
+
+#guard operandTyped false (ringAt 100) && !operandTyped false (slotsSub 100)
+#guard operandTyped true (ringAt 100) && !operandTyped true (slotsSub 100)
+
 end OwnCounter

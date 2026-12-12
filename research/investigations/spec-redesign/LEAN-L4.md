@@ -1503,6 +1503,26 @@ can therefore name a place in `Ev.places` without an access to that place
 in `evAccesses`. This tests the implication from row coverage alone.
 It does not exhibit a call with a missing target.
 
+### Return and share operands
+
+Do the first-event statements see the indexed reads that compute a
+return value or the value of a shared object? Both `NoHoleObserved` and
+`ResolveAgreesWithConcretize` quantify over `Ev.places`. The fixture
+also uses it in `nodeSyms` to recover captured indices and in
+`frameChecks` to enumerate the subscripts it checks. The three operations
+`evStep`, `evAccesses` and the lowering's `lastRow` walk the source's
+leaves directly.
+
+Compare `operandRead` in `Fixtures/OwnershipCounterexamples.lean` before
+and after including the sources of both operations in `Ev.places`.
+Under WIN-1 and TYPE-12 the bound index 0 of `ringHeadOne` reads 1.
+Stepping as Slots selects the empty slot instead. Check the actual
+row result independently. Reject the change if either operation omits
+the place, uses symbol number 100 as the index, or lets the wrong tag
+through the step typing check over the listed places. Also check an
+aggregate with two uses and a literal, retaining the separate reference
+of a return even when the checker would reject the escape.
+
 ### The remaining parts of block G
 
 The architect chose option 1 for the owner on each of item 934's
