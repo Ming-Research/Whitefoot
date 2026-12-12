@@ -164,8 +164,26 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #924 OwnProofs/RowSteps.lean, block D, part 2
+# #1010 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+HeldFitsWithHoles L4 proved heldFitsWithHoles
+
+# #921 OwnProofs/RowEstablished.lean, block D, part 4
+RowLiveFit L4 open
+RowEntryTargetsFit L4 open
+RowTemporariesFit L4 open
+RowOwnersLive L4 open
+RowEntriesApart L4 open
+RowEntriesTyped L4 open
+RowHeldWellFormed L4 open
+RowEntryHolder L4 open
+RowLastBinding L4 open
+
+# #922 OwnProofs/RowInvalidation.lean, block D, part 5
+RowInvalidationSound L4 open
+
+# #923 OwnProofs/RowKept.lean, block D, part 6
+RowSelectionKept L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
@@ -357,10 +375,10 @@ GenericConversionJudgmentSound L5 proved genericConversionJudgmentSound
 DecidedTestRemovalKeepsFacts L5 proved decidedTestRemovalKeepsFacts
 
 # #857 OpProof/FactsExact.lean
-ResultFactsSoundExact L5 open
+ResultFactsSoundExact L5 proved resultFactsSoundExact
 
 # #858 OpProof/FactsOther.lean
-ResultFactsSoundIntOther L5 open
+ResultFactsSoundIntOther L5 proved resultFactsSoundIntOther
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
@@ -392,4 +410,4 @@ ClearReleasesInOrder L5 proved clearReleasesInOrder
 FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
-ResultFactsSound L5 open
+ResultFactsSound L5 proved resultFactsSound

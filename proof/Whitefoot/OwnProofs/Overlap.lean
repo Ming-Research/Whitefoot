@@ -86,7 +86,8 @@ theorem coverSound : CoverSound := by
 /-! ## ContentWriteKeepsValidity -/
 
 /-- A step goes no level up. -/
-theorem levelStep_ge (acc : Nat × Bool) (x : StepR Ty) : acc.1 ≤ (levelStep acc x).1 := by
+theorem levelStep_ge {Ty : Type} [DecidableEq Ty]
+    (acc : Nat × Bool) (x : StepR Ty) : acc.1 ≤ (levelStep acc x).1 := by
   unfold levelStep
   split
   · exact Nat.le_refl _
@@ -144,18 +145,18 @@ theorem mem_offsets {lo hi i : Nat} : i ∈ offsets lo hi ↔ lo ≤ i ∧ i < h
 theorem mem_partOffsets_next {n c i : Nat} : i ∈ partOffsets .next n c ↔ i = n ∧ n < c := by
   show i ∈ (if n < c then [n] else []) ↔ _
   by_cases h : n < c
-  · rw [if_pos h, List.mem_singleton]
+  · rw [ite_eq_left h, List.mem_singleton]
     exact ⟨fun e => ⟨e, h⟩, fun e => e.1⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact ⟨fun e => by simp at e, fun e => absurd e.2 h⟩
 
 /-- The last filled slot is the offset `len - 1`, where `len` is positive. -/
 theorem mem_partOffsets_last {n c i : Nat} : i ∈ partOffsets .last n c ↔ 0 < n ∧ i = n - 1 := by
   show i ∈ (if 0 < n then [n - 1] else []) ↔ _
   by_cases h : 0 < n
-  · rw [if_pos h, List.mem_singleton]
+  · rw [ite_eq_left h, List.mem_singleton]
     exact ⟨fun e => ⟨h, e⟩, fun e => e.2⟩
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact ⟨fun e => by simp at e, fun e => absurd e.1 h⟩
 
 /-- The filled slots are the offsets below `len`. -/
@@ -779,7 +780,7 @@ def ovOffs (tc : TypeCells Ty) (val : Valuation) (n c : Nat) : StepR Ty → List
 subscript below the selection's `len`, a range's end at most it, no segment
 step, and, for a step that selects slots from one place, storage whose `len`
 is at most its capacity. -/
-def OkO (tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s : StepR Ty) : Prop :=
+def OkO (_tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s : StepR Ty) : Prop :=
   (match s with
    | .index _ i => ∃ n, ovLen st o = some n ∧ val i < n
    | .range _ _ hi => ∃ n, ovLen st o = some n ∧ val hi ≤ n
@@ -803,15 +804,18 @@ def OkAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (r 
 def ovGuard (tc : TypeCells Ty) (base : RPlace Ty) (a b : StepR Ty) : Bool :=
   a.isSlot && b.isSlot && !(a.injectiveIn tc && base.elemsDistinct tc)
 
-theorem ov_step_some (sel : Sel) (s : StepR Ty) : ovStep tc val st (some sel) s = selStep tc val st sel s :=
+theorem ov_step_some {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    (sel : Sel) (s : StepR Ty) : ovStep tc val st (some sel) s = selStep tc val st sel s :=
   rfl
 
-theorem ov_selPlaces (p : RPlace Ty) :
+theorem ov_selPlaces {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} (p : RPlace Ty) :
     selPlaces tc val st act p = ovPlaces (concretize tc val st act p) := by
   unfold selPlaces
   cases concretize tc val st act p <;> rfl
 
-theorem ov_conc_append (r : SRoot) (pa l : List (StepR Ty)) :
+theorem ov_conc_append {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} (r : SRoot) (pa l : List (StepR Ty)) :
     concretize tc val st act ⟨r, pa ++ l⟩ = l.foldl (ovStep tc val st) (concretize tc val st act ⟨r, pa⟩) := by
   simp only [concretize, List.foldl_append] <;> rfl
 
@@ -824,23 +828,28 @@ theorem ov_conc_cons (r : SRoot) (pa : List (StepR Ty)) (a : StepR Ty) (l : List
       l.foldl (ovStep tc val st) (ovStep tc val st (concretize tc val st act ⟨r, pa⟩) a) := by
   rw [ov_conc_append, ov_conc_snoc]
 
-theorem ov_conc_fold (p : RPlace Ty) :
+theorem ov_conc_fold {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} (p : RPlace Ty) :
     concretize tc val st act p = p.steps.foldl (ovStep tc val st) (rootSel st act p.root) := rfl
 
-theorem ov_isSlot_of_baseTy {s : StepR Ty} {t : Ty} (h : s.baseTy? = some t) : s.isSlot = true := by
+theorem ov_isSlot_of_baseTy {Ty : Type} [DecidableEq Ty]
+    {s : StepR Ty} {t : Ty} (h : s.baseTy? = some t) : s.isSlot = true := by
   cases s <;> first | rfl | cases h
 
-theorem ov_baseTy_of_isSlot {s : StepR Ty} (h : s.isSlot = true) : ∃ t, s.baseTy? = some t := by
+theorem ov_baseTy_of_isSlot {Ty : Type} [DecidableEq Ty]
+    {s : StepR Ty} (h : s.isSlot = true) : ∃ t, s.baseTy? = some t := by
   cases s <;> first | exact ⟨_, rfl⟩ | cases h
 
 /-! ### What one step selects -/
 
-theorem ov_sel_index {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) (t : Ty) (i : Sym) :
+theorem ov_sel_index {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) (t : Ty) (i : Sym) :
     selStep tc val st (.one q) (.index t i) =
       some (.one (q.below [Layout.slots, (tc.subscript t).slot hh c (val i)])) := by
   simp only [selStep, hd] <;> rfl
 
-theorem ov_sel_elems {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) {s : StepR Ty}
+theorem ov_sel_elems {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) {s : StepR Ty}
     {t : Ty} (ht : s.baseTy? = some t) (he : s.selectsElems = true) (hs : ∀ t' i, s ≠ .segment t' i) :
     selStep tc val st (.one q) s = some (.elems q (slotPlaces (tc.subscript t) q hh c (ovOffs tc val n c s))) := by
   cases s with
@@ -863,7 +872,8 @@ theorem ov_sel_elems {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n,
     cases ht
     simp only [selStep, hd] <;> rfl
 
-theorem ov_one_slot_none {q : Place} (hd : descriptor st q = none) {s : StepR Ty} {t : Ty}
+theorem ov_one_slot_none {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q : Place} (hd : descriptor st q = none) {s : StepR Ty} {t : Ty}
     (ht : s.baseTy? = some t) (hs : ∀ t' i, s ≠ .segment t' i) : selStep tc val st (.one q) s = none := by
   cases s with
   | deref => cases ht
@@ -894,7 +904,8 @@ theorem ov_one_slot_places {q : Place} {n hh c : Nat} (hd : descriptor st q = so
   | page t' k => rw [ov_sel_elems hd ht rfl hs] <;> rfl
   | part t' w => rw [ov_sel_elems hd ht rfl hs] <;> rfl
 
-theorem ov_sel_segment (q : Place) (t : Ty) (i : Sym) :
+theorem ov_sel_segment {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    (q : Place) (t : Ty) (i : Sym) :
     selStep tc val st (.one q) (.segment t i) = none ∨
       ∃ hh c lo hi, selStep tc val st (.one q) (.segment t i) =
         some (.elems q (slotPlaces (tc.subscript t) q hh c (offsets lo hi))) := by
@@ -915,17 +926,21 @@ theorem ov_sel_segment (q : Place) (t : Ty) (i : Sym) :
           obtain ⟨lo, hi⟩ := ab
           exact .inr ⟨hh, c, lo, hi, by simp only [selStep, hg, hd, he] <;> rfl⟩
 
-theorem ov_sel_elems_index (b : Place) (es : List Place) (t : Ty) (i : Sym) :
+theorem ov_sel_elems_index {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    (b : Place) (es : List Place) (t : Ty) (i : Sym) :
     selStep tc val st (.elems b es) (.index t i) = es[val i]?.map Sel.one := rfl
 
-theorem ov_sel_elems_range (b : Place) (es : List Place) (t : Ty) (lo hi : Sym) :
+theorem ov_sel_elems_range {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    (b : Place) (es : List Place) (t : Ty) (lo hi : Sym) :
     selStep tc val st (.elems b es) (.range t lo hi) =
       some (.elems b ((es.drop (val lo)).take (val hi - val lo))) := rfl
 
-theorem ov_sel_elems_deref (b : Place) (es : List Place) :
+theorem ov_sel_elems_deref {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    (b : Place) (es : List Place) :
     selStep tc val st (.elems b es) (.deref : StepR Ty) = some (.elems b es) := rfl
 
-theorem ov_deref_deep {q : Place} (hq : q.path ≠ []) :
+theorem ov_deref_deep {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q : Place} (hq : q.path ≠ []) :
     selStep tc val st (.one q) (.deref : StepR Ty) = some (.one q) := by
   cases hg : st.get? q with
   | none => simp only [selStep, hg] <;> rfl
@@ -1204,7 +1219,8 @@ theorem ov_root_sibs (hwf : rangesWellFormed st = true) (r : SRoot) :
         simp only [rootSel, hr]
         exact ov_root_range hwf hr
 
-theorem ov_slotPlaces_nodup (hL : LawfulSubscripts tc) {t : Ty} (hinj : (tc.subscript t).injective = true)
+theorem ov_slotPlaces_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
+    (hL : LawfulSubscripts tc) {t : Ty} (hinj : (tc.subscript t).injective = true)
     (q : Place) (hh c : Nat) {offs : List Nat} (hlt : ∀ k ∈ offs, k < c) (hnd : offs.Nodup) :
     (slotPlaces (tc.subscript t) q hh c offs).Nodup := by
   unfold slotPlaces
@@ -1214,7 +1230,8 @@ theorem ov_slotPlaces_nodup (hL : LawfulSubscripts tc) {t : Ty} (hinj : (tc.subs
     simpa [Place.below] using this
   exact hL t hinj hh c c (Nat.le_refl c) x y (hlt x hx) (hlt y hy) hs
 
-theorem ov_ovOffs_nodup (n c : Nat) (s : StepR Ty) : (ovOffs tc val n c s).Nodup := by
+theorem ov_ovOffs_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    (n c : Nat) (s : StepR Ty) : (ovOffs tc val n c s).Nodup := by
   cases s with
   | index _ _ => simp [ovOffs]
   | range _ _ _ => exact ov_offsets_nodup _ _
@@ -1229,7 +1246,8 @@ theorem ov_ovOffs_nodup (n c : Nat) (s : StepR Ty) : (ovOffs tc val n c s).Nodup
 
 /-- The offsets a step selects lie below the capacity, where `len` is at most
 it and the step's own bound holds. -/
-theorem ov_offs_lt {n c : Nat} (hnc : n ≤ c) {s : StepR Ty} (hn : OkN val n s) :
+theorem ov_offs_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {n c : Nat} (hnc : n ≤ c) {s : StepR Ty} (hn : OkN val n s) :
     ∀ k ∈ ovOffs tc val n c s, k < c := by
   intro k hk
   cases s with
@@ -1264,7 +1282,8 @@ theorem ov_offs_lt {n c : Nat} (hnc : n ≤ c) {s : StepR Ty} (hn : OkN val n s)
   | segment _ _ => simp [ovOffs] at hk
   | measure _ => simp [ovOffs] at hk
 
-theorem ov_okN_one {q : Place} {n hh c : Nat} {s : StepR Ty} (ho : OkO tc val st (some (.one q)) s)
+theorem ov_okN_one {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q : Place} {n hh c : Nat} {s : StepR Ty} (ho : OkO tc val st (some (.one q)) s)
     (hd : descriptor st q = some (n, hh, c)) : OkN val n s := by
   have hl := (ov_desc_words hd).1
   cases s with
@@ -1289,7 +1308,8 @@ theorem ov_okN_one {q : Place} {n hh c : Nat} {s : StepR Ty} (ho : OkO tc val st
   | part _ _ => trivial
   | measure _ => trivial
 
-theorem ov_okN_elems {b : Place} {es : List Place} {s : StepR Ty} (ho : OkO tc val st (some (.elems b es)) s) :
+theorem ov_okN_elems {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {b : Place} {es : List Place} {s : StepR Ty} (ho : OkO tc val st (some (.elems b es)) s) :
     OkN val es.length s := by
   cases s with
   | index t i =>
@@ -1382,7 +1402,8 @@ theorem ov_nodup_step (hL : LawfulSubscripts tc) (hwf : rangesWellFormed st = tr
 
 /-- Slots at distinct offsets below the capacity of a storage whose cell is
 injective do not overlap. -/
-theorem ov_slots_apart_one (hL : LawfulSubscripts tc) {t : Ty} (hinj : (tc.subscript t).injective = true)
+theorem ov_slots_apart_one {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
+    (hL : LawfulSubscripts tc) {t : Ty} (hinj : (tc.subscript t).injective = true)
     {q : Place} {hh c : Nat} {xs ys : List Nat} (hx : ∀ k ∈ xs, k < c) (hy : ∀ k ∈ ys, k < c)
     (hxy : ∀ k ∈ xs, ∀ k' ∈ ys, k ≠ k') :
     ∀ x ∈ slotPlaces (tc.subscript t) q hh c xs, ∀ y ∈ slotPlaces (tc.subscript t) q hh c ys,
@@ -1475,17 +1496,20 @@ theorem ov_apart_slots (hL : LawfulSubscripts tc) {o : Option Sel} {a b : StepR 
 
 /-! ### What the state's answers mean -/
 
-theorem ov_holds_le (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+theorem ov_holds_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
     (h : pr (.le a b) = true) : val a ≤ val b := by
   have := hf _ h
   simpa [Query.holds] using this
 
-theorem ov_holds_lt (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+theorem ov_holds_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
     (h : pr (.lt a b) = true) : val a < val b := by
   have := hf _ h
   simpa [Query.holds] using this
 
-theorem ov_holds_ne (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+theorem ov_holds_ne {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
     (h : pr (.ne a b) = true) : val a ≠ val b := by
   have := hf _ h
   simpa [Query.holds] using this
@@ -1524,7 +1548,8 @@ theorem ov_indexApart (hf : ∀ x, pr x = true → x.holds tc val st act = true)
 
 /-! ### The judgment's guards and verdicts on one position -/
 
-theorem ov_guard {base : RPlace Ty} {a b : StepR Ty} (h : ¬ovGuard tc base a b = true)
+theorem ov_guard {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
+    {base : RPlace Ty} {a b : StepR Ty} (h : ¬ovGuard tc base a b = true)
     (ha : a.isSlot = true) (hb : b.isSlot = true) :
     a.injectiveIn tc = true ∧ base.elemsDistinct tc = true := by
   unfold ovGuard at h
@@ -1815,7 +1840,8 @@ theorem ov_sep_pp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   subst e
   exact (windowPartsSound n c hnc).1 x y h k hk hk'
 
-theorem ov_partIndex_nf {base : RPlace Ty} {w : WinPart} {i : Sym} (h : partIndex pr base w i = .separates) :
+theorem ov_partIndex_nf {Ty : Type} [DecidableEq Ty] {pr : Query Ty → Bool}
+    {base : RPlace Ty} {w : WinPart} {i : Sym} (h : partIndex pr base w i = .separates) :
     w = .next ∨ w = .free := by
   cases w
   · exact .inl rfl
@@ -1823,7 +1849,8 @@ theorem ov_partIndex_nf {base : RPlace Ty} {w : WinPart} {i : Sym} (h : partInde
   · simp [partIndex] at h
   · exact .inr rfl
 
-theorem ov_partRange_nf {base : RPlace Ty} {w : WinPart} {lo hi : Sym}
+theorem ov_partRange_nf {Ty : Type} [DecidableEq Ty] {pr : Query Ty → Bool}
+    {base : RPlace Ty} {w : WinPart} {lo hi : Sym}
     (h : partRange pr base w lo hi = .separates) : w = .next ∨ w = .free := by
   cases w
   · exact .inl rfl
@@ -2041,7 +2068,8 @@ theorem ov_sep (hL : LawfulSubscripts tc) (hf : ∀ x, pr x = true → x.holds t
 
 /-! ### From the premises to the steps -/
 
-theorem ov_lenOf (b : RPlace Ty) : lenOf tc val st act b = ovLen st (concretize tc val st act b) := by
+theorem ov_lenOf {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+    (b : RPlace Ty) : lenOf tc val st act b = ovLen st (concretize tc val st act b) := by
   unfold lenOf
   cases concretize tc val st act b with
   | none => rfl
@@ -2061,7 +2089,8 @@ theorem ov_leLen {i : Sym} {b : RPlace Ty} (h : (Query.leLen i b).holds tc val s
   | none => simp [hl] at h
   | some n => exact ⟨n, rfl, by simpa [hl] using h⟩
 
-theorem ov_shape_le {t : Ty} {v : Owned} {q : Place} {n hh c : Nat}
+theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store}
+    {t : Ty} {v : Owned} {q : Place} {n hh c : Nat}
     (hw : windowShaped tc t v = true) (hg : st.get? q = some (.owned v))
     (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
   obtain ⟨hl, hc⟩ := ov_desc_words hd
@@ -2114,7 +2143,8 @@ theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
   | payload _ _ => exact ⟨trivial, fun e => by cases e⟩
   | measure _ => exact ⟨trivial, fun e => by cases e⟩
 
-theorem ov_okAlong (r : SRoot) : ∀ (l pa : List (StepR Ty)),
+theorem ov_okAlong {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {act : ActId} (r : SRoot) : ∀ (l pa : List (StepR Ty)),
     (∀ n (hn : n < l.length), OkO tc val st (concretize tc val st act ⟨r, pa ++ l.take n⟩) l[n]) →
     OkAlong tc val st act r pa l := by
   intro l
@@ -2134,7 +2164,8 @@ theorem ov_okAlong_of {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
   subst hr
   exact ov_okAlong p.root p.steps [] fun n hn => ov_stepOk hb hs n hn
 
-theorem ov_elemsDistinct_snoc {r : SRoot} {pa : List (StepR Ty)} {a : StepR Ty}
+theorem ov_elemsDistinct_snoc {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
+    {r : SRoot} {pa : List (StepR Ty)} {a : StepR Ty}
     (h : RPlace.elemsDistinct tc ⟨r, pa ++ [a]⟩ = true) :
     RPlace.elemsDistinct tc ⟨r, pa⟩ = true ∧ (a.selectsElems = true → a.injectiveIn tc = true) := by
   unfold RPlace.elemsDistinct at h ⊢
@@ -2144,7 +2175,8 @@ theorem ov_elemsDistinct_snoc {r : SRoot} {pa : List (StepR Ty)} {a : StepR Ty}
   rw [hs] at h₂
   simpa using h₂
 
-theorem ov_index_val {i j : Sym} (h : val i = val j) (sel : Sel) (t : Ty) :
+theorem ov_index_val {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {i j : Sym} (h : val i = val j) (sel : Sel) (t : Ty) :
     selStep tc val st sel (.index t i) = selStep tc val st sel (.index t j) := by
   cases sel <;> simp only [selStep, h]
 
@@ -2278,7 +2310,8 @@ theorem ov_sibs_segment {o : Option Sel} (t : Ty) (i j : Sym) :
     | elems b es => exact .inl ⟨rfl, trivial⟩
     | one q => exact .inr (.inl ⟨q, ov_segment_under q t i, ov_segment_under q t j⟩)
 
-theorem ov_under_none {q₀ : Place} {o : Option Sel} (h : SlotsUnder q₀ o) {a : StepR Ty}
+theorem ov_under_none {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q₀ : Place} {o : Option Sel} (h : SlotsUnder q₀ o) {a : StepR Ty}
     (ha : ∀ b es, selStep tc val st (.elems b es) a = none) : ovStep tc val st o a = none := by
   cases o with
   | none => rfl
@@ -2287,7 +2320,8 @@ theorem ov_under_none {q₀ : Place} {o : Option Sel} (h : SlotsUnder q₀ o) {a
     | one _ => exact (h : False).elim
     | elems b es => exact ha b es
 
-theorem ov_under_deref {q₀ : Place} {o : Option Sel} (h : SlotsUnder q₀ o) :
+theorem ov_under_deref {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    {q₀ : Place} {o : Option Sel} (h : SlotsUnder q₀ o) :
     SlotsUnder q₀ (ovStep tc val st o (.deref : StepR Ty)) := by
   cases o with
   | none => trivial

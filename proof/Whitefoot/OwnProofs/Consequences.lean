@@ -46,31 +46,6 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   subst hb' ha'
   exact hag
 
-/-- What the frame invariant says of a reference variable the state holds
-valid: it holds a reference one of its locations selects, to places that
-exist, valid by the trace, of its declared type's shape. -/
-theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
-    {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {h : Holder Ty} (hag : frameAgrees tc val store trace rootTy b act holes releasing a = true) (hm : h ∈ a.holders)
-    (hv : h.invalid = none) :
-    ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
-      h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
-      ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
-      heldFits tc store holes b h.name held = true := by
-  unfold frameAgrees at hag
-  simp only [Bool.and_eq_true, List.all_eq_true] at hag
-  have hx := hag.2 h hm
-  rw [hv] at hx
-  simp only [Option.isSome_none, Bool.false_or] at hx
-  cases hr : store.root? (.binding act h.name) with
-  | none => simp [hr] at hx
-  | some held =>
-    cases ht : held.targets with
-    | none => simp [hr, ht] at hx
-    | some ts =>
-      simp only [hr, ht, Bool.and_eq_true] at hx
-      exact ⟨held, ts, rfl, ht, hx.1.1.1, hx.1.1.2, hx.1.2, hx.2⟩
-
 /-- A reference variable the static judgment holds valid on entry to a node
 is a holder of the analysis's state there with no invalidating event. -/
 theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty} {r : String}
@@ -294,7 +269,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     simp [hd] at hown
     subst hown
     have hag := frameAgrees_running hF hr hb ha
-    unfold frameAgrees fitsIn at hag
+    unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
     have hfit := hag.1.1.1.1.1 x hx
     simp only [hd] at hfit
