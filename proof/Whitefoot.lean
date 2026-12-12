@@ -50,6 +50,7 @@ import Whitefoot.SyntaxProof.DeliveryLeaves
 import Whitefoot.SyntaxProof.DeliveryCore
 import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.SyntaxProof.Delivery
+import Whitefoot.SyntaxProof.RenderLexTables
 import Whitefoot.SyntaxProof.RenderLex
 import Whitefoot.SyntaxProof.RenderInverseLex
 import Whitefoot.SyntaxProof.RenderInverseTree
