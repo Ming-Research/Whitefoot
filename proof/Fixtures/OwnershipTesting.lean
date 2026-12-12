@@ -274,7 +274,7 @@ cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
 def traceChecks (L : Lowered) (r : Report) : Bool :=
-  entryTakesNothing L.prog && L.facts.isEmpty && L.prog.all (·.syms.isEmpty) &&
+  entryTakesNothing L.prog && L.prog.all (·.syms.isEmpty) &&
     r.exit == some 0 && r.machine.record && !races r.machine.trace &&
     (r.of "CapturesKept").isEmpty
 
@@ -282,13 +282,13 @@ def runChecks (L : Lowered) : Bool :=
   let r := checkRun L
   traceChecks L r && realizedThroughout r
 
-def runPremises (L : Lowered) : Bool := premisesHold L && runChecks L
+def runPremises (L : Lowered) : Bool := L.facts.isEmpty && premisesHold L && runChecks L
 
 /-- Even when the row passes the wrong reference, require the program
 premises and a complete trace. The findings identify the failing step. -/
 def argumentFindings (L : Lowered) : Option (List Finding) :=
   let r := checkRun L
-  if premisesHold L && traceChecks L r && r.machine.ended.isSome && r.releasedOnce then some r.findings
+  if L.facts.isEmpty && premisesHold L && traceChecks L r && r.machine.ended.isSome && r.releasedOnce then some r.findings
   else none
 
 /-- Does this caller node resume here and cover the write in the current store? -/
@@ -737,12 +737,13 @@ def waitingClaimRebind : Lowered :=
       heldTargets m.store r == [q "y"] && refValid m.trace r && !refValid (m.afterRow [] store evs).trace r
   | _ => false)
 
-/-- The transfer writes slot 4 in an exchange with itself, then passes
-only page 0 (slots 0 to 3) to the next iteration. Vary the value of the
-second write, keeping the places and every argument fixed. -/
+/-- Pass all five slots of the paged storage as a run. The transfer writes
+slot 4 in an exchange with itself, then passes only slots 0 to 3 to the
+next iteration. Vary the second write, keeping every argument fixed. -/
 def transferAfterWrite (v : Owned) : Lowered :=
-  let page := via "p" [.page "Paged<u64>" 0]
-  let slot := via "p" [.index "Paged<u64>" 4]
+  let allSlots := at_ "a" [.range "Paged<u64>" 0 5]
+  let firstFour := via "p" [.range "Run<u64>" 0 4]
+  let slot := via "p" [.index "Run<u64>" 4]
   let act : ActId := ([], 1)
   let q := (Place.binding ([], 0) "a").below [Layout.slots, 4]
   let p := Place.binding act "p"
@@ -755,35 +756,37 @@ def transferAfterWrite (v : Owned) : Lowered :=
       locals := [("a", "Paged<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 0, u 1, u 2, u 3, u 4])))] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "a")] [B "a"] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref allSlots] [allSlots] none false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("more", "bool", .own), ("p", "Paged<u64>", .ref)], row := [rowWrites "p"],
+    { params := [("more", "bool", .own), ("p", "Run<u64>", .ref)], row := [rowWrites "p"],
       nodes := [
         nd [.branch (B "more")] [1, 3],
-        nd [.call 1 [.own (lit (bool false)), .ref page] [page] none true, .scopeExit [["more"]]] [2],
+        nd [.call 1 [.own (lit (bool false)), .ref firstFour] [firstFour] none true, .scopeExit [["more"]]] [2],
         nd [.swap slot slot, .transfer 1 2] [],
         nd [.scopeExit [["more", "p"]]] [4],
         nd [retUnit] []] }],
+    facts := [(0, .le 0 5), (0, .leLen 5 (B "a")), (1, .le 0 4), (1, .leLen 4 (rp "p"))],
     patch := [((1, 2), fun _ => .read p fun _ => .read p fun _ =>
       .read q fun _ => .read q fun old => .write q old (.write q (.owned v) moves))] }
 
 def transferGood := transferAfterWrite (u 4)
 def transferMisfit := transferAfterWrite (strct [])
 
-/- The transfer has to occupy a node of its own, even when the preceding
-write happens to put back the right word. The other checks still run. -/
+/- Both calls form their ranges at node 1 of their respective functions.
+Check the bounds there. Only the composite transfer is unformed, even
+when its preceding write puts back the right word. -/
 #guard [transferGood, transferMisfit].all fun L =>
   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty &&
-    !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] && runChecks L
+    factsHoldAt L (· == 1) && !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] && runChecks L
 #guard cleanRun transferGood
 #guard (match stepAt transferMisfit (1, 2) with
   | some (m, f, .ok store _ _) =>
     let a := Place.binding ([], 0) "a"
-    let firstPage := (List.range 4).map fun i => a.below [Layout.slots, i]
+    let firstFour := (List.range 4).map fun i => a.below [Layout.slots, i]
     holdsFitExcept cells m.store "Paged<u64>" a [] && !holdsFitExcept cells store "Paged<u64>" a [] &&
-      heldTargets store (.binding f.act (entryName "p")) == firstPage && rangesWellFormed store &&
-      firstPage.all (fun q => holdsFitExcept cells store "u64" q [])
+      heldTargets store (.binding f.act (entryName "p")) == firstFour && rangesWellFormed store &&
+      firstFour.all (fun q => holdsFitExcept cells store "u64" q [])
   | _ => false)
 #eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
   (some (true, [(true, true), (true, true)], []))

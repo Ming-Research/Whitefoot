@@ -1088,11 +1088,12 @@ theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           cases x <;> simp [Avoids, Held.targets] at owned ⊢
         | ref p =>
-          have ⟨ref, rest⟩ := Bool.and_eq_true_iff.mp hm
+          have ⟨checks, rest⟩ := Bool.and_eq_true_iff.mp hm
+          have ref := (Bool.and_eq_true_iff.mp checks).1
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           intro ts ht
           simp only [ht] at ref
-          exact h.argument (ha p List.mem_cons_self) hg ref
+          exact h.argument (ha p List.mem_cons_self) hg (Bool.and_eq_true_iff.mp ref).2
 
 theorem entry_copies {xs ys : List Held}
     (len : xs.length = ys.length) (same : (xs.zip ys).all (fun (a, b) => a.sameRef b) = true)

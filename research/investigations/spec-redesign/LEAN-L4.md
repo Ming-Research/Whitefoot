@@ -2795,6 +2795,15 @@ the controls. The trial `separateTransfer` rejects both composite rows
 and accepts every transcribed case in `labeled`. These runs predate the
 shared fixes.
 
+The type check in #934 requires a reference to a Paged descriptor
+to select the storage itself. A page cannot serve as that parameter on
+the next iteration. To keep the handoff test independent of this
+rejection, the integrated fixtures pass the five slots as a Run, then
+pass its first four slots to the next iteration. Both calls form their
+ranges at node 1 of their respective functions. `factsHoldAt` checks
+the bounds there. Both writes and their witnesses, the fifth slot's
+shape and the four fitting transferred slots are checked as before.
+
 #### Two calls with one resume point (#931)
 
 Does a witness found by searching all the caller's nodes identify the
@@ -2846,7 +2855,11 @@ argument and resume-edge corrections.
   over the run with the old premises fails even after the edge change
   (`otherBranchCall`).
 * `argsMatch` keeps the static location and bound checks in the input
-  store. It also compares each reference with `resolvePlace` in the store
+  store and #934's check that the parameter admits a range. The
+  `coveredArg` controls isolate the latter check with a matching page
+  passed as storage, and the selection check with a range parameter
+  receiving the storage instead of the page it holds.
+  It also compares each reference with `resolvePlace` in the store
   the row leaves, using `Held.selects` for the place or the base and
   ordered slots. The call ends the node (`nodeFormed`), so that store
   includes any earlier rebinding. `programArgsApart` keeps arguments
