@@ -4,7 +4,7 @@ import Fixtures.OwnershipCases
 # Instances the statements of part L4 did not hold of as first written
 
 Each section builds an accepted program and code that departs from the
-lowering of `Lowering.lean` at one point (`Lowered.patch`), or a store the
+lowering of `Lowering.lean` (`Lowered.patch`), or a store the
 lowering reaches, in which every hypothesis of one statement of
 `Whitefoot/OwnStatements.lean`, as part L4 first wrote it, held at one step
 and its conclusion did not. The `#guard`s check the decidable hypotheses and
