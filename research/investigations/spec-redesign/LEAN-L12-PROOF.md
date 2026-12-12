@@ -491,6 +491,17 @@ a reference forwarded within the row. It restricts claims to words, since
 a claim records no reference binding. Input and host results must be
 values at delivery, including the separate step of a waiting call.
 
+**Handle sources.** In `lastHandle false false` the second member alone
+increases the count to two. After `[], [], [0], [0]` the first member
+has released the last handle. The count is correctly zero and a share
+fails. The object id in the share control produces no read of the
+argument. `SoloRow` now requires `SelectsHandle` with `ReadIn` for every
+link. A frozen read uses the reads before it, a share the reads of the
+row. This puts the argument's concrete place, and any intermediate
+frozen field, among the accesses in the solo extension. Each is covered
+by the enclosing views and compared by `MemberNeeds`. The view that
+includes the read of p conflicts with the sibling's unresolved write.
+
 ### The local simulation for the member statement
 
 The interfaces and the composition are in Lean. The four component

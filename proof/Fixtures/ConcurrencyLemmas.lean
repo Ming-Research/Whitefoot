@@ -684,17 +684,36 @@ def stuckB (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) : Bool :=
   | .stop (.stuck _) => true
   | _ => false
 
-/-- The selection and input checks of `SoloRow`. A reference written by
-the row cannot itself establish the provenance of the place it names. -/
+/-- Read sources in order. Each frozen field needs an earlier handle
+read. `rowSourcesB` checks locality of the binding at the start of each
+chain. A share needs a handle read along one of those chains. -/
+def handleReadsB (s : Store) (holding : List ObjId) (ctl : Control Pt) :
+    List Access → List ObjId → Bool
+  | [], seen =>
+    match ctl with
+    | .share o _ _ => seen.contains o
+    | .atomicEnd _ => false
+    | _ => true
+  | a :: rest, seen =>
+    let allowed := match a.place.root with
+      | .word _ => false
+      | .frozen o => seen.contains o
+      | .state o => holding.contains o
+      | _ => true
+    let found := match a.place.root, a.kind with
+      | .constant _, _ => []
+      | _, .read => ((s.get? a.place).map Held.handleList).getD []
+      | _, _ => []
+    allowed && handleReadsB s holding ctl rest (found ++ seen)
+
+/-- The selection, handle and input checks of `SoloRow`. -/
 def soloLocations (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
   match st.mode, st.pending, st.frames with
   | .run, [], f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok _ evs ctl =>
       !ctl.waits && rowSourcesB env m st f evs ctl &&
-        match ctl with
-        | .atomicEnd _ => false
-        | _ => true
+        handleReadsB m.store st.reach.holding ctl (RowEvent.accesses evs) []
     | .stuck _ => false
   | _, _, _ => true
 

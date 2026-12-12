@@ -763,7 +763,7 @@ Unrelated objects may already have been released in just one execution. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
-  | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f o
+  | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
   | .word _ => False
   | _ => True
 
@@ -783,6 +783,7 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
 
 /-- A step's footprint as obtained from the isolated run, including the
 places named by the running frame and changes of activation lifetime.
+The handle reads required by `SoloRow` are among these access events.
 Object cleanup is justified from its own handle and walk, independently
 of whether the other side also ends the object's life. -/
 def MemberNeeds (c : C) (env : Env) (n : Machine P) (y : StrandId) (p : Place) : Prop :=

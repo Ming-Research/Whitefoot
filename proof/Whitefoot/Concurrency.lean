@@ -435,14 +435,21 @@ def EnclosingCover {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P)
     (y : StrandId) (a : Access) : Prop :=
   ∀ z k, (z, k) ∈ m.members → k.taken = true → z <+: y → AccessCovered V den m z k a
 
-/-- A handle used in the row comes from a value selected by this frame.
-The reference to that value can itself be a parameter [REF-1, SHARE-1]. -/
-inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P) : ObjId → Prop where
-  | selected {p h o} : LocalTo [s] f.act st.reach.redirect p → s.get? p = some h →
+/-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
+each link must be a concrete read, including the handle reached through
+a parameter and any intermediate frozen field. -/
+inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P)
+    (source : Place → Prop) : ObjId → Prop where
+  | selected {p h o} : source p → LocalTo [s] f.act st.reach.redirect p → s.get? p = some h →
       o ∈ h.handleList → ((∃ a n, p.root = .binding a n) ∨
-        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle s st f o
-  | frozen {t h o} : SelectsHandle s st f t → s.root? (.frozen t) = some h →
-      o ∈ h.handleList → SelectsHandle s st f o
+        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle s st f source o
+  | frozen {t p h o} : SelectsHandle s st f source t → source p → p.root = .frozen t →
+      s.get? p = some h → o ∈ h.handleList → SelectsHandle s st f source o
+
+/-- These reads occur in the successful isolated extension, so both
+`EnclosingCover` and the prospective agreement apply to their places. -/
+def ReadIn (accesses : List Access) (p : Place) : Prop :=
+  { kind := .read, place := p : Access } ∈ accesses
 
 /-- Row facts for the successful isolated step [GRAM-13, REF-1, REF-3,
 WAIT-3, PAR-1]. In particular an input or host result cannot import a
@@ -454,10 +461,11 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     ctl.waits = false ∧
     RowSources env m st f evs ctl ∧
-    (∀ a ∈ RowEvent.accesses evs, ∀ o, a.place.root ≠ .word o ∧
-      (a.place.root = .frozen o → SelectsHandle m.store st f o)) ∧
+    (∀ (prior : List Access) (a : Access) rest, RowEvent.accesses evs = prior ++ a :: rest →
+      ∀ o, a.place.root ≠ .word o ∧
+        (a.place.root = .frozen o → SelectsHandle m.store st f (ReadIn prior) o)) ∧
     match ctl with
-    | .share o _ _ => SelectsHandle m.store st f o
+    | .share o _ _ => SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs)) o
     | .atomicEnd _ => False
     | _ => True
 
