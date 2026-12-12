@@ -5975,7 +5975,9 @@ def windowAboveEntry (n : Nat) : Option Bool := do
   let outer : ActId := ([], 1)
   let w := Place.binding outer "w"
   let slot := w.below [Layout.slots, 0]
-  let b : Body T := { params := [("p", "u64", .ref)], row := [rowReads "p"],
+  let b : Body T := {
+    params := [("p", "u64", .ref)]
+    row := [rowReads "p"]
     locals := [("r", "Slots<u64>", .ref)] }
   let s : Store := {
     roots := [(w.root, .owned (storage n 1 0 [some (u 7)])),
