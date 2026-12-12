@@ -102,7 +102,7 @@ The draft's machine carries each release's type walk, holds a range reference as
 
 ### decision update-target-is-marked-on-the-access
 The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.
-- rejected: an agent proposed a separate execution event for the take and its destination; the owner rejected it, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
+- rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
 
 ### decision l4-release-premises-belong-to-the-release-statement
 `ReleasedExactlyOnce` alone takes the facts part L2's construct table owes on rows' handles, scope exits' walks, returns and tail calls, as premises beside the shared realization relation.

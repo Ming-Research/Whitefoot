@@ -674,9 +674,10 @@ structure RowSelection (Ty : Type) where
   targets : List Place
   loc : Loc Ty
 
-/-- The selected reference after a prefix. Selection includes the bounds
-in the current store. The type and fit are due at the row boundary, where
-`fitsAfter` supplies the output shapes. -/
+/-- The selected reference after a prefix, with bounds in the current
+store. A prefix may end before the row initializes a binding live on
+exit. At the boundary `fitsAfter` supplies the output shapes, so
+`rowSelected_at_finish` gives the fit and type directly there. -/
 structure RowSelected (d : RowContext C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
     (w : RowSelection Ty) : Prop where
   root : s.root? (.binding d.f.act h.name) = some w.held
