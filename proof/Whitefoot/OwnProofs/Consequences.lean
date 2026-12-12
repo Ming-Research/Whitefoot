@@ -334,6 +334,21 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCov
   obtain ⟨l, hl, hlh⟩ := List.any_eq_true.mp hany
   exact ⟨l, hl, locHolds_concretizesB hlh q hq⟩
 
+/-- A binding in the reversed row is checked against the records preceding
+its write, independently of all later bindings. -/
+private theorem refBindMatches_at {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {st0 : AState Ty} {es : List (Ev Ty)} {accs : List Access}
+    {later earlier : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
+    (h : refBindsMatchRev c val st act st0 es accs (later ++ .refBind r ts base :: earlier) = true) :
+    refBindMatches c val st act st0 es accs earlier r ts base = true := by
+  induction later with
+  | nil =>
+    rw [List.nil_append, refBindsMatchRev, Bool.and_eq_true] at h
+    exact h.1
+  | cons e later ih =>
+    rw [List.cons_append, refBindsMatchRev, Bool.and_eq_true] at h
+    exact ih h.2
+
 /-- REF-3: every reference a realized step writes into a root is a binding of
 the step's own activation (`refBindMatches`). -/
 theorem noReferenceInValues : NoReferenceInValues := by
@@ -346,10 +361,10 @@ theorem noReferenceInValues : NoReferenceInValues := by
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
   have hrb := (stepLeaves_parts hleaves).1
+  obtain ⟨later, earlier, he⟩ := List.append_of_mem (List.mem_reverse.mpr hmem)
   unfold refBindsMatch at hrb
-  simp only [List.all_eq_true] at hrb
-  have hx := hrb _ hmem
-  simp only at hx
+  rw [he] at hrb
+  have hx := refBindMatches_at hrb
   cases r with
   | binding a x =>
     unfold refBindMatches at hx

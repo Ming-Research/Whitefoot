@@ -441,8 +441,9 @@ statements read of code:
   - every reference it writes into a whole root is a binding of the step's
     own activation and is one of three: a reference variable an event of the
     node binds, which a location the variable is bound to selects in the
-    store before the step; a self-tail call's argument temporary, which a
-    location of the call's reference argument selects; or a value the step
+    store before the step; a self-tail call's argument temporary, which
+    matches both the argument's static locations and its selection at
+    capture, including any earlier rebinding in the row; or a value the step
     read or consumed, written unchanged (`refBindsMatch`);
   - each reference variable an event of the node binds holds, after the
     step, a reference that one of the locations it is bound to selects in the
@@ -1542,8 +1543,8 @@ empty ranges before joining. Both bases are possible in the analysis.
 Only the one selected on this run may be captured. The corrected
 `refBindMatches` uses `capturedRef?` to identify the argument by its
 temporary and checks both the static location and the actual targets and
-base given by `resolvePlace`. The ordinary copy check still applies when
-a transfer moves a temporary into its parameter. The shared check in
+base. The ordinary copy check still applies when a transfer moves a
+temporary into its parameter. The shared check in
 `stepActs` requires an ordinary write for the reference temporary and
 permits a claim on the scalar temporary in the same row.
 
@@ -1567,6 +1568,25 @@ Both claims on the reference temporary failed `stepActs` at node 3.
 For both the call and the update, program form ruled out the dead root
 at function 0 node 3. The ordinary captures, the scalar claim and the
 call and update through valid aliases returned 0 without findings.
+
+#### Rebinding before a self-tail capture in one row
+
+In `rebindAtCapture`, `r` names `p` on entry. At a join `s` can name
+either `p` or `q`. The run took the branch that bound it to `q`. The row
+rebinds `r` through `s` and captures `r^`. Both targets now fit the static
+locations of `r`, but only `q` is the reference read by the call [REF-1,
+FN-10]. The same distinction applies when both ranges are empty.
+
+`refBindsMatchRev` walks the row backwards. At the write of an argument
+temporary, the remaining records are the preceding events, newest first.
+`rowSelection` finds the latest binding of the argument's reference
+variable there and uses its incoming value if the row has left it alone.
+Between reading that variable and writing the temporary, the call only
+writes other argument temporaries, whose names are reserved. A later
+rebinding cannot change the selection. To check that boundary,
+`rebindAtCapture false false` captures first and then rebinds `r`.
+It tests the shared premises alone, since `tailCallsTransfer` separately
+excludes that order for release.
 
 ### Block B's corrections (#815)
 
