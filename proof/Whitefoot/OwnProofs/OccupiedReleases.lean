@@ -524,8 +524,8 @@ private theorem moved_parts {reach : StrandReach} {row : Row P} {point : P} {ini
 
 /-! ## Live names in the analysis
 
-Killing a name erases its first occurrence. The forward analysis starts
-with distinct names and never introduces a duplicate, even at a join. -/
+Killing a name erases its first occurrence. `Joins.Good.liveNodup` gives
+distinct names at node entry. Each event preserves this property. -/
 
 open Joins
 
@@ -811,55 +811,6 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | scopeExit scopes =>
     refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
     exact fun _ h => .inr ⟨(List.mem_filter.mp h).1, by simp [Ev.operands]⟩
-
-private theorem input_unique (c : Ctx Ty) {ps : List (AState Ty)}
-    (h : ∀ s ∈ ps, s.live.Nodup) (extra : List (Holder Ty)) :
-    (passInput c ps extra).1.live.Nodup := by
-  unfold passInput
-  split
-  · change (entryState c.body).live.Nodup
-    unfold entryState
-    apply fold_inv (fun s : AState Ty => s.live.Nodup) (by simp)
-    rintro s hs ⟨x,t,m⟩ _
-    cases m <;> first | exact hs | exact (bind_live s x hs).1
-  change (joinLive c ps).1.live.Nodup
-  cases ps with
-  | nil => exact List.nodup_nil
-  | cons a as =>
-    unfold joinLive
-    apply fold_inv (fun z : AState Ty × List OwnRejection => z.1.live.Nodup) (h a (by simp))
-    exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
-
-private theorem pass_unique (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
-    (extra : Summaries Ty) (j : Nat) (hj : j < b.nodes.length) :
-    let p := runPass tc pr b extra
-    (input tc pr b extra p j).1.live.Nodup ∧ (output tc pr b extra p j).1.live.Nodup := by
-  induction j using Nat.strongRecOn with
-  | ind j ih =>
-    let p := runPass tc pr b extra
-    have hi : (input tc pr b extra p j).1.live.Nodup := by
-      apply input_unique
-      intro a ha
-      obtain ⟨i, hm, he⟩ := List.mem_filterMap.mp ha
-      have lt := earlier hm
-      have le := Nat.lt_trans lt hj
-      rw [(recorded tc pr b extra le).after] at he
-      have eq : (output tc pr b extra p i).1 = a := Option.some.inj he
-      rw [← eq]
-      exact (ih i lt le).2
-    refine ⟨hi, ?_⟩
-    unfold output passEvents
-    apply fold_inv (init := ((input tc pr b extra p j).1, []))
-      (fun z : AState Ty × List OwnRejection => z.1.live.Nodup) hi
-    exact fun z hz e _ => (event_live _ z.1 hz e).1
-
-private theorem analysis_unique {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
-    {a : AState Ty} {b : Body Ty} {j : Nat} (hj : j < b.nodes.length)
-    (h : ((analyzeBody tc pr b).pass.ins[j]?).bind id = some a) : a.live.Nodup := by
-  simp only [analyzeBody, settle_pass, (recorded tc pr b _ hj).before, Option.bind_some, id] at h
-  cases h
-  exact (pass_unique _ _ _ _ _ hj).1
-
 
 /-! ## The consuming accesses of one event -/
 
@@ -1512,6 +1463,11 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   obtain ⟨ctx, a, node, atNode, acts, _⟩ := stepRealizes_ok step
   obtain ⟨b, hb, ha, hn, rfl⟩ := nodeAt?_some atNode
   have state := Realized.stateAt_of hb ha
+  obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
+  have nd : a.live.Nodup := by
+    rw [(pass.atNode lt).before] at ha
+    exact Option.some.inj (Option.some.inj ha) ▸ (pass.goodAt lt).1.liveNodup
   obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hb hn state i q w hi
   have listed := List.mem_of_getElem? hl
   obtain ⟨_, formed, _, _, _, rows, _, _, names, _⟩ := real
@@ -1519,8 +1475,6 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   have moves := inputs.2 m st f fn j runs b node hb hn ord store evs _ run
   have bodyMem := List.mem_of_getElem? hb
   have edge := List.all_eq_true.mp (List.all_eq_true.mp inputs.1 b bodyMem) node (List.mem_of_getElem? hn)
-  have nd := analysis_unique (tc := R.tc) (pr := R.pr fn) (b := b) (a := a) (j := j)
-    (List.getElem?_eq_some_iff.mp hn).choose (by rw [ha]; rfl)
   let c := ctxAt R.tc (R.pr fn) b j
   have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
   have matched : Matched c (R.val m f) m.store f.act (RowEvent.accesses evs)
