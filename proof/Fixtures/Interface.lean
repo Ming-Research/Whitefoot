@@ -90,6 +90,34 @@ def nestedBody : Body T :=
     [["c"], ["a", "b"]] ([], 0)).1 ==
   [Root.binding ([], 0) "c", Root.binding ([], 0) "a", Root.binding ([], 0) "b"]
 
+/-! ## References passed to an activation lie outside it
+
+What the frame invariant reads of the references a store holds
+(`heldWellFormed`): the target a reference parameter was passed on entry, and
+what an argument temporary of a self-tail call passes the function's entry,
+lie outside the activation, and so does a range's base, which the trace reads
+where the range has no element (`passedRefsOutside`). -/
+
+/-- The activation of a callee, and of its caller. -/
+def calleeAct : ActId := ([], 1)
+def callerAct : ActId := ([], 0)
+
+/-- The caller's binding `y`, the callee's binding `x`, and the callee's
+binding `n` holding `held`. -/
+def passedStore (n : String) (held : Held) : Store :=
+  { roots := [(.binding callerAct "y", .owned (u 2)), (.binding calleeAct "x", .owned (u 1)),
+      (.binding calleeAct n, held)],
+    acts := [callerAct, calleeAct] }
+
+-- An argument temporary holding a reference to the callee's own `x` breaks
+-- the clause; one holding a reference to the caller's `y` does not.
+#guard !heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding calleeAct "x"))) calleeAct
+#guard heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding callerAct "y"))) calleeAct
+-- An entry binding holding a range of no element based at the callee's own
+-- `x` breaks it; one based at the caller's `y` does not.
+#guard !heldWellFormed (passedStore (entryName "r") (.range (Place.binding calleeAct "x") [])) calleeAct
+#guard heldWellFormed (passedStore (entryName "r") (.range (Place.binding callerAct "y") [])) calleeAct
+
 /-! ## Through the relation language (part L7)
 
 Part L7's probe setting with this part's `History` and `refValid`. A frame
@@ -135,14 +163,23 @@ def rAt (k : Int) : Term := .index (.deref (.name "r")) (.lit 64 false k)
 
 -- A write of an element keeps both references valid; a write of the whole of
 -- `a`, a proper prefix of every selected place, ends them [REF-2].
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 1, false⟩]) (rAt 1) == some 20
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 2, false⟩]) (.deref (.name "p")) == some 30
-#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (rAt 1) == none
-#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (.deref (.name "p")) == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 1 }]) (rAt 1) == some 20
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 2 }]) (.deref (.name "p")) == some 30
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := ⟨relRoot "a", []⟩ }]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := ⟨relRoot "a", []⟩ }]) (.deref (.name "p")) == none
 
 -- A consumption of `a`, a prefix of every selected place, ends them too.
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (rAt 1) == none
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (.deref (.name "p")) == none
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (.deref (.name "p")) == none
+
+/-- At the exact target of `p`, an ordinary consumption ends validity
+and the take of an in-place update preserves it [REF-2, OP-12]. -/
+def pValidAfterTake (mark : Bool) : Bool :=
+  let a : Access := { kind := .consume, place := elemOf 2, updateTarget := mark }
+  refValid (relFrame [.access a]).history (relRoot "p")
+
+#guard !pValidAfterTake false
+#guard pValidAfterTake true
 
 /-- The `len` of the empty range `e`. -/
 def eLen : Term := .measure (.deref (.name "e")) "len"
@@ -152,9 +189,9 @@ def eLen : Term := .measure (.deref (.name "e")) "len"
 -- root leaving scope, ends it; a write of an element of `a` is below its
 -- base, a content write, and ends nothing [REF-2].
 #guard evalInt relSetting (relFrame []) eLen == some 0
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 0, false⟩]) eLen == some 0
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) eLen == none
-#guard evalInt relSetting (relFrame [.access ⟨.write, relA, false⟩]) eLen == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 0 }]) eLen == some 0
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) eLen == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := relA }]) eLen == none
 #guard evalInt relSetting (relFrame [.scopeEnd [relRoot "a"]]) eLen == none
 
 -- The holder's leaving scope ends its reference and no other.

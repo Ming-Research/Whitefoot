@@ -22,7 +22,8 @@ private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
 
 private theorem allowsCoveredFields (c : Ctx Ty) (k : Nat) (fields : List Nat) :
-    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)]⟩ : SAccess Ty)).all (rowAllows c) = true := by
+    (fields.map fun i => (⟨.write, [bindingLoc (coverName k i)], false⟩ : SAccess Ty)).all
+      (rowAllows c) = true := by
   apply List.all_eq_true.mpr
   intro a ha
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp ha
@@ -75,10 +76,10 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
 
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
-    {as : List Access} {ss : List (SAccess Ty)}
-    (hm : accessesMatch c.tc val store act as ss = true) (hr : ss.all (rowAllows c) = true)
+    {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
+    (hm : accessesMatch c.tc val store act dest as ss = true) (hr : ss.all (rowAllows c) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
-    ∃ l, underRow c.tc c.proves c.body.row true l = true ∧
+    ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
       concretizesB c.tc val store act l a.place = true := by
   induction as generalizing ss with
   | nil => simp at ha
@@ -89,12 +90,32 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {store : Store} {act
       simp only [accessesMatch, Bool.and_eq_true] at hm
       simp only [List.all_cons, Bool.and_eq_true] at hr
       rcases List.mem_cons.mp ha with rfl | ha
-      · obtain ⟨l, hl, h⟩ := List.any_eq_true.mp hm.1.2
+      · have matched := hm.1
+        simp only [accessMatches, Bool.and_eq_true] at matched
+        obtain ⟨⟨⟨kind, _⟩, _⟩, locs⟩ := matched
+        obtain ⟨l, hl, h⟩ := List.any_eq_true.mp locs
         have he := List.all_eq_true.mp hr.1 l hl
         unfold Access.writes at hw
-        rw [← beq_iff_eq.mp hm.1.1, hw] at he
-        exact ⟨l, he, (Bool.and_eq_true_iff.mp h).1⟩
-      · exact ih hm.2 hr.2 ha
+        rw [← beq_iff_eq.mp kind, hw] at he
+        exact ⟨s, .head _, beq_iff_eq.mp kind, l, hl, he, (Bool.and_eq_true_iff.mp h).1⟩
+      · obtain ⟨t, ht, h⟩ := ih hm.2 hr.2 ha
+        exact ⟨t, .tail _ ht, h⟩
+
+/-- The same static access witnesses both the kind of a recorded write
+and the row check on the location selecting its place. -/
+theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
+    {val : Valuation} {store : Store} {act : ActId} {dest : Option Place} {as : List Access}
+    (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
+    (hm : accessesMatch c.tc val store act dest as (nodeAccesses c st node.evs) = true)
+    {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
+    ∃ s ∈ nodeAccesses c st node.evs, a.kind = s.kind ∧
+      ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
+        concretizesB c.tc val store act l a.place = true := by
+  unfold rowsCover at hr
+  exact matchedWrite hm (allowsAtNode hn hr (by
+    intro s e h
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)) ha hw
 
 end
 
@@ -241,12 +262,9 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   rw [hres] at hstep
   obtain ⟨c, st0, node, hat, hacts, _⟩ := stepRealizes_ok hstep
   obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
-  unfold rowsCover at hrows
-  have hall := allowsAtNode hat hrows (by
-    intro s e h
-    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
   unfold stepActs at hacts
-  obtain ⟨l, hu, hc⟩ := matchedWrite (Bool.and_eq_true_iff.mp hacts).1 hall ha hw
+  simp only [Bool.and_eq_true] at hacts
+  obtain ⟨_, _, _, l, _, hu, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
