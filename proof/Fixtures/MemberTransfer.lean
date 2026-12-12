@@ -841,13 +841,15 @@ theorem Ready.names {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
   | share =>
     change execRow {} (.read A (fun h => (match h with
       | .owned (.handle o) => Row.finish (.share o B Point.launch)
-      | _ => .outside "expected a handle").checkCopyNames)) made.store [] = _
-    rw [execRow, share_row]
+      | _ => .outside "expected a handle").checkCopyNames)) made.store [] =
+        execRow {} (Code.rowAt code .share ([], 0)) made.store []
+    rw [share_row, execRow]
     rfl
   | launch =>
     change execRow {} (.consume B (fun h =>
-      (Row.finish (.overlap (entries h) [] Point.done)).checkCopyNames)) shared.store [] = _
-    rw [execRow, launch_row]
+      (Row.finish (.overlap (entries h) [] Point.done)).checkCopyNames)) shared.store [] =
+        execRow {} (Code.rowAt code .launch ([], 0)) shared.store []
+    rw [launch_row, execRow]
     rfl
 
 theorem no_starts : StartArgsAreValues code := by
