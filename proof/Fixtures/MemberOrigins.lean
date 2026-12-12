@@ -193,6 +193,24 @@ def twoReaders := oneSite [readsObject, readsObject]
 def objectValue : Place := ⟨.frozen firstObject, []⟩
 def consumedObject : Access := { kind := .consume, place := objectValue }
 
+-- With exact read paths, either member may end the last handle.
+def memberFrozenSites : Sites :=
+  { oneSite (List.replicate 2 { accesses := [rd ["F"]] }) with
+    place := fun _ _ _ q => if q == ["F"] then some objectValue else none }
+
+def afterFrozenCleanup (x y : StrandId) :=
+  afterSteps (frozenMembers true) takeAll [[], [], [], x, x, x, y, y, y, y, y]
+
+#guard (memberFrozenSites.view [] 0).permits pathJudges
+#guard obligationsSoundB pathJudges memberFrozenSites (frozenMembers true) takeAll 2
+#guard [([0], [1]), ([1], [0])].all fun (x, y) =>
+  (afterFrozenCleanup x y).any fun m =>
+    !races m.trace && handlesCountedAt m &&
+      (m.obj? firstObject).any (fun ob => !ob.live && ob.handles == 0) &&
+      (stepBy (frozenMembers true) takeAll m y).isSome
+#guard (afterFrozenCleanup [0] [1]).any (coveredInB memberFrozenSites)
+#guard (afterFrozenCleanup [1] [0]).any (coveredInB memberFrozenSites)
+
 -- Interleave the first member's private write between the second's end
 -- of life and the release of the frozen value.
 def beforeRelease := afterSteps (frozenMembers true) takeAll
@@ -265,6 +283,15 @@ def bareSites : Sites :=
   rowsStayLocalAt (throughFrozen true) takeAll m
 
 -- A guard may read a frozen handle from the state it is testing.
+def testFrozen (viaState : Bool) (o : ObjId) : Test :=
+  let readValue := fun t => Test.read ⟨.frozen t, []⟩ fun _ => .result true
+  if viaState then
+    Test.read ⟨.state o, []⟩ fun h =>
+      match h with
+      | .owned (.handle t) => readValue t
+      | _ => .outside "missing state handle"
+  else readValue firstObject
+
 def frozenGuard (viaState : Bool) : Script := ⟨[[
   fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "f") (0, 1)),
   fun a => .consume (v a "f") fun h =>
@@ -272,13 +299,7 @@ def frozenGuard (viaState : Bool) : Script := ⟨[[
     | .owned x => .finish (.create .shared Owned.handles x (v a "s") (0, 2))
     | _ => .outside "missing frozen handle",
   fun a => .read (v a "s") (handleOf fun o =>
-    let readValue := fun t => Test.read ⟨.frozen t, []⟩ fun _ => .result true
-    .finish (.atomicBegin o { test := fun _ =>
-      if viaState then .read ⟨.state o, []⟩ fun h =>
-        match h with
-        | .owned (.handle t) => readValue t
-        | _ => .outside "missing state handle"
-      else readValue firstObject } (0, 3))),
+    .finish (.atomicBegin o { test := fun _ => testFrozen viaState o } (0, 3))),
   fun _ => .finish (.atomicEnd (0, 4)),
   fun _ => .finish (.ret (some (statusOwned 0)))
 ]]⟩
