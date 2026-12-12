@@ -1,3 +1,4 @@
+import Lean
 import Whitefoot.SyntaxProof.Shared
 import Whitefoot.SyntaxProof.TablesModel
 import Whitefoot.SyntaxProof.TablesPacked
@@ -17,7 +18,11 @@ Thus the model iterates below the decoded tables, and any conflict of its
 own rows would have been a conflict of the checked rows.
 -/
 
+set_option Elab.async false
+
 namespace Kernel.TablesProof
+
+run_cmd do Lean.logInfo m!"Tables start {← IO.monoMsNow}"
 
 -- The transport proofs use the equations in GrammarDataLiteral. Keep the
 -- grammar, the packed numbers and the two iterations opaque here.
@@ -28,9 +33,13 @@ attribute [local irreducible] grammarTerms ntNames startNames bnf first2? follow
 
 theorem width_pos : 0 < nLa := Nat.lt_of_le_of_lt (Nat.zero_le _) eofIndex_lt
 
+run_cmd do Lean.logInfo m!"Tables width_pos {← IO.monoMsNow}"
+
 theorem last_symbol : nLa - 1 = eofIndex := by
   unfold nLa eofIndex
   exact Nat.add_sub_cancel _ _
+
+run_cmd do Lean.logInfo m!"Tables last_symbol {← IO.monoMsNow}"
 
 /-- A row occupies exactly `nLa` bits. A column at or above the width
 must be excluded even if the corresponding bit in the next row is set. -/
@@ -39,6 +48,8 @@ structure Represents (p : PSet) (f : F2) : Prop where
   eps : f.eps = p.eps
   one : f.one = p.one
   two : ∀ i j, T2 f i j = (decide (j < nLa) && p.two.testBit (nLa * i + j))
+
+run_cmd do Lean.logInfo m!"Tables Represents {← IO.monoMsNow}"
 
 variable {p q : PSet} {f g : F2}
 
@@ -53,6 +64,8 @@ theorem Represents.le (hf : Represents p f) (hg : Represents q g) (h : subP p q 
     rw [hf.two, hg.two, Bool.and_eq_true, Bool.and_eq_true]
     exact fun h => ⟨h.1, ht _ h.2⟩
 
+run_cmd do Lean.logInfo m!"Tables Represents.le {← IO.monoMsNow}"
+
 theorem Represents.firsts (hf : Represents p f) (i : Nat) :
     f.firsts.testBit i = (p.one.testBit i || p.heads.testBit i) := by
   have hr : f.two.getD i 0 ≠ 0 ↔ p.heads.testBit i = true := by
@@ -64,6 +77,8 @@ theorem Represents.firsts (hf : Represents p f) (i : Nat) :
     exact fun h => h.imp_right And.right
   · rw [firsts_bit, hf.one, hr, Bool.or_eq_true]
     exact fun h => h.imp_right fun hh => ⟨lt_of_testBit_of_lt hf.wf.heads_lt hh, hh⟩
+
+run_cmd do Lean.logInfo m!"Tables Represents.firsts {← IO.monoMsNow}"
 
 theorem Represents.cat (hf : Represents p f) (hg : Represents q g) :
     Represents (p.cat q) (f.cat g) := by
@@ -87,8 +102,12 @@ theorem Represents.cat (hf : Represents p f) (hg : Represents q g) :
       rw [← Nat.testBit_or, testBit_eq_false_of_lt hm (Nat.le_of_not_gt hj)]
       simp [hj]
 
+run_cmd do Lean.logInfo m!"Tables Represents.cat {← IO.monoMsNow}"
+
 theorem represents_empty : Represents PSet.none F2.empty :=
   ⟨none_pwf _, rfl, rfl, fun i j => by simp [empty_two, PSet.none]⟩
+
+run_cmd do Lean.logInfo m!"Tables represents_empty {← IO.monoMsNow}"
 
 theorem represents_unpacked {e o t : Nat} (hw : PWF nLa (mkPSet nLa e o t)) :
     Represents (mkPSet nLa e o t) (unpackF2 nLa e o t) := by
@@ -105,6 +124,8 @@ theorem represents_unpacked {e o t : Nat} (hw : PWF nLa (mkPSet nLa e o t)) :
     rw [getD_of_ge (i := i) ((List.range nLa).map (rowAt nLa t)).toArray
       (by simpa using Nat.le_of_not_gt hi) 0, Nat.zero_testBit, h0, Bool.and_false]
 
+run_cmd do Lean.logInfo m!"Tables represents_unpacked {← IO.monoMsNow}"
+
 theorem represents_table : ∀ (xs : List Nat) (a : Nat),
     PWF nLa ((unpackL nLa xs).getD a PSet.none) →
     Represents ((unpackL nLa xs).getD a PSet.none) ((decodeTable nLa xs).getD a F2.empty)
@@ -119,6 +140,8 @@ theorem represents_table : ∀ (xs : List Nat) (a : Nat),
     rw [unpackL, List.getD_cons_succ] at h ⊢
     rw [decodeTable, List.getD_cons_succ]
     exact represents_table rest a h
+
+run_cmd do Lean.logInfo m!"Tables represents_table {← IO.monoMsNow}"
 
 theorem represents_seq {ps : List PSet} {fs : Array F2}
     (ht : ∀ a, Represents (ps.getD a PSet.none) (fs.getD a F2.empty)) :
@@ -138,11 +161,15 @@ theorem represents_seq {ps : List PSet} {fs : Array F2}
       · simp [symSet, single_two, PSet.single]
     · exact ht _
 
+run_cmd do Lean.logInfo m!"Tables represents_seq {← IO.monoMsNow}"
+
 /-! ## Transferring the checks to the lowered grammar -/
 
 abbrev RawRule := Nat × List Nat
 
 def decodeRule (r : RawRule) : Nat × List ISym := (r.1, r.2.map decodeSym)
+
+run_cmd do Lean.logInfo m!"Tables decodeRule {← IO.monoMsNow}"
 
 /-- The three checks share the same indexed rules and sets. The hypothesis
 about the grammar supplies only the connection to the model's indices. -/
@@ -158,6 +185,8 @@ structure Certificate (rs : List RawRule) (fs ls : List PSet) (extra : List (Nat
   overlaps : ∀ a b, (overlapMasks.getD a 0).testBit b = true → a = b ∨ (a, b) ∈ extra
   disjoint : ∀ r s, (r, s) ∈ pairsOf rs → r.1 = s.1 →
     rowP nLa fs ls r &&& widenP nLa (colMaskGo nLa nLa 0) extra (rowP nLa fs ls s) = 0
+
+run_cmd do Lean.logInfo m!"Tables Certificate {← IO.monoMsNow}"
 
 theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificate rs fs ls extra := by
   obtain ⟨hr, hn, _, hs, hw, ho⟩ := data
@@ -190,6 +219,8 @@ theorem certificate (data : GrammarDataLiteral) : ∃ rs fs ls extra, Certificat
     rw [Nat.zero_add] at h'
     exact h'.imp_left Eq.symm
 
+run_cmd do Lean.logInfo m!"Tables certificate {← IO.monoMsNow}"
+
 variable {rs : List RawRule} {fs ls : List PSet} {extra : List (Nat × Nat)}
 
 theorem Certificate.in_range (c : Certificate rs fs ls extra) {r : RawRule} (hr : r ∈ rs)
@@ -205,6 +236,8 @@ theorem Certificate.in_range (c : Certificate rs fs ls extra) {r : RawRule} (hr 
     exact ⟨fun _ => by omega, fun hn => (hn h0).elim⟩
   · rw [ite_eq_right (fun he => h0 (beq_iff_eq.mp he)), decide_eq_true_eq] at h
     exact ⟨fun he => (h0 he).elim, fun _ => h⟩
+
+run_cmd do Lean.logInfo m!"Tables Certificate.in_range {← IO.monoMsNow}"
 
 theorem Certificate.symbol (c : Certificate rs fs ls extra) :
     ∀ r ∈ iRules.toList, ∀ x ∈ r.2, match x with
@@ -222,6 +255,8 @@ theorem Certificate.symbol (c : Certificate rs fs ls extra) :
   · rw [ite_eq_right (fun he => h0 (beq_iff_eq.mp he))]
     exact h.2 h0
 
+run_cmd do Lean.logInfo m!"Tables Certificate.symbol {← IO.monoMsNow}"
+
 theorem mem_of_listIndex_lt (m : String) : ∀ names : List String,
     listIndex m names < names.length → m ∈ names
   | [], h => by simp [listIndex] at h
@@ -231,6 +266,8 @@ theorem mem_of_listIndex_lt (m : String) : ∀ names : List String,
     · rename_i he
       exact List.mem_cons.mpr (.inl (beq_iff_eq.mp he))
     · exact List.mem_cons.mpr (.inr (mem_of_listIndex_lt m xs (Nat.lt_of_succ_lt_succ h)))
+
+run_cmd do Lean.logInfo m!"Tables mem_of_listIndex_lt {← IO.monoMsNow}"
 
 theorem Certificate.refs (c : Certificate rs fs ls extra) :
     (bnf.all fun r => r.rhs.all fun
@@ -246,11 +283,15 @@ theorem Certificate.refs (c : Certificate rs fs ls extra) :
     have hx' : ISym.n (ntIndex m) ∈ (indexRule r).2 := List.mem_map.mpr ⟨_, hx, rfl⟩
     exact List.contains_iff_mem.mpr (mem_of_listIndex_lt m ntNames (c.symbol _ hir _ hx'))
 
+run_cmd do Lean.logInfo m!"Tables Certificate.refs {← IO.monoMsNow}"
+
 /-! ## Closure and convergence -/
 
 theorem Certificate.rhs (c : Certificate rs fs ls extra) {r : RawRule} (hr : r ∈ rs) :
     Represents (seqP nLa fs r.2) (seqSet firstLit.toArray (r.2.map decodeSym)) :=
   represents_seq c.first _ fun s hs => (c.in_range hr s hs).1
+
+run_cmd do Lean.logInfo m!"Tables Certificate.rhs {← IO.monoMsNow}"
 
 theorem Certificate.first_closed (c : Certificate rs fs ls extra) :
     ∀ r ∈ iRules.toList, (seqSet firstLit.toArray r.2).le (firstLit.toArray.getD r.1 F2.empty) := by
@@ -258,6 +299,8 @@ theorem Certificate.first_closed (c : Certificate rs fs ls extra) :
   intro r hr
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hr
   exact (c.rhs hu).le (c.first u.1) (c.closedF u hu)
+
+run_cmd do Lean.logInfo m!"Tables Certificate.first_closed {← IO.monoMsNow}"
 
 theorem Certificate.start_closed (c : Certificate rs fs ls extra) (s : String) (hs : s ∈ startNames) :
     endEnd.le (followLit.toArray.getD (ntIndex s) F2.empty) := by
@@ -269,10 +312,14 @@ theorem Certificate.start_closed (c : Certificate rs fs ls extra) (s : String) (
     rw [← h.1, ← h.2, (c.follow _).two, decide_eq_true eofIndex_lt, Bool.true_and]
     exact c.starts s hs
 
+run_cmd do Lean.logInfo m!"Tables Certificate.start_closed {← IO.monoMsNow}"
+
 theorem splits_map {α β : Type} (f : α → β) : ∀ xs : List α,
     splits (xs.map f) = (splits xs).map fun sr => (f sr.1, sr.2.map f)
   | [] => rfl
   | x :: xs => by rw [List.map_cons, splits, splits, List.map_cons, splits_map f xs]
+
+run_cmd do Lean.logInfo m!"Tables splits_map {← IO.monoMsNow}"
 
 theorem Certificate.follow_closed (c : Certificate rs fs ls extra) :
     ∀ r ∈ iRules.toList, ∀ sr ∈ splits r.2, ∀ b, sr.1 = ISym.n b →
@@ -298,6 +345,8 @@ theorem Certificate.follow_closed (c : Certificate rs fs ls extra) :
     exact (hv'.cat (c.follow u.1)).le (c.follow (v.1 / 2))
       (followRuleOK_sound (c.closedL u hu) v hv hodd)
 
+run_cmd do Lean.logInfo m!"Tables Certificate.follow_closed {← IO.monoMsNow}"
+
 theorem Certificate.bounded (c : Certificate rs fs ls extra) :
     first2?.isSome = true ∧ follow2?.isSome = true ∧
       TblLe first2 firstLit.toArray ∧ TblLe follow2 followLit.toArray := by
@@ -312,6 +361,8 @@ theorem Certificate.bounded (c : Certificate rs fs ls extra) :
   rw [follow2, k]
   exact kOk.le
 
+run_cmd do Lean.logInfo m!"Tables Certificate.bounded {← IO.monoMsNow}"
+
 /-! ## Disjointness passes to the smaller rows -/
 
 theorem Certificate.select_bit (c : Certificate rs fs ls extra)
@@ -322,6 +373,8 @@ theorem Certificate.select_bit (c : Certificate rs fs ls extra)
   have hh := le_two (cat_le (seqSet_le hf (r.2.map decodeSym)) (hl r.1)) i j h
   rw [((c.rhs hr).cat (c.follow r.1)).two, Bool.and_eq_true] at hh
   exact hh.2
+
+run_cmd do Lean.logInfo m!"Tables Certificate.select_bit {← IO.monoMsNow}"
 
 theorem Certificate.no_meeting (c : Certificate rs fs ls extra)
     (hf : TblLe first2 firstLit.toArray) (hl : TblLe follow2 followLit.toArray) :
@@ -344,6 +397,8 @@ theorem Certificate.no_meeting (c : Certificate rs fs ls extra)
   rw [Nat.testBit_and, h1, hw, Nat.zero_testBit] at hz
   cases hz
 
+run_cmd do Lean.logInfo m!"Tables Certificate.no_meeting {← IO.monoMsNow}"
+
 theorem Certificate.no_conflicts (c : Certificate rs fs ls extra)
     (hf : TblLe first2 firstLit.toArray) (hl : TblLe follow2 followLit.toArray) :
     conflicts.isEmpty = true := by
@@ -360,6 +415,8 @@ theorem Certificate.no_conflicts (c : Certificate rs fs ls extra)
     rowsMeet p.1.2 p.2.2) he
   exact hm.symm.trans hn
 
+run_cmd do Lean.logInfo m!"Tables Certificate.no_conflicts {← IO.monoMsNow}"
+
 /-- The computed tables settle within the model's fuel and lie below the
 literal tables. The grammar data premise says nothing about either table. -/
 theorem grammarTablesBoundedOfData : GrammarDataLiteral → GrammarTablesBounded := by
@@ -370,6 +427,8 @@ theorem grammarTablesBoundedOfData : GrammarDataLiteral → GrammarTablesBounded
   rw [← getD_toArray firstLit, ← getD_toArray followLit]
   exact ⟨hF a, hL a⟩
 
+run_cmd do Lean.logInfo m!"Tables grammarTablesBoundedOfData {← IO.monoMsNow}"
+
 /-- GRAM-1 for the lowered grammar, conditional on its literal data. -/
 theorem grammarStrongLL2OfData : GrammarDataLiteral → GrammarStrongLL2 := by
   intro h
@@ -378,5 +437,7 @@ theorem grammarStrongLL2OfData : GrammarDataLiteral → GrammarStrongLL2 := by
   unfold GrammarStrongLL2 strongLL2
   simp only [Bool.and_eq_true]
   exact ⟨⟨⟨hf, hl⟩, c.refs⟩, c.no_conflicts hF hL⟩
+
+run_cmd do Lean.logInfo m!"Tables grammarStrongLL2OfData {← IO.monoMsNow}"
 
 end Kernel.TablesProof
