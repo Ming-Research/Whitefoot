@@ -849,9 +849,10 @@ need not be an OP-17 row. The views and final values alone also do not
 establish PAR-4's discipline on individual accesses. This example makes
 no claim of an accepted source program or a change to the draft.
 
-**Proposed premise.** Keep the comparison from two starts. In its check
-of the accesses of a child's solo prefix, also require the following
-equality for each access to its copy of cell `i`. Write `p / d` for the
+**The corrected premise.** In the two-start comparison of
+`MemberSite.Contributions`, `Cell.copyAccess` keeps the exclusion of
+the starter's target and requires the following equality for each
+access to the child's copy of cell `i`. Write `p / d` for the
 place with suffix `d` appended to the path of `p`. Take `d` from the path
 of the access below `copyPlace (y, 0) i`, and `p` from the corresponding
 entry in the cell list. For the starter's redirection `R`, require
@@ -877,7 +878,13 @@ Realization must justify the equality for any accesses used to implement
 that row. The equality mentions no result of the join or execution on the
 starter's stack. Its sufficiency for the entire proof remains open.
 
-**Proof boundaries to try.** Compare three executions, keeping their
+The [check with target exclusion alone](https://github.com/Ming-Research/Whitefoot/actions/runs/48999968995/job/150714095522)
+failed only the assertion that the whole-pair case fails the shared
+access test. `NestedField.copyAccesses` applies it to the actual events
+of both completed children. The controls use the same field at both
+levels, an operation with no contributions and nested addition.
+
+**Proof boundaries.** Compare three executions, keeping their
 starts distinct. The completed child's isolated execution from the
 actual launch gives the first. Use the vector of current in-order
 values as legal copy starts to obtain the second. The third runs on
@@ -885,7 +892,8 @@ the starter's stack. Compare the latter two only at places the child
 needs, allowing earlier siblings' changes elsewhere. The equality above
 addresses the change of redirection between these two executions.
 
-**One relation for both orders.** For each cell of family `f` at type
+**One relation for both orders.** `Family.CopyChain` relates the two
+endpoints as follows. For each cell of family `f` at type
 `T`, take its column of returned copies in entry order, keeping absent
 copies in their slots. The empty column relates a value to itself.
 For a column with first copy `copy`, relate `current` to `last` when
@@ -900,7 +908,7 @@ of a link are optional held values. This uses precisely the relation
 the comparison from two starts gives at a child's return.
 
 The actual join must succeed from the available locations and values
-alone. In addition, #1129 shows that for **every** such chain starting
+alone. In addition, #1129 must show that for **every** such chain starting
 at the target's value before reduction the joined target holds its last
 value. For an operation, the identity law identifies the returned copy
 with the contribution. For a mark, an absent copy keeps the previous
@@ -909,11 +917,12 @@ the target starts absent, beyond the initial `Owned` argument of
 `MarkRecombines`. Distinct reached targets and fresh activation names
 must preserve later targets and copies throughout `reduceCells`.
 
-In the other direction #1131 builds the chains one child at a time
-from the two-start comparisons and #1130's replay. It must match each
-chain's initial value to the corresponding target and its successive
-values to the in-order execution. Applying #1129's result then gives
-agreement without evaluating the machine's reduction a second way.
+In the other direction #1131 must supply `JoinSegments` from the
+two-start comparisons and #1130's replay. Each segment runs on the
+starter and gives a link for each cell between the same two boundary
+machines. `JoinSegments.chain` projects a column of these links.
+`memberJoinFrom_of` rewrites its initial value by `JoinOrdered.initial`
+and applies `JoinReduced.endpoint` to recover the storage comparison.
 
 This leaves separate obligations to establish availability from
 `MemberWaiting`, execute the actual reduction and removal of activations,
@@ -1219,22 +1228,23 @@ at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
 
 **The six parts of #1126.** The architect chose this division for the
-owner. #1034 is to keep the field witness of section 4, add the equality
-of destinations to the comparison of copy starts, state the five parts
-below and prove the composition and the first-step implication. These
-are proposed interfaces for the proofs. Each of the other five items
-can start from #1034 alone, with only statements as premises from the
-others. The files are under `proof/Whitefoot/ConcurrencyProof/`.
+owner. #1034 keeps the field witness of section 4, corrects the shared
+premise and proves the composition and first-step implication conditional
+on the statements below and, for the first step, the ordinary step and
+place statements. The five proofs are open. Each can proceed from the
+statements in `ConcurrencyLemmas.lean`. Only the single-child statement
+enters another of the five, as a premise of the ordered replay.
+The files are under `proof/Whitefoot/ConcurrencyProof/`.
 
-| Item | Proposed file and statement | Evidence to pass on |
+| Item | File and statement | Evidence to pass on |
 | --- | --- | --- |
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
 | #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
 | #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
 | #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
-| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Construct each chain from the replayed children and use #1129's result. Give the path from just after the first step and the control, descendant counts and protected storage fields of the resumed position. |
+| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
 
-Keep the original start fixed throughout. The launch choice for #1035
+`memberJoinFrom_of` keeps the original start fixed throughout. The launch choice for #1035
 requires the conclusion for **each** start witnessing the paused position
 at the given isolated machine. A new existential choice of start changes
 the interval of `OutsidePreserves`. For that start, #1034 extends the
@@ -1243,11 +1253,12 @@ solo path, #1127's first step and #1131's remaining path. At an empty
 site the first step is still required and the remaining path can be
 empty. The raw step comes from #1129.
 The continuation comparison belongs under the turn condition for that
-same step. Forgetting the fixed start using `MemberWaiting.paused` gives
-the earlier existential conclusion.
+same step. `memberJoinTransfers_of` uses `MemberWaiting.paused` to
+project the earlier existential conclusion.
 
-Given an actual join transition, `MemberStepResult.preserved` identifies
-its successor. With `MemberFacts` there, use the running position and
+Given an actual join transition, `memberJoinFirstStep_of` uses
+`MemberStepResult.preserved` to identify its successor. With
+`MemberFacts` there, it uses the running position and
 the place and ordinary transfers to exclude a stuck first step. Neither
 the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps the five statements and the join open until their

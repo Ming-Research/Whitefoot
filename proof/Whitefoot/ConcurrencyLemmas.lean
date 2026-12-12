@@ -859,7 +859,7 @@ def Family.CopyChain (T : Owned → Prop) (f : Family) :
     ∃ next, f.Leaves T f.initialCopy current copy next ∧ Family.CopyChain T f rest next last
 
 /-- #1032. Protect the next isolated step, and every pending target against
-steps outside the site. A child stepping inside the site is for #1034. -/
+steps outside the site. `MemberJoinAvailable` accounts for steps inside it. -/
 def MemberPlacesStable : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
