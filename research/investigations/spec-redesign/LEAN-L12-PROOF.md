@@ -472,8 +472,9 @@ using the outer permission and context and lifetime facts. #1034 accounts
 for the inner members through redirection to fresh copies and the
 accumulation dataflow restriction on overlapping accesses. It uses the
 protected target facts, also across earlier reductions in the same join,
-to establish that the concrete reads and writes succeed. #1035 carries
-the comparison across the intervening steps. Neither a successful solo
+to establish that the concrete reads and writes succeed. #1135 carries
+positions across intervening steps and #1132 rebuilds the waiting
+comparison. Neither a successful solo
 access to the target nor a successful join is a premise.
 
 ### Checking the origins of references, handles and copies
@@ -1052,13 +1053,13 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
-| #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
+| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
 on protection from outside writes. The latter retains the launch, the
 starter's prior position and the finished children's comparisons. The
-induction in #1035 may take #1032, #1033 and #1034 as premises. None of
+induction in #1132 may take #1032, #1033 and #1034 as premises. None of
 these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
@@ -1144,7 +1145,7 @@ successful read of [0]'s parameter violates `RowSources` since there
 is no reference to it. This example cannot refute the statements with
 their full premises or show a stuck accepted program.
 
-**Proposed composition.** Keep the birth supplied to the ordinary
+**Selected composition.** Keep the birth supplied to the ordinary
 transfer in its running or completed result. On suspension keep the
 input position at the row and identify the launch's before and after
 machines with this step's two machines. For the join, let a witness of
@@ -1162,6 +1163,66 @@ that argument into the use of `MemberSite.Contributions` and
 `MemberSite.CopyStarts`, both about the particular launch. Retaining
 the birth where the step is proved instead lets the induction use
 the same transfer for a child at any depth.
+
+### Five parts of the prefix proof
+
+The following are the contracts to implement. The transfer statements
+in `ConcurrencyLemmas.lean` give the local proofs their obligations.
+The three machine facts below have separate proofs so that none needs
+the conclusion of the induction.
+
+1. **Interfaces and examples (#1035).** Keep the examples above. In
+   `MemberStepTransfers`, given the position from `start` to `n`, the
+   running or completed successor has a position from `start`. A
+   suspension returns a `MemberWaiting` with the same `n`, an incomplete
+   starter and a site whose `before`, `starter` and `start` are the
+   input machine, input strand and committed successor. In
+   `MemberJoinTransfers`, for each witness of the paused position at
+   `n`, return the resumed position from that witness's start along
+   with the existing in-order continuation facts. Only the postconditions
+   of `MemberStepResult` change. Project to the former results by
+   forgetting the ordinary start or choosing the witness from
+   `MemberWaiting.paused`. Keep the raw step and effects in both
+   projections. State parts 2–5 and prove that their statements with
+   the three local statements give the endpoint of #917.
+2. **Restriction (#1133).** Given `MemberFacts` at the endpoint and
+   `PassesThrough` for an earlier machine, give `MemberFacts` at that
+   machine with all the same parameters. This includes `CoveredIn`,
+   whose test for object cleanup reads the object record as well as
+   the trace. Extending a suffix suffices for the premises already
+   quantified over paths through the endpoint.
+3. **Birth (#1134).** For a committed step on the path, retain every
+   old member pair. Each new taken pair has a fresh strand identity,
+   an incomplete running strand and a `MemberPosition` with both
+   machines of its isolated path equal to the committed successor.
+   At a taken launch every new pair is taken. In particular this
+   supplies the key's taken bit for each child of the new waiting
+   starter. Entries added in order have no such strand obligation.
+4. **Other strands (#1135).** On a committed step by a different
+   strand, retain the lookup of every existing taken member and
+   carry each of its `MemberPosition` witnesses to the successor
+   with the same birth and solo endpoint, including completed
+   positions. Use the source facts at both ends of the step. A waiting
+   starter needs the unchanged lookup and an extension of its launch
+   path. Its children can change, so part 5 rebuilds the child clause.
+5. **Induction (#1132).** From parts 2–4 and `MemberPlacesStable`,
+   `MemberStepTransfers` and `MemberJoinTransfers`, derive
+   `MemberPrefixesMatch`. Associate each taken pair on the chosen
+   path with its actual birth. Retain the paused position from that
+   birth and associate each child with the nested launch. Update
+   ordinary and completed positions before rebuilding waiting
+   records. Thus a child returning in this step already has its
+   position when the parent needs it. An incomplete child owes no
+   return. Project to the existing comparison at the endpoint.
+
+The three machine facts are for prefixes and steps of the execution
+under consideration, with no new assumption on a program. In the
+step statements one can require both endpoints to be unended, since
+an ended machine takes no further step and the prefix conclusion
+requires an unended endpoint. The conditional composition in part 1
+takes the induction as an explicit premise. Part 5 discharges it and
+uses the three machine proofs to leave only the original three local
+premises. Section 8 applies throughout.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
