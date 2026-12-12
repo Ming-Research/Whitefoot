@@ -1798,6 +1798,37 @@ def repeatedHandleParam : Lowered :=
   expectEq "first object's handles held at call entry" (handlesHeld m o) 1
 #eval expectEq "first object's ends at exit" (handlesEnded (checkRun repeatedHandleParam).machine.trace ([], 0)) 1
 
+/-! ## A type marked both primitive and handle
+
+Use the two steps of `returnLiveHandle` unchanged. Marking `Shared` as
+primitive changes neither the subscript laws nor the creation's walk on
+`u64`. Check each row against these cells, including the value left in
+`x` when the entry returns. [TYPE-12] gives these two properties to
+disjoint rows. -/
+
+def primitiveHandleCells : TypeCells T :=
+  { cells with primitive := fun t => t == "Shared" || cells.primitive t }
+
+#guard
+  let L := returnLiveHandle
+  let tc := primitiveHandleCells
+  accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
+    callsTyped tc L.prog && tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog &&
+    writesFromRows L.prog && refArgsApart tc L.pr L.prog && namesFormed L.prog &&
+    measuresKept tc L.pr L.prog && constantsHeld tc L.prog (Machine.start L).store &&
+    programReleasesOwners tc L.pr L.prog
+#guard [0, 1].all fun j =>
+  let L := returnLiveHandle
+  match stepAt L (0, j) with
+  | some (m, f, res) =>
+    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act res
+  | none => false
+#guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
+#eval expectEq "release work in x at return under primitiveHandleCells"
+  (match stepAt returnLiveHandle (0, 1) with
+   | some (_, f, .ok store _ (.ret _)) => (store.root? (.binding f.act "x")).map Held.releaseWork
+   | _ => none) (some false)
+
 /-! ## A release walk compared at one value only
 
 A check of a premise, not an instance. `r` holds a box and the handle of `h`;
