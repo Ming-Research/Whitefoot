@@ -152,7 +152,7 @@ theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option
   have hr : rowsApartHeld { acts := [([], 0)] } b ([], 0) = true := by
     simp [rowsApartHeld, List.all_eq_true, hp, Store.root?]
   simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
-    refsTyped, entriesTyped, heldWellFormed, entryTargetsOutside, rangesWellFormed,
+    refsTyped, entriesTyped, heldWellFormed, passedRefsOutside, rangesWellFormed,
     Store.activationRoots, hp]
 
 end Joins
@@ -885,7 +885,7 @@ theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → 
     BindingsFormed tc (ask fn) b := by
   simp only [programFormed, Bool.and_eq_true] at hf
   obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  have h := List.all_eq_true.mp hf.1.1.1 fn (List.mem_range.mpr hlt)
+  have h := List.all_eq_true.mp hf.1.1.1.1 fn (List.mem_range.mpr hlt)
   simp only [hb, List.all_eq_true, List.mem_range] at h
   intro j hj
   have hn := h j hj
@@ -1278,7 +1278,7 @@ theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} 
     ClosedAt b (analyzeBody tc (ask fn) b).pass k a := by
   simp only [programFormed, Bool.and_eq_true] at hf
   obtain ⟨hf', _⟩ := List.getElem?_eq_some_iff.mp hb
-  have h := List.all_eq_true.mp hf.1.2 fn (List.mem_range.mpr hf')
+  have h := List.all_eq_true.mp hf.1.1.2 fn (List.mem_range.mpr hf')
   simp only [hb, List.all_eq_true, List.mem_range] at h
   have hn := h k hk
   simp only [ha, Option.bind_some, id, Bool.and_eq_true] at hn
@@ -1365,7 +1365,7 @@ theorem edge_transfer {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bo
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   have hedges : b.edgesFormed = true := by
     simp only [programFormed, Bool.and_eq_true] at hf
-    exact List.all_eq_true.mp hf.1.1.2 b (List.mem_of_getElem? hb)
+    exact List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
   have hs := List.all_eq_true.mp hedges j (List.mem_range.mpr hj)
   simp only [hn, Bool.and_eq_true] at hs
   rcases he with hsuc | hback
