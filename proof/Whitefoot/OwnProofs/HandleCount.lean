@@ -1176,7 +1176,7 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     · have hd : node.evs.dropLast.all (fun e => !e.endsStep) = true := by
         unfold nodeFormed at hf
         simp only [Bool.and_eq_true, and_assoc] at hf
-        exact hf.1
+        exact hf.2.1
       unfold Node.transfers
       rw [last_split _ hl, List.any_append]
       have ht : ∀ e ∈ node.evs.dropLast, e.endsStep = false := by
