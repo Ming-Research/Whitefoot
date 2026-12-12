@@ -66,6 +66,11 @@ Part L4's block D is proved in six parts, each an item, in three rounds; a part 
 - rejected: an agent proposed three items for block D: its corrections, `RowEventsAgree` whole and the two step theorems; the owner rejected it, because the item proving the whole statement, about three thousand lines, would be the chapter's longest and set its time.
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
 
+### decision l4-exit-proofs-have-four-parts
+Part L4's exit proofs have four parts, the shared definitions followed by parallel proofs of the history facts, the scope exit and the pending step, joined through their statements.
+- rejected: an agent proposed one proof item after the corrections, with no separate interface for the history facts, and the architect rejected it for the owner, because the three proofs could not proceed in parallel.
+- rejected: an agent proposed one item for the definitions and all three proofs, and the architect rejected it for the owner, because this delays the shared corrections and leaves no parallel work.
+
 ### decision l4-block-f-is-proved-in-four-parts
 Part L4's block F is proved in four parts, each an item with a file under `proof/Whitefoot/OwnProofs/`; a part reads a merged part's lemmas and one written beside it only through its statement.
 - replaced: block F as one item with the one file `Calls.lean` was on main; the owner changed it, because the corrections of shared definitions other blocks wait for would reach main only with several thousand lines of proof, at the highest cost of review and rework and with no parallel work.
@@ -130,6 +135,14 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
 The program form every part L4 block takes says scopes agree where edges meet and a share's, call's or update's result lands on a place that owns nothing or is of a primitive type.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
+
+### decision l4-releases-before-reusing-a-field-owner
+Part L4's graph keeps a field move's owner free of whole writes until the row's releases finish, carrying a rebuilding assignment's result in a fresh binding to the next row.
+- rejected: an agent proposed moving the remainder to a temporary in the same row, and the architect rejected it for the owner, because field moves need extra accesses and handle checks must recognize partial values (data: `research/investigations/spec-redesign/LEAN-L4.md`).
+
+### decision l4-self-transfers-record-reference-bindings
+In part L4 a self transfer writes each reference parameter with an ordinary write that records its new binding, leaving claims at unrelated places available.
+- rejected: an agent proposed checking the trace for matching new bindings after each transfer, and the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
 Part L4's frame invariant says each reference parameter's entry target lies outside its activation and each range reference holds distinct slots of its base (`heldWellFormed`).

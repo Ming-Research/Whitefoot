@@ -34,7 +34,7 @@ other.
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and five more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
-| E | 818 corrected its statements, 926 proves the first two, 927 supplies corrections and statements for three parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| E | 818 and 927 corrected the model, 926 proves the joins and start, 1070–1072 prove the history and steps | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (1071), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930 and 931, as "Block F's parts" below gives; item 928 delivers the block to item 814 | `Calls.lean` and one file per part | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | as "Block F's parts" gives; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
@@ -1387,13 +1387,23 @@ of `RowEventsAgree` without borrowing the release theorem's graph premises.
   true and end orders `[]`, `[0, 1, 2]` and `[0, 1, 2, 3]`. The ordinary
   move and `walkOnShell` used their original checks.
 
-The trial built the list of all whole writes in each suffix. The same
-test can search the suffix only after finding a proper move with an owned
-root `x`. Membership of `x` in `suffix.flatMap Ev.valueWrites` is equivalent
-to some event of the suffix having `x` in its `valueWrites`. Include the
+The trial built the list of all whole writes in each suffix.
+`releasesBeforeReuse` now searches the suffix only after finding a proper
+move with an owned root `x`. The lemma `writesBinding_iff` relates that
+search to membership of `x` in `suffix.flatMap Ev.valueWrites`. Include the
 current event because the assignment's right side can move the field.
-This avoids constructing the lists and allows the search to stop at the
-first match. No timing comparison was made.
+The search can stop at the first match. No timing comparison was made.
+
+In the [control at `199aa522a`](https://github.com/Ming-Research/Whitefoot/actions/runs/48969646515),
+skipping the current event missed `rebuildFromField`. The old walk failed
+both `middleMoveOrder` checks, for a field and a payload with siblings on
+both sides. A separate comparison of held values did not elaborate there.
+After matching the owned field explicitly, the
+[control at `26c587301`](https://github.com/Ming-Research/Whitefoot/actions/runs/48969965565)
+detected a different boxed value despite the right type, a write moved
+from before the field move to after it, and a whole move changed to a field
+move. The positive cases read the original box after writeback and permit
+an earlier write, a write to another binding and reuse after a whole move.
 
 On the owner's behalf, the architect chose to carry the result across the
 releases (#927, `release-before-reuse`, option 1). It costs a binding and
@@ -1487,6 +1497,12 @@ handoff, the scalar claim and all three staged graphs passed. The raw
 machine runs still expose the expired binding in both negative cases.
 The change concerns which rows implement a transfer, leaving the
 machine, the source judgment and the release theorem's premises intact.
+
+The architect chose ordinary writes for the handoff on the owner's behalf
+(#927, `transfer-binding-record`, option 1). They record the binding through
+`RowEvent.ofWrite`. A separate check of the trace after each transfer would
+allow other ways to record it, at the cost of another check to relate to the
+store and reference validity.
 
 ### Block B's corrections (#815)
 
@@ -1672,20 +1688,27 @@ had yet. For the node acceptance lemma used below, see
 After #818's corrections, #926 proves `EdgeKeepsAgreement` and
 `StartAgrees` in `OwnProofs/Joins.lean`. For the two step theorems the
 architect chose four parts for the owner (#927, `split`, option 1).
-The planned division under `OwnProofs/` is as follows.
+The four parts under `OwnProofs/` share the following interface.
 
 1. #927 supplies the shared corrections and counterexamples and writes
    the statements in `ExitFacts.lean`. They describe which roots the surviving
    references and their trace records can name, and what the head of a
    nonempty pending queue can affect. They assume neither step's conclusion.
    They add no premise to the program or the machine.
-2. `ExitHistory.lean` proves these facts from reachable executions.
-3. `Exits.lean` proves `ScopeExitStepAgrees` using the facts about the
-   records and the row, edge and suspended-frame statements.
-4. `Owed.lean` proves `OwedStepAgrees` using the facts about the records
-   and the head of the queue.
+2. #1070 in `ExitHistory.lean` is to prove `ExitStackOrigins`,
+   `ScopeExitRecords`, `TransferRecords` and `PendingHeadOrigin` from
+   reachable executions. The first relates the current frames to the trace,
+   the second reads the trace before the exit control, and the third
+   requires a fresh binding at or beyond the previous trace length.
+   The fourth classifies the next pending step.
+3. #1071 in `Exits.lean` is to prove `ScopeExitStepAgrees` from
+   `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgree`,
+   `EdgeKeepsAgreement` and `SuspendedFramesAgree`.
+4. #1072 in `Owed.lean` is to prove `OwedStepAgrees` from
+   `ExitStackOrigins` and `PendingHeadOrigin`.
 
-Parts 2 to 4 can proceed independently after part 1. Each reads a
+Parts 2 to 4 may also use B's and C's statements and can proceed
+independently after part 1. Each reads a
 concurrent proof only through its statement as a premise. #814 discharges
 the premises at assembly. The arguments below remain to be proved.
 

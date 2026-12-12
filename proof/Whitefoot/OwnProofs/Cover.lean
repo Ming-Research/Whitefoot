@@ -246,7 +246,8 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
     intro s e h
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
   unfold stepActs at hacts
-  obtain ⟨l, hu, hc⟩ := matchedWrite (Bool.and_eq_true_iff.mp hacts).1 hall ha hw
+  simp only [Bool.and_eq_true] at hacts
+  obtain ⟨l, hu, hc⟩ := matchedWrite hacts.1.2 hall ha hw
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'

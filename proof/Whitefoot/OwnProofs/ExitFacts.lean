@@ -122,7 +122,7 @@ def PendingHeadOrigin : Prop :=
     match head with
     | .endOfLife _ receiver => receiver = none
     | .release p _ =>
-      (∃ (k : ObjKind) o, p = ⟨k.root o, []⟩) ∨
+      (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
       ∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail
 
 end Kernel
