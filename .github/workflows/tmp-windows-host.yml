@@ -1,0 +1,58 @@
+name: Compare Windows host inventory
+
+on:
+  push:
+    branches: [work-1022-26e0fade]
+    paths: [.github/workflows/tmp-windows-host.yml, .github/workflows/io-hosts.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Host inventory (${{ matrix.arm }}, ${{ matrix.sample }})
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [original, reduced]
+        sample: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned llvm-mingw
+        run: |
+          root=$(bash .github/toolchain/fetch-llvm-mingw.sh .github/toolchain/llvm-assets.json \
+            "$RUNNER_TEMP/llvm-mingw-archives" "$RUNNER_TEMP/llvm-mingw" | tail -n 1)
+          cygpath -w "$root/bin" >> "$GITHUB_PATH"
+
+      - name: Run the timed diagnostic from the Windows I/O job
+        env:
+          ARM: ${{ matrix.arm }}
+          ORIGINAL_REVISION: 12b9c4291b8933304bbc3f399132508ccac5ed31
+        run: |
+          clang --version
+          script=$(mktemp)
+          revision=$GITHUB_SHA
+          if [ "$ARM" = original ]; then revision=$ORIGINAL_REVISION; fi
+          git show "$revision:.github/workflows/io-hosts.yml" | awk '
+            /^        id: windows-host$/ { step = 1; next }
+            step && /^        run: \|$/ { body = 1; next }
+            body && /^          / { print substr($0, 11); count++; next }
+            body { exit }
+            END { if (!count) exit 1 }
+          ' > "$script"
+          export WHITEFOOT_TIME_BUDGET_RECORD="$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt"
+          perl .github/run-check.pl windows-host bash --noprofile --norc -eo pipefail "$script" | tee host-inventory.log
+          grep -q '^rustc [0-9]' host-inventory.log
+          if [ "$ARM" = reduced ]; then
+            grep -Eq 'ProcessorNameString[[:space:]]+REG_SZ[[:space:]]+[^[:space:]]' host-inventory.log
+            test ! -s "$WHITEFOOT_TIME_BUDGET_RECORD"
+          fi
