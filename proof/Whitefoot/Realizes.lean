@@ -1377,9 +1377,9 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
   (evs.all fun
     | .access a value =>
       !a.claim || ((value.bind Held.targets).isNone &&
-        !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) &&
-        !(node.transfers && c.body.params.any fun (x, _, mode) =>
-          mode == .ref && a.place == Place.binding act x))
+        !(node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x) ||
+          (node.transfers && c.body.params.any fun (x, _, mode) =>
+            mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
     accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
