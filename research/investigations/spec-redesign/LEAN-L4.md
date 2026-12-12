@@ -1571,6 +1571,13 @@ a written root. In `Places.lean`, `rootSel` reads the saved entry
 copy for `.refParam`. The direct guards test that distinction at
 the typing interface only.
 
+`argumentReferentTyped` checks the root and steps in the reference
+arm of `argsTyped`. A reference binding takes one leading referent
+step. An owned binding or constant takes none. A saved entry target
+cannot be a written argument. Both ordinary calls and the arguments
+after an update's consumed value use this check. The existing checks
+of bounds, selected places and entry copies still apply.
+
 ## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:

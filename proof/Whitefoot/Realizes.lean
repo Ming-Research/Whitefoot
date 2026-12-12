@@ -535,9 +535,21 @@ def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bo
           decide (i < Layout.slots) && tc.primitive tc.word
     | _ => true
 
+/-- A written reference argument follows a reference binding exactly once
+at the root [TYPE-7, REF-1]. This includes forwarding the reference itself.
+The saved target of a parameter (`refParam`) belongs to resolved locations
+and cannot stand for the current binding after rebinding. -/
+def argumentReferentTyped (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest => b.isRef r && !rest.contains .deref
+  | .binding x, _ => b.isOwn x && !p.hasDeref
+  | .refParam _, _ => false
+  | .constant _, _ | .state _, _ => !p.hasDeref
+
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
-argument using each storage's own slot map (`stepsTyped`), borrowing
+argument following its root's binding mode (`argumentReferentTyped`),
+using each storage's own slot map (`stepsTyped`), borrowing
 only descriptor words as measures (`argumentMeasuresTyped`) and naming
 a place of a type the parameter takes (`tyAgrees`). -/
 def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
@@ -545,7 +557,7 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
     (List.range args.length).all fun i =>
       match args[i]?, cb.params[i + off]? with
       | some (.ref p), some (_, tk, .ref) =>
-        stepsTyped tc b p && argumentMeasuresTyped tc b p &&
+        argumentReferentTyped b p && stepsTyped tc b p && argumentMeasuresTyped tc b p &&
         (match b.placeTy tc p with
          | some tp => tyAgrees tc p tp tk
          | none => false)
