@@ -2320,6 +2320,20 @@ checks that a request for two produces one and fails realization at
 node 4. A premise local to the length theorem would have left that
 step admissible to other proofs.
 
+#### A slice written directly in an argument
+
+REF-4 includes a call argument. Would the bound still be checked if
+the slice were passed directly instead of being bound to a name?
+In `sliceArgument`, function 1 receives a two-element range. At node 4
+it shortens the covered range `cur` to one element and passes
+`cur^[0..hi]` to an ordinary call, an update or a self-tail call.
+Compare endpoints one and two. In each case check that the formation
+of `cur` succeeds and the lowered argument or argument temporary holds
+one element. The argument check should pass only for endpoint one.
+If it already rejects two in any case, that path does not exhibit the
+reported omission. As in `sliceAfterShortening`, the facts are checked
+at the node under study only.
+
 ### Where to supply the missing facts
 
 In [48970706255](https://github.com/Ming-Research/Whitefoot/actions/runs/48970706255)

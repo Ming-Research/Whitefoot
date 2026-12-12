@@ -5261,6 +5261,70 @@ def shorteningChecks (hi : Nat) (again : Bool) : Option (Bool × Option String) 
 #eval expectEq "longer prefix rebound" (shorteningChecks 2 true)
   (some (false, some "function 0 node 4: what it leaves"))
 
+inductive SliceCall where
+  | ordinary | update | tail
+
+/-- The loop gives cur a cover under the incoming range p. At node 4,
+shorten cur to one element and pass a slice directly as an argument
+[REF-4]. The self-tail call transfers once, passing false for more. -/
+def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
+  let arg : Arg T := .ref (via "cur" [.range "Range<u64>" 0 hi])
+  let leave := [["cur"], ["more", "p"]]
+  let call : List (Ev T) := match kind with
+    | .ordinary => [.call 2 [.own (lit (bool false)), arg] [] (some "more") false]
+    | .update => [.update (B "more") 2 [arg] []]
+    | .tail => [.call 1 [.own (lit (bool false)), arg] [] none true, .scopeExit leave]
+  let next : Node T := match kind with
+    | .tail => nd [.transfer 1 2] []
+    | _ => nd [.scopeExit leave] [7]
+  let params : List (String × T × BindMode) := [("more", "bool", .own), ("p", "Range<u64>", .ref)]
+  let callee : Program T := match kind with
+    | .tail => []
+    | _ => [{ params, result := some "bool", nodes := [nd [.ret (some (.leaf (bare (B "more")))) none] []] }]
+  { prog := [{
+      locals := [("a", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "a" [.range "Array<u64>" 0 2])] [] none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+    { params, locals := [("cur", "Range<u64>", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 6],
+        nd [.formRange "cur" (via "p") 0 2] [2],
+        nd [.branch (B "more")] [4, 3],
+        nd [.formRange "cur" (via "p") 0 1, .scopeExit []] [] (some 2),
+        nd (.formRange "cur" (via "cur") 0 1 :: call) [5],
+        next,
+        nd [.scopeExit [["more", "p"]]] [7],
+        nd [retUnit] []] }] ++ callee,
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "a")), (1, .le 0 1), (1, .le 0 2),
+      (1, .leLen 1 ⟨.refParam "p", []⟩), (1, .leLen 2 ⟨.refParam "p", []⟩),
+      (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur"))] }
+
+/-- The named binding and static locations must still match. Inspect the
+actual argument or temporary and the argument check at the call node. -/
+def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : Option (Bool × Option String) := do
+  let l := sliceArgument kind hi
+  guard (premisesHold l && coveredAt l 1 4 "cur" && factsHoldAt l (· == 4))
+  let (m, f, .ok store rows ctl) ← stepAt l (1, 4) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 4
+  guard (boundRefsHeld c id m.store f.act a node.evs store &&
+    refBindsMatch c id m.store f.act a node.evs rows)
+  let .range _ [_] ← (match ctl with
+    | .call _ args _ _ => args.lookup "p"
+    | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
+    | _ => none) | none
+  return (callArgsMatch c l.prog id m.store store f.act a node.evs rows ctl &&
+    tailArgsHeld c id store f.act a node.evs, firstUnrealized l)
+
+#eval expectEq "direct slice arguments after shortening"
+  ([SliceCall.ordinary, .update, .tail].map fun k => sliceArgumentChecks k 1)
+  (List.replicate 3 (some (true, none)))
+#eval expectEq "overlong direct slice arguments after shortening"
+  ([SliceCall.ordinary, .update, .tail].map fun k => sliceArgumentChecks k 2)
+  (List.replicate 3 (some (false, some "function 1 node 4: what it leaves")))
+
 /-! ## The subscript cell a reference formation uses
 
 At a head of 1 the first element is in slot 1. Only the tag of the
