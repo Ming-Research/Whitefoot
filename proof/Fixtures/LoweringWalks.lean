@@ -117,6 +117,9 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_resolveRow fun _ => .write _ _ _ h
     | (split <;> first
+        | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
+            fin_resolveRow fun _ => fin_onePlace fun _ =>
+              .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
         | exact fin_resolveRow fun _ => .write _ _ _ h
         | exact .outside _)
     | exact fin_leafRow _ fun _ => fin_writesRow _ _ h
