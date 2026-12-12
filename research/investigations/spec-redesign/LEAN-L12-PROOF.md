@@ -1045,6 +1045,26 @@ single committed successor. The first ordinary step uses the restored
 position and the source premises at that successor. A successful
 join alone supplies no such premises.
 
+### Cleanup during the replay of one child (#1130)
+
+Does the storage comparison in `JoinReplayed.other` follow from
+`MemberFacts` and the launch and entry conditions at a ready join?
+Compare two runs of the same rows with a different initial value of
+one cell. Let the second child end the last handle on the starter
+while neither child ends it in isolation. Check whether the starter's
+remaining frame can select a frozen root consumed by that cleanup,
+outside the isolated footprint. A failed launch, an inadmissible
+copy start, a violation of any prefix premise or another eligible
+return that preserves the root would invalidate the example.
+
+The probe uses the quantifier over lawful families, as in the field
+example above. Its three values stand for 0, 1 and 2 under addition
+saturating at 2. Represent 2 by a handle of the frozen object. This
+tests the Lean interface. The draft's operation table does not give
+that operation. Compare 0 and 1 on entry with a contribution of 1.
+Check the handle count while the object lives and the validity of
+stored handles separately, including after the end of life.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).

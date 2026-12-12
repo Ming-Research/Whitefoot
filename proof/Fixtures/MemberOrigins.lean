@@ -802,4 +802,197 @@ def childWrite (body : MarkBody) (valid : Bool) : Bool :=
 #guard childWrite .direct false
 #guard childWrite .redirect true
 
+namespace Replay
+
+/-! ## The last handle on the starter's stack
+
+The starter makes a frozen box holding the only handle of another
+frozen object. Each child gets a handle of the box. The second child
+adds one to C after releasing its handle. -/
+
+def inner : ObjId := ([0], 0)
+def boxId : ObjId := ([0], 1)
+def target := v ([0], 0) "C"
+def root : Place := ⟨.frozen inner, []⟩
+
+/-- Addition saturated at two, represented by a handle at two.
+An abstract family for the quantifier in `CellsLawfulIn`. -/
+def plus : Owned → Owned → Owned
+  | .int _ _ 0, b => b
+  | a, .int _ _ 0 => a
+  | _, _ => .handle inner
+
+def cell : Cell := { cell := target, family := .op (u8 0) plus }
+
+theorem lawful : cell.family.Lawful (fun a => a = u8 0 ∨ a = u8 1 ∨ a = .handle inner) := by
+  refine ⟨Or.inl rfl, ?_, ?_, ?_, ?_⟩
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> decide
+  · rintro a b c (rfl | rfl | rfl) (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · intro a _
+    rfl
+
+def dropHandle (next : Pt) (a : ActId) : Row Pt :=
+  .finish (.scopeExit [] [(v a "h", Owned.handles)] next)
+
+def script (initial : Int) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 initial))])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "i") (1, 1)),
+    fun a => .consume (v a "i") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "a") (1, 2))
+      | _ => .outside "missing inner handle",
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (1, 3))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k), ("c", .ref target)])]
+        [cell] (1, 4)),
+    fun a => .consume (v a "C") fun _ => .finish (.ret none) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret none) ],
+  [ dropHandle (3, 1), fun a => .read (v a "c") fun h =>
+      match h with
+      | .ref p => .read p (writeCombined plus p (u8 1) (.ret none))
+      | _ => .outside "missing target" ]
+]⟩
+
+def judge := pathJudges (identities := ["plus"])
+def sites : Sites :=
+  { view := fun o n =>
+      if o == [] && n == 0 then .loop { accesses := [] }
+      else if o == [0] && n == 0 then .run [{ accesses := [] },
+        { accesses := [{ use := .cellRead 0 true, place := some ["C"] },
+                       { use := .opWrite 0 "plus" true true, place := some ["C"] }] }]
+      else .run [],
+    place := fun _ _ _ q => if q == ["C"] then some target else none }
+
+def before : List StrandId := [[], [0], [0], [0]]
+def launch := before ++ [[0]]
+def lastChild : StrandId := [0, 1]
+def ready := launch ++ List.replicate 3 [0, 0] ++ List.replicate 7 lastChild
+
+def storedLive (m : Machine Pt) : Bool :=
+  m.store.roots.all fun (_, h) => h.handleList.all fun o => (m.obj? o).any (·.live)
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  (sites.view [] 0).permits judge && (sites.view [0] 0).permits judge &&
+    targetAt c sites before [0] target [.read, .write] &&
+    obligationsSoundB judge sites c takeAll before.length &&
+    (machinesOf c takeAll ready.length).all fun m =>
+      sitesFaithfulAt judge sites c m && rowsStayLocalAt c takeAll m && coveredInB sites m &&
+        cellsHoldAt c m && handlesCountedAt m && storedLive m
+
+/-- Compare the actual copy start with every legal reinstallation,
+including a reinstallation of the identity. -/
+def copies (c : Script) (y : StrandId) : Bool :=
+  (afterSteps c takeAll launch).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let base := alone c takeAll.solo y 3 m
+    [u8 0, u8 1, Owned.handle inner].all fun w =>
+      let start := { m with store := m.store.setRoot p.root (some (.owned w)) }
+      let path := alone c takeAll.solo y 3 start
+      twoStarts c launch y cell.family (some (.owned w)) &&
+        Probe.Determinism.listSame (fun (a b : Machine Pt) =>
+          strandOptSame (a.strand? y) (b.strand? y) && a.trace == b.trace &&
+            NestedField.sameOrigins a b && a.objects == b.objects && a.store.acts == b.store.acts &&
+            sameStoreB (a.store.setRoot p.root none) (b.store.setRoot p.root none) &&
+            (b.strand? y).any (soloLocations c takeAll.solo b)) base path
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  copies c [0, 0] && copies c lastChild && NestedField.copyAccesses c launch cell &&
+    (afterSteps c takeAll ready).any fun m =>
+      (waitingAtJoin m [[0, 0], lastChild]).isNone && storedLive m &&
+        (m.store.get? root).isNone && heldSame (m.store.get? target) (some (.owned (u8 i)))
+
+/-- The two machines at the second child's turn, its isolated return
+from that copy start, and the unique return to the starter's frame. -/
+structure Segment where
+  q : Machine Pt
+  varied : Machine Pt
+  child : Machine Pt
+  out : Machine Pt
+
+def segment (i : Int) : Option Segment := do
+  let c := script i
+  let start ← afterSteps c takeAll launch
+  let solo := takeAll.solo
+  let n ← afterSteps c takeAll before
+  let after ← stepBy c solo n [0]
+  let q ← (alone c solo [0] 3 after).getLast?
+  let p := copyPlace (lastChild, 0) 0
+  let varied := { start with store := start.store.setRoot p.root (q.store.get? target) }
+  let child ← (alone c solo lastChild 3 varied).getLast?
+  let out ← (alone c solo [0] 7 q).getLast?
+  return ⟨q, varied, child, out⟩
+
+#guard [0, 1].all fun i =>
+  (segment i).any fun s =>
+    let p := copyPlace (lastChild, 0) 0
+    let entry := s.q.strand? [0]
+    let exit := s.out.strand? [0]
+    (entry.any fun st => st.origin == lastChild && st.frames.map (·.point) == [(3, 0), (1, 4)]) &&
+      (exit.any fun st => st.pending.isEmpty && st.frames.map (·.point) == [(1, 4)]) &&
+      (s.child.strand? lastChild).any (·.completed) &&
+      (s.child.obj? boxId).any (fun o => o.live && o.handles == 1) &&
+      (stepEvents s.varied s.child).all (fun e => match e.kind with
+        | .access a => !a.place.overlaps root
+        | _ => true) &&
+      heldSame (s.q.store.get? root) (some (.owned (u8 7))) &&
+      (s.out.store.get? root).isNone && (s.out.obj? inner).any (fun o => !o.live) &&
+      heldSame (s.out.store.get? target) (some (.owned (plus (u8 i) (u8 1)))) &&
+      heldSame (s.child.store.get? p) (s.out.store.get? target) &&
+      handlesCountedAt s.out && NestedField.sameOrigins s.child s.out
+
+/-- The remaining frame selects the inner object through C exactly
+when the result is its handle. -/
+def preserved (s : Segment) : Bool :=
+  !heldSame (s.out.store.get? target) (some (.owned (.handle inner))) ||
+    heldSame (s.q.store.get? root) (s.out.store.get? root)
+
+#guard (segment 0).any fun s => preserved s && storedLive s.out
+#guard (segment 1).any preserved
+#guard (segment 1).any fun s => storedLive s.out
+
+/-- The opposite order. The outer sibling releases its handle before
+the nested launch. Only the isolated child consumes the frozen value.
+Its consumption is in the footprint and is an object release. -/
+def earlierEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((2, 1), [])] [] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret none) ]
+]⟩
+
+def noCells : Sites :=
+  { view := fun o n => if (o == [] || o == [0]) && n == 0 then .run two else .run [],
+    place := fun _ _ _ _ => none }
+
+#guard
+  let outer : List StrandId := [[], [], []]
+  let innerStart := outer ++ [[1], [1], [1], [0]]
+  let finish := innerStart ++ List.replicate 5 [0, 0] ++ [[0, 1]]
+  obligationsSoundB pathJudges noCells earlierEnd takeAll (innerStart.length - 1) &&
+    (afterSteps earlierEnd takeAll finish).any (fun m =>
+      (waitingAtJoin m [[0, 0], [0, 1]]).isNone && coveredInB noCells m &&
+        handlesCountedAt m && storedLive m) &&
+    (afterSteps earlierEnd takeAll innerStart).any fun a =>
+      (afterSteps earlierEnd takeAll outer).any fun b =>
+        (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
+          (alone earlierEnd takeAll.solo [0] 4 b).getLast?.any fun out =>
+            let i := child.trace.size - 1
+            (child.strand? [0, 0]).any (·.completed) &&
+              (out.strand? [0]).any (fun st => st.frames.map (·.point) == [(1, 1)]) &&
+              child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0]⟩ &&
+              child.objectReleaseAt i && (child.store.get? objectValue).isNone &&
+              heldSame (out.store.get? objectValue) (some (.owned (u8 7))) &&
+              handlesCountedAt out && storedLive out
+
+end Replay
+
 end Probe.MemberOrigins
