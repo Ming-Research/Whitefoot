@@ -312,6 +312,27 @@ def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .create _ _ v _ _ => v.handles
   | _ => []
 
+/-- The missing part of a temporary holding a field move's remainder. -/
+def movedPath {Ty : Type} (es : List (Ev Ty)) (x : String) : Option Path :=
+  (List.range es.length).findSome? fun k =>
+    es[k]?.bind fun e =>
+      e.operands.findSome? fun
+        | .use ⟨.binding y, s :: ss⟩ .move =>
+          if x == restName k y then
+            (s :: ss).mapM fun
+              | .field i | .payload _ i => some i
+              | _ => none
+          else none
+        | _ => none
+
+/-- An ordinary temporary is complete. A consumed owner's remainder fits
+everywhere except at the consumed path, which must be vacant. -/
+def releasedTempFits {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (es : List (Ev Ty))
+    (x : String) (t : Ty) (v : Owned) : Bool :=
+  match movedPath es x with
+  | none => fitsTy tc t v
+  | some p => (v.at? p).isNone && fitsTyExcept tc t v [p]
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -321,9 +342,8 @@ realization judges a step's accesses and the shapes of the values it leaves,
 not which values it writes: the handles the store holds after the row, with
 those its control carries, are, as a multiset, those it held before, so a row
 neither makes nor drops a handle; and each owned value it leaves in a
-temporary that a release of its node takes, a binding the body does not
-declare (an assignment's displaced value, a `..`'s covered field), is of the
-shape of that release's type. -/
+temporary that a release of its node takes fits the release type with
+exactly the vacancy a field move leaves, if any (`releasedTempFits`). -/
 def RowsKeepHandles (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
@@ -333,7 +353,8 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
-        b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+        b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) →
+          releasedTempFits R.tc node.evs x t v = true
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/

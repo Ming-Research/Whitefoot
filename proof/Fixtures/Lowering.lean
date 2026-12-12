@@ -540,7 +540,7 @@ def premiseFindings (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String
       | .path ⟨.binding x, []⟩ =>
         (c.body.decl? x).isSome ||
           (match store.root? (.binding f.act x) with
-           | some (.owned v) => fitsTy cells t v
+           | some (.owned v) => releasedTempFits cells node.evs x t v
            | _ => true)
       | _ => true
     let walks : Bool :=
