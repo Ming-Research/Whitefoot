@@ -401,14 +401,18 @@ def deliveriesPlaced : Nat → Bool → Tree → Bool
 
 -- spec GIVE-1 4eb0a7954523054f
 -- spec GIVE-1 88bbdfe15bf7874c
-/-- GIVE-1: on a derivation tree of a source whose statements are reachable
-[FN-11], the structural recursion on the last statement of each arm or
-branch rejects exactly what the path judgment rejects: that every path of
-every value initializer ends in exactly one delivery or cannot reach its
-continuation and some path delivers, that no delivery lies outside a value
-initializer, and that no statement follows a delivery. -/
+/-- GIVE-1: on a derivation tree over tokens raw formation gives of a source
+whose statements are reachable [FN-11], the structural recursion on the last
+statement of each arm or branch rejects exactly what the path judgment
+rejects: that every path of every value initializer ends in exactly one
+delivery or cannot reach its continuation and some path delivers, that no
+delivery lies outside a value initializer, and that no statement follows a
+delivery. Over a token whose text is not its shape's, such as a binding name
+spelled `{`, a statement's braced blocks are not its production's, and the
+two judgments read different blocks. -/
 def DeliveryRecursionExact : Prop :=
-  ∀ (t : Tree), Shapes (.ref "program") [t] → reachableAfterLeaving t = true →
+  ∀ (t : Tree), Shapes (.ref "program") [t] → (∀ x ∈ t.tokens, x.shaped = true) →
+    reachableAfterLeaving t = true →
     (giveFailures t = [] ↔
       ((initializers t).all (pathsDeliver ((t.tokens.length + 1) * 128)) = true ∧
         deliveriesPlaced ((t.tokens.length + 1) * 128) false t = true))
