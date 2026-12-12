@@ -143,6 +143,17 @@ private def helperErrors (xs : List TyW) : List (String × Site × Option String
 #guard helperErrors [] == [("FN-3", cat 22 31, some "condition 6")]
 #guard (helperErrors [tyP "u8"]).isEmpty
 
+-- The entry selects outer. Only the two fn tokens are raw arguments.
+private def entryArgumentSites : List (Site × String) :=
+  let e : BindEntry := {
+    member := "run", fn := here "outer", site := cat 12 60,
+    targs := [[.fnArg (here "wrapper") 1, .fnArg (here "helper") 0]] }
+  let d := bindingView "Chosen" "I" [] [e] (cat 2 10)
+  let located := { d with rawArgSites := [(0, cat 22 55), (1, cat 39 48)] }
+  (rawTokens located).map fun (_, s, q, _, _) => (s, q.text)
+
+#guard entryArgumentSites == [(cat 22 55, "wrapper"), (cat 39 48, "helper")]
+
 -- The local entry table is empty in both cases. Only B : I<B> cycles.
 private def bindingErrors (arg : TyW) : List (String × Site × Option String) :=
   let iface := ifaceView "I" [] (cat 2 10) [{ name := "T" }]
