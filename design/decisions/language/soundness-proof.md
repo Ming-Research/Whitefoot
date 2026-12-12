@@ -136,8 +136,13 @@ Part L4 reads the type cells' lawfulness (`LawfulCells`: injective slot maps whe
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 
 ### decision l4-call-bindings-are-checked-in-the-shared-premises
-Part L4's shared premises require distinct parameter names in each body and match a call's reference arguments to the selected places, including each range's base and ordered elements.
+Part L4's shared premises require distinct parameters per body and check reference arguments against the storage type, bounds at the call and selected places, including range bases and element order.
 - rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
+- rejected: an agent proposed deferring shared checks of storage types and argument bounds by assuming them in the call proof; the architect rejected it for the owner, because other blocks would still admit vacant slots and composition would need to redo the checks.
+
+### decision l4-call-measures-use-the-storage-layout
+Part L4 checks a measure passed by reference against the storage's descriptor words and leaves the source type's declaration of that field to source typing.
+- rejected: an agent proposed adding each type's declared measure fields to the shared type cells; the architect rejected it for the owner, because the layout suffices for the call proof and a larger interface would change the parallel proofs and their fixtures.
 
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.

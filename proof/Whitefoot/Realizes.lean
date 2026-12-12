@@ -511,16 +511,30 @@ def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
     | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
     | _ => true
 
+/-- A measure borrowed by a call names a word of a storage descriptor
+[MSR-1]. Its base must have the aggregate storage shape of `fitsF`, and
+the integer in the descriptor must fit the word type. Which measures a
+source type declares as fields is checked by source typing. -/
+def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  (List.range p.steps.length).all fun n =>
+    match p.steps[n]? with
+    | some (.measure i) =>
+      (b.placeTy tc (p.take n)).any fun t =>
+        (tc.elem t).isSome && !tc.primitive t && !tc.handle t &&
+          decide (i < Layout.slots) && tc.primitive tc.word
+    | _ => true
+
 /-- Whether a call's arguments are one for each parameter of the callee's
 body `cb` from parameter `off` on, each of the parameter's mode, a reference
-argument using each storage's own slot map (`stepsTyped`) and naming a
-place of a type the parameter takes (`tyAgrees`). -/
+argument using each storage's own slot map (`stepsTyped`), borrowing
+only descriptor words as measures (`argumentMeasuresTyped`) and naming
+a place of a type the parameter takes (`tyAgrees`). -/
 def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Bool :=
   args.length + off == cb.params.length &&
     (List.range args.length).all fun i =>
       match args[i]?, cb.params[i + off]? with
       | some (.ref p), some (_, tk, .ref) =>
-        stepsTyped tc b p &&
+        stepsTyped tc b p && argumentMeasuresTyped tc b p &&
         (match b.placeTy tc p with
          | some tp => tyAgrees tc p tp tk
          | none => false)
@@ -1107,7 +1121,9 @@ parameter's type's shape (`fitsTy`), and a reference argument's the exact
 selection of the place at the call [REF-1]. Its location in `sa` must
 still hold in the initial store `st`. A cover alone cannot determine the
 ordered elements of a range. Resolve in the store the row leaves for the
-call so a holder rebound in this node gives its new selection. -/
+call so a holder rebound in this node gives its new selection. Check
+the bounds of the written steps there [OP-4, REF-4], including steps
+past a cover's anchor and ranges formed after a change of length. -/
 def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (sa : AState Ty) :
     List Ty → List (Arg Ty) → List Held → Bool
   | [], [], [] => true
@@ -1119,6 +1135,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (s
     (match h.targets with
      | some ts' => (resolve sa p).any fun l => locHolds c.tc val st act l ts' h.base
      | none => false) &&
+    boundedIn (fun q => q.holds c.tc val store act) p &&
     (resolvePlace c.tc c.body val store act p).any h.selects &&
     argsMatch c val st store act sa ts as hs
   | _, _, _ => false
