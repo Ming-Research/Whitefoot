@@ -48,11 +48,11 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
 end
 
 example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
+    (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
       MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
     TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction places ordinary join restrict births other induct
+  takenMemberStepsDefined_of_induction places ordinary join restrict births memberOtherSteps induct
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
