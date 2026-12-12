@@ -618,8 +618,8 @@ theorem live (i : Phase) : ∀ h ∈ (snapshot i).store.roots, ∀ o ∈ h.2.han
     rw [e] at found
     exact ⟨ob, rfl, found⟩
 
-theorem release_resources {m : M} {p : Place} {v : Owned} {record : Obj}
-    (one : m.objects = [(obj, record)]) (value : m.store.get? p = some (.owned v))
+theorem release_resources {m : M} {p : Place} {record : Obj}
+    (one : m.objects = [(obj, record)])
     (root : record.live = true ∨ m.store.root? p.root ≠ none) :
     (∀ w, m.store.get? p = some (.owned w) → (Owned.handles w).Perm w.handles) ∧
     (∀ o ob, m.obj? o = some ob → ob.live = false → p.root = ob.kind.root o →
@@ -644,14 +644,11 @@ theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
     | exact ⟨rfl, ⟨.frozen, 0, 2, true, 0⟩, Owned.handles, rfl, rfl, rfl, rfl, by
         change some (Held.owned .unit) ≠ none
         simp⟩
-    | exact release_resources (p := A) (v := .handle obj) (record := ⟨.frozen, 2, 0, true, 0⟩)
-        rfl rfl (.inl rfl)
-    | exact release_resources (p := H) (v := .handle obj) (record := ⟨.frozen, 2, 0, true, 0⟩)
-        rfl rfl (.inl rfl)
-    | exact release_resources (p := H) (v := .handle obj) (record := ⟨.frozen, 1, 1, true, 0⟩)
-        rfl rfl (.inl rfl)
-    | exact release_resources (p := frozen) (v := .unit) (record := ⟨.frozen, 0, 2, false, 0⟩)
-        rfl rfl (.inr (by change some (Held.owned .unit) ≠ none; simp))
+    | exact release_resources (p := A) (record := ⟨.frozen, 2, 0, true, 0⟩) rfl (.inl rfl)
+    | exact release_resources (p := H) (record := ⟨.frozen, 2, 0, true, 0⟩) rfl (.inl rfl)
+    | exact release_resources (p := H) (record := ⟨.frozen, 1, 1, true, 0⟩) rfl (.inl rfl)
+    | exact release_resources (p := frozen) (record := ⟨.frozen, 0, 2, false, 0⟩)
+        rfl (.inr (by change some (Held.owned .unit) ≠ none; simp))
 
 theorem coverage_before : CoveredIn view den dead := covered rfl rfl
 theorem coverage_after : CoveredIn view den consumed := covered rfl rfl
@@ -1093,5 +1090,25 @@ theorem refutes_transfer : ¬ MemberStepTransfers := by
 #print axioms beforeFacts
 #print axioms afterFacts
 #print axioms refutes_transfer
+
+/-- At the same isolated point the actual consumption has changed only
+the root of the object whose life has ended. -/
+theorem afterPosition : MemberPosition code env consumed Y yKey yClean launched releasedH := by
+  refine ⟨candidate.1, soloRelease, rfl, rfl, fun _ _ => rfl, yReleased, rfl, afterControl, ?_⟩
+  intro p kept outside
+  have before := beforeAgreement p (fun u w s path step rest =>
+    outside u w s path step (rest.tail committed))
+  have other : p.root ≠ frozen.root := by
+    intro eq
+    obtain ⟨r, path⟩ := p
+    change r = frozen.root at eq
+    subst r
+    have stillLive : (consumed.obj? obj).all Obj.live = true := kept.1
+    cases stillLive
+  have same : PlaceAgrees consumed.store dead.store p :=
+    same_root rfl (Store.root?_setRoot_ne dead.store frozen.root p.root none other)
+  exact ⟨same.1.trans before.1, fun q h => (same.2 q h).trans (before.2 q h)⟩
+
+#print axioms afterPosition
 
 end Probe.MemberTransfer
