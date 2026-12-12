@@ -1,0 +1,207 @@
+import Fixtures.MemberSteps
+
+/-! # Where references, handles and accumulation copies come from
+
+Run the same launch first alone and then with the intervening steps.
+Check the source of a place independently of the eventual failed step.
+-/
+
+namespace Probe.MemberOrigins
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas Probe.MemberSteps
+
+/-! ## A started context reaches the starter's binding -/
+
+def outerC := v ([], 0) "C"
+
+inductive SourceRow where
+  | bind | input | immediate | waiting | claim
+
+def introduce (how : SourceRow) (a : ActId) : Row Pt :=
+  let r := v a "r"
+  match how with
+  | .bind => .write r (.ref outerC) (.finish (.goto (1, 1)))
+  | .input => .finish (.input r (1, 1))
+  | .immediate => .finish (.hostNow r (1, 1))
+  | .waiting => .finish (.host r (1, 1))
+  | .claim => .write r (.owned (u8 0))
+      (.claim r (fun _ => some (.ref outerC)) fun _ => .finish (.goto (1, 1)))
+
+def outsideWrite (how : SourceRow) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun a => .finish (.overlap [((2, 0), [("r", .ref (v a "C"))]), ((3, 0), [])] [] (0, 3)),
+    fun _ => .finish (.join (0, 4)), fun _ => .finish (.ret none) ],
+  [ introduce how, fun a => writeThrough a (.owned (u8 1)) (1, 2), fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .read p fun w =>
+        if heldSame (some w) (some (.owned (u8 0))) then .finish (.ret none)
+        else .outside "outside write"
+      | _ => .outside "missing reference" ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def readerSites := oneSite [{ accesses := [rd ["C"]] }, { accesses := [] }]
+
+def supplied : Env := { takeAll with inputs :=
+  { inputValue := fun _ _ => .ref outerC, hostOutcome := fun _ _ => .ref outerC } }
+
+def beforeSource (how : SourceRow) : List StrandId :=
+  [[], [], []] ++ match how with
+    | .waiting => [[0]]
+    | _ => []
+
+def changedByContext (how : SourceRow) : Bool :=
+  let c := outsideWrite how
+  let sched := beforeSource how
+  let stop := sched ++ [[0], [0]]
+  (afterSteps c supplied sched).any fun m =>
+    (stepBy c supplied.solo m [1]).isSome &&
+    (stepBy c supplied m [0]).any fun n =>
+      !referencesStayB n && rowsStayLocalAt c supplied n &&
+      (afterSteps c supplied stop).any fun last =>
+        coveredInB readerSites last && heldSame (last.store.get? outerC) (some (.owned (u8 1))) &&
+        failsAt c supplied stop [1] "outside write"
+
+def sourceAccepted (how : SourceRow) : Bool :=
+  (afterSteps (outsideWrite how) supplied (beforeSource how)).any
+    (rowsStayLocalAt (outsideWrite how) supplied)
+
+#guard (readerSites.view [] 0).permits pathJudges
+#guard obligationsSoundB pathJudges readerSites (outsideWrite .bind) supplied 2
+#guard [SourceRow.bind, .input, .immediate, .waiting, .claim].all changedByContext
+#guard !sourceAccepted .bind
+#guard !sourceAccepted .input
+#guard !sourceAccepted .immediate
+#guard !sourceAccepted .waiting
+#guard !sourceAccepted .claim
+
+/-- A reference already received may be copied and used in the same row. -/
+def forwarded : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("p", .ref (v a "C"))]), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "p") fun h =>
+      .write (v a "r") h (writeThrough a (.owned (u8 1)) (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+#guard (afterSteps forwarded takeAll [[], []]).any fun m =>
+  rowsStayLocalAt forwarded takeAll m && (stepBy forwarded takeAll m [0]).any fun n =>
+    heldSame (n.store.get? outerC) (some (.owned (u8 1)))
+#guard obligationsSoundB pathJudges (oneSite [unresolvedWrite, { accesses := [] }]) forwarded takeAll 1
+
+/-! ## A share needs the handle it names -/
+
+def useHandle (readHandle frozen : Bool) (a : ActId) : Row Pt :=
+  let useIt := fun o => if frozen then
+      Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+    else .finish (.share o (v a "h") (2, 1))
+  if readHandle then
+    .read (v a "r") fun h =>
+      match h with
+      | .ref p => .read p (handleOf useIt)
+      | _ => .outside "missing handle reference"
+  else useIt ([], 0)
+
+def lastHandle (readHandle frozen : Bool) : Script := ⟨[
+  [ fun a => .finish (.create (if frozen then .frozen else .shared) Owned.handles (u8 7) (v a "p") (0, 1)),
+    fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "p"))]),
+      ((2, 0), [("r", .ref (v a "p"))])] [] (0, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      match h with
+      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 1))
+      | _ => .outside "missing release reference",
+    fun _ => .finish (.ret none) ],
+  [ useHandle readHandle frozen,
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (2, 2)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def unlisted := oneSite [unresolvedWrite, { accesses := [] }]
+def handleRow (readHandle frozen : Bool) : Bool :=
+  let c := lastHandle readHandle frozen
+  (afterSteps c takeAll [[], []]).any fun m =>
+    (m.strand? [1]).any (soloLocations c takeAll.solo m)
+
+#guard (unlisted.view [] 0).permits pathJudges
+#guard !(pathJudges).runPermits [unresolvedWrite, { accesses := [rd ["p"]] }]
+#guard (afterSteps (lastHandle false false) takeAll [[], []]).any fun m =>
+  (stepBy (lastHandle false false) takeAll.solo m [1]).any fun n =>
+    (n.obj? ([], 0)).any (·.handles == 2) && memberCoveredB unlisted n [1] ⟨[], 0, 1, true⟩
+#guard (afterSteps (lastHandle false false) takeAll [[], [], [0], [0]]).any fun m =>
+  (m.obj? ([], 0)).any (·.handles == 0) && handlesCountedAt m && coveredInB unlisted m
+#guard failsAt (lastHandle false false) takeAll [[], [], [0], [0]] [1]
+  "a share of an object every handle of which has ended"
+#guard !obligationsSoundB pathJudges unlisted (lastHandle false false) takeAll 1
+#guard !handleRow false false
+#guard !handleRow false true
+#guard handleRow true false && handleRow true true
+#guard !obligationsSoundB pathJudges unlisted (lastHandle true false) takeAll 1
+
+/-! ## A private mark copy has no program name -/
+
+inductive MarkBody where
+  | parameter | direct | redirect | untouched
+
+def markSite (body : MarkBody) (a : ActId) : Row Pt :=
+  let args := match body with
+    | .parameter => [("%copy0", Held.owned (u8 0))]
+    | _ => [("r", Held.ref (v a "C"))]
+  .finish (.overlap [((3, 0), args), ((2, 0), [])]
+    [{ cell := v a "C", family := .mark (u8 1) }] (1, 1))
+
+def markCode (body : MarkBody) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 0))]), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret none) ],
+  [ markSite body, fun a => .read (v a "C") fun h =>
+      let expected := match body with
+        | .redirect => 1
+        | _ => 0
+      if heldSame (some h) (some (.owned (u8 expected))) then .finish (.ret none)
+      else .outside "unexpected mark" ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun a => match body with
+    | .direct => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.goto (3, 1)))
+    | .redirect => writeThrough a (.owned (u8 1)) (3, 1)
+    | _ => .finish (.ret none),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+def marks : Sites :=
+  { view := fun o _ =>
+      if o == [0] then .run [{ accesses := [{ use := .markWrite 0 "one" true, place := some ["C"] }] },
+        { accesses := [] }]
+      else .run two,
+    place := fun o _ _ q => if o == [0] && q == ["C"] then some (v ([0], 0) "C") else none }
+
+def markedAfter (body : MarkBody) (child : List StrandId) : Bool :=
+  let c := markCode body
+  let sched := [[], [0]] ++ child ++ [[0, 1], [0]]
+  (afterSteps c takeAll sched).any fun m =>
+    heldSame (m.store.get? (v ([0], 0) "C")) (some (.owned (u8 1))) && coveredInB marks m &&
+    failsAt c takeAll sched [0] "unexpected mark"
+
+def markSolo (body : MarkBody) : Bool :=
+  let c := markCode body
+  (afterSteps c takeAll [[]]).any fun m =>
+    (alone c takeAll.solo [0] 6 m).any fun n =>
+      (n.strand? [0]).any (·.completed) &&
+      heldSame (n.store.get? (v ([0], 0) "C")) (some (.owned (u8 0)))
+
+#guard (marks.view [] 0).permits pathJudges && (marks.view [0] 0).permits pathJudges
+#guard markSolo .parameter && markedAfter .parameter [[0, 0]]
+#guard markSolo .direct && markedAfter .direct [[0, 0], [0, 0]]
+#guard (afterSteps (markCode .parameter) takeAll [[], [0]]).any fun m =>
+  heldSame (m.store.get? (copyPlace ([0, 0], 0) 0)) (some (.owned (u8 0)))
+#guard twoStarts (markCode .direct) [[], [0]] [0, 0] (.mark (u8 1)) (some (.owned (u8 0)))
+#guard !obligationsSoundB pathJudges marks (markCode .parameter) takeAll 1
+#guard !obligationsSoundB pathJudges marks (markCode .direct) takeAll 1
+#guard obligationsSoundB pathJudges marks (markCode .redirect) takeAll 1
+#guard obligationsSoundB pathJudges marks (markCode .untouched) takeAll 1
+
+end Probe.MemberOrigins

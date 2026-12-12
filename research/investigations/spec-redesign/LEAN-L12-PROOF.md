@@ -453,6 +453,26 @@ to establish that the concrete reads and writes succeed. #1035 carries
 the comparison across the intervening steps. Neither a successful solo
 access to the target nor a successful join is a premise.
 
+### Checking the origins of references, handles and copies
+
+Can an intervening context, an implicit handle argument or a program
+binding at a copy's name invalidate the local comparison?
+`proof/Fixtures/MemberOrigins.lean` checks the following on the machine.
+
+* Give a context no arguments. After the launch let it bind a reference
+  to the starter's C and write through it. Try the binding by a row,
+  an input, both host controls and a claim. Check locality at the step
+  that introduces the reference and compare forwarding a genuine parameter.
+* Let one member release the last handle and another share by object id
+  alone. Compare with reading the handle through a reference. Check the
+  corresponding selection for a frozen read.
+* Run a nested mark in order and overlapped. Try a parameter named
+  `%copy0` and a direct write to that name. Compare an untouched cell and
+  a write to the actual target that the machine redirects.
+
+Discard a proposed instance if its current premises fail, its launch is
+unavailable or its named failure cannot be reached.
+
 ### The local simulation for the member statement
 
 The interfaces and the composition are in Lean. The four component
