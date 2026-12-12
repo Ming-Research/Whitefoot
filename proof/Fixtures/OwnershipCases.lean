@@ -283,7 +283,7 @@ def pagedRangeBound : Case where
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
     { params := [("p", "Paged<u64>", .ref), ("lo", "u64", .own), ("hi", "u64", .own)],
-      locals := [("run", "Paged<u64>", .ref), ("n", "u64", .own)],
+      locals := [("run", "Run<u64>", .ref), ("n", "u64", .own)],
       syms := [(100, "lo"), (101, "hi")],
       nodes := [
         nd [.formRange "run" (via "p") 100 101] [1],

@@ -4529,6 +4529,101 @@ def popResult (t : T) (v : Owned) (occupied : Bool) : Bool :=
 #guard !callsTyped tripleCells [popBody "Slots<u64>" (at_ "w" [.deref])]
 #guard !callsTyped tripleCells [popBody "Paged<u64>" (at_ "w" [.page "Paged<u64>" 0])]
 
+/-! ## Descriptors reached through a reference [TYPE-7, REF-4] -/
+
+def firstPage : RPlace T := at_ "w" [.page "Paged<u64>" 0]
+
+/-- Bind either the storage or its first page, then use the binding. -/
+def pageLocal (p : RPlace T) (t : T) (useRef : Ev T) : Lowered :=
+  { prog := [{
+      locals := [("w", "Paged<u64>", .own), ("r", t, .ref), ("x", "u64", .own)]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.formRef "r" p] [2],
+        nd [useRef] [3],
+        nd [.scopeExit [["w", "r", "x"]]] [4],
+        nd [retStatus 0] []] }] }
+
+def pageAgain : Ev T := .read (via "r" [.page "Paged<u64>" 0, .index "Range<u64>" 0])
+def pageTake : Ev T := .pop (via "r") "x"
+
+/-- Inspect the binding and its next use. Both formations refer to the
+same storage. Only the whole storage supports another page or a take. -/
+def pageUse (whole : Bool) (e : Ev T) : Bool :=
+  let L := pageLocal (if whole then B "w" else firstPage) "Paged<u64>" e
+  match L.prog[0]?, stepAt L (0, 2) with
+  | some b, some (m, f, res) =>
+    let w := Place.binding f.act "w"
+    let q := w.below [Layout.slots, 0]
+    let sel := fun s => resolvePlace cells b id m.store f.act (via "r" [s])
+    m.store.holds q &&
+      match resolvePlace cells b id m.store f.act (via "r"), res with
+      | some (.one p), .ok .. => whole && p == w
+      | some (.elems p es), .stuck _ => !whole && p == w && es == [q] &&
+        (sel (.page "Paged<u64>" 0)).isNone && (sel (.part "Paged<u64>" .last)).isNone
+      | _, _ => false
+  | _, _ => false
+
+#guard pageUse true pageAgain && pageUse true pageTake
+#guard pageUse false pageAgain && pageUse false pageTake
+#guard callsTyped cells (pageLocal (B "w") "Paged<u64>" pageAgain).prog
+#guard callsTyped cells (pageLocal (B "w") "Paged<u64>" pageTake).prog
+#guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
+#guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
+
+def pageElement := pageLocal firstPage "Range<u64>" (.read (via "r" [.index "Range<u64>" 0]))
+def pageSlice := pageLocal firstPage "Range<u64>" (.formRange "r" (via "r") 0 1)
+
+#guard callsTyped cells pageElement.prog && (stepAt pageElement (0, 2)).any fun
+  | (_, _, .ok ..) => true
+  | _ => false
+#guard callsTyped cells pageSlice.prog && rangeLenAfter pageSlice (0, 2) "r" == some 1
+#guard !callsTyped cells (pageLocal (B "w") "Paged<u64>" (.formRange "r" (via "r") 0 1)).prog
+#guard callsTyped cells pagedRangeBound.low.prog && refusedByRef4 cells pagedRangeBound.low
+
+def pageParam (t : T) : Body T :=
+  { params := [("r", t, .ref)], row := [⟨.reads, ⟨"r", []⟩⟩] }
+
+def pageCall (p : RPlace T) (t : T) : Bool :=
+  callsTyped cells [{ pagePathBody with nodes := [nd [.call 1 [.ref p] [] none false] []] }, pageParam t]
+
+#guard pageCall (B "w") "Paged<u64>" && pageCall firstPage "Range<u64>"
+#guard !pageCall firstPage "Paged<u64>"
+#guard !pageCall firstPage "Slots<u64>"
+#guard pageCall (at_ "w" [.range "Paged<u64>" 0 1]) "Run<u64>"
+#guard !pageCall (at_ "w" [.range "Paged<u64>" 0 1]) "Paged<u64>"
+
+def pageRoot : Place := ⟨.constant "W", []⟩
+def heldPage : Held := .range pageRoot [pageRoot.below [Layout.slots, 0]]
+
+def pageStore (h : Held) : Store :=
+  { roots := [(pageRoot.root, .owned (full [u 7])), (.binding oneAct "r", h),
+      (.binding oneAct (entryName "r"), h)]
+    acts := [oneAct] }
+
+-- Check the frame and entry target independently of formation.
+#guard heldFits cells (pageStore heldPage) [] (pageParam "Range<u64>") "r" heldPage
+#guard !heldFits cells (pageStore heldPage) [] (pageParam "Paged<u64>") "r" heldPage
+#guard entryTargetsFit cells (pageStore (.ref pageRoot)) (pageParam "Paged<u64>") oneAct []
+#guard entryTargetsFit cells (pageStore heldPage) (pageParam "Range<u64>") oneAct []
+#guard !entryTargetsFit cells (pageStore heldPage) (pageParam "Paged<u64>") oneAct []
+#guard !entryTargetsFit cells (pageStore (.range pageRoot [])) (pageParam "Slots<u64>") oneAct []
+#guard !entryTargetsFit { cells with window := fun _ => false } (pageStore heldPage)
+  (pageParam "Paged<u64>") oneAct []
+#guard !entryTargetsFit { segCells with window := fun _ => false } (pageStore heldPage)
+  (pageParam "Slots<u64>") oneAct []
+
+/-- A cover contains the storage and its page. Passing the covered
+reference still has to respect the parameter's kind. -/
+def coveredArg (t : T) (held arg : Held) : Bool :=
+  let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
+  let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
+  argsMatch c id (pageStore held) oneAct a [t] [.ref (via "r")] [arg]
+
+#guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
+#guard coveredArg "Range<u64>" heldPage heldPage
+#guard !coveredArg "Paged<u64>" (.ref pageRoot) heldPage
+
 /-- Reaching through an ordinary parameter binding uses its held reference.
 The internal entry target instead needs the parameter's row entry. -/
 def entrySlotBody : Body T := { params := [("r", "Range<u64>", .ref)] }
