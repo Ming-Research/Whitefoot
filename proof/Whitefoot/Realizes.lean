@@ -1182,18 +1182,23 @@ def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
     (p : RPlace Ty) : Option Sel :=
   resolveInRow (selStep tc val st) b st act p []
 
-/-- Check a range's upper bound before selecting its elements [REF-4].
-For a cover, the bound on the written base holds at row entry. An earlier
-binding in this row may already have shortened the source, in which case
-`List.take` alone would silently return fewer elements. -/
+/-- Check the bounds on the selection at formation [OP-4, REF-4]. A write
+or rebinding can shorten the source after row entry. A ring's slot map
+can wrap an out-of-bounds index, and `List.take` can truncate a range.
+For an index into captured elements, `selStep` already uses checked lookup. -/
 def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
     (s : StepR Ty) : Option Sel := do
-  if let .range _ _ hi := s then
+  match sel, s with
+  | .one _, .index _ i =>
+    let n ← sel.len? st
+    guard (val i < n)
+  | _, .range _ _ hi =>
     let n ← sel.len? st
     guard (val hi ≤ n)
+  | _, _ => pure ()
   selStep tc val st sel s
 
-/-- Which store gives the descriptor at this formation [REF-4]? The row
+/-- Which store gives the descriptor at this formation [OP-4, REF-4]? The row
 records the places of ordinary writes, without their values. Use the input
 if no earlier access changed the descriptor, or the output if no later one
 did. A row that writes it on both sides must split at a write. A segment

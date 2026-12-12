@@ -497,8 +497,10 @@ statements read of code:
     argument capture matches both a static location and the exact selection
     at the source read, including any earlier rebinding in the row
     (`resolveInRow`). A loop head's cover alone would allow every place
-    under its anchor without fixing a range's length. `formationStep`
-    checks each range end against the selection at that step [REF-4].
+    under its anchor without fixing a range's length or an index's bound.
+    `formationStep` checks each storage index [OP-4] and each range end
+    [REF-4] against the selection at that step. An index into a captured
+    range uses the checked list lookup in `selStep`.
     For storage, [the writes around the formation](#a-storage-exchange-and-a-slice-in-one-row)
     determine which store supplies the descriptor.
     Only a transfer may copy a reference the step read or consumed unchanged.
@@ -2157,6 +2159,25 @@ machine's exchange unchanged. A captured list of elements supplies its
 own length. An ordinary call or update ends its row and `argsMatch`
 already checks the actual selection in the output store.
 
+#### A ring index after an exchange
+
+In `indexAfterSwap`, the loop gives `s` the cover `a.**` and the run
+selects `a.0`. At node 4 the row exchanges `s^` with `b` before forming
+`z = &s^[1]`. The ring's `(len, head, cap)` changes from `(2, 0, 2)` to
+`(1, 1, 2)`. The entry bound holds and the entry slot is 1. After the
+exchange, `(head + 1) mod cap` gives slot 0. That place exists, but only
+slot 1 holds a value [WIN-1]. The raw binding can match the new slot and
+satisfy the cover while failing `heldFits` in `RowEventsAgree` and at
+the successor's entry.
+
+For a storage index, `formationStep` requires `i < len` [OP-4] in the
+same store that supplies the head and capacity to `selStep`. Index 0
+therefore selects the occupied slot 1. A second example starts with
+three elements and forms index 2 after the same exchange. That index
+wraps onto slot 1 too, so even checking that the slot holds a value
+would miss the failed bound. The check belongs to the realization of
+the formation. It adds no read to the machine row.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
@@ -3387,7 +3408,8 @@ argument and resume-edge corrections.
   receiving the storage instead of the page it holds.
   It also compares each reference with the selection in the store
   the row leaves, using `resolveInRow` with `formationStep` for
-  [the bound at formation](#a-slice-formed-after-shortening-a-covered-range)
+  [index bounds](#a-ring-index-after-an-exchange) and
+  [range bounds](#a-slice-formed-after-shortening-a-covered-range)
   and `Held.selects` for the place or the base and ordered slots.
   The call ends the node (`nodeFormed`), so that store
   includes any earlier rebinding. `programArgsApart` keeps arguments
