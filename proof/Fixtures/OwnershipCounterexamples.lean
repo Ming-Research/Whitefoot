@@ -4665,7 +4665,10 @@ def leftAtY (L : Lowered) (pt : Pt) : Bool :=
   match stepAt L pt with
   | some (_, f, .ok store _ ctl) =>
     let y := Place.binding f.act "y"
-    store.get? y == some (.owned (boxed (u 9))) && !ctl.releasedPlaces.any (·.root == y.root)
+    let boxAt := match store.get? y with
+      | some (.owned v) => v == boxed (u 9)
+      | _ => false
+    boxAt && !ctl.releasedPlaces.any (·.root == y.root)
   | _ => false
 
 #eval expectEq "the second header of the boxed loops"
