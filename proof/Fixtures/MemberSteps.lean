@@ -12,13 +12,37 @@ namespace Probe.MemberSteps
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.ConcurrencyLemmas
 
-/-- Test the execution premises on every prefix up to the exhibited machine,
+/-- Former cover, kept only to reproduce the failed implications. A private
+view could witness a non-owned access and an unresolved view bypassed
+the exclusion of other members' roots. -/
+def oldMemberCover (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
+  m.trace.toList.all fun e =>
+    match e.kind with
+    | .access a =>
+      !y.isPrefixOf e.origin || ownRootB y a.place.root ||
+        ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+          (!a.writes || u.use.writes) && pathCoversB S k u a.place &&
+          (u.place.isNone || m.members.all fun (z, l) =>
+             !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root)
+    | _ => true
+
+def oldCover (S : Sites) (m : Machine Pt) : Bool :=
+  m.members.all fun (y, k) => oldMemberCover S m y k
+
+/-- The former obligation kept the orders and checked only this view. -/
+def oldObligations (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat) : Bool :=
+  (machinesOf c env n).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
+    (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
+      J.obligations ((S.view k.origin k.site).member k.index) != .proved ||
+        (alone c env.inOrder y 30 m₀').all fun m₁ => !stuckB c env.inOrder m₁ y && oldMemberCover S m₁ y k
+
+/-- Test the former execution premises on every prefix up to the exhibited machine,
 including the cover at that machine even when it is not final. -/
 def prefixesOk (J : Judges Path') (S : Sites) (c : Script) (env : Env) (n : Nat) : Bool :=
   (machinesOf c env n).all (fun m =>
-    sitesFaithfulAt J S c m && rowsStayLocalAt c env m && handlesCountedAt m &&
-      cellsHoldAt c m && coveredInB S m) &&
-    obligationsSoundB J S c env n
+    siteChecks (fun _ _ _ _ => true) J S c m && rowsStayLocalAt c env m && handlesCountedAt m &&
+      cellsHoldAt c m && oldCover S m) &&
+    oldObligations J S c env n
 
 /-- The particular failed step, after the named successful steps. -/
 def failsAt (c : Script) (env : Env) (sched : List StrandId) (y : StrandId) (why : String) : Bool :=
@@ -69,6 +93,7 @@ def toJoin : List StrandId := [[], [1], [1, 0], [1, 0], [1, 1], [1, 1], [1]]
 #guard (afterSteps badSum takeAll toJoin).any fun m =>
   heldSame (m.store.get? (v ([1], 0) "C")) (some (.owned (u8 7)))
 #guard prefixesOk addJudge innerSites goodSum takeAll 7
+#guard obligationsSoundB addJudge innerSites goodSum takeAll 7
 #guard (afterSteps goodSum takeAll toJoin).any fun m => (stepBy goodSum takeAll m [1]).isSome
 #guard takenMembersDefined addJudge innerSites goodSum takeAll 7
 
@@ -126,7 +151,9 @@ def writers : Sites :=
       else .run [] }
 
 #guard (writers.view [] 0).permits pathJudges
-#guard premisesHold pathJudges writers twoWriters takeAll
+#guard prefixesOk pathJudges writers twoWriters takeAll 40
+#guard (explore twoWriters takeAll 80 (Machine.start twoWriters)).map
+  (fun ms => !ms.isEmpty && ms.all (oldCover writers)) == some true
 #guard !raceFree twoWriters takeAll
 
 -- With no view entries the pair judgment compares nothing. Both actual
@@ -179,7 +206,7 @@ def unresolvedGap : Sites :=
 #guard (unresolvedGap.view [] 0).permits pathJudges
 #guard (afterSteps ownGap takeAll [[], [0], [1]]).any fun m =>
   sitesFaithfulAt pathJudges unresolvedGap ownGap m && !coveredInB ownGapSites m &&
-    coveredInB unresolvedGap m && memberCoveredB unresolvedGap m [0] rootFirst
+    oldCover unresolvedGap m && oldMemberCover unresolvedGap m [0] rootFirst
 -- This is the same racing execution checked by ownGap. Only the view
 -- supplied to the two cover checks above has changed.
 
@@ -234,6 +261,7 @@ def keptSites := joinSites [unresolvedWrite, { accesses := [] }]
 
 #guard (keptSites.view [] 0).permits addJudge && (keptSites.view [0] 0).permits addJudge
 #guard prefixesOk addJudge keptSites keptTarget takeAll 7
+#guard obligationsSoundB addJudge keptSites keptTarget takeAll 7
 #guard (afterSteps keptTarget takeAll (readyJoin ++ [[0]])).any fun m =>
   heldSame (m.store.get? (v ([], 0) "C")) (some (.owned (u8 5))) &&
     coveredInB keptSites m && memberCoveredB keptSites m [0] rootFirst &&

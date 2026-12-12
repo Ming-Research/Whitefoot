@@ -54,32 +54,38 @@ def ownRootB (y : StrandId) : Root → Bool
   | .word (o, _) => y.isPrefixOf o
   | .constant _ => false
 
-/-- `CoveredIn` decided over the events of one machine. -/
-def coveredInB (S : Sites) (m : Machine Pt) : Bool :=
+/-- The view's path covers the given concrete place, or is unresolved. -/
+def pathCoversB (S : Sites) (k : MemberKey) (u : FootAccess Path') (p : Place) : Bool :=
+  match u.place with
+  | none => true
+  | some q => (S.place k.origin k.site k.index q).any (·.covers p)
+
+/-- Both the execution and the solo checks use this form of `AccessCovered`. -/
+def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
+  ownRootB y a.place.root ||
+    (m.members.all fun (z, l) =>
+      !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
+    ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+      !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
+
+/-- Whether a member's view covers the accesses under its origin. -/
+def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
   m.trace.toList.all fun e =>
     match e.kind with
-    | .access a =>
-      m.members.all fun (y, k) =>
-        !y.isPrefixOf e.origin || ownRootB y a.place.root ||
-          ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-            (!a.writes || u.use.writes) &&
-              (match u.place with
-               | none => true
-               | some q =>
-                 match S.place k.origin k.site k.index q with
-                 | some x =>
-                   x.covers a.place &&
-                     m.members.all fun (y', k') =>
-                       !(k'.origin == k.origin && k'.site == k.site) || !ownRootB y' x.root
-                 | none => false)
+    | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a
     | _ => true
+
+/-- `CoveredIn` decided over the events of one machine. -/
+def coveredInB (S : Sites) (m : Machine Pt) : Bool :=
+  m.members.all fun (y, k) => memberCoveredB S m y k
 
 /-- `SitesFaithfulIn` at one machine: at each strand's site, (1) the code
 lists the cells the view accumulates, with families of the same kind, each at
 the place the view's uses of it stand for; and (2) at each waiting step, every
 member the strand executes for has a view that may wait. Members are tried by
 their place below 8, more than any script has. -/
-def sitesFaithfulAt (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
+def siteChecks (fits : StrandId → Nat → SiteView Path' → Nat → Bool)
+    (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
@@ -88,8 +94,9 @@ def sitesFaithfulAt (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt)
         let n := (m.counts f.origin).sites
         let sv := S.view f.origin n
         (match ctl with
-         | .overlap _ cells _ =>
-           (List.range (cells.length + 4)).all
+         | .overlap members cells _ =>
+           fits f.origin n sv members.length &&
+             (List.range (cells.length + 4)).all
                (fun i => (sv.acc J i).isSome == decide (i < cells.length)) &&
              (List.range cells.length).all fun i =>
                match cells[i]? with
@@ -114,6 +121,13 @@ def sitesFaithfulAt (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt)
       | .stuck _ => true
     | _, _, _ => true
 
+/-- Check the statement correspondence under the actual choice. -/
+def sitesAtChoice (env : Env) :=
+  siteChecks fun o n sv count => sv.fitsLaunch (env.overlap o n) count
+
+/-- A site considered for overlap, including the partner condition. -/
+def sitesFaithfulAt := sitesAtChoice takeAll
+
 /-- Whether place `p` is one a frame of activation `act` may name, its
 references read in `stores` (`LocalTo`). -/
 def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Bool :=
@@ -126,26 +140,31 @@ def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)
          | _ => false) && h.places.any (·.covers p)
   | _ => true
 
+/-- Locations selected by a successful row of this strand. -/
+def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
+  match st.mode, st.pending, st.frames with
+  | .run, [], f :: _ =>
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | .ok s' evs ctl =>
+      !(stepBy c env m st.id).isSome ||
+        (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
+          (localB [m.store, s'] f.act st.reach.redirect)
+    | .stuck _ => true
+  | _, _, _ => true
+
 /-- `RowsStayLocalIn` at one machine: each row step the inputs allow names
 only places its frame may name, and so does each guard's test where its
 strand evaluates it. -/
 def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
-    | .run, [], f :: _ =>
-      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-      | .ok s' evs ctl =>
-        !(stepBy c env m st.id).isSome ||
-          (RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places).all
-            (localB [m.store, s'] f.act st.reach.redirect)
-      | .stuck _ => true
     | .atomic o h seen _, _, f :: _ =>
       if seen.length == h.words.length then
         match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
         | .ok (_, reads) => reads.all fun r => localB [m.store] f.act st.reach.redirect r.place
         | .error _ => true
       else true
-    | _, _, _ => true
+    | _, _, _ => rowLocalB c env m st
 
 /-- `HandlesCountedIn` at one machine. -/
 def handlesCountedAt (m : Machine Pt) : Bool :=
@@ -172,7 +191,7 @@ execution of `c` under `env` passes through, and `CoveredIn` at every final,
 of which there is one at least. -/
 def premisesHold (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all (fun m =>
-      sitesFaithfulAt J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m) &&
+      sitesAtChoice env J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m) &&
     ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB S)) == some true
 
 /-- The premises that read no view, where a script has no site. -/
