@@ -358,7 +358,7 @@ NonCompletingIteration L12 open
 
 # Taken members (#1031). Each part reads the others through their statements.
 # #1118 ConcurrencyProof/MemberPlaceFrame.lean
-MemberPlaceFrame L12 open
+MemberPlaceFrame L12 proved memberPlaceFrame
 # #1119 ConcurrencyProof/MemberLineage.lean
 MemberLineage L12 open
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
