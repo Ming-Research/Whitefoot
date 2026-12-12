@@ -3714,4 +3714,42 @@ def repeatedRangeSlot : Lowered :=
 #eval expectEq "repeatedRangeSlot's first unrealized step" (firstUnrealized repeatedRangeSlot)
   (some "function 0 node 4: what it leaves")
 
+/-! ### Passing a ring element with a subscript of a different storage type
+
+Both calls pass index 0 below length 1. Only the ring's slot map accounts
+for the head at slot 1 [WIN-1]. The callee reads the selected element. -/
+
+def ringArg (storageTy : T) : Lowered :=
+  { prog := [{
+      locals := [("w", "Ring<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit ringHeadOne))] [1],
+        nd [.call 1 [.ref (at_ "w" [.index storageTy 0])] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
+
+/-- Check the parameter's actual target on entry and whether it holds a value. -/
+def ringArgAt (L : Lowered) (slot : Nat) (full : Bool) : Bool :=
+  match stepAt L (1, 0) with
+  | some (m, f, _) =>
+    let q := (Place.binding ([], 0) "w").below [Layout.slots, slot]
+    heldTargets m.store (.binding f.act "p") == [q] && m.store.holds q == full
+  | none => false
+
+#guard premisesHold (ringArg "Ring<u64>")
+#guard ringArgAt (ringArg "Ring<u64>") 1 true
+#guard realizedThroughout (checkRun (ringArg "Ring<u64>"))
+#guard ((checkRun (ringArg "Ring<u64>")).of "FrameAgrees").isEmpty
+#guard (checkRun (ringArg "Ring<u64>")).exit == some 0
+
+#guard judgedPremisesHold (ringArg "Slots<u64>")
+#guard ringArgAt (ringArg "Slots<u64>") 0 false
+#guard realizedThroughout (checkRun (ringArg "Slots<u64>"))
+#guard (checkRun (ringArg "Slots<u64>")).stuck (ringArg "Slots<u64>")
+#eval expectEq "ringArg's frame disagreement" ((checkRun (ringArg "Slots<u64>")).of "FrameAgrees")
+  ["function 1 node 0"]
+#eval expectEq "ringArg's missing premises" (premisesMissed (ringArg "Slots<u64>")) ["callsTyped"]
+
 end OwnCounter
