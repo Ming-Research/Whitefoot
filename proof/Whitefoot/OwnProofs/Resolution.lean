@@ -41,7 +41,8 @@ theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name
   | cons h hs ih =>
     by_cases he : h.name = x
     · simpa [Valid, List.find?, hn, he] using hv h
-    · simpa [Valid, List.find?, hn, he] using ih
+    · have hne : (h.name == x) = false := by simp [he]
+      simpa only [Valid, List.map_cons, List.find?, hn, hne] using ih
 
 variable [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
 
@@ -138,7 +139,7 @@ theorem holder_extend (c : Ctx Ty) (p : RPlace Ty) (ss : List (StepR Ty)) (hd : 
 
 theorem owner_extend (c : Ctx Ty) (p : RPlace Ty) (ss : List (StepR Ty)) (hd : .deref ∉ ss) :
     ownRoot c (p.extend ss) = ownRoot c p := by
-  simp [ownRoot, RPlace.extend, List.contains_append, hd]
+  simp [ownRoot, RPlace.extend, hd]
 
 theorem Ready.subst (h : Ready c a p) (path : RowPath) : Ready c a (path.subst p) := by
   have hd : .deref ∉ path.steps.map (RowStep.toStepR (Ty := Ty)) := by
@@ -307,8 +308,11 @@ theorem call_ready {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option St
     | own l => cases l <;> exact he
 
 theorem source {src : Src Ty} (h : (useLeaves c a src.leaves).2 = []) (hp : p ∈ src.places) :
-    placeReady c a p :=
-  ((leaves c a src.leaves).2 h p hp).place
+    placeReady c a p := by
+  obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp hp
+  apply Ready.place
+  apply (leaves c a src.leaves).2 h p
+  exact List.mem_filterMap.mpr ⟨l, hl, by cases l <;> exact he⟩
 
 theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
     (useLeaves c a src.leaves).2 = [] ∧ placeReady c a p := by
@@ -325,8 +329,8 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
       · simp at h
       · rename_i ht
         exact ⟨he, by simp [ht], h⟩
-      · rename_i ht
-        exact ⟨he, by simp [ht], h⟩
+      · rename_i notRejected _
+        exact ⟨he, notRejected, h⟩
   refine ⟨hok.2.2, hs.back_place ?_⟩
   constructor
   · intro x hx
@@ -369,7 +373,7 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     simp only [evStep] at h
     split at h <;> try contradiction
     rename_i hx hy
-    simp only [Ev.places, List.mem_cons, List.mem_singleton] at hp
+    simp [Ev.places] at hp
     rcases hp with rfl | rfl
     · exact (access hx).place
     · exact (access hy).place
@@ -409,7 +413,7 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     | use q sp =>
       obtain rfl := List.mem_singleton.mp hp
       simp only [evStep, List.append_eq_nil_iff] at h
-      have hh := (leaf c (a, []) (.use q sp)).2 (by simpa [leafStep] using h.1)
+      have hh := (leaf c (a, []) (.use p sp)).2 (by simpa [leafStep] using h.1)
       exact (hh.2 _ rfl).place
   | call f args ws d tail =>
     cases hb : prog[f]? with
@@ -489,7 +493,7 @@ theorem param_find (ps rest : List (String × Ty × BindMode)) (x : String) (t :
     obtain ⟨hne, htail⟩ := List.nodup_cons.mp hn
     rcases List.mem_cons.mp hm with he | he
     · subst p
-      simp [List.find?]
+      simp
     · have hx : p.1 ≠ x := by
         intro heq
         exact hne (List.mem_map.mpr ⟨_, he, heq.symm⟩)
@@ -761,7 +765,7 @@ theorem covered_fold (tc : TypeCells Ty) (v : Valuation) (store : Store) (ts : L
             subst y
             obtain ⟨w, hw⟩ := ho q hy
             simp [ovStep, selStep, hw]
-          · exact ov_deref_deep hq
+          · exact ov_deref_deep (tc := tc) (val := v) (st := store) hq
     rw [he]
     exact h
   · intro q hq
