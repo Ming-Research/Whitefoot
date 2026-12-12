@@ -135,14 +135,23 @@ def rAt (k : Int) : Term := .index (.deref (.name "r")) (.lit 64 false k)
 
 -- A write of an element keeps both references valid; a write of the whole of
 -- `a`, a proper prefix of every selected place, ends them [REF-2].
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 1, false⟩]) (rAt 1) == some 20
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 2, false⟩]) (.deref (.name "p")) == some 30
-#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (rAt 1) == none
-#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (.deref (.name "p")) == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 1 }]) (rAt 1) == some 20
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 2 }]) (.deref (.name "p")) == some 30
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := ⟨relRoot "a", []⟩ }]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := ⟨relRoot "a", []⟩ }]) (.deref (.name "p")) == none
 
 -- A consumption of `a`, a prefix of every selected place, ends them too.
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (rAt 1) == none
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) (.deref (.name "p")) == none
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) (.deref (.name "p")) == none
+
+/-- At the exact target of `p`, an ordinary consumption ends validity
+and the take of an in-place update preserves it [REF-2, OP-12]. -/
+def pValidAfterTake (mark : Bool) : Bool :=
+  let a : Access := { kind := .consume, place := elemOf 2, updateTarget := mark }
+  refValid (relFrame [.access a]).history (relRoot "p")
+
+#guard !pValidAfterTake false
+#guard pValidAfterTake true
 
 /-- The `len` of the empty range `e`. -/
 def eLen : Term := .measure (.deref (.name "e")) "len"
@@ -152,9 +161,9 @@ def eLen : Term := .measure (.deref (.name "e")) "len"
 -- root leaving scope, ends it; a write of an element of `a` is below its
 -- base, a content write, and ends nothing [REF-2].
 #guard evalInt relSetting (relFrame []) eLen == some 0
-#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 0, false⟩]) eLen == some 0
-#guard evalInt relSetting (relFrame [.access ⟨.consume, relA, false⟩]) eLen == none
-#guard evalInt relSetting (relFrame [.access ⟨.write, relA, false⟩]) eLen == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := elemOf 0 }]) eLen == some 0
+#guard evalInt relSetting (relFrame [.access { kind := .consume, place := relA }]) eLen == none
+#guard evalInt relSetting (relFrame [.access { kind := .write, place := relA }]) eLen == none
 #guard evalInt relSetting (relFrame [.scopeEnd [relRoot "a"]]) eLen == none
 
 -- The holder's leaving scope ends its reference and no other.
