@@ -159,7 +159,7 @@ CoverSound L4 proved coverSound
 ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
 WindowPartsSound L4 proved windowPartsSound
 
-# #816 OwnProofs/Static.lean
+# #916 OwnProofs/Static.lean
 HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
@@ -361,9 +361,9 @@ ResultsInResultType L5 proved resultsInResultType
 NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
-RoundIsRounding L5 open
-IntToFloatDerivedDomainSound L5 open
-FloatConversionOutsideDomainFinite L5 open
+RoundIsRounding L5 proved roundIsRounding
+IntToFloatDerivedDomainSound L5 proved intToFloatDerivedDomainSound
+FloatConversionOutsideDomainFinite L5 proved floatConversionOutsideDomainFinite
 
 # #860 OpProof/Accumulate.lean
 AccumulationIdentityBool L5 proved accumulationIdentityBool
