@@ -992,22 +992,47 @@ theorem Checked.step {e : Ev Ty} (h : Checked c evs) (he : e ∈ evs) (hg : Join
 theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input) {x : String} {ls : List (Loc Ty)}
-    (hb : boundTargets c x input evs = some ls) : Paths OffState ls := by
-  induction evs generalizing input with
+omit [DecidableEq Ty] in
+theorem formed_root {e : Ev Ty} {p : RPlace Ty} {x : String}
+    (h : FormationRoot OffState e) (hp : e.formedPlace c x = some p) : OffState p.root := by
+  cases e <;> simp only [Ev.formedPlace] at hp <;> try contradiction
+  case formRef =>
+    split at hp
+    · cases hp
+      exact h
+    · contradiction
+  case formRange =>
+    split at hp
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hp
+      exact h
+    · contradiction
+  case selectRef =>
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hp
+    exact h
+
+/-- The source and the static state at this particular formation of `x`
+exclude state roots, even if the row binds `x` again. -/
+theorem Checked.formation (h : Checked c evs) (hg : Joins.Good OffState input)
+    {x : String} {sa : AState Ty} {p : RPlace Ty} {i : Nat}
+    (hb : formationAt? c x input evs i = some (sa, p)) :
+    Joins.Good OffState sa ∧ OffState p.root := by
+  induction evs generalizing input i with
   | nil => cases hb
   | cons e es ih =>
     have hg' := h.step List.mem_cons_self hg
-    simp only [boundTargets] at hb
-    split at hb
-    · rename_i ys hy
-      cases hb
-      exact ih h.rest hg' hy
-    · split at hb
-      · obtain ⟨g, he, eq⟩ := Option.map_eq_some_iff.mp hb
-        rw [← eq]
-        exact hg'.holders.paths g (List.mem_of_find?_eq_some he)
-      · cases hb
+    cases he : e.formedPlace c x with
+    | none =>
+      simp only [formationAt?, he] at hb
+      exact ih h.rest hg' hb
+    | some q =>
+      cases i with
+      | zero =>
+        simp only [formationAt?, he, Option.some.injEq, Prod.mk.injEq] at hb
+        obtain ⟨rfl, rfl⟩ := hb
+        exact ⟨hg, formed_root (h e List.mem_cons_self).1.2 he⟩
+      | succ i =>
+        simp only [formationAt?, he] at hb
+        exact ih h.rest hg' hb
 
 theorem Checked.tail (h : Checked c evs) (hg : Joins.Good OffState input) {sa : AState Ty}
     (ht : tailCallArgs c input evs = some (sa, args)) : Joins.Good OffState sa ∧ ArgRoots args := by
@@ -1023,6 +1048,22 @@ theorem Checked.tail (h : Checked c evs) (hg : Joins.Good OffState input) {sa : 
     · simp only [tailCallArgs, Option.some.injEq, Prod.mk.injEq] at ht
       obtain ⟨rfl, rfl⟩ := ht
       exact ⟨hg, here⟩
+
+theorem Checked.capture (h : Checked c evs) (hg : Joins.Good OffState input)
+    {x : String} {sa : AState Ty} {p : RPlace Ty}
+    (hb : capturedRef? c input evs x = some (sa, p)) :
+    Joins.Good OffState sa ∧ OffState p.root := by
+  simp only [capturedRef?, Option.bind_eq_bind] at hb
+  obtain ⟨_, _, call⟩ := Option.bind_eq_some_iff.mp hb
+  obtain ⟨⟨s, as⟩, ht, index⟩ := Option.bind_eq_some_iff.mp call
+  obtain ⟨i, _, read⟩ := Option.bind_eq_some_iff.mp index
+  obtain ⟨arg, hp, eq⟩ := Option.bind_eq_some_iff.mp read
+  cases arg with
+  | own => cases eq
+  | ref q =>
+    cases eq
+    have hs := h.tail hg ht
+    exact ⟨hs.1, hs.2 _ (List.mem_of_getElem? hp)⟩
 
 omit [DecidableEq Ty] in
 theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast ++ [e] := by
@@ -1042,33 +1083,25 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
   exact h.step (by rw [eq]; exact List.mem_append_left _ hx) ha
 
 theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
-    {accs : List Access} {r : Root}
-    (hm : refBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
+    {accs : List Access} {earlier : List RowEvent} {r : Root}
+    (hm : refBindMatches c val u act input evs accs earlier r ts base = true) : Away o ts base := by
   cases r <;> simp only [refBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
   split at hs
-  · rename_i ls hb
-    obtain ⟨l, hl, ht⟩ := List.any_eq_true.mp hs
-    exact h.location (by rw [known_root]; exact (hc.bound hg hb l hl).2) ht
-  · rcases Bool.or_eq_true_iff.mp hs with tail | copied
-    · split at tail
-      · rename_i sa as he
-        obtain ⟨g, hr⟩ := hc.tail hg he
-        obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
-        have hi := (Bool.and_eq_true_iff.mp hit).2
-        split at hi
-        · rename_i p hp
-          exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
-        · contradiction
-      · contradiction
-    · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
-      have hi := (Bool.and_eq_true_iff.mp hit).2
-      split at hi
-      · rename_i x hx
-        simp only [Bool.and_eq_true, beq_iff_eq] at hi
-        rw [← hi.2]
-        exact h.at_place hx ts hi.1
-      · contradiction
+  · rename_i sa p hb
+    have src : Joins.Good OffState sa ∧ OffState p.root := by
+      split at hb
+      · exact hc.capture hg hb
+      · exact hc.formation hg hb
+    exact h.argument src.2 src.1 (Bool.and_eq_true_iff.mp hs).1
+  · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hs).2
+    have hi := (Bool.and_eq_true_iff.mp hit).2
+    split at hi
+    · rename_i x hx
+      simp only [Bool.and_eq_true, beq_iff_eq] at hi
+      rw [← hi.2]
+      exact h.at_place hx ts hi.1
+    · contradiction
 
 theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (ha : ArgRoots args)
     {tys : List Ty} {xs : List Held} (hm : argsMatch c val u act input tys args xs = true) :
@@ -1194,7 +1227,8 @@ theorem origins {R : Realized C P Ty}
   intro e he
   cases e with
   | refBind r qs b =>
-    exact h.bound check hg (List.all_eq_true.mp hl.1 _ he)
+    obtain ⟨_, hm⟩ := refBindsMatch_mem hl.1 he
+    exact h.bound check hg hm
   | access acc x =>
     intro claim
     have hx := List.all_eq_true.mp acts.1.1 _ he
@@ -1589,7 +1623,7 @@ theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
   by_cases hn : l.known.root = .binding name
   · rw [he hn] at hl ⊢
     have hw : ts = [Place.binding act name] ∧ base = none := by
-      simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
+      simpa [locHolds, locSelects, selectionMatches, wholeOf, concretize, rootSel, Loc.boundedAt,
         Loc.known, boundedIn] using hl
     exact ⟨hl, .inr hw⟩
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr

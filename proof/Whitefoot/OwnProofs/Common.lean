@@ -507,6 +507,31 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
   obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
 
+/-- Each binding is checked against earlier records in the row,
+independently of all later bindings. -/
+theorem refBindsMatch_mem {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {st0 : AState Ty} {es : List (Ev Ty)} {rows : List RowEvent}
+    {r : Root} {ts : List Place} {base : Option Place}
+    (h : refBindsMatch c val st act st0 es rows = true)
+    (hm : RowEvent.refBind r ts base ∈ rows) :
+    ∃ earlier, refBindMatches c val st act st0 es (RowEvent.accesses rows) earlier r ts base = true := by
+  obtain ⟨later, earlier, he⟩ := List.append_of_mem (List.mem_reverse.mpr hm)
+  unfold refBindsMatch at h
+  rw [he] at h
+  clear he
+  refine ⟨earlier, ?_⟩
+  induction later with
+  | nil =>
+    rw [List.nil_append, refBindsMatchRev, Bool.and_eq_true] at h
+    exact h.1
+  | cons e later ih =>
+    rw [List.cons_append] at h
+    cases e with
+    | access _ _ => exact ih h
+    | refBind _ _ _ =>
+      rw [refBindsMatchRev, Bool.and_eq_true] at h
+      exact ih h.2
+
 /-- The conjunct of `RealizesProgram` that keeps the captured symbols the
 frames' agreement reads (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
