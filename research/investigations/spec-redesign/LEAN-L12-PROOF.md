@@ -300,8 +300,8 @@ execution, which the three pieces of section 6 state only of whole
 executions; and the places the member reads must be shown unwritten by
 strands outside its site, which race freedom gives only of the accesses a
 trace holds, while a step that is not defined holds none. Item 917 is that
-block (section 7), and item 822's condition, every row of the chapter
-filled, leaves this row out.
+block (section 7). Item 822 joins its proof to the other blocks as in
+section 8.
 
 ### Testing the premise of the member statement
 
@@ -314,10 +314,142 @@ the host case with open orders, the write with its actual ownership and the
 short view with both members present. Also try a member reading a started
 context's binding on its next step. Compare locality on the steps taken with
 locality on the member's successful step alone with the orders open.
-Discard an instance if a premise
-already rules it out, its schedule fails, or the named step is defined.
+Discard an instance if a premise already rules it out, its schedule fails,
+or the named step is defined.
 The scripts test the implication over machine code. A defect of that
 implication need not be a defect of the source rules.
+
+**Result for #917.** All five assertions of `takenMembersDefined` failed
+in [proof on d8cf3e28a](https://github.com/Ming-Research/Whitefoot/actions/runs/48962685437).
+The [check on 80739c3ae](https://github.com/Ming-Research/Whitefoot/actions/runs/48963117479)
+passed with each instance checking the premises and the specific failure
+separately, and addition as a positive control. The last column gives the
+step of a member that the named schedule leaves stuck. Each list in a
+schedule is the id of the strand taking one successful step.
+
+| Script | Schedule | Why the premise misses the step |
+| --- | --- | --- |
+| `badSum` | `[], [1], [1,0], [1,0], [1,1], [1,1], [1]` | The writes of 3 and 4 leave 4 in order. They overwrite private copies and the inner join leaves 7. Member `[1]` fails at `unexpected sum` on its first row after joining. |
+| `ordered` | `[], [0], [1]` | Running alone, `[1]` never gets its turn for the nonwaiting host effect. After `[0]` takes its turn, `[1]` passes the effect and fails at `after host`. |
+| `changed` | `[], [], [0]` | Both members have a reference to the starter's C. The write is marked `own`. Alone `[1]` reads 0. After the write of 1 it fails at `changed C`. |
+| `lateStuck` with `missing` | `[]` | The empty list of views passes every pair comparison. The default view's obligations are unproved, so no solo run is required. Member `[1]` reads an empty binding. |
+| `foreignRead` | `[], [], [2], [0]` | Context `[0]` writes its own x. Member `[2]` fails at `foreign x` on reading x by name. Its successful read alone violates locality, which is required only of actual steps. |
+
+**Scope of the check.** These are executable instances and the following
+argument from the definitions. The guards do not prove a negation in Lean.
+
+* `afterSteps` uses `stepBy` from `Machine.start`. `failsAt` requires a taken
+  key for the indicated strand and the exact `stepStrand` failure. None of
+  the prefixes has a join that discards a strand record. Each successful
+  step adds one to the stepping strand's `steps`, with fresh strands
+  starting at zero. Thus no longer path reaches the same endpoint.
+  `prefixesOk` enumerates through that length, including alternate orders,
+  checking the four parts of `StepsFaithful` and also the value check of
+  `cellsHoldAt`. No object is created. Waiting controls occur in none of
+  the members. The only cell index in any view is 0 in the inner site and
+  every run view has at most two entries. Beyond those entries the default
+  has no access, so the finite index checks suffice here.
+* Interpret `den o n k p x` by `S.place o n k p = some x`. Each script
+  denotes at most one path name, for which `pathJudges` proves no
+  self-separation. No view is certified. Thus `SeparationSound` holds.
+  The permission guards cover all distinct views including the empty
+  default. The only starting call passes an owned integer whatever the
+  activation or store. All environments use `Exhaust.never`.
+* `obligationsSoundB` in `proof/Fixtures/ConcurrencyLemmas.lean` checks
+  launches and solo prefixes to 30 steps. In these instances each finite
+  solo path stops within six steps, the longest being the second member
+  of `badSum` executing the site, two rows of each child and its return.
+  The looping member only goes to its own point with no accesses, forever
+  under no exhaustion. In the missing-view case no verdict is proved.
+  These facts about the scripts are essential to the inference beyond the
+  finite checks. In `foreignRead` the second host effect of `[2]` would be
+  ordered after `[0]`'s. Opening orders at the same member start allows
+  the successful foreign read, which its view covers. Locality still
+  fails. In `ordered` opening orders alone exposes the stuck row.
+
+**Why the changes have different scopes.** In `proof/Whitefoot/Permission.lean`,
+`pairOk` trusts `own` and `runPermits` visits distinct pairs only. In
+`Concurrency.lean`, `AccessCovered` lets such a view access witness a
+non-owned root and `SitesFaithfulIn` compares cell indices but never the
+number of statements. This matters outside #917. The `writers` view of
+`twoWriters` passes the permission and execution checks despite both
+recorded writes reaching the same binding (the same green run). The two
+origins are apart, contradicting the conclusion of `PermissionSeparates`.
+The proposed correction is shared. Require a non-private view access in
+the non-owned case, and match the actual statements to the view in order
+with a partner for each taken statement [PAR-1]. Iterations share one
+view [PAR-2], even on a range with zero or one iteration. The comparison
+of different paths stays the existing judgment.
+
+The other corrections concern the member proof. `Env.inOrder` alone keeps
+the orders that `stepBy` tests. Use `env.inOrder.unordered` for the solo
+execution only, keeping the actual launch, outcomes and values [EXEC-7].
+Require the places of each successful solo step to be selected by its
+frame [REF-1, WAIT-3] and covered through the active enclosing members
+[PAR-1], including accesses from the next step after any solo prefix.
+Read the inputs and host results as values, with no reference into a
+foreign activation [REF-3]. These are facts of the rows and their
+derivation. The real prefix still needs its own cover. Extending a trace
+by an assumed successful step to apply race freedom would assume the goal.
+
+For `badSum`, even `CellsLawfulIn` at the sites and `CellsAccumulate`
+together do not suffice. Addition here satisfies `addCodesLawful` in
+`proof/Fixtures/ConcurrencyPremises.lean`. Under any `env.inOrder` from
+the program start the first member loops and the only site reached lists
+no cells. The inner site's writes violate [PAR-4] at the actual launch.
+For example, the second overwrite leaves 4 from both 0 and 3, impossible
+for addition of the same contribution. Use the existing family laws at
+the sites passed and a local version of the two-start dataflow condition
+at the entries of their members. Compare one member in order with itself
+from two legal starts, including identity or unmarked, with the same
+contributions, control and effects outside the cells. Keep the old values
+and temporaries that carry them private to the accumulating writes. The
+condition must cover the start through an enclosing redirection. It must
+say nothing about an interleaving or the success of a join. Restrict this
+addition to the member statement, sharing the family definitions with
+the whole-execution proofs.
+
+### A local simulation for the member statement (proposal)
+
+Induct on the finite path to the machine in the conclusion. Keep a solo
+prefix from the launch of each live taken member, even when an earlier
+member has no return. At a nested launch keep the starter's position
+just before the in-order site and begin the children's comparisons from
+the actual post-launch machine. During the join the starter either waits
+legally or all children have completed. Keep each completed child's
+finite solo execution for the latter case. Concatenate their translations
+as frames on the starter in member order, dropping private activations
+at return there and at join here. Use path separation for the non-cell
+writes and the two-start condition for cells, then
+`accumulationRecombines` and `markRecombines`. Prove the target exists
+and admits a write, all needed copies hold values, and reduction and
+cleanup succeed before moving the starter past the join. The same
+induction handles the first row after it. This argument needs no return
+from an incomplete child and no termination theorem.
+
+For a running member take the *successful solo step* as the source of
+its prospective access list. Follow a change back to the step that made
+it, including activation starts and ends. Compare a sibling's write at
+the common enclosing site and use context isolation for bindings outside
+it. Preserve place existence as well as the subvalue. Use exclusive
+holding for shared state, a live handle for frozen reads and the
+one-word boundary of PAR-1. Match counts by origin. Handle counts need
+not be equal on the two sides. A last handle can leave a release owed
+only on one side (`Objects.lean`, `endHandle` and `endOfLife`). Prove
+those pending steps from the owned handles, live roots and release walks
+[EXEC-2, EXEC-6], allowing cleanup steps without a matching user row.
+
+Neither `FrameRepeatsFor` nor `SerialMatchesInOrder` gives this induction.
+The former requires reachability from the start under one choice and
+agreement on whole records, the latter compares whole runs and their
+observations. The solo start already contains a taken site. Reuse the
+write and record frames on the actual path and prove local row transfer
+on the relevant projections. Do not assume `SafeRuns`, equal stores
+after an inner join, or that the actual next step has an event. The
+other chapters' row, type and derivation premises still need discharge
+in the safety theorem. In particular the current L4 realization covers
+one strand (`LEAN-L4.md`, `controlMatches`) and `stepRealizes` alone
+accepts a stuck result. It cannot supply the proposed transfer theorem.
 
 ### The active rule at the time of the investigation
 
@@ -585,13 +717,12 @@ names and leaves `X` open (section 8).
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps`, `OrdersReadBack` | the frame statements, the invariants | no (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
-| Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows but `TakenMemberStepsDefined`'s | every statement above, each proved by then | no |
+| Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and item 917's implication, with its premises proved by then | no |
 
-`TakenMemberStepsDefined` (section 4) is item 917's: item 839 amended PAR-1
-and gave it its premise, `ObligationsSound`, and it stays open under its own
-comment line in `theorems.txt` until item 917's simulation, which follows a
-taken member's steps by the member run alone and in order, proves it. Item
-917 has no file under `ConcurrencyProof/` yet.
+Item 917 supplies the implication for `TakenMemberStepsDefined` (section 4).
+Item 839 amended PAR-1 and gave it its premise, `ObligationsSound`. Its row
+stays open in `theorems.txt` until the theorem has exactly the statement's
+type (section 8).
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
