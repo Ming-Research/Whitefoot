@@ -329,7 +329,7 @@ def main : IO UInt32 := do
     args := #["700s", "python3", "-u", "-c", r###"
 import os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
-trial = 'cached-2'
+trial = 'cold-2'
 cpu = next(s for s in Path('/proc/cpuinfo').read_text().splitlines() if s.startswith('model name'))
 print('W870', trial, cpu)
 # Run the pinned toolchain from the copy, outside the enclosing Lake environment.
