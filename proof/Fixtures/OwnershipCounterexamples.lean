@@ -4588,6 +4588,28 @@ def coverWritesBinding : Lowered := swapThroughCover false true
     unformedNodes coverWritesBinding)
   (["REF-2 at node 4"], false, true, [(0, 5), (0, 6)])
 
+/-! ### An exchange at a field of an undeclared binding [OP-11]
+
+Every other event that writes into existing storage has its place typed
+(`evTyped`, `Ev.temporariesTyped`) or writes a binding whole, which node
+formation declares own. Nothing judged an exchange's places: one at a
+field of a binding the body does not declare met every premise, and no
+judgment reads that root's liveness. No run holds such a binding, but only
+an invariant over the whole run shows it, while ownership after a row reads
+the frame it starts from. An exchange is of two places of one type [OP-11]. -/
+
+def swapUndeclared : Lowered :=
+  { prog := [{
+      locals := [("x", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [u 1, u 2])))] [1],
+        nd [.swap (at_ "z" [.field 0]) (at_ "x" [.field 1])] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "an exchange at a field of an undeclared binding"
+  (judgedPremisesHold swapUndeclared, premisesMissed swapUndeclared) (true, ["callsTyped"])
+
 /-! ### A loop summary kept from a pass that rejected a formation [REF-1]
 
 `q` names `e.0` on entry to the first loop, whose body rebinds it to
