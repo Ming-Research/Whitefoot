@@ -27,7 +27,7 @@ theorem Turn.joined (d : Turn c env last m n st) (edit : Edit m st t)
     rw [eq]
     change u.counts x = _
     simp only [Machine.counts, origins]
-  have g := upd.growth (fun x => by rw [numbers]) (fun x => by rw [numbers])
+  have g := upd.growth (fun x => by simp [numbers]) (fun x => by simp [numbers])
   have keep : ∀ x, Active m x → Survives m n x := by
     intro x active
     rw [eq]
@@ -114,8 +114,7 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
           have safe := d.ok.safe
           rw [origin, ← act] at safe ⊢
           exact d.state.roots.localTo safe (selected r hr)
-      · dsimp only at run
-        split at run
+      · split at run
         · exact d.quiet (.refl m) (.atomic d.ok ctx o h [] next (by simp)) run
         · cases run
 
@@ -129,11 +128,10 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
   cases ended : m.ended with
   | some => simp [ended, Yields] at run
   | none =>
-    simp only [ended, d.live, Bool.false_eq_true, if_false] at run
+    simp only [ended, d.live, Bool.false_eq_true, ite_false] at run
     split at run
     · cases run
-    · dsimp only at run
-      cases pending : st.pending with
+    · cases pending : st.pending with
       | cons p ps =>
         rw [pending] at run
         exact d.pending pending run
@@ -144,12 +142,10 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
           rw [mode] at run
           exact row mode pending run
         | joining js cs pt =>
-          rw [mode] at run
-          dsimp only at run
+          simp only [mode] at run
           split at run
           · cases run
-          · dsimp only at run
-            split at run
+          · split at run
             · rename_i a reduce
               split at run
               · rename_i b results
@@ -157,8 +153,7 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
               · cases run
             · cases run
         | host dest pt =>
-          rw [mode] at run
-          dsimp only at run
+          simp only [mode] at run
           split at run
           · rename_i a write
             have val := localRows.2.1 m st dest pt d.taken

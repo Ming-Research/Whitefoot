@@ -162,7 +162,7 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     intro x
     rw [eq]
     exact (q.count x).trans (first.count x)
-  have growth := upd.growth (fun x => by rw [counts]) (fun x => by rw [counts])
+  have growth := upd.growth (fun x => by simp [counts]) (fun x => by simp [counts])
   have members : n.members = m.members := by
     rw [eq]
     exact q.members.trans first.members

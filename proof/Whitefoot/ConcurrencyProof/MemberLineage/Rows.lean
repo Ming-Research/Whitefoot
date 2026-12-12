@@ -49,7 +49,7 @@ theorem Executing.target (r : Executing c env last m n u st f fs ctl) (p : Place
 
 theorem Executing.go (r : Executing c env last m n u st f fs ctl) (pt : P) :
     Edit m st { running st with frames := { f with point := pt } :: fs } :=
-  Edit.go r.turn.ok r.frames pt (by simp [Queue])
+  Edit.go (ps := []) r.turn.ok r.frames pt (by simp [Queue])
 
 theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
     (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)

@@ -71,7 +71,7 @@ theorem Executing.allocate (r : Executing c env last m n u st f fs ctl)
 
 theorem Allocation.growth (a : Allocation o len site 0 take m n)
     (upd : Update m n t extra) : Growth m n :=
-  upd.growth (fun x => by rw [a.numbers]) (fun x => by rw [a.started]; omega)
+  upd.growth (fun x => by simp [a.numbers]) (fun x => by rw [a.started]; omega)
 
 theorem Allocation.keep (a : Allocation o len site 0 take m n) (s : StrandId) :
     Survives m n s :=
