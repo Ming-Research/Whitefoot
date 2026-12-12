@@ -283,7 +283,7 @@ def pagedRangeBound : Case where
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
     { params := [("p", "Paged<u64>", .ref), ("lo", "u64", .own), ("hi", "u64", .own)],
-      locals := [("run", "Paged<u64>", .ref), ("n", "u64", .own)],
+      locals := [("run", "Run<u64>", .ref), ("n", "u64", .own)],
       syms := [(100, "lo"), (101, "hi")],
       nodes := [
         nd [.formRange "run" (via "p") 100 101] [1],
@@ -1144,13 +1144,13 @@ def unsettled : List String :=
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
 judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: calls typed as their
-callees' signatures say (`callsTyped`), self-tail calls that pass no storage
+discharges, each with whether program `L` meets it: events and the steps of
+their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
-parameter's (`refArgsApart`), no name the machine gives a binding declared or
-named (`namesFormed`), no descriptor word written by an assignment, an
+parameter's (`refArgsApart`), distinct call bindings and no machine name
+declared or named (`namesFormed`), no descriptor word written by an assignment, an
 update, an exchange or a call (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) : List (String × Bool) :=

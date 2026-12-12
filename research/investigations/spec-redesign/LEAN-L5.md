@@ -8,13 +8,12 @@ L1's values (`Whitefoot/OpRows.lean`, `OpRowsFloat.lean`, `OpWindows.lean`,
 subscripts, conditions, measures and window operations (`OpJudgments.lean`).
 Its statements are in `Whitefoot/OpStatements.lean` and
 `Whitefoot/OpProof/Groups.lean`, 35 rows of part L5 in
-`Whitefoot/theorems.txt`, eight of them proved by item 493. Item 507 split the
-proofs of the others into pieces that are written at the same time, the
-owner's choice (its question `split`, option 1). This note records two
-statements item 507 restated, what it checked by evaluation before the
-proofs, and how the proofs are split and handed over. It is a design record
-for the writers of the pieces; it is deleted with `spec/next/` at the switch
-(C13).
+`Whitefoot/theorems.txt`. Item 493 proved eight of the original statements.
+Item 507 split the remaining proofs into pieces that could be written at
+the same time, the owner's choice (its question `split`, option 1). This
+note records the statement corrections, the sample checks and how the
+proofs were split and joined. The note is deleted with `spec/next/` at the
+switch (C13).
 
 ## Two statements restated
 
@@ -74,21 +73,18 @@ expression takes is `CornerHullExact`, which item 856 proves in general; at
 many sample intervals the type's range or the Domain limits an end, so
 sampled ends would not be the expression's. The facts about float values,
 which only the reinterpretation and conversion rows into a float type could
-publish and none does, are left to item 858.
+publish and none does, are covered by item 858's proof of the third group.
 
 ## The pieces of the proofs
 
-Each piece is an item and proves its statements in its own file under
+Each piece was an item and proved its statements in its own file under
 `proof/Whitefoot/OpProof/`, which item 507 created with only its header and
-imported in `proof/Whitefoot.lean`. A piece takes another piece's statement
-only as a premise, written as an implication (`CornerHullExact →
-ResultFactsSoundExact`), so no piece waits for another to merge. Each
-statement's row in `Whitefoot/theorems.txt` sits in the group of the piece
-that proves it, under a comment line naming the item and the file, and only
-that item edits its group. A piece marks a row `proved` only when it proves
-the statement outright; a row still `open` once the eight pieces have merged,
-the implications among them, is marked by item 855, which runs after them
-all.
+imported in `proof/Whitefoot.lean`. For a piece being written in parallel,
+its theorem could appear as a premise (`CornerHullExact →
+ResultFactsSoundExact`). The theorem table groups statements by piece, with
+each row marked `proved` when its theorem has the listed statement as its
+type. Item 855 joined the remaining implications after all eight pieces
+merged. The graph records the dependencies between the work items.
 
 ```mermaid
 graph LR
@@ -108,13 +104,13 @@ graph LR
 | --- | --- | --- | --- | --- |
 | 856 | `Hull.lean` | `CornerHullExact`, `SingletonHullIsValue`, `IntervalSound`, `GenericConversionJudgmentSound`, `DecidedTestRemovalKeepsFacts` | none | `CornerHullExact`: from operand values in the parts, move one operand at a time to the end of its part on the side its direction selects, which stays in the parts and gives a corner whose value bounds the expression's, and each corner is in the parts since each part is nonempty; the hull is the least and greatest corner value. `IntervalSound`: `searchMax`'s invariant, p holding at lo and failing above hi, with `t.bits + 2` halvings covering the range, and the two new premises putting the greatest and least c inside it. The other three unfold `cornerHull`, `genericConv`/`genericConvOpen` and `judgeOp5` |
 | 857 | `FactsExact.lean` | `ResultFactsSoundExact`, as `CornerHullExact → ResultFactsSoundExact` (`resultFactsSoundExact_of_cornerHullExact`) | `CornerHullExact` | row by row as `rowAdd_facts_sound` does: decode with `ScalarRow.eval_some` and `int2?_some`, `sint1?_some` or `intShift?_some`, then each fact. Each hull is `CornerHullExact` at its expression with the monotone direction proved per part: a * b, the truncating quotient with b split, abs(a) with a split, floor(a / 2^s), a * 2^s. The facts that name a row (`r * b <= a`, `ishr`'s `ishl` and `/`) and the checked rows' domain atoms need the value of a `row` term, which `Common.lean` does not give and `FactsExact.lean` does (`evalInt_row2`, `holds_defined`, `holds_bare1`); `/`'s facts are proved once under any substitution (`divFacts_subst_holds`) for `/`, `%` and `ishr` |
-| 858 | `FactsOther.lean` | `ResultFactsSoundIntOther` and `ResultFactsSoundRest`, each as an implication where it uses `CornerHullExact` | `CornerHullExact` | `rowAddWrap_facts_sound` is the pattern of the wrap rows: where the hull lies in T's range the value is not wrapped (`wrap_of_mem`). The saturating rows read `clampTo`; `imulhi`'s hull is floor(a * b / 2^K)'s; the bit rows' bounds hold for nonnegative operands through `bitwiseK`, `popcountK`, `clzK`, `ctzK` and `bitlen`. Of the third group's rows only `reinterpret` between integer types (`reinterpretFacts`), `cvt` into an integer type (`factEqOperand`) and `cvt.checked` between integer types publish facts; the float and Boolean rows publish none. Item 858's title names only the integer rows; it proves the third group too |
+| 858 | `FactsOther.lean` | `ResultFactsSoundIntOther` from `CornerHullExact`, and `ResultFactsSoundRest` outright | `CornerHullExact` | `rowAddWrap_facts_sound` is the pattern of the wrap rows: where the hull lies in T's range the value is not wrapped (`wrap_of_mem`). The saturating rows read `clampTo`; `imulhi`'s hull is floor(a * b / 2^K)'s; the bit rows' bounds hold for nonnegative operands through `bitwiseK`, `popcountK`, `clzK`, `ctzK` and `bitlen`. Of the third group's rows only `reinterpret` between integer types (`reinterpretFacts`), `cvt` into an integer type (`factEqOperand`) and `cvt.checked` between integer types publish facts; the float and Boolean rows publish none. Item 858's title names only the integer rows; it proves the third group too |
 | 863 | `Values.lean` | `ResultsInResultType`, `NanRuleAffectsOnlyNanBits` | `TableFixedNanBits` (proved) | Proved with no premise. `ResultsInResultType` as first written did not hold at an inventory without the prelude's `Bool` and was restated over a program's inventory ("Fixes to the shared statements"). Row by row (`Values.RowResultsTyped`), one lemma per shape of row: `wrap_mem` for the wrap and bit rows, whose value is `ofTwos`, a wrap; `clampTo`; the exact rows' values under their Domain; each float row's encoding below 2^width, which for a rounded result rests on the rounding's bound (`Values.floorLog_below`, `Values.roundBinary_m_lt`, `Values.roundBits_lt`: `roundBits` encodes below 2^width at any positive numerator and denominator), which item 859 may import; the conversions through `Values.cvtValue_isValueOf`. `NanRuleAffectsOnlyNanBits`: `TableFixedNanBits` gives the rows that take no rule, and each of the six that take one gives the encoding of an operation's result under the rule, which reads the rule only where that result is a NaN and then gives a NaN (`Values.nanOnly_of_toBits`) |
 | 859 | `Rounding.lean` | `RoundIsRounding`, `IntToFloatDerivedDomainSound`, `FloatConversionOutsideDomainFinite` | none | `RoundIsRounding` is the longest of L5; `IsRounding` is at `Float.lean`:431. The other two unfold `cvtDomain` and `exactBits?` by `convClass` |
 | 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
 | 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
 | 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
-| 855 | `Compose.lean` | `ResultFactsSound`, from the three groups by `resultFactsSound_of_groups`; every implication above composed; every L5 row `proved` | every statement above | after the eight others merge |
+| 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. All 35 L5 rows are `proved` | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `resultFactsSound_of_groups` |
 
 `ResultFactsSound` is proved from three statements of
 `Whitefoot/OpProof/Groups.lean`, each `ResultFactsSound` restricted to one
@@ -153,7 +149,7 @@ wrapping, saturating, bitwise, rotating, counting and ordering rows; and
   parts (`inParts1`, `inParts2`, `parts2_nonempty`);
 - two rows' facts as the pattern: `rowAdd_facts_sound`, with no premise, and
   `rowAddWrap_facts_sound`, with `CornerHullExact` as its premise. Item 858
-  starts with `+wrap` done.
+  started with `+wrap` done.
 
 ### Fixes to the shared statements
 
@@ -221,6 +217,6 @@ file, line and column (item 780); it writes no temporary workflow. Every
 theorem uses only Lean's three standard axioms, which the build of
 `StandardAxioms` checks. When a piece's proofs push the stages
 `proof-build` or `proof-build-cached` (or `proof-build-cached-wide`, held to
-the row of `proof-build`, when more than a third of the modules rebuild) over
-their budgets in `.github/time-budgets.txt`, it brings the measured times to
-the owner in a question proposing the raise.
+the row of `proof-build`, when the module count or time estimate exceeds a
+third) over their budgets in `.github/time-budgets.txt`, it brings the
+measured times to the owner in a question proposing the raise.

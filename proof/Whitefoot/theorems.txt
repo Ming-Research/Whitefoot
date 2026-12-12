@@ -32,11 +32,11 @@ EndIsKept L1 open
 ConditionalFormsNeverCompete L2 proved conditionalFormsNeverCompete
 
 # #865 SyntaxProof/Lexer.lean
-LexLossless L2 open
-LexDeterministic L2 open
-LexShaped L2 open
-SegmentsPartition L2 open
-SegmentLocal L2 open
+LexLossless L2 proved lexLossless
+LexDeterministic L2 proved lexDeterministic
+LexShaped L2 proved lexShaped
+SegmentsPartition L2 proved segmentsPartition
+SegmentLocal L2 proved segmentLocal
 
 # #866 SyntaxProof/Spelling.lean
 IntegerSpellingUnique L2 proved integerSpellingUnique
@@ -49,7 +49,7 @@ ConstructTableTotal L2 proved constructTableTotal
 RoundBinaryExact L2 proved roundBinaryExact
 
 # #869 SyntaxProof/GrammarData.lean
-GrammarDataLiteral L2 open
+GrammarDataLiteral L2 proved grammarDataLiteral
 
 # #872 SyntaxProof/Select.lean
 TablesClosed L2 proved tablesClosed
@@ -164,16 +164,38 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #924 OwnProofs/RowSteps.lean, block D, part 2
+# #1010 OwnProofs/RowSteps.lean, block D, part 2
 RowEventsAgree L4 open
+HeldFitsWithHoles L4 proved heldFitsWithHoles
 
-# #920 OwnProofs/RowNext.lean, block D, part 3
+# #921 OwnProofs/RowEstablished.lean, block D, part 4
+RowLiveFit L4 open
+RowEntryTargetsFit L4 open
+RowTemporariesFit L4 open
+RowOwnersLive L4 open
+RowEntriesApart L4 open
+RowEntriesTyped L4 open
+RowHeldWellFormed L4 open
+RowEntryHolder L4 open
+RowLastBinding L4 open
+
+# #922 OwnProofs/RowInvalidation.lean, block D, part 5
+RowInvalidationSound L4 open
+
+# #923 OwnProofs/RowKept.lean, block D, part 6
+RowSelectionKept L4 open
+
+# Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
+# in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
+# OwnProofs/RowNext.lean holds
 GotoStepAgrees L4 open
+# #1085 createStepAgrees_of_obligations proves this from RowEventsAgree,
+# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed.
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
-StartAgrees L4 open
-EdgeKeepsAgreement L4 open
+StartAgrees L4 proved startAgrees
+EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 
 # #927 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
@@ -183,8 +205,8 @@ OwedStepAgrees L4 open
 OtherStepsAgree L4 proved otherStepsAgree
 
 # #929 OwnProofs/Cover.lean, block F's part 2
-WritesUnderRow L4 open
-EffectCover L4 open
+WritesUnderRow L4 proved writesUnderRow
+EffectCover L4 proved effectCover
 
 # #930 OwnProofs/CallSteps.lean, block F's part 3
 CallEntryAgrees L4 open
@@ -192,21 +214,41 @@ ReturnAgrees L4 open
 
 # #931 OwnProofs/Waiting.lean, block F's part 4
 SuspendedFramesAgree L4 open
+CreateKeepsSuspended L4 open
 CallAliasing L4 open
 
-# #820 OwnProofs/Consequences.lean
+# #820 and #934 OwnProofs/Consequences.lean
 ConsumedNotReused L4 open
 ValidReferenceExists L4 open
 HeaderSummaryCovers L4 open
 StaticValidityIsRefValid L4 open
-ResolveAgreesWithConcretize L4 open
-NoHoleObserved L4 open
-RangeLenIsDifference L4 open
 NoReferenceInValues L4 proved noReferenceInValues
 ReleaseFixedPerEdge L4 open
+
+# OwnProofs/Resolution.lean
+FirstEventReady L4 open
+ResolveAgreesWithConcretize L4 open
+
+# OwnProofs/OccupiedSlots.lean
+NoHoleObserved L4 open
+
+# OwnProofs/RangeLength.lean
+RangeLenIsDifference L4 open
+
+# OwnProofs/DistinctReleases.lean
+DistinctReleases L4 open
+
+# OwnProofs/OccupiedReleases.lean
+OccupiedReleases L4 open
+
+# OwnProofs/WalkOrder.lean
 ReleaseWalkOrder L4 open
 
-# #942 OwnProofs/Handles.lean (#821 corrected the statement)
+# Block H (#1036), joined by #814 using releasedExactlyOnce_of_obligations
+# #942 OwnProofs/Handles.lean, clauses 1 and 3 and the three obligations
+# #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
+# #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
+# #1039 OwnProofs/TerminalHandles.lean, clause 2
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
@@ -310,8 +352,17 @@ PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
 NonCompletingIteration L12 open
 
-# #917: #839 amended PAR-1, which gives its premise `ObligationsSound`; the
-# block that proves it is #917's (LEAN-L12-PROOF.md, sections 4 and 7)
+# Taken members (#1031). Each part reads the others through their statements.
+# #1032 ConcurrencyProof/MemberPlaces.lean
+MemberPlacesStable L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean
+MemberStepTransfers L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean
+MemberJoinTransfers L12 open
+# #1035 ConcurrencyProof/MemberPrefixes.lean
+MemberPrefixesMatch L12 open
+# #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
+# #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
@@ -350,10 +401,10 @@ GenericConversionJudgmentSound L5 proved genericConversionJudgmentSound
 DecidedTestRemovalKeepsFacts L5 proved decidedTestRemovalKeepsFacts
 
 # #857 OpProof/FactsExact.lean
-ResultFactsSoundExact L5 open
+ResultFactsSoundExact L5 proved resultFactsSoundExact
 
 # #858 OpProof/FactsOther.lean
-ResultFactsSoundIntOther L5 open
+ResultFactsSoundIntOther L5 proved resultFactsSoundIntOther
 ResultFactsSoundRest L5 proved resultFactsSoundRest
 
 # #863 OpProof/Values.lean
@@ -385,4 +436,4 @@ ClearReleasesInOrder L5 proved clearReleasesInOrder
 FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
-ResultFactsSound L5 open
+ResultFactsSound L5 proved resultFactsSound
