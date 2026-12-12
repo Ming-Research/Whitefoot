@@ -90,7 +90,7 @@ fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: Compiler
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
         panic!("{id}: {failure}");
     }
-    for entry in graph.entries().iter().take(1) {
+    for entry in graph.entries() {
         let name = entry.name();
         let verdict = entry_verdict(
             &graph,
