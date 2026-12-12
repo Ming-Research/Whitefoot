@@ -18,7 +18,7 @@ def Y : StrandId := [1]
 def obj : ObjId := ([], 0)
 def frozen : Place := ⟨.frozen obj, []⟩
 def A := v ([], 0) "A"
-def B := v ([], 0) "second"
+def B := v ([], 0) "B"
 def H := v (Y, 0) "H"
 def R (s : StrandId) := v (s, 0) "R"
 def handle : Held := .owned (.handle obj)
@@ -148,13 +148,42 @@ def outcome (m : M) (s : StrandId) : M :=
 def returned (m : M) (s : StrandId) : M :=
   (outcome m s).setStrand { id := s, frames := [], member := true, completed := true, steps := 4 }
 
-example : (stepBy code env made []).map Machine.store = some shared.store := rfl
-example : (stepBy code env made []).map Machine.trace = some shared.trace := rfl
-example : (stepBy code env made []).map Machine.objects = some shared.objects := rfl
-example : (stepBy code env made []).map Machine.strands = some shared.strands := rfl
-example : (stepBy code env shared []).map Machine.store = some launched.store := rfl
-example : (stepBy code env shared []).map Machine.trace = some launched.trace := rfl
-example : (stepBy code env shared []).map Machine.strands = some launched.strands := rfl
+def readA : Access := { kind := .read, place := A }
+def takeB : Access := { kind := .consume, place := B }
+
+theorem share_row :
+    execRow {} (Code.rowAt code .share ([], 0)) made.store [] =
+      .ok made.store [.access readA none] (.share obj B .launch) := by
+  change execRow {} (.read A (fun
+    | .owned (.handle o) => .finish (.share o B Point.launch)
+    | _ => .outside "expected a handle")) made.store [] = _
+  rw [execRow]
+  rfl
+
+theorem launch_row :
+    execRow {} (Code.rowAt code .launch ([], 0)) shared.store [] =
+      .ok made.store [.access takeB none] (.overlap (entries handle) [] .done) := by
+  change execRow {} (.consume B fun h => .finish (.overlap (entries h) [] .done)) shared.store [] = _
+  rw [execRow]
+  rfl
+
+theorem share_step : stepBy code env made [] = some shared := by
+  have raw : stepStrand code env made [] = .next shared [] := by
+    change rowStep code env made (parent .share 2) = _
+    simp only [rowStep, parent, frame, Strand.reach, List.isEmpty, ↓reduceIte, share_row]
+    rfl
+  unfold stepBy
+  rw [raw]
+  rfl
+
+theorem launch_step : stepBy code env shared [] = some launched := by
+  have raw : stepStrand code env shared [] = .next launched [] := by
+    change rowStep code env shared (parent .launch 3) = _
+    simp only [rowStep, parent, frame, Strand.reach, List.isEmpty, ↓reduceIte, launch_row]
+    rfl
+  unfold stepBy
+  rw [raw]
+  rfl
 
 /-! ## The complete actual graph -/
 
@@ -210,7 +239,8 @@ theorem step_graph {i : Phase} {s : StrandId} {m : M}
     · exact Or.inl mem
     · exact mem
   have check : stepBy code env (snapshot i) s = (edge i s).map snapshot := by
-    rcases listed with rfl | rfl | rfl <;> cases i <;> rfl
+    rcases listed with rfl | rfl | rfl <;> cases i <;>
+      first | exact share_step | exact launch_step | rfl
   refine ⟨listed, ?_⟩
   rw [check] at h
   cases e : edge i s with
@@ -274,7 +304,7 @@ theorem soloY {n : M} (path : Alone Y launched n) :
 /-! ## Launch and comparison candidates -/
 
 theorem toShare : Reaches code env initial shared :=
-  .step _ made _ [] rfl (.step _ shared _ [] rfl (.refl _))
+  .step _ made _ [] rfl (.step _ shared _ [] share_step (.refl _))
 
 theorem fromRelease : Reaches code env releasedA dead :=
   .step _ remainingH _ Y rfl
@@ -285,7 +315,7 @@ theorem toDead : Reaches code env launched dead :=
 
 theorem birth {m : M} (path : Reaches code env launched m) :
     MemberStart code env m Y yKey launched :=
-  ⟨shared, [], toShare, rfl, path, by change (Y, yKey) ∉ ([] : List (StrandId × MemberKey)); simp,
+  ⟨shared, [], toShare, launch_step, path, by change (Y, yKey) ∉ ([] : List (StrandId × MemberKey)); simp,
     List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩
 
 theorem soloRelease : Alone Y launched releasedH :=
@@ -543,19 +573,19 @@ theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
   intro z k mem _ parent
   apply cover i e a z k seen kind program mem
   obtain ⟨a, rfl⟩ := parent
-  obtain ⟨b, rfl⟩ := origin
-  exact ⟨a ++ b, (List.append_assoc _ _ _).symm⟩
+  obtain ⟨b, eq⟩ := origin
+  exact ⟨a ++ b, (List.append_assoc _ _ _).symm.trans eq⟩
 
 theorem sole_object {m : M} {o : ObjId} {ob record : Obj}
     (one : m.objects = [(obj, record)]) (lookup : m.obj? o = some ob) :
     o = obj ∧ ob = record := by
   unfold Machine.obj? at lookup
-  rw [one] at lookup
-  by_cases e : obj = o
-  · subst o
-    simp [List.find?] at lookup
-    exact ⟨rfl, lookup.symm⟩
-  · simp [List.find?, e] at lookup
+  obtain ⟨⟨q, v⟩, found, rfl⟩ := Option.map_eq_some_iff.mp lookup
+  have id : q = o := by simpa using List.find?_some found
+  have member := List.mem_of_find?_eq_some found
+  rw [one, List.mem_singleton] at member
+  cases member
+  exact ⟨id.symm, rfl⟩
 
 theorem counted_one {m : M} {record : Obj} (one : m.objects = [(obj, record)])
     (eq : record.handles = handlesHeld m obj) : HandlesCountedIn m := by
@@ -609,7 +639,7 @@ theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
       List.not_mem_nil, or_false] at mem
     first | subst st; cases member | rcases mem with rfl | rfl | rfl
   all_goals first
-    | cases member
+    | (change false = true at member; contradiction)
     | exact True.intro
     | exact ⟨rfl, ⟨.frozen, 0, 2, true, 0⟩, Owned.handles, rfl, rfl, rfl, rfl, by
         change some (Held.owned .unit) ≠ none
@@ -628,5 +658,176 @@ theorem coverage_after : CoveredIn view den consumed := covered rfl rfl
 
 #print axioms coverage_after
 #print axioms resources
+
+/-! ## Rows on the actual and isolated paths -/
+
+/-- The scope exit through R is possible only with that reference in
+the pre-row store. Keep the lookup for the locality proof. -/
+inductive Ready : M → S → Frame Point → Prop where
+  | create : Ready initial (parent .create 0) (frame [] .create)
+  | share : Ready made (parent .share 1) (frame [] .share)
+  | launch : Ready shared (parent .launch 2) (frame [] .launch)
+  | x {m : M} : m.store.root? (R X).root = some (.ref A) →
+      Ready m xStart (frame X .releaseA)
+  | y {m : M} : Ready m yStart (frame Y .releaseH)
+  | host {m : M} {s : StrandId} {n : Nat} :
+      Ready m (child s .host n) (frame s .host)
+  | done {m : M} {s : StrandId} :
+      Ready m (child s .done 3) (frame s .done)
+
+def ReadyAt (m : M) (st : S) : Prop :=
+  st.mode = .run → st.pending = [] → ∀ f fs, st.frames = f :: fs → Ready m st f
+
+theorem actual_rows (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
+    (st.mode = .run ∨ st = waiting) ∧ ReadyAt (snapshot i) st := by
+  cases i
+  all_goals
+    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+      queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
+      List.not_mem_nil, or_false] at mem
+    first | subst st | rcases mem with rfl | rfl | rfl
+  all_goals
+    first
+    | exact ⟨.inr rfl, fun mode => nomatch mode⟩
+    | refine ⟨.inl rfl, ?_⟩
+  all_goals
+    intro _ empty f fs frames
+    first
+    | solve | cases empty
+    | cases frames
+  all_goals first
+    | exact Ready.create
+    | exact Ready.share
+    | exact Ready.launch
+    | exact Ready.x rfl
+    | exact Ready.y
+    | exact Ready.host
+    | exact Ready.done
+
+def RowFacts (m : M) (st : S) (f : Frame Point) (evs : List RowEvent) (ctl : Control Point) :=
+  ctl.waits = false ∧ RowSources env m st f evs ctl ∧
+  (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord st.id a.place.root = true) ∧
+  (∀ next, ctl ≠ .atomicEnd next) ∧
+  ∀ es cells next, ctl = .overlap es cells next →
+    m = shared ∧ st = parent .launch 2 ∧ es = entries handle ∧ cells = []
+
+theorem own_local (s : Store) (act : ActId) (name : String) :
+    LocalTo [s] act [] (v act name) := by
+  intro a n eq
+  cases eq
+  exact .inl rfl
+
+theorem no_handles (m : M) (st : S) (f : Frame Point) :
+    HandleSources m st f [] [] := by
+  constructor
+  · intro prior a rest h
+    simp at h
+  · simp
+
+theorem binding_source (m : M) (st : S) (f : Frame Point) (a : Access)
+    (act : ActId) (name : String) (eq : a.place = v act name) :
+    HandleSources m st f [a] [] := by
+  constructor
+  · intro prior b rest h
+    have mem : b ∈ [a] := by rw [h]; simp
+    have same : b = a := List.mem_singleton.mp mem
+    rw [same, eq]
+    exact True.intro
+  · simp
+
+theorem no_word (m : M) (st : S) (a : Access) (clear : a.shared = false) :
+    ∀ b ∈ [a], b.shared = true → m.privateWord st.id b.place.root = true := by
+  intro b mem yes
+  rw [List.mem_singleton.mp mem, clear] at yes
+  contradiction
+
+theorem Ready.facts {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
+    {store : Store} {evs : List RowEvent} {ctl : Control Point}
+    (h : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
+    RowFacts m st f evs ctl := by
+  cases ready with
+  | create =>
+    change RowResult.ok initial.store [] (.create .frozen Owned.handles .unit A Point.share) =
+      .ok store evs ctl at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
+    · intro p hp
+      change p ∈ [A] at hp
+      rw [List.mem_singleton.mp hp]
+      exact own_local _ _ _
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
+  | share =>
+    change execRow {} (Code.rowAt code .share ([], 0)) made.store [] = _ at h
+    rw [share_row] at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, binding_source _ _ _ readA ([], 0) "A" rfl, ?_, ?_⟩,
+      no_word _ _ readA rfl, ?_, ?_⟩
+    · exact SelectsHandle.selected (p := A) (h := handle) List.mem_cons_self
+        (own_local _ _ _) rfl List.mem_cons_self (.inl ⟨([], 0), "A", rfl⟩)
+    · intro p hp
+      change p ∈ [A, B] at hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl <;> exact own_local _ _ _
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
+  | launch =>
+    change execRow {} (Code.rowAt code .launch ([], 0)) shared.store [] = _ at h
+    rw [launch_row] at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, binding_source _ _ _ takeB ([], 0) "B" rfl, trivial, ?_⟩,
+      no_word _ _ takeB rfl, ?_, ?_⟩
+    · intro p hp
+      change p ∈ [B, A, A] at hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at hp
+      rcases hp with rfl | rfl <;> exact own_local _ _ _
+    · intro _ h; cases h
+    · intro _ _ _ eq; cases eq
+      exact ⟨rfl, rfl, rfl, rfl⟩
+  | x ref =>
+    change RowResult.ok _ [] (.scopeExit [] [(A, Owned.handles)] Point.host) =
+      .ok store evs ctl at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
+    · intro p hp
+      change p ∈ [A] at hp
+      rw [List.mem_singleton.mp hp]
+      intro a n _
+      exact .inr (.inr ⟨_, List.mem_cons_self, "R", .ref A, ref, A, List.mem_cons_self, rfl⟩)
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
+  | y =>
+    change RowResult.ok _ [] (.scopeExit [] [(H, Owned.handles)] Point.host) =
+      .ok store evs ctl at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
+    · intro p hp
+      change p ∈ [H] at hp
+      rw [List.mem_singleton.mp hp]
+      exact own_local _ _ _
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
+  | @host m s n =>
+    change RowResult.ok m.store [] (.hostNow (R s) Point.done) = .ok store evs ctl at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
+    · intro p hp
+      change p ∈ [R s] at hp
+      rw [List.mem_singleton.mp hp]
+      exact own_local _ _ _
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
+  | @done m s =>
+    change RowResult.ok m.store [] (.ret none : Control Point) = .ok store evs ctl at h
+    cases h
+    refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro _ _ _ h; cases h
 
 end Probe.MemberTransfer
