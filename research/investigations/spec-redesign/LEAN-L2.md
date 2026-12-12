@@ -756,7 +756,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 873 | `Lowering.lean`, `LoweringNames.lean` | `LoweringExact` | none | all 564 rules by place, then `decide +kernel` on distinct names (1.259 s) and separators (1.723 s). All six proof stages fit their budgets with the temporary checks removed (below) | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
-| 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
+| 876 | `RenderLex.lean`, `RenderLexTables.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact`. The proof takes the four named below | the token pairs the layout joins without a space and the grammar can place side by side | LAST and the first-terminal exclusions at each cut, then raw formation across each kind of gap | 2,500 to 3,500 |
 | 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
 | 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
@@ -1269,6 +1269,56 @@ which would fit (a guess: case i of
 35.9 s on the Xeon 8573C). Counted by modules the build is not wide; by their
 source lines it is 24 % of the model. A raise or another handling is the
 owner's, asked in item 875.
+
+### Item 876's rendering checks
+
+`renderLexes_of` takes `LoweringExact` to obtain a lowered tree and
+`GrammarDataLiteral` to read its rules. `FirstSound` and
+`GrammarTablesBounded` give the nullable flag of every subtree with an
+empty yield. The proof lifts the check at each cut to neighboring leaves,
+then reads the rendering from the end back to the first token. This gives
+the reading of the bytes after a dot when a lower word could take a mode
+suffix. A match there would require a field named by a mode word or an
+operation name after the dot. The first violates `modeStepFree`, the second
+the pair check. Before a range, a numeric token cannot end in a dot by
+its digits or literal predicate.
+
+Before the proof, the throwaway commit 5f00bf109 over 8449d81f8 ran the
+fixture's `checkRenderLexes` on every derived record of the overlay. Run
+48961607284 on 2026-12-12 visited all 3,362 cases. Of them 3,241 gave
+3,723 trees, all meeting the premises and none failing. The same run
+enumerated 598 pairs of positions in the 564 lowered rules with only
+nullable symbols between them. Of the 3,472 terminal pairs at those
+positions, counting repetitions, none failed `pairSafe`. The two closure
+checks and the check of each cut also passed. As in item 504's run,
+`proof-syntax` printed the counts as problems and exited 1.
+
+`RenderLexTables.lean` groups the exclusions by the two terminal
+predicates. For example a single dot requires IDENT or TYPEID on its
+right, and a numeric literal may precede a double dot but never a single
+one. For each nonterminal the certificate gives LAST and a mask of the
+terminals excluded immediately before any of its possible first
+terminals. The latter is computed from the first symbols of the literal
+FIRST table. The kernel checks both masks for closure under the rules.
+At each cut of a right side, the preceding symbol's LAST must be disjoint
+from the exclusions of the suffix, including those reached across a
+nullable prefix.
+
+Run 48962247720 on 2026-12-12 timed the commands containing
+`decide +kernel` with asynchronous elaboration off, in the throwaway
+commit 2eb30d71e. The table gives the first build (`proof-build-cached`).
+The timing command reported each time as an error, so the later stages
+rebuilt the module too.
+
+| Check | ms |
+| --- | ---: |
+| Terminal predicates equal the literals | 4,430 |
+| Nullable flags equal the FIRST table's | 143 |
+| Left masks for the exclusion classes | 693 |
+| Exclusions for each right terminal | 557 |
+| LAST closure | 4,030 |
+| Closure of first-terminal exclusions | 4,057 |
+| Disjointness at every cut | 6,223 |
 
 ### Item 877's proof
 
