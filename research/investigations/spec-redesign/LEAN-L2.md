@@ -626,7 +626,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 873 | `Lowering.lean` | `LoweringExact` | none | nothing beyond item 504's run | a decision's name determines its place, so its rules are its arms | 1,200 to 1,600 |
 | 874 | `Recognize.lean` | `RecognitionExact`, `GrammarUnambiguous`, as implications | `ArmChoiceExact`, `LoweringExact`, `DerivationStepsBounded`, `GrammarFollowsInhabited` | nothing beyond the joints' | the stack machine follows any lowered tree, so two trees of one sequence are both its output | 2,000 to 2,500 |
 | 875 | `Delivery.lean` | `DeliveryRecursionExact` | none | the generated families of `D2` and `D3` whole | induction on the tree, the fuel bounded by the tokens; a path list keeps each outcome once (`eraseDups`) | 1,800 to 2,500 |
-| 876 | `RenderLex.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact` | the token pairs the layout joins without a space and the grammar can place side by side | which tokens the layout joins, which pairs the grammar can put side by side, and that each such pair forms the same two tokens | 2,500 to 3,500 |
+| 876 | `RenderLex.lean`, `RenderLexTables.lean` | `RenderLexes` as an implication | `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`, `FirstSound`, `FollowSound`, `LoweringExact`. The proof takes the four named below | the token pairs the layout joins without a space and the grammar can place side by side | LAST and the first-terminal exclusions at each cut, then raw formation across each kind of gap | 2,500 to 3,500 |
 | 877 | `RenderInverse.lean`, with four `RenderInverse*.lean` files ("Item 877's proof") | `RenderParseInverse` as an implication | `RenderLexes`, `LexShaped`, `LexDeterministic`, `SegmentsPartition`, `RecognitionExact`, `GrammarUnambiguous`; the proof takes all six | both halves over the conformance cases ("Item 877's proof") | a rendering's segments are its items; a token's range changes no judgment | 1,500 to 2,000; 3,569 delivered |
 | 878 | `Worked.lean` | `WorkedExampleCanonical` as an implication | `RecognitionExact`, `GrammarUnambiguous` | the kernel's time for a Boolean `Shapes` check and for the rendering on the literal tree, with literal constants (lexing EX-1 is 0.71 s) | literal bytes and a literal tree, checked by the kernel with literal constants | 800 to 1,200 |
 | 864 | `Compose.lean`, which it creates | every implication composed; every row of part L2 `proved`; this section brought up to date | every statement above | | | 200 to 400 |
@@ -1032,6 +1032,17 @@ source lines it is 24 % of the model. A raise or another handling is the
 owner's, asked in item 875.
 
 ### Item 876's rendering checks
+
+`renderLexes_of` takes `LoweringExact` to obtain a lowered tree and
+`GrammarDataLiteral` to read its rules. `FirstSound` and
+`GrammarTablesBounded` give the nullable flag of every subtree with an
+empty yield. The proof lifts the check at each cut to neighboring leaves,
+then reads the rendering from the end back to the first token. This gives
+the reading of the bytes after a dot when a lower word could take a mode
+suffix. A match there would require a field named by a mode word or an
+operation name after the dot. The first violates `modeStepFree`, the second
+the pair check. Before a range, a numeric token cannot end in a dot by
+its digits or literal predicate.
 
 Before the proof, the throwaway commit 5f00bf109 over 8449d81f8 ran the
 fixture's `checkRenderLexes` on every derived record of the overlay. Run

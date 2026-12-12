@@ -4,12 +4,11 @@ import Whitefoot.SyntaxProof.RenderLexTables
 /-!
 # The proof that a rendering forms its tokens again
 
-Proves `RenderLexes`: the canonical rendering of a start production's tree
-over shaped tokens, naming no field by a mode word, forms its tokens again. It
-may take `LexShaped`, `GrammarDataLiteral`, `GrammarTablesBounded`,
-`FirstSound`, `FollowSound` and `LoweringExact` as the premise of an
-implication. `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces
-of the proofs", names every piece's statements and premises.
+The canonical rendering of a start production's tree over shaped tokens,
+naming no field by a mode word, forms its tokens again. The grammar and
+lowering premises give the restrictions on adjacent terminal predicates.
+The lexical argument uses those restrictions wherever the layout emits
+no gap. At a gap, a space or LF suffices to keep the preceding token.
 -/
 
 namespace Kernel
@@ -1167,7 +1166,7 @@ theorem form_before (x : Tok) (ht : x.shaped = true) (ys : Bytes)
 private theorem suffix_dot (cs body : List Char) (s : String)
     (h : splitSuffix (cs ++ ['.']) = some (body, s)) : '.' ∈ s.toList := by
   simp only [splitSuffix, List.reverse_append, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.takeWhile_cons_of_pos (show ('.' != '_') = true by decide)] at h
+    List.nil_append] at h
   split at h
   · contradiction
   · obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj h)
@@ -1205,10 +1204,10 @@ private theorem numeric_dot (text : String) (cs : List Char) (endDot : text.toLi
       · rfl
     simp only [ints, floats, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     split
-    · rename_i c rest _ he
-      rw [ite_eq_right (generic_no_dot _ dot c rest he)]
-    · rename_i c rest _ he
-      rw [ite_eq_right (generic_no_dot _ dot c rest he)]
+    · apply ite_eq_right
+      exact generic_no_dot _ dot _ _ (by assumption)
+    · apply ite_eq_right
+      exact generic_no_dot _ dot _ _ (by assumption)
     · rfl
 
 private theorem last_split (xs : Bytes) (e : xs.getLast? = some 46) : ∃ pre, xs = pre ++ [46] := by
@@ -1364,6 +1363,389 @@ private theorem after_lt {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = tru
     rw [fixed_only hb (Or.inl hs.symm), ← txt] at hp
     exact (by decide +kernel : pairSafe (.fixed "<") (.fixed "=") ≠ true) hp
 
+/-! ## Attached tokens -/
+
+private theorem ascii_code : ∀ b ∈ List.range 128, (Char.ofNat b).toNat = b := by
+  decide +kernel
+
+private theorem pair_bytes {a b : Nat} (ha : a < 128) (hb : b < 128) :
+    bytesOf (asciiText [a, b]) = [a, b] := by
+  rw [bytesOf, ascii_list]
+  simp only [List.map_cons, List.map_nil, ascii_code a (List.mem_range.mpr ha),
+    ascii_code b (List.mem_range.mpr hb)]
+
+private theorem one_text {x : Tok} (hx : x.shaped = true) {a : Nat} (e : bytesOf x.text = [a]) :
+    x.text = asciiText [a] := by
+  obtain ⟨_, _, _, he⟩ := shaped_head x hx
+  rw [e] at he
+  exact he.symm
+
+/-- Read the two bytes of a possible compound back from the table. Both
+bytes are ASCII because they begin shaped tokens or layout whitespace. -/
+private theorem punct_stops {x : Tok} (hx : x.shaped = true) (b : Nat) (rest : Bytes)
+    (hb : b < 128)
+    (gt : b = 62 → x.text ≠ "-" ∧ x.text ≠ "=")
+    (eq : b = 61 → x.text ≠ "=" ∧ x.text ≠ "!" ∧ x.text ≠ "<" ∧ x.text ≠ ">")
+    (dot : b = 46 → x.text ≠ ".") (colon : b = 58 → x.text ≠ ":") :
+    Stops .punct (bytesOf x.text) (b :: rest) = true := by
+  cases e : bytesOf x.text with
+  | nil => rfl
+  | cons a xs =>
+    cases xs with
+    | cons => rfl
+    | nil =>
+      obtain ⟨n, he, _⟩ := shaped_head x hx
+      rw [e] at he
+      have ha := first_ascii he
+      have tx := one_text hx e
+      have table : ∀ s ∈ compoundPunct,
+          bytesOf s ∈ [[45, 62], [61, 62], [46, 46], [61, 61], [33, 61],
+            [60, 61], [62, 61], [58, 58]] := by decide +kernel
+      change (!compoundPunct.contains (asciiText [a, b])) = true
+      cases hc : compoundPunct.contains (asciiText [a, b]) with
+      | false => rfl
+      | true =>
+        have mem := table _ (List.contains_iff_mem.mp hc)
+        rw [pair_bytes ha hb] at mem
+        simp at mem
+        rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact False.elim ((gt rfl).1 tx)
+        · exact False.elim ((gt rfl).2 tx)
+        · exact False.elim (dot rfl tx)
+        · exact False.elim ((eq rfl).1 tx)
+        · exact False.elim ((eq rfl).2.1 tx)
+        · exact False.elim ((eq rfl).2.2.1 tx)
+        · exact False.elim ((eq rfl).2.2.2 tx)
+        · exact False.elim (colon rfl tx)
+
+private theorem head_bytes {x : Tok} (hx : x.shaped = true) :
+    ∃ b bs, bytesOf x.text = b :: bs ∧ b < 128 := by
+  obtain ⟨_, he, _⟩ := shaped_head x hx
+  cases e : bytesOf x.text with
+  | nil => exact False.elim (text_ne_nil x hx e)
+  | cons b bs =>
+    rw [e] at he
+    exact ⟨b, bs, rfl, first_ascii he⟩
+
+private theorem dot_head {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (bs : Bytes) (head : bytesOf y.text = 46 :: bs) : x.text ≠ "." := by
+  intro eq
+  obtain ⟨n, he, _⟩ := shaped_head y hy
+  rw [head] at he
+  have p : formAt 0 (46 :: bs) =
+      (if compoundPunct.contains (asciiText ((46 :: bs).take 2)) then Formed.token .punct 2
+       else .token .punct 1) := by rfl
+  rw [p] at he
+  have ep : Shape.punct = y.shape := by split at he <;> exact (Formed.token.inj he).1
+  rcases after_dot hx h eq with e | e <;> rw [e] at ep <;> contradiction
+
+private theorem left_stop {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (left : leftAttach.contains x.text = true) (tail : Bytes) :
+    Stops x.shape (bytesOf x.text) (bytesOf y.text ++ tail) = true := by
+  have mem := List.contains_iff_mem.mp left
+  have punct : x.shape = .punct := by
+    simp only [leftAttach, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with e | e | e | e | e | e | e
+    all_goals first
+      | exact shape_text hx e (k := 1) rfl
+      | exact shape_text hx e (k := 2) rfl
+  have others : ∀ s ∈ leftAttach, s ≠ "-" ∧ s ≠ "=" ∧ s ≠ "!" ∧ s ≠ ">" ∧ s ≠ ":" := by
+    decide +kernel
+  obtain ⟨minus, equal, bang, gt, colon⟩ := others _ mem
+  obtain ⟨b, bs, he, hb⟩ := head_bytes hy
+  rw [punct, he, List.cons_append]
+  apply punct_stops hx b _ hb
+  · exact fun _ => ⟨minus, equal⟩
+  · intro be
+    subst b
+    exact ⟨equal, bang, fun lt => after_lt hx hy h lt bs he, gt⟩
+  · intro be
+    subst b
+    exact dot_head hx hy h bs he
+  · exact fun _ => colon
+
+/-- The right attachment set and both whitespace bytes have these
+properties. Only a dot can start a mode suffix or continue a number. -/
+private def boundaryByte (b : Nat) : Bool :=
+  decide (b < 128) && !isWordByte b && b != 43 && b != 45 && b != 42 && b != 47 && b != 61
+
+private theorem boundary_stop {x : Tok} (hx : x.shaped = true) (b : Nat) (rest : Bytes)
+    (safe : boundaryByte b = true)
+    (gt : b = 62 → x.text ≠ "-" ∧ x.text ≠ "=")
+    (colon : b = 58 → x.text ≠ ":") (dot : b = 46 → x.text ≠ ".")
+    (mode : b = 46 → x.shape = .lower → modeSuffix (46 :: rest) = none)
+    (num : b = 46 → x.shape = .num →
+      rest.head? = some 46 ∧ (bytesOf x.text).getLast? ≠ some 46) :
+    Stops x.shape (bytesOf x.text) (b :: rest) = true := by
+  simp only [boundaryByte, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', bne_iff_ne] at safe
+  obtain ⟨⟨⟨⟨⟨⟨hb, hw⟩, plus⟩, minus⟩, star⟩, slash⟩, eq⟩ := safe
+  have bits := hw
+  unfold isWordByte at bits
+  obtain ⟨h1, under⟩ := or_clear bits
+  obtain ⟨letter, digit⟩ := or_clear h1
+  have lower := (or_clear (show (isLowerByte b || isUpperByte b) = false from letter)).1
+  have lc : isLowerCont b = false := by simp [isLowerCont, lower, digit, under]
+  have uc : isUpperCont b = false := by simp [isUpperCont, letter, digit]
+  cases hs : x.shape with
+  | punct => exact punct_stops hx _ _ hb gt (fun he => False.elim (eq he)) dot colon
+  | lower =>
+    have m : modeSuffix (b :: rest) = none := by
+      by_cases e : b = 46
+      · subst b; exact mode rfl hs
+      · simp [modeSuffix, e]
+    simp [Stops, lc, m]
+  | upper => simp [Stops, uc]
+  | label => simp [Stops, lc]
+  | chr | opname => simp [Stops, hw]
+  | str => rfl
+  | oper =>
+    have ok : bytesOf x.text ≠ [45] ∨ b ≠ 62 := by
+      by_cases e : b = 62
+      · exact Or.inl (fun w => (gt e).1 (one_text hx w))
+      · exact Or.inr e
+    simp only [Stops, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne]
+    exact ⟨⟨lower, ok.imp id (fun ne => ⟨digit, ne⟩)⟩, Or.inr ⟨slash, star⟩⟩
+  | num =>
+    simp only [Stops, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, bne_iff_ne, beq_iff_eq]
+    refine ⟨⟨⟨hw, plus⟩, minus⟩, ?_⟩
+    by_cases e : b = 46
+    · exact Or.inr (num e hs)
+    · exact Or.inl e
+
+private theorem whitespace_stop {x : Tok} (hx : x.shaped = true) (b : Nat) (rest : Bytes)
+    (ws : b = 10 ∨ b = 32) : Stops x.shape (bytesOf x.text) (b :: rest) = true := by
+  rcases ws with rfl | rfl <;> apply boundary_stop hx <;> first | decide | (intro h; contradiction)
+
+private theorem right_heads : ∀ s ∈ rightAttach,
+    let b := (bytesOf s).headD 0
+    boundaryByte b = true ∧ (b = 62 → s = ">") ∧ (b = 58 → s = ":" ∨ s = "::") ∧
+      (b = 46 → s = "." ∨ s = "..") := by
+  decide +kernel
+
+private theorem right_stop {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = true)
+    (h : Compatible x y) (right : rightAttach.contains y.text = true) (tail : Bytes)
+    (mode : y.text = "." → x.shape = .lower → modeSuffix (46 :: tail) = none) :
+    Stops x.shape (bytesOf x.text) (bytesOf y.text ++ tail) = true := by
+  obtain ⟨b, bs, he, _⟩ := head_bytes hy
+  have hh := right_heads _ (List.contains_iff_mem.mp right)
+  rw [he] at hh
+  obtain ⟨safe, gt, colon, dot⟩ := hh
+  rw [he, List.cons_append]
+  apply boundary_stop hx b _ safe
+  · exact fun be => before_gt hx hy h (gt be)
+  · exact fun be => before_colon hx hy h (colon be)
+  · intro be
+    subst b
+    exact dot_head hx hy h bs he
+  · intro be low
+    rcases dot be with one | two
+    · rw [one] at he
+      have empty : [] = bs := (List.cons.inj (show [46] = b :: bs from he)).2
+      subst bs
+      exact mode one low
+    · rw [two] at he
+      have also : [46] = bs := (List.cons.inj (show [46, 46] = b :: bs from he)).2
+      subst bs
+      rfl
+  · intro be numeric
+    rcases dot be with one | two
+    · exact False.elim (before_dot hx hy h one numeric)
+    · rw [two] at he
+      have also : [46] = bs := (List.cons.inj (show [46, 46] = b :: bs from he)).2
+      subst bs
+      exact ⟨rfl, before_range hx hy h two numeric⟩
+
+/-! ## A dot and the token after it -/
+
+private theorem read_first {bs : Bytes} {x : Tok} {xs : List Tok} (read : Reads bs (x :: xs))
+    {sh : Shape} {n : Nat} (h : formAt 0 bs = .token sh n) :
+    x.shape = sh ∧ x.text = asciiText (bs.take n) := by
+  obtain ⟨ts, eq, out⟩ := read 0 (bs.length + 1) (by omega)
+  cases bs with
+  | nil => contradiction
+  | cons b bs =>
+    simp only [formTokens, h] at eq
+    split at eq
+    · obtain rfl := Except.ok.inj eq
+      rw [List.map_cons, List.map_cons] at out
+      have e := (List.cons.inj out).1.symm
+      exact ⟨congrArg Tok.shape e, congrArg Tok.text e⟩
+    · contradiction
+
+private theorem lower_dispatch (b : Nat) (rest : Bytes) (hb : isLowerByte b = true) :
+    formAt 0 (b :: rest) = lowerAt rest := by
+  have bounds := hb
+  simp only [isLowerByte, Bool.and_eq_true, decide_eq_true_eq] at bounds
+  have ascii : b < 128 := by omega
+  have control : isControl b = false := by
+    simp [isControl, show ¬ b < 32 by omega, show b ≠ 127 by omega]
+  have slash : (b == 47) = false := beq_eq_false_iff_ne.mpr (by omega)
+  have space : (b == 32) = false := beq_eq_false_iff_ne.mpr (by omega)
+  have lf : (b == 10) = false := beq_eq_false_iff_ne.mpr (by omega)
+  simp only [formAt, utf_ascii ascii, show ¬ (1 : Nat) > 1 by decide, control, slash,
+    space, lf, hb, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+/-- A mode word followed by a non-word byte is an entire lower word or
+the base of an operation name. The field grammar excludes the latter. -/
+private theorem read_mode {z : Tok} {zs : List Tok} {w : String} {rest : Bytes}
+    (hw : w ∈ modeWords) (stop : wordHead rest = false)
+    (read : Reads (bytesOf w ++ rest) (z :: zs)) :
+    z.shape = .opname ∨ z.text = w := by
+  have round : ∀ s ∈ modeWords, asciiText (bytesOf s) = s := by decide +kernel
+  have txt := round _ hw
+  obtain ⟨_, all, low⟩ := mode_bytes w hw
+  have stop' : spanWhile isLowerCont rest = 0 := by
+    have e : Stops .opname [] rest = true := by
+      cases rest with
+      | nil => rfl
+      | cons b bs =>
+        change isWordByte b = false at stop
+        simp [Stops, stop]
+    exact (stop_word e (Or.inl rfl)).2.2
+  cases e : bytesOf w with
+  | nil =>
+    rw [e] at low
+    contradiction
+  | cons b bs =>
+    rw [e] at txt low read all
+    rw [List.all_cons, Bool.and_eq_true] at all
+    rw [List.cons_append] at read
+    have hf := lower_dispatch b (bs ++ rest) low
+    simp only [lowerAt, span_append _ _ _ stop', span_all _ _ all.2, List.drop_left] at hf
+    split at hf
+    · exact Or.inl (read_first read hf).1
+    · right
+      have text := (read_first read hf).2
+      change z.text = asciiText (((b :: bs) ++ rest).take (b :: bs).length) at text
+      rw [List.take_left] at text
+      exact text.trans txt
+
+private theorem no_mode {x y : Tok} (hy : y.shaped = true) (ys : List Piece)
+    (neighbors' : Neighbors (y :: ys.map Piece.tok))
+    (free : modeStepFree (x :: y :: ys.map Piece.tok) = true)
+    (p : Piece) (read : Reads (laid (some p) ys) (ys.map Piece.tok))
+    (dot : y.text = ".") (low : x.shape = .lower) :
+    modeSuffix (46 :: laid (some p) ys) = none := by
+  cases ys with
+  | nil => rfl
+  | cons z zs =>
+    cases e : modeSuffix (46 :: laid (some p) (z :: zs)) with
+    | none => rfl
+    | some n =>
+      obtain ⟨w, hw, rest, bytes, stop, _⟩ := mode_parts e
+      rw [(List.cons.inj bytes).2] at read
+      rw [List.map_cons] at read neighbors' free
+      rcases read_mode hw stop read with op | text
+      · rcases after_dot hy neighbors'.1 dot with e | e <;> rw [op] at e <;> contradiction
+      · have yes := List.contains_iff_mem.mpr hw
+        simp [modeStepFree, low, dot, text, yes] at free
+
+/-! ## Reading the complete layout -/
+
+private theorem skip_gap (prev : Option Piece) (x : Piece) (hx : x.tok.shaped = true)
+    (xs : List Piece)
+    (h : Reads (bytesOf x.tok.text ++ laid (some x) xs) (x.tok :: xs.map Piece.tok)) :
+    Reads (laid prev (x :: xs)) ((x :: xs).map Piece.tok) := by
+  have space : spanWhile (· == 32) (bytesOf x.tok.text ++ laid (some x) xs) = 0 := by
+    obtain ⟨b, bs, e, _⟩ := head_bytes hx
+    have ne : b ≠ 32 := by
+      intro eq
+      subst b
+      obtain ⟨n, he, _⟩ := shaped_head _ hx
+      rw [e] at he
+      change Formed.trivia (spanWhile (· == 32) (32 :: bs)) = .token x.tok.shape n at he
+      contradiction
+    simp [e, spanWhile, ne]
+  rw [laid, List.map_cons]
+  cases prev with
+  | none => exact h
+  | some p =>
+    rcases gap_cases p x with ⟨empty, _⟩ | single | ⟨d, line | blank⟩
+    · rw [empty]; exact h
+    · rw [single]; exact read_spaces h space 1
+    · rw [line, List.cons_append]
+      exact read_lf (read_spaces h space d)
+    · rw [blank, List.cons_append, List.cons_append]
+      exact read_lf (read_lf (read_spaces h space d))
+
+/-- For the mode-suffix test one token of lookahead beyond a dot is
+needed. Keep the reading of the bytes after the first piece as well. -/
+private def TailRead : List Piece → Prop
+  | [] => True
+  | p :: ps => Reads (laid (some p) ps) (ps.map Piece.tok)
+
+private theorem free_tail (x : Tok) (ts : List Tok) (h : modeStepFree (x :: ts) = true) :
+    modeStepFree ts = true := by
+  cases ts with
+  | nil => rfl
+  | cons y ts =>
+    cases ts with
+    | nil => rfl
+    | cons z zs =>
+      rw [modeStepFree, Bool.and_eq_true] at h
+      exact h.2
+
+private theorem layout_stop (x : Piece) (xs : List Piece) (hx : x.tok.shaped = true)
+    (shaped : ∀ t ∈ xs.map Piece.tok, t.shaped = true)
+    (pairs : Neighbors (x.tok :: xs.map Piece.tok))
+    (free : modeStepFree (x.tok :: xs.map Piece.tok) = true)
+    (tail : TailRead xs) :
+    Stops x.tok.shape (bytesOf x.tok.text) (laid (some x) xs) = true := by
+  cases xs with
+  | nil => exact whitespace_stop hx 10 [] (Or.inl rfl)
+  | cons y ys =>
+    rw [List.map_cons] at shaped pairs free
+    have hy := shaped y.tok (by simp)
+    rw [laid]
+    rcases gap_cases x y with ⟨empty, left | right⟩ | single | ⟨d, line | blank⟩
+    · rw [empty, List.nil_append]
+      exact left_stop hx hy pairs.1 left _
+    · rw [empty, List.nil_append]
+      exact right_stop hx hy pairs.1 right _ (no_mode hy ys pairs.2 free y tail)
+    · rw [single, List.cons_append]
+      exact whitespace_stop hx 32 _ (Or.inr rfl)
+    · rw [line, List.cons_append]
+      exact whitespace_stop hx 10 _ (Or.inl rfl)
+    · rw [blank, List.cons_append]
+      exact whitespace_stop hx 10 _ (Or.inl rfl)
+
+theorem reads_layout (ps : List Piece) (shaped : ∀ t ∈ ps.map Piece.tok, t.shaped = true)
+    (pairs : Neighbors (ps.map Piece.tok)) (free : modeStepFree (ps.map Piece.tok) = true) :
+    ∀ prev, Reads (laid prev ps) (ps.map Piece.tok) ∧ TailRead ps := by
+  induction ps with
+  | nil =>
+    intro prev
+    refine ⟨read_lf (bs := []) ?_, True.intro⟩
+    intro pos fuel _
+    exact ⟨[], by simp [formTokens], rfl⟩
+  | cons x xs ih =>
+    intro prev
+    rw [List.map_cons] at shaped pairs free
+    have hx := shaped x.tok (by simp)
+    have ht : ∀ t ∈ xs.map Piece.tok, t.shaped = true :=
+      fun t h => shaped t (List.mem_cons_of_mem _ h)
+    obtain ⟨read, tail⟩ := ih ht (neighbors_tail pairs) (free_tail _ _ free) (some x)
+    have stop := layout_stop x xs hx ht pairs free tail
+    obtain ⟨_, _, _, txt⟩ := shaped_head _ hx
+    have h := read_token (x := x.tok) _ (text_ne_nil _ hx) txt (form_before _ hx _ stop) read
+    exact ⟨skip_gap prev x hx xs h, read⟩
+
 end RenderLex
+
+open RenderLex in
+/-- Rendering and raw formation preserve the shapes, spellings and order
+of a derivation's tokens. Their source offsets can change. -/
+theorem renderLexes_of (hd : GrammarDataLiteral) (hb : GrammarTablesBounded)
+    (hf : FirstSound) (hl : LoweringExact) : RenderLexes := by
+  intro kind t ht shaped free
+  have pairs := neighbors hd hb hf hl kind t ht
+  have tokens := forest_tokens ht
+  rw [← tokens] at shaped free pairs
+  have read := (reads_layout _ shaped pairs free none).1
+  rw [tokens] at read
+  rw [rendering, layout_bytes, show bytesOf "" = [] from rfl, List.nil_append, formSegment]
+  exact read _ _ (Nat.lt_succ_self _)
 
 end Kernel
