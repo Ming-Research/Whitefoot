@@ -688,7 +688,7 @@ a mark can start absent or with a typed value. Both executions obey
 the name restriction. This rules out naming a copy directly. The
 field example below shows why the destination of a redirected access
 also matters. The proof that the in-order execution follows those rows,
-using protection of the other locations, belongs to #1130 and #1131.
+using protection of the other locations, belongs to #1130 and #1158.
 
 ### The local simulation for the member statement
 
@@ -1030,7 +1030,7 @@ the target starts absent, beyond the initial `Owned` argument of
 `MarkRecombines`. Distinct reached targets and fresh activation names
 must preserve later targets and copies throughout `reduceCells`.
 
-In the other direction #1131 must supply `JoinSegments` from the
+In the other direction #1163 must supply `JoinSegments` from the
 two-start comparisons and #1130's replay. Each segment runs on the
 starter and gives a link for each cell between the same two boundary
 machines. `JoinSegments.chain` projects a column of these links.
@@ -1591,13 +1591,13 @@ The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
 | #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
 | #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
-| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+| #1158 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
 
 `memberJoinFrom_of` proves `MemberResume` for **each** start witnessing
 the paused position at the given isolated machine. Choosing a different
 start could change the interval of `OutsidePreserves`. For each supplied
 start, #1034 extends the actual birth path through the committed join
-and concatenates the old solo path, #1127's first step and #1131's
+and concatenates the old solo path, #1127's first step and #1158's
 remaining path. An empty site still requires the first step and can
 have an empty remaining path. The raw step comes from #1129.
 Under the turn condition for that same step, `memberJoinTransfers_of`
@@ -1612,6 +1612,44 @@ exclude a stuck first step. Neither
 the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps the five statements and the join open until their
 unconditional proofs are available.
+
+**The seven parts of ordered replay (#1158).** The architect chose
+this division for the owner. It divides only the last row above.
+The goal of #1131 is to check the inner join example in section 4
+against the quantified premises, share the lifetime comparison with
+the ordinary transfer and prove that the following six statements
+imply `MemberJoinOrder`. At every solo return matching the resumed
+control from the supplied pause, the example must show a disagreement
+at a protected place selected by the old comparison. A contradiction
+to the old `MemberJoinTransfers` can then use the actual committed
+step without assuming a general replay theorem.
+
+**Proposed interfaces.** Fix the inputs of `MemberJoinOrder` through
+`JoinReduced`. Start a prefix at `after`, the result of the isolated
+launch. Index it by the entries already run, the remaining entries and
+the current machine. An extension records the completed child's position
+from the actual launch, the two starts and returns compared by
+`MemberSite.Contributions`, the input and result of one replay, and
+the links for every cell across those same two boundaries. No extension
+requires agreement at the eventual join.
+
+| Item | Statement to supply |
+| --- | --- |
+| #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
+| #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
+| #1161 | At each prefix supply the next child's activation and arguments, and agreement at ordinary non-copy program accesses for its varied start and return. Include held state. |
+| #1162 | At the same prefix supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. |
+| #1163 | Using the input results and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
+| #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
+
+The composition supplies the launch and path facts to the input proofs.
+Only the input conclusion of #1162 enters #1163. Apply its object
+conclusion and #1164 to the **same** completed prefix from #1163,
+splitting on `OrdinaryRoot` under the target equality hypothesis of
+`JoinOrdered.control`. This keeps the hypotheses of the column
+projection in `MemberJoin.lean` unchanged. Each proof can take the
+other statements it needs as premises. Section 8 applies to the
+composition as well as to the six statements.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
