@@ -3069,6 +3069,32 @@ def rebindRecord (L : Lowered) : Option Bool := do
 #eval expectEq "claimRebind's first unrealized access" (firstUnrealized claimRebind)
   (some "function 0 node 2")
 
+/- A claim on the value written by an assignment has no reference to
+record. This checks the scope of the ownership premise alone [REF-1]. -/
+def claimValue : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.assign (B "x") (.leaf (lit (u 2))), .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun
+      | .read p k => .read p fun h =>
+        match k h with
+        | .write tmp old (.write q v next) => .write tmp old (.claim q (fun _ => some v) (fun _ => next))
+        | row => row
+      | row => row)] }
+
+#guard premisesHold claimValue
+#guard (match stepAt claimValue (0, 1) with
+  | some (_, f, .ok store evs _) =>
+    let x := Place.binding f.act "x"
+    (RowEvent.accesses evs).any (fun a => a.claim && a.place == x) &&
+      (store.get? x).map natOf == some 2
+  | _ => false)
+#eval expectEq "claim outside a reference binding" (firstUnrealized claimValue) none
+
 /-! ### An undeclared owner introduced on a return row
 
 With no successor, no later node can check that this live name has a
