@@ -2036,7 +2036,7 @@ modified type cells, separately from the machine runs above.
 `typeAtPath` use the storage layout before either list, and the
 active variant's fields before ordinary fields [TYPE-2, TYPE-12].
 `LawfulCells` does not require these lists to be mutually exclusive.
-`argumentFieldsTyped` checks that an ordinary field steps from a
+`argumentLayoutTyped` checks that an ordinary field steps from a
 struct and that a payload steps from a non-storage type. For the
 latter, the variant lookup in `stepTy` supplies the declared field and
 `Query.holds` requires an aggregate with the selected tag at the call.
@@ -2065,6 +2065,45 @@ Lean checked `checked_call`, `CheckedCall.values` and
 requires proving the actual reference selections satisfy `ReferenceAt`
 and the callee's row entries satisfy `rowsApartHeld`. Both
 `CallEntryAgrees` and `ReturnAgrees` remain open.
+
+#### Physical slots and the element type of an empty range
+
+On `b2733eaa4`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/48983594581/job/150661864313)
+failed four guards in `Fixtures/OwnershipCounterexamples.lean`. Lean
+proved `LawfulCells` for both choices of `selectionCells`. The fixtures
+check `stepRealizes` and frame agreement at the stated points of the
+lowered machine with those cells. They do not establish the quantified
+premises of `RealizesProgram`.
+
+* In `shiftedIndexArg`, length and capacity were both one. The
+  injective map sent offset zero to slot one. Both argument copies
+  named that slot. Slot zero was vacant. The shape check and the
+  initialization and call steps all passed, yet the frame disagreed
+  at function 1 node 0 and the read got stuck. In `plainIndexArg` the
+  map selected occupied slot zero, both steps passed and the callee
+  frame agreed.
+* In `wordsSliceArg`, three zero fields supplied the descriptor
+  reads for an empty range. The caller agreed at function 0 node 1
+  and both steps passed. The range kept its base and had no elements.
+  Argument typing passed because the base and parameter types were
+  equal, but that type had no element type. Both `bindingTyped` and
+  agreement failed at function 1 node 0. In `arraySliceArg`, an empty
+  array with an element type passed argument typing, the call step and
+  the callee's agreement check.
+
+The first three failures expose the direction missing from
+`windowShapedExcept` [WIN-1]. Checking the contents of every allocated
+slot against the mapped offsets says nothing about a mapped slot beyond
+the allocation. Check that every mapped offset lies below capacity,
+including when a pending write exempts a slot's contents. This leaves
+the source subscript obligation against length unchanged [OP-4].
+
+The fourth failure concerns [TYPE-8, REF-4]. A range step preserves the
+base type in `stepTy`, and `tyAgrees` accepts equal types directly.
+The call's layout check now requires the actual prefix to have an
+element type at every step selecting elements. This also covers pages,
+segments and `all`. A subsequent offset still selects among the captured
+elements. Neither correction adds a law to the abstract type table.
 
 ### Block H's instances in item 942
 

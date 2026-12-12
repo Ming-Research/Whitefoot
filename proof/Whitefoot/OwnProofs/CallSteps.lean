@@ -857,7 +857,7 @@ private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop whe
   referent : argumentReferentTyped c.body p = true
   storage : stepsTyped c.tc c.body p = true
   measures : argumentMeasuresTyped c.tc c.body p = true
-  fields : argumentFieldsTyped c.tc c.body p = true
+  layout : argumentLayoutTyped c.tc c.body p = true
   result : ∃ u, c.body.placeTy c.tc p = some u ∧ tyAgrees c.tc p u t = true
 
 private theorem fold_absent {α β : Type} (step : α → β → Option α) (xs : List β) :
@@ -1006,7 +1006,7 @@ private theorem TypedArgument.field {p : RPlace Ty} {t u w : Ty} {n i : Nat}
     (hw : stepTy c.tc u (.field i) = some w) :
     c.tc.primitive u = false ∧ c.tc.handle u = false ∧ c.tc.elem u = none ∧
       ∀ heap tag parts, partTy c.tc u (.agg heap tag parts) i = some w := by
-  have hf := List.all_eq_true.mp ht.fields n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   simp [hs, hp.type] at hf
   obtain ⟨⟨⟨hpr, hh⟩, he⟩, hv⟩ := hf
   refine ⟨hpr, hh, he, fun heap tag parts => ?_⟩
@@ -1021,7 +1021,7 @@ private theorem TypedArgument.payload {p : RPlace Ty} {t u w : Ty} {n tag i : Na
     c.tc.elem u = none ∧ ∃ heap parts,
       store.get? q = some (.owned (.agg heap tag parts)) ∧
       partTy c.tc u (.agg heap tag parts) i = some w := by
-  have hf := List.all_eq_true.mp ht.fields n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have hf := List.all_eq_true.mp ht.layout n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   obtain ⟨heap, parts, hg⟩ := h.payload hs hp
   refine ⟨by simpa [hs, hp.type] using hf, heap, parts, hg, ?_⟩
   have hv := Option.bind_eq_some_iff.mp
