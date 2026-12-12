@@ -5348,6 +5348,9 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
 example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts
 
+example : FramesAgree → FirstEventReady → NoHoleObserved :=
+  noHoleObserved_of_framesAgree
+
 -- The same first-event statement applies to a return or share, with
 -- either a single or an aggregate source, even if execution gets stuck.
 example (h : FirstEventReady) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
