@@ -1121,4 +1121,58 @@ def poppedPageLen : Option Nat := do
 
 #eval expectEq "page descriptor after pop" poppedPageLen (some 1)
 
+/-- The callee receives the single slot left by the removal, through
+the page formed in the same node [OP-10, REF-1, REF-4]. -/
+def passShortPage : Lowered :=
+  let b := (pageAfterPop false).prog.getD 0 {}
+  let es := (b.nodes.getD 1 {}).evs
+  let call := nd (es ++ [.call 1 [.ref (via "s")] [] none false]) [2]
+  { prog := [{ b with nodes := b.nodes.set 1 call },
+      { params := [("p", "Range<u64>", .ref)], nodes := [nd [retUnit] []] }] }
+
+#guard popCaptures passShortPage == some [[(Place.binding ([], 0) "y").below [Layout.slots, 0]]]
+#guard bindingChecks 1 passShortPage == some (true, true)
+#guard exactArgument passShortPage (0, 1) 0 == some (false, true)
+#eval expectEq "pass the page formed after pop" (realizesAt passShortPage 1) (some true)
+
+/-- Equal lengths let a read of the other descriptor give the same page.
+Check the access itself as well as the captured range [EXEC-5, REF-4]. -/
+def joinedPage : Lowered :=
+  { prog := [{
+      locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own),
+        ("c", "bool", .own), ("r", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2])))] [1],
+        nd [.init "c" (.leaf (lit (bool true)))] [2],
+        nd [.branch (B "c")] [3, 4],
+        nd [.formRef "r" (B "x")] [5],
+        nd [.formRef "r" (B "y")] [5],
+        nd [.formRef "s" (via "r" [.page "Paged<u64>" 0])] [6],
+        nd [.scopeExit [["x", "y", "c", "r", "s"]]] [7],
+        nd [retStatus 0] []] }] }
+
+def otherPageLen : Lowered :=
+  { joinedPage with patch := [((0, 5), fun
+      | .read p k => .read p fun h =>
+        match k h with
+        | .read _ rest => .read ((Place.binding ([], 0) "y").below [Layout.len]) rest
+        | row => row
+      | row => row)] }
+
+def pageReadFrom (L : Lowered) (name : String) : Bool := Id.run do
+  let some (m, f, .ok store rows _) := stepAt L (0, 5) | return false
+  let some (.ref q) := m.store.root? (.binding f.act "r") | return false
+  let some (.range base es) := store.root? (.binding f.act "s") | return false
+  let [r, a, w] := RowEvent.accesses rows | return false
+  let src := Place.binding f.act name
+  return q == Place.binding f.act "x" && base == q && es == [q.below [Layout.slots, 0]] &&
+    r.kind == .read && r.place == Place.binding f.act "r" &&
+    wordAt m.store q Layout.len == some 1 && wordAt m.store src Layout.len == some 1 &&
+    a.kind == .read && a.place == src.below [Layout.len] &&
+    w.kind == .write && w.place == Place.binding f.act "s"
+
+#guard pageReadFrom joinedPage "x" && pageReadFrom otherPageLen "y"
+#guard runPremises joinedPage
+#eval expectEq "read the selected page descriptor" (realizesAt otherPageLen 5) (some false)
+
 end OwnTesting
