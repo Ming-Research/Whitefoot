@@ -43,7 +43,13 @@ abbrev SPath := List SStep
 /-- Delimiters in a version or operand belong to that component. A
 payload step also has to be distinct from two successive field steps. -/
 def readComponent (x : String) : String :=
-  ((((x.replace "~" "~0").replace "." "~1").replace "@" "~2").replace "[" "~3").replace "]" "~4"
+  String.ofList (x.toList.flatMap fun
+    | '~' => ['~', '0']
+    | '.' => ['~', '1']
+    | '@' => ['~', '2']
+    | '[' => ['~', '3']
+    | ']' => ['~', '4']
+    | c => [c])
 
 def SStep.key : SStep → String
   | .field f => "." ++ readComponent f

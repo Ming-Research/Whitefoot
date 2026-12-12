@@ -1306,6 +1306,15 @@ Two malformed literals in the earlier run supplied no evidence.
 on `bcc6257aa` left twelve failures in `IndexSupport`, `ReadIdentity`,
 `PartialOrder`, `ForkEvidence` and `ClauseAccess`. The other guards
 and the proof distinguishing equal-length captures then built.
+[Run 49009642125](https://github.com/Ming-Research/Whitefoot/actions/runs/49009642125/job/150745421406)
+on `a4dcaca69` still failed the descriptor check in `IndexSupport` and
+the two `ClauseAccess` checks. It also failed the additional clause
+formation controls in `ParamType` and `OverlappingActuals` described
+below. [Run 49009639233](https://github.com/Ming-Research/Whitefoot/actions/runs/49009639233/job/150745411800)
+on `93ee80a6e` reported no failing guards. Both runs failed to reduce
+the concrete proofs of `ActTaken` and `CallReturned` in
+`OverlappingActuals`. Those proof errors give no evidence of a
+different executable result.
 
 | Witness | Earlier failure | Correction and source |
 | --- | --- | --- |
