@@ -41,6 +41,7 @@ def pcells : TypeCells T where
   rangeKind t := (prow t).rangeKind
   pageSize t := (prow t).pageSize
   segmentExtent _ _ _ := none
+  segmented t := (prow t).segmented
   handle t := (prow t).handle
   primitive t := (prow t).primitive
   releaseAction t := (prow t).releaseAction
