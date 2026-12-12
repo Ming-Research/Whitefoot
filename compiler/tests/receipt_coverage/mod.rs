@@ -141,6 +141,18 @@ fn coverage(case: &Case, directory: &Path) -> Coverage {
     }
 }
 
+#[test]
+#[should_panic(expected = "stor8-neg-entry-closure-allocates: entry small rejected")]
+fn fails_when_a_named_entry_is_rejected() {
+    // The module checks pass. Only the entry's no-heap requirement rejects.
+    let case = corpus::load()
+        .into_iter()
+        .find(|case| case.id == "stor8-neg-entry-closure-allocates")
+        .expect("the composition rejection case is in the manifest");
+    let directory = crate::programs::support::fixture_directory();
+    let _ = coverage(&case, directory.path());
+}
+
 /// [MOD-8] every analysis of every accepted case builds a key that ignores
 /// the display path, so a check under other paths takes each analysis from
 /// the receipt an earlier check recorded.
