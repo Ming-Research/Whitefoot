@@ -176,7 +176,8 @@ Where the graph relies on a primitive type to allow overwriting a pending destin
 - rejected: an agent proposed checking the shape of every intermediate write in the row; the architect rejected it for the owner, because every write would need type information and the machine records and their proofs would change more widely.
 
 ### decision l4-program-form-limits-referent-steps-at-bindings
-Part L4's program form allows a referent step in a path binding a reference only as the first step through a reference variable.
+L4's program form requires projections from a reference variable to start with a referent step and allows no other referent step in a path binding a reference.
+- rejected: an agent proposed checking every resolved local target of a write to existing storage for ownership and liveness; the architect rejected it for the owner, because that adds a graph premise and misses malformed projections never used for writes.
 - rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct

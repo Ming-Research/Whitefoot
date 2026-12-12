@@ -353,6 +353,20 @@ def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
   | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
   | _ => true
 
+/-- A projection from a reference variable must start at its referent
+[TYPE-7, REF-1]. A range, a payload selection and an end take project
+from their base even when the base has no written steps. Passing a
+reference variable as a reference argument projects nothing. -/
+def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
+  let projectsBase := match e with
+    | .formRange .. | .selectRef .. | .pop .. => true
+    | _ => false
+  e.places.all fun p =>
+    match p.root with
+    | .binding x =>
+      (!projectsBase && p.steps.isEmpty) || !b.isRef x || p.steps.head? == some .deref
+    | _ => true
+
 /-- Each temporary written for a later release has the type from which
 `evTempReleases` derives its walk [OWN-13, WIN-4, STOR-3]. -/
 def Ev.temporariesTyped (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
@@ -378,8 +392,9 @@ included, is its step's (`nodeReleases`), and the construct table evaluates an
 operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
 a creation, a transfer or a branch. A reference variable is not storage
-[REF-1], so no operand is one (`namesRefAsValue`). A path binding a
-reference may have a referent step only where resolution replaces it
+[REF-1], so no operand is one (`namesRefAsValue`). A projection through
+one starts with a referent step (`Ev.projectionsFormed`). A path binding
+a reference may have a referent step only where resolution replaces it
 (`Ev.referentFormed`) [TYPE-7, REF-1]. The body declares as own
 both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
@@ -395,6 +410,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases && temporariesTyped c st evs &&
+    evs.all (Ev.projectionsFormed c.body) &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
     (!evs.any Ev.isTransfer || evs.length == 1) &&

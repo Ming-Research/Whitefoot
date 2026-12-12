@@ -1732,6 +1732,15 @@ allows either alternative of the reference. The draft already requires
 the referent step before a field [TYPE-7, REF-1]. The counterexample
 concerns the model's premises on a graph and its code.
 
+`Ev.projectionsFormed` checks the first step at node formation.
+It reads each event's places, counting the implicit range, payload
+and last-slot steps of a range binding, a selection through a reference
+and an end take. Passing a reference argument alone adds no projection.
+The graph check should reject precisely the two backedge nodes, leaving
+the exchange and its execution as witnesses. Checking only the resolved
+targets of writes for local ownership and liveness would miss malformed
+projections on a path that no write uses.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
