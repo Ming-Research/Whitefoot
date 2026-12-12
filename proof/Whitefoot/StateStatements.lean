@@ -333,7 +333,7 @@ Proved by piece 3 (#896) from the formation premises and the three naming
 laws of `StateLaws`. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
-    (∀ sig : EntrySig σ, (stateAtEntry σ sig).WellFormed = true) ∧
+    (∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true) ∧
     (∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
       st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true) ∧
     (∀ (st : State σ) (xs : List String) (ev : String → Option String) (us : Option (List ReadUse)),

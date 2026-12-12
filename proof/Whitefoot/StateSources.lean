@@ -851,6 +851,20 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
 
+/-- Each binding and each private referent has a distinct root.
+Only a parameter of reference type can introduce a range projection,
+with one kind and an element type supplied by the signature. -/
+def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
+  let names := sig.params.map (·.1)
+  let refs := sig.params.filter (·.2.2)
+  let privateRoots := refs.map fun p => referentName p.1
+  names == sig.contract.params && decide (names ++ privateRoots).Nodup &&
+    !names.contains sig.contract.result &&
+    sig.params.all (fun (x, ty, isRef) =>
+      (σ.constant x).isNone && (σ.referent ty).isSome == isRef) &&
+    decide (sig.ranges.map (·.1)).Nodup && sig.ranges.all fun (x, _) =>
+      refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.element).isSome
+
 -- spec STATE-6 30cea2195227b9a9
 -- spec STATE-6 b0d407e45d9e845c
 /-- The roots at a function's entry: each parameter holds the value its

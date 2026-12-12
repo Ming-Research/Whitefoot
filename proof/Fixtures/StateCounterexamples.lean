@@ -3924,6 +3924,17 @@ def clashes := sig [("p", T.ref u64, true), ("p^", u64, false)]
 #guard !(stateAtEntry stSetting twice).WellFormed
 #guard !(stateAtEntry stSetting clashes).WellFormed
 
+#guard one.formed && !twice.formed && !clashes.formed
+#guard !(sig [("p", T.ref u64, false)]).formed
+#guard !(sig [("p", u64, true)]).formed
+#guard !(sig [("result", u64, false)]).formed
+#guard !({ one with ranges := [("p", .contiguous)] } : EntrySig stSetting).formed
+#guard !({ one with ranges := [("absent", .contiguous)] } : EntrySig stSetting).formed
+#guard (OverlappingActuals.fSig true).formed && (OverlappingActuals.fSig false).formed
+#guard
+  let s := OverlappingActuals.fSig true
+  !({ s with ranges := s.ranges ++ s.ranges } : EntrySig stSetting).formed
+
 end ArgumentKeys
 
 end StateCounter

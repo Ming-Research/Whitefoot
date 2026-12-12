@@ -458,7 +458,7 @@ the entry frame, as a caller whose call's obligations were derived gives
 them [REL-6], and so do the type invariants REL-3 gives as requirements,
 apart from them (`InvariantsAtEntry`). -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  a.entry = a.store ∧
+  sig.formed = true ∧ a.entry = a.store ∧
   (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
     typedHeld σ h ty = true ∧
     (isRef = false → ∃ w, h = .owned w) ∧
@@ -864,7 +864,7 @@ loop's header with its next-header inputs' states, and a call. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
-  | .entry _ => true
+  | .entry sig => sig.formed
   | .step p acts => ((lookup p).map (·.actsFormed acts)).getD true
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
