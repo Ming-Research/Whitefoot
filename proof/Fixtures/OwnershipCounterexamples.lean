@@ -2857,6 +2857,42 @@ def resliced : Lowered :=
 #guard ((checkRun resliced).of "FrameAgrees").isEmpty
 #guard agreesAt resliced (0, 3) 2 3 == some (true, true)
 
+/-! ## Agreement at a loop head after rebinding a reference
+
+`EdgeKeepsAgreement` takes any store and trace, with no run premise. On a
+backedge to node `h` from that node itself, check the graph and both states
+of the edge with `r` holding the constant `Y`. -/
+
+def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × Bool) := do
+  let L : Lowered := { prog := [b] }
+  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, some, fun _ _ => ringVal⟩
+  guard (accepted cells L.pr L.prog && programFormed cells L.pr L.prog)
+  let node ← b.nodes[h]?
+  guard (node.back == some h)
+  let y : Place := ⟨.constant "Y", []⟩
+  let r := Root.binding oneAct "r"
+  let st : Store := { roots := [(r, .ref y), (.constant "Y", .owned (u 1)), extra], acts := [oneAct] }
+  let trace : History := #[⟨[], .refBind r [y] none, []⟩]
+  let agrees := frameAgrees cells ringVal st trace (fun _ => none) b oneAct [] []
+  return (agrees (← R.outAt 0 h), agrees (← R.stateAt 0 h))
+
+/-- The backedge rebinds a parameter whose entry target was `X`. -/
+def rebindAtEntry : Body T :=
+  { params := [("r", "u64", .ref)],
+    nodes := [nd [.formRef "r" ⟨.constant "Y", []⟩] [] (some 0)] }
+
+#guard rebindEdge rebindAtEntry 0 (.binding oneAct (entryName "r"), .ref ⟨.constant "X", []⟩) ==
+  some (true, false)
+
+/-- The head joins `X` and `X^`. A referent step left in a resolved path
+can select a different root from the one its common prefix names. -/
+def rebindAcrossRoots : Body T :=
+  { locals := [("r", "u64", .ref)],
+    nodes := [nd [.formRef "r" ⟨.constant "X", []⟩] [1],
+              nd [.formRef "r" ⟨.constant "X", [.deref]⟩] [] (some 1)] }
+
+#guard rebindEdge rebindAcrossRoots 1 (.constant "X", .ref ⟨.constant "Y", []⟩) == some (true, false)
+
 /-! ## A reference to an object's state that outlives the handle's scope
 
 `OwedStepAgrees` and `StaticValidityIsRefValid`. `r = &h.state` is accepted
