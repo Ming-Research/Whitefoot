@@ -143,6 +143,31 @@ def handleRow (readHandle frozen : Bool) : Bool :=
 #guard handleRow true false && handleRow true true
 #guard !obligationsSoundB pathJudges unlisted (lastHandle true false) takeAll 1
 
+/-- The outer frozen object holds the only handle of the inner object.
+Reading the inner value needs both the parameter's target and that
+intermediate handle, even though both objects are immutable. -/
+def throughFrozen (viaField : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "inner") (0, 1)),
+    fun a => .consume (v a "inner") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "outer") (0, 2))
+      | _ => .outside "missing inner object",
+    fun a => .finish (.overlap [((1, 0), [("r", .ref (v a "outer"))]), ((2, 0), [])] [] (0, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun h =>
+      let finishRead := fun o => Row.read ⟨.frozen o, []⟩ fun _ => .finish (.ret none)
+      match h with
+      | .ref p => .read p (handleOf fun o =>
+        if viaField then .read ⟨.frozen o, []⟩ (handleOf finishRead) else finishRead ([], 0))
+      | _ => .outside "missing outer reference" ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def frozenReads := oneSite [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]
+
+#guard obligationsSoundB pathJudges frozenReads (throughFrozen true) takeAll 2
+#guard !obligationsSoundB pathJudges frozenReads (throughFrozen false) takeAll 2
+
 /-! ## A private mark copy has no program name -/
 
 inductive MarkBody where
@@ -203,5 +228,19 @@ def markSolo (body : MarkBody) : Bool :=
 #guard !obligationsSoundB pathJudges marks (markCode .direct) takeAll 1
 #guard obligationsSoundB pathJudges marks (markCode .redirect) takeAll 1
 #guard obligationsSoundB pathJudges marks (markCode .untouched) takeAll 1
+
+/-- These writes have the same concrete target. Distinguish them at
+the original operand, before either the outer or inner redirection. -/
+def childWrite (body : MarkBody) (valid : Bool) : Bool :=
+  let c := markCode body
+  (afterSteps c takeAll [[], [0]]).any fun m =>
+    (m.strand? [0, 0]).any fun st =>
+      (stepBy c takeAll m st.id).any fun n =>
+        (stepEvents m n).any (fun e => e.kind == .access
+          { kind := .write, place := copyPlace ([0, 0], 0) 0 }) &&
+        soloLocations c takeAll.solo m st == valid
+
+#guard childWrite .direct false
+#guard childWrite .redirect true
 
 end Probe.MemberOrigins
