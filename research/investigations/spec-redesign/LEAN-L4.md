@@ -1634,6 +1634,17 @@ The composition passes the two handle premises to the count and supplies
 that count and the row conclusions to the terminal proof. Item 814 can
 close the theorem table entry only after discharging the obligations.
 
+`Realized.CountHandles` includes the machine after host termination.
+Under EXEC-2, creation and sharing give handles. A context can move a
+handle into its exit status, while a host termination [HOST-2] leaves
+every holder in place. `handlesHeld` uses `Machine.endedByHost` to tell
+these cases apart even with recording off. `stepAt_terminate` preserves
+the count for each object, and `HandlesCountedIn.terminate` carries the
+invariant across that step for any status. In `OwnershipCounterexamples.lean`,
+`checkStatusHandle` checks the same status in both cases. The single
+handle is in the binding when the host interrupts and in the exit status
+when the entry moves it out and returns.
+
 Item 942 proves `ReleaseTrace.of_reaches` by induction from the empty trace.
 `reached_shape` gives a running strand and `stepRealizes_realizable` restricts
 row controls to a jump, scope exit, call, return or shared creation.

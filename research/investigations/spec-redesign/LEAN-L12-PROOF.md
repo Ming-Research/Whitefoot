@@ -182,8 +182,9 @@ context's activations holds, and every destination a frame of its strands
 holds, selects bindings of that context's own activations or no binding.
 
 **Handles are counted.** `HandlesCountedIn m` equates each live object's
-count to its handles in the store, unjoined results and exit status, plus
-the atomic statements on it that have begun and not completed. `ChapterTwelveRaceFree`
+count to its handles in the store, unjoined results and the exit status
+delivered by a context, plus the atomic statements on it that have begun
+and not completed. A host termination leaves the count unchanged. `ChapterTwelveRaceFree`
 takes it of every machine the execution passed. Part L4's
 `ReleasedExactlyOnce` counts ends over the trace. That bound alone cannot
 give the count in the store. For the fragment admitted by `controlMatches`,

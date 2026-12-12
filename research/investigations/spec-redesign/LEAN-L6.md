@@ -420,6 +420,11 @@ against the host's production of an outcome:
   creation with one handle given and none ended. `ReleaseTrace.of_reaches`
   preserves the handle balance and the order of consumption and free even
   across this step.
+- L4's `Realized.CountHandles` also covers the final machine. Host
+  termination supplies an external status without giving any handles.
+  `HandlesCountedIn.terminate` proves this step preserves the live objects'
+  counts. See [block H](LEAN-L4.md#block-hs-parts) for the comparison with
+  an entry returning the same handle.
 
 ## Readings of the text
 

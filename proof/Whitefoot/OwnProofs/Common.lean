@@ -432,15 +432,22 @@ theorem RunShape.no_production {C P : Type} [Code C P] {c : C} {env : Env}
       simp [hs, hxm] at hstep
   · cases hstep
 
-/-- Termination records one host event and leaves strands and objects alone. -/
+/-- Termination preserves the strands, objects and number of handles held
+for every object. When recording, it appends one host event. -/
 theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
     (hstep : stepAt c env m .terminate = some m') :
     ∃ status, m'.ended = some status ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
-      m'.objects = m.objects ∧ (m.record = true → m'.trace = m.trace.push
+      m'.objects = m.objects ∧ (∀ o, handlesHeld m' o = handlesHeld m o) ∧
+      (m.record = true → m'.trace = m.trace.push
         { strand := [], kind := .hostTermination status, origin := [], byHost := true }) := by
   simp only [stepAt] at hstep
   split at hstep
-  · cases ht : env.inputs.termination with
+  · rename_i hmay
+    have hnone : m.ended = none := by
+      cases he : m.ended with
+      | none => rfl
+      | some v => simp [Machine.hostMay, he] at hmay
+    cases ht : env.inputs.termination with
     | none => simp [terminateStep, ht] at hstep
     | some ks =>
       obtain ⟨k, status⟩ := ks
@@ -448,9 +455,11 @@ theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mac
       by_cases hk : k ≤ m.hostDone
       · simp only [if_pos hk] at hstep
         obtain rfl := Option.some.inj hstep
-        refine ⟨status, rfl, rfl, rfl, rfl, ?_⟩
-        intro hrec
-        simp [commit, hrec]
+        refine ⟨status, rfl, rfl, rfl, rfl, ?_, ?_⟩
+        · intro o
+          simp [commit, handlesHeld, Machine.joinsLater, hnone]
+        · intro hrec
+          simp [commit, hrec]
       · simp [hk] at hstep
   · cases hstep
 

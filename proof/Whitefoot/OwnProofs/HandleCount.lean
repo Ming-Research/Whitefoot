@@ -10,6 +10,16 @@ can be used to prove race freedom.
 
 namespace Kernel
 
+/-- The host's termination step preserves the live objects' counts for
+every termination status, whether or not the machine records events. -/
+theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
+    {m m' : Machine P} (hc : HandlesCountedIn m)
+    (hstep : stepAt c env m .terminate = some m') : HandlesCountedIn m' := by
+  obtain ⟨_, _, _, _, hobjs, hheld, _⟩ := stepAt_terminate hstep
+  intro o ob ho hl
+  rw [hheld o]
+  exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
+
 /-- A pointwise proof at reached machines supplies the count throughout
 the execution. Only reachability changes when taking a prefix. -/
 theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}

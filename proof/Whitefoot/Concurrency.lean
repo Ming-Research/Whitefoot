@@ -315,15 +315,15 @@ joining it, or one of its activations started it and has not joined it. -/
 def Machine.joinsLater {P : Type} (m : Machine P) (s : StrandId) : Bool :=
   m.strands.any fun x => x.mode.joins s || x.frames.any fun f => f.children.contains s
 
-/-- The handles of object `o` a machine holds: the handle values its store
-holds, those of the results of contexts not yet joined and of the end
-status, and one for each atomic statement on `o` that has begun and not
-completed [EXEC-2]. -/
+/-- The machine holds the handles of `o` in its store, in unjoined results
+and in the status a context delivers. Each unfinished atomic statement on
+`o` also holds one [EXEC-2]. A host termination supplies an external status
+[HOST-2] and leaves all these holders in place. -/
 def handlesHeld {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   (m.store.roots.flatMap fun x => x.2.handleList).count o +
     ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
       st.result.toList.flatMap Held.handleList).count o +
-    (m.ended.toList.flatMap Held.handleList).count o +
+    (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o) +
     (m.strands.filter fun st => st.holding.contains o || st.mode.begun o).length
 
 /-- Each live object's count of handles is the handles of it the machine

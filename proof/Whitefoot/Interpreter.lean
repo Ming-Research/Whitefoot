@@ -743,8 +743,10 @@ def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
   | some (k, status) =>
     if k ≤ m.hostDone then
       let e : Event := { strand := [], kind := .hostTermination status, origin := [], byHost := true }
-      some (commit { m with ended := some status, trace := if m.record then m.trace.push e else m.trace }
-        [.host, .ending])
+      some (commit { m with
+        ended := some status
+        endedByHost := true
+        trace := if m.record then m.trace.push e else m.trace } [.host, .ending])
     else none
   | none => none
 

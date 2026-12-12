@@ -36,6 +36,9 @@ structure Machine (P : Type) where
   record : Bool := true
   /-- The status the execution ended with, once it has ended. -/
   ended : Option Held := none
+  /-- The host supplied the status by terminating the execution [HOST-2].
+  Handle counts need its source even when recording is off. -/
+  endedByHost : Bool := false
   /-- The shared effects so far. -/
   shared : Nat := 0
   /-- The host outcomes produced so far. -/
