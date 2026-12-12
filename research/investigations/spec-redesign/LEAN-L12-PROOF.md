@@ -1065,6 +1065,106 @@ that operation. Compare 0 and 1 on entry with a contribution of 1.
 Check the handle count while the object lives and the validity of
 stored handles separately, including after the end of life.
 
+**An instance of the old premises.** In
+[`Probe.MemberOrigins.Replay`](../../../proof/Fixtures/MemberOrigins.lean)
+the root takes a one-iteration loop. Its member Y = [0] creates the
+frozen value F holding 7, moves its handle into a frozen box A and
+shares A. Y then starts two children P = [0,0] and Z = [0,1], each
+with one handle of A. P releases its handle and returns. Z releases
+its handle, reads Y's cell C through a reference, adds one and returns.
+All walks are `Owned.handles`. The actual endpoint is **before** Y
+joins. The question asks about that prefix without any premise on a
+committed successor.
+
+| At Z's turn or return, starting C at 1 | A handles | F value | C or Z's copy |
+| --- | ---: | --- | --- |
+| Actual launch | 2 | 7 | 0 |
+| Actual ready join, P ran first | 0 | absent | 1 |
+| Isolated Z after starting its copy at 1 | 1 | 7 | handle of F |
+| Y after P, just before Z | 1 | 7 | 1 |
+| Y just after Z | 0 | absent | handle of F |
+
+The [first probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49019600486/job/150777798717)
+failed both assertions at input 1, preservation and stored-handle
+liveness. It also failed a separate reverse-order assertion discussed
+below. The finite checks exercise machine paths. The argument for the
+quantifiers of [the statement](../../../proof/Whitefoot/ConcurrencyLemmas.lean)
+and [its premises](../../../proof/Whitefoot/Concurrency.lean) is as follows.
+
+* Use `takeAll` with open orders and no exhaustion. No context starts.
+  The outer loop has no external accesses. Only Z's view lists C,
+  with the one identity row and its old read. Its partner lists
+  nothing. Interpret only the path C, as Y's binding. The path judge
+  does not separate C from itself. No other index has an accumulation.
+  Both launches fit. Each program access is private to its enclosing
+  taken member, including Z's copy, and the reduction accesses at
+  launch reach Y's own initialized binding. Both targets and copy
+  accesses meet the one-cell checks, with empty suffixes. There are
+  no waits, word effects, reserved operands or nonlocal selections.
+  The share reads the handle and Z has the reference in its frame.
+* The root takes one step and Y takes four. P and Z take three and
+  seven respectively on the displayed schedule. Each step increments
+  its strand's count. No steps of other strands or longer paths can
+  reach that endpoint. On every interleaving through it the counted
+  handles are the ones in the store. All end-of-life steps have no
+  receiver and a live object at count zero with its root and walk.
+  Releasing A's root ends F's handle. Both root consumptions follow
+  the corresponding end of life on that strand. Thus the releases
+  of the children's bindings need program cover and those of the
+  two objects do not.
+* Running Y alone from its actual birth executes both children in
+  order. Y consumes C in the continuation and can return even if C
+  holds a dead object's handle. Each child alone from the inner
+  launch returns after three steps with one A handle still present.
+  These are all births. For Y there is no copy to vary. For P and
+  Z the actual and reinstalled starts exhaust 0, 1 and the handle.
+  `lawful` proves the algebra on this set. The same release and walk,
+  points, accesses, counts, objects and non-copy values occur at
+  each corresponding prefix. At return P contributes 0, Z contributes
+  1, and the return check excludes the copy. Comparison through the
+  identity start gives every pair in `MemberSite.Contributions`.
+* Pause Y at the very same machine in both paths before the inner
+  launch. No outside step occurs from the launch to the ready join.
+  Each actual child has the control of its isolated return from the
+  identity start. The extra cleanup steps change only the step count
+  in that comparison of strands. The origin counts and activations
+  agree. A completed child's isolated frames select no frozen object.
+  The only binding differences are the other child's consumed handle
+  and, for P, the other child's changed copy. The other child's own
+  step witnesses failure of `OutsidePreserves` wherever such a change
+  breaks agreement. This supplies the completed positions required
+  by `MemberWaiting`.
+* The in-order launch binds the same two fresh activations with the
+  same arguments above Y's continuation. The ids, indices, counts
+  and keys are the ones from the taken launch with only the choice
+  changed. P's three steps expose Z's frame and leave its arguments
+  and counts untouched. At this point C exists and holds the varied
+  start. Z's other isolated accesses are to its handle and reference,
+  equal in the two stores. This gives `JoinReplayInput`.
+
+**The failed implication.** From this point `stepBy` on Y is a
+function. Z's frame remains until the return. The next step after
+the return would have Y's origin, outside Z's subtree. Thus the only
+candidate drops exactly Z's activation and exposes Y's continuation.
+Its target matches the varied copy and the origin counts agree.
+The whole root of F is separate from C and from Z's bindings. No
+isolated access even overlaps it. Yet Y's remaining frame selects F
+directly through C by `SelectsHandle.selected`, which checks the
+stored handle without checking liveness. So `MemberStorage` includes
+the root and the first clause of `JoinReplayed.other` requires 7 to
+equal absence. The second clause imposes nothing for F. The other
+program write outside the copy consumes Z's own binding, excluded at
+return. With initial value 0 the target holds 1 and selects no F.
+
+**The reverse order.** In `earlierEnd` one handle stays with an outer
+sibling when Y runs alone. On the actual path the sibling ends it
+before Y starts the inner site. Now the first child alone releases
+the frozen root and the starter retains it. The consumption is in
+`InFootprint` and `objectReleaseAt` excludes it from the program-write
+clause. A check of this first return must keep the second child's
+frame above the continuation. The first probe expected just the
+continuation.
+
 ### The active rule at the time of the investigation
 
 The active specification reads the same way (read on 2026-12-07, not run).

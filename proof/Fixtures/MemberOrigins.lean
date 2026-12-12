@@ -950,9 +950,17 @@ def preserved (s : Segment) : Bool :=
   !heldSame (s.out.store.get? target) (some (.owned (.handle inner))) ||
     heldSame (s.q.store.get? root) (s.out.store.get? root)
 
+-- Counting live objects misses a handle written after the object died.
+-- Even the starter can complete, by consuming C in its continuation.
+#guard [0, 1].all fun i =>
+  let c := script i
+  (afterSteps c takeAll [[]]).any fun birth =>
+    let path := alone c takeAll.solo [0] 15 birth
+    path.all handlesCountedAt && (path.all storedLive == (i == 0)) &&
+      (path.getLast?.any fun u => (u.strand? [0]).any (·.completed))
+
 #guard (segment 0).any fun s => preserved s && storedLive s.out
-#guard (segment 1).any preserved
-#guard (segment 1).any fun s => storedLive s.out
+#guard (segment 1).any fun s => !preserved s && !storedLive s.out
 
 /-- The opposite order. The outer sibling releases its handle before
 the nested launch. Only the isolated child consumes the frozen value.
@@ -973,25 +981,29 @@ def noCells : Sites :=
   { view := fun o n => if (o == [] || o == [0]) && n == 0 then .run two else .run [],
     place := fun _ _ _ _ => none }
 
+def outerStart : List StrandId := [[], [], []]
+def innerStart := outerStart ++ [[1], [1], [1], [0]]
+
+#guard obligationsSoundB pathJudges noCells earlierEnd takeAll (innerStart.length - 1)
 #guard
-  let outer : List StrandId := [[], [], []]
-  let innerStart := outer ++ [[1], [1], [1], [0]]
   let finish := innerStart ++ List.replicate 5 [0, 0] ++ [[0, 1]]
-  obligationsSoundB pathJudges noCells earlierEnd takeAll (innerStart.length - 1) &&
-    (afterSteps earlierEnd takeAll finish).any (fun m =>
-      (waitingAtJoin m [[0, 0], [0, 1]]).isNone && coveredInB noCells m &&
-        handlesCountedAt m && storedLive m) &&
-    (afterSteps earlierEnd takeAll innerStart).any fun a =>
-      (afterSteps earlierEnd takeAll outer).any fun b =>
-        (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
-          (alone earlierEnd takeAll.solo [0] 4 b).getLast?.any fun out =>
-            let i := child.trace.size - 1
-            (child.strand? [0, 0]).any (·.completed) &&
-              (out.strand? [0]).any (fun st => st.frames.map (·.point) == [(1, 1)]) &&
-              child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0]⟩ &&
-              child.objectReleaseAt i && (child.store.get? objectValue).isNone &&
-              heldSame (out.store.get? objectValue) (some (.owned (u8 7))) &&
-              handlesCountedAt out && storedLive out
+  (afterSteps earlierEnd takeAll finish).any fun m =>
+    (waitingAtJoin m [[0, 0], [0, 1]]).isNone && coveredInB noCells m &&
+      handlesCountedAt m && storedLive m
+
+#guard (afterSteps earlierEnd takeAll innerStart).any fun a =>
+  (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
+    let i := child.trace.size - 1
+    (child.strand? [0, 0]).any (·.completed) &&
+      child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0]⟩ &&
+      child.objectReleaseAt i && (child.store.get? objectValue).isNone
+
+-- The first return exposes the second child above the continuation.
+#guard (afterSteps earlierEnd takeAll outerStart).any fun b =>
+  (alone earlierEnd takeAll.solo [0] 4 b).getLast?.any fun out =>
+    (out.strand? [0]).any (fun st => st.frames.map (·.point) == [(2, 1), (1, 1)]) &&
+      heldSame (out.store.get? objectValue) (some (.owned (u8 7))) &&
+      handlesCountedAt out && storedLive out
 
 end Replay
 
