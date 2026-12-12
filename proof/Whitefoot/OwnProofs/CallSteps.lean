@@ -3450,7 +3450,13 @@ private theorem fits {b : Body Ty} {a : AState Ty} {holes : List Place}
       have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw)
       have he := h.selected hs tc holes
       rw [hw] at before
-      cases w <;> simpa only [same, he] using before
+      cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
+      | none => simpa only [hi] using before
+      | some i =>
+        rw [hi] at before
+        cases w with
+        | owned _ => simpa only [same] using before
+        | ref _ | range .. => simpa only [he] using before
 
 include ha in
 omit [DecidableEq Ty] in
