@@ -467,9 +467,9 @@ shape and admission under the starter's read and write holdings [EXEC-2,
 EXEC-5]. These are launch facts, independent of any successful join event.
 
 Carry those targets with the waiting starter in the prefix comparison.
-#1032 proves their stability against outside steps from launch to join
-using the outer permission and context and lifetime facts. #1034 accounts
-for the inner members through redirection to fresh copies and the
+The place proofs in section 7 protect them against outside steps from
+launch to the current waiting position, even before a join is ready.
+#1034 accounts for the inner members through redirection to fresh copies and the
 accumulation dataflow restriction on overlapping accesses. It uses the
 protected target facts, also across earlier reductions in the same join,
 to establish that the concrete reads and writes succeed. #1035 carries
@@ -1161,7 +1161,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | Item | File | Statement and use |
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
-| #1032 | `MemberPlaces.lean` | `MemberPlacesStable` derives agreement and continued existence for the places of a prospective solo step and the waiting starter's reduction targets through intervening outside steps. |
+| #1032 | `MemberPlaces.lean` | Compose the five place statements below into `MemberPlacesStable` for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
 | #1034 | `MemberJoin.lean` | `MemberJoinTransfers` gives the same form of result for a ready join from completed children's comparisons, restoring the continuation with the in-order cell values. The first row follows by the place and step statements. |
 | #1035 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, using the preceding three statements in the induction, including when an earlier member never returns. |
@@ -1174,6 +1174,47 @@ induction in #1035 may take #1032, #1033 and #1034 as premises. None of
 these three takes the induction as a premise. The composition uses all four
 at the endpoint and the machine's `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
+
+**Place protection within the member simulation.** The proposed interface
+for #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
+Put the five statements and the predicates describing their witnesses in
+`ConcurrencyLemmas.lean`. Each proof below can then use the same definitions
+without importing another proof. The cost is maintaining five statements
+and their composition. A single proof could share private lemmas directly
+but would tie the store argument to the last of the lifetime proofs.
+Section 4 records which local implications Lean has already checked.
+
+| Item | Proposed statement and proof file (add `.lean`) | What the composition uses |
+| --- | --- | --- |
+| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
+| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each need in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. For waiting targets use locality, rights and covers from the actual launch. |
+| #1121 | `MemberOrdinaryPlaces` | Given the history and sources, exclude each binding, constant or held-state need and every pending target from each outside step's footprint, including activation changes. |
+| #1122 | `MemberObjectPlaces` | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+
+Use the original quantifiers of `OutsidePreserves` for the footprint
+exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
+to `v` and a path from there to `m`. If `¬ y <+: u.originOf s`, the
+step must satisfy `¬ InFootprint u v p`. Prepend the path from entry to
+`start` to obtain reachability of `u` for #1118. This turns footprint
+exclusion into `OutsidePreserves` for either interval.
+
+At a `MemberPosition`, first apply this argument to the private bindings
+of the current frame using #1119. The strand lookup in `control` and the
+one in `MemberNeeds` select the same strand. Thus `control` gives the
+binding agreement for #1120 even without a successful solo step. For
+program events use the cover at the extended solo execution. Apply #1121,
+#1118 and `control` to get ordinary agreement. This supplies the base reads
+for #1122. Intermediate frozen reads remain inside its handle induction.
+Apply `control` to the resulting object protection. No step of the actual
+member at the endpoint is assumed.
+
+At a `MemberWaiting`, extend the birth in `paused` through the launch and
+its suffix to obtain the starter's history at `m`. For each access in
+`cl.reductionAccesses b.starter.reach`, #1120 uses `b.before` for the
+selection and cover and `b.store` for admission. Apply #1121 and #1118
+on the interval from `b.start` to `m` to obtain `TargetsProtected`.
+Neither an actual join event nor a contribution is needed.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
