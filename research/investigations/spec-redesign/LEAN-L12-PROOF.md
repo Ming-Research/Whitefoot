@@ -725,8 +725,7 @@ legally or all children have completed. Keep each completed child's
 finite solo execution for the latter case. Concatenate their translations
 as frames on the starter in member order, dropping private activations
 at return there and at join here. Use path separation for the non-cell
-writes and the two-start condition for cells, then
-`accumulationRecombines` and `markRecombines`. Prove the target exists
+writes and the chain of `Family.Leaves` below for cells. Prove the target exists
 and admits a write, all needed copies hold values, and reduction and
 cleanup succeed before moving the starter past the join. The same
 induction handles the first row after it. This argument needs no return
@@ -886,16 +885,35 @@ the starter's stack. Compare the latter two only at places the child
 needs, allowing earlier siblings' changes elsewhere. The equality above
 addresses the change of redirection between these two executions.
 
-For an operation, `Family.Leaves` gives the same contribution in the
-first two executions. The identity law then says that the first copy
-is that contribution. For a mark, an absent first copy means the second
-start is kept. A present first copy means the constant in both. This
-argument works for an absent second start too, beyond the initial
-`Owned` argument of `MarkRecombines`. Induct on children in entry order,
-keeping the corresponding prefix of each column of copies reduced in
-the comparison. The machine reduces by columns instead. Distinct
-reached targets and fresh activation names must keep every later
-target and copy available during that fold.
+**One relation for both orders.** For each cell of family `f` at type
+`T`, take its column of returned copies in entry order, keeping absent
+copies in their slots. The empty column relates a value to itself.
+For a column with first copy `copy`, relate `current` to `last` when
+there exists a value `next` such that
+
+```
+Family.Leaves T f f.initialCopy current copy next
+```
+
+and the remaining column relates `next` to `last`. All four endpoints
+of a link are optional held values. This uses precisely the relation
+the comparison from two starts gives at a child's return.
+
+The actual join must succeed from the available locations and values
+alone. In addition, #1129 shows that for **every** such chain starting
+at the target's value before reduction the joined target holds its last
+value. For an operation, the identity law identifies the returned copy
+with the contribution. For a mark, an absent copy keeps the previous
+value and a present one installs the constant. This works even when
+the target starts absent, beyond the initial `Owned` argument of
+`MarkRecombines`. Distinct reached targets and fresh activation names
+must preserve later targets and copies throughout `reduceCells`.
+
+In the other direction #1131 builds the chains one child at a time
+from the two-start comparisons and #1130's replay. It must match each
+chain's initial value to the corresponding target and its successive
+values to the in-order execution. Applying #1129's result then gives
+agreement without evaluating the machine's reduction a second way.
 
 This leaves separate obligations to establish availability from
 `MemberWaiting`, execute the actual reduction and removal of activations,
@@ -1212,9 +1230,9 @@ others. The files are under `proof/Whitefoot/ConcurrencyProof/`.
 | --- | --- | --- |
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
 | #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
-| #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Describe each target by a fold over its column of copies or a mark test. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
+| #1129 | `JoinReduce.lean`, `MemberJoinReduce` | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
 | #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
-| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give the path from just after the first step, agreement with the column folds, and the control, descendant counts and protected storage fields of the resumed position. |
+| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Construct each chain from the replayed children and use #1129's result. Give the path from just after the first step and the control, descendant counts and protected storage fields of the resumed position. |
 
 Keep the original start fixed throughout. The launch choice for #1035
 requires the conclusion for **each** start witnessing the paused position
