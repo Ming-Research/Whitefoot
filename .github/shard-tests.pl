@@ -2,8 +2,8 @@
 # Run one shard of a test group, for the gate's Linux jobs (decision `slowest-gate-groups-run-in-parts-on-linux`).
 #
 #   shard-tests.pl unit i/N CARGO
-#       The library's tests (`--lib`): libtest's own sorted list, positions
-#       p with p mod N == i-1, run by exact name.
+#       The library's tests (`--lib`) by exact name from libtest's list.
+#       The four Linux parts keep readers of shared setup together.
 #   shard-tests.pl corpus walk-i/N CARGO
 #       The conformance walk, the one test that checks every manifest case,
 #       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
@@ -99,11 +99,25 @@ sub parse_corpus_part {
     return ('walk', parse_shard($1));
 }
 
-# Positions p of the bytewise-sorted names with p mod COUNT == INDEX-1.
+# Reserve the first of the four parts for the shared corpus walk. Keep
+# pinned repairs in the second, giving it half as many other tests as each
+# remaining part. Only ordinary names advance the cycle.
 sub partition {
     my ($names, $index, $count) = @_;
     my @names = sort { $a cmp $b } @$names;
-    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names];
+    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names] unless $count == 4;
+
+    my %reader = (map({ $_ => 1 } @corpus_readers), map({ $_ => 2 } @repair_readers));
+    my @cycle = (2, 3, 4, 3, 4);
+    my $next = 0;
+    my @chosen;
+    for my $name (@names) {
+        my $part = delete $reader{$name};
+        $part //= $name =~ /^driver::pinned_repairs::/ ? 2 : $cycle[$next++ % @cycle];
+        push @chosen, $name if $part == $index;
+    }
+    die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
+    return @chosen;
 }
 
 # The names of libtest's terse list: lines `name: test`; any other line (the
