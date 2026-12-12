@@ -585,6 +585,118 @@ def stackChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Fra
       (if held then [] else [("FrameAgrees", s!"{here}: what the frame above writes")]) ++
       stackChecks L vals m frames rest (holes ++ g.dest.toList) [] (some g)
 
+/-- One access of a row's execution (`RowAccess`): the store it is made in,
+the records before it, the access, its records, and the store it leaves. -/
+structure RowStepAt where
+  before : Store
+  prior : List RowEvent
+  access : Access
+  added : List RowEvent
+  after : Store
+
+/-- The accesses a row's execution makes from a store, in order, as `execRow`
+makes them, each with the records before it, up to where the execution stops
+or finishes: one replay of the row. -/
+def rowAccesses (r : StrandReach) : Row Pt → Store → List RowEvent → List RowStepAt
+  | .read p k, s, acc =>
+    let a : Access := { kind := .read, place := p.redirectBy r.redirect }
+    match a.defined s r.holding, s.get? a.place with
+    | true, some h => ⟨s, acc, a, [.access a none], s⟩ :: rowAccesses r (k h) s (acc ++ [.access a none])
+    | _, _ => []
+  | .consume p k mark, s, acc =>
+    let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
+    match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
+    | true, some h, some s' =>
+      let added := [RowEvent.access a (if mark then some h else none)]
+      ⟨s, acc, a, added, s'⟩ :: rowAccesses r (k h) s' (acc ++ added)
+    | _, _, _ => []
+  | .write p v next, s, acc =>
+    let a : Access := { kind := .write, place := p.redirectBy r.redirect }
+    match a.defined s r.writeHolding, s.put a.place (some v) with
+    | true, some s' =>
+      ⟨s, acc, a, RowEvent.ofWrite a a.place v, s'⟩ :: rowAccesses r next s' (acc ++ RowEvent.ofWrite a a.place v)
+    | _, _ => []
+  | .claim p update k, s, acc =>
+    let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
+    match a.defined s r.writeHolding, s.get? a.place with
+    | true, some old =>
+      match update old with
+      | none => ⟨s, acc, a, [.access a none], s⟩ :: rowAccesses r (k old) s (acc ++ [.access a none])
+      | some new =>
+        match s.put a.place (some new) with
+        | some s' => ⟨s, acc, a, [.access a (some new)], s'⟩ :: rowAccesses r (k old) s' (acc ++ [.access a (some new)])
+        | none => []
+    | _, _ => []
+  | _, _, _ => []
+
+/-- A test of whether an access keeps a selection: given the store it is made
+in, the reference variable's name, the access and the selection. -/
+abbrev KeepsTest := Store → String → Access → RowSelection T → Bool
+
+/-- The findings of the statements of block D's parts 4 to 6 on the
+accesses of the row a frame `f` of strand `st` runs at machine `m`, over one
+replay of it (`rowAccesses`), each reference variable valid after its node
+judged by the definitions the statements read (`selectedIn` for
+`RowSelected`, `rowHoles`, and `keepsAccess` for `RowAccess.Keeps`, unless
+`keeps` gives another test): `RowLastBinding` where none of its locations
+selects what the access whose records hold its last binding leaves; and, at
+each access after that, or from the row's start where the row does not bind
+it, for a selection one of its locations has before the access,
+`RowInvalidationSound` where the access does not keep it and
+`RowSelectionKept` where it does and the selection is not had after the
+access. The step's realization and its frame's agreement on entry, which the
+statements take, are the caller's to check. -/
+def rowFindings (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
+    (keeps : Option KeepsTest := none) : List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]? with
+  | none => []
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
+    | some out, .ok _ _ ctl =>
+      let val := valOf vals f.act
+      let rootTy := stackRootTy L.prog (fun p => some p) st.frames
+      let holes := rowHoles m.store b f.act ctl.pendingDest
+      let kept : KeepsTest := keeps.getD fun before x a w =>
+        keepsAccess cells val before f.act st.id (m.originOf st.id) x a w
+      let steps := rowAccesses st.reach (L.rowAt (fn, j) f.act) m.store []
+      let here := s!"function {fn} node {j}"
+      out.holders.flatMap fun h =>
+        if h.invalid.isSome then [] else
+        let root := Root.binding f.act h.name
+        let binds := fun (es : List RowEvent) => es.any fun
+          | .refBind r _ _ => r == root
+          | .access .. => false
+        let selected := fun (s : Store) (es : List RowEvent) (w : RowSelection T) =>
+          selectedIn cells val s (m.afterRow st.id s es).trace rootTy b f.act holes h w
+        let selections := fun (s : Store) (es : List RowEvent) =>
+          match s.root? root with
+          | some held =>
+            match held.targets with
+            | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter (selected s es)
+            | none => []
+          | none => []
+        let last := (List.range steps.length).foldl (fun acc i =>
+          match steps[i]? with
+          | some x => if binds x.added then some i else acc
+          | none => acc) none
+        let start : List Finding × List RowStepAt :=
+          match last with
+          | some i =>
+            match steps[i]? with
+            | some x =>
+              (if (selections x.after (x.prior ++ x.added)).isEmpty then
+                [("RowLastBinding", s!"{here}: {h.name}")] else [], steps.drop (i + 1))
+            | none => ([], [])
+          | none => ([], steps)
+        start.1 ++ start.2.flatMap fun x =>
+          let ws := selections x.before x.prior
+          (if ws.any (fun w => !kept x.before h.name x.access w) then
+            [("RowInvalidationSound", s!"{here}: {h.name}")] else []) ++
+          (if ws.any (fun w => kept x.before h.name x.access w && !selected x.after (x.prior ++ x.added) w) then
+            [("RowSelectionKept", s!"{here}: {h.name}")] else [])
+    | _, _ => []
+
 /-- The checks at a frame about to take a step: that it realizes its node
 (a step that makes its node's accesses and control and does not realize it
 is reported with what it leaves), that it meets the step premises of
@@ -595,7 +707,9 @@ writes later and the places it releases, where the node does not transfer
 (`RowEventsAgree`'s conclusion), and
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
-`ReleasedExactlyOnce` says no step loses there. -/
+`ReleasedExactlyOnce` says no step loses there; and, at a step that realizes
+its node, where the node does not transfer and the frame agrees on entry, the
+statements on the row's accesses (`rowFindings`). -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
@@ -620,10 +734,17 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
         then []
         else [("RowEventsAgree", here)]
       | _, _ => []
+    let entryAgrees : Bool :=
+      match (an.pass.ins[j]?).bind id with
+      | some a =>
+        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog (fun p => some p) st.frames) b
+          f.act [] [] a
+      | none => false
+    let rows : List Finding := if realized && !transfers && entryAgrees then rowFindings L vals m st f else []
     let r1 : List Finding :=
       (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
         lostOwners f.act here res ++ premiseFindings L m f here res ++
-        stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow
+        stackChecks L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -752,6 +873,10 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 /-- The findings of one kind. -/
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
+
+/-- The findings of the statements on a row's accesses (`rowFindings`). -/
+def Report.rowStatements (r : Report) : List Finding :=
+  r.findings.filter fun (k, _) => ["RowLastBinding", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended with a status holding no handle, every handle

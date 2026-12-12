@@ -319,6 +319,133 @@ def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Na
     | none => none
   | _ => none
 
+/-! ## What one access of a row keeps of a reference's selection
+
+The decidable content of the statements of block D's parts 4 to 6 on one
+reference variable along a row, defined over plain data, as `frameAgrees`
+is, so that the statements and the fixtures' checks of them read one
+definition (`RowSelected`, `RowAccess.Keeps`, and `rowFindings` in the
+fixtures). -/
+
+/-- One witness for all the clauses about a holder: the reference its
+binding holds, the places it selects, and the location of the holder that
+selects them. A range keeps its base in `held` even when its target list is
+empty. -/
+structure RowSelection (Ty : Type) where
+  held : Held
+  targets : List Place
+  loc : Loc Ty
+
+/-- The places in store `s` whose values the selection of location `l` is read
+from (`locHolds`): the binding `rootSel` reads for the location's root, a
+reference parameter's entry binding or a handle's binding; and, along the
+location's known prefix, at each prefix that selects one place `q`, the three
+descriptor words of `q` before an index, range, page, `all`, segment or part
+step, which `selStep` and `Loc.boundedAt` read, and `q` itself before a
+referent or segment step. A write elsewhere leaves the selection as it is,
+whatever the write's place has in common with what is selected. -/
+def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId) (l : Loc Ty) :
+    List Place :=
+  let p := l.known
+  let root : List Place :=
+    match p.root with
+    | .refParam x => [Place.binding act (entryName x)]
+    | .state h => [Place.binding act h]
+    | _ => []
+  root ++ (List.range p.steps.length).flatMap fun n =>
+    match concretize tc val s act (p.take n), p.steps[n]? with
+    | some (.one q), some step =>
+      let words := [q.below [Layout.len], q.below [Layout.head], q.below [Layout.cap]]
+      match step with
+      | .index .. | .range .. | .page .. | .segAll _ | .part .. => words
+      | .segment .. => words ++ [q]
+      | .deref => [q]
+      | _ => []
+    | _, _ => []
+
+/-- The REF-2 tests of access `a`, of strand `strand` with origin `origin`,
+against the places a selection holds and a range's path from its base:
+`invalidates` over `machineRel` and `rangePathEnds`, with a marked
+consumption read as the trace reads it, a write [OP-12]. -/
+def keepsTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : Bool :=
+  match invEvOf (fun _ => none) ⟨strand, .access a, origin⟩ with
+  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
+  | none => true
+
+/-- Whether access `a`, made in store `before`, writes neither the binding of
+reference variable `name` of activation `act` nor a place the selection's
+location is read at in that store (`selectionReads`): a read changes no
+value, and a write or a consumption changes the values at and under its
+place only. -/
+def wordsKept (tc : TypeCells Ty) (val : Valuation) (before : Store) (act : ActId) (name : String)
+    (a : Access) (w : RowSelection Ty) : Bool :=
+  a.kind == .read ||
+    !(a.place.covers (Place.binding act name) || (selectionReads tc val before act w.loc).any a.place.covers)
+
+/-- Whether access `a` keeps a selection of reference variable `name`: it
+passes the REF-2 tests (`keepsTests`) and writes neither the variable's
+binding nor a place the selection is read at (`wordsKept`). Among the events
+of a node only an end take writes a descriptor word, its `len`, and it ends
+every reference into its window [OP-10], so a run of an accepted program
+meets the second test wherever it meets the first; an operation that places
+a value at a window's end, were it an event of a node, would write a `len`
+that keeps every live subscript below it, and this test would then admit such
+a write. -/
+def keepsAccess (tc : TypeCells Ty) (val : Valuation) (before : Store) (act : ActId) (strand origin : StrandId)
+    (name : String) (a : Access) (w : RowSelection Ty) : Bool :=
+  keepsTests strand origin a w && wordsKept tc val before act name a w
+
+/-- The places a row of activation `act` of body `b` may leave without a value
+of its type's shape outside the activation: the place `dest` its control
+writes later, and the targets each reference parameter its row reaches was
+passed on entry, in the store `entry` the row started from, under which every
+write outside the activation lies (`WritesUnderRow`). -/
+def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dest : Option Place) : List Place :=
+  dest.toList ++ b.params.flatMap fun (x, _, m) =>
+    if m == .ref && b.inRow x then heldTargets entry (.binding act (entryName x)) else []
+
+/-- Whether the reference variable `h` of activation `act` of body `b` has the
+selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
+which selects `w.targets`; `w.loc`, one of its locations, selects them
+(`locHolds`); they exist; the trace keeps it valid (`refValid`); its places
+are of its type's parts in their roots (`holderTyped`) [TYPE-2]; and, where
+they and a range's base lie outside the activation, they hold values of its
+type's shape but at the places `holes` (`heldFits`). Within the activation a
+row may write part of such a value before the rest [OP-10], so the shape is
+asked of what the row leaves alone (`RowHeldFit`). -/
+def selectedIn (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : History) (rootTy : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (holes : List Place) (h : Holder Ty) (w : RowSelection Ty) : Bool :=
+  decide (s.root? (.binding act h.name) = some w.held) && decide (w.held.targets = some w.targets) &&
+    decide (w.loc ∈ h.targets) && locHolds tc val s act w.loc w.targets w.held.base &&
+    w.targets.all s.placeExists && refValid trace (.binding act h.name) && holderTyped tc s rootTy b act h &&
+    (!(w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) ||
+      heldFits tc s holes b h.name w.held)
+
+/-- The clauses `selectedIn` holds. -/
+theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
+    {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes : List Place} {h : Holder Ty}
+    {w : RowSelection Ty} :
+    selectedIn tc val s trace rootTy b act holes h w = true ↔
+      s.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧ w.loc ∈ h.targets ∧
+        locHolds tc val s act w.loc w.targets w.held.base = true ∧ w.targets.all s.placeExists = true ∧
+        refValid trace (.binding act h.name) = true ∧ holderTyped tc s rootTy b act h = true ∧
+        ((w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) = true →
+          heldFits tc s holes b h.name w.held = true) := by
+  unfold selectedIn
+  constructor
+  · intro hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
+    obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := hs
+    refine ⟨h1, h2, h3, h4, h5, h6, h7, fun ho => ?_⟩
+    rw [ho] at h8
+    simpa using h8
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, ?_⟩
+    cases ho : (w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) with
+    | false => rfl
+    | true => simpa using h8 ho
+
 end
 
 /-- The machine just after a row of strand `s` made its events, before its
@@ -679,13 +806,6 @@ This includes the empty suffix and a last binding at this very access. -/
 def RowAccess.Survives {d : RowContext C P Ty} (x : RowAccess d) (h : Holder Ty) : Prop :=
   h ∈ d.output.holders ∧ h.invalid = none ∧
   ∃ tail, d.events = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
-
-/-- One witness for all the clauses about a holder. A range keeps its base
-in `held` even when its target list is empty. -/
-structure RowSelection (Ty : Type) where
-  held : Held
-  targets : List Place
-  loc : Loc Ty
 
 /-- The selected reference after a prefix, with bounds in the current
 store. A prefix may end before the row initializes a binding live on
