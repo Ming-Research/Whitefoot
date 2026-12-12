@@ -1700,11 +1700,10 @@ that type after the step (`RowEventsAgree`), which needs a lemma that
 replacing a typed part of a value of a type's shape by a value of the part's
 type's shape keeps the shape (over `fitsF`). A self transfer of the running
 frame gives its entry bindings the references of its argument temporaries,
-which the clause already speaks of. `CallAliasing` then reads the cover at
-the first waiting frame against the call's written paths, selected in the
-current store, which the frame's unchanged bindings and valuation
-(`CapturesKept`) and the premise on measures keep selecting the places they
-selected at the call.
+which the clause already speaks of. The proposed argument for
+`CallAliasing` also needs the call that installed that frame and its
+substituted written paths in the current store. The following instances
+show where the two arguments need corrections.
 
 ### Block F, part 4: testing the two conclusions (#931)
 
@@ -1746,7 +1745,7 @@ Lean proofs of the universally quantified premises.
 
 Next compare exact selection at the start of the node with selection at
 the call, after the row's events. Either test must reject both substitutions
-and admit a reference first bound in the same node as the call. Compare a
+and admit a reference rebound in the same node as the call. Compare a
 normal reference rebinding with a claim at the binding, which records a
 write without a reference binding in `execRow`. A realized claim followed
 by a failure of the waiting caller would rule out relying on the last
@@ -1761,6 +1760,40 @@ two extra conditions (exact arguments at the call and no claim matching
 an ownership access) against `acceptedRuns` as well as the paired
 instances. A failure on a faithful lowering or an extra condition that
 misses its instance rules it out.
+
+The probes passed at `90f3a04f6` (proof run 48964475878) and after the
+merge at `1aa1e6491` (48964720356). In `rebindAndCall`, r points to x
+on entry, then to y at the call. Exact selection in the initial store
+fails and selection after the events succeeds. The latter also succeeds
+in `updateWithWrite`, where the old value takes the first argument and
+the callee writes through the second while the first place awaits its
+result. The new checks in `boundaryFailures` report only the following
+rows in the altered runs and none in the controls or `acceptedRuns`.
+
+| Run | Condition missed | Function and node |
+| --- | --- | --- |
+| `otherBranchCall` | argument at the call | 0, 5 |
+| `otherTemporary` | argument in the self-tail call's temporary | 1, 1 |
+| `claimRebind` | no claim among the accesses | 0, 3 |
+
+At the write in `claimRebind`, `lastBind` gives x.0 and the store gives
+y.0. The claim in `Step.lean` has the access kind of a write, which
+`accessesMatch` accepts, but omits the binding that `RowEvent.ofWrite`
+records. It would also prevent proving agreement of the last binding
+with the store for block D. The ordinary write in `rebindBeforeWrite`
+keeps agreement. The guards for `narrowRowDelegate` and `subRangeTransfer`
+also check the waiting frames at a nested field write, a transfer of a
+subrange and a write to one of its slots.
+
+One more comparison concerns the transfer itself. `RowEventsAgree`
+excludes transfers. `nodeFormed` allows accesses in their node before
+the transfer, and `tailCallsTransfer` is a premise of the release
+statement only. Transfer a reference to the first page of a five-slot
+value, writing the fifth slot in the same row before the transfer.
+Compare a value of its element type with a value of the wrong shape.
+If both realize the node, the latter leaves the waiting frame in
+disagreement and both pass the extra boundary checks, then checking
+the shape at the new entry and the argument boundary cannot suffice.
 
 ## The shared lemmas
 

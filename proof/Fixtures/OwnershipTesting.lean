@@ -550,4 +550,45 @@ def boundaryFailures (L : Lowered) : List String :=
 #eval expectNone "new conditions on accepted runs"
   (acceptedRuns.flatMap fun (name, c, _) => (boundaryFailures c.low).map fun s => name ++ " " ++ s)
 
+/-- The transfer writes slot 4 in an exchange with itself, then passes
+only page 0 (slots 0 to 3) to the next iteration. Vary the value of the
+second write, keeping the places and every argument fixed. -/
+def transferAfterWrite (v : Owned) : Lowered :=
+  let page := via "p" [.page "Paged<u64>" 0]
+  let slot := via "p" [.index "Paged<u64>" 4]
+  let act : ActId := ([], 1)
+  let q := (Place.binding ([], 0) "a").below [Layout.slots, 4]
+  let p := Place.binding act "p"
+  let moves : Row Pt :=
+    .consume (Place.binding act (tempName "arg" 0)) fun more =>
+      .write (Place.binding act "more") more <|
+      .consume (Place.binding act (tempName "arg" 1)) fun h =>
+        .write p h (.write (Place.binding act (entryName "p")) h (.finish (.goto (1, 0))))
+  { prog := [{
+      locals := [("a", "Paged<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 0, u 1, u 2, u 3, u 4])))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "a")] [B "a"] none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Paged<u64>", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref page] [page] none true, .scopeExit [["more"]]] [2],
+        nd [.swap slot slot, .transfer 1 2] [],
+        nd [.scopeExit [["more", "p"]]] [4],
+        nd [retUnit] []] }],
+    patch := [((1, 2), fun _ => .read p fun _ => .read p fun _ =>
+      .write q (.owned (u 4)) (.write q (.owned v) moves))] }
+
+def transferGood := transferAfterWrite (u 4)
+def transferMisfit := transferAfterWrite (strct [])
+
+#guard runPremises transferGood && runPremises transferMisfit
+#eval expectNone "transfer with preceding writes" (boundaryFailures transferGood ++ boundaryFailures transferMisfit)
+#eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
+  (some (true, [(true, true), (true, true)], []))
+#eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))
+  (some (true, [(true, true), (true, true)], []))
+
 end OwnTesting
