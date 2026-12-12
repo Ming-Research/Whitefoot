@@ -1302,7 +1302,8 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let accs := RowEvent.accesses evs
-  (accs.all fun a => !a.claim) &&
+  (accs.all fun a => !a.claim ||
+    !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x)) &&
     accessesMatch c.tc val st act accs (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
