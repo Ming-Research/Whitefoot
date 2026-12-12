@@ -287,3 +287,40 @@ took 23.386 s and uses its own `certificate_corpus()` in
 also ran here (23.870 s). These timings identify work that could move.
 They do not measure the saving from moving it. The parts ran on
 different CPU models and the tests in each process overlap.
+
+## Can the slow parts fit together? Criteria before the comparison
+
+One more hosted screen addresses three gaps. Each comparison uses the
+same source for both arms, cold Cargo targets, the gate profile and the
+existing checks. Reject an arm with a failed command, lost test or
+changed verdict. Do not add savings from separate experiments.
+
+* **Unit.** Reserve part 1 for just the eleven readers of `corpus()`.
+  Place the pinned repair tests in part 2. Deal the other sorted names
+  round robin to parts 2 through 4. On each runner compare current
+  assignment and construction, the new assignment on the same executable,
+  and the new assignment with Rust local ThinLTO off. Alternate which
+  build comes first. Charge a build once per part per arm, as above.
+  Reject a configuration if either the maximum or the sum fails to fall
+  from current, or the sorted name and outcome lists differ. A maximum
+  of 300 s or more rules out the target even before setup in this sample.
+* **Windows.** Run the native checks once. On this same Windows host
+  compare the ordinary two-worker Rust build, program tests and driver
+  links with the same three steps using Cargo's default worker count
+  and Rust local ThinLTO off. Run the ordinary build first, with a
+  fresh target and separate link output for the second. Keep two test
+  threads and all three WF link modes. Reject a combination whose
+  three-stage sum does not fall. Charge the same setup and native
+  stages once per arm and show whether the three stages alone or the
+  total timed stages still reach 300 s. These sums omit job overhead.
+* **Sanitizers.** On two hosts run TSan conformance part 1/3 with the
+  current sequence, and with the same Rust build overlapping the LLVM
+  install, waiting for the installer before testing. Record CPU, job,
+  install, build and test times. Reject a schedule that starts a test
+  before the required toolchain is ready or builds the tests twice.
+  Check whether the candidate job took under 300 s. A difference across
+  machines cannot establish the saving from overlap.
+
+These are small trials of feasibility. A successful screen still needs
+ordinary hosted jobs and both scopes of full rounds, with control and
+candidate order reversed and CPU models reported.
