@@ -63,7 +63,7 @@ private theorem emit_quiet (hm : ReleaseTrace m) (s : StrandId) (ks : List EvKin
     exact hk k hmem
   have hrec := hm.1
   unfold Machine.emit
-  rw [if_pos hrec]
+  rw [ite_eq_left hrec]
   refine ⟨hrec, fun o => ?_, ?_⟩
   · have drop : ∀ (p : Event → Bool), (∀ e, quiet e.kind → p e = false) →
         (m.trace.toList ++ es).filter p = m.trace.toList.filter p := by
@@ -72,11 +72,11 @@ private theorem emit_quiet (hm : ReleaseTrace m) (s : StrandId) (ks : List EvKin
       rw [List.filter_append, hn, List.append_nil]
     have h := hm.2.1 o
     unfold handlesEnded handlesGiven at h ⊢
-    simp only [Array.toList_append, List.toList_toArray]
+    simp only [Array.toList_append]
     rw [drop _ (by rintro ⟨_, k, _⟩ hq; cases k <;> first | rfl | exact False.elim hq),
         drop _ (by rintro ⟨_, k, _⟩ hq; cases k <;> first | rfl | exact False.elim hq)]
     exact h
-  · simp only [Array.toList_append, List.toList_toArray]
+  · simp only [Array.toList_append]
     apply append_frees hm.2.2
     apply no_free
     intro e h n hf
@@ -101,9 +101,10 @@ private theorem lookup_set (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj) :
     by_cases h : i = q
     · subst i
       by_cases he : q = o <;> simp [he]
-    · by_cases he : i = o <;>
-        simp only [List.map_cons, List.find?_cons, beq_iff_eq, he, h, if_true, if_false] <;>
-        exact ih
+    · have miss : (i == q) = false := by simp [h]
+      have key : (if i == o then (i, v) else (i, x)).1 = i := by split <;> rfl
+      simp only [List.map_cons, List.find?_cons, key, miss]
+      exact ih
 
 private theorem outstanding_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     (v : Obj) (q : ObjId) :
@@ -168,7 +169,8 @@ private theorem lookup_new (xs : List (ObjId × Obj)) (o q : ObjId) (v : Obj)
     by_cases h : i = q
     · subst i
       simp [hne]
-    · simp only [List.cons_append, List.find?_cons, beq_iff_eq, h, if_false]
+    · have miss : (i == q) = false := by simp [h]
+      simp only [List.cons_append, List.find?_cons, miss]
       exact ht
 
 private theorem write_ok (hm : ReleaseTrace m) {s : StrandId} {hs : List ObjId} {d : Place} {v : Held}
@@ -193,8 +195,8 @@ private theorem create_ok (hm : ReleaseTrace m) {o : ObjId} (hf : ∀ ob, (o, ob
     walks := m.walks ++ [(o, w)]}
   change ReleaseTrace (x.emit s [.create o, .access a])
   have hx : x.record = true := hm.1
-  simp only [Machine.emit, hx, if_true]
-  refine ⟨hx, fun q => ?_, ?_⟩
+  simp only [Machine.emit, hx, ite_true]
+  refine ⟨rfl, fun q => ?_, ?_⟩
   · have ho : x.obj? q = if q = o then some ob else m.obj? q := lookup_new _ _ _ _ hf
     have eq := hm.2.1 q
     have ht : x.trace = m.trace := rfl
@@ -213,9 +215,9 @@ private theorem create_ok (hm : ReleaseTrace m) {o : ObjId} (hf : ∀ ob, (o, ob
         rw [hn]
         rfl
       simp [Machine.outstanding, hn, handlesEnded, handlesGiven] at eq
-      simp [handlesEnded, handlesGiven, List.filter_cons, Machine.outstanding, ho, ob, ht, eq]
+      simp [handlesEnded, handlesGiven, Machine.outstanding, ho, ob, ht, eq]
     · simpa [handlesEnded, handlesGiven, List.filter_cons, Machine.outstanding, ho, ht, he, Ne.symm he] using eq
-  · simp only [Array.toList_append, List.toList_toArray]
+  · simp only [Array.toList_append]
     apply append_frees hm.2.2
     apply no_free
     simp
@@ -227,8 +229,8 @@ private theorem ended_one (hm : ReleaseTrace m) {o : ObjId} {ob : Obj} (ho : m.o
   let v := {ob with handles := ob.handles - 1, ended := ob.ended + 1}
   have hx : (m.setObj o v).record = true := hm.1
   change ReleaseTrace ((m.setObj o v).emit s [.handleEnd o])
-  simp only [Machine.emit, hx, if_true]
-  refine ⟨hx, fun q => ?_, ?_⟩
+  simp only [Machine.emit, hx, ite_true]
+  refine ⟨rfl, fun q => ?_, ?_⟩
   · change handlesEnded _ q + (m.setObj o v).outstanding q = handlesGiven _ q
     rw [outstanding_set ho]
     have eq := hm.2.1 q
@@ -237,10 +239,10 @@ private theorem ended_one (hm : ReleaseTrace m) {o : ObjId} {ob : Obj} (ho : m.o
     · subst q
       have hcount : m.outstanding o = ob.handles := by simp [Machine.outstanding, ho]
       rw [hcount] at eq
-      simp [handlesEnded, handlesGiven, List.filter_cons, ht, v] at eq ⊢
+      simp [handlesEnded, handlesGiven, ht, v] at eq ⊢
       omega
     · simpa [handlesEnded, handlesGiven, List.filter_cons, ht, he, Ne.symm he] using eq
-  · simp only [Array.toList_append, List.toList_toArray]
+  · simp only [Array.toList_append]
     apply append_frees hm.2.2
     apply no_free
     simp
@@ -277,11 +279,11 @@ private theorem end_many (hm : ReleaseTrace m) {s : StrandId} {os : List ObjId} 
 private theorem consume_free (hm : ReleaseTrace m) (s : StrandId) (p : Place) (n : Nat) :
     ReleaseTrace ((m.emit s [.access {kind := .consume, place := p}]).emit s [.free n]) := by
   have hr := hm.1
-  simp only [Machine.emit, hr, if_true]
-  refine ⟨hr, fun q => ?_, ?_⟩
+  simp only [Machine.emit, hr, ite_true]
+  refine ⟨rfl, fun q => ?_, ?_⟩
   · change handlesEnded _ q + m.outstanding q = handlesGiven _ q
     simpa [handlesEnded, handlesGiven, List.filter_cons] using hm.2.1 q
-  · simp only [Array.toList_append, List.toList_toArray, List.append_assoc, List.map_cons, List.map_nil,
+  · simp only [Array.toList_append, List.append_assoc, List.map_cons, List.map_nil,
       List.cons_append, List.nil_append]
     apply append_frees hm.2.2
     intro i k e h hk
@@ -326,7 +328,7 @@ private theorem pending_ok (hm : ReleaseTrace m) {st : Strand P} {p : Pending} {
       obtain ⟨m2, pend⟩ := res
       simp only [pendingStep, hr] at h
       cases h
-      exact release_ok hm hr
+      exact release_ok (m' := m2) hm hr
   | endOfLife o recv =>
     cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at h
@@ -334,7 +336,7 @@ private theorem pending_ok (hm : ReleaseTrace m) {st : Strand P} {p : Pending} {
       obtain ⟨m2, pend⟩ := res
       simp only [pendingStep, hr] at h
       cases h
-      exact life_ok hm hr
+      exact life_ok (m' := m2) hm hr
 
 private theorem bind_quiet (act : ActId) (args : List (String × Held)) :
     ∀ k ∈ bindEvents act args, quiet k := by
@@ -381,7 +383,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     split at h
     · rename_i m2 hr
       cases h
-      exact create_ok hm hf hr
+      exact create_ok (m' := m2) hm hf hr
     · cases h
   all_goals cases hc
 
