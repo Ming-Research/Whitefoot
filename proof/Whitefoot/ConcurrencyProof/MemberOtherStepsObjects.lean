@@ -178,7 +178,7 @@ private theorem read_set (m : Machine P) (o i : ObjId) (b : Obj) :
     · subst j; by_cases h : i = o <;> simp [h]
     · have ne : (j == i) = false := by simp [e]
       by_cases h : (j == o) = true <;>
-        simp only [List.map_cons, List.find?_cons, h, if_true, if_false, ne] <;> exact ih
+        simp only [List.map_cons, List.find?_cons, h, ite_true, Bool.false_eq_true, ite_false, ne] <;> exact ih
 
 private theorem quiet_set (atObj : m.obj? o = some b) (b' : Obj)
     (k : b'.kind = b.kind) (z : b.handles = 0 → b'.handles = 0)
@@ -189,7 +189,7 @@ private theorem quiet_set (atObj : m.obj? o = some b) (b' : Obj)
     by_cases e : i = o
     · subst i
       rw [atObj]
-      simpa only [Option.map_some, beq_self_eq_true, if_true, Progress, l] using
+      simpa only [Option.map_some, beq_self_eq_true, ite_true, Progress, l] using
         (show b'.kind = b.kind ∧ (b.handles = 0 → b'.handles = 0) ∧
           (b.live = false → b.live = false) ∧
           (b.live = false → b.live = false ∨ b.handles = 0) from ⟨k, z, id, Or.inl⟩)
@@ -341,11 +341,13 @@ theorem quiet_release {walk : Owned → List ObjId} {p : Place}
     refine ⟨Quiet.trans ?_ (quiet_emit _ _ _), .nil _⟩
     exact .same rfl rfl rfl rfl
   · obtain ⟨q, e⟩ := handles_end h
-    refine ⟨Quiet.trans ?_ ((quiet_emit _ _ _).trans (Quiet.trans ?_ q)), e⟩
-    · exact .same rfl rfl rfl rfl
+    refine ⟨Quiet.trans ?_ q, e⟩
     split
-    · exact .refl _
-    · exact quiet_emit _ _ _
+    · apply Quiet.trans _ (quiet_emit _ _ _)
+      exact .same rfl rfl rfl rfl
+    · apply Quiet.trans _ (quiet_emit _ _ _)
+      apply Quiet.trans _ (quiet_emit _ _ _)
+      exact .same rfl rfl rfl rfl
 
 theorem end_life (z : Zero m o) (h : endOfLife m s o r = .ok (n, ps)) :
     n.strands = m.strands ∧ n.origins = m.origins ∧ n.members = m.members ∧

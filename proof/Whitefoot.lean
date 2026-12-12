@@ -143,6 +143,7 @@ import Whitefoot.ConcurrencyProof.MemberTransfer
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberOtherStepsObjects
 import Whitefoot.ConcurrencyProof.MemberOtherStepsOrigins
+import Whitefoot.ConcurrencyProof.MemberOtherStepsStarts
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
