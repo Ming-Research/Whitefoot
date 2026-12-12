@@ -3069,6 +3069,54 @@ def rebindRecord (L : Lowered) : Option Bool := do
 #eval expectEq "claimRebind's first unrealized access" (firstUnrealized claimRebind)
   (some "function 0 node 2")
 
+/-! ### Two bindings of one reference in a row
+
+Each formation records the path it selects [REF-1]. All three rows end
+with `r = &y`, so checking the final store alone cannot tell them apart. -/
+
+def twiceInRow : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.formRef "r" (B "x"), .formRef "r" (B "y")] [2],
+        nd [.scopeExit [["x", "y", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+def wrongFirstBinding : Lowered :=
+  { twiceInRow with
+    patch := [((0, 1), fun
+      | .write p _ (.write q v next) => .write p v (.write q v next)
+      | row => row)] }
+
+def missingFirstBinding : Lowered :=
+  { twiceInRow with
+    patch := [((0, 1), fun
+      | .write p _ next => .write p (.owned (u 0)) next
+      | row => row)] }
+
+/-- Check the actual row's binding records and the reference left in `r`. -/
+def bindingSequence (L : Lowered) (names : List String) : Bool :=
+  match stepAt L (0, 1) with
+  | some (_, f, .ok store evs _) =>
+    let root := Root.binding f.act "r"
+    let records := evs.filterMap fun
+      | .refBind r ts base => some (r, ts, base)
+      | .access .. => none
+    records == names.map (fun x => (root, [Place.binding f.act x], none)) &&
+      heldTargets store root == [Place.binding f.act "y"]
+  | _ => false
+
+#guard premisesHold twiceInRow && bindingSequence twiceInRow ["x", "y"]
+#guard premisesHold wrongFirstBinding && bindingSequence wrongFirstBinding ["y", "y"]
+#guard premisesHold missingFirstBinding && bindingSequence missingFirstBinding ["y"]
+#guard (checkRun twiceInRow).exit == some 0 && ((checkRun twiceInRow).of "RowEventsAgree").isEmpty
+#eval expectEq "two bindings in one row" ((checkRun twiceInRow).of "realizes") ([] : List String)
+#eval expectEq "wrong first binding in one row" (firstUnrealized wrongFirstBinding)
+  (some "function 0 node 1: what it leaves")
+#eval expectEq "missing first binding in one row" (firstUnrealized missingFirstBinding)
+  (some "function 0 node 1: what it leaves")
+
 /-! ### An undeclared owner introduced on a return row
 
 With no successor, no later node can check that this live name has a
