@@ -517,6 +517,23 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
 
+/-- Clause 2 of `ReleasedExactlyOnce`, at a handle-free exit. -/
+def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+
+/-- Clauses 4 and 5 concern the store left by the row, even when its control
+cannot take the next step in the input order. -/
+def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
+        ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+          v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
+      (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+        v.releaseWork = false)
+
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
 
@@ -544,18 +561,11 @@ def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    (m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-      ∀ o, handlesEnded m.trace o = handlesGiven m.trace o) ∧
+    AllHandlesEnded m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
-    (∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-        (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
-          ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
-            v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
-        (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
-          v.releaseWork = false))
+    R.OwnersReleasedAtRows m
 
 /-- STOR-3, lines 6 and 7: in a realized run each release a scope exit
 carries walks the value by the derived walk of the type of the place the
