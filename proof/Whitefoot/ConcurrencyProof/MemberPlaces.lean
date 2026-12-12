@@ -104,17 +104,6 @@ theorem put_shape {s s' : Store} {p q : Place} {w : Option Held}
         Option.map_some] using h
     · rw [Store.get?_setRoot_other _ _ (p := ⟨u, l⟩) he]
 
-theorem has_slot (x : Option Held) (i : Nat) :
-    (match x with
-     | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-     | _ => false) = decide (i < (shape x).getD 0) := by
-  cases x with
-  | none => simp [shape]
-  | some h =>
-    cases h with
-    | owned v => cases v <;> simp [shape]
-    | ref | range => simp [shape]
-
 /-- Even an empty slot stays addressable. -/
 theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
     (put : s.put p w = some s') (away : p.covers q ≠ true) :
@@ -139,7 +128,19 @@ theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
   rw [root, occ]
   cases q.path.getLast? with
   | none => rfl
-  | some i => simp only [has_slot, kept _ pre]
+  | some i =>
+    congr 1
+    have test := congrArg (fun k : Option Nat => decide (i < k.getD 0)) (kept _ pre)
+    refine Eq.trans ?left (test.trans ?right)
+    case' left => cases s'.get? ⟨q.root, q.path.dropLast⟩
+    case' right => cases s.get? ⟨q.root, q.path.dropLast⟩
+    all_goals
+      first
+      | solve | simp [shape]
+      | rename_i h
+        cases h with
+        | owned v => cases v <;> simp [shape] <;> exact decide_eq_decide.mpr Iff.rfl
+        | ref | range => simp [shape]
 
 /-- The lookup alone does not imply existence, even for two parents
 with the same first slot and the same result at every other index. -/
@@ -213,7 +214,7 @@ theorem redirected_away {r : List (Place × Place)} {p cl copy : Place}
   | none =>
     rw [h] at cover
     have missing := List.find?_eq_none.mp h (cl, copy) mem
-    simpa [cover] using missing
+    simp [cover] at missing
   | some e =>
     obtain ⟨c, q⟩ := e
     rw [h] at cover
