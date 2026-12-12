@@ -272,8 +272,10 @@ private theorem original {q : Place} {r : List (Place × Place)} (ok : Redirects
       have ht := List.mem_of_find?_eq_some d
       obtain ⟨root, sub⟩ := ov_covers_iff.mp cover
       have same := ok.unique t ht x hx root
-      have xp : x.1.covers p = true := List.find?_some a
-      have tq : t.1.covers q = true := List.find?_some d
+      have xp := List.find?_some a
+      have tq := List.find?_some d
+      change x.1.covers p = true at xp
+      change t.1.covers q = true at tq
       rw [same] at tq
       simp only [(ok.copies x hx).2, (ok.copies t ht).2, List.nil_append, same] at sub
       refine ov_covers_iff.mpr ⟨(ov_covers_iff.mp tq).1.trans (ov_covers_iff.mp xp).1.symm, ?_⟩
@@ -500,7 +502,9 @@ private theorem launchStep (launch : b.Occurs c env m) :
       split at step
       · have eq := Option.some.inj step
         rw [← eq]
-        exact ⟨rfl, rfl, rfl⟩
+        refine ⟨rfl, rfl, ?_⟩
+        simp only [stack, pending, done]
+        rfl
       · contradiction
 
 private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
@@ -537,6 +541,94 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
     have kept := born.bound q sep
     rw [store] at kept
     exact kept
+
+
+private theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
+    {z : StrandId} {l : MemberKey} (born : (z, l) ∈ b.start.members)
+    (fresh : (z, l) ∉ b.before.members) : b.Starts z l := by
+  obtain ⟨_, _, _, installed⟩ := installedAt wait
+  obtain ⟨org, site, taken, j, hj, index, child⟩ := installed.keys z l born fresh
+  refine ⟨org, ?_, taken, ?_, ?_, fresh, born⟩
+  · rw [org, site]
+  · omega
+  · rw [org, index, Nat.zero_add]
+    exact child
+
+private theorem checkedControl (r : Row P) :
+    RowFinishes (fun ctl => ctl.outsideCopies = true) r.checkCopyNames := by
+  induction r with
+  | read p k ih =>
+    rw [Row.checkCopyNames]
+    split
+    · exact .read _ _ ih
+    · exact .outside _
+  | consume p k mark ih =>
+    rw [Row.checkCopyNames]
+    split
+    · exact .consume _ _ ih
+    · exact .outside _
+  | write p v next ih =>
+    rw [Row.checkCopyNames]
+    split
+    · exact .write _ _ _ ih
+    · exact .outside _
+  | claim p update k ih =>
+    rw [Row.checkCopyNames]
+    split
+    · exact .claim _ _ _ ih
+    · exact .outside _
+  | outside => exact .outside _
+  | finish ctl =>
+    rw [Row.checkCopyNames]
+    split
+    · exact .finish _ (by assumption)
+    · exact .outside _
+
+/-- The checked execution of the launch row must actually finish on
+the same control. In particular the listed cells have program names. -/
+private theorem cellNames (facts : MemberFacts c env J V den T m)
+    (launch : b.Occurs c env m) (cl : Cell) (hc : cl ∈ b.cells) :
+    cl.cell.outsideCopies = true := by
+  obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
+  have ok := facts.names b.before b.starter.id ⟨pre, b.start, step, rest⟩
+    _ _ _ _ _ _ current run pending stack row
+  have names := own_execRow_finishes _ (checkedControl _) ok
+  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 _
+    (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨cl, hc, rfl⟩)))
+
+/-- A step of this child which changes a pre-existing target must
+have written above it. Its trace entry supplies a permission cover. -/
+private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y k st b ids n)
+    {cl : Cell} (hc : cl ∈ b.cells) {z origin : StrandId} (hz : z ∈ ids) (under : z <+: origin)
+    (old : ¬ OwnRoot z (b.starter.reached cl.cell).root)
+    (members : ∀ x ∈ b.start.members, x ∈ m.members)
+    {a : Access} {e : Event} {i : Nat} (seen : m.trace[i]? = some e)
+    (access : e.kind = .access a) (atOrigin : e.origin = origin)
+    (program : m.objectReleaseAt i = false) (write : a.writes = true)
+    (overlap : a.place.overlaps (b.starter.reached cl.cell) = true)
+    {q : Place} {front : List (Place × Place)} (name : q.outsideCopies = true)
+    (hit : a.place = q.redirectBy (front ++ b.starter.reach.redirect))
+    (inner : Redirects (front ++ b.starter.reach.redirect))
+    (outer : Redirects b.starter.reach.redirect)
+    (maps : ∀ d ∈ b.cells, ∃ dest, (d.cell, dest) ∈ front)
+    (fresh : ∀ x ∈ front, x.2.root ≠ (b.starter.reached cl.cell).root) :
+    Change V den m b ids (b.starter.reached cl.cell) origin := by
+  obtain ⟨child, key, _, born, newKey, _⟩ := wait.children z hz
+  have cov := facts.faithful.covered i e a z key seen access program (members _ born)
+    (atOrigin.symm ▸ under)
+  have names := cellNames facts wait.launch
+  have no : (b.starter.reached cl.cell).covers a.place ≠ true := by
+    rw [hit]
+    exact belowTarget outer (names cl hc) name (maps cl hc) fresh
+  have above := (Bool.or_eq_true_iff.mp overlap).resolve_right no
+  refine ⟨z, key, a, hz, startsAt wait born newKey, under, cov, write, above, ?_, ?_⟩
+  · rw [← (ov_covers_iff.mp above).1]
+    exact old
+  · intro d hd
+    rw [hit]
+    obtain ⟨dest, mem⟩ := maps d hd
+    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩ (names d hd)
 
 
 private theorem incompatible (facts : MemberFacts c env J V den T m)
