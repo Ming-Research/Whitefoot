@@ -3123,6 +3123,13 @@ on Xeon 6975P-C took 116.85 s to build and 105.52 s to test. The group took
 222.67 s and the runner log spans about 241 s including setup and cleanup.
 It passed all 6,480 checks of that revision's manifest coverage.
 
+Comparing the five split candidate logs with the
+[whole corpus log](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+gave the same 271 test names and outcomes, including 51 passing CLI unit
+tests and one existing ignored integration test. The ordinary conformance
+walk and the ledger walk each reported three times in the split logs,
+once per partition. Every other name reported once.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused

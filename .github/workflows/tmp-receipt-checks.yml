@@ -8,87 +8,10 @@ permissions:
   actions: read
   contents: read
 
-env:
-  BASE: a5d35a2ff85f588cbaaad61874b731ca8cb9a470
-  CARGO_INCREMENTAL: '0'
-  CARGO_TERM_COLOR: never
-
 jobs:
-  standalone:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arm: base, shard: receipts }
-          - { arm: candidate, shard: rest }
-          - { arm: candidate, shard: walk-2/3 }
-    env:
-      SHARD: ${{ matrix.shard }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.arm == 'base' && env.BASE || github.sha }}
-      - name: Prepare gate tools
-        run: |
-          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          sh .github/host-toolchain.sh start
-          python3 --version
-          rustup default stable
-          rustup component add clippy rustfmt
-          cargo --version
-      - name: Fetch locked compiler dependencies
-        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Prepare and record the host
-        run: |
-          sudo sysctl -w kernel.core_pattern=core
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-      - name: Run the corpus group
-        run: |
-          make check-group GROUP=corpus SHARD="$SHARD" TOOLCHAIN_READY='sh .github/host-toolchain.sh wait'
-
-  whole-corpus:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prepare the checkouts and host
-        run: |
-          git fetch origin "$BASE"
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          sh .github/host-toolchain.sh start
-          rustup default stable
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          sudo sysctl -w kernel.core_pattern=core
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-      - name: Compare whole corpus groups
-        shell: bash
-        run: |
-          set -euo pipefail
-          export LC_ALL=C
-          run_group() {
-            local arm=$1 tree=$2
-            echo "receipt experiment arm=$arm shard=all"
-            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$arm"
-            export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/scratch-$arm"
-            make -C "$tree" check-group GROUP=corpus SHARD=all \
-              TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' 2>&1 \
-              | tee "$RUNNER_TEMP/$arm-all.log"
-            sed -nE 's/^test (.+) \.\.\. (ok|ignored|FAILED).*/\1 \2/p' \
-              "$RUNNER_TEMP/$arm-all.log" | sort > "$RUNNER_TEMP/$arm-all.tests"
-            test -s "$RUNNER_TEMP/$arm-all.tests"
-          }
-          run_group candidate "$GITHUB_WORKSPACE"
-          run_group base "$RUNNER_TEMP/base"
-          cmp "$RUNNER_TEMP/base-all.tests" "$RUNNER_TEMP/candidate-all.tests"
-          echo 'whole corpus names and outcomes match'
-
   budget-report:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -96,7 +19,7 @@ jobs:
       - name: Collect recent corpus stage records
         run: |
           python3 .github/recompute-time-budgets.py collect --repo "$GITHUB_REPOSITORY" \
-            --workflow gate.yml --branch main --since 2026-12-06 --limit 90 --reserve 250 \
+            --workflow gate.yml --branch main --since 2026-11-26 --limit 1000 --reserve 1000 \
             --job 'corpus receipts' --job 'corpus rest' --job 'corpus walk' \
             --samples "$RUNNER_TEMP/gate-corpus.json"
       - name: Apply the existing budget rule
