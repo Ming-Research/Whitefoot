@@ -445,6 +445,7 @@ def Scoped (a : AState Ty) := ∀ x ∈ a.live, x ∈ a.scope
 
 structure Good (allow : SRoot → Prop) (a : AState Ty) : Prop where
   liveScope : Scoped a
+  liveNodup : a.live.Nodup
   holders : Holders allow a.holders
 
 variable {allow : SRoot → Prop}
@@ -488,27 +489,34 @@ theorem Holders.append (hx : Holders allow xs) (hy : Holders allow ys)
   · intro x h
     exact (List.mem_append.mp h).elim (hx.paths x) (hy.paths x)
 
-theorem empty_good : Good allow ({} : AState Ty) := ⟨by simp [Scoped], no_holders⟩
+theorem empty_good : Good allow ({} : AState Ty) := ⟨by simp [Scoped], by simp, no_holders⟩
 
 theorem Good.bind (ha : Good allow a) (x : String) : Good allow (a.bind x) := by
-  refine ⟨?_, ha.holders⟩
-  intro y hy
-  have h := ha.liveScope y
-  by_cases hl : x ∈ a.live <;> by_cases hs : x ∈ a.scope <;>
-    simp [AState.bind, hl, hs] at hy ⊢ <;> grind
+  refine ⟨?_, ?_, ha.holders⟩
+  · intro y hy
+    have h := ha.liveScope y
+    by_cases hl : x ∈ a.live <;> by_cases hs : x ∈ a.scope <;>
+      simp [AState.bind, hl, hs] at hy ⊢ <;> grind
+  · by_cases h : x ∈ a.live
+    · simpa [AState.bind, h] using ha.liveNodup
+    simp only [AState.bind, List.contains_iff_mem, if_neg h]
+    refine List.nodup_append.mpr ⟨ha.liveNodup, by simp, ?_⟩
+    intro y hy z hz he
+    exact h ((he.trans (List.mem_singleton.mp hz)) ▸ hy)
 
 theorem Good.kill (ha : Good allow a) (x : String) : Good allow (a.kill x) :=
-  ⟨fun y h => ha.liveScope y (List.mem_of_mem_erase h), ha.holders⟩
+  ⟨fun y h => ha.liveScope y (List.mem_of_mem_erase h),
+    List.Pairwise.sublist List.erase_sublist ha.liveNodup, ha.holders⟩
 
 theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns) := by
-  refine ⟨?_, ha.holders.filter _⟩
+  refine ⟨?_, List.Pairwise.sublist List.filter_sublist ha.liveNodup, ha.holders.filter _⟩
   intro x hx
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
     Good allow (a.bindRef x ls) := by
-  refine ⟨ha.liveScope, (ha.holders.filter _).append ?_ ?_⟩
+  refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
     have he := (List.mem_filter.mp hu).2
@@ -527,7 +535,7 @@ variable [DecidableEq Ty]
 
 theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
     Good allow (a.invalidate c e why) := by
-  refine ⟨ha.liveScope, ha.holders.map ?_⟩
+  refine ⟨ha.liveScope, ha.liveNodup, ha.holders.map ?_⟩
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
@@ -879,13 +887,20 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
   unfold passInput
   split
   · have he := entry_good c.body params
-    exact ⟨he.liveScope, he.holders.enter hex _⟩
+    exact ⟨he.liveScope, he.liveNodup, he.holders.enter hex _⟩
   · have hj : Holders allow (joinEdges (ps.map (·.holders))) := by
       apply holders_join
       intro ls hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact (h s hs).holders
-    refine ⟨scoped_join c h, ?_⟩
+    refine ⟨scoped_join c h, ?_, ?_⟩
+    · cases ps with
+      | nil => exact (empty_good (allow := allow)).liveNodup
+      | cons a ps =>
+        simp only [joinLive]
+        apply fold_inv (fun p : AState Ty × List OwnRejection => p.1.live.Nodup)
+          (h a (by simp)).liveNodup
+        exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
     split
     · exact hj.enter hex _
     · exact hj
