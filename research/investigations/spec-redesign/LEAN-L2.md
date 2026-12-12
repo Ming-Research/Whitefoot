@@ -525,11 +525,24 @@ The builds from nothing on the EPYC 7763, EPYC 9V45 and Xeon 8573C
 call for a budget increase. Only the EPYC 9V45 has a measured branch
 time from nothing. There is no new main reading on the EPYC 9V74 or
 Xeon 6975P, so the two estimates below their limits still use the
-smaller December 8 model. None of the cached projections exceeds its
-limit, though the margin on EPYC 9V74 is under a second. Ordinary
-restored builds include other changes since the saved build. For
-example, run 48969047024 (Xeon 6975P-C) rebuilt 63 of 305 modules in
-68.25 s and ran the syntax comparison in 3.20 s.
+smaller December 8 model.
+
+Ordinary restored builds can include other changes since the saved
+build. These fast checks used the same table proofs and fixture,
+without the timing code. The module counts are the rebuild predictions
+the check used to select the cached row.
+
+| Run | CPU | Modules | Cached build / limit (s) |
+| --- | --- | ---: | ---: |
+| 48966746761 | EPYC 7763 | 60 of 301 | 95.11 / 100 |
+| 48969047024 | Xeon 6975P-C | 63 of 305 | 68.25 / 100 |
+| 48970723467 | EPYC 9V45 | 78 of 305 | 72.58 / 75 |
+| 48971042588 | EPYC 9V74 | 60 of 305 | 75.79 / 75 |
+
+All five cached projections fit, but the EPYC 9V74 exceeded its
+limit by 0.79 s in run 48971042588. Its measured time takes precedence
+over the 74.2 s estimate in assessing that limit. The fast check
+reported the overrun and passed. On main an overrun fails the check.
 
 A change to the shared files below the statements rebuilds most of the
 library with the cache restored. Item 504's change edits `Analysis.lean` and
