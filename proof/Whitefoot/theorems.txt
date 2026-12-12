@@ -182,8 +182,11 @@ RowLastBinding L4 open
 # #922 OwnProofs/RowInvalidation.lean, block D, part 5
 RowInvalidationSound L4 open
 
-# #923 OwnProofs/RowKept.lean, block D, part 6
+# #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
+
+# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+RowHeldFit L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
@@ -213,8 +216,15 @@ CallEntryAgrees L4 open
 ReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean
+# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
+# from the call proof's selection and separation obligations (#930).
+UpdateEntryApart L4 open
+# #1146 Earlier activations and their references and destinations
+WaitingStackOrder L4 open
+# #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
+WaitingDestApart L4 open
+# #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
 # #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
@@ -384,7 +394,7 @@ MemberJoinOrder L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
-MemberFactsRestrict L12 open
+MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 open
 MemberOtherSteps L12 open
 # #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
