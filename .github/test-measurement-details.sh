@@ -6,6 +6,11 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
+fail() {
+    echo "test-measurement-details: $*" >&2
+    exit 1
+}
+
 mkdir -p "$work/base" "$work/twin" "$work/candidate/measure"
 cat > "$work/candidate/measure/probe" <<'MEASUREMENT'
 set -euo pipefail
@@ -36,13 +41,11 @@ mkdir "$scratch/details/nested"
 printf 'nested scratch\n' > "$scratch/details/nested/output.log"
 
 collector="$root/.github/stage-measurement-details.sh"
-if [[ ! -f "$collector" ]]; then
-    echo 'test-measurement-details: successful measurement has no details collector' >&2
-    exit 1
-fi
+[[ -f "$collector" ]] || fail 'successful measurement has no details collector'
 bash "$collector" "$scratch" "$work/artifact"
-cmp "$work/original.csv" "$work/measurement.csv"
-test "$(find "$work/artifact" -mindepth 1 -print)" = "$work/artifact/counts.tsv"
+cmp "$work/original.csv" "$work/measurement.csv" || fail 'collection changed the timing CSV'
+[[ -d "$work/artifact" ]] || fail 'collection omitted the details artifact'
+[[ "$(find "$work/artifact" -mindepth 1 -print)" == "$work/artifact/counts.tsv" ]] || fail 'collection staged unexpected files'
 {
     for side in base twin candidate; do printf '%s\tprepare\t7\n' "$side"; done
     for side in base twin candidate; do printf '%s\ttime\t1\tsample\t11\n' "$side"; done
@@ -51,7 +54,7 @@ diff -u "$work/expected.tsv" "$work/artifact/counts.tsv"
 
 mkdir "$work/ordinary"
 bash "$collector" "$work/ordinary" "$work/empty-artifact"
-test ! -e "$work/empty-artifact"
+[[ ! -e "$work/empty-artifact" ]] || fail 'measurement without details staged an artifact'
 ln -s "$scratch/details" "$work/ordinary/details"
 bash "$collector" "$work/ordinary" "$work/linked-artifact"
-test ! -e "$work/linked-artifact"
+[[ ! -e "$work/linked-artifact" ]] || fail 'collection followed a linked details directory'

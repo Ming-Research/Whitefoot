@@ -38,9 +38,9 @@ the compiler's own uncertainty, the candidate's are what its change did.
 
 Every step a phase takes is timed (`Account`): each line it prints on standard error says what the step was, and its
 seconds by the clock and, for a run of the compiler, the processor seconds of the compiler's process tree; the same rows
-are added to `steps.tsv` in the directory the sides of a slice share, and the rows of a prepare call are appended to the
-run's step summary (`$GITHUB_STEP_SUMMARY`) where the harness gives one. The harness prints a measurement's output only
-when the measurement fails, so a successful run shows these seconds on the run page's summary only.
+are added to `details/steps.tsv` in the directory the sides of a slice share. The measurement workflow uploads that
+file on success. The rows of a prepare call are also appended to the run's step summary (`$GITHUB_STEP_SUMMARY`) where
+the harness gives one.
 
 An argument the request gives and this file does not know is refused with the words it knows.
 """
@@ -429,12 +429,12 @@ class Step(NamedTuple):
 
 class Account:
     """The seconds of the steps of one call of a phase, in the order they ended. Each step is printed on standard error
-    and added to `steps.tsv` in `shared`, the directory the sides of one slice share, as a row of tab-separated side,
+    and added to `steps.tsv` in the slice's details directory as a row of tab-separated side,
     phase, call (the round and piece of a time call, else empty), step, wall seconds, processor seconds (empty for none)
     and the parts as `name=seconds` words."""
 
-    def __init__(self, measure: str, side: str, phase: str, call: str, shared: Path):
-        self.measure, self.side, self.phase, self.call, self.shared = measure, side, phase, call, shared
+    def __init__(self, measure: str, side: str, phase: str, call: str, details: Path):
+        self.measure, self.side, self.phase, self.call, self.details = measure, side, phase, call, details
         self.steps = []
 
     def record(self, what: str, wall: float, cpu=None, parts=None) -> None:
@@ -445,7 +445,7 @@ class Account:
         print(f"measure-firn: {self.side}, {self.phase}{self.named()}: {shown}: {words}", file=sys.stderr, flush=True)
         cells = [self.side, self.phase, self.call, what, f"{wall:.3f}", "" if cpu is None else f"{cpu:.3f}",
                  " ".join(f"{name}={seconds:.3f}" for name, seconds in step.parts.items())]
-        with open(self.shared / "steps.tsv", "a", encoding="utf-8") as handle:
+        with open(self.details / "steps.tsv", "a", encoding="utf-8") as handle:
             handle.write("\t".join(cell.replace("\t", " ").replace("\n", " ") for cell in cells) + "\n")
 
     def named(self) -> str:
@@ -502,7 +502,10 @@ def accounted(measure: str, phase: str):
         def call(env, *rest, **named):
             global ACCOUNT
             call_of = f"round {env['MEASURE_ROUND']}, {env['MEASURE_PIECE']}" if phase == "time" and "MEASURE_PIECE" in env and "MEASURE_ROUND" in env else ""
-            account = Account(measure, env["MEASURE_SIDE"], phase, call_of, Path(env["MEASURE_SCRATCH"]).parent)
+            details = Path(env["MEASURE_SCRATCH"]).parent / "details"
+            if phase == "prepare":
+                details.mkdir(exist_ok=True)
+            account = Account(measure, env["MEASURE_SIDE"], phase, call_of, details)
             earlier, ACCOUNT = ACCOUNT, account
             started = time.monotonic()
             try:
@@ -1400,7 +1403,7 @@ class SelfTest(unittest.TestCase):
     def account_rows(self, env: dict) -> list:
         """The rows of `steps.tsv` of the slice the environment's side works in."""
         rows = []
-        for line in (Path(env["MEASURE_SCRATCH"]).parent / "steps.tsv").read_text(encoding="utf-8").splitlines():
+        for line in (Path(env["MEASURE_SCRATCH"]).parent / "details" / "steps.tsv").read_text(encoding="utf-8").splitlines():
             side, phase, call, what, wall, cpu, parts = line.split("\t")
             rows.append({"side": side, "phase": phase, "call": call, "what": what, "wall": float(wall), "cpu": float(cpu) if cpu else None, "parts": parts})
         return rows
@@ -1582,7 +1585,9 @@ class SelfTest(unittest.TestCase):
 
     def test_the_time_phase_of_bytes_refuses_a_piece_it_has_no_value_for(self):
         env = self.side("base", "program=firn-test")
-        (Path(env["MEASURE_SCRATCH"]) / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
+        scratch = Path(env["MEASURE_SCRATCH"])
+        (scratch.parent / "details").mkdir()
+        (scratch / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
         self.assertEqual(time_bytes(dict(env, MEASURE_PIECE="none:program_bytes")), {"bytes": 3})
         with self.assertRaisesRegex(Failure, "no value"):
             time_bytes(dict(env, MEASURE_PIECE="none:fragment_text"))

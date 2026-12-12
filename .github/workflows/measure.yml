@@ -5,11 +5,8 @@
 # `ci/measure.py` for the harness, and its inputs are the engine's, so a change
 # to them follows the engine's file and is made there first. Whitefoot's measurements are
 # declared in wf-agents.toml (`[ci.measure.<name>]`) and written under `measure/`.
-# It differs from the engine's file in one step, which was changed here first and
-# which the engine's repository follows: the step that makes the scratch directory
-# names it by the runner (`whitefoot-measure-<runner>`) and removes only that
-# path, where the engine's copy removes every `wf-agents-measure-*` directory of
-# the machine, which deletes the directory of a job that is running.
+# Whitefoot names its scratch directory by the runner and stages optional research
+# details from it after timing.
 name: measure
 
 # The project's measure workflow, which every measurement `[ci.measure.<name>]` of wf-agents.toml names: what an
@@ -39,6 +36,12 @@ name: measure
 # measurement's declaration (crates/carry/src/host/github/metrics.rs): the columns `side,round,piece,took` and then each
 # metric the measurement wrote, a row for each round, piece and side. `took` is each run's seconds by the clock. A run
 # that a measurement or the harness refuses fails, saying why, and uploads nothing.
+#
+# A measurement can publish research details by writing public files directly in `$MEASURE_SCRATCH/../details/`, shared
+# by its sides for one slice. After timing succeeds, the workflow stages regular, non-hidden files from that directory
+# before removing scratch and uploads them in `measurement-details`. Files should identify the side, phase and, for
+# timed details, round and piece. Download the artifact from that slice's GitHub Actions run, whose ID the engine keeps
+# in `timed.run_id`. Use the repository's artifact retention period when retrieving the files.
 #
 # It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
 # file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
@@ -114,11 +117,13 @@ jobs:
           fetch-depth: 0
           # No later step pushes, so the token is not left in the checkout, which the runner keeps.
           persist-credentials: false
-      # Only the harness, at the commit of this file.
+      # The harness and the details collector, at the commit of this file.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: harness
-          sparse-checkout: ci/measure.py
+          sparse-checkout: |
+            ci/measure.py
+            .github/stage-measurement-details.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
@@ -144,6 +149,7 @@ jobs:
           python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
       - name: Time the measurement
+        id: time
         run: |
           set -euo pipefail -f
           mkdir -p "$RUNNER_TEMP/measurement"
@@ -151,6 +157,14 @@ jobs:
           python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
             --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+      - name: Stage measurement details
+        id: details
+        if: ${{ steps.time.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
       - name: Take the checkouts of the base and the scratch directory away
         if: ${{ always() }}
         working-directory: candidate
@@ -166,3 +180,9 @@ jobs:
           name: measurement
           path: ${{ runner.temp }}/measurement/measurement.csv
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.details.outputs.path != '' }}
+        with:
+          name: measurement-details
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
