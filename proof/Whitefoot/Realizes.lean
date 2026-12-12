@@ -342,6 +342,14 @@ def releasesBeforeReuse (c : Ctx Ty) : List (Ev Ty) → Bool
       | .use p .move => p.steps.isEmpty || !(ownRoot c p).any writes.contains
       | _ => true) && releasesBeforeReuse c es
 
+/-- A place that binds a reference may have a referent step only through
+the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
+step with the variable's targets, so every remaining step stays under its
+root [OWN-7]. -/
+def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
+  | _ => true
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -366,6 +374,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   releasesBeforeReuse c evs && evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all fun x => !c.body.isRef x) &&
+    evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
@@ -1292,7 +1301,10 @@ control, judged against the state `st0` on entry to the node. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  accessesMatch c.tc val st act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+  let accs := RowEvent.accesses evs
+  (accs.all fun a => !a.claim ||
+    !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding act x)) &&
+    accessesMatch c.tc val st act accs (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
 /-- Whether what a step leaves is what its node gives: the references it
