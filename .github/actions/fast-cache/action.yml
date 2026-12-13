@@ -28,7 +28,7 @@ runs:
 
     - name: Match the files watched by Cargo's build script
       shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/input-times.py"
+      run: python3 "$GITHUB_ACTION_PATH/input_times.py"
 
     # A dispatch on main can check out an arbitrary work. Never write on
     # that event. Warm each build with the same arguments as fast.yml.

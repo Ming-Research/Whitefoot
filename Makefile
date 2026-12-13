@@ -238,6 +238,7 @@ repository-invariants:
 # each work on the 14900K. It is a stage of its own, so that its time is
 # budgeted apart from repository-invariants'.
 test-fast-state:
+	@$(PY) .github/actions/fast-cache/test_input_times.py
 	@bash .github/test-fast-state.sh
 
 # The test of .github/change-scope.sh, which decides whether sanitizers.yml

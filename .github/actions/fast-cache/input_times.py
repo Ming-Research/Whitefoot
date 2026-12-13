@@ -27,9 +27,7 @@ def inputs():
     yield from (src / "syntax/grammar/generator").glob("*.rs")
 
 
-def main():
-    record = Path("compiler/target/build-inputs.json")
-    paths = list(inputs())
+def match_inputs(paths, record):
     digests = {}
     for path in paths:
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
@@ -51,4 +49,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    match_inputs(list(inputs()), Path("compiler/target/build-inputs.json"))
