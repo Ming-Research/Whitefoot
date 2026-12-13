@@ -32,9 +32,9 @@ jobs:
                       my $why = "$!";
                       my $actual = getpgrp(0);
                       open my $log, ">>", "$ENV{RUNNER_TEMP}/groups" or die;
-                      print {$log} "child=$ group=$actual error=$why\\n";
+                      print {$log} "child=$$ group=$actual error=$why\\n";
                       close $log;
-                      $actual == $ or die""").replace('group: $!\\n";', 'group: $!\\n"; };'))
+                      $actual == $$ or die""").replace('create check process group: $!\\n";', 'create check process group: $!\\n"; };'))
           PY
           touch "$RUNNER_TEMP/groups"
           trap 'cat "$RUNNER_TEMP/groups"; cat "$RUNNER_TEMP/cpu.log"' EXIT
