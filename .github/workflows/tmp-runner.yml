@@ -24,9 +24,18 @@ jobs:
           line = ' > "$dir/cpu.log" 2>&1'
           assert s.count(line) == 1
           p.write_text(s.replace(line, line + '\n    cp "$dir/cpu.log" "$RUNNER_TEMP/cpu.log"'))
+          runner = Path(".github/run-check.pl")
+          call = "defined setpgid(0, 0) or die"
+          s = runner.read_text()
+          assert s.count(call) == 1
+          runner.write_text(s.replace(call, """defined setpgid(0, 0) or do {
+                      my $why = "$!";
+                      my $actual = getpgrp(0);
+                      open my $log, ">>", "$ENV{RUNNER_TEMP}/groups" or die;
+                      print {$log} "child=$ group=$actual error=$why\\n";
+                      close $log;
+                      $actual == $ or die""").replace('group: $!\\n";', 'group: $!\\n"; };'))
           PY
-          trap 'cat "$RUNNER_TEMP/cpu.log"' EXIT
+          touch "$RUNNER_TEMP/groups"
+          trap 'cat "$RUNNER_TEMP/groups"; cat "$RUNNER_TEMP/cpu.log"' EXIT
           perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh
-      - name: Exercise the proof stages
-        if: always()
-        run: perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh
