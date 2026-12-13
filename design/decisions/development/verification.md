@@ -76,12 +76,13 @@ An overrun is judged from the change: a cause found is fixed or its raise goes t
 A Windows budget raise the owner approves adds 10 s to the stage over its budget and to the group stage that contains it, if any.
 - replaced: Recomputing one and a quarter times the slowest run at each raise was on main; the owner changed it, because a fixed step keeps every raise small and alike, while the recomputed margin grows with every slower run it absorbs.
 
-### decision gate-builds-are-incremental-only-locally
-Builds of the `gate` profile compile incrementally, except on GitHub's hosted runners, where CI turns incremental compilation off.
+### decision fast-builds-are-incremental
+Fast checks reuse incremental Rust builds locally and on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
 ### decision fast-checks-overflow-to-hosted-machines
-The fast workflow is declared on the 14900K first and on GitHub's hosted Linux machines second, which build the named tests from a fresh checkout of the commit.
+Fast checks prefer the local machine with GitHub as overflow, except that proof and a static check requested with it always use GitHub.
+- replaced: Hosted checks rebuilt from scratch and only proof always ran there. The owner chose shared builds on main to free local runners while longer checks run on GitHub.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
 ### decision fast-builds-reuse-mains-cache

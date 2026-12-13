@@ -32,7 +32,7 @@
 # that the engine judges a test by its time as it does for every other
 # project. libtest allows the option where RUSTC_BOOTSTRAP is set, which
 # cargo's target runner sets for the process that runs a test binary alone and
-# never for rustc, so the build stays a stable build and keeps its cache.
+# never for rustc, so older revisions keep their own compiler's settings.
 #
 # The job `tests` builds only the compiler's test programs that hold a named
 # test: the library's tests, the CLI's or the corpus harness, each chosen by
@@ -54,8 +54,7 @@
 # a test binary that was built and did not run to its result as a testsuite
 # with no testcase and an error; and a step of a job's own that failed beside
 # its tests as a testsuite of the job's name with an error naming the step.
-# libtest gives no test's time on stable Rust, so no testcase has one, and the
-# workflow takes no time limit for one test.
+# libtest times each test but cannot stop just one test.
 #
 # The engine gives the run a time for all the tests it names
 # (`budget_seconds`). The tests run in order, the named Rust tests first and
@@ -69,21 +68,10 @@
 # `tests_step_minutes` and `tests_job_minutes`, whose defaults below are the
 # values a run of the engine takes.
 #
-# Every job that builds or tests the compiler runs on the machine the engine
-# picked for the run (`runner`): the owner's own machine, the self-hosted
-# runner `14900k`, or GitHub's machines (`github`, ubuntu-24.04). The engine places a request on
-# the machine that holds the work's build where that machine has an idle
-# runner, and otherwise on the first machine the declaration lists that has
-# one; Whitefoot's declaration lists the 14900K first, and GitHub's machines
-# always have one (wf-agents.toml, `ci.fast`). A step that runs on one kind of
-# machine only says so in its condition, and every other step runs on both.
-#
-# The job `proof` is the exception: it runs on GitHub's machines whatever
-# machine the engine picked. It keeps the Lean stages' load off the 14900K,
-# which the other jobs already fill, and needs no toolchain installed there; it
-# starts from the Lake build directory that proof.yml's runs on main kept, and
-# from nothing where none is restored, a few minutes.
-#
+# Tests and runtime use the engine's choice of machine. Proof always runs
+# on GitHub. Static runs there alongside proof, or on the engine's choice
+# when requested without proof. Each step uses the actual runner type.
+
 # An agent waits for this workflow each time it asks for tests, so a run on the
 # 14900K builds again only what changed. The machine runs several runners at
 # once, all as one user with one home, so the crates cargo fetched stay there.
@@ -109,15 +97,10 @@
 # (`clean: false`), and the step after it clears everything else the last run
 # left.
 #
-# A GitHub machine starts empty and keeps nothing after its job, so a job there
-# checks out the commit and builds from nothing; its job `static` takes the
-# whole history, which the design review base needs, and the jobs `tests` and
-# `runtime` take only the commit. The job `tests` builds and runs the tests in
-# its checkout, with no box: the box exists to show every work's build at one
-# path, and on a GitHub machine there is one build and no other work. It turns
-# rustc's incremental cache off, as the gate does on a fresh checkout
-# (CARGO_INCREMENTAL=0), and builds with the same settings file as the 14900K
-# builds the tests. The work's number is not read there.
+# Hosted test and static jobs restore separate incremental builds from
+# fast-state.yml on main. Each still runs the full requested check. Where
+# static runs beside proof, both use GitHub's machines. The job tests keeps
+# the engine's choice and the work's own build when the local box is free.
 #
 # Every job on the 14900K, and the job `tests` on a GitHub machine, runs
 # .github/fast-state.sh as this workflow's own commit holds it (main's), not as
@@ -130,7 +113,7 @@
 # tests run the clang at /usr/bin/clang and link with ld.lld; the job checks
 # that this clang is the LLVM major .github/llvm-major pins, as the gate
 # installs it on GitHub's machines. rustup picks the toolchain
-# compiler/rust-toolchain.toml names. A job has no root on the machine, so the
+# rust-toolchain.toml names. A job has no root on the machine, so the
 # owner installs a missing tool or a new LLVM major there by hand.
 #
 # For the same reason no job on the 14900K sets the kernel's core pattern, as
@@ -145,7 +128,7 @@
 # up what it needs as the gate does: the LLVM major .github/llvm-major pins,
 # made /usr/bin/clang and ld.lld by .github/host-toolchain.sh, which the job
 # `tests` installs while it builds and waits for before the tests run; the
-# stable Rust toolchain with the components compiler/rust-toolchain.toml names;
+# pinned Rust toolchain with the components rust-toolchain.toml names;
 # and, in the jobs `tests` and `runtime`, which run programs, the core pattern.
 # The job `static` runs no program clang builds and installs no LLVM.
 #
@@ -261,11 +244,11 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
           sh .github/host-toolchain.sh start
-          rustup default stable
+          rustup show active-toolchain
           rustup component add clippy rustfmt
           (cd compiler && rustc --version && cargo --version)
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
           sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
@@ -351,6 +334,12 @@ jobs:
 
       # Into the home the 14900K's runners share, where a crate fetched before
       # stays; a GitHub machine fetches them for each run.
+      - name: Restore main's test build
+        if: inputs.runner == 'github' && steps.names.outputs.any == 'true' && hashFiles('.github/actions/fast-cache/action.yml') != ''
+        uses: ./.github/actions/fast-cache
+        with:
+          role: tests
+
       - name: Fetch locked compiler dependencies
         if: ${{ steps.names.outputs.any == 'true' }}
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
@@ -528,14 +517,13 @@ jobs:
   # incremental cache in the runner's `compiler/target`, which GitHub's CI=true
   # would turn off: a one-line change of the compiler then costs clippy 8.7 s
   # instead of 25 s, and the job writes about 426 MB a run instead of 19 MB. The
-  # setting is this job's alone; the gate's static group builds as before. A
-  # GitHub machine keeps no cache, and there the cache is off, as in the gate.
+  # gate still checks from a clean build.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
-    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
+    runs-on: ${{ (inputs.runner == 'github' || contains(fromJSON(inputs.checks || '[]'), 'proof')) && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
     timeout-minutes: 15
     env:
-      CARGO_INCREMENTAL: ${{ inputs.runner == 'github' && '0' || '1' }}
+      CARGO_INCREMENTAL: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -548,7 +536,7 @@ jobs:
 
       # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
       - name: Take the workflow's own script
-        if: ${{ inputs.runner != 'github' }}
+        if: runner.environment == 'self-hosted'
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
@@ -557,21 +545,21 @@ jobs:
       # `compiler/target` is this job's, and `compiler/.scratch` the job
       # `runtime`'s, which shares the checkout.
       - name: Clear what the last run left
-        if: ${{ inputs.runner != 'github' }}
+        if: runner.environment == 'self-hosted'
         run: bash "$FAST_SCRIPT" clear
 
       # The Rust toolchain with clippy, as the gate sets it up.
       - name: Set up GitHub's machine
-        if: ${{ inputs.runner == 'github' }}
+        if: runner.environment == 'github-hosted'
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          rustup default stable
+          rustup show active-toolchain
           rustup component add clippy rustfmt
           python3 --version
           (cd compiler && rustc --version && cargo --version && cargo clippy --version)
 
       - name: Set up the machine's tools
-        if: ${{ inputs.runner != 'github' }}
+        if: runner.environment == 'self-hosted'
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -595,6 +583,12 @@ jobs:
           design_review_base=$(sh .github/merge-base.sh)
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
+
+      - name: Restore main's lint build
+        if: runner.environment == 'github-hosted' && hashFiles('.github/actions/fast-cache/action.yml') != ''
+        uses: ./.github/actions/fast-cache
+        with:
+          role: static
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml

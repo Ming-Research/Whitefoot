@@ -192,7 +192,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start sanitizers
           sh .github/host-toolchain.sh wait sanitizers
-          rustup default stable
+          rustup show active-toolchain
           cargo --version
           nproc
           grep -m 1 'model name' /proc/cpuinfo

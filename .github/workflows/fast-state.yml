@@ -36,6 +36,24 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
+  hosted:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [static, tests]
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: ${{ matrix.role }}
+
   main:
     runs-on: [self-hosted, 14900k]
     # Main's first build is from nothing.
