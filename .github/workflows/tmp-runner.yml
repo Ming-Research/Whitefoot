@@ -13,6 +13,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Confirm the stage shell reports its process
+        run: |
+          bash --noprofile --norc -eo pipefail -c 'echo "bash=$BASH_VERSION pid=$ bashpid=${BASHPID:-unset}"'
       - name: Check child completion, timeouts and proof stage handling
         run: |
           perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh

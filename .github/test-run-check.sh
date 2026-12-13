@@ -750,13 +750,15 @@ group_windows_join() {
     test -s "$dir/verdict-step.sh"
     ln -s "$runner" "$dir/.github/run-check.pl"
     export WINDOWS_TEST_PAYLOAD="$dir/payload.sh"
+    # Each stage runs in a new bash and exec keeps that PID. The system
+    # bash on macOS provides $$ even when it has no BASHPID.
     cat > "$WINDOWS_TEST_PAYLOAD" <<'PAYLOAD'
 case "$stage_label" in
     windows-image-imports)
         if [ "$fail_native" = yes ]; then false | true; fi
         if [ -n "${WINDOWS_TEST_NATIVE_PID:-}" ]; then
             trap '' TERM
-            echo "$BASHPID" > "$WINDOWS_TEST_NATIVE_PID"
+            echo "$$" > "$WINDOWS_TEST_NATIVE_PID"
             exec sleep 30
         fi
         if [ "$orphan_native" = yes ]; then
@@ -767,7 +769,7 @@ case "$stage_label" in
     windows-corpus-build)
         if [ "$timeout_program" = yes ]; then
             trap '' TERM
-            echo "$BASHPID" > "$WINDOWS_TEST_PROGRAM_PID"
+            echo "$$" > "$WINDOWS_TEST_PROGRAM_PID"
             exec sleep 30
         fi
         if [ "$fail_programs" = yes ]; then exit 17; fi
