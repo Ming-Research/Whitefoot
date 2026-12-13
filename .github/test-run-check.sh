@@ -407,19 +407,16 @@ group_record_file() {
     test ! -e "$dir/lock"
 }
 
-# On Linux and macOS the wrapper itself prints the command's real, user and sys
-# time in the format of `time -p`, before the END line, because Git for
-# Windows has no /usr/bin/time: a command that computes for a second must show
-# most of it as user time, which the wrapper's own CPU time, spent only in its
-# polling loop, would not. The command computes for a second of wall time by
-# its nature; the group runs beside the others, which mostly wait.
+# The wrapper must report the child's CPU time. Run until the child has
+# spent that time, since other test groups can share the processor. The
+# wrapper itself mostly sleeps and cannot supply the required user time.
 group_cpu() {
-    perl "$runner" cpu perl -MTime::HiRes=time -e '$t = time; 1 while time - $t < 1' > "$dir/cpu.log" 2>&1
+    perl "$runner" cpu perl -e 'while ((times)[0] < 0.4) { 1 for 1..10000 }' > "$dir/cpu.log" 2>&1
     awk '/^real [0-9.]+$/ { real = 1 }
          /^user [0-9.]+$/ { if ($2 >= 0.3) user = 1 }
          /^sys [0-9.]+$/ { sys = 1 }
          /^== END cpu: / { if (real && user && sys) ok = 1 }
-         END { exit !ok }' "$dir/cpu.log"
+         END { exit !ok }' "$dir/cpu.log" || { cat "$dir/cpu.log" >&2; return 1; }
     test ! -e "$dir/lock"
 }
 

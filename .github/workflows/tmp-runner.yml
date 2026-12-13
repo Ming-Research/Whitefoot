@@ -13,29 +13,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Distinguish child CPU time from wall time
-        shell: bash
+      - name: Verify the group if the parent moves the child first
         run: |
-          bash --noprofile --norc -eo pipefail -c 'echo "bash=$BASH_VERSION pid=$$ bashpid=${BASHPID:-unset}"'
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path(".github/test-run-check.sh")
-          s = p.read_text()
-          line = ' > "$dir/cpu.log" 2>&1'
-          assert s.count(line) == 1
-          p.write_text(s.replace(line, line + '\n    cp "$dir/cpu.log" "$RUNNER_TEMP/cpu.log"'))
-          runner = Path(".github/run-check.pl")
-          call = "defined setpgid(0, 0) or die"
-          s = runner.read_text()
-          assert s.count(call) == 1
-          runner.write_text(s.replace(call, """defined setpgid(0, 0) or do {
-                      my $why = "$!";
-                      my $actual = getpgrp(0);
-                      open my $log, ">>", "$ENV{RUNNER_TEMP}/groups" or die;
-                      print {$log} "child=$$ group=$actual error=$why\\n";
-                      close $log;
-                      $actual == $$ or die""").replace('create check process group: $!\\n";', 'create check process group: $!\\n"; };'))
-          PY
-          touch "$RUNNER_TEMP/groups"
-          trap 'cat "$RUNNER_TEMP/groups"; cat "$RUNNER_TEMP/cpu.log"' EXIT
-          perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh
+          perl .github/run-check.pl repository-invariants perl -MPOSIX=setpgid -e '
+            pipe my $read, my $write or die $!;
+            my $pid = fork;
+            defined $pid or die $!;
+            if (!$pid) {
+                close $write;
+                my $go = <$read>;
+                my $moved = setpgid(0, 0);
+                my $err = defined $moved ? "ok" : "$!";
+                my $group = getpgrp(0);
+                print "child=$$ group=$group result=$err\n";
+                exit($group == $$ ? 0 : 1);
+            }
+            close $read;
+            defined setpgid($pid, $pid) or die "parent setpgid: $!";
+            close $write;
+            waitpid $pid, 0;
+            exit($? ? 1 : 0)'
+      - name: Check child status, CPU times, cancellation and deadlines
+        if: always()
+        run: perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh
+      - name: Check proof stage handling
+        if: always()
+        run: perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh
