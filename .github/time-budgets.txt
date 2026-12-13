@@ -178,6 +178,9 @@ linux-runtime-tsan              15         15         15         15          15 
 # The faster Rust build took at most 199.85 s, giving 250 s. The parallel
 # group took 262.92 s on EPYC 7763, giving 330 s (windows-io.md,
 # "Implementation validation, December 12, 2026").
+# Installing Rust before recording the host took 11 s in io-hosts run
+# 49092879586. The Windows rule gives 15 s for this new stage.
+windows-rust                    -          -          -          -           -           -      15
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
 windows-host                    -          -          -          -           -           -      10
