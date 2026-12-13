@@ -64,7 +64,9 @@ measure_tree_key() {
     fi
     llvm=$(git -C "$repo" show "$full:.github/llvm-major" 2>/dev/null || echo none)
     toolchain=$(
-        git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
+        # Older revisions kept the toolchain file inside the crate.
+        git -C "$repo" show "$full:rust-toolchain.toml" 2>/dev/null ||
+            git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
         rustc -vV 2>/dev/null
     )
     clang=$(/usr/bin/clang --version 2>/dev/null | head -n 1 || echo none)
