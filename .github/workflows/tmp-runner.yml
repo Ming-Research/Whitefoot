@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - name: Verify the group if the parent moves the child first
         run: |
-          perl .github/run-check.pl repository-invariants perl -MPOSIX=setpgid -e '
+          perl -MPOSIX=setpgid -e '
             pipe my $read, my $write or die $!;
             my $pid = fork;
             defined $pid or die $!;
@@ -33,9 +33,22 @@ jobs:
             close $write;
             waitpid $pid, 0;
             exit($? ? 1 : 0)'
-      - name: Check child status, CPU times, cancellation and deadlines
+      - name: Inspect simultaneous parent and child calls
         if: always()
-        run: perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh
-      - name: Check proof stage handling
-        if: always()
-        run: perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path(".github/run-check.pl")
+          s = path.read_text()
+          line = 'defined setpgid(0, 0) or die "create check process group: $!\\n";'
+          assert s.count(line) == 1
+          path.write_text(s.replace(line, """unless (defined setpgid(0, 0)) {
+                      my $why = "$!";
+                      my $actual = getpgrp(0);
+                      print STDERR "child=$$ group=$actual error=$why\\n";
+                      die "not in owned group" unless $actual == $$;
+                  }"""))
+          PY
+          for i in {1..8}; do
+            perl .github/run-check.pl repository-invariants true
+          done
