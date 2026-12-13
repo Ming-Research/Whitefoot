@@ -74,6 +74,7 @@ expected = ["tests/conformance/manifest.jsonl"]
 # check `proof` only when they are named as checks. A check is a job of
 # fast.yml by the check's name.
 workflow = "fast.yml"
+work_input = "work"
 runners = ["github"]
 checks = ["static", "runtime", "proof"]
 # The tests run under libtest, as the gate runs them, which cannot stop one
