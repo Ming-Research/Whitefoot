@@ -130,6 +130,10 @@ if ($child == 0) {
 my $group = $owns_group ? $child : $ENV{WHITEFOOT_CHECK_PGID};
 setpgid($child, $child) if $owns_lock;
 defined $group && $group =~ /^\d+$/ or die "missing owned check process group\n";
+# A short command can finish well before the next poll. Let its exit
+# interrupt sleep. Only waitpid reads the status, and the timer still
+# covers missed signals, timeouts and processes left in the group.
+$SIG{CHLD} = sub {} if $host eq 'linux' || $host eq 'macos';
 my ($status, $completed);
 my $left_children;
 sub signal_group {

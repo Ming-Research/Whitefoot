@@ -39,14 +39,13 @@ def match_inputs(paths, record):
         if saved["digests"] == digests:
             for path in paths:
                 os.utime(path, ns=(path.stat().st_atime_ns, saved["times"][str(path)]))
-            print("Restored build script input times")
-            return
+            return "Restored build script input times"
 
     record.parent.mkdir(parents=True, exist_ok=True)
     times = {str(path): path.stat().st_mtime_ns for path in paths}
     record.write_text(json.dumps({"digests": digests, "times": times}))
-    print("Recorded new build script inputs")
+    return "Recorded new build script inputs"
 
 
 if __name__ == "__main__":
-    match_inputs(list(inputs()), Path("compiler/target/build-inputs.json"))
+    print(match_inputs(list(inputs()), Path("compiler/target/build-inputs.json")))

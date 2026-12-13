@@ -6,25 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  compare:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
+  runner:
+    runs-on: macos-15
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
-          submodules: true
-      - name: Original runner
-        run: perl .github/run-check.pl repository-invariants make repository-invariants
-      - name: Wake the same runner when its child exits
+      - name: Check child completion, timeouts and proof stage handling
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path(".github/run-check.pl")
-          code = path.read_text()
-          marker = "my ($status, $completed);"
-          assert code.count(marker) == 1
-          path.write_text(code.replace(marker, "$SIG{CHLD} = sub {} if $host eq 'linux' || $host eq 'macos';\n" + marker))
-          PY
-          perl .github/run-check.pl repository-invariants make repository-invariants
+          perl .github/run-check.pl repository-invariants sh .github/test-run-check.sh
+          perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh

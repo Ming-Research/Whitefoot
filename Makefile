@@ -234,9 +234,8 @@ repository-invariants:
 		exit 1; \
 	fi
 
-# The test of .github/fast-state.sh, which keeps the fast workflow's build of
-# each work on the 14900K. It is a stage of its own, so that its time is
-# budgeted apart from repository-invariants'.
+# Check the input times for hosted builds and the per-work builds on the
+# local machine. This stage has its own time budget.
 test-fast-state:
 	@$(PY) .github/actions/fast-cache/test_input_times.py
 	@bash .github/test-fast-state.sh

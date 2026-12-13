@@ -13,11 +13,15 @@ runs:
       env:
         ROLE: ${{ inputs.role }}
         SETTINGS: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/fast-cargo.toml', 'compiler/Cargo.toml', 'compiler/Cargo.lock') }}
-        SOURCES: ${{ hashFiles('compiler/src/**', 'compiler/tests/**', 'compiler/build.rs', 'compiler/clippy.toml', 'spec/kernel-spec.md', 'spec/kernel-appendix.md', 'spec/next/kernel-spec.md', 'spec/next/kernel-appendix.md', 'spec/next/rules/**') }}
       run: |
+        # A Git tree includes file names as well as bytes. In particular,
+        # renaming a rule table must give main a new key.
+        sources=$(git ls-tree HEAD -- compiler/src compiler/tests compiler/build.rs compiler/clippy.toml \
+          spec/kernel-spec.md spec/kernel-appendix.md spec/next/kernel-spec.md \
+          spec/next/kernel-appendix.md spec/next/rules | git hash-object --stdin)
         prefix="fast-v2-$RUNNER_OS-$RUNNER_ARCH-$ROLE-${SETTINGS:?}-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=$prefix${SOURCES:?}" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix${sources:?}" >> "$GITHUB_OUTPUT"
 
     - uses: actions/cache/restore@v4
       id: cache
