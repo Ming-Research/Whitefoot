@@ -1099,8 +1099,8 @@ premise part L14 can give of a late member only under the corrected rule.
 ## 5. Each statement
 
 "Rests on" names statements of other parts by their names in
-`proof/Whitefoot/theorems.txt`; all are open today. Sizes are Lean lines,
-estimated from `StepShape.lean` (103 lines for one case split over the step
+`proof/Whitefoot/theorems.txt`, which records their proof status. Sizes are
+Lean lines, estimated from `StepShape.lean` (103 lines for one case split over the step
 function) and `Determinism.lean`; they are guesses. "As written" is the
 statement before block A's correction; section 1 gives each correction.
 
@@ -1308,7 +1308,7 @@ Block A is item 514. The blocks after it take block A's statements as
 premises, as items 798 to 803 take item 511's. Each block is an item and
 writes one file under `proof/Whitefoot/ConcurrencyProof/`, which block A
 creates with its module comment and its import line, so that blocks
-written at once edit no adjacent lines. A block proves
+written at once edit no adjacent lines. A block with undischarged premises proves
 `x_of (h₁ : S₁) … : X` from the statements the column "May take as premises"
 names and leaves `X` open (section 8).
 
@@ -1374,10 +1374,29 @@ Section 4 records which local implications Lean has already checked.
 | Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
 | #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
-| #1119 | `MemberLineage` | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
+| #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
 | #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+
+**Launches and frame lifetimes (#1119).** `memberLineage` proves
+`MemberLineage` directly. In the modules under
+`ConcurrencyProof/MemberLineage/`, `Owner` identifies a frame's
+strand by the longest strand prefix of its origin. Both choices at a
+site reserve child numbers. An in-order member gets a frame on the
+existing strand, so its origin can extend that strand's identity.
+An ordinary return removes its top activation. A strand's last
+return leaves its initial activation for the join.
+
+`Waiting` retains the suspended starter and its list of direct children.
+`Preserves.history` fixes each enclosing launch at the protected member's
+birth. On every path to the unfinished endpoint, completion persists
+and a join cannot pass an unfinished child. The same starters therefore
+still supply the inherited redirects and the object held by an enclosing
+atomic statement. Within one context, `Preserves.fork` finds two distinct
+indices in a retained list. `protect` excludes reads, writes and changes
+to activation membership under the protected origin. This includes a
+join's reads of completed children's copies and delivery of results.
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `src`
@@ -1767,7 +1786,33 @@ a type mismatch at the assigned launch. All twelve contrary assertions
 on the scripts failed. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49001263957/job/150718328248)
 passed with the assigned launch and the outcomes above. It checks the
 projection to `MemberPrefixesMatch` and the conditional endpoint.
-The three machine facts and the induction remain open.
+
+**Restriction to an earlier machine (#1133).** In
+[`MemberRestrict.lean`](../../../proof/Whitefoot/ConcurrencyProof/MemberRestrict.lean),
+`memberFactsRestrict` appends the suffix from the earlier machine to
+the endpoint wherever a premise quantifies over paths. The same launch
+and committed step still witness each occurrence. This works even for
+an empty suffix or an ended machine.
+
+`CoveredIn` needs a separate argument. The endpoint must cover a member's
+earlier access unless it classifies that access as object cleanup. The trace
+prefix fixes the access and the last preceding event on its strand.
+If the endpoint sees cleanup, that event already records a non-receiving
+end of life in the earlier trace. Other strands may have run in between.
+
+`Progress.path` first applies from the start to the earlier machine.
+Every queued end of life has a zero handle count, and every recorded
+end of life has a dead object with zero handles. Applied again along the
+suffix, the same lemma preserves that object's kind and dead status at
+zero. Thus the earlier lookup identifies the same cleanup root. A program
+access at the earlier machine still needs cover at the endpoint, where
+all earlier member pairs remain present. Restricting the endpoint's
+exclusion of other members' roots to those pairs suffices.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
+reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
+accepted the original statement and checked the standard axiom bound.
+`MemberBirths`, `MemberOtherSteps` and the induction remain open.
 
 ## 8. The table
 
@@ -1778,7 +1823,8 @@ does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
 (item 822) fills the rows that depend on part L1's `ReachableWellFormed`
-once item 777 proves it. A proof that discharges all its own premises,
-such as `memberObjectPlaces`, fills its row directly. Block A
-groups the rows of part L12 by block under comment lines that name each
-block's item and file, as part L9's rows are grouped.
+once item 777 proves it and the other premises hold. A proof that discharges
+all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
+fills its row directly. Block A groups the rows of part L12 by block under
+comment lines that name each block's item and file, as part L9's rows
+are grouped.
