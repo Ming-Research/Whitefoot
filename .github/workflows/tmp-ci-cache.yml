@@ -5,84 +5,25 @@ on:
     paths: [.github/workflows/tmp-ci-cache.yml]
 permissions:
   contents: read
-env:
-  CARGO_INCREMENTAL: 1
 jobs:
-  measure:
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [static, tests]
+  lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 1
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install the pin and fetch dependencies
-        run: |
-          rustc -Vv
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Compile cold and run the requested check
-        env:
-          ROLE: ${{ matrix.role }}
-        run: |
-          cat > "$RUNNER_TEMP/check" <<'EOF'
-          set -euo pipefail
-          if [ "$ROLE" = static ]; then
-            make -C compiler lint
-          else
-            perl .github/run-check.pl fast/test-build cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- driver::tests::receipts::receipt_batch_retries_in_order_when_a_case_needs_to_publish --exact
-          fi
-          EOF
-          time bash "$RUNNER_TEMP/check"
-      - name: Identify compatible builds of the requested revision
-        id: build
-        shell: bash
-        env:
-          ROLE: ${{ matrix.role }}
-          SETTINGS: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/fast-cargo.toml', 'compiler/Cargo.toml', 'compiler/Cargo.lock') }}
-          SOURCES: ${{ hashFiles('compiler/src/**', 'compiler/tests/**', 'compiler/build.rs', 'compiler/clippy.toml', 'spec/kernel-spec.md', 'spec/kernel-appendix.md', 'spec/next/kernel-spec.md', 'spec/next/kernel-appendix.md', 'spec/next/rules/**') }}
-        run: |
-          prefix="fast-v1-$RUNNER_OS-$RUNNER_ARCH-$ROLE-${SETTINGS:?}-"
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix${SOURCES:?}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/save@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - uses: ./.github/actions/fast-cache
         with:
-          path: compiler/target
-          key: ${{ steps.build.outputs.key }}
-  restore:
-    needs: measure
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [static, tests]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install the pin and fetch dependencies
-        run: |
-          rustc -Vv
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Restore in the job that consumes the cache
-        uses: ./.github/actions/fast-cache
-        with:
-          role: ${{ matrix.role }}
-      - name: Require a warm build and run the requested check
+          role: static
+      - name: Explain the remaining lint work
+        working-directory: compiler
         env:
-          CARGO_LOG: cargo::core::compiler::fingerprint=info
-          ROLE: ${{ matrix.role }}
+          CARGO_LOG: cargo::compiler::fingerprint=info
         run: |
-          cat > "$RUNNER_TEMP/check" <<'EOF'
-          set -euo pipefail
-          if [ "$ROLE" = static ]; then
-            make -C compiler lint
-          else
-            perl .github/run-check.pl fast/test-build cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline -- driver::tests::receipts::receipt_batch_retries_in_order_when_a_case_needs_to_publish --exact
-          fi
-          EOF
-          test -d compiler/target
-          time bash "$RUNNER_TEMP/check"
+          test -d target
+          perl ../.github/run-check.pl compiler/lint cargo clippy -vv --all-targets --locked --offline -- -D warnings
+          make lint
