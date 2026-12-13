@@ -5152,8 +5152,8 @@ def enumWithFields : TypeCells T :=
 #guard !firstFieldTyped enumWithFields
 
 /-- The ring holds a word at its length even when both the field and
-variant cells list a pair there [TYPE-12, MSR-1]. Check its typed
-position separately from the two ways to project a pair. -/
+variant cells list a pair there [TYPE-12, MSR-1]. The descriptor word
+has no typed reference position in the frame model. -/
 def storageWithFields : TypeCells T :=
   { cells with
     fields := fun t => if t == "Ring<u64>" then ["Pair"] else cells.fields t
@@ -5164,8 +5164,9 @@ def pairProjectionTyped (tc : TypeCells T) (s : StepR T) : Bool :=
     [.ref (at_ "w" [s])] 0
 
 #guard fitsTy storageWithFields "Ring<u64>" ringHeadOne
+example : ringHeadOne.at? [Layout.len] = some (u 1) := rfl
 #eval expectEq "typed position of the ring's length"
-  (typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0]) (some "u64")
+  (typeAtPath storageWithFields "Ring<u64>" ringHeadOne [0]) none
 #guard !pairProjectionTyped { storageWithFields with variants := cells.variants } (.field 0)
 #guard !pairProjectionTyped { storageWithFields with fields := cells.fields } (.payload 0 0)
 
@@ -5346,10 +5347,13 @@ def unusedSlotsArg : Lowered :=
     prog := ringSlotsArg.prog.set 1
       { params := [("p", "u64", .ref)], nodes := [nd [retUnit] []] } }
 
+/- The length passes call typing and the read executes. As for lenRead,
+measuresKept excludes a reference to that word even for a reader. -/
 #guard judgedPremisesHold ringLenArg
-#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) []
+#eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
 #eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes") []
-#eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees") []
+#eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
+  ["function 1 node 0", "function 1 node 1"]
 #eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
 
 /-- Even matching the parameter type to the word cell cannot give a
@@ -5383,19 +5387,19 @@ def handleBaseCells : TypeCells T :=
   (some "function 1 node 0: what it leaves")
 #eval expectEq "ringSlotsArg's first frame disagreement"
   (((checkRun ringSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped"]
+#eval expectEq "ringSlotsArg's missing premises" (premisesMissed ringSlotsArg) ["callsTyped", "measuresKept"]
 
 #guard judgedPremisesHold unusedSlotsArg && realizedThroughout (checkRun unusedSlotsArg)
 #guard paramMisfitAt unusedSlotsArg (1, 0) "p" "u64"
 #eval expectEq "unusedSlotsArg's first frame disagreement"
   (((checkRun unusedSlotsArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped"]
+#eval expectEq "unusedSlotsArg's missing premises" (premisesMissed unusedSlotsArg) ["callsTyped", "measuresKept"]
 
 #guard judgedPremisesHold wordLenArg && realizedThroughout (checkRun wordLenArg)
 #guard (checkRun wordLenArg).stuck wordLenArg
 #eval expectEq "wordLenArg's first frame disagreement"
   (((checkRun wordLenArg).of "FrameAgrees").take 1) ["function 1 node 0"]
-#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped"]
+#eval expectEq "wordLenArg's missing premises" (premisesMissed wordLenArg) ["callsTyped", "measuresKept"]
 
 /-! ### An index below a loop summary
 

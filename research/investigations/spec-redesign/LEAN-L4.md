@@ -2819,6 +2819,25 @@ estimated 90.604 s of 292.456 s on four processors. Times are seconds.
 The two revisions differ in the merged proofs as well as the diagnostics.
 These jobs do not isolate the cause of either overrun.
 
+The [repeat on 947fb05b1](https://github.com/Ming-Research/Whitefoot/actions/runs/49093956667/job/151016553213)
+reported the same six differences. On Xeon 6975P-C the cached build
+selected 86 of 335 modules, 12 changed, estimated at 91.240 s of
+291.193 s. It took 106.8 s of 100 s and exited with 1.
+`OwnershipCounterexamples` took 19 s, `DerivationOrderTesting` 10 s,
+`ReleaseOwners` 8.9 s and `CallSteps` 8.7 s. Both host and cache input
+differ from the first run.
+
+[MSR-1] distinguishes a declared readonly field from a measure with no
+field. The merged L4 restriction is narrower in scope than the draft.
+As in `lenRead`, the complete list of missing premises for `ringLenArg`
+must contain only `measuresKept`. The fixture checks the actual length
+word independently of the absence of a typed reference position. It
+requires both disagreements in the callee and retains execution through
+exit. For the three malformed arguments the list must contain both
+`callsTyped` and `measuresKept`. Checking just that the list is nonempty
+would lose the distinction. These expectations apply to the lowered
+examples and say nothing about rejection of a source program.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
