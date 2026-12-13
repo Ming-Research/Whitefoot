@@ -16,7 +16,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n : Machine P}
 structure Turn (c : C) (env : Env) (last m n : Machine P) (st : Strand P) : Prop where
   state : State c env last m
   before : Reaches c env (Machine.start c) m
-  run : stepBy c env m st.id = some n
+  run : stepBy c env m st.id = some n ∨
+    (stepAt c env m (.host st.id) = some n ∧ st.mode ≠ .run)
   after : Reaches c env n last
   get : m.strand? st.id = some st
   live : st.completed = false
@@ -26,11 +27,22 @@ theorem Turn.ok (d : Turn c env last m n st) : Sound m st := d.state.get d.get
 
 theorem Turn.present (d : Turn c env last m n st) : Present m st.id := ⟨_, d.get⟩
 
-theorem Turn.path (d : Turn c env last m n st) : PassesThrough c env last m :=
-  ⟨d.before, .step _ _ _ _ d.run d.after⟩
+theorem Turn.follow (d : Turn c env last m n st) {u : Machine P} (rest : Reaches c env n u) :
+    Reaches c env m u := by
+  rcases d.run with strand | ⟨host, _⟩
+  · exact .step _ _ _ (.strand st.id) strand rest
+  · exact .step _ _ _ (.host st.id) host rest
 
-theorem Turn.taken (d : Turn c env last m n st) : StepTaken c env last m st.id :=
-  ⟨d.before, _, d.run, d.after⟩
+theorem Turn.path (d : Turn c env last m n st) : PassesThrough c env last m :=
+  ⟨d.before, d.follow d.after⟩
+
+theorem Turn.rowRun (d : Turn c env last m n st) (mode : st.mode = .run) :
+    stepBy c env m st.id = some n :=
+  d.run.resolve_right fun h => h.2 mode
+
+theorem Turn.taken (d : Turn c env last m n st) (mode : st.mode = .run) :
+    StepTaken c env last m st.id :=
+  ⟨d.before, _, d.rowRun mode, d.after⟩
 
 theorem Turn.progress (d : Turn c env last m n st) (upd : Update m n t extra)
     (same : Continues st t) (records : ∀ a ∈ m.members, a ∈ n.members) :
@@ -50,18 +62,30 @@ theorem Turn.progress (d : Turn c env last m n st) (upd : Update m n t extra)
     cases Option.some.inj get
     exact d.clear _ _ _ mode pending _ hx active
 
+theorem Sound.moveStack (h : Sound m st) (g : Growth m n)
+    (stack : Stack n st.id st.frames) : Sound n st := by
+  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack, h.running,
+    h.finished, h.pending, h.host, h.atomic, ?_⟩
+  intro js cells next mode
+  obtain ⟨kids, targets⟩ := h.joining _ _ _ mode
+  exact ⟨fun j hj => g.child (kids j hj), targets⟩
+
 theorem Sound.move (h : Sound m st) (g : Growth m n)
     (live : st.completed = false → Survives m n st.id) : Sound n st := by
-  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, ?_, h.running,
-    h.finished, h.pending, h.host, h.atomic, ?_⟩
-  · cases done : st.completed with
-    | false => exact h.stack.move g (live done)
-    | true =>
-      rw [h.finished done]
-      exact ⟨by simp, by simp⟩
-  · intro js cells next mode
-    obtain ⟨kids, targets⟩ := h.joining _ _ _ mode
-    exact ⟨fun j hj => g.child (kids j hj), targets⟩
+  apply h.moveStack g
+  cases done : st.completed with
+  | false => exact h.stack.move g (live done)
+  | true =>
+    rw [h.finished done]
+    exact ⟨by simp, by simp⟩
+
+theorem openOfReaches (path : Reaches c env n last) (openEnd : last.ended = none) :
+    n.ended = none := by
+  cases h : n.ended with
+  | none => rfl
+  | some _ =>
+    rw [reaches_from_ended path (by simp [h]), h] at openEnd
+    contradiction
 
 theorem Progress.context (g : Progress m n) (ctx : IsContext m x) : IsContext n x := by
   obtain ⟨a, ha, member⟩ := ctx
@@ -147,7 +171,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
         obtain ⟨b, occ, starts, path, p, js, wait⟩ :=
           d.state.launch a (lookupSelf ha) (ct.completed live) k prior
         exact ⟨b, occ, by rw [ct.id]; exact starts,
-          append path (.step _ _ _ _ d.run (.refl _)), p, js,
+          append path (d.follow (.refl _)), p, js,
           wait.move g (lookupSelf ha) (ct.completed live) mem ct⟩
       · obtain ⟨b, occ, eq, starts, a, p, js, ha, _, wait⟩ :=
           (added.record _ _ tk.1 earlier).2 tk.2

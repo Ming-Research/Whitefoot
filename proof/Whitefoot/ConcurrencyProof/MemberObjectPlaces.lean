@@ -1549,11 +1549,7 @@ private theorem Quiet.mark (q : Quiet o r m n) :
   obtain ⟨es, tr, safe⟩ := q.log
   refine ⟨q.root, q.live, q.count, q.record,
     ⟨es.map fun e => { e with byHost := true }, ?_, ?_⟩, q.members, q.threads⟩
-  · simp only [Machine.markHost, Array.toList_append, Array.toList_map,
-      Array.toList_extract, ← Array.length_toList, List.extract_eq_take_drop,
-      List.drop_zero, Nat.sub_zero]
-    rw [tr, List.take_left, List.drop_left, List.length_append,
-      Nat.add_sub_cancel_left, List.take_length]
+  · exact Machine.markHost_append tr
   · intro e he
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
     exact safe a ha

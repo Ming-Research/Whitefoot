@@ -2,9 +2,9 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Rows
 
 /-! # Calls and returns
 
-Calls use the next activation number of the running origin. A return
-with a caller drops exactly the top frame. At the last return the
-strand completes and leaves its initial activation for the join.
+Calls and self-tail transfers use the next activation number of the
+running origin. A transfer queues the replaced activation for release.
+A return with a caller drops the top frame and writes its results in order.
 -/
 
 namespace Kernel.Lineage
@@ -38,22 +38,34 @@ theorem Stack.nextAct {s : StrandId} (stack : Stack m s fs) (o : StrandId) :
   rw [← ok.origin, eq] at lt
   exact Nat.lt_irrefl _ lt
 
-theorem Executing.call {entry pt : P} {args : List (String × Held)} {dest : Option Place}
-    (r : Executing c env last m n u st f fs (.call entry args dest pt))
-    (run : Yields n (applyControl env u (running st) f fs (.call entry args dest pt) accs eff)) :
+theorem Sound.withPending (h : Sound m st) {ps : List Pending}
+    (queue : Queue st.origin (st.frames.map Frame.act) ps) :
+    Sound m { st with pending := ps } :=
+  ⟨h.used, h.result, h.redirects, h.within, h.empty, h.stack, h.running, h.finished,
+   queue, h.host, h.atomic, h.joining⟩
+
+theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
+    (entry : P) (args : List (String × Held)) (dests : List Place) (rest : List (Frame P))
+    (ps : List Pending) (argsOk : Args f.origin args)
+    (destOk : ∀ p ∈ dests, Local f.origin p) (callers : Stack m st.id rest)
+    (queue : Queue f.origin ((f.origin, (u.counts f.origin).acts) :: rest.map Frame.act) ps)
+    (run : let counts := u.counts f.origin
+           let a := (f.origin, counts.acts)
+           let v := { u with store := bindArgs u.store a args }
+           let w := v.emit st.id (bindEvents a args)
+           let top : Frame P := { point := entry, act := a, dests, origin := f.origin }
+           n = commit ((w.setCounts f.origin { counts with acts := counts.acts + 1 }).setStrand
+             { resumeWith st (top :: rest) with pending := ps }) eff) :
     Advance c env last m n st.id := by
   let o := f.origin
   let counts := u.counts o
   let a : ActId := (o, counts.acts)
   let v : Machine P := { u with store := bindArgs u.store a args }
   let w := v.emit st.id (bindEvents a args)
-  let top : Frame P := { point := entry, act := a, dest, origin := o }
-  let t := resumeWith st (top :: { f with point := pt } :: fs)
+  let top : Frame P := { point := entry, act := a, dests, origin := o }
+  let t := { resumeWith st (top :: rest) with pending := ps }
   change n = commit ((w.setCounts o { counts with acts := counts.acts + 1 }).setStrand t) eff at run
   have q : Quiet st.origin [] v w := .emit _ _ _ (bindKinds _ _)
-  have argsOk : Args a.1 args := by
-    intro d hd
-    exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   have pre := r.quiet.store r.turn.state.roots
   have init := bind (a := a) pre.1 argsOk
   have post := q.store init.1
@@ -97,20 +109,18 @@ theorem Executing.call {entry pt : P} {args : List (String × Held)} {dest : Opt
     · change counts.acts < (n.counts o).acts
       simp [countsAt]
     · rw [acts]; exact List.mem_cons_self
-    · intro p hp
-      change dest = some p at hp
-      exact r.operands.places p (by simp [Control.places, hp])
-  have callers := r.stack.point pt
-  have fresh : a ∉ ({ f with point := pt } :: fs).map Frame.act := by
+    · exact destOk
+  have fresh : a ∉ rest.map Frame.act := by
     unfold a counts
     rw [r.quiet.count]
     exact callers.nextAct o
   have sound : Sound n t :=
-    r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)
+    (r.turn.ok.resumed r.turn.live g ((callers.move g (keep _)).cons frame fresh)).withPending queue
   have members : n.members = m.members := by
     rw [run]
     exact q.members.trans r.quiet.members
-  refine r.turn.finish upd (resumed _ _) (fun d hd => by rw [members]; exact hd) g
+  refine r.turn.finish upd ⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩
+    (fun d hd => by rw [members]; exact hd) g
     (by rw [run]; exact post.1) sound (fun _ _ _ => keep _) (.none members) ?_
   intro x live outside
   have trace : Trace st.origin [] m n := by
@@ -121,15 +131,48 @@ theorem Executing.call {entry pt : P} {args : List (String × Held)} {dest : Opt
     exact .call acts
   exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
 
+theorem Executing.call {entry pt : P} {args : List (String × Held)} {dests : List Place}
+    (r : Executing c env last m n u st f fs (.call entry args dests pt))
+    (run : Yields n (applyControl env u (running st) f fs (.call entry args dests pt) accs eff)) :
+    Advance c env last m n st.id := by
+  refine r.enter (eff := eff) entry args dests _ [] ?_ r.operands.places (r.stack.point pt)
+    (by simp [Queue]) run
+  intro d hd
+  exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
+
+theorem Executing.tail {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (r : Executing c env last m n u st f fs (.tail entry args rel))
+    (run : Yields n (applyControl env u (running st) f fs (.tail entry args rel) accs eff)) :
+    Advance c env last m n st.id := by
+  simp only [applyControl] at run
+  split at run
+  · cases run
+  split at run
+  · cases run
+  let releases := rel.map fun (p, walk) => (st.reached p, walk)
+  let pending := releases.map fun (p, walk) => Pending.release p walk
+  refine r.enter (eff := eff) entry args f.dests fs (pending ++ [.drop f.act]) ?_
+    r.stack.head.dest r.stack.tail ?_ run
+  · intro d hd
+    exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
+  · apply Queue.append
+    · intro p hp
+      obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
+      cases eq
+      exact (r.operands.places a (List.mem_map.mpr ⟨_, ha, rfl⟩)).redirect r.safe
+    · intro p hp
+      obtain rfl := List.mem_singleton.mp hp
+      refine ⟨r.stack.head.origin, ?_⟩
+      rw [r.quiet.count]
+      intro mem
+      rcases List.mem_cons.mp mem with eq | later
+      · exact r.stack.nextAct f.origin (List.mem_cons.mpr (.inl eq.symm))
+      · exact (List.nodup_cons.mp r.stack.nodup).1 later
+
 theorem Turn.notEnded (d : Turn c env last m n st) (openEnd : last.ended = none) :
-    n.ended = none := by
-  cases h : n.ended with
-  | none => rfl
-  | some value =>
-    cases d.after with
-    | refl => rw [h] at openEnd; contradiction
-    | step a b z s step tail =>
-      simp [stepBy, stepStrand, h] at step
+    n.ended = none := openOfReaches d.after openEnd
 
 theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
     (openEnd : n.ended = none)
@@ -176,7 +219,7 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
   have stack := r.stack.pop growth (fun a ne => (keep a ne).mp)
   refine r.turn.finish upd (resumed _ _) (fun d hd => by rw [members]; exact hd) growth
     (by rw [eq]; exact post.1) (r.turn.ok.resumed r.turn.live growth stack)
-    (fun _ live ne => survivesPop r.stack.head r.turn.present live.present ne keep)
+    (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
   intro x live outside
   have trace : Trace st.origin [] m n := by
@@ -184,13 +227,13 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     exact first.trace.trans ((Trace.same (m := v) (n := popped u st.id f.act) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
     rw [r.origin]
-    exact .pop (f := f) r.stack.head.origin keep
+    exact .pop r.stack.head.origin keep
   exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
 
-theorem Edit.complete (h : Sound m st) (result : Option Owned) :
+theorem Edit.complete (h : Sound m st) (result : List Owned) :
     Edit m st { running st with
       completed := true, frames := [],
-      result := if st.resultTo.isSome then result.map Held.owned else none } := by
+      result := if !st.resultTo.toList.isEmpty then result.head?.map Held.owned else none } := by
   refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, ⟨h.result.1, ?_⟩,
     h.redirects, h.within, h.empty, ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
   · intro v hv
@@ -200,7 +243,21 @@ theorem Edit.complete (h : Sound m st) (result : Option Owned) :
     · cases hv
   all_goals simp [running, Queue]
 
-theorem Executing.ret {result : Option Owned}
+theorem ownedPairs (ps : List Place) (vs : List Owned) :
+    ∀ pair ∈ ps.zip (vs.map Held.owned), pair.2.targets = none := by
+  induction ps generalizing vs with
+  | nil => simp
+  | cons p ps ih =>
+    cases vs with
+    | nil => simp
+    | cons v vs =>
+      intro pair mem
+      change pair ∈ (p, Held.owned v) :: ps.zip (vs.map Held.owned) at mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · rfl
+      · exact ih vs _ tail
+
+theorem Executing.ret {result : List Owned}
     (r : Executing c env last m n u st f fs (.ret result)) (openEnd : last.ended = none)
     (run : Yields n (applyControl env u (running st) f fs (.ret result) accs eff)) :
     Advance c env last m n st.id := by
@@ -213,20 +270,27 @@ theorem Executing.ret {result : Option Owned}
       · cases run
       · split at run
         · cases run
-        · cases fs with
-          | nil => exact r.turn.quiet r.quiet (.complete r.turn.ok result) run
-          | cons g gs =>
-            dsimp only at run
-            split at run
-            · rename_i dest v hd _
-              split at run
-              · rename_i w write
-                have localDest := r.stack.head.dest dest hd
-                have target : Local st.origin (st.reached dest) := by
+        · split at run
+          · cases run
+          · cases fs with
+            | nil => exact r.turn.quiet r.quiet (.complete r.turn.ok result) run
+            | cons g gs =>
+              dsimp only at run
+              generalize hw : writePairs _ _ _ _ = wr at run
+              cases wr with
+              | error => cases run
+              | ok w =>
+                refine r.pop (eff := eff) (w := w) ?_ run
+                change writePairs (popped u st.id f.act) st.id st.writes
+                  (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
+                   else []) = .ok w at hw
+                split at hw
+                · refine Quiet.writes (st := st) ?_ (ownedPairs f.dests result) hw
+                  intro p hp
                   rw [r.origin]
-                  exact localDest.redirect r.safe
-                exact r.pop (Quiet.write (.inl target) rfl write) run
-              · cases run
-            · exact r.pop (.refl _) run
+                  exact (r.stack.head.dest p hp).redirect r.safe
+                · rw [writePairs] at hw
+                  cases hw
+                  exact .refl _
 
 end Kernel.Lineage

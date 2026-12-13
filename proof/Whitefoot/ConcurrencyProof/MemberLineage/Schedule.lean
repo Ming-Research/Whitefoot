@@ -98,7 +98,7 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
         have origin : st.origin = f.origin := by rw [Strand.origin, frames]
         have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
         have queue := d.ok.pending
-        rw [origin] at queue
+        rw [origin, frames] at queue
         have go : Edit m st (Strand.goto
             { st with steps := st.steps + 1, mode := .run, holding := [o], readOnly := h.readOnly }
             next) := by
@@ -150,15 +150,17 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
                   exact d.joining mode pending a b reduce results run
                 · cases run
               · cases run
-          · rename_i dest pt mode
+          · rename_i k dest writes pt produced mode
+            obtain ⟨target, _, value⟩ := d.ok.host _ _ _ _ _ mode
             split at run
-            · rename_i a write
-              have val := localRows.2.1 m st dest pt d.taken
-                (List.mem_of_find?_eq_some d.get) mode pending
-              have target := (d.ok.host _ _ mode).redirect d.ok.safe
-              exact d.quiet (.trans (.emit m st.id [.hostOutcome] (by simp [Kind]))
-                (.write (.inl target) val write)) (.resume d.ok d.live pt) run
             · cases run
+            · rename_i v given
+              split at run
+              · rename_i a write
+                exact d.quiet (.trans (.emit m st.id [.hostResume k] (by simp [Kind]))
+                  (.write (.inl (target.redirect d.ok.safe)) (value v given) write))
+                  (.resume d.ok d.live pt) run
+              · cases run
           · rename_i o header seen pt mode
             exact d.atomic localRows mode run
 
@@ -190,7 +192,7 @@ theorem turnOfStep {s : StrandId} (h : State c env last m)
       · rename_i live
         split at raw
         · cases raw
-        · refine ⟨t, idt, h, before, by rw [idt]; exact run, after, lookupSelf get,
+        · refine ⟨t, idt, h, before, by rw [idt]; exact .inl run, after, lookupSelf get,
             by simpa using live, ?_⟩
           intro js cs pt mode pending
           apply clear
@@ -198,13 +200,80 @@ theorem turnOfStep {s : StrandId} (h : State c env last m)
           | none => rfl
           | some x => simp [pending, mode, wait, Yields] at raw
 
-theorem preservesOfRows (localRows : RowsStayLocalIn c env last)
+/-- Production writes through the arguments at the waiting strand's
+origin. Its result remains in the mode until that strand resumes. -/
+theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
+    (state : State c env last m) (before : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m (.host s) = some n) (after : Reaches c env n last) :
+    Advance c env last m n s := by
+  have run := step
+  simp only [stepAt] at run
+  split at run <;> try contradiction
+  unfold produceStep at run
+  split at run <;> try contradiction
+  rename_i t get
+  split at run <;> try contradiction
+  rename_i k dest writes pt mode
+  split at run <;> try contradiction
+  rename_i allowed
+  have live : t.completed = false := by
+    simp only [Bool.and_eq_true] at allowed
+    simpa using allowed.1
+  have idt := foundId get
+  have host : stepAt c env m (.host t.id) = some n := by rw [idt]; exact step
+  have d : Turn c env last m n t :=
+    ⟨state, before, .inr ⟨host, by simp [mode]⟩, after, lookupSelf get, live, by simp [mode]⟩
+  have values := localRows.2.1 m n t k dest writes pt before host after d.get mode
+  obtain ⟨target, places, _⟩ := d.ok.host _ _ _ _ _ mode
+  let v := env.inputs.hostOutcome t.origin k
+  have edit : Edit m t { t with mode := .host k dest writes pt (some v) } := by
+    have ok := d.ok
+    refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+      ok.empty, ok.stack, ok.running, ok.finished, ok.pending, ?_, by simp, by simp⟩
+    intro _ _ _ _ _ eq
+    cases eq
+    refine ⟨target, places, ?_⟩
+    intro z hz
+    cases hz
+    exact outcomeValue values
+  dsimp only at run
+  split at run <;> try contradiction
+  rename_i b made
+  unfold produce at made
+  generalize hw : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok u =>
+    change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
+    cases made
+    have argsWritten := Quiet.hostWrites (st := t)
+      (fun p hp => (places p hp).redirect d.ok.safe) values hw
+    have q : Quiet t.origin [] m u := by
+      refine Quiet.trans ?_ argsWritten
+      exact .emit _ _ _ (by simp [Kind])
+    rw [← idt]
+    exact d.quiet q.mark edit (eff := [.host]) (Option.some.inj run).symm
+
+theorem preservesOfRows (localRows : RowsStayLocalIn c env last) (openEnd : last.ended = none)
     (row : ∀ m n st, Turn c env last m n st → st.mode = .run → st.pending = [] →
       Yields n (rowStep c env m { st with steps := st.steps + 1 }) →
       Advance c env last m n st.id) : Preserves c env last := by
-  intro m n s before step after state
-  obtain ⟨t, idt, d⟩ := turnOfStep state before step after
-  rw [← idt]
-  exact d.dispatch localRows (row m n t d) (scheduled d.run)
+  intro m n src before step after state
+  cases src with
+  | strand s =>
+    change Advance c env last m n s
+    obtain ⟨t, idt, d⟩ := turnOfStep (s := s) state before step after
+    rw [← idt]
+    exact d.dispatch localRows (row m n t d) (scheduled (s := t.id) (by rw [idt]; exact step))
+  | host s => exact production (s := s) localRows state before step after
+  | terminate =>
+    have live := openOfReaches after openEnd
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    cases live
 
 end Kernel.Lineage

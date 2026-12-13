@@ -107,6 +107,18 @@ def markHost (m : Machine P) (n : Nat) : Machine P :=
   { m with trace := m.trace.extract 0 n ++
       (m.trace.extract n m.trace.size).map fun e => { e with byHost := true } }
 
+/-- Production keeps the earlier trace and changes only the source of
+the events appended by the host. -/
+theorem markHost_append {m n : Machine P} {es : List Event}
+    (tr : n.trace.toList = m.trace.toList ++ es) :
+    (n.markHost m.trace.size).trace.toList =
+      m.trace.toList ++ es.map fun e => { e with byHost := true } := by
+  simp only [markHost, Array.toList_append, Array.toList_map,
+    Array.toList_extract, ← Array.length_toList, List.extract_eq_take_drop,
+    List.drop_zero, Nat.sub_zero]
+  rw [tr, List.take_left, List.drop_left, List.length_append,
+    Nat.add_sub_cancel_left, List.take_length]
+
 /-- The machine with the claims of each one-word cell an access claims
 counted. -/
 def noteClaims (m : Machine P) (accs : List Access) : Machine P :=

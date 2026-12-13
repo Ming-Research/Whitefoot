@@ -221,6 +221,21 @@ private theorem Progress.write (h : Progress a m) {hs : List ObjId} {p : Place} 
     exact quietRows _
   · cases ok
 
+private theorem Progress.writes (h : Progress a m) {hs : List ObjId} {ps : List (Place × Held)}
+    (ok : writePairs m s hs ps = .ok n) : Progress a n := by
+  induction ps generalizing m with
+  | nil =>
+    rw [writePairs] at ok
+    cases ok
+    exact h
+  | cons pair ps ih =>
+    obtain ⟨p, v⟩ := pair
+    rw [writePairs] at ok
+    split at ok
+    · rename_i b hw
+      exact ih (h.write hw) ok
+    · cases ok
+
 private theorem Progress.create (h : Progress a m) {hs : List ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m s hs o k w v p = .ok n) : Progress a n := by
@@ -409,6 +424,15 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
       cases ok
       obtain ⟨g, fresh⟩ := h.life (owed o recv (by simp)) hr
       exact g.install (fresh.append (g.keeps.queued tail))
+  | drop act =>
+    simp only [pendingStep] at ok
+    split at ok
+    · cases ok
+    · cases ok
+      let b := m.emit st.id (activationEnd m.store act)
+      have g := (h.emit st.id (activationEnd m.store act) (quietExit _ _)).store
+        (b.store.dropActivation act)
+      exact g.install (g.keeps.queued tail)
 
 /-! ## Launches and joins -/
 
@@ -522,14 +546,25 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
       exact (h.store _).emit _ _ (quietArgs _ args)
     · exact hp
   case ret result =>
-    have exit := h.emit st.id (activationEnd m.store f.act) (quietExit _ _)
-    repeat' split at ok
+    let b := m.emit st.id (activationEnd m.store f.act)
+    have exit := (h.emit st.id (activationEnd m.store f.act) (quietExit _ _)).store
+      (b.store.dropActivation f.act)
+    cases callers <;> dsimp only at ok <;> repeat' split at ok
     all_goals first
       | (cases ok; done)
       | (cases ok; exact h.empty hp)
       | (cases ok; exact (h.finish _).emit _ _ (by simp [Quiet]))
-      | (cases ok; exact (exit.store _).empty hp)
-      | (rename_i _ hw; have out := (exit.store _).write hw; cases ok; exact out.empty hp)
+      | (rename_i _ hw; have out := exit.writes hw; cases ok; exact out.empty hp)
+  case tail entry args rel =>
+    split at ok
+    · cases ok
+    · split at ok
+      · cases ok
+      · cases ok
+        apply Progress.install
+        · apply Progress.counts
+          exact (h.store _).emit _ _ (quietArgs _ args)
+        · simp [Queued, hp]
   case start entry args dest next =>
     cases ok
     apply Progress.empty
@@ -610,18 +645,26 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
       apply g.install
       simpa [hp] using q
     · cases ok
-  case host =>
+  case host fn args waits dest writes next =>
+    let k := m.counts f.origin
+    have counted := h.counts f.origin { k with hostCalls := k.hostCalls + 1 }
     split at ok
-    · cases ok
-    · cases ok
-      exact ((h.emit _ _ (by simp [Quiet])).counts _ _).empty hp
-  case hostNow =>
-    split at ok
-    · rename_i _ hw
-      have g := (h.emit st.id [.hostNow accs] (by simp [Quiet])).write hw
-      cases ok
-      exact (g.counts _ _).empty hp
-    · cases ok
+    · split at ok
+      · cases ok
+      · cases ok
+        exact (counted.emit _ _ (by simp [Quiet])).empty hp
+    · split at ok
+      · cases ok
+      · rename_i b hw
+        let ws := (writes.map st.reached).zip (env.inputs.hostWrites f.origin k.hostCalls)
+        have g := (counted.emit st.id [.hostNow fn args k.hostCalls
+          (env.inputs.hostOutcome f.origin k.hostCalls) (ws.map Prod.snd) accs]
+          (by simp [Quiet])).writes hw
+        split at ok
+        · rename_i _ hd
+          cases ok
+          exact (g.write hd).empty hp
+        · cases ok
   case input =>
     split at ok
     · rename_i _ hw
@@ -629,8 +672,9 @@ private theorem Progress.control (h : Progress a m) (hp : st.pending = [])
       exact ((h.write hw).counts _ _).empty hp
     · cases ok
   case endExecution =>
+    split at ok <;> try contradiction
     cases ok
-    exact (h.finish _).emit _ _ (by simp [Quiet])
+    exact ((h.finish _).emit _ _ (by simp [Quiet])).counts _ _
 
 private theorem Progress.row (h : Progress a m) (hp : st.pending = [])
     (ok : rowStep c env m st = .next n es) : Progress a n := by
@@ -691,12 +735,14 @@ private theorem Progress.raw (h : Progress m m)
             · rw [gotoPending]
           · cases ok
         · cases ok
-    case host =>
+    case host k dest writes next produced =>
       split at ok
-      · rename_i _ hw
-        cases ok
-        exact ((h.emit s [.hostOutcome] (by simp [Quiet])).write hw).empty (by rw [gotoPending])
       · cases ok
+      · split at ok
+        · rename_i _ hw
+          cases ok
+          exact ((h.emit s [.hostResume k] (by simp [Quiet])).write hw).empty (by rw [gotoPending])
+        · cases ok
     case atomic => exact h.atomic rfl ok
 
 private theorem Progress.step (h : Progress a m) (ok : stepBy c env m s = some n) :
@@ -709,11 +755,87 @@ private theorem Progress.step (h : Progress a m) (ok : stepBy c env m s = some n
     exact ⟨g.trace, g.members, g.keeps, g.queued, g.ended⟩
   · cases ok
 
+private theorem Progress.mark (h : Progress m n) : Progress m (n.markHost m.trace.size) := by
+  obtain ⟨events, eq⟩ := h.trace
+  have tr := Machine.markHost_append eq.symm
+  refine ⟨⟨_, tr.symm⟩, h.members, h.keeps, h.queued, ?_⟩
+  intro e he o r life
+  rw [tr] at he
+  rcases List.mem_append.mp he with old | new
+  · exact h.ended e (by rw [← eq]; exact List.mem_append_left _ old) o r life
+  · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp new
+    exact h.ended v (by rw [← eq]; exact List.mem_append_right _ hv) o r life
+
+private theorem Progress.commitStep (h : Progress a m) (eff : List Effect) :
+    Progress a (commit m eff) :=
+  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+
+private theorem Progress.production (h : Progress m m) (ok : produceStep env m s = some n) :
+    Progress m n := by
+  unfold produceStep at ok
+  split at ok <;> try contradiction
+  rename_i t get
+  split at ok <;> try contradiction
+  rename_i k dest writes next mode
+  split at ok <;> try contradiction
+  dsimp only at ok
+  split at ok <;> try contradiction
+  rename_i b made
+  unfold produce at made
+  generalize hw : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok u =>
+    change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
+    cases made
+    cases ok
+    let ws := (writes.map t.reached).zip (env.inputs.hostWrites t.origin k)
+    have g := ((h.emit s [.hostProduce k (env.inputs.hostOutcome t.origin k)
+      (ws.map Prod.snd)] (by simp [Quiet])).writes hw).mark
+    have q := g.keeps.queued (h.queued t (List.mem_of_find?_eq_some get))
+    apply Progress.commitStep
+    apply Progress.install
+    · exact g
+    · exact q
+
+private theorem Progress.termination (h : Progress m m) (ok : terminateStep env m = some n) :
+    Progress m n := by
+  unfold terminateStep at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  cases ok
+  refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
+  · simp only [commit]
+    split
+    · rw [Array.toList_push]
+      exact ⟨_, rfl⟩
+    · exact h.trace
+  · intro e he o r life
+    simp only [commit] at he
+    split at he
+    · rw [Array.toList_push] at he
+      rcases List.mem_append.mp he with old | new
+      · exact h.ended e old o r life
+      · obtain rfl := List.mem_singleton.mp new
+        cases life
+    · exact h.ended e he o r life
+
 private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
     Progress a n := by
   induction path with
   | refl => exact h
-  | step _ _ _ _ first _ ih => exact ih (h.step first)
+  | step _ _ _ src first _ ih =>
+    apply ih
+    cases src with
+    | strand => exact h.step first
+    | host =>
+      simp only [stepAt] at first
+      split at first <;> try contradiction
+      exact h.trans (h.current.production first)
+    | terminate =>
+      simp only [stepAt] at first
+      split at first <;> try contradiction
+      exact h.trans (h.current.termination first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
   ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
@@ -753,11 +875,11 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   have before : n.trace.toList.take i = m.trace.toList.take i := by
     rw [← ext, List.take_append_of_le_length (Nat.le_of_lt lt)]
   refine ⟨still, ?_⟩
-  obtain ⟨y, k, origin⟩ := e
+  obtain ⟨y, k, origin, byHost⟩ := e
   change k = .access x at kind
   subst k
   obtain ⟨use, p, claim, update⟩ := x
-  cases use <;> cases claim <;> cases update <;>
+  cases byHost <;> cases use <;> cases claim <;> cases update <;>
     simp only [Machine.objectReleaseAt, atIndex, still, before] at ordinary ⊢
   all_goals try rfl
   apply Bool.eq_false_iff.mpr
@@ -766,7 +888,7 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   | none => simp [hc] at cleanup
   | some q =>
     have prev : (m.trace.toList.take i).reverse.find? (·.strand == y) =
-        some ⟨y, .endOfLife q false, origin⟩ := by simpa [hc] using cleanup
+        some ⟨y, .endOfLife q false, origin, false⟩ := by simpa [hc] using cleanup
     have mem := List.mem_of_mem_take (List.mem_reverse.mp (List.mem_of_find?_eq_some prev))
     have old := Progress.cleanup here later ⟨_, mem, rfl⟩ hc
     simp [old, prev] at ordinary
@@ -803,7 +925,8 @@ private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
 private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
-    fun n x dest pt step => h.2.1 n x dest pt (taken suffix step),
+    fun n v x k dest writes pt start step rest =>
+      h.2.1 n v x k dest writes pt start step (appendPath rest suffix),
     fun n x f fs o header seen pt p step =>
       h.2.2.1 n x f fs o header seen pt p (taken suffix step), ?_⟩
   intro n x f fs o header seen pt b reads path hx mode frames len eval

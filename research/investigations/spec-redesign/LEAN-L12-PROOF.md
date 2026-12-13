@@ -1385,8 +1385,13 @@ Section 4 records which local implications Lean has already checked.
 strand by the longest strand prefix of its origin. Both choices at a
 site reserve child numbers. An in-order member gets a frame on the
 existing strand, so its origin can extend that strand's identity.
-An ordinary return removes its top activation. A strand's last
-return leaves its initial activation for the join.
+A return to a caller removes the top activation and writes the ordered
+results to the saved destinations. A self-tail transfer keeps those
+destinations on the replacement frame. Its pending drop names an
+activation of the same origin absent from the new stack. Thus the drop
+preserves every live frame on this strand, and uniqueness of the owner
+protects frames on other strands. A strand's last return completes it
+without popping the activation.
 
 `Waiting` retains the suspended starter and its list of direct children.
 `Preserves.history` fixes each enclosing launch at the protected member's
@@ -1397,6 +1402,11 @@ atomic statement. Within one context, `Preserves.fork` finds two distinct
 indices in a retained list. `protect` excludes reads, writes and changes
 to activation membership under the protected origin. This includes a
 join's reads of completed children's copies and delivery of results.
+For a waiting call the host step uses the waiting strand's origin.
+The saved write destinations justify the accesses at production, and
+the saved outcome justifies the result write on resumption. Immediate
+delivery does both in the calling step. Host termination cannot precede
+the unfinished endpoint because an ended machine takes no step.
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
 exclusion in #1121. Consider any path from `start` to `u`, a step by `src`
@@ -1792,7 +1802,8 @@ projection to `MemberPrefixesMatch` and the conditional endpoint.
 `memberFactsRestrict` appends the suffix from the earlier machine to
 the endpoint wherever a premise quantifies over paths. The same launch
 and committed step still witness each occurrence. This works even for
-an empty suffix or an ended machine.
+an empty suffix or an ended machine. For a host production the suffix
+extends the path after the same production step in `RowsStayLocalIn`.
 
 `CoveredIn` needs a separate argument. The endpoint must cover a member's
 earlier access unless it classifies that access as object cleanup. The trace
@@ -1808,6 +1819,9 @@ zero. Thus the earlier lookup identifies the same cleanup root. A program
 access at the earlier machine still needs cover at the endpoint, where
 all earlier member pairs remain present. Restricting the endpoint's
 exclusion of other members' roots to those pairs suffices.
+`Machine.markHost_append` preserves the earlier trace when production
+marks its new events. The host's termination appends at most the
+termination event. Neither step creates a cleanup event.
 
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
 reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
