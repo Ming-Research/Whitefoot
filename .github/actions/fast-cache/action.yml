@@ -15,7 +15,7 @@ runs:
         SETTINGS: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/fast-cargo.toml', 'compiler/Cargo.toml', 'compiler/Cargo.lock') }}
         SOURCES: ${{ hashFiles('compiler/src/**', 'compiler/tests/**', 'compiler/build.rs', 'compiler/clippy.toml', 'spec/kernel-spec.md', 'spec/kernel-appendix.md', 'spec/next/kernel-spec.md', 'spec/next/kernel-appendix.md', 'spec/next/rules/**') }}
       run: |
-        prefix="fast-v1-$RUNNER_OS-$RUNNER_ARCH-$ROLE-${SETTINGS:?}-"
+        prefix="fast-v2-$RUNNER_OS-$RUNNER_ARCH-$ROLE-${SETTINGS:?}-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix${SOURCES:?}" >> "$GITHUB_OUTPUT"
 
@@ -25,6 +25,10 @@ runs:
         path: compiler/target
         key: ${{ steps.build.outputs.key }}
         restore-keys: ${{ steps.build.outputs.prefix }}
+
+    - name: Match the files watched by Cargo's build script
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/input-times.py"
 
     # A dispatch on main can check out an arbitrary work. Never write on
     # that event. Warm each build with the same arguments as fast.yml.

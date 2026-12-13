@@ -1,0 +1,56 @@
+name: tmp-ci-cache
+on:
+  push:
+    branches: [codex/ci-reuse]
+    paths: [.github/workflows/tmp-ci-cache.yml]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 1
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: static
+      - run: time make -C compiler lint
+      - name: Save the branch sample
+        uses: actions/cache/save@v4
+        with:
+          path: compiler/target
+          key: fast-v2-${{ runner.os }}-${{ runner.arch }}-static-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/fast-cargo.toml', 'compiler/Cargo.toml', 'compiler/Cargo.lock') }}-${{ hashFiles('compiler/src/**', 'compiler/tests/**', 'compiler/build.rs', 'compiler/clippy.toml', 'spec/kernel-spec.md', 'spec/kernel-appendix.md', 'spec/next/kernel-spec.md', 'spec/next/kernel-appendix.md', 'spec/next/rules/**') }}
+  check:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: static
+      - name: Require a fresh crate on a different runner
+        env:
+          CARGO_LOG: cargo::compiler::fingerprint=info
+        run: |
+          time make -C compiler lint 2>&1 | tee "$RUNNER_TEMP/lint"
+          test -f compiler/target/build-inputs.json
+          ! grep -Eq 'Checking whitefoot |Compiling whitefoot |fingerprint dirty for whitefoot' "$RUNNER_TEMP/lint" || exit 1
+        shell: bash
+      - name: Check the generated identity changes
+        shell: bash
+        run: |
+          file=$(find compiler/target/debug/build/whitefoot-*/out -name spec_identity.rs -print -quit)
+          cp "$file" "$RUNNER_TEMP/before"
+          printf '\n' >> spec/kernel-appendix.md
+          python3 .github/actions/fast-cache/input-times.py
+          make -C compiler lint
+          ! cmp -s "$file" "$RUNNER_TEMP/before" || exit 1
