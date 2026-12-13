@@ -12,6 +12,10 @@
 //! test can read a type under a table with one cell or one row membership
 //! changed.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+)]
 pub(crate) mod recording;
 #[cfg(test)]
 #[path = "property/source.rs"]
@@ -409,6 +413,7 @@ pub(crate) enum Kind<T> {
         entry: Option<T>,
     },
     /// A type parameter standing for itself, with what its bound grants.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the table's tests ask of a type parameter standing for itself"))]
     Parameter { copy: bool, drop: bool, equality: bool },
 }
 
@@ -901,10 +906,12 @@ impl<V: Types> Resolver<'_, V> {
 
     /// The type's layout ceiling, `(size, alignment)` in bytes [OP-9]; `None`
     /// where the column does not apply or a size leaves `u64`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the layout column [OP-9] is read only by the table's tests until the checker reads it"))]
     pub(crate) fn layout_ceiling(&self, ty: V::Ty) -> Option<(u64, u64)> {
         self.layout(ty, &mut Vec::new())
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "the layout column [OP-9] is read only by the table's tests until the checker reads it"))]
     fn layout(&self, ty: V::Ty, visiting: &mut Vec<V::Ty>) -> Option<(u64, u64)> {
         if visiting.contains(&ty) {
             return None;
@@ -983,11 +990,13 @@ impl From<bool> for Verdict {
 }
 
 /// `round_up(x, a) = ceil(x / a) * a` [OP-9].
+#[cfg_attr(not(test), expect(dead_code, reason = "the layout column [OP-9] is read only by the table's tests until the checker reads it"))]
 fn round_up(value: u64, align: u64) -> Option<u64> {
     value.div_ceil(align).checked_mul(align)
 }
 
 /// OP-9's sequence rule over `(size, alignment)` pairs.
+#[cfg_attr(not(test), expect(dead_code, reason = "the layout column [OP-9] is read only by the table's tests until the checker reads it"))]
 pub(crate) fn sequence(pairs: &[(u64, u64)]) -> Option<(u64, u64)> {
     let mut offset = 0_u64;
     let mut align = 1_u64;
@@ -1000,6 +1009,7 @@ pub(crate) fn sequence(pairs: &[(u64, u64)]) -> Option<(u64, u64)> {
 
 /// An element's pair repeated once for each of `count` slots, the sequence
 /// rule over that many copies.
+#[cfg_attr(not(test), expect(dead_code, reason = "the layout column [OP-9] is read only by the table's tests until the checker reads it"))]
 fn repeated(element: (u64, u64), count: u64) -> Option<(u64, u64)> {
     if count == 0 {
         return Some((0, 1));

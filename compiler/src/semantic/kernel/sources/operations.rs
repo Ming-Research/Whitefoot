@@ -266,6 +266,115 @@ pub(crate) fn domain_atom(
     }))
 }
 
+/// How the Domain cell of the row a domain atom names derives its positive
+/// atom over the atom's operands [OP-17], beside a positive fact with the
+/// same components.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DomainCell {
+    /// The cell's relation over the operands.
+    Relation(Relation<ValueId>),
+    /// `m <= a * b <= M`, neither operand constant: derived where the four
+    /// products of the endpoints of their intervals [OP-18] lie in the
+    /// range.
+    Products {
+        a: ValueId,
+        b: ValueId,
+        range: (i128, i128),
+    },
+    /// A cell this table states no relation for, such as a float operand's.
+    None,
+}
+
+/// The Domain cell of the row `atom`'s predicate queries [OP-17], over the
+/// atom's operands.
+pub(crate) fn domain_cell(atom: &DomainAtom<ValueId>) -> DomainCell {
+    let operands = atom.operands.iter().map(Linear::sum).collect::<Vec<_>>();
+    match (atom.row.family, atom.row.types.as_slice()) {
+        ("cvt.defined", [source, destination]) => conversion_cell(*source, *destination, &operands),
+        (family, [CheckedType::Integer(ty)]) => INTEGER_OPERATIONS
+            .iter()
+            .copied()
+            .find(|operation| spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined)
+            .map_or(DomainCell::None, |operation| integer_cell(integer_row(operation).0, *ty, atom, &operands)),
+        _ => DomainCell::None,
+    }
+}
+
+/// `low <= sum <= high`, or false where it does not fit i128.
+fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
+    Relation::And(vec![
+        relation(&number(low), Written::LessEqual, sum).unwrap_or(Relation::False),
+        relation(sum, Written::LessEqual, &number(high)).unwrap_or(Relation::False),
+    ])
+}
+
+fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, operands: &[Sum<ValueId>]) -> DomainCell {
+    let range = integer_range(ty);
+    let compared = |left: &Sum<ValueId>, written: Written, right: i128| {
+        relation(left, written, &number(right)).unwrap_or(Relation::False)
+    };
+    match (family, operands) {
+        (Family::Add, [a, b]) => {
+            let mut total = a.clone();
+            total.add_scaled(b, &Exact::from(1));
+            DomainCell::Relation(within_range(&total, range))
+        }
+        (Family::Subtract, [a, b]) => {
+            let mut total = a.clone();
+            total.add_scaled(b, &Exact::from(-1));
+            DomainCell::Relation(within_range(&total, range))
+        }
+        (Family::Multiply, [a, b]) => match (a.as_constant(), b.as_constant()) {
+            (Some(c), _) => DomainCell::Relation(within_range(&b.scaled(c), range)),
+            (_, Some(c)) => DomainCell::Relation(within_range(&a.scaled(c), range)),
+            _ => match (atom.operands[0].terms.as_slice(), atom.operands[1].terms.as_slice()) {
+                ([(a, 1)], [(b, 1)]) if atom.operands.iter().all(|operand| operand.constant == 0) => {
+                    DomainCell::Products { a: *a, b: *b, range }
+                }
+                _ => DomainCell::None,
+            },
+        },
+        (Family::Divide | Family::Remainder, [a, b]) => {
+            let nonzero = compared(b, Written::NotEqual, 0);
+            if ty.signed() {
+                DomainCell::Relation(Relation::And(vec![
+                    nonzero,
+                    Relation::Or(vec![
+                        compared(a, Written::NotEqual, range.0),
+                        compared(b, Written::NotEqual, -1),
+                    ]),
+                ]))
+            } else {
+                DomainCell::Relation(nonzero)
+            }
+        }
+        (Family::Negate | Family::Absolute, [a]) => DomainCell::Relation(compared(a, Written::NotEqual, range.0)),
+        (Family::ShiftLeft | Family::ShiftRight, [_, b]) => {
+            DomainCell::Relation(compared(b, Written::LessEqual, i128::from(ty.width()) - 1))
+        }
+        _ => DomainCell::None,
+    }
+}
+
+fn conversion_cell(source: CheckedType, destination: CheckedType, operands: &[Sum<ValueId>]) -> DomainCell {
+    let [a] = operands else {
+        return DomainCell::None;
+    };
+    match (source, destination) {
+        (source, destination) if source == destination => DomainCell::Relation(Relation::True),
+        (CheckedType::Integer(_), CheckedType::Integer(to)) => DomainCell::Relation(within_range(a, integer_range(to))),
+        (CheckedType::Integer(_), CheckedType::Float(to)) => {
+            let bound = match to {
+                FloatType::F32 => 1_i128 << 24,
+                FloatType::F64 => 1_i128 << 53,
+            };
+            DomainCell::Relation(within_range(a, (-bound, bound)))
+        }
+        (CheckedType::Float(FloatType::F32), CheckedType::Float(FloatType::F64)) => DomainCell::Relation(Relation::True),
+        _ => DomainCell::None,
+    }
+}
+
 /// The positive domain atom an occurrence of an exact integer row owes at
 /// its operands [OP-17]: its domain query, at its type, over them.
 pub(crate) fn integer_domain(

@@ -21,6 +21,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "a certificate's exact multiplication is judged by its domain only where certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
 pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
@@ -73,14 +74,17 @@ pub(crate) struct Judgment {
 }
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
+#[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and the certificate comparison judge a relation at a point; the checker judges through the fact sources' adapter"))]
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
     judge_with(state, point, &[], goal, Shortcuts::On)
 }
 
-/// Derives `goal` at `point` with `extra` among the facts there [DER-1], the
-/// shortcut tried first where `shortcuts` is on. A certificate adds its
-/// steps to its target's problem this way [PRF-1]: the extra facts enter
-/// this problem alone, and the state keeps none of them.
+/// Derives `goal` at `point` with every fact of `extra` holding as well as
+/// the state's [DER-1], the shortcut tried first where `shortcuts` is on: a
+/// certificate adds its steps to its target's problem this way [PRF-1], and
+/// a routed postcondition is judged where its result holds its variant
+/// [REL-6]. The extra facts enter this problem alone, the state keeps none of
+/// them, and the residual's conjuncts are judged over the same facts.
 pub(crate) fn judge_with(
     state: &mut State<'_>,
     point: Point,
@@ -89,14 +93,20 @@ pub(crate) fn judge_with(
     shortcuts: Shortcuts,
 ) -> Result<Judgment, StateFailure> {
     let mut facts = state.facts(point)?;
-    facts.extend(extra.iter().cloned());
-    let (outcome, work) = decide_with(state, point, &facts, Some(goal), shortcuts)?;
+    for fact in extra {
+        if !facts.contains(fact) {
+            facts.push(fact.clone());
+        }
+    }
+    let (outcome, mut work) = decide_with(state, point, &facts, Some(goal), shortcuts)?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                if decide_with(state, point, &facts, Some(part), shortcuts)?.0 != Outcome::Proved {
+                let (part_outcome, more) = decide_with(state, point, &facts, Some(part), shortcuts)?;
+                work = add(work, more);
+                if part_outcome != Outcome::Proved {
                     left.push(part.clone());
                 }
             }
@@ -164,14 +174,21 @@ fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, Sta
         Some((negated, held)) => (negated, Some(held)),
         None => (vec![Vec::new()], None),
     };
-    former.open()?;
+    // Step 1's families are instantiated at the values the goal's literals
+    // compare too, its negation's and its own alike; the state's clauses
+    // "when G:" are rules already (`Former::fact`), and its range clauses
+    // form no instance (C6).
+    let mut compared = negated.clone();
+    compared.extend(held.iter().flatten().cloned());
+    former.open_with(&compared)?;
+    let over_instances = former.over_instances;
     let base = former.problem;
     let mut negation = base.clone();
     hold(&mut negation, negated.clone(), true);
-    // Step 1 forms no instance of the state's clauses "when G:", families
-    // or range clauses yet (`Former::fact`), so it has none to instantiate.
-    if let Some(ceiling) = negation.ceiling(&[]) {
-        return Ok(Formed::Over(ceiling));
+    match negation.ceiling(&[]) {
+        Some(ceiling) => return Ok(Formed::Over(ceiling)),
+        None if over_instances => return Ok(Formed::Over(Ceiling::Instances)),
+        None => {}
     }
     let affirmed = held.map(|held| {
         let mut affirmed = base;
@@ -365,10 +382,31 @@ pub(crate) fn interval(
     Ok(theory.bounds(&units, &Lin::atom(atom), &mut TheoryWork::default()))
 }
 
+/// Whether the facts that hold at `point` are contradictory by the theory
+/// step with no branch split [OP-18], over the problem an interval is read
+/// from, with the theory step's work: where they are, no interval is read
+/// and an operation row publishes nothing [OP-17].
+pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
+    let facts = state.facts(point)?;
+    let mut former = Former::new(state, point);
+    for fact in &facts {
+        former.fact(fact)?;
+    }
+    former.open()?;
+    let units = units(&former.problem);
+    let theory = Theory {
+        atoms: &former.problem.atoms,
+    };
+    let mut work = TheoryWork::default();
+    let contradictory = theory.contradiction(&units, &mut work).is_some();
+    Ok((contradictory, work))
+}
+
 /// Whether the basis at `point` decides `relation` [DER-3]: the theory step
 /// finds its negation contradictory with the facts that hold there with no
 /// case and the type ranges of the values they name, no definition opened.
 /// With no relation, whether the basis finds the state contradictory.
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the certificate comparison read the basis; the checker judges through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)

@@ -81,6 +81,7 @@ impl State<'_> {
 
     /// The roots a place may name at `point`, through the references it
     /// reads there; `None` where they are not known.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests and recording read a place's roots"))]
     pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
         Ok(self
             .resolve_place(place, point)?
@@ -120,9 +121,9 @@ impl State<'_> {
                 subscripts.push(index);
             }
         }
-        let binding = match &read.root {
-            Root::Parameter(position) => self.parameter_binding(*position),
-            Root::Local(binding) => Some(*binding),
+        let (binding, parameter) = match &read.root {
+            Root::Parameter(position) => (self.parameter_binding(*position), true),
+            Root::Local(binding) => (Some(*binding), false),
             Root::Apply(application) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
                 for operand in &application.operands {
@@ -137,12 +138,12 @@ impl State<'_> {
                 };
                 return self.read_from(ReadBase::Value(applied), &read.steps, &subscripts);
             }
-            _ => None,
+            _ => (None, false),
         };
         let Some(binding) = binding else {
             return Ok(None);
         };
-        let Some(base) = self.binding_base(point, binding, read)? else {
+        let Some(base) = self.binding_base(point, binding, parameter, read)? else {
             return Ok(None);
         };
         let steps = match (&base, read.steps.first()) {
@@ -152,17 +153,30 @@ impl State<'_> {
         self.read_from(base, steps, &subscripts)
     }
 
-    /// Where a read of `binding` begins: the place its reference names at
-    /// `point`, for a read through a reference variable that is not at
-    /// entry, and otherwise the binding's own storage.
-    fn binding_base(&mut self, point: Point, binding: BindingId, read: &Read) -> Result<Option<ReadBase>, StateFailure> {
+    /// Where a read of `binding` begins: for a read through a reference
+    /// variable that is not at entry, the place its reference names, the
+    /// reference a parameter held at entry for a postcondition's read at the
+    /// exit [MSR-3] and the one it holds at `point` for any other read, and
+    /// otherwise the binding's own storage.
+    fn binding_base(
+        &mut self,
+        point: Point,
+        binding: BindingId,
+        parameter: bool,
+        read: &Read,
+    ) -> Result<Option<ReadBase>, StateFailure> {
         let holder = self.root_of(IrRootKey::Holder(binding));
         let storage = self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)));
         let entry = read.version == Version::Entry;
         if let (Some(holder), Some(ReadStep::Referent)) = (holder, read.steps.first())
             && !entry
         {
-            let Some(content) = self.content_at(holder, point) else {
+            let content = if parameter && read.version == Version::Exit {
+                self.entry_content(holder)
+            } else {
+                self.content_at(holder, point)
+            };
+            let Some(content) = content else {
                 return Ok(None);
             };
             let Some(targets) = self.holder_targets(content, &mut Vec::new())? else {

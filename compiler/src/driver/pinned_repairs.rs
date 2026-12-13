@@ -30,6 +30,7 @@ mod content_moves;
 mod derived_measures;
 mod draft_relations;
 mod draft_shared_state;
+mod draft_sources;
 mod effect_row_categories;
 mod enum_routed_ensures;
 mod entry_formers;

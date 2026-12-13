@@ -1512,7 +1512,7 @@ A fact written plainly holds of every application.
 A fact after "when C:", C being over interval endpoints, is published only when C holds at the step.
 A fact after "when G:", G being over operand values, is the clause that the fact holds where G holds: it is published at the step, and the derivation judges G wherever the clause is read [DER-1].
 A fact "for each integer j >= 0" is a family, which the derivation instantiates at each j that a literal of the problem compares the fact's value with [DER-1].
-A fact holds from its step on [STATE-1], and at a point whose state is contradictory a row publishes nothing, every relation being derivable there already.
+A fact holds from its step on [STATE-1], and at a point whose facts are contradictory by the theory step of the one derivation [DER-1] with no branch split a row publishes nothing, every relation being derivable there already.
 The corner hull of an expression is the least and greatest of its values at every combination of interval endpoints, published as lo <= r and r <= hi, each limited to the range of the Result type, as an interval [lo, hi] in a cell is; where a cell says that x is split, x's interval is first divided into its negative part and its nonnegative part, a divisor's nonnegative part starting at one, and the hull is taken over the nonempty parts.
 Each corner hull is exact for its expression, which is monotone in each operand while the others are fixed, and each bit row's bounds hold for nonnegative operands, whose two's-complement bits are their binary digits.
 When every operand's interval is one value, the hull of an integer result is the row's value at those values.

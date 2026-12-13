@@ -176,6 +176,7 @@ impl Values {
         &self.nodes[id.index()]
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, walks every node"))]
     pub(super) fn nodes(&self) -> &[Node] {
         &self.nodes
     }

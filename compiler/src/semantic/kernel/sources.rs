@@ -38,14 +38,18 @@ use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrTerminator,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrTerminator,
     IrValueId,
 };
+use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
-use super::derive::Outcome;
+use super::derive::search::Work;
+use super::derive::{Outcome, Shortcuts, add};
 use super::invariant;
-use derivation::Derivation;
+use super::state::Types;
+use derivation::{Derivation, One};
 use obligations::{DraftKind, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
@@ -82,13 +86,21 @@ impl Goal {
     }
 }
 
-/// One goal judged: its outcome and, where it is not proved, the payload a
-/// rejection would carry.
+/// One goal judged: its outcome, whether it is proved only because the state
+/// at its point is contradictory [STATE-1], where it is not proved the
+/// payload a rejection would carry, and its place in the order the walk
+/// judged the function's goals in.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and a test's report of contradictory successes read the goal and whether its state is contradictory"))]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,
+    /// Whether a proved goal's state is contradictory, where the walk was
+    /// asked ([`Vacuity::Asked`]); `None` where it was not asked, and
+    /// `Some(false)` for a goal not proved.
+    pub(crate) contradictory: Option<bool>,
     pub(crate) payload: Option<Payload>,
+    pub(crate) order: usize,
 }
 
 /// A postcondition record's answer at one exit [REL-6].
@@ -145,18 +157,23 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A range clause's goal, which the one derivation declines: it forms no
+    /// instance of a range fact yet (C6).
+    RangeClause,
     /// A local invariant not derived without its written certificate,
-    /// whose steps the certificate block judges over the one derivation,
-    /// which the walk's derivation reaches once item #796 answers it by
-    /// that derivation [PRF-1].
+    /// whose steps the certificate block judges, and the walk hands it no
+    /// certificate [PRF-1].
     Certificate,
     /// A type invariant owed at an edge that leaves an atomic block, which
     /// item #477 models [SHARE-2].
     AtomicExit,
 }
 
-/// A goal the walk formed with no checker record.
+/// A goal the walk formed with no checker record, where it is posed and how
+/// the derivation answered it. It decides no verdict: the corpus audit and
+/// the report of goals proved in a contradictory state read it.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
@@ -169,6 +186,7 @@ pub(crate) struct Sources {
     /// One slot per record of the function, in record order.
     pub(crate) answers: Vec<Slot>,
     /// One key per record, in record order.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording matches records by key"))]
     pub(crate) keys: Vec<ObligationKey>,
     /// Each record of this block's kinds left unanswered, or with an exit
     /// unanswered, with why.
@@ -202,13 +220,69 @@ pub(crate) struct Names {
     pub(crate) supplied: HashSet<FunctionId>,
 }
 
+impl Names {
+    /// The names `function`'s keys and payloads read: its module's and its
+    /// own, each callee's, and each node's of its analysis phase `form`.
+    pub(crate) fn of(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Self {
+        let mut callees = function
+            .obligations
+            .iter()
+            .filter_map(|record| match record.subject {
+                ObligationSubject::CallRequirement { callee, .. } => Some(callee),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        callees.extend(
+            form.blocks
+                .iter()
+                .flat_map(|block| &block.instructions)
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
+                    _ => None,
+                }),
+        );
+        let supplied = callees
+            .iter()
+            .copied()
+            .chain(std::iter::once(function.id))
+            .filter(|callee| (inputs.names.supplied)(*callee))
+            .collect();
+        Self {
+            module: (inputs.names.module)(function.module).unwrap_or_default(),
+            function: function.name.clone(),
+            functions: callees
+                .into_iter()
+                .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
+                .collect(),
+            nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
+            supplied,
+        }
+    }
+}
+
 /// What the walk reads beside the state.
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
     pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
+    pub(crate) vacuity: Vacuity,
 }
+
+/// Whether the walk asks the one derivation, of each goal it proves,
+/// whether the state at the goal's point is contradictory [STATE-1]. No
+/// verdict reads it: only the report of goals that succeed only in a
+/// contradictory state, which the pinned repairs are checked against, and
+/// the corpus test do, and each such question decides a whole state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Vacuity {
+    #[cfg_attr(not(test), expect(dead_code, reason = "only a test build's draft check and the corpus test keep the report of contradictory successes"))]
+    Asked,
+    Unasked,
+}
+
+/// The interval of each operand of a checked row, `None` where it has none.
+pub(crate) type Hulls = Vec<Option<(i128, i128)>>;
 
 /// The fact sources of one function, judged under `derivation`.
 pub(crate) fn form(
@@ -221,6 +295,48 @@ pub(crate) fn form(
         walk.block(state, derivation, block)?;
     }
     walk.finish(state)
+}
+
+/// The fact sources of one function over its state, judged by the one
+/// derivation [DER-1] with the shortcut as `shortcuts` says, and the
+/// derivation's work, its joins' included.
+pub(crate) fn judge_state(
+    state: &mut State<'_>,
+    context: &Context<'_>,
+    shortcuts: Shortcuts,
+) -> Result<(Sources, Work), StateFailure> {
+    let mut one = One::new(shortcuts);
+    let sources = form(state, &mut one, context)?;
+    Ok((sources, add(one.work, state.join_work())))
+}
+
+/// The fact sources of the function whose analysis phase is `form`, judged
+/// by the one derivation, and the state they were formed over: the one path
+/// by which the new checker answers a function's records, under the draft's
+/// rules and in the corpus test alike. Each proved goal is asked whether its
+/// state is contradictory as `vacuity` says.
+pub(crate) fn judged<'f>(
+    function: &CheckedFunction,
+    form: &'f IrFunction,
+    inputs: &AnalysisInputs<'f>,
+    shortcuts: Shortcuts,
+    vacuity: Vacuity,
+) -> Result<(Sources, State<'f>), StateFailure> {
+    let names = Names::of(function, form, inputs);
+    let types = Types {
+        nominals: inputs.nominals,
+        elements: inputs.elements,
+    };
+    let mut state = State::new(form, function.id, inputs.callees, types)?;
+    let context = Context {
+        function,
+        contracts: inputs.contracts,
+        constants: inputs.constants,
+        names: &names,
+        vacuity,
+    };
+    let (sources, _) = judge_state(&mut state, &context, shortcuts)?;
+    Ok((sources, state))
 }
 
 /// The spelling of `value` at `point` once the walk has gone over the
@@ -271,6 +387,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) sources: Sources,
     /// Each judged record's outcome, by the instruction it guards.
     pub(crate) guards: HashMap<(usize, usize), Vec<(RecordKind, Outcome)>>,
+    /// How many goals the walk has judged.
+    judged: usize,
     /// The place steps a record has claimed: block, instruction, step and
     /// conjunct.
     pub(crate) claimed: HashSet<(usize, usize, usize, u8)>,
@@ -283,8 +401,14 @@ pub(crate) struct Walk<'c> {
     pub(crate) origins: HashMap<ValueId, Vec<Origin>>,
     /// The operands' intervals of each checked row's result, read in the
     /// state before its step [OP-17], whose `Ok` edge reads them; the hull
-    /// of each step's where several steps give the one value.
-    pub(crate) checked: HashMap<ValueId, Vec<Option<(i128, i128)>>>,
+    /// of each step's where several steps give the one value. A step whose
+    /// row publishes nothing gives none, and `None` is a value only such
+    /// steps give.
+    pub(crate) checked: HashMap<ValueId, Option<Hulls>>,
+    /// The source spelling of a value no read of the body gave, at the one
+    /// point where the construct that names it is judged: the length of a
+    /// subscripted place, spelled from the subscript's read [OP-4].
+    pub(crate) spelled: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
@@ -330,11 +454,13 @@ impl<'c> Walk<'c> {
                 ..Sources::default()
             },
             guards: HashMap::new(),
+            judged: 0,
             claimed: HashSet::new(),
             exits,
             stops: HashMap::new(),
             origins: HashMap::new(),
             checked: HashMap::new(),
+            spelled: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
         })
@@ -374,7 +500,7 @@ impl<'c> Walk<'c> {
         if entry == Some(ir.instructions.len()) {
             invariant::boundary::entry(self, state, end)?;
         }
-        branches::terminator(self, state, derivation, end, &ir.terminator)?;
+        branches::terminator(self, state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
             invariant::boundary::exit(self, state, derivation, end, *value)?;
@@ -403,9 +529,9 @@ impl<'c> Walk<'c> {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
-                measures::read(self, state, derivation, point, *result, *place)
+                measures::read(self, state, point, *result, *place)
             }
-            IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, derivation, point, *place),
+            IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, point, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::call(self, state, derivation, point, *result, call)
             }
@@ -474,9 +600,13 @@ impl<'c> Walk<'c> {
         }
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
-                let judged = derivation.judge(state, point, &formed.goal)?;
+                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+                    self.stops.insert(record, Unsupported::RangeClause);
+                    return Ok(());
+                };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
                 let outcome = judged.outcome;
+                let contradictory = self.vacuous(state, derivation, point, &outcome)?;
                 if let Some(guarded) = formed.guarded {
                     self.guards
                         .entry(guarded)
@@ -486,7 +616,9 @@ impl<'c> Walk<'c> {
                 self.sources.answers[record as usize] = Slot::One(Box::new(Answer {
                     goal: formed.goal,
                     outcome,
+                    contradictory,
                     payload,
+                    order: self.next_order(),
                 }));
                 for (draft, drafted) in formed.drafts {
                     self.draft(state, derivation, point, draft, drafted)?;
@@ -499,7 +631,14 @@ impl<'c> Walk<'c> {
         Ok(())
     }
 
-    /// Judges a goal the walk formed with no record, and lists it.
+    /// The next place in the order the walk judges goals in.
+    fn next_order(&mut self) -> usize {
+        self.judged += 1;
+        self.judged
+    }
+
+    /// Judges a goal the walk formed with no record, and lists it; `None`,
+    /// the goal listed as not formed, where the derivation declines it.
     pub(crate) fn draft(
         &mut self,
         state: &mut State<'_>,
@@ -507,25 +646,43 @@ impl<'c> Walk<'c> {
         point: Point,
         kind: DraftKind,
         drafted: obligations::Formed,
-    ) -> Result<Outcome, StateFailure> {
-        let judged = derivation.judge(state, point, &drafted.goal)?;
+    ) -> Result<Option<Outcome>, StateFailure> {
+        let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
+            self.sources.unformed.push(Unsupported::RangeClause);
+            return Ok(None);
+        };
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let outcome = judged.outcome;
-        let entry = Drafted {
-            kind,
-            point,
-            answer: Answer {
-                goal: drafted.goal,
-                outcome: outcome.clone(),
-                payload,
-            },
-        };
+        let answer = self.answer(state, derivation, point, drafted.goal, outcome.clone(), payload)?;
+        let entry = Drafted { kind, point, answer };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
         } else {
             self.sources.unrecorded.push(entry);
         }
-        Ok(outcome)
+        Ok(Some(outcome))
+    }
+
+    /// The answer `outcome` gives `goal` at `point`, with `payload`: whether
+    /// it is proved only in a contradictory state, and its place in the
+    /// order the walk judges goals in.
+    pub(crate) fn answer(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        goal: Goal,
+        outcome: Outcome,
+        payload: Option<Payload>,
+    ) -> Result<Answer, StateFailure> {
+        let contradictory = self.vacuous(state, derivation, point, &outcome)?;
+        Ok(Answer {
+            goal,
+            outcome,
+            contradictory,
+            payload,
+            order: self.next_order(),
+        })
     }
 
     /// Answers a postcondition record at one exit [REL-6].
@@ -543,14 +700,20 @@ impl<'c> Walk<'c> {
         let answer = match contracts::exit_goal(self, state, point, record, value)? {
             Ok(None) => ExitAnswer::NotSelected { point },
             Ok(Some(formed)) => {
-                let judged = derivation.judge(state, point, &formed.goal)?;
+                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+                    self.stops.insert(record, Unsupported::RangeClause);
+                    return Ok(());
+                };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
+                let contradictory = self.vacuous(state, derivation, point, &judged.outcome)?;
                 ExitAnswer::Judged {
                     point,
                     answer: Box::new(Answer {
                         goal: formed.goal,
                         outcome: judged.outcome,
+                        contradictory,
                         payload,
+                        order: self.next_order(),
                     }),
                 }
             }
@@ -563,6 +726,23 @@ impl<'c> Walk<'c> {
             exits.push(answer);
         }
         Ok(())
+    }
+
+    /// Whether a goal with `outcome` at `point` is proved in a contradictory
+    /// state [STATE-1], where every goal is proved, where the walk is asked
+    /// ([`Vacuity`]); a goal not proved is not, and is not asked about.
+    fn vacuous(
+        &self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        outcome: &Outcome,
+    ) -> Result<Option<bool>, StateFailure> {
+        Ok(match (self.context.vacuity, outcome) {
+            (Vacuity::Unasked, _) => None,
+            (Vacuity::Asked, Outcome::Proved) => Some(derivation.contradictory(state, point)?),
+            (Vacuity::Asked, _) => Some(false),
+        })
     }
 
     /// Lists `record` as unanswered for `why`.
@@ -582,40 +762,30 @@ impl<'c> Walk<'c> {
             .collect()
     }
 
-    /// Adds `facts` from `after` on, unless the state before the step at
-    /// `before` is contradictory [STATE-1].
-    pub(crate) fn publish(
-        state: &mut State<'_>,
-        derivation: &mut dyn Derivation,
-        before: Point,
-        after: Point,
-        facts: Vec<Fact>,
-    ) -> Result<(), StateFailure> {
-        if facts.is_empty() || derivation.contradictory(state, before)? {
-            return Ok(());
-        }
+    /// Adds `facts` from `after` on [STATE-2]. Only an operation row asks
+    /// whether its point is contradictory first ([`Self::define`]).
+    pub(crate) fn publish(state: &mut State<'_>, after: Point, facts: Vec<Fact>) {
         for fact in facts {
             state.add(after, fact);
         }
-        Ok(())
     }
 
-    /// Adds `facts` on `edge`, unless the state at `before` is
-    /// contradictory.
-    pub(crate) fn publish_on_edge(
-        state: &mut State<'_>,
-        derivation: &mut dyn Derivation,
-        before: Point,
-        edge: EdgeId,
-        facts: Vec<Fact>,
-    ) -> Result<(), StateFailure> {
-        if facts.is_empty() || derivation.contradictory(state, before)? {
-            return Ok(());
-        }
+    /// Adds `facts` on `edge` [STATE-2].
+    pub(crate) fn publish_on_edge(state: &mut State<'_>, edge: EdgeId, facts: Vec<Fact>) -> Result<(), StateFailure> {
         for fact in facts {
             state.add_on_edge(edge, fact)?;
         }
         Ok(())
+    }
+
+    /// Whether an operation row publishes nothing at `point`, whose facts the
+    /// theory step finds contradictory with no branch split [OP-17, OP-18].
+    fn row_silent(
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+    ) -> Result<bool, StateFailure> {
+        derivation.contradictory_with_no_split(state, point)
     }
 
     /// The result facts of one operation row, published where its domain is
@@ -720,7 +890,10 @@ impl<'c> Walk<'c> {
             }
             _ => return Ok(()),
         };
-        Self::publish(state, derivation, point, after, facts)
+        if !facts.is_empty() && !Self::row_silent(state, derivation, point)? {
+            Self::publish(state, after, facts);
+        }
+        Ok(())
     }
 
     /// Keeps the intervals of the checked row's operands `arguments` before
@@ -739,16 +912,21 @@ impl<'c> Walk<'c> {
             intervals.push(derivation.interval(state, point, operand)?);
         }
         let result = state.class(result)?;
-        self.checked
-            .entry(result)
-            .and_modify(|hulls| {
+        let silent = Self::row_silent(state, derivation, point)?;
+        let kept = self.checked.entry(result).or_insert(None);
+        if silent {
+            return Ok(());
+        }
+        match kept {
+            Some(hulls) => {
                 for (hull, interval) in hulls.iter_mut().zip(&intervals) {
                     *hull = hull
                         .zip(*interval)
                         .map(|(hull, interval)| (hull.0.min(interval.0), hull.1.max(interval.1)));
                 }
-            })
-            .or_insert(intervals);
+            }
+            None => *kept = Some(intervals),
+        }
         Ok(())
     }
 
@@ -788,7 +966,7 @@ impl<'c> Walk<'c> {
                 drafts: Vec::new(),
             },
         )?;
-        Ok(outcome == Outcome::Proved)
+        Ok(outcome == Some(Outcome::Proved))
     }
 
     /// The sources, each record of this block's kinds answered or listed.

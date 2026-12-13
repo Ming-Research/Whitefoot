@@ -1,7 +1,9 @@
-//! A stand-in, for the compiler's tests alone, for the fact sources the
-//! derivation's probes and the certificate comparison need. The fact
-//! sources, once #796 answers them by the one derivation, and #474's local
-//! invariant facts replace it, and it is deleted when both have merged.
+//! A stand-in, for the compiler's tests alone, for the facts the
+//! certificate comparison and the redundancy judgments' tests need. The
+//! fact sources (`sources`) give these facts by the one derivation, and the
+//! derivation's own tests walk them; the comparison and the redundancy
+//! tests read the stand-in until they read the fact sources' walk, and it
+//! is deleted then.
 //!
 //! It walks one function in program order and gives four kinds of fact:
 //! each requirement of the function at its entry, over the parameters'
@@ -28,8 +30,7 @@
 use super::certificate::recording::{NotPosed, Records};
 use super::certificate::{self, Target};
 use super::derive::problem::integer_range;
-use super::derive::search::Work;
-use super::derive::{Outcome, Shortcuts, add, judge_with};
+use super::derive::{Outcome, Shortcuts, judge_with};
 use super::redundancy::EdgeRelations;
 use super::relation::recording::{FormationRecord, Site};
 use super::relation::{Exact, Formed, Read, Relation, Sum, Written, compare};
@@ -74,10 +75,6 @@ pub(crate) struct Walked {
     pub(crate) certified: Vec<Certified>,
     /// The facts the lenient mode skipped.
     pub(crate) skipped: usize,
-    /// The derivation's work over the walk, the joins' bounds included.
-    pub(crate) work: Work,
-    /// The joins' share of it.
-    pub(crate) joins: Work,
 }
 
 /// Walks `form`, the analysis phase of `function`, in the strict mode with
@@ -135,8 +132,6 @@ pub(crate) fn try_walk_with(
         invariants: Vec::new(),
         certified: Vec::new(),
         skipped: 0,
-        work: Work::default(),
-        joins: Work::default(),
     };
     let entry = Point {
         block: blocks[0],
@@ -180,7 +175,6 @@ pub(crate) fn try_walk_with(
                         relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact()))?,
                     ]);
                     let judgment = judge_with(state, point, &[], &domain, shortcuts)?;
-                    walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         let fact = relation(&Sum::term(result), Written::Equal, &sum)?;
                         state.add(after, Fact::Relation(fact));
@@ -195,7 +189,6 @@ pub(crate) fn try_walk_with(
                     let steps = sources.certificates.steps(&proof.node_path, sources.relations);
                     if matches!(&steps, Ok(steps) if steps.is_empty()) {
                         let judgment = judge_with(state, point, &[], &goal, shortcuts)?;
-                        walked.work = add(walked.work, judgment.work);
                         if judgment.outcome == Outcome::Proved {
                             state.add(after, Fact::Relation(goal));
                         }
@@ -239,8 +232,6 @@ pub(crate) fn try_walk_with(
             }
         }
     }
-    walked.joins = state.join_work();
-    walked.work = add(walked.work, walked.joins);
     Ok(walked)
 }
 

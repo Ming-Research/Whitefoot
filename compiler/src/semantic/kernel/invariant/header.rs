@@ -26,7 +26,7 @@ use super::super::relation::{Formed as FormedRelation, Read};
 use super::super::sources::contracts::Binder;
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{self, DraftKind, Formed, RecordKind};
-use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
+use super::super::sources::{Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::Fact;
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
@@ -231,17 +231,17 @@ fn judge_input(
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
-            proved &= outcome == Outcome::Proved;
+            proved &= outcome == Some(Outcome::Proved);
             continue;
         };
-        let judged = derivation.judge(state, point, &formed.goal)?;
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            walk.stop(record, Unsupported::RangeClause);
+            proved = false;
+            continue;
+        };
         let payload = payloads::payload(walk, state, point, &formed, &judged)?;
         proved &= judged.outcome == Outcome::Proved;
-        let answer = Answer {
-            goal: formed.goal,
-            outcome: judged.outcome,
-            payload,
-        };
+        let answer = walk.answer(state, derivation, point, formed.goal, judged.outcome, payload)?;
         let Some(slot) = walk.sources.answers.get_mut(record as usize) else {
             return Err(StateFailure(format!("record {record} is not the function's")));
         };
@@ -296,7 +296,7 @@ pub(crate) fn base(
                 }),
             }
         }
-        Walk::publish(state, derivation, at, at, facts)?;
+        Walk::publish(state, at, facts);
     }
     walk.batches.insert(header.index(), batch);
     Ok(())

@@ -2,22 +2,27 @@
 //! (`spec/next/`), built beside the active checker, which stays the
 //! acceptance path until one merge makes the new specification active.
 //!
-//! Until the new checker reads them, the compiler's own tests are the only
-//! consumer of much of these blocks; the relation formation also judges a
-//! unit under the draft's rules [`crate::RuleSet::Draft`].
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's blocks have no consumer outside the compiler's tests until the checker that reads them is built"
-    )
-)]
+//! Under the draft's rules [`crate::RuleSet::Draft`] the relation formation
+//! judges a unit and the new checker's answers decide the records it
+//! answers.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "certificates are judged beside the active checker, and only the compiler's tests read their verdicts; the checker records them as written")
+)]
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the overlap permission is judged beside the active checker, and only compiler tests read it")
+)]
 pub(crate) mod permission;
 pub(crate) mod property;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the redundancy judgments and the request that deletes redundant source are reached only by the compiler's tests until the new checker reports redundant rejections")
+)]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
 pub(crate) mod sources;

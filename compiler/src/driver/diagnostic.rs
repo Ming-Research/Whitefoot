@@ -37,7 +37,7 @@ use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
     CallRequirementDisposition, CanonicalIssue, ContractShapeIssue, DeclarationClass,
-    DeclarationConflict, DeclarationDomain, DeclarationOrigin, ExpectedTerminals, GraphIssue,
+    DeclarationConflict, DerivedDisposition, DeclarationDomain, DeclarationOrigin, ExpectedTerminals, GraphIssue,
     GraphIssueKind, LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation,
     NonExhaustiveMatchSite, PostconditionProofDisposition, RelationPlace, RelationRefusal,
     ReservedDeclarationRole, ReservedNameClass, ResolutionIssue, ResolutionIssueKind,
@@ -1096,10 +1096,11 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 
 /// The kinds of [`rejection_kinds`] that only the draft's rules print
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
-/// alone asks for, a relation not formed [REL-5] and a relation instance not
-/// derived [REL-6].
+/// alone asks for, a relation not formed [REL-5], a relation instance not
+/// derived [REL-6] and a goal of the new checker's not derived [OP-17, OP-4,
+/// REF-4].
 #[cfg(test)]
-pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation"];
+pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation", "UnprovedObligation"];
 
 /// Every reason a relation is not formed [REL-5], as its payload prints it.
 #[cfg(test)]
@@ -1143,6 +1144,7 @@ macro_rules! variant_names {
 variant_names! {
     CallRequirementDisposition { Refuted, Unproved }
     ContractShapeIssue { MissingClause }
+    DerivedDisposition { Refuted, Unproved, OverAtoms, OverInstances }
     DeclarationClass {
         Function, FunctionParameter, NamedConst, ConstGeneric, Value, GenericType, NominalType,
         StructConstructor, EnumVariant, BuiltinBound, Interface, Binding, Label, Invariant,
@@ -1369,6 +1371,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidTypeInvariant { reason, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
     RelationNotFormed { place, condition, reason, form: source, mechanical_fix };
+    UnprovedObligation { obligation: source, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
     UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
     UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };

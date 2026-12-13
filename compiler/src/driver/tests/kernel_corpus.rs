@@ -21,6 +21,8 @@ use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Rec
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
 use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
 use crate::semantic::kernel::permission::{Accumulation, Apart, Disposition, Overlapping, Verdict};
+use crate::semantic::kernel::sources::obligations::RecordKind;
+use crate::semantic::kernel::sources::{ExitAnswer, Slot};
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
 use crate::semantic::tests::kernel_derive::redundancy::{Judged, judge_forms};
 
@@ -45,33 +47,36 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
-        over_cases(&cases, |path| {
-            let properties = Properties::start();
-            let relations = Relations::start();
-            let states = States::with_sources_and_forms();
-            let permissions = Permissions::start();
-            let certificates = Certificates::start();
-            let refusal = check_case(path);
-            let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
-            let certificates = certificates.finish();
-            let (states, kept) = states.finish();
-            // Judged once every recording has finished, so that forming the
-            // kept forms' states again records nothing.
-            let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
-            (refusal, properties, relations, states, permissions, redundancy)
-        })
-        .into_iter()
-        .map(|(case, (refusal, properties, relations, states, permissions, redundancy))| CaseRecords {
-            case,
-            refusal,
-            properties,
-            relations,
-            states,
-            permissions,
-            redundancy,
-        })
-        .collect()
+        over_cases(&cases, case_records)
+            .into_iter()
+            .map(|(_, records)| records)
+            .collect()
     })
+}
+
+/// One case checked with the new checker's recordings on.
+fn case_records(path: &Path) -> CaseRecords {
+    let properties = Properties::start();
+    let relations = Relations::start();
+    let states = States::with_sources_and_forms();
+    let permissions = Permissions::start();
+    let certificates = Certificates::start();
+    let refusal = check_case(path);
+    let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
+    let certificates = certificates.finish();
+    let (states, kept) = states.finish();
+    // Judged once every recording has finished, so that forming the kept
+    // forms' states again records nothing.
+    let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
+    CaseRecords {
+        case: path.to_path_buf(),
+        refusal,
+        properties,
+        relations,
+        states,
+        permissions,
+        redundancy,
+    }
 }
 
 /// [STATE-1] the state answers for every form: for every function of every
@@ -135,10 +140,10 @@ fn case_name(case: &CaseRecords) -> &str {
 /// [DER-1, STATE-4, OP-18] the one derivation runs over every function of
 /// the corpus: for every function whose state forms, every join's bounds,
 /// whether each block's entry state is contradictory, the interval of each
-/// integer operand of each operation row at its instruction, each local
-/// invariant's outcome and each postcondition's outcome at each return are
-/// computed with no internal failure, and a second judgment on a state formed
-/// again gives the same. Each obligation is judged with the shortcut on, and
+/// integer operand of each operation row at its instruction and each local
+/// invariant's outcome are computed with no internal failure, and a second
+/// judgment on a state formed again gives the same. The fact sources' goals
+/// are judged in [`the_sources_answer_every_record_of_the_corpus`]. Each obligation is judged with the shortcut on, and
 /// the whole problem's search judges each of its answers again, so a
 /// shortcut proving what the derivation does not is an internal failure; the
 /// count of its answers is printed.
@@ -148,8 +153,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
     let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
     let (mut intervals, mut bounded) = (0_usize, 0_usize);
     let mut outcomes = std::collections::BTreeMap::<&str, usize>::new();
-    let mut ensured = std::collections::BTreeMap::<&str, usize>::new();
-    let (mut clauses, mut posed_clauses, mut shortcut) = (0_usize, 0_usize, 0_usize);
+    let mut shortcut = 0_usize;
     for case in corpus() {
         for record in &case.states {
             if record.outcome.is_err() {
@@ -172,15 +176,6 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
                         let kind = posed.outcome.as_ref().map_or("not posed", outcome_name);
                         *outcomes.entry(kind).or_default() += 1;
                     }
-                    for clause in &summary.postconditions {
-                        clauses += 1;
-                        if clause.posed {
-                            posed_clauses += 1;
-                        }
-                        for outcome in &clause.outcomes {
-                            *ensured.entry(outcome_name(outcome)).or_default() += 1;
-                        }
-                    }
                 }
                 Err(failure) => failures.push(format!("{}\t{}\t{}", case_name(case), record.function, failure.0)),
             }
@@ -188,7 +183,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {posed_clauses} of {clauses} postconditions posed, at the returns {ensured:?}, {shortcut} judgments proved by the shortcut"
+        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {shortcut} judgments proved by the shortcut"
     );
     assert!(
         failures.is_empty(),
@@ -197,10 +192,6 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
         failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
     );
     assert!(functions > 3000 && joins > 0 && bounds > 0 && intervals > 0, "the corpus reaches the derivation");
-    assert!(
-        posed_clauses > 0 && !ensured.is_empty(),
-        "postconditions are posed at returns: {posed_clauses} of {clauses}"
-    );
 }
 
 const fn outcome_name(outcome: &Outcome) -> &'static str {
@@ -212,34 +203,118 @@ const fn outcome_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-/// [DER-1, PRF-1] the new derivation proves no local invariant or
-/// postcondition the active checker refutes. A case the active checker
-/// refuses at a local invariant, naming it as refuted, has no function whose
-/// state is not contradictory there and whose invariant of that name the new
-/// derivation proves, or, for an invariant with a certificate, whose
-/// certificate holds on the stand-in's facts. A case it refuses at a postcondition as refuted [FN-9] has no
-/// function it names whose posed clause the new derivation proves at every
-/// return whose state is not contradictory. Call requirements are not
-/// posed: their arguments enter with the call-site contract.
-#[test]
-fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
-    let (mut invariants, mut postconditions) = (0_usize, 0_usize);
-    let mut proved = Vec::new();
-    for case in corpus() {
-        let Some(refusal) = case.refusal.as_deref() else {
+/// Each kind of the fact sources' records the refuted cross-check claims,
+/// with a case the active checker refuses as refuted at a record of it.
+const REFUTED_CASES: [(RecordKind, &str); 6] = [
+    (RecordKind::Bounds, "op4-neg-segments-index-past-count"),
+    (RecordKind::IntegerDomain, "op2-neg-exact-negation-minimum"),
+    (RecordKind::ConversionDomain, "op6-neg-inexact-constant"),
+    (RecordKind::RangeFormation(0), "view2-neg-reversed-relative-range"),
+    (RecordKind::CallRequirement, "reject-syshost-copybytes-start-after-end"),
+    (RecordKind::Postcondition, "fn9-neg-take-does-not-preserve-length"),
+];
+
+/// One record of the fact sources' kinds that the active checker reports
+/// as refuted for a function of a case.
+struct RefutedRecord {
+    kind: RecordKind,
+    /// Whether the new checker proves it in a state that is not
+    /// contradictory, every exit's for a postcondition.
+    proved: bool,
+    /// The case, function and record, for a failure.
+    line: String,
+}
+
+/// Each record of `case` the active checker rejects a function at as
+/// refuted, of a kind the fact sources answer, with the new checker's
+/// answer to it through its one path (`sources::judged`).
+fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
+    let mut refuted = Vec::new();
+    for record in &case.states {
+        let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
             continue;
         };
-        if !refusal.to_lowercase().contains("refuted") {
-            continue;
+        if let Some((index, kind)) = &active.refused
+            && kind.to_lowercase().contains("refuted")
+            && let (Some(slot), Some(record_kind)) = (judged.sources.answers.get(*index), judged.kinds.get(*index))
+            && *record_kind != RecordKind::Other
+        {
+            refuted.push(RefutedRecord {
+                kind: *record_kind,
+                proved: proved_by_the_new(slot) == Some(true),
+                line: format!(
+                    "{}\t{}\t{:?}\t{kind}",
+                    case_name(case),
+                    record.function,
+                    judged.sources.keys.get(*index)
+                ),
+            });
         }
-        let at_invariant = refusal.contains("INV-1") || refusal.contains("PRF-1");
-        let at_postcondition = refusal.contains("FN-9");
+    }
+    refuted
+}
+
+/// The new checker's outcome for one record: proved, at a point whose
+/// state is not contradictory, or not; a postcondition's at every exit that
+/// owes it, a loop header invariant's at every input. `None` for a record
+/// it did not answer.
+fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    match slot {
+        Slot::One(answer) => Some(answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
+        Slot::Exits(exits) => {
+            let judged = exits
+                .iter()
+                .filter_map(|exit| match exit {
+                    ExitAnswer::Judged { answer, .. } => Some(answer),
+                    ExitAnswer::NotSelected { .. } => None,
+                })
+                .collect::<Vec<_>>();
+            Some(!judged.is_empty() && judged.iter().all(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)))
+        }
+        Slot::Inputs(inputs) => Some(
+            !inputs.is_empty()
+                && inputs
+                    .iter()
+                    .all(|(_, answer)| answer.outcome == Outcome::Proved && answer.contradictory == Some(false)),
+        ),
+        Slot::Unanswered | Slot::Other => None,
+    }
+}
+
+/// A kind's name, its conjunct apart.
+fn kind_name(kind: RecordKind) -> String {
+    match kind {
+        RecordKind::RangeFormation(_) => "RangeFormation".to_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// [DER-1, PRF-1] the new checker proves no obligation the active checker
+/// refutes. A case the active checker refuses at a local invariant, naming
+/// it as refuted, has no function whose state is not contradictory there and
+/// whose invariant of that name the new derivation proves, or, for an
+/// invariant with a certificate, whose certificate holds on the stand-in's
+/// facts. A function the
+/// active checker rejects at a record of the fact sources' kinds, as
+/// refuted, has that record not proved by the new checker's one path
+/// (`sources::judged`) in a state that is not contradictory, every exit's
+/// for a postcondition. Each kind [`REFUTED_CASES`] names has such a record
+/// in the corpus. The records on which the two checkers differ otherwise are
+/// printed, both ways, with no verdict.
+#[test]
+fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
+    let mut invariants = 0_usize;
+    let mut refuted = std::collections::BTreeMap::<String, usize>::new();
+    let mut proved = Vec::new();
+    let mut only_active = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut only_new = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for case in corpus() {
+        let refusal = case.refusal.as_deref().unwrap_or_default();
+        let at_invariant =
+            refusal.to_lowercase().contains("refuted") && (refusal.contains("INV-1") || refusal.contains("PRF-1"));
         invariants += usize::from(at_invariant);
         for record in &case.states {
-            let Ok(summary) = &record.derivation else {
-                continue;
-            };
-            if at_invariant {
+            if at_invariant && let Ok(summary) = &record.derivation {
                 for posed in &summary.invariants {
                     let holds = if posed.certificate {
                         summary
@@ -254,33 +329,90 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
                     }
                 }
             }
-            if at_postcondition && refusal.contains(record.function.as_str()) {
-                postconditions += 1;
-                for (index, clause) in summary.postconditions.iter().enumerate() {
-                    if clause.posed
-                        && !clause.outcomes.is_empty()
-                        && clause.outcomes.iter().all(|outcome| *outcome == Outcome::Proved)
-                    {
-                        proved.push(format!(
-                            "{}\t{}\tpostcondition {index}\t{refusal}",
-                            case_name(case),
-                            record.function
-                        ));
-                    }
+            let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
+                continue;
+            };
+            for (index, discharged) in active.discharged.iter().enumerate() {
+                let (Some(discharged), Some(slot), Some(kind)) =
+                    (discharged, judged.sources.answers.get(index), judged.kinds.get(index))
+                else {
+                    continue;
+                };
+                let Some(new) = proved_by_the_new(slot) else {
+                    continue;
+                };
+                let line = || format!("{}\t{}\t{:?}", case_name(case), record.function, judged.sources.keys.get(index));
+                match (discharged, new) {
+                    (true, false) => only_active.entry(kind_name(*kind)).or_default().push(line()),
+                    (false, true) => only_new.entry(kind_name(*kind)).or_default().push(line()),
+                    _ => {}
                 }
             }
         }
     }
+    for case in corpus() {
+        for record in refuted_records(case) {
+            *refuted.entry(kind_name(record.kind)).or_default() += 1;
+            if record.proved {
+                proved.push(record.line);
+            }
+        }
+    }
+    for (direction, differences) in [
+        ("discharged by the active checker and not proved by the new", &only_active),
+        ("proved by the new checker and not discharged by the active", &only_new),
+    ] {
+        for (kind, lines) in differences {
+            eprintln!("{kind}: {} records {direction}, the first 20:", lines.len());
+            for line in lines.iter().take(20) {
+                eprintln!("  {line}");
+            }
+        }
+    }
+    eprintln!("refuted records by kind: {refuted:?}; cases refused at a refuted local invariant: {invariants}");
     assert!(
         proved.is_empty(),
         "{} obligations the active checker refutes are proved:\n{}",
         proved.len(),
         proved.join("\n")
     );
+    let missing = REFUTED_CASES
+        .iter()
+        .map(|(kind, _)| kind_name(*kind))
+        .filter(|kind| !refuted.contains_key(kind))
+        .collect::<Vec<_>>();
     assert!(
-        invariants > 0 && postconditions > 0,
-        "the corpus has cases refused at a refuted local invariant ({invariants}) and functions refused at a refuted postcondition ({postconditions})"
+        invariants > 0 && missing.is_empty(),
+        "the corpus has cases refused at a refuted local invariant ({invariants}) and refuted records of each claimed kind: {refuted:?}, none of {missing:?}"
     );
+}
+
+/// [DER-1] the cross-check above on the cases [`REFUTED_CASES`] names,
+/// with no corpus walk: each case is refused as refuted at a record of its
+/// kind, and the new checker proves no record the active checker refutes
+/// there.
+#[test]
+fn the_new_checker_proves_no_refuted_record_of_the_named_cases() {
+    let mut failures = Vec::new();
+    for (kind, id) in REFUTED_CASES {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the compiler package lives directly under the repository root")
+            .join("tests/conformance/cases")
+            .join(format!("{id}.wf"));
+        let case = case_records(&path);
+        let refuted = refuted_records(&case);
+        if !refuted.iter().any(|record| kind_name(record.kind) == kind_name(kind)) {
+            failures.push(format!(
+                "{id}: no record of kind {} refuted; refusal {:?}; refuted {:?}",
+                kind_name(kind),
+                case.refusal,
+                refuted.iter().map(|record| &record.line).collect::<Vec<_>>()
+            ));
+        }
+        failures.extend(refuted.into_iter().filter(|record| record.proved).map(|record| format!("{id}: proved {}", record.line)));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// What one case that writes a certificate step recorded.
@@ -581,17 +713,20 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
     assert!(judged > 0, "the corpus judges certificates");
 }
 
-/// [STATE-2] the fact sources answer for every form: for every function of
-/// every conformance case, under a derivation that gives each value its
-/// type's range and judges every goal proved, and again under one that
-/// judges every goal open, the walk forms with no state failure; every
-/// record of the kinds it answers is answered, a postcondition's once per
-/// exit and a loop header invariant's at its base input, or listed as an
-/// unsupported stop with why; it forms no goal with no record outside the
-/// draft-only table; no two obligations share a key; and every fact names
-/// only interned values and compares only integers. Invariant records are
-/// among those answered, and carried invariants among the draft-only goals
-/// [INV-2].
+/// [STATE-2, DER-1] the fact sources answer for every form: for every
+/// function of every conformance case, under a derivation that gives each
+/// value its type's range and judges every goal proved, again under one that
+/// judges every goal open, and judged by the one derivation through the new
+/// checker's one path, twice on a state formed again with the same answers,
+/// the walk forms with no state failure; every record of the kinds it
+/// answers is answered, a postcondition's once per exit and a loop header
+/// invariant's at its base input, or listed as an unsupported stop with
+/// why; it forms no goal with no record outside the draft-only table; no two
+/// obligations share a key; and every fact names only interned values and
+/// compares only integers. Invariant records are among those answered, and
+/// carried invariants among the draft-only goals [INV-2]. The one
+/// derivation's outcomes are printed by kind, and it answers postconditions
+/// at exits.
 #[test]
 fn the_sources_answer_every_record_of_the_corpus() {
     let mut runs = 0_usize;
@@ -601,10 +736,35 @@ fn the_sources_answer_every_record_of_the_corpus() {
     let mut carried = 0_usize;
     let mut unformed = 0_usize;
     let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
+    let mut judged_outcomes = std::collections::BTreeMap::<(String, &str), usize>::new();
     let mut defects = Vec::new();
     for case in corpus() {
         let name = case_name(case);
         for record in &case.states {
+            if let Some(Ok(judged)) = &record.judged {
+                for (slot, kind) in judged.sources.answers.iter().zip(&judged.kinds) {
+                    let answers = match slot {
+                        Slot::One(answer) => vec![answer.as_ref()],
+                        Slot::Exits(exits) => exits
+                            .iter()
+                            .filter_map(|exit| match exit {
+                                ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
+                                ExitAnswer::NotSelected { .. } => None,
+                            })
+                            .collect(),
+                        Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
+                        Slot::Unanswered | Slot::Other => Vec::new(),
+                    };
+                    for answer in answers {
+                        let outcome = if answer.contradictory == Some(true) {
+                            "proved in a contradictory state"
+                        } else {
+                            outcome_name(&answer.outcome)
+                        };
+                        *judged_outcomes.entry((kind_name(*kind), outcome)).or_default() += 1;
+                    }
+                }
+            }
             for run in &record.sources {
                 runs += 1;
                 match &run.audit {
@@ -620,11 +780,11 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             *unsupported.entry(kind).or_default() += 1;
                         }
                         for defect in &audit.defects {
-                            defects.push(format!("{name}\t{}\t{:?}\t{defect}", record.function, run.outcome));
+                            defects.push(format!("{name}\t{}\t{}\t{defect}", record.function, run.under));
                         }
                     }
                     Err(failure) => {
-                        defects.push(format!("{name}\t{}\t{:?}\t{}", record.function, run.outcome, failure.0));
+                        defects.push(format!("{name}\t{}\t{}\t{}", record.function, run.under, failure.0));
                     }
                 }
             }
@@ -632,6 +792,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     }
     defects.sort();
     defects.dedup();
+    eprintln!("the one derivation's outcomes over the corpus, by kind: {judged_outcomes:?}");
     let mut kinds = std::collections::BTreeMap::<String, (usize, &String)>::new();
     for defect in &defects {
         let kind = defect
@@ -655,12 +816,18 @@ fn the_sources_answer_every_record_of_the_corpus() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    assert!(runs > 6000, "the corpus reaches functions: {runs} runs");
+    assert!(runs > 9000, "the corpus reaches functions: {runs} runs");
     assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
     assert!(
         invariants > 0 && carried > 0,
         "{invariants} invariant records answered, {carried} carried invariants owed with no record"
     );
+    let at_exits = judged_outcomes
+        .iter()
+        .filter(|((kind, _), _)| kind == "Postcondition")
+        .map(|(_, count)| *count)
+        .sum::<usize>();
+    assert!(at_exits > 0, "the one derivation answers postconditions at exits: {judged_outcomes:?}");
 }
 
 /// The kind of a permission's verdict, for counting.
