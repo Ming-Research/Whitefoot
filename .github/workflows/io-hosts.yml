@@ -301,6 +301,13 @@ jobs:
         run: |
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
+      # The first rustc call would otherwise install the pinned nightly while
+      # the job times its host inventory. Keep the download in setup.
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        timeout-minutes: 5
+        run: rustup show active-toolchain
+
       - name: Install the pinned llvm-mingw
         id: windows-llvm-mingw
         timeout-minutes: 8
