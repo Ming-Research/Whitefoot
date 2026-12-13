@@ -77,21 +77,16 @@ A Windows budget raise the owner approves adds 10 s to the stage over its budget
 - replaced: Recomputing one and a quarter times the slowest run at each raise was on main; the owner changed it, because a fixed step keeps every raise small and alike, while the recomputed margin grows with every slower run it absorbs.
 
 ### decision fast-builds-are-incremental
-Fast checks reuse incremental Rust builds locally and on GitHub, while the full gate builds from scratch.
+Fast checks reuse incremental Rust builds on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
-### decision fast-checks-overflow-to-hosted-machines
-Fast checks prefer the local machine with GitHub as overflow, except that proof and a static check requested with it always use GitHub.
-- replaced: Hosted checks rebuilt from scratch and only proof always ran there. The owner chose shared builds on main to free local runners while longer checks run on GitHub.
+### decision fast-checks-use-hosted-runners
+GitHub hosts all fast checks, including named tests, runtime, static checks and proof.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
 ### decision fast-builds-reuse-mains-cache
-The fast workflow builds only the test programs that hold the named tests, with no ThinLTO of the crate, and on the 14900K at one path shared with main's copy, with rustc's cache.
+The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
-
-### decision fast-state-seeds-are-clones
-A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
-- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-checks-never-run-a-whole-walk
 The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.

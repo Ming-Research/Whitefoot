@@ -336,9 +336,9 @@ program execution.
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
   on GitHub's machine and, where one fails, listing each Lean error's file,
   line and column) when named; a request names the commit to check, so an
-  earlier commit of a branch is checked by a request of its own. It keeps each
-  work's build on the 14900K, and
-  `fast-state.yml` keeps main's build there after each push to `main`. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
+  earlier commit of a branch is checked by a request of its own. GitHub restores
+  separate test and lint builds that `fast-state.yml` saves on each push to `main`.
+  Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML (`.github/junit.py`); each file's header says how.

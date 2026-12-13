@@ -74,11 +74,7 @@ expected = ["tests/conformance/manifest.jsonl"]
 # check `proof` only when they are named as checks. A check is a job of
 # fast.yml by the check's name.
 workflow = "fast.yml"
-# Prefer the machine that holds the work's own incremental test build.
-# When it has no idle runner, GitHub can restore main's test or lint build.
-# Proof always runs on GitHub. A static check requested with it runs there
-# too, leaving local runners free while the two checks run together.
-runners = ["14900k", "github"]
+runners = ["github"]
 checks = ["static", "runtime", "proof"]
 # The tests run under libtest, as the gate runs them, which cannot stop one
 # test; so the workflow takes no limit for one test. It does ask libtest for each
@@ -88,14 +84,9 @@ test_stop_input = ""
 # workflow stops the tests when they are used up and says which it stopped and
 # which it did not start.
 budget_input = "budget_seconds"
-# The input that takes the number of the work the run is for, whose own build
-# the workflow keeps on the 14900K; a run on GitHub's machines keeps none and
-# does not read it.
-work_input = "work"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), on either machine; on GitHub's machines
-# that time holds the build from a fresh checkout too.
+# (`tests_job_minutes` in fast.yml), including the build.
 too_long = "25m"
 
 [ci.full]
