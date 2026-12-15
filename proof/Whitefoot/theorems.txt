@@ -205,8 +205,14 @@ EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 ScopeExitStepAgrees L4 open
 OwedStepAgrees L4 open
 
-# #819 OwnProofs/Calls.lean, block F's part 1
-OtherStepsAgree L4 proved otherStepsAgree
+# #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
+# and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
+# statement about the step of a strand that joins
+OtherStepsAgree L4 open
+
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
+StartStepAgrees L4 open
+JoinStepAgrees L4 open
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow

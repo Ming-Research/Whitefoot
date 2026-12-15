@@ -905,7 +905,8 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
     have h := targets_resolved (b := c.body) (node := node) hg hp l hl
     cases l <;> exact h
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
-  | read | test | branch | ret | share | scopeExit | storeRef => simp [evAccesses]
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne =>
+    simp [evAccesses]
 
 end
 
@@ -2045,12 +2046,13 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
   · simp [Entries, Machine.start, Store.root?]
   · simp [Ready, Machine.start, Store.root?]
 
-private theorem valid_reached (wf : ReachableWellFormed) (row : RowEventsAgree) (frames : R.ReachableFrames)
+private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableWellFormed)
+    (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by
   refine reaches_invariant (Valid R) (valid_start R) ?_ hr.2.2.1
   intro y y' s hy ih step
   have reached : R.Reached y := ⟨hr.1, hr.2.1, hy, hr.2.2.2⟩
-  obtain ⟨x, hsts, mode, _⟩ := reached_shape hr.1 hy
+  obtain ⟨x, hsts, mode, _⟩ := reached_shape hseq hr.1 hy
   obtain ⟨z, e, hss⟩ := stepBy_next step
   have eq : y' = commit z e := by
     unfold stepBy at step
@@ -2112,15 +2114,15 @@ accounts for every exiting owner, including at an entry return or when
 the input order does not let the control commit. -/
 theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.ScopeAndReturn := by
-  intro wf row _ frames _ _ graph m premises st f fn j runs store evs ctl result
+  intro hseq wf row _ frames _ _ graph m premises st f fn j runs store evs ctl result
   have hr := Realized.reached_of_premises premises
   obtain ⟨_, ⟨s, run⟩, hn⟩ := runs
-  obtain ⟨x, hsts, _, _⟩ := reached_shape hr.1 hr.2.2.1
+  obtain ⟨x, hsts, _, _⟩ := reached_shape hseq hr.1 hr.2.2.1
   have eq := RunShape.strand_eq hsts run.2.2.1
   subst x
   have hg := Bool.and_eq_true_iff.mp graph
   have tails := (Bool.and_eq_true_iff.mp hg.1).2
-  have stack := (valid_reached wf row frames tails hr run.2.1 st hsts).2.2
+  have stack := (valid_reached hseq wf row frames tails hr run.2.1 st hsts).2.2
   obtain ⟨b, node, a, facts⟩ := row_facts row frames tails hr run hn stack result
   constructor
   · intro ends rel n he

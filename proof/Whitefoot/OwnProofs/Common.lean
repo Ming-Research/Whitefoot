@@ -1,18 +1,22 @@
 import Whitefoot.OwnStatements
 import Whitefoot.Determinism
+import Whitefoot.OwnProofs.NodeAcceptance
 
 /-!
 # What the proofs of part L4 share
 
 Lemmas each block of part L4's proofs reads: an invariant of every machine a
 run reaches, proved one step at a time from the start (`reaches_invariant`);
-the controls a realized step ends with (`Control.realizable`), the only ones
-`controlMatches` admits; the parts of a realized step (`stepRealizes_ok`);
-the step clause `RealizesProgram` gives at a running frame
-(`realizes_at`); and the analysis's state at a node (`Realized.stateAt_of`).
+the controls a realized step ends with (`Control.realizable`, and
+`Control.concurrent` for a start or a join), the only ones `controlMatches`
+admits; the parts of a realized step (`stepRealizes_ok`); the step clause
+`RealizesProgram` gives at a running frame (`realizes_at`, `joins_at`); and
+the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
-run reaches has one strand, in the mode that runs rows, each of whose frames
-is at a point of a node (`reached_shape`), and its store holds the program's
+run of a program that starts and joins no strand reaches has one strand, in
+the mode that runs rows, each of whose frames is at a point of a node
+(`reached_shape`); `OwnProofs/Strands.lean` gives the shape of every
+strand of any realized run (`reached_strands`). Its store holds the program's
 named constants where the store it started with does
 (`constantsHeld_reached`).
 -/
@@ -34,8 +38,9 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
 
-/-- Whether a control is one a realized step ends with: going on at a node,
-leaving scopes, a call, a return, or the creation of a shared object. -/
+/-- Whether a control is one a realized step of a program that starts and
+joins no strand ends with: going on at a node, leaving scopes, a call, a
+return, or the creation of a shared object. -/
 def Control.realizable : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
@@ -44,16 +49,25 @@ def Control.realizable : Control P → Bool
   | .create .shared .. => true
   | _ => false
 
+/-- Whether a control starts or joins a strand [WAIT-3]. -/
+def Control.concurrent : Control P → Bool
+  | .start .. => true
+  | .join _ => true
+  | .joinOne .. => true
+  | _ => false
+
 end
 
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- `controlMatches` admits only the controls a realized step ends with. -/
+/-- `controlMatches` admits only the controls a realized step ends with, and
+those that start or join a strand. -/
 theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
-    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) : ctl.realizable = true := by
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) :
+    (ctl.realizable || ctl.concurrent) = true := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
   obtain ⟨rels, ends⟩ := r
@@ -80,17 +94,87 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     exact ⟨c, st0, node, rfl, h.1, h.2⟩
 
 /-- A defined step that realizes its node ends with a control a realized step
-ends with. -/
-theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+ends with, or one that starts or joins a strand. -/
+theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
-    ctl.realizable = true := by
+    (ctl.realizable || ctl.concurrent) = true := by
   obtain ⟨c, st0, node, _, hacts, _⟩ := stepRealizes_ok h
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
   exact controlMatches_realizable hacts.2
+
+/-- The last of a list's elements is one of them. -/
+theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = some e) : e ∈ evs := by
+  induction evs with
+  | nil => simp at h
+  | cons x xs ih =>
+    cases xs with
+    | nil =>
+      simp at h
+      simp [h]
+    | cons y ys => exact List.mem_cons_of_mem x (ih h)
+
+/-- No node of a program that starts and joins no strand holds an event that
+does. -/
+theorem Program.sequential_node {prog : Program Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    (hseq : prog.sequential = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
+    ∀ e ∈ node.evs, e.concurrent = false := by
+  unfold Program.sequential at hseq
+  have h1 := List.all_eq_true.mp hseq b (List.mem_of_getElem? hb)
+  have h2 := List.all_eq_true.mp h1 node (List.mem_of_getElem? hn)
+  intro e he
+  cases hc : e.concurrent with
+  | false => rfl
+  | true =>
+    have hany : node.evs.any Ev.concurrent = true := List.any_eq_true.mpr ⟨e, he, hc⟩
+    rw [hany] at h2
+    cases h2
+
+/-- A control `controlMatches` admits that starts or joins a strand ends a
+node whose last event does. -/
+theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (hc : ctl.concurrent = true) :
+    ∃ e, evs.getLast? = some e ∧ e.concurrent = true := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h
+  obtain ⟨rels, ends⟩ := r
+  cases ctl <;> simp only [Control.concurrent] at hc
+  all_goals
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨_, h2⟩ := h
+    split at h2
+    · rename_i heq
+      exact ⟨_, heq, rfl⟩
+    · cases h2
+
+/-- A defined step that realizes its node, in a program that starts and joins
+no strand, ends with a control a realized step of such a program ends with. -/
+theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} (hseq : prog.sequential = true)
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    ctl.realizable = true := by
+  obtain ⟨c, st0, node, hn, hacts, _⟩ := stepRealizes_ok h
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  have hk := controlMatches_realizable hacts.2
+  cases hr : ctl.realizable with
+  | true => rfl
+  | false =>
+    cases hcon : ctl.concurrent with
+    | false => simp [hr, hcon] at hk
+    | true =>
+      obtain ⟨e, he, hce⟩ := controlMatches_concurrent hacts.2 hcon
+      obtain ⟨b, hb, _, hnd, _⟩ := nodeAt?_some hn
+      have := Program.sequential_node hseq hb hnd e (Ev.mem_of_getLast? he)
+      rw [hce] at this
+      cases this
 
 /-- The step clause of `RealizesProgram` at a running frame. -/
 theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
@@ -102,7 +186,20 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  exact hsteps m s st f hrun
+  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
+  exact ⟨fn, j, hn, hz⟩
+
+/-- A step of a running frame that joins every strand the frame started joins
+none a binding statement started (`joinsTakeUnboundStarts`). -/
+theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
+    joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
+  unfold RealizesProgram at hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, hj⟩ := hsteps m s st f hrun
+  exact hj
 
 /-! ## The shape of the machines of a realized run -/
 
@@ -131,7 +228,7 @@ def ControlGoesOn {P : Type} (nodeOf : P → Option (Nat × Nat)) : Control P �
 (`ControlGoesOn`). -/
 theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
-    {store : Store} {act : ActId} {ctl : Control P}
+    {store : Store} {act : ActId} {ctl : Control P} (hk : ctl.realizable = true)
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) : ControlGoesOn nodeOf ctl := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
@@ -176,8 +273,8 @@ theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
         simp only [Bool.and_eq_true] at h
         obtain ⟨_, h2⟩ := h
         split at h2 <;> simp_all
-    all_goals simp at h
-  all_goals simp at h
+    all_goals simp [Control.realizable] at hk
+  all_goals simp [Control.realizable] at hk
 
 section
 variable {P : Type}
@@ -394,15 +491,18 @@ theorem RunShape.strand_eq {P : Type} {m : Machine P} {x st : Strand P} {s : Str
   rw [hsts] at hmem
   simpa using hmem
 
-/-- Every machine a realized run reaches has one strand, in the mode that runs
-rows, each of whose frames is at a point of a node (`RunShape`): the run
-starts with the entry's one frame at node 0 of the entry function, a step it
-owes keeps them, and a realized row step ends with a control that goes on at
-points of nodes (`controlMatches_goesOn`), which starts, joins and overlaps
-no context and reaches no host or atomic statement. -/
+/-- Every machine a realized run of a program that starts and joins no strand
+(`Program.sequential`) reaches has one strand, in the mode that runs rows,
+each of whose frames is at a point of a node (`RunShape`): the run starts
+with the entry's one frame at node 0 of the entry function, a step it owes
+keeps them, and a realized row step of such a program ends with a control
+that goes on at points of nodes (`stepRealizes_realizable`,
+`controlMatches_goesOn`), which starts, joins and overlaps no context and
+reaches no host or atomic statement. -/
 theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+    {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
+    (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : RunShape nodeOf m := by
   refine reaches_invariant (RunShape nodeOf) ?_ ?_ hr
   · have hentry : nodeOf (Code.entry c) = some (0, 0) := by
@@ -449,7 +549,7 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
           obtain ⟨cx, s0, node, _, hacts, _⟩ := stepRealizes_ok hrz
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
-          have hgo := controlMatches_goesOn hacts.2
+          have hgo := controlMatches_goesOn (stepRealizes_realizable hseq hrz) hacts.2
           simp only [hfr, hex] at hss
           have hcallers : AtNodes nodeOf callers := fun g hg => hxf g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
           refine shape_applyControl (x := st) (st := { st with frames := f :: callers, steps := st.steps + 1 }) ?_

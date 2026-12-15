@@ -91,7 +91,16 @@ inductive Arg (Ty : Type) where
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
 - `transfer f n`: a guaranteed self-tail transfer to function `f`, whose `n`
-  parameters take the arguments its `call` with `tail` captured [FN-10]. -/
+  parameters take the arguments its `call` with `tail` captured [FN-10].
+- `start f args dest`: a starting call of function `f` starts a strand that
+  executes the call, each argument an owned operand moved or copied into it
+  [WAIT-3]; `dest` is the binding of a binding statement, which holds the
+  call's result from its join on.
+- `join`: the activation joins every strand it started by a whole statement,
+  as it leaves [WAIT-3].
+- `joinOne x`: the activation joins the strand whose result goes to the
+  binding `x`, where [WAIT-3] places that join; `x` holds the result from here
+  on. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -113,6 +122,9 @@ inductive Ev (Ty : Type) where
   | scopeExit (scopes : List (List String))
   | branch (p : RPlace Ty)
   | transfer (f n : Nat)
+  | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
+  | join
+  | joinOne (x : String)
 
 /-- A node of the structural graph: its events, its forward successors, the
 loop head its backedge returns to, if any, and, at a counted loop's head, the

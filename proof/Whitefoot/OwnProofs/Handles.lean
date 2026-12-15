@@ -394,17 +394,19 @@ private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) 
   unfold Machine.emit
   split <;> exact hb
 
-/-- Every prefix of a realized execution has the balance and the free
-predecessor property. Well-formedness supplies freshness at creation. -/
+/-- Every prefix of a realized execution of a program that starts and joins
+no strand has the balance and the free predecessor property.
+Well-formedness supplies freshness at creation. -/
 theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
   refine reaches_invariant ReleaseTrace ?_ ?_ hr
   · refine ⟨rfl, fun _ => rfl, ?_⟩
     apply no_free
     simp [Machine.start]
   · intro m m' s hrm hm hstep
-    obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hrm
+    obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hrm
     obtain ⟨m'', e, hss⟩ := stepBy_next hstep
     have hm' : m' = commit m'' e := by
       unfold stepBy at hstep
@@ -438,7 +440,7 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
           simp only [hfr, hex] at hss
           have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
           obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
-          exact control_ok ht hb' (stepRealizes_realizable hrz) hss
+          exact control_ok ht hb' (stepRealizes_realizable hseq hrz) hss
 
 /-- Clause 1 holds even before the release walk and pending work finish. -/
 theorem ended_le (h : ReleaseTrace m) (o : ObjId) : handlesEnded m.trace o ≤ handlesGiven m.trace o :=
@@ -463,9 +465,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
 the concurrency proof uses the handle count. -/
 def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
-/-- The scope and return part proves both clauses on the row result. -/
+/-- The scope and return part proves both clauses on the row result, of a
+program that starts and joins no strand. -/
 def ScopeAndReturn : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
@@ -473,7 +476,7 @@ def ScopeAndReturn : Prop :=
 handle premises. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
@@ -481,7 +484,7 @@ def CountHandles : Prop :=
 count throughout the run. The balance gives equality once no handle is
 outstanding, including for objects whose lifetime has ended. -/
 def TerminalHandles : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
@@ -491,8 +494,13 @@ end Realized
 
 /-- Join the trace proof to the three remaining obligations. Block Z can
 supply the frame hypothesis by applying `allAgree_of_reached` to the same
-eight step obligations used for `FramesAgree`. -/
-theorem releasedExactlyOnce_of_obligations (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
+step obligations used for `FramesAgree`. The trace proof and the three
+obligations speak of a program that starts and joins no strand
+(`Program.sequential`), so this gives the statement where every realized
+program is one. -/
+theorem releasedExactlyOnce_of_obligations
+    (hSeq : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.prog.sequential = true)
+    (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
     (hEdge : EdgeKeepsAgreement)
     (hFrames : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ReachableFrames)
     (hScope : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ScopeAndReturn)
@@ -501,11 +509,11 @@ theorem releasedExactlyOnce_of_obligations (hWF : ReachableWellFormed) (hRow : R
     ReleasedExactlyOnce := by
   intro C P Ty _ _ R m hm hr he hg
   have hp := Realized.reached_of_premises hm
-  have trace := ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1
-  have owners := hScope R hWF hRow hEdge (hFrames R) hr he hg
+  have trace := ReleaseTrace.of_reaches (R := R) hWF (hSeq R) hp.1 hp.2.2.1
+  have owners := hScope R (hSeq R) hWF hRow hEdge (hFrames R) hr he hg
   have counted : ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
-    hCount R hWF hRow hEdge (hFrames R) hr he m hp
-  exact ⟨trace.ended_le, hEnd R hWF hRow hEdge (hFrames R) hr he hg owners m hm trace counted,
+    hCount R (hSeq R) hWF hRow hEdge (hFrames R) hr he m hp
+  exact ⟨trace.ended_le, hEnd R (hSeq R) hWF hRow hEdge (hFrames R) hr he hg owners m hm trace counted,
     trace.free, owners m hm⟩
 
 end Kernel
