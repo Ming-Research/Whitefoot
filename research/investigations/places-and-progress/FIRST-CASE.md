@@ -201,7 +201,8 @@ take the same `leavesBlock` and `returnWith` as a return does.
     proves, on the contention script whose rounds are atomic statements
     alone, an execution that is `Fair`, meets the premise and is not
     `StarvationFree` (`contention_fair_not_starvationFree`), and another that
-    is all three (`contention_served_fair_starvationFree`).
+    is all three (`contention_served_fair_starvationFree`; commit
+    `362ef8710`, `proof` check of fast workflow run 49538933791).
   - Every statement that names `Fair` needs weak fairness alone, and none
     takes `StarvationFree`. Three take `Fair` as a premise:
     `fair_ends_where_bounded` (`FairEnd.lean`), `walk_fair` (`Walk.lean`) and
