@@ -142,6 +142,7 @@ import Whitefoot.FirstCaseProof.Refused
 import Whitefoot.FirstCaseProof.Parses
 import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.FirstCaseProof.Mutant
+import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -324,6 +325,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 
 /-!
@@ -386,7 +388,8 @@ stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
+`FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
+proved in `FirstCaseProof/Division.lean`; and the first case of automatic overlap,
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
