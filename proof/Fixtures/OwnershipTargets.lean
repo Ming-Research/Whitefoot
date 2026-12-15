@@ -202,21 +202,20 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m 
               | _, _ => none
     | _, _, _ => []
 
-/-- The locations of each place a node's events write or read through a
-reference variable (`holderOf`), and of each reference argument of a call or
-an update, each judged in the state its predecessors leave. -/
-def writtenGroups (c : Ctx T) (a : AState T) (evs : List (Ev T)) : List (List (Loc T)) :=
-  (evs.foldl (fun (acc : AState T × Nat × List (List (Loc T))) e =>
+/-- The places a node's events write or read through a reference variable
+(`holderOf`), and each reference argument of a call or an update. -/
+def writtenPlaces (c : Ctx T) (a : AState T) (evs : List (Ev T)) : List (RPlace T) :=
+  (evs.foldl (fun (acc : AState T × Nat × List (RPlace T)) e =>
     let (st, k, out) := acc
-    let through : List (List (Loc T)) := (evAccesses c st k e).filterMap fun sa =>
+    let through : List (RPlace T) := (evAccesses c st k e).filterMap fun sa =>
       match sa.place with
-      | some p => if (holderOf c p).isSome then some sa.locs else none
+      | some p => if (holderOf c p).isSome then some p else none
       | none => none
-    let args : List (List (Loc T)) :=
+    let args : List (RPlace T) :=
       match e with
       | .call _ args .. | .update _ _ args _ =>
         args.filterMap (fun
-          | .ref q => some (resolve st q)
+          | .ref q => some q
           | .own _ => none)
       | _ => []
     ((evStep c st e).1, k + 1, out ++ through ++ args)) (a, 0, [])).2.2
@@ -226,10 +225,12 @@ realizes its node and agrees with the state on entry, under the map `G`:
 `RowKeepsSharing`, where the frame reads below its identities on entry and
 the state after its node does not in the store the row leaves; and
 `SharedTargetsApart`, at each place the node writes or reads through a
-reference variable and each reference argument it passes (`writtenGroups`),
-where the judgment keeps a valid reference variable from every location of
-the place and the place, as a location of it reads to it (`Loc.readsTo`), is
-a proper prefix of a place the variable selects or covers its range base. -/
+reference variable and each reference argument it passes (`writtenPlaces`),
+each resolved in the store the step starts from, through a reference variable
+the state on entry holds valid, where the judgment keeps a valid reference
+variable from every location of the place in that state (`resolve`) and the
+place is a proper prefix of a place the variable selects or covers its range
+base. -/
 def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt) (st : Strand Pt)
     (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
@@ -249,20 +250,24 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
         if node.transfers || targetsShared tc val store f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
     let pr := L.pr fn j
-    let apart : List Finding := (writtenGroups c a node.evs).flatMap fun ws =>
-      (ws.filterMap fun lw => lw.readsTo tc val m.store f.act gm).flatMap fun sel =>
+    let validThrough := fun (p : RPlace T) =>
+      (holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)
+    let apart : List Finding := (writtenPlaces c a node.evs).flatMap fun p =>
+      match validThrough p, resolvePlaceWith (formationStep tc val m.store) b m.store f.act [] p with
+      | true, some sel =>
         a.holders.filterMap fun h =>
           if h.invalid.isSome then none else
           match m.store.root? (.binding f.act h.name) with
           | some held =>
             match held.targets with
             | some ts =>
-              if (ws.all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
+              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
                   !(sel.places.all fun w =>
                     (ts.all fun q => !machineRel.properPrefix w q) && held.base.all fun cb => !w.covers cb)
               then some ("SharedTargetsApart", s!"{here}: {h.name}") else none
             | none => none
           | none => none
+      | _, _ => []
     kept ++ apart
   | _, _ => []
 

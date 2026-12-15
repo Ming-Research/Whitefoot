@@ -276,15 +276,6 @@ def Loc.readsBelow (tc : TypeCells Ty) (val : Valuation) (store : Store) (G : Ta
       | none => false
     | none => false
 
-/-- The selection location `l` reads to in a store, under the map `G` of a
-frame of activation `act`: a path's from its root, a cover's from what its
-target identity stands for, each step as a formation takes it
-(`stepsFrom`). -/
-def Loc.readsTo (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (G : TargetMap) :
-    Loc Ty → Option Sel
-  | .path p => (rootSel store act p.root).bind fun sel => stepsFrom tc val store sel p.steps
-  | .cover _ t suf => (G t).bind fun sel => stepsFrom tc val store sel suf
-
 /-- Whether every reference variable the state `a` of activation `act` holds
 valid holds a reference that one of its locations selects (`locHolds`) and
 reads below its target under the map `G` (`Loc.readsBelow`). Two reference
@@ -1224,25 +1215,28 @@ def SuffixJudgmentSound : Prop :=
 /-- Part 5c4: at a frame that agrees with the state on entry to its node and
 reads below its target identities under `G` in a store where the judgment's
 answers hold, where the judgment at the node answers that no location of a
-written place `ws` may be a proper prefix of a location of a valid reference
-variable `h` [REF-2], the place, as one of its locations reads to it
-(`Loc.readsTo`, each step bounded), is a proper prefix of no place `h`'s
+written place `p` (`resolve`) may be a proper prefix of a location of a valid
+reference variable `h` [REF-2], the place as the store resolves it, each step
+bounded (`formationStep`), through the reference variable it is written
+through, which the state holds valid, is a proper prefix of no place `h`'s
 reference selects and covers no base of it. It is the case a row's access
-and a call's reference argument meet, and the hypothesis on a call's
-arguments of the call proofs follows from it. -/
+meets, and a call's reference argument extended by the callee's row, from
+which the hypothesis on a call's arguments of the call proofs follows. -/
 def SharedTargetsApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (f : Frame P)
     (fn j : Nat) (b : Body Ty) (a : AState Ty) (store : Store) (trace : History) (rootTy : Root → Option Ty)
-    (holes releasing : List Place) (G : TargetMap) (ws : List (Loc Ty)) (sel : Sel) (h : Holder Ty)
+    (holes releasing : List Place) (G : TargetMap) (p : RPlace Ty) (sel : Sel) (h : Holder Ty)
     (held : Held) (ts : List Place),
     R.Reached m → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     (∀ q, R.pr fn j q = true → q.holds R.tc (R.val m f) store f.act = true) →
     frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
     targetsShared R.tc (R.val m f) store f.act G a = true →
-    (∃ lw ∈ ws, lw.readsTo R.tc (R.val m f) store f.act G = some sel) →
+    (holderOf (ctxAt R.tc (R.pr fn) b j) p).all
+      (fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)) = true →
+    resolvePlaceWith (formationStep R.tc (R.val m f) store) b store f.act [] p = some sel →
     h ∈ a.holders → h.invalid = none → store.root? (.binding f.act h.name) = some held →
     held.targets = some ts →
-    (∀ lw ∈ ws, ∀ l ∈ h.targets, mayProperPrefix R.tc (R.pr fn j) lw l = false) →
+    (∀ lw ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefix R.tc (R.pr fn j) lw l = false) →
     ∀ w ∈ sel.places, (∀ q ∈ ts, machineRel.properPrefix w q = false) ∧ ∀ c ∈ held.base, w.covers c = false
 
 /-- Part 5c4: a row keeps the running frame's map: a realized row whose frame
