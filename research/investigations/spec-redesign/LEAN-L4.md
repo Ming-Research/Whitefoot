@@ -4865,6 +4865,17 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   node ends with `cur = &a[0..2]`, states the backedge's bound of that path.
   The guards that read a cover by its literal anchor in `staleTarget` read a
   cover under `arr` with the target identity (`ownCover`).
+- Two programs of `Fixtures/OwnershipTargets.lean`, which merged beside this
+  work (#1140), held a cover of `arr` from `x = &arr[0..2]` and
+  `x = &arr[1..3]` alone. `freshTarget` and `joinedTarget` now rebind `x` to
+  `arr[1..3][0..2]` there, as `staleTarget` does, so the head's cover is
+  anchored at `arr[ι0..ι1]`, which the run values at `x`'s selection on
+  arrival. `joinedTarget`'s first formation of `y` is `arr[0].0` in place of
+  `arr[2].0`: under that anchor, `arr[0..2]` in the first iteration,
+  `arr[2].0` lies under no anchor of `y`'s cover, and the program witnesses a
+  location that selects the reference and reads below no target only if one
+  does. Every guard of the file keeps its expected value, the counts of the
+  table in "Block D's part 5c" among them.
 
 ## Realization for several strands (#1221): what the reading found
 

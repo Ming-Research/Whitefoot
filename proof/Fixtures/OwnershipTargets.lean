@@ -398,21 +398,23 @@ def freshTarget : Lowered :=
         nd [.branch (B "first")] [13, 15],
         nd [.formRange "x" (B "arr") 0 2] [14],
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
-        nd [.formRange "x" (B "arr") 1 3] [16],
+        nd [.formRange "x" (at_ "arr" [.range "Array<Outer>" 1 3]) 0 2] [16],
         nd [.branch (B "a2")] [17, 18],
         nd [.assign (B "a2") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.scopeExit [["arr", "other", "spare", "first", "a1", "a2", "x", "y"]]] [20],
         nd [retStatus 0] []] }],
     facts := [(0, .ne 0 1), (0, .le 0 2), (0, .leLen 2 (B "other")), (0, .leLen 2 (B "arr")),
-      (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+      (0, .le 1 3), (0, .leLen 3 (B "arr")), (0, .leLen 2 (at_ "arr" [.range "Array<Outer>" 1 3]))] }
 
-/-- `x` is a range of `arr` rebound around a loop, so a cover of `arr`. In
-the first iteration `y = &arr[2].0`, in the second `y = &x^[1].0`; the two
-edges join before `y` is read. After the first, `y` holds `arr[2].0`, which
-its path selects, and which lies under the anchor of its cover of `x`'s
-identity while `x^[1].0` is `arr[1].0`: a location that selects the reference
-and does not read below its target. -/
+/-- `x` is a range of `arr` rebound around a loop, to `arr[0..2]` and to
+`arr[1..3][0..2]`, which selects `arr[1..3]`: two static shapes that share the
+range step `[ι0..ι1]` of the head's identities, so a cover anchored at
+`arr[ι0..ι1]` [REF-1]. In the first iteration `y = &arr[0].0`, in the second
+`y = &x^[1].0`; the two edges join before `y` is read. After the first, `y`
+holds `arr[0].0`, which its path selects, and which lies under the anchor of
+its cover of `x`'s identity, `arr[0..2]` then, while `x^[1].0` is `arr[1].0`:
+a location that selects the reference and does not read below its target. -/
 def joinedTarget : Lowered :=
   { prog := [{
       locals := [("arr", "Array<Outer>", .own), ("spare", "Inner", .own), ("first", "bool", .own),
@@ -427,18 +429,19 @@ def joinedTarget : Lowered :=
         nd [.formRef "y" (B "spare")] [7],
         nd [.branch (B "a1")] [8, 18],
         nd [.branch (B "direct")] [9, 10],
-        nd [.formRef "y" (at_ "arr" [.index "Array<Outer>" 2, .field 0])] [11],
+        nd [.formRef "y" (at_ "arr" [.index "Array<Outer>" 0, .field 0])] [11],
         nd [.formRef "y" (via "x" [.index "Range<Outer>" 1, .field 0])] [11],
         nd [.read (via "y")] [12],
         nd [.branch (B "first")] [13, 16],
         nd [.formRange "x" (B "arr") 0 2] [14],
         nd [.assign (B "direct") (.leaf (lit (bool false))), .scopeExit []] [15],
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 7),
-        nd [.formRange "x" (B "arr") 1 3] [17],
+        nd [.formRange "x" (at_ "arr" [.range "Array<Outer>" 1 3]) 0 2] [17],
         nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 7),
         nd [.scopeExit [["arr", "spare", "first", "a1", "direct", "x", "y"]]] [19],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 0 2), (0, .leLen 2 (B "arr")), (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "arr")), (0, .le 1 3), (0, .leLen 3 (B "arr")),
+      (0, .leLen 2 (at_ "arr" [.range "Array<Outer>" 1 3]))] }
 
 /-- A ring of two filled slots of `Outer`. -/
 def outerRing : Owned := storage 2 2 0 [some (outerOf 1), some (outerOf 2)]
