@@ -184,6 +184,8 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
+import Whitefoot.FirstCaseDivision
+import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -320,7 +322,10 @@ whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
 that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 `FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`, and
 `FairEnd.lean`'s facts of where a fair execution ends, which its progress
-reads in `FirstCaseProgress.lean`.
+reads in `FirstCaseProgress.lean`; and two variants of that program whose
+started context divides by the shared state, with and without its atomic
+statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
+`FirstCaseDivisionStuck.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
