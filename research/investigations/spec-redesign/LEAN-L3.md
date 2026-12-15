@@ -713,6 +713,44 @@ of 2 elements, a fitting run and a release walk of 5 handles; on
 separation, the guards of `all`, segments 1 and 0, the fit and the walk
 failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
 
+### What the argument statements need (#1050)
+
+Before proving `ExpandedArguments`, #1050 checked each conjunct and each
+statement that shares its `Encoding` against the model of `dc5159eea`.
+The probe `proof/Fixtures/ArgumentProbe.lean` of `a62a1adbe`, removed in
+the next commit, held one guard for each answer below, each stating what the
+model gives; all held
+([run 49639951110](https://github.com/Ming-Research/Whitefoot/actions/runs/49639951110)).
+
+| Probe | Program | The model gives | The draft requires | Statement it makes false |
+| --- | --- | --- | --- | --- |
+| P1 | `outer::<fn inner::<fn leaf>>()`, each apply function calling its formal | closure from `main` reaches `inner`, not `leaf`; both programs accepted | `leaf` is called (MOD-17, FN-2) | the closure; `ViewOf` with any key that keeps `leaf` |
+| P2 | `f::<Tag<B1>>()` and `f::<Tag<B2>>()`, `Tag<interface I>`, bindings differing only in their entry | one L13 instance for both calls; one `Ty` for `Tag<B1>` and `Tag<B2>`; accepted | two instances (FN-3) | `EncodingFaithful`'s inverse together with `ViewOf`: `TypedViewSources`, `ActualEntryChecks` |
+| P9 | a `Tag<B2>` value passed for a `Tag<B1>` parameter | accepted | two types (FN-2, FN-3), so TYPE-5's agreement fails | no L3 statement; the model's types |
+| P3 | a binding record with a function parameter `h` beside a function `h`, entry `run = h` | `lookup` fails, `resolveFn` finds `h` | one lookup (TYPE-6, FN-3) | `EncodingFaithful`'s fifth conjunct (`Expands.function` resolves by `resolveFn`, `bindingArgs` by `lookup`) |
+| P4 | type parameter `B` beside a binding `B`, use `g::<B>` | `groupTarget` finds the binding, `elabTy` the parameter | one expansion | `EncodingFaithful`'s fourth conjunct: `Expands.atom` and `Expands.binding` both derive |
+| P5 | `inspect::<Run<u64>>()` (manifest case `type8-neg-paged-run-type-argument`), `f::<S<Run<u8>>>()` | both accepted, no TYPE-8; typing judges TYPE-8 at header parameters, results and fields only | TYPE-8 at a type argument | the case's verdict; `ApplicationChecks`'s first conjunct (`Expands` has no run); `Requests` misses a call `callsOf` has |
+| P6 | `interface I<interface J>`, `binding B : I<C>`, `take::<B>()` | accepted; the use expands to nothing with no report | the header holds no group (FN-3), and the manifest case `fn3-neg-formal-generic-header-2` expects FN-3 for a function parameter there, but no condition of the draft's FN-3 judges it | `ApplicationChecks`'s first conjunct |
+| P7 | `binding B : I<Tag<u8, u8>>` for a one-parameter `Tag`, `f::<B>()` | FN-2 at `B`, nothing at the use, whose expansion holds the misapplied `Tag` | the report at `B` (DIAG-4) | `ApplicationChecks`'s last conjunct, which wants a report in the using declaration |
+| P8 | `binding B : I<u8> { run = pick::<B>; }`, `pick<T, fn g>` | accepted; `bindingDeps` reads the application only | FN-3 condition 7 | `BindingChecks`'s first conjunct; no finite `Expands` for a use of `B` |
+
+Two facts need no probe. A global inverse of the key the typed view writes
+cannot exist: `u8` as a type argument and a const argument named `u8` that
+CONST-2 gives no value both write `[.head "u8" 0]` (`Ty.toTyRef`,
+`CArg.toTyRef`). No statement reads `Encoding.unpack`, `write` or `read`;
+consumers read `pack` alone and recover types and consts through
+`instanceArgs`.
+
+For P2 three directions were compared. Keeping the key up to the function
+arguments nested in nominal arguments matches the model's types, which hold
+none, and restates `EncodingFaithful`'s inverse and `CheckedNominals`'s key
+coverage up to that erasure; no instance check reads those arguments, since
+each reads types and consts, and no call reaches a function through a type
+argument. Giving `Ty.named` function arguments makes the key and TYPE-5
+faithful, and touches the 177 lines that write `.named` in 45 files under
+`proof/`, part L5's proofs among them. Carrying them in call keys alone would still disagree with `typesOf`,
+which substitutes the same actuals into types read from `Ty`.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
