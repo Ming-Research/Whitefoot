@@ -773,6 +773,16 @@ Part 1, #1050 itself, corrected the model and the statements:
   Placement cell is `none` at the top of such a signature's value parameter or
   result is not judged; no statement needs it, since `referentBody` strips it.
 - P8: `bindingDeps` reads the entries' arguments, as `BindingStep` does.
+- Two more defects of condition 7, which the testing of part 1 found:
+  `bindingDeps` gave a binding's spelling and `bindingCycles` looked it up
+  among the module's own declarations, so a root binding `B` whose entry or
+  application names `data::B` found itself and was refused. The graph's nodes
+  are now declarations (`DeclRef`), as `BindingStep`'s are. And the payload
+  was the binding alone, while FN-3 says "payload the cycle" and
+  `BindingChecks` writes the cycle from the binding's successor back to the
+  binding, so two bindings on one cycle had no witness. `bindingCycle`, a
+  breadth-first search that replaces `bindingReach`, both finds the cycle and
+  gives the shortest one as the payload.
 - P3: `fnTarget`, the lookup of a function argument, resolves it in
   `bindingArgs`, `Expands.function` and `RawChecks`.
 - P4: `Expands.atom` requires that a name-headed item names no group, the
@@ -809,8 +819,8 @@ What the three later parts owe:
 - Part 3: the laws `Numbering`, `parameters` and `origins`, substitution,
   arity, and `EncodingFaithful L3.encoding`, the functionality of `Expands`
   among them, by induction on one derivation and inversion of the other.
-- Part 4: `BindingChecks` and `ApplicationChecks`, then `ExpandedArguments`
-  closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
+- Part 4: `BindingChecks`, its `Route` witness read from `bindingCycle`'s
+  path, and `ApplicationChecks`, then `ExpandedArguments` closed. Parts 3 and 4 read each other only through `ExpandedArguments`'
   conjuncts.
 
 The guards of part 1 are in `proof/Fixtures/Chapter6.lean`: the case
@@ -825,6 +835,16 @@ the walk
 ([run 49652901509](https://github.com/Ming-Research/Whitefoot/actions/runs/49652901509)),
 and every guard held on `a4218f61c`
 ([run 49652904815](https://github.com/Ming-Research/Whitefoot/actions/runs/49652904815)).
+The testing's guards are in `proof/Fixtures/Chapter6Testing.lean`, after
+"FN-3 conditions 7 and 8, and TYPE-8 at type arguments": one report for each
+form, raw arguments at two depths, referents in signatures, a form supplied
+through another binding, condition 8 in a mixed header and not in a struct's
+or a function's, cycles of two bindings and bindings of another module that
+share a spelling. The imported bindings' guards fail on `ab7b705c8`, before
+the graph's nodes were declarations, and the cycle payloads' guards on
+`a820a8fea`, before `bindingCycle`. The others were written against the
+corrected model; each refusing one fails on `850a268ed`, which gives the model
+a wrong judgment for each and which `5f3fbffda` takes back.
 
 ### Instance finiteness (#1061)
 
