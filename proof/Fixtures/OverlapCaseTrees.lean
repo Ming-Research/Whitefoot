@@ -103,7 +103,7 @@ member's access is covered. -/
 /-- Sites whose places stand for nothing: no access of a member is covered. -/
 def noPlaces : SitesOf SitePlace := { caseSites with place := fun _ _ _ _ => none }
 
-#guard premisesHold overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
+#guard !premisesHold overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
 
 /-! ## The simulation (#918, #833, #834)
 
@@ -123,12 +123,12 @@ completed. -/
 -- writes, with the site forced on it: the forms hold, since the two trees
 -- compare one code under its two choices and both evaluate the arguments at
 -- the site's row, while the result is not the source's (finding 1; #1231).
-#guard !piecesHold (OverlapCaseProbe.forced operandReadSource).judges
+#guard piecesHold (OverlapCaseProbe.forced operandReadSource).judges
   (sitesFor (OverlapCaseProbe.forced operandReadSource)) (OverlapCaseProbe.forced operandReadSource)
   (endsIn true)
 -- The control whose calls write one binding, forced: its finals race, so
 -- none meets the premises.
-#guard piecesHold (OverlapCaseProbe.forced sameBindingSource).judges
+#guard !piecesHold (OverlapCaseProbe.forced sameBindingSource).judges
   (sitesFor (OverlapCaseProbe.forced sameBindingSource)) (OverlapCaseProbe.forced sameBindingSource)
   (endsIn true)
 
@@ -140,7 +140,7 @@ with views whose places stand for nothing, the obligations are not sound. -/
 #guard obligationsSoundB overlapCaseCode.judges caseSites overlapCaseCode overlapTaken
 #guard obligationsSoundB overlapCaseCode.judges caseSites overlapCaseCode {}
 #guard takenMembersDefined overlapCaseCode.judges caseSites overlapCaseCode overlapTaken
-#guard obligationsSoundB overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
+#guard !obligationsSoundB overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
 
 /-! `MemberPlaceFrame` (#1118) at every machine under both choices. The
 control pairs a machine with a successor whose `left` was set to another
@@ -156,7 +156,7 @@ def leftChanged (m : Machine SourcePt) : Machine SourcePt :=
 
 #guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
   (stepsFrom overlapCaseCode overlapTaken m).any fun (_, m') =>
-    (m'.store.root? overlapCaseLeft.root).isSome && placeFrameStep m (leftChanged m') && false
+    (m'.store.root? overlapCaseLeft.root).isSome && !placeFrameStep m (leftChanged m')
 
 /-! A position of every taken member at every machine of every execution
 (`MemberPrefixesMatch` #1035, with `MemberPlacesStable`'s agreement #1032,
@@ -164,6 +164,6 @@ which `MemberPlaceSources` #1120 and `MemberOrdinaryPlaces` #1121 compose to),
 with pairs to compare. -/
 
 #guard membersMatched overlapCaseCode overlapTaken 20
-#guard matchedPairs overlapCaseCode overlapTaken 20 == 0
+#guard matchedPairs overlapCaseCode overlapTaken 20 != 0
 
 end OverlapCaseTrees
