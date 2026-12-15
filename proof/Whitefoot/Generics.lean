@@ -16,25 +16,6 @@ namespace Kernel
 open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
   TyW WTok ConstW CTerm Target DeclRef Sig MemberView BindEntry STok Generic indexed)
 
-/-! ## The calls a body writes -/
-
-/-- Every call a statement writes, in written order: an expression's call
-and a binder list's or an expression statement's. -/
-def Modules.StmtW.calls (s : StmtW) : List CallW :=
-  let ofExpr : ExprW → List CallW := fun
-    | .call c => [c]
-    | _ => []
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ => ofExpr e
-  | .letList _ c | .call c => [c]
-  | .ret es => es.flatMap ofExpr
-  | .ifS e _ _ | .matchS e _ => ofExpr e
-  | _ => []
-
-/-- The calls a declaration's body writes, each with the statement it is in. -/
-def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
-  (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
-
 /-! ## CONST-1 -/
 
 -- spec CONST-1 4a66afa32ec8f36c
@@ -62,72 +43,6 @@ def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
   | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
   | _ => []
-
-/-- The atoms an expression writes. -/
-def Modules.ExprW.atoms : ExprW → List AtomW
-  | .atom a => [a]
-  | .infix _ l r _ => [l, r]
-  | .call c => c.args.map (·.2)
-
-/-- The expressions a statement writes. -/
-def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
-  | .call c | .letList _ c => [.call c]
-  | .ret es => es
-  | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
-  | _ => []
-
-/-- Keep locations out of type identity. Offsets count the tokens of
-one written type or application, including the head of a call. -/
-def Modules.DeclView.sitesAt (d : DeclView) (root tok : Nat) (parent : Site) : Modules.ArgumentSites :=
-  (d.argumentSites.lookup (root, tok)).getD { argument := parent }
-
-abbrev ConstRoot := Point × TyW × Site
-
-private def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
-  (pt, head args.length :: args.flatten, s)
-
-/-- A binding supplies its application from root zero in its own record.
-An interface member's signature retains its writing scope. -/
-def Modules.DeclView.constHeader (d : DeclView) : List ConstRoot :=
-  let ofSig (s : Site) (sig : FnSigW) : List ConstRoot :=
-    (sig.params ++ sig.results).map fun x => (none, x.ty, s)
-  (d.bindsTo.toList.map fun (q, args) => appRoot none d.site (WTok.name q) args) ++
-    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-    (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
-    d.members.flatMap (fun mem => ofSig mem.site mem.sig) ++
-    d.fields.map (fun f => (none, f.ty, f.site)) ++
-    (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
-
-/-- A cvalue is a prefix stream. Every constructor, including one
-inside a list or a field, owns a separate application. -/
-def Modules.DeclView.initializerCalls (d : DeclView) : List CallW :=
-  let ctors : List (Modules.Path × List TyW × Option String) := d.cvalue.filterMap fun
-    | .construct q args v _ => some (q, args, v)
-    | _ => none
-  let start := d.constHeader.length
-  (indexed ctors).map fun (i, q, args, v) =>
-    { callee := q, bare := args, member := v, site := (d.sitesAt (start + i) 0 d.site).argument }
-
-/-- The roots in argumentSites order. Join names and lists stored
-separately before walking their tokens. A literal suffix has no enclosing
-application of its own. -/
-def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
-  let calls := d.writtenCalls.flatMap fun (i, c) =>
-    (if c.targs.isEmpty then [] else [appRoot (some i) c.site (WTok.fnArg c.callee) c.targs]) ++
-    (if c.bare.isEmpty then [] else [appRoot (some i) c.site (WTok.name c.callee) c.bare])
-  let destructures := (indexed d.stmts).flatMap fun (i, s) =>
-    match s.kind with
-    | .letDestr q args _ _ _ _ => [appRoot (some i) s.site (WTok.name q) args]
-    | _ => []
-  let suffixes : List ConstRoot := (indexed d.stmts).flatMap fun (i, s) =>
-    (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none
-  d.constHeader ++ d.initializerCalls.map (fun c => appRoot none c.site (WTok.name c.callee) c.bare) ++
-    calls ++ destructures ++ d.entries.map (fun e => appRoot none e.site (WTok.fnArg e.fn) e.targs) ++
-    (d.header.generics.filter (·.kind == "const")).map (fun g => (none, g.ty, d.site)) ++ suffixes
 
 /-- One entry for each expanded position. Follow a binding by the
 position requested in its flat interface, without expanding a tree of
@@ -669,13 +584,13 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
     match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
                       point := none, site := d.site } with
     | .ok (.target (.decl ir i) _) =>
-      match declSource sc.p ir, (expandArgs sc none d.site args).1 with
+      match declSource sc.p ir i, (expandArgs sc none d.site args).1 with
       | some (im, ifile), some app =>
         let isc := NameScope.of sc.pr sc.l3 sc.p im ifile i
         d.entries.filterMap fun e =>
           match i.members.find? (·.name == e.member), lookup sc (fnArgUse e.fn none e.site) with
           | some mem, .ok (.target (.decl r fd) _) =>
-            match declSource sc.p r with
+            match declSource sc.p r fd with
             | some (fm, ff) => do
               let fsc := NameScope.of sc.pr sc.l3 sc.p fm ff fd
               let τ ← (expandArgs sc none e.site e.targs).1

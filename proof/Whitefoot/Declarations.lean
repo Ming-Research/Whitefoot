@@ -152,10 +152,10 @@ def constParamIndex (d : DeclView) (name : String) : Nat :=
 
 /-- The module and record that declare a declaration a lookup finds: the
 record of its module that writes it. -/
-def declSource (p : Program) (r : DeclRef) : Option (ModId × FileId) :=
+def declSource (p : Program) (r : DeclRef) (decl : DeclView) : Option (ModId × FileId) :=
   match r with
   | .decl n name =>
-    ((p.recordsOf n).find? fun f => ((p.view f).decls.any (·.name == name))).map fun f => (n, f)
+    ((p.recordsOf n).find? fun f => ((p.view f).decls.any fun d => d.name == name && decide (d = decl))).map fun f => (n, f)
   | .prel _ => none
 
 /-- A group use's lookup: an interface or binding group [FN-3]. -/
@@ -186,7 +186,7 @@ def groupTarget (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) :
 
 /-- A declaration a lookup finds, with the scope it is read in. -/
 def scopeOf (sc : NameScope) (r : DeclRef) (d : DeclView) : Option NameScope :=
-  (declSource sc.p r).map fun (m, f) => NameScope.of sc.pr sc.l3 sc.p m f d
+  (declSource sc.p r d).map fun (m, f) => NameScope.of sc.pr sc.l3 sc.p m f d
 
 /-- The interface a group introduction names, with the scope it is read in. -/
 def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=
