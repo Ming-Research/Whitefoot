@@ -5,9 +5,10 @@ import Whitefoot.TypeProof.Sources
 # Programs at the edge of where const arguments come from
 
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
-views, including views the parser never forms. The guards check sufficient
-conditions for its premise `L3.ArgumentsPass` and compare the slots with
-the written tokens, headers and expansions (#1261).
+views, including views the parser never forms. The first seven examples
+check sufficient conditions for `L3.ArgumentsPass` and compare the slots
+with the written tokens, headers and expansions. The last pair isolates
+the two lookups of a binding's interface without that premise (#1261).
 -/
 
 namespace Kernel.Modules.Fixtures.ConstSources
@@ -207,5 +208,49 @@ def namedBinder : Program :=
             | _ => false
         | _ => false
     | _ => false
+
+/-! ## A binding expands but the lookup of its interface parameters fails -/
+
+private def boundField : Program :=
+  constructed
+    [.decl (ifaceView "I" [] (cat 3 8) [{ name := "n", kind := "const", ty := tyP "u16" }]),
+     .decl (bindingView "B" "I" [[.const three]] [] (cat 9 14)),
+     .decl { kind := .struct, name := "Tag", generic := true, site := cat 15 19,
+             header := { generics := [{ name := "k", kind := "const", ty := tyP "u8" }] } },
+     .decl { kind := .struct, name := "Holder", site := cat 20 40,
+             fields := [{ name := "x", ty := tyN "Tag" [tyN "B"], site := cat 25 35 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+private def extraI : Kernel.L3Params :=
+  { l3Fixture with prelExtra := ("I", .nominalType) :: l3Fixture.prelExtra }
+
+-- In both cases the group lookup selects I and B supplies the literal 3.
+-- Count the candidates admitted by the wider lookup and the parameters it reads.
+private def bindingWidths (l3 : Kernel.L3Params) : Option (Nat × Nat) :=
+  (Kernel.moduleDecls boundField Kernel.bundleModule).findSome? fun (f, d) => do
+    guard (d.name == "Holder")
+    let sc := Kernel.NameScope.of fixtureParams l3 boundField Kernel.bundleModule f d
+    let some (.binding r b) := Kernel.groupTarget sc none (cat 25 35) (here "B") | failure
+    let src ← Kernel.scopeOf sc r b
+    let (q, _) ← b.bindsTo
+    let some (.iface _ i) := Kernel.groupTarget src none (b.sitesAt 0 0 b.site).argument q | failure
+    guard (i.name == "I" && i.members.isEmpty && b.entries.isEmpty)
+    let (some [Kernel.XArg.c (.lit 3)], []) := Kernel.expandArgs sc none (cat 25 35) [tyN "B"] | failure
+    let use := Kernel.typeNameUse q none default
+    let candidates := src.candidates { use with admits := .interface :: use.admits }
+    return (candidates.length, (Kernel.nominalParams src q none).length)
+
+#guard bindingWidths l3Fixture == some (1, 1)
+#guard (slotsOf fixtureParams l3Fixture boundField "Holder").map
+  (fun a => (a.position, a.token, a.source.d.name, a.origin, a.value, a.receiver)) ==
+  [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
+#guard bindingWidths extraI == some (2, 0)
+#guard (slotsOf fixtureParams extraI boundField "Holder").isEmpty
+
+-- This is a counterexample to relying on local expansion alone. The name
+-- conflict already prevents the whole program from satisfying ArgumentsPass.
+#guard (Kernel.type6Inventory fixtureParams l3Fixture boundField Kernel.bundleModule).isEmpty
+#guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
+  r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
 
 end Kernel.Modules.Fixtures.ConstSources
