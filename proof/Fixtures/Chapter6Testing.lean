@@ -812,6 +812,12 @@ private def runResultSig : FnSigW := { unitSig with results := [{ name := "r", t
 #eval expectRunRejection (constructed [.decl (runMemberDecl runResultSig), mainWith []])
   (runMemberDecl runResultSig) (cat 120 125) "result"
 
+-- TYPE-8 admits `&Run<u8>` in a member's parameter.
+#guard
+  let d := runMemberDecl { unitSig with params := [{ name := "x", kind := "&", ty := runU8 }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
+
 /-- `main`, which calls `h::<fn f::<fn g::<S<Run<u8>>>>>()`: the raw
 argument `fn f` at `cat 802 804`, and `fn g` inside it at `cat 806 808`. -/
 def nestedRawMain : DeclView :=
