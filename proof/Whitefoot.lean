@@ -349,6 +349,7 @@ import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
 
 /-!
