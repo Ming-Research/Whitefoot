@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseState
-import Whitefoot.ReadyArrivals
+import Whitefoot.ReadyArrivalsProof
 import Whitefoot.WalkTests
 
 /-!
@@ -10,7 +10,9 @@ actual arrival", predicts from the draft alone which facts the first case's
 states hold and which they must not. `predictedStates` reads them in the
 states of the first case's symbolic code (`firstCaseSym`), and
 `predictedPoints` lists the points they name, each of which some execution
-reaches with a strand ready there (`FirstCaseStatesAsPredicted`).
+reaches with a strand ready there (`FirstCaseStatesAsPredicted`), both
+decided by the kernel. That the facts these states hold are true at every
+actual arrival is the facts walk's.
 
 A predicted relation is read as a comparison between two sides, each an
 integer constant, a value by its name, or the content of a version, the
@@ -53,9 +55,10 @@ namespace State
 variable {σ : StateSetting}
 
 /-- The side a node of a state is: a constant as its integer, a version
-that holds a value as that value, a whole read of a version as the
-version's, any other version as its content, and any other value by its
-name; `fuel` bounds the reads followed. -/
+that holds a value, or that a write of the whole root gave one, as that
+value, a whole read of a version as the version's, any other version as its
+content, and any other value by its name; `fuel` bounds the reads
+followed. -/
 def sideOf (st : State σ) : Nat → String → Side
   | 0, x => .value (st.canon x)
   | n + 1, x =>
@@ -64,6 +67,7 @@ def sideOf (st : State σ) : Nat → String → Side
     | some ⟨_, .val (.lit (.int _ _ z)), _⟩ => .const z
     | some ⟨_, .val (.read u []), _⟩ => st.sideOf n u
     | some ⟨_, .ver (.value v), _⟩ => st.sideOf n v
+    | some ⟨_, .ver (.write _ [] (.value v)), _⟩ => st.sideOf n v
     | some ⟨_, .ver _, _⟩ => .content x
     | _ => .value x
 
@@ -205,5 +209,31 @@ def predictedPoints : List SourcePt :=
 /-- Whether a strand of a machine is ready at point `p`. -/
 def readyAt (p : SourcePt) (m : Machine SourcePt) : Bool :=
   (readyOf m).any fun (_, f) => f.point == p
+
+/-- The first case's states hold what the prediction says each point it
+names holds and must not hold, and at each of those points some execution
+of the first case reaches a machine with a strand ready there. -/
+def FirstCaseStatesAsPredicted : Prop :=
+  predictedStates firstCaseSym = true ∧
+    ∀ p ∈ predictedPoints, ∃ (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt),
+      Reaches firstCaseCode firstCaseEnv.unordered (Machine.start firstCaseCode) m ∧ Ready m s f ∧ f.point = p
+
+/-- The kernel reads the prediction in the first case's states. -/
+theorem firstCase_predictedStates : predictedStates firstCaseSym = true := by
+  decide +kernel
+
+/-- The kernel finds, for each point the prediction names, a machine within
+40 steps of the start with a strand ready there. -/
+theorem firstCase_predictedPoints_reached :
+    (predictedPoints.all fun p =>
+      anyWithin firstCaseCode firstCaseEnv.unordered (readyAt p) 40 (Machine.start firstCaseCode)) = true := by
+  decide +kernel
+
+theorem firstCaseStatesAsPredicted : FirstCaseStatesAsPredicted := by
+  refine ⟨firstCase_predictedStates, fun p hp => ?_⟩
+  obtain ⟨m, reach, hr⟩ := anyWithin_reaches (List.all_eq_true.mp firstCase_predictedPoints_reached p hp)
+  simp only [readyAt, List.any_eq_true] at hr
+  obtain ⟨⟨s, f⟩, hmem, hpt⟩ := hr
+  exact ⟨m, s, f, reach, (ReadyArrivalsProof.readyOf_iff (strandIds_nodup reach)).mp hmem, by simpa using hpt⟩
 
 end Kernel

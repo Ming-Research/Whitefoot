@@ -135,14 +135,22 @@ def firstCaseStateSetting : StateSetting :=
     theoryContra := fun _ => false
     theorySup := fun _ _ => none }
 
-/-- The integer a term of a state is where it is a constant: a literal, or
-the name of a value that is one. -/
+/-- The integer a term of a state is where it is a constant: a literal, a
+value that is one, or a name the source reads, or a root, whose version
+holds one. -/
 def constantOf {σ : StateSetting} (st : State σ) : Term → Option Int
   | .lit _ _ z => some z
   | .name x =>
-    match st.termOf x with
-    | .lit _ _ z => some z
-    | _ => none
+    let lit (v : String) : Option Int :=
+      match st.termOf v with
+      | .lit _ _ z => some z
+      | _ => none
+    let held (r : String) : Option Int :=
+      (st.rootVer r).bind fun ver =>
+        match st.node? ver with
+        | some ⟨_, .ver (.value v), _⟩ => lit v
+        | _ => none
+    (lit x).orElse fun _ => ((st.names.lookup x).bind held).orElse fun _ => held x
   | _ => none
 
 /-- The one derivation of the first case's states: that a comparison of two

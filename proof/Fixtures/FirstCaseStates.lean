@@ -1,6 +1,7 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
 import Whitefoot.FactsWalk
+import Whitefoot.FirstCasePredicted
 
 /-!
 # The first concurrent case's states at its arrivals
@@ -362,5 +363,35 @@ example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firs
 -- Roots placed by their binding alone: the object's state is not where the
 -- binding `value@..^` is, and the walk finds it.
 #guard !(walkCovers firstCaseSym firstMachines (fun _ => none)).isEmpty
+
+/-! ## The prediction's checks on the wrong codes
+
+`FirstCasePredicted.lean`'s kernel proof reads the prediction in the first
+case's states; each wrong code fails the check that reads what it changed. -/
+
+/-- Whether a code fails the prediction's check of that name. -/
+def failsCheck (c : SrcCode σ1) (name : String) : Bool :=
+  (predictedChecks c).any fun (n, ok) => n == name && !ok
+
+#guard predictedStates firstCaseSym
+-- Without the guard's branch the started context's block entry has no
+-- `value^ != 0`.
+#guard failsCheck noGuardBranch "child's entry value^ != 0"
+-- With the binder's facts on each other's edge the body's entry has no
+-- `index < 1` and the loop's exit no `index >= 1`.
+#guard failsCheck binderSwapped "body entry index < 1" && failsCheck binderSwapped "exit index >= 1"
+-- Without the scope ends each object's state stays a root after its
+-- statement.
+#guard failsCheck noLeave "no main object state after its end" &&
+  failsCheck noLeave "no child object state after its end"
+-- With the result bound where the call starts it is a root before the join.
+#guard failsCheck boundAtStart "no result before the join"
+-- A derivation that derives nothing leaves out the header's upper bound.
+#guard ((predictedChecks firstCaseSym).filter (!·.2)).isEmpty &&
+  (match stateAt firstCaseSym (fun _ _ => false) (SPt.of (sp "main" [1] 2)) with
+   | some st => match st.rootSide predictedBinder with
+     | some b => !st.states .le b (.const 1)
+     | none => false
+   | none => false)
 
 end FirstCaseStates
