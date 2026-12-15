@@ -9,6 +9,7 @@ import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
+import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
