@@ -609,18 +609,6 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
 
 /-! ## Valuations that agree on the symbols read -/
 
-omit [DecidableEq Ty] in
-/-- A symbol of the known prefix of a location of a reference the state holds
-valid is one of the state's `heldSyms`. -/
-theorem mem_heldSyms {a : AState Ty} {x : Holder Ty} {l : Loc Ty} {i : Sym} (hx : x ∈ a.holders)
-    (hinv : x.invalid = none) (hl : l ∈ x.targets) (hi : i ∈ l.known.steps.flatMap StepR.syms) :
-    i ∈ a.heldSyms := by
-  unfold AState.heldSyms
-  rw [List.mem_flatMap]
-  refine ⟨x, hx, ?_⟩
-  rw [hinv]
-  exact List.mem_flatMap.mpr ⟨l, hl, hi⟩
-
 /-- `List.all` of two predicates that agree on the list's members. -/
 theorem own_all_congr {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x ∈ l, f x = g x) :
     l.all f = l.all g := by

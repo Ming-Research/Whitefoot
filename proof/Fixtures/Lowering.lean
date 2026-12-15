@@ -37,6 +37,12 @@ def Kernel.Sym.own : Kernel.Sym → Nat
   | .at n => n
   | .header .. => 0
 
+/-- The captured symbols the references a state holds valid name in the known
+prefixes of their locations (`StepR.syms`). -/
+def Kernel.AState.heldSyms {Ty : Type} (a : Kernel.AState Ty) : List Kernel.Sym :=
+  a.holders.flatMap fun h =>
+    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap Kernel.StepR.syms
+
 namespace OwnFixture
 
 open Kernel
@@ -793,9 +799,68 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
           (k ++ " owed", w)
     | _, _, _ => []
 
-/-- The symbols every frame about to take a row step reads now. -/
-def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) : Vals :=
+/-- The header identities the known prefix of a location names. -/
+def headerSyms (l : Loc T) : List Sym :=
+  (l.known.steps.flatMap StepR.syms).filter fun
+    | .header .. => true
+    | _ => false
+
+/-- Every assignment of a value below `bound` to each of the symbols. -/
+def assignments (bound : Nat) : List Sym → List (List (Sym × Nat))
+  | [] => [[]]
+  | s :: rest => (List.range bound).flatMap fun v => (assignments bound rest).map ((s, v) :: ·)
+
+/-- The valuation `vals` gives a frame, with the symbols of `asg` given its
+values. -/
+def valWith (vals : Vals) (act : ActId) (asg : List (Sym × Nat)) (s : Sym) : Nat :=
+  ((asg.find? (·.1 == s)).map (·.2)).getD (valOf vals act s)
+
+/-- The first values below 5 of the header identities of one of reference
+variable `g`'s locations under which it selects what the variable holds in
+the machine's store, if any: a search for a valuation that makes the
+variable's description select it (`holderSelected`). -/
+def selectingAsg (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (act : ActId) (g : Holder T) :
+    Option (List (Sym × Nat)) :=
+  match m.store.root? (.binding act g.name) with
+  | some held =>
+    match held.targets with
+    | some ts =>
+      let tries := g.targets.flatMap fun l => (assignments 5 (headerSyms l).eraseDups).map fun asg => (l, asg)
+      (tries.find? fun (l, asg) => locHolds cells (valWith vals act asg) m.store act l ts held.base).map (·.2)
+    | none => none
+  | none => none
+
+/-- The state on entry to node `k` of function `fn`, with the reference
+variables the loop of head `k` may rebind (`reboundAt`). -/
+def entryAt (cells : TypeCells T) (L : Lowered) (fn k : Nat) : Option (AState T × List String) :=
+  match L.prog[fn]? with
+  | none => none
+  | some b => (((analyzeBody cells (L.pr fn) b).pass.ins[k]?).bind id).map fun a => (a, reboundAt b k)
+
+/-- The values a frame at node `k` gives the identities of the loop head `k`:
+for each reference variable the loop may rebind that the state on entry holds
+valid and whose description does not select what it holds under the values
+so far, the first values a search finds under which one of its locations does
+(`selectingAsg`), if any. A description that selects what its variable holds
+keeps its values. -/
+def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn k : Nat) :
+    Vals :=
+  match entryAt cells L fn k with
+  | none => vals
+  | some (a, rb) =>
+    a.holders.foldl (fun vs g =>
+      if g.invalid.isSome || !rb.contains g.name || holderSelected cells (valOf vs act) m.store act g then vs else
+      match selectingAsg cells m vs act g with
+      | some asg => asg.foldl (fun vs (s, v) => ((act, s), v) :: vs.filter (·.1 != (act, s))) vs
+      | none => vs) vals
+
+/-- The symbols every frame about to take a row step reads now, after each
+frame gives the identities of the loop head it is at, if it is at one, values
+under which the descriptions of the variables the loop may rebind select what
+they hold (`arriveSyms`). -/
+def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) (cells : TypeCells T := OwnFixture.cells) : Vals :=
   m.strands.foldl (fun vs st =>
+    let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs f.act f.point.1 f.point.2) vs
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
     | _, _, _ => vs) vals
@@ -813,62 +878,82 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
     | .run, [], f :: _ => !st.completed && stop f.point
     | _, _, _ => false
 
-/-- The captured symbols the step to machine `m` moved that its frames'
-agreement reads (`CapturesKept`), under the valuation the run keeps: for the
-first frame of a strand whose activation the machine before had, each symbol
-the references valid on entry to its node name (`AState.heldSyms`) whose
-value is not the one it had there; and for each frame below it, each symbol
-whose value is not. `before` and `now` are the values of the machine before
-and of `m`, and `acts` the activations of the machine before. -/
+/-- Where a step does not carry the valuation `before` of frame `f` to `now`
+for the state on entry to its node (`CapturesCarried`): each symbol a
+reference the state holds valid that the node's loop may not rebind names
+whose value `now` changes, and each variable the loop may rebind whose
+description does not select what it holds under `now` though it does under
+values a search finds (`selectingAsg`). -/
+def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals) (f : Frame Pt)
+    (here : String) : List Finding :=
+  match entryAt cells L f.point.1 f.point.2 with
+  | none => []
+  | some (a, rb) =>
+    let kept : List Sym := (a.holders.flatMap fun g =>
+      if g.invalid.isSome || rb.contains g.name then [] else
+        g.targets.flatMap fun l => l.known.steps.flatMap StepR.syms).eraseDups
+    (kept.filterMap fun i =>
+      if valOf now f.act i == valOf before f.act i then none else some ("CapturesKept", s!"{here}: symbol {i}")) ++
+    a.holders.filterMap fun g =>
+      if g.invalid.isNone && rb.contains g.name && !holderSelected cells (valOf now f.act) m.store f.act g &&
+          (selectingAsg cells m now f.act g).isSome then
+        some ("CapturesKept", s!"{here}: {g.name} selects nothing")
+      else none
+
+/-- Where the step to machine `m` does not carry the captured symbols its
+frames' agreement reads (`CapturesKept`), under the valuation the run keeps:
+for the first frame of a strand whose activation the machine before had, and
+for a frame that waits whose activation ran first in the machine before, as a
+call leaves its caller, where the step does not carry its valuation for the
+state on entry to its node (`carriedMoved`); and for every other frame below
+the first, each symbol whose value is not the one it had. `before` and `now`
+are the values of the machine before and of `m`, `acts` the activations of
+the machine before and `firsts` those of its strands' first frames. -/
 def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : List ActId)
-    (cells : TypeCells T := OwnFixture.cells) : List Finding :=
+    (firsts : List ActId := []) (cells : TypeCells T := OwnFixture.cells) : List Finding :=
   m.strands.flatMap fun st =>
     match st.frames with
     | [] => []
     | f :: waiting =>
-      let held : List Sym :=
-        match L.prog[f.point.1]? with
-        | some b =>
-          match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
-          | some a => a.heldSyms.eraseDups
-          | none => []
-        | none => []
       (if acts.contains f.act then
-        held.filterMap fun i =>
-          if valOf now f.act i == valOf before f.act i then none
-          else some ("CapturesKept", s!"function {f.point.1} node {f.point.2}: symbol {i}")
+        carriedMoved cells L m before now f s!"function {f.point.1} node {f.point.2}"
       else []) ++
       waiting.flatMap fun g =>
-        now.filterMap fun ((a, i), v) =>
-          if a == g.act && valOf before a i != v then
-            some ("CapturesKept", s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}")
-          else none
+        if firsts.contains g.act then
+          carriedMoved cells L m before now g s!"function {g.point.1} node {g.point.2}, waiting"
+        else
+          now.filterMap fun ((a, i), v) =>
+            if a == g.act && valOf before a i != v then
+              some ("CapturesKept", s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}")
+            else none
 
 /-- Run for at most `fuel` steps, checking each machine and the captured
 symbols each step keeps (`capturesMoved`), and end once the checks of a step
-at a point `stop` names are made. `vals` and `acts` are the values and the
-activations of the machine before. -/
+at a point `stop` names are made. `vals`, `acts` and `firsts` are the values,
+the activations and the first frames' activations of the machine before. -/
 def checkFrom (cells : TypeCells T) (L : Lowered) (stop : Pt → Bool) :
-    Nat → Machine Pt → Vals → List ActId → List Finding → Report
-  | 0, m, _, _, acc => ⟨m, acc⟩
-  | n + 1, m, vals, acts, acc =>
+    Nat → Machine Pt → Vals → List ActId → List ActId → List Finding → Report
+  | 0, m, _, _, _, acc => ⟨m, acc⟩
+  | n + 1, m, vals, acts, firsts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
-    let now := stepVals L m vals
-    let acc := acc ++ capturesMoved L m vals now acts cells ++ machineChecks cells L now m
+    let now := stepVals L m vals cells
+    let acc := acc ++ capturesMoved L m vals now acts firsts cells ++ machineChecks cells L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom cells L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act)) acc
+    | some m' =>
+      checkFrom cells L stop n m' now (m.strands.flatMap fun st => st.frames.map (·.act))
+        (m.strands.filterMap fun st => st.frames.head?.map (·.act)) acc
     | none => ⟨m, acc⟩
 
 /-- Check a fixed lowering against the supplied table at every step, including
 the steps a strand owes. Changing the table leaves the machine code fixed. -/
 def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixture.cells) : Report :=
-  checkFrom cells L (fun _ => false) fuel (Machine.start L) [] [] []
+  checkFrom cells L (fun _ => false) fuel (Machine.start L) [] [] [] []
 
 /-- Run lowered code from its start with its checks, up to and including the
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
-  checkFrom cells L stop fuel (Machine.start L) [] [] []
+  checkFrom cells L stop fuel (Machine.start L) [] [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=
