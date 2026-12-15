@@ -86,7 +86,7 @@ theorem extentBounds : ExtentBounds := by
     have h' : (none : Option (Nat × Nat)) = some (a, b) := h
     cases h'
   | some ns =>
-    cases hn : storedLen v with
+    cases hn : storedTotal v with
     | none =>
       rw [hns, hn] at h
       have h' : (none : Option (Nat × Nat)) = some (a, b) := h
