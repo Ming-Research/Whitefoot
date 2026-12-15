@@ -121,7 +121,7 @@ in; `ReadySinceArrival`, each ready strand arrived at its frame at some
 step since which its record has not changed, a repeated arrival counting;
 and `ArrivalsCovered`, where `CoveredRuns` holds every arrival `arrivalsOf`
 reads is covered. The second rests on two facts of part L1's machine,
-proved by a third instance of the step walk,
+proved by an instance of the step walk of its own,
 [OwnStep.lean](../../../proof/Whitefoot/ConcurrencyProof/OwnStep.lean):
 a strand's step leaves its record as it was or advances its count of steps
 and keeps it framed (`ownStep`), and the strands of a reached machine have
