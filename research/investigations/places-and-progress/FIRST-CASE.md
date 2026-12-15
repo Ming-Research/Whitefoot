@@ -183,9 +183,11 @@ take the same `leavesBlock` and `returnWith` as a return does.
   as its premise. For this file a weaker premise only makes the claim
   stronger, and the file has no repeated contention: the root's statement
   is the only one that can take effect while the child's guard is false.
-  So the claim is still expected to hold (source reading). That at least
-  one execution of the file is `Fair` is proved (`firstCase_fair_exists`),
-  so the statement cannot hold for want of a fair execution. Correcting
+  The claim is proved under `Fair` (`firstCaseProgress`, by the walk of
+  every interleaving; see `FirstCaseProgress` in the table below). That at
+  least one execution of the file is `Fair` is proved
+  (`firstCase_fair_exists`), so the statement does not hold for want of a
+  fair execution. Correcting
   `Fair` to WAIT-2's promise is item #1180's, as
   [PREDICTION.md](PREDICTION.md#divergences-found) records.
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
@@ -263,8 +265,8 @@ This review was written 1 h 42 min after the three items started, at
 | `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
 | The shared state holds 1 and later 2 before the end | run |
 | `FirstCaseSafe` | open |
-| `FirstCaseProgress` | open (#1196). Proved on commit `a47ae9ecc` (`proof` check of fast workflow run 49489162521): a fair execution whose paths of steps are bounded reaches a machine at which no strand steps, and the steps it took are such a path (`fair_ends_where_bounded`, `FairEnd.lean`); the premise is met: the execution that gives each turn to the first strand that can step is fair (`firstCase_fair_exists`, `FirstCaseProgress.lean`). The walk of every interleaving that joins them waits for #1194 |
-| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | run (`Fixtures/FirstCaseProgress.lean`) |
+| `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `11a1cc81b`, `proof` check of fast workflow run 49503418365). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`): at each machine no strand's next step reads the environment (`envFree`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end the status is 0, the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
+| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the progress test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
 | `FirstCaseFactsWith` | open, waits for L8 |
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
