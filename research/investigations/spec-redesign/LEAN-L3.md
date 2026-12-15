@@ -828,7 +828,7 @@ nominals generate through their fields alone.
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
-| 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
+| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | taken: an entry is reachable without it while `Generated` is empty | 475 lines in `Calls.lean` |
 | 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 

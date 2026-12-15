@@ -6,7 +6,32 @@ A function contributes its home and all the functions in its actuals.
 Forwarded parameters introduce no homes. Substitution can only reuse
 those of the term and the supplied arguments. -/
 
-namespace Kernel.L3.Selection
+namespace Kernel.L3
+
+theorem subst_cons {xs ys bs : List Argument} {a : Argument}
+    (h : substituteList xs (a :: ys) = some bs) :
+    ∃ b zs, substitute xs a = some b ∧ substituteList xs ys = some zs ∧ bs = b :: zs := by
+  rw [substituteList] at h
+  obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨zs, hzs, h⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨b, zs, hb, hzs, (Option.some.inj h).symm⟩
+
+theorem subst_member {xs ys zs : List Argument} {z : Argument}
+    (h : substituteList xs ys = some zs) (hz : z ∈ zs) :
+    ∃ y ∈ ys, substitute xs y = some z := by
+  induction ys generalizing zs with
+  | nil =>
+    rw [substituteList] at h
+    cases h
+    cases hz
+  | cons a ys ih =>
+    obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact ⟨a, List.mem_cons_self, hb⟩
+    obtain ⟨y, hy, eq⟩ := ih hbs hz
+    exact ⟨y, List.mem_cons_of_mem _ hy, eq⟩
+
+namespace Selection
 
 open Modules (BoundUnit DeclRef)
 
@@ -63,24 +88,6 @@ theorem forwarded (u : BoundUnit) (sc : NameScope) (gi : Nat) (g : Modules.Gener
     · cases he; exact .fnParam _
     · contradiction
 
-private theorem substituted_member (h : substituteList args xs = some ys) (hb : b ∈ ys) :
-    ∃ x ∈ xs, substitute args x = some b := by
-  induction xs generalizing ys with
-  | nil => simp [substituteList] at h; subst ys; contradiction
-  | cons x xs ih =>
-    cases he : substitute args x with
-    | none => simp [substituteList, he] at h
-    | some y =>
-      cases hl : substituteList args xs with
-      | none => simp [substituteList, he, hl] at h
-      | some zs =>
-        simp [substituteList, he, hl] at h
-        subst ys
-        rcases List.mem_cons.mp hb with rfl | hb
-        · exact ⟨x, by simp, he⟩
-        · obtain ⟨z, hz, eq⟩ := ih hl hb
-          exact ⟨z, List.mem_cons_of_mem _ hz, eq⟩
-
 theorem Covered.substitution (ha : Covered u a) (hs : CoveredList u args)
     (h : substitute args a = some b) : Covered u b := by
   induction ha generalizing b with
@@ -97,14 +104,15 @@ theorem Covered.substitution (ha : Covered u a) (hs : CoveredList u args)
     obtain ⟨ys, he, rfl⟩ := Option.map_eq_some_iff.mp h
     refine .nominal _ _ ?_
     intro y hy
-    obtain ⟨x, hx, eq⟩ := substituted_member he hy
+    obtain ⟨x, hx, eq⟩ := subst_member he hy
     exact ih x hx eq
   | function r xs hr _ ih =>
     rw [substitute] at h
     obtain ⟨ys, he, rfl⟩ := Option.map_eq_some_iff.mp h
     refine .function _ _ hr ?_
     intro y hy
-    obtain ⟨x, hx, eq⟩ := substituted_member he hy
+    obtain ⟨x, hx, eq⟩ := subst_member he hy
     exact ih x hx eq
 
-end Kernel.L3.Selection
+end Selection
+end Kernel.L3

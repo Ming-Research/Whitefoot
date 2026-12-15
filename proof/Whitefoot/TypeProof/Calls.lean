@@ -1,4 +1,4 @@
-import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.SelectedCalls
 
 /-!
 # Part L3, piece 13d (#1277)
@@ -36,29 +36,6 @@ private theorem subst_kind {xs : List Argument} {a b : Argument}
     rw [substitute] at h
     · cases h; rfl
     all_goals simp
-
-private theorem subst_cons {xs ys bs : List Argument} {a : Argument}
-    (h : substituteList xs (a :: ys) = some bs) :
-    ∃ b zs, substitute xs a = some b ∧ substituteList xs ys = some zs ∧ bs = b :: zs := by
-  rw [substituteList] at h
-  obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨zs, hzs, h⟩ := Option.bind_eq_some_iff.mp h
-  exact ⟨b, zs, hb, hzs, (Option.some.inj h).symm⟩
-
-private theorem subst_member {xs ys zs : List Argument} {z : Argument}
-    (h : substituteList xs ys = some zs) (hz : z ∈ zs) :
-    ∃ y ∈ ys, substitute xs y = some z := by
-  induction ys generalizing zs with
-  | nil =>
-    rw [substituteList] at h
-    cases h
-    cases hz
-  | cons a ys ih =>
-    obtain ⟨b, bs, hb, hbs, rfl⟩ := subst_cons h
-    rcases List.mem_cons.mp hz with rfl | hz
-    · exact ⟨a, List.mem_cons_self, hb⟩
-    obtain ⟨y, hy, eq⟩ := ih hbs hz
-    exact ⟨y, List.mem_cons_of_mem _ hy, eq⟩
 
 /-- Filtering by kind keeps the same positions on both sides. -/
 private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
@@ -428,7 +405,7 @@ private theorem Covered.head {i : Instance} (h : Covered pr l3 p i) :
 starts a supply or continues the supply of a caller formal. -/
 private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Argument}
     {g : DeclRef} {ys zs : List Argument}
-    (targets : CallTargetsSelected pr l3 p) (caller : Traced pr l3 p i.fn i.args)
+    (caller : Traced pr l3 p i.fn i.args)
     (scope : ScopeOf pr l3 p i.fn sc) (call : Call sc s a)
     (sub : Subterm a (.function g ys)) (eq : substituteList i.args ys = some zs) :
     Traced pr l3 p g zs := by
@@ -437,7 +414,7 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
   constructor
   · intro m name hg
     subst g
-    exact targets i.fn sc scope a m name ys (.inl ⟨s, use⟩) sub
+    exact allCallTargetsSelected pr l3 p i.fn sc scope a m name ys (.inl ⟨s, use⟩) sub
   · intro k f args hk
     obtain ⟨y, hy, he⟩ := subst_actual eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
@@ -447,23 +424,23 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
         scope (scope_selected scope) written hy supply⟩
 
 private theorem Covered.step {i j : Instance} {s : Site} (h : Covered pr l3 p i)
-    (targets : CallTargetsSelected pr l3 p) (request : Requests pr l3 p i j s) :
+    (request : Requests pr l3 p i j s) :
     Covered pr l3 p j := by
   obtain ⟨sc, a, defined, call, eq⟩ := request
   have scope := definition_scope defined h.head.selected
   refine ⟨.use i.fn sc i.args s a _ scope h.generated (.inl call) eq, ?_⟩
   intro g zs sub
   rcases function_origin eq sub with ⟨ys, written, hs⟩ | ⟨x, mem, old⟩
-  · exact trace_written (i := i) targets h.head scope call written hs
+  · exact trace_written (i := i) h.head scope call written hs
   · exact h.trace g zs (.function i.fn i.args x _ mem old)
 
-private theorem covered_walk {i j : Instance} (targets : CallTargetsSelected pr l3 p)
+private theorem covered_walk {i j : Instance}
     (walk : Walk (Calls pr l3 p) i j) : Covered pr l3 p i → Covered pr l3 p j := by
   induction walk with
   | refl => exact id
   | next _ _ _ call _ ih =>
     obtain ⟨_, request⟩ := call
-    exact fun h => ih (h.step targets request)
+    exact fun h => ih (h.step request)
 
 /-- A direct edge keeps the arguments of the written target. A call
 through a formal keeps the supplying scope, site and arguments. -/
@@ -486,13 +463,13 @@ private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
 end L3
 
 theorem callsCovered : CallsCovered := by
-  intro pr l3 p u _ hu targets r entry
+  intro pr l3 p u _ hu r entry
   have seed := L3.entry_covered hu entry
   constructor
   · intro i reach
-    exact (L3.covered_walk targets reach seed).generated
+    exact (L3.covered_walk reach seed).generated
   · intro i j s reach request sc defined
-    have src := L3.covered_walk targets reach seed
-    exact L3.request_edge src (src.step targets request) request defined
+    have src := L3.covered_walk reach seed
+    exact L3.request_edge src (src.step request) request defined
 
 end Kernel
