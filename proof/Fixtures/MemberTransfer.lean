@@ -42,7 +42,7 @@ instance : Code Program Point where
     | .launch => .consume B fun h => .finish (.overlap (entries h) [] .done)
     | .releaseA => .finish (.scopeExit [] [(A, Owned.handles)] .host)
     | .releaseH => .finish (.scopeExit [] [(H, Owned.handles)] .host)
-    | .host => .finish (.hostNow (v act "R") .done)
+    | .host => .finish (.host "write" [] false (v act "R") [] .done)
     | .done => .finish (.ret [])
 
 def code := Program.readers
@@ -75,9 +75,9 @@ def yClean := child Y .host 4
 /-! ## Snapshots checked against the interpreter -/
 
 def access (s : StrandId) (kind : AccessKind) (p : Place) : Event :=
-  ⟨s, .access { kind, place := p }, s⟩
+  ⟨s, .access { kind, place := p }, s, false⟩
 def ends (s : StrandId) (p : Place) : Array Event :=
-  #[access s .consume p, ⟨s, .handleEnd obj, s⟩]
+  #[access s .consume p, ⟨s, .handleEnd obj, s, false⟩]
 
 def initial : M := Machine.start code
 def made : M :=
@@ -86,13 +86,13 @@ def made : M :=
     walks := [(obj, Owned.handles)]
     origins := [([], { creations := 1 })]
     strands := [parent .share 1]
-    trace := #[⟨[], .create obj, []⟩, access [] .write frozen, access [] .write A] }
+    trace := #[⟨[], .create obj, [], false⟩, access [] .write frozen, access [] .write A] }
 def shared : M :=
   { made with
     store := { made.store with roots := (B.root, handle) :: made.store.roots }
     objects := [(obj, { kind := .frozen, handles := 2 })]
     strands := [parent .launch 2]
-    trace := made.trace ++ #[access [] .read A, ⟨[], .share obj, []⟩, access [] .write B] }
+    trace := made.trace ++ #[access [] .read A, ⟨[], .share obj, [], false⟩, access [] .write B] }
 def refs : List (Root × Held) := [((R Y).root, .ref A), ((R X).root, .ref A)]
 def payload : Root × Held := (frozen.root, .owned .unit)
 def launched : M :=
@@ -103,8 +103,8 @@ def launched : M :=
     strands := [waiting, xStart, yStart]
     members
     trace := shared.trace ++ #[access [] .consume B,
-      ⟨[], .start X, []⟩, ⟨[], .refBind (R X).root [A] none, []⟩,
-      ⟨[], .start Y, []⟩, ⟨[], .refBind (R Y).root [A] none, []⟩] }
+      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] none, [], false⟩,
+      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] none, [], false⟩] }
 def queuedA : M := { launched with strands := [waiting, xQueued, yStart] }
 def queuedH : M := { launched with strands := [waiting, xStart, yQueued] }
 def queuedBoth : M := { launched with strands := [waiting, xQueued, yQueued] }
@@ -125,7 +125,7 @@ def dead : M :=
   { lastEnd with
     objects := [(obj, { kind := .frozen, handles := 0, ended := 2, live := false })]
     strands := [waiting, xReleased, yDead]
-    trace := lastEnd.trace.push ⟨Y, .endOfLife obj false, Y⟩ }
+    trace := lastEnd.trace.push ⟨Y, .endOfLife obj false, Y, false⟩ }
 def consumed : M :=
   { dead with
     store := { launched.store with roots := refs }
@@ -140,11 +140,15 @@ def releasedH : M :=
     strands := [waiting, xStart, yReleased]
     trace := launched.trace ++ ends Y H }
 
+/-- The host call that does not wait completes in its own step, its outcome
+the inputs' default. -/
+def nowEvent (s : StrandId) : Event := ⟨s, .hostNow "write" [] 0 (.owned .unit) [] [], s, false⟩
+
 def outcome (m : M) (s : StrandId) : M :=
   { (m.setCounts s { hostCalls := 1 }).setStrand (child s .done 3) with
     store := m.store.setRoot (R s).root (some (.owned .unit))
     hostDone := 1
-    trace := m.trace ++ #[⟨s, .hostNow [], s⟩, access s .write (R s)] }
+    trace := m.trace ++ #[nowEvent s, access s .write (R s)] }
 def returned (m : M) (s : StrandId) : M :=
   (outcome m s).setStrand { id := s, frames := [], member := true, completed := true, steps := 4 }
 
@@ -249,12 +253,52 @@ theorem step_graph {i : Phase} {s : StrandId} {m : M}
     rw [e] at h
     exact ⟨j, rfl, Option.some.inj h.symm⟩
 
+/-- The modes of the graph's strands: each runs rows, or is the starter
+waiting at its join. -/
+theorem graph_modes (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
+    st.mode = .run ∨ st = waiting := by
+  cases i
+  all_goals
+    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+      queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
+      List.not_mem_nil, or_false] at mem
+    first | subst st | rcases mem with rfl | rfl | rfl
+  all_goals first | exact .inr rfl | exact .inl rfl
+
+/-- No strand of the graph waits on the host, so the host produces no
+outcome, and the inputs name no termination. -/
+theorem host_takes_none (i : Phase) (s : StrandId) :
+    stepAt code env (snapshot i) (.host s) = none ∧ stepAt code env (snapshot i) .terminate = none := by
+  constructor
+  · simp only [stepAt]
+    split
+    · unfold produceStep
+      cases h : (snapshot i).strand? s with
+      | none => rfl
+      | some st =>
+        rcases graph_modes i st (mem_of_strand? h) with run | rfl
+        · simp [run]
+        · rfl
+    · rfl
+  · simp only [stepAt]
+    split <;> rfl
+
+/-- Every step of the graph is a strand's. -/
+theorem strand_step {i : Phase} {src : StepSource} {m : M}
+    (h : stepAt code env (snapshot i) src = some m) :
+    ∃ s, src = .strand s ∧ stepBy code env (snapshot i) s = some m := by
+  cases src with
+  | strand s => exact ⟨s, rfl, h⟩
+  | host s => rw [(host_takes_none i s).1] at h; cases h
+  | terminate => rw [(host_takes_none i []).2] at h; cases h
+
 theorem on_graph {m n : M} (path : Reaches code env m n) :
     ∀ i, m = snapshot i → ∃ j, n = snapshot j := by
   induction path with
   | refl => exact fun i e => ⟨i, e⟩
   | step _ _ _ _ h _ ih =>
     rintro i rfl
+    obtain ⟨s, rfl, h⟩ := strand_step h
     obtain ⟨j, _, e⟩ := (step_graph h).2
     exact ih j e
 
@@ -304,14 +348,14 @@ theorem soloY {n : M} (path : Alone Y launched n) :
 /-! ## Launch and comparison candidates -/
 
 theorem toShare : Reaches code env initial shared :=
-  .step _ made _ [] rfl (.step _ shared _ [] share_step (.refl _))
+  .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step (.refl _))
 
 theorem fromRelease : Reaches code env releasedA dead :=
-  .step _ remainingH _ Y rfl
-    (.step _ lastEnd _ Y rfl (.step _ dead _ Y rfl (.refl _)))
+  .step _ remainingH _ (.strand Y) rfl
+    (.step _ lastEnd _ (.strand Y) rfl (.step _ dead _ (.strand Y) rfl (.refl _)))
 
 theorem toDead : Reaches code env launched dead :=
-  .step _ queuedA _ X rfl (.step _ releasedA _ X rfl fromRelease)
+  .step _ queuedA _ (.strand X) rfl (.step _ releasedA _ (.strand X) rfl fromRelease)
 
 theorem birth {m : M} (path : Reaches code env launched m) :
     MemberStart code env m Y yKey launched :=
@@ -347,7 +391,8 @@ theorem candidate :
     consumed.strand? Y = some yClean ∧ yClean.id = Y ∧
     (∀ o, Y <+: o → consumed.counts o = releasedH.counts o) ∧
     releasedH.strand? Y = some yReleased ∧ MemberControl consumed releasedH yClean yReleased :=
-  ⟨birth (toDead.tail committed), soloRelease, rfl, rfl, fun _ _ => rfl, rfl, afterControl⟩
+  ⟨birth (toDead.tail (s := .strand Y) committed), soloRelease, rfl, rfl, fun _ _ => rfl, rfl,
+    afterControl⟩
 
 theorem no_wait {st : S} {b : MemberSite Point} {ids : List StrandId} {n : M}
     (h : MemberWaiting code env consumed Y yKey st b ids n) : False := by
@@ -405,14 +450,16 @@ theorem after_launch {m n : M} (path : Reaches code env m n) :
   | refl => exact fun i e mem => ⟨i, e, mem⟩
   | step _ _ _ _ h _ ih =>
     rintro i rfl mem
+    obtain ⟨s, rfl, h⟩ := strand_step h
     obtain ⟨ids, j, e, rfl⟩ := step_graph h
     apply ih j rfl
     rcases ids with rfl | rfl | rfl <;> cases i <;> cases e <;>
       first | rfl | cases mem
 
 theorem frozen_protected : OutsidePreserves code env launched consumed Y frozen := by
-  intro u w s path step _ outside
+  intro u w src path step _ outside
   obtain ⟨i, rfl, mem⟩ := after_launch path .launched rfl rfl
+  obtain ⟨s, rfl, step⟩ := strand_step step
   obtain ⟨ids, j, e, rfl⟩ := step_graph step
   rcases ids with rfl | rfl | rfl <;> cases i <;> cases e
   all_goals first
@@ -422,7 +469,7 @@ theorem frozen_protected : OutsidePreserves code env launched consumed Y frozen 
 
 theorem a_unprotected : ¬ OutsidePreserves code env launched dead Y A := by
   intro outside
-  have eq := outside queuedA releasedA X (.step _ queuedA _ X rfl (.refl _)) rfl
+  have eq := outside queuedA releasedA (.strand X) (.step _ queuedA _ (.strand X) rfl (.refl _)) rfl
     fromRelease (by change ¬ Y <+: X; decide)
   have value : some handle = (none : Option Held) := eq.2 A rfl
   cases value
@@ -485,7 +532,7 @@ theorem prospective (p : Place) (need : MemberNeeds code env releasedH Y p) :
   · have eq : next = outcome releasedH Y := Option.some.inj (step.symm.trans (by rfl))
     subst next
     rcases rest with ⟨e, mem, a, kind, rfl⟩ | ⟨act, name, _, changed⟩
-    · change e ∈ [⟨Y, .hostNow [], Y⟩, access Y .write (R Y)] at mem
+    · change e ∈ [nowEvent Y, access Y .write (R Y)] at mem
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl
       · cases kind
@@ -808,7 +855,7 @@ theorem Ready.facts {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     · intro _ h; cases h
     · intro _ _ _ h; cases h
   | @host m s n =>
-    change RowResult.ok m.store [] (.hostNow (R s) Point.done) = .ok store evs ctl at h
+    change RowResult.ok m.store [] (.host "write" [] false (R s) [] Point.done) = .ok store evs ctl at h
     cases h
     refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
     · intro p hp
@@ -883,8 +930,8 @@ theorem locality (m : M) : RowsStayLocalIn code env m := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro n st f fs store evs ctl took mem run pending frames row
     exact ((reachable_row took.1 mem run pending frames).facts row).2.1
-  · intro n st dest next took mem mode
-    rcases modes took.1 mem with r | rfl
+  · intro n _ st k dest writes next reach _ _ current mode
+    rcases modes reach (mem_of_strand? current) with r | rfl
     · rw [r] at mode; cases mode
     · cases mode
   · intro n st f fs o h seen next p took mem mode
@@ -1047,8 +1094,8 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     permitted := fun _ _ _ => rfl
     values := no_starts
     inexhaustible := fun _ _ => rfl
-    reached := .step _ made _ [] rfl (.step _ shared _ [] share_step
-      (.step _ launched _ [] launch_step path))
+    reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
+      (.step _ launched _ (.strand []) launch_step path))
     faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
     lawful := cellsLawful m
     names := ?_
@@ -1070,7 +1117,7 @@ theorem beforeFacts : MemberFacts code env pathJudges view den types dead :=
   facts toDead coverage_before
 
 theorem afterFacts : MemberFacts code env pathJudges view den types consumed :=
-  facts (toDead.tail committed) coverage_after
+  facts (toDead.tail (s := .strand Y) committed) coverage_after
 
 #print axioms beforeFacts
 #print axioms afterFacts
@@ -1082,8 +1129,8 @@ the root of the object whose life has ended. -/
 theorem afterPosition : MemberPosition code env consumed Y yKey yClean launched releasedH := by
   refine ⟨candidate.1, soloRelease, rfl, rfl, fun _ _ => rfl, yReleased, rfl, afterControl, ?_⟩
   intro p kept outside
-  have before := beforeAgreement p (fun u w s path step rest =>
-    outside u w s path step (rest.tail committed))
+  have before := beforeAgreement p (fun u w src path step rest =>
+    outside u w src path step (rest.tail (s := .strand Y) committed))
   have other : p.root ≠ frozen.root := by
     intro eq
     obtain ⟨r, path⟩ := p
