@@ -7,9 +7,9 @@ import Whitefoot
 the judgment of two covers of one target identity separates their suffixes,
 the two walks from one selection, each step bounded (`stepsFrom`), through
 storage of [WIN-1]'s shape (`shapedFrom`), select places that do not overlap.
-Each section below meets every premise of the statement as stated, with the
-judgment's answers read from the store itself (`pr := Query.holds`), and has
-both walks select one place:
+The first three cases meet every premise with the judgment's answers read
+from the store itself (`pr := Query.holds`) and have both walks select one
+place:
 
 - `duplicateElements`: the start is a selection of elements that names one
   slot twice. The judgment separates two subscripts by `elemsDistinct` of the
@@ -21,6 +21,9 @@ both walks select one place:
   counts segments and exceeds its capacity, select one slot. `shapedFrom` asks
   only [WIN-1]'s shape there, while `shapedAt`, which `OverlapSound` reads,
   also asks that the type is not a run of segments.
+
+The final cases concern the two prefix conclusions. They use no segments,
+and each starts at one place or at distinct slots of a base.
 -/
 
 namespace SuffixCounter
@@ -269,5 +272,82 @@ theorem suffixJudgment_indexIntoSegments : ¬ SuffixJudgmentSound :=
     (by decide) (by simp [Sel.places])
 
 end indexIntoSegments
+
+/-! ## Depth when the target already selects elements
+
+An index among captured elements selects at their own level. The suffix's
+level count starts with no preceding step, so it counts the index as a
+descent. The empty suffix already selects the very same slot. -/
+
+def singleSlot : Sel := .elems baseA [slotA]
+
+#guard rangeHeldOk (baseA.root, .range baseA [slotA])
+#guard levelsOf sA == 1
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid [])
+
+theorem suffixJudgment_rangeStart : ¬ SuffixJudgmentSound := by
+  intro h
+  have hc := (h Nat tcA (holdsIn tcA storeA) id storeA act0 singleSlot (.one slotA) singleSlot
+    anchor0 anchor0 tid sA [] lawfulA (by decide) (fun _ hq => hq) (by decide) rfl rfl rfl).2.1
+  have bad := (hc (by decide) slotA (by simp [Sel.places])).1 slotA (by simp [singleSlot, Sel.places])
+  simp [ov_covers_refl] at bad
+
+/-! ## A step into the slots aggregate beside an index
+
+Both suffixes have one level. A field adds one path component and an
+index adds two. The premises impose no common layout on the two steps. -/
+
+def oneWindow : Owned :=
+  .agg true 0 (.full (word 1) (.full (word 1) (.full (word 0)
+    (.full (.agg false 0 (.full (word 7) .nil)) .nil))))
+
+def windowStore : Store := { roots := [(baseA.root, .owned oneWindow)] }
+
+def slotsField : List (StepR Nat) := [.field Layout.slots]
+
+def slotsPlace : Place := baseA.below [Layout.slots]
+
+#guard !tcA.segmented 0 && windowShaped tcA 0 oneWindow
+#guard levelsOf slotsField == levelsOf sA
+#guard !mayProperPrefix tcA (holdsIn tcA windowStore) (.cover anchor0 tid slotsField) (.cover anchor0 tid sA)
+#guard machineRel.properPrefix slotsPlace slotA
+
+theorem suffixJudgment_slotsField : ¬ SuffixJudgmentSound := by
+  intro h
+  have hc := (h Nat tcA (holdsIn tcA windowStore) id windowStore act0 (.one baseA) (.one slotsPlace)
+    (.one slotA) anchor0 anchor0 tid slotsField sA lawfulA (by decide) (fun _ hq => hq)
+    (by decide) (by decide) rfl rfl).1
+  have bad := (hc (by decide) slotsPlace (by simp [Sel.places])).1 slotA (by simp [Sel.places])
+  have yes : machineRel.properPrefix slotsPlace slotA = true := by decide
+  rw [yes] at bad
+  contradiction
+
+/-! ## A referent step that changes the selection at level zero
+
+The store's only binding holds an empty range based at the binding itself.
+The check on stored ranges tests the elements alone. A referent step reaches
+the range while the empty suffix selects its base. -/
+
+def rangeStore : Store := { roots := [(baseA.root, .range baseA [])] }
+
+def referent : List (StepR Nat) := [.deref]
+
+#guard rangesWellFormed rangeStore
+#guard levelsOf referent == 0
+#guard !mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid []) (.cover anchor0 tid referent)
+
+theorem suffixJudgment_referentBase : ¬ SuffixJudgmentSound := by
+  intro h
+  have hc := (h Nat tcA (holdsIn tcA rangeStore) id rangeStore act0 (.one baseA) (.one baseA)
+    (.elems baseA []) anchor0 anchor0 tid [] referent lawfulA (by decide) (fun _ hq => hq)
+    rfl (by decide) rfl rfl).1
+  have bad := (hc (by decide) baseA (by simp [Sel.places])).2 baseA (by simp [Sel.base?])
+  simp [ov_covers_refl] at bad
+
+/-! The name used as the prefix judgment's initial base can have a length
+in a store quantified over by the statement. -/
+
+#guard partIndex (holdsIn tcA { roots := [(.binding act0 "", .owned oneWindow)] })
+  ⟨.binding "", []⟩ .next 0 == .separates
 
 end SuffixCounter
