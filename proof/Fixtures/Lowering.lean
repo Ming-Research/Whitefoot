@@ -29,6 +29,18 @@ open Kernel
 /-- The fixtures' types, named. -/
 abbrev T := String
 
+end OwnFixture
+
+/-- The number of a source occurrence, which the fixtures write as its own
+value where no step reads it; a loop header's identity has none. -/
+def Kernel.Sym.own : Kernel.Sym → Nat
+  | .at n => n
+  | .header .. => 0
+
+namespace OwnFixture
+
+open Kernel
+
 /-- A row of the fixtures' type property table: the cells chapter 7 reads. -/
 structure TRow where
   name : String
@@ -206,7 +218,7 @@ or, for a literal, its own number. -/
 def withSym (b : Body T) (act : ActId) (i : Sym) (k : Nat → Row Pt) : Row Pt :=
   match b.syms.find? (·.1 == i) with
   | some (_, x) => .read (Place.binding act x) fun h => k (natOf h)
-  | none => k i
+  | none => k i.own
 
 /-- Go on from descriptor words of the storage at `q`, read in order. -/
 def withWords (q : Place) : List Nat → (List Nat → Row Pt) → Row Pt
@@ -479,7 +491,7 @@ abbrev Vals := List ((ActId × Sym) × Nat)
 /-- The valuation of a frame's symbols: a symbol a step read, its value; a
 literal, its own number. -/
 def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
-  ((vals.find? (·.1 == (act, s))).map (·.2)).getD s
+  ((vals.find? (·.1 == (act, s))).map (·.2)).getD s.own
 
 /-- The symbols the written places of a node's events capture. -/
 def nodeSyms (node : Node T) : List Sym :=
