@@ -1,4 +1,4 @@
-import Whitefoot
+import Fixtures.Lowering
 
 /-!
 # `SuffixJudgmentSound` as part 5c1 stated it (part L4, block D's part 5c3)
@@ -60,19 +60,19 @@ def word (n : Int) : Owned := .int 64 false n
 
 /-- The judgment's answers in a store: exactly what holds there. -/
 def holdsIn (tc : TypeCells Nat) (store : Store) : Query Nat → Bool :=
-  fun q => q.holds tc id store act0
+  fun q => q.holds tc Sym.own store act0
 
 /-- A case of the statement's premises in which the two walks give one
 selection `x` with a place `w`, while the judgment says the suffixes do not
 overlap, refutes the statement. -/
 theorem refutes {tc : TypeCells Nat} (hl : LawfulCells tc) (store : Store) (sel x : Sel)
     (s s' : List (StepR Nat)) (w : Place) (hwf : rangesWellFormed store = true)
-    (h₁ : shapedFrom tc id store sel s = true) (h₂ : shapedFrom tc id store sel s' = true)
-    (e₁ : stepsFrom tc id store sel s = some x) (e₂ : stepsFrom tc id store sel s' = some x)
+    (h₁ : shapedFrom tc Sym.own store sel s = true) (h₂ : shapedFrom tc Sym.own store sel s' = true)
+    (e₁ : stepsFrom tc Sym.own store sel s = some x) (e₂ : stepsFrom tc Sym.own store sel s' = some x)
     (hj : overlapsLoc tc (holdsIn tc store) (.cover anchor0 tid s) (.cover anchor0 tid s') = false)
     (hw : w ∈ x.places) : ¬ SuffixJudgmentSound := by
   intro h
-  have hc := (h Nat tc (holdsIn tc store) id store act0 sel x x anchor0 anchor0 tid s s' hl hwf
+  have hc := (h Nat tc (holdsIn tc store) Sym.own store act0 sel x x anchor0 anchor0 tid s s' hl hwf
     (fun _ hq => hq) h₁ h₂ e₁ e₂).2.2 hj
   have hov := (hc w hw).1 w hw
   have hr : w.covers w = true := ov_covers_refl w
@@ -97,9 +97,9 @@ def sA : List (StepR Nat) := [.index 0 0]
 def sA' : List (StepR Nat) := [.index 0 1]
 
 #guard rangesWellFormed storeA
-#guard shapedFrom tcA id storeA selA sA && shapedFrom tcA id storeA selA sA'
-#guard (stepsFrom tcA id storeA selA sA).map Sel.places == some [slotA]
-#guard (stepsFrom tcA id storeA selA sA').map Sel.places == some [slotA]
+#guard shapedFrom tcA Sym.own storeA selA sA && shapedFrom tcA Sym.own storeA selA sA'
+#guard (stepsFrom tcA Sym.own storeA selA sA).map Sel.places == some [slotA]
+#guard (stepsFrom tcA Sym.own storeA selA sA').map Sel.places == some [slotA]
 #guard overlapsLoc tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid sA') == false
 
 theorem lawfulA : LawfulCells tcA := by
@@ -174,9 +174,9 @@ def sB' : List (StepR Nat) := [.segment 0 1]
 
 #guard windowShaped tcB 0 runB
 #guard rangesWellFormed storeB
-#guard shapedFrom tcB id storeB selB sB && shapedFrom tcB id storeB selB sB'
-#guard (stepsFrom tcB id storeB selB sB).map Sel.places == some [slotB]
-#guard (stepsFrom tcB id storeB selB sB').map Sel.places == some [slotB]
+#guard shapedFrom tcB Sym.own storeB selB sB && shapedFrom tcB Sym.own storeB selB sB'
+#guard (stepsFrom tcB Sym.own storeB selB sB).map Sel.places == some [slotB]
+#guard (stepsFrom tcB Sym.own storeB selB sB').map Sel.places == some [slotB]
 #guard overlapsLoc tcB (holdsIn tcB storeB) (.cover anchor0 tid sB) (.cover anchor0 tid sB') == false
 
 theorem lawfulB : LawfulCells tcB := by
@@ -242,9 +242,9 @@ def sC' : List (StepR Nat) := [.index 0 2]
 
 #guard windowShaped tcC 0 runC
 #guard rangesWellFormed storeC
-#guard shapedFrom tcC id storeC selC sC && shapedFrom tcC id storeC selC sC'
-#guard (stepsFrom tcC id storeC selC sC).map Sel.places == some [slotC]
-#guard (stepsFrom tcC id storeC selC sC').map Sel.places == some [slotC]
+#guard shapedFrom tcC Sym.own storeC selC sC && shapedFrom tcC Sym.own storeC selC sC'
+#guard (stepsFrom tcC Sym.own storeC selC sC).map Sel.places == some [slotC]
+#guard (stepsFrom tcC Sym.own storeC selC sC').map Sel.places == some [slotC]
 #guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC) (.cover anchor0 tid sC') == false
 
 theorem lawfulC : LawfulCells tcC := by
@@ -283,11 +283,11 @@ def singleSlot : Sel := .elems baseA [slotA]
 
 #guard rangeHeldOk (baseA.root, .range baseA [slotA])
 #guard levelsOf sA == 1
-#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid [])
+#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid [])
 
 theorem suffixJudgment_rangeStart : ¬ SuffixJudgmentSound := by
   intro h
-  have hc := (h Nat tcA (holdsIn tcA storeA) id storeA act0 singleSlot (.one slotA) singleSlot
+  have hc := (h Nat tcA (holdsIn tcA storeA) Sym.own storeA act0 singleSlot (.one slotA) singleSlot
     anchor0 anchor0 tid sA [] lawfulA (by decide) (fun _ hq => hq) (by decide) rfl rfl rfl).2.1
   have bad := (hc (by decide) slotA (by simp [Sel.places])).1 slotA (by simp [singleSlot, Sel.places])
   simp [ov_covers_refl] at bad
@@ -309,12 +309,12 @@ def slotsPlace : Place := baseA.below [Layout.slots]
 
 #guard !tcA.segmented 0 && windowShaped tcA 0 oneWindow
 #guard levelsOf slotsField == levelsOf sA
-#guard !mayProperPrefix tcA (holdsIn tcA windowStore) (.cover anchor0 tid slotsField) (.cover anchor0 tid sA)
+#guard mayProperPrefix tcA (holdsIn tcA windowStore) (.cover anchor0 tid slotsField) (.cover anchor0 tid sA)
 #guard machineRel.properPrefix slotsPlace slotA
 
 theorem suffixJudgment_slotsField : ¬ SuffixJudgmentSound := by
   intro h
-  have hc := (h Nat tcA (holdsIn tcA windowStore) id windowStore act0 (.one baseA) (.one slotsPlace)
+  have hc := (h Nat tcA (holdsIn tcA windowStore) Sym.own windowStore act0 (.one baseA) (.one slotsPlace)
     (.one slotA) anchor0 anchor0 tid slotsField sA lawfulA (by decide) (fun _ hq => hq)
     (by decide) (by decide) rfl rfl).1
   have bad := (hc (by decide) slotsPlace (by simp [Sel.places])).1 slotA (by simp [Sel.places])
@@ -334,11 +334,11 @@ def referent : List (StepR Nat) := [.deref]
 
 #guard rangesWellFormed rangeStore
 #guard levelsOf referent == 0
-#guard !mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid []) (.cover anchor0 tid referent)
+#guard mayProperPrefix tcA (holdsIn tcA rangeStore) (.cover anchor0 tid []) (.cover anchor0 tid referent)
 
 theorem suffixJudgment_referentBase : ¬ SuffixJudgmentSound := by
   intro h
-  have hc := (h Nat tcA (holdsIn tcA rangeStore) id rangeStore act0 (.one baseA) (.one baseA)
+  have hc := (h Nat tcA (holdsIn tcA rangeStore) Sym.own rangeStore act0 (.one baseA) (.one baseA)
     (.elems baseA []) anchor0 anchor0 tid [] referent lawfulA (by decide) (fun _ hq => hq)
     rfl (by decide) rfl rfl).1
   have bad := (hc (by decide) baseA (by simp [Sel.places])).2 baseA (by simp [Sel.base?])
@@ -360,13 +360,13 @@ def reslicedIndex : List (StepR Nat) := [.range 0 0 1, .index 0 0]
 
 def emptySlice : List (StepR Nat) := [.range 0 0 0]
 
-#guard (stepsFrom tcA id storeA singleSlot reslicedIndex).map Sel.places == some [slotA]
-#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid reslicedIndex) (.cover anchor0 tid [])
+#guard (stepsFrom tcA Sym.own storeA singleSlot reslicedIndex).map Sel.places == some [slotA]
+#guard mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid reslicedIndex) (.cover anchor0 tid [])
 #guard !mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid reslicedIndex)
 #guard mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid (sA ++ [.field 0]))
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid (sA ++ [.field 0])) (.cover anchor0 tid [])
-#guard (stepsFrom tcA id storeA singleSlot emptySlice).map Sel.places == some []
-#guard (stepsFrom tcA id storeA singleSlot emptySlice).bind Sel.base? == some baseA
+#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).map Sel.places == some []
+#guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid emptySlice)
 
 end SuffixCounter
