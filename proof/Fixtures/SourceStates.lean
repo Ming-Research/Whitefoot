@@ -166,7 +166,7 @@ join, a loop's header, or a call, whose result a binding or a write takes.
 A write of a whole root gives the version whose content is the value written,
 as a binding does [STATE-3], so the library's edges name a `set`'s versions
 `written` and a `let`'s `version`. -/
-def kindOf (st : SrcState) (ver : String) : String :=
+def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
   match st.node? ver with
   | some ⟨_, .ver k, _⟩ =>
     match k with
