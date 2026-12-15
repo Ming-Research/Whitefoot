@@ -6,6 +6,9 @@ The trace grows, but cleanup classification also consults the object
 table. A recorded end of life witnesses a dead object with zero handles
 at every later lookup. Thus an access cannot become cleanup after the
 prefix in which it occurred.
+
+The same walk over every kind of step proves `StepsAppendToTheTrace`, the
+trace being one of the things it keeps.
 -/
 
 namespace Kernel
@@ -823,6 +826,13 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
   counted := fun n hp => h.counted n (through path.2 hp)
 
 end MemberRestriction
+
+open MemberRestriction in
+/-- Each step of an execution appends to the trace: the trace is one of the
+things `Progress` keeps along every step from the start. -/
+theorem stepsAppendToTheTrace : StepsAppendToTheTrace := by
+  intro C P _ c env m n s reach ok
+  exact (((initial c).path reach).current.step ok).trace
 
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
