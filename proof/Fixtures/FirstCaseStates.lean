@@ -365,4 +365,16 @@ example : ((stateAt (srcCode firstCaseParams firstCaseStateParams childSource) f
     (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) = some true := by
   decide +kernel
 
+-- A probe of the kernel example's time, removed by the commit after it.
+open Lean Elab Command in
+run_cmd do
+  let t0 ← IO.monoMsNow
+  elabCommand (← `(command| set_option Elab.async false in
+    example : ((stateAt (srcCode firstCaseParams firstCaseStateParams childSource) firstCaseDerives
+        (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) =
+        some true := by
+      decide +kernel))
+  let t1 ← IO.monoMsNow
+  throwError m!"probe: the kernel example took {t1 - t0} ms"
+
 end FirstCaseStates
