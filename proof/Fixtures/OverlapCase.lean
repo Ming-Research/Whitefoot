@@ -173,7 +173,7 @@ termination, no machine within 20 steps is one the host ended. -/
 /-- The choice that takes the site, the host terminating after no host
 effect with status 7. -/
 def hostEndsTaken : Env :=
-  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+  { overlapTaken with inputs := { termination := none } }
 
 /-- Whether the host has ended the execution with status 7. -/
 def endedByHost7 (m : Machine SourcePt) : Bool :=

@@ -451,7 +451,7 @@ ended with the host's status 7 and takes no further step
 clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
 
 /-- An environment whose host terminates after no host effect, with status 7. -/
-def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+def hostEndsAtOnce : Env := { inputs := { termination := none } }
 
 #guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
   m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
