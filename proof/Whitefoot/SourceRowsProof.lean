@@ -143,6 +143,7 @@ theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : So
     | exact .outside _
     | exact .finish _ (go _)
     | exact .finish _ (leave _ _ _)
+    | dsimp only
     | split
 
 end RowFinishes
@@ -181,6 +182,8 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
   simp only [sourceRowWith]
   -- Follow just the row constructors, leaving the data they carry alone.
   -- At a start, splitting the test of ownedAll gives its success equation.
+  -- A value initializer chooses a continuation by an if. Reduce the
+  -- selected function at the value read before splitting its match.
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
@@ -195,6 +198,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     | (apply RowFinishes.of_withAtom; intro)
     | (apply RowFinishes.of_withExpr; intro)
     | (apply RowFinishes.of_withExprs; intro)
+    | dsimp only
     | split
 
 theorem siteMembers_finishes (prm : Params) (src : Source) (f : SourceFn) (act : ActId)
@@ -202,10 +206,9 @@ theorem siteMembers_finishes (prm : Params) (src : Source) (f : SourceFn) (act :
     RowFinishes Control.Plain (siteMembers prm src f act next ps ms) := by
   induction ps generalizing ms with
   | nil =>
-    rw [siteMembers]
-    split
-    · exact .finish _ rfl
-    · exact .outside _
+    cases next with
+    | none => exact .outside _
+    | some n => exact .finish (.overlap ms.reverse [] n) rfl
   | cons p ps ih =>
     rw [siteMembers]
     repeat' first

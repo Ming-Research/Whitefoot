@@ -342,9 +342,6 @@ and some machine has the second member completed).
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
-| `StartArgsAreValues` | The starting row checks that each argument is an owned value [WAIT-3]. | proved for every `SiteCode` by `siteCode_startArgsAreValues` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean) |
-| `CellsAccumulate` | Only the site rows give an overlap control, and they list no cells for a member to accumulate. | proved for every `SiteCode` by `siteCode_cellsAccumulate` |
-| `CellsLawfulIn` | At every machine the same empty list leaves no cell whose family or value needs checking. | proved for every `SiteCode` by `siteCode_cellsLawfulIn` |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
 | Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
 | The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
@@ -512,17 +509,14 @@ Two controls, both forced sites the judgment refuses:
 | `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | a test at the walk's leaves, under a named environment |
 | `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `MembersReturned`, `¬ Race` at a final | run at every machine; the kernel walks the forms (`fa87b7208`) | soundness lemmas from each form to its `Prop`, which none has yet, and kernel walks under named environments |
 | `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | the same, with walks of each member's runs alone; `Fixtures/MemberTransfer.lean` proves `MemberFacts` of a hand-written code this way |
-| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | read from the source: `siteMembers` ends with `.overlap ms.reverse [] n`, and no row of `Rows.lean` ends with `.overlap`, so every code with sites from a source lists no cell; a lemma over the row builders would prove it for every such code. A walk cannot reach `CellsAccumulate` alone: it quantifies over every environment with orders, and `OpenOrdersAllowEveryStep` (part L1) is open |
-| `StartArgsAreValues` | no row of the case starts a call | quantifies over every point and every store, which no walk covers; read from the source, `sourceRowWith` ends with `.start` only through `startTo` (`Rows.lean`), so a lemma over the row builders, `withArgs`, `withAtom`, `withExpr` and the others, would prove it for every source that starts no call |
+| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only `siteMembers` gives an overlap control, and it lists no cells. |
+| `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
 
 Inferred, from the sizes of the nearest precedents: the soundness lemmas
 and walks of the per-machine premises are of the order of
 `Fixtures/MemberTransfer.lean`'s proof of `MemberFacts` for a hand-written
-code (about 1 100 lines), and the lemma of the order of a few hundred
-lines over the row builders of `Rows.lean` (`writeAll`,
-`withAtom`, `withPlace`, `withSteps`, `withAtoms`, `withExpr`, `withExprs`,
-`withArgs`) and `sourceRowWith`.
+code (about 1 100 lines).
 
 ### The split
 
