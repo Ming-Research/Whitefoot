@@ -43,7 +43,7 @@ private inductive Head (sc : NameScope) (pt : Point) (s : Site) : TyW → List A
       Head sc pt s [.fnArg q 0] [.fnParam j]
   | function (q : Modules.Path) (n) (rest : TyW) (items r args) :
       (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r →
+      fnTarget sc q pt s = some r →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt s items args → Head sc pt s (.fnArg q n :: rest) [.function r args]
   | binding (q r b bsc target items args entries) :
