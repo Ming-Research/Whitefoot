@@ -550,16 +550,16 @@ def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
 
 /-- A written argument list after FN-3's expansion, read in the caller, each
 failed lookup emitted in the resolution stage. -/
-def expandedArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (List XArg) := do
+def expandedArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (Option (List XArg)) := do
   let (xs, rejs) := expandArgs cx.sc pt site ts
   for r in rejs do emit .resolution r
   pure xs
 
 /-- The type and const arguments a written list gives after FN-3's expansion,
 elaborated in the caller. -/
-def writtenCallArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (List Ty × List CArg) := do
+def writtenCallArgs (cx : TCtx) (pt : Point) (site : Site) (ts : List TyW) : TM (Option (List Ty × List CArg)) := do
   let xs ← expandedArgs cx pt site ts
-  pure (XArg.types xs, XArg.consts xs)
+  pure (xs.map fun args => (XArg.types args, XArg.consts args))
 
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
@@ -636,7 +636,7 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
       pure none
     else
-      let (ts, cs) ← writtenCallArgs cx pt c.site c.bare
+      let some (ts, cs) ← writtenCallArgs cx pt c.site c.bare | return none
       if !c.targs.isEmpty || ts.length != decl.tparams.length || cs.length != decl.cparams then
         emit .semantic (condRej "TYPE-5" 6 c.site [id.text, s!"{c.bare.length} arguments after the name",
           s!"{c.targs.length} after `::`"])
@@ -745,7 +745,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     | some sig =>
       let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
       let ps := expandParams psc sig.generics
-      let xs ← expandedArgs cx pt c.site c.targs
+      let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
       if !kindsAgree ps xs then
         emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
         pure (none, false)
@@ -772,7 +772,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       else pure (none, false)
   | some (.source m f d) =>
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
-    let xs ← expandedArgs cx pt c.site c.targs
+    let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
     if !kindsAgree ps xs then
       emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
       pure (none, false)
@@ -993,7 +993,7 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let (ts, cs) ← writtenCallArgs cx (some i) site bare
+        let some (ts, cs) ← writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
         pure (binds.filterMap fun (fld, b) =>
           (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))

@@ -492,7 +492,10 @@ valid; its other arguments are judged as a call's, the target must still be
 live after them, since its owner receives the result, and the commit is a
 write of the target, which ends every reference below it [OP-12]. Whether an
 argument reaches a place another argument consumes, the update's target
-included, is [EFF-5]'s comparison of the call's accesses, part L6's. -/
+included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
+starting call's arguments are moved or copied into the call, as a call's
+owned arguments are, and its binding stays dead until its join, which writes
+it whole: the binding holds the call's result from the join on [WAIT-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -550,6 +553,9 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
   | .branch p => (st, (accessRejection c st p).toList)
   | .transfer _ _ => (st, [])
+  | .start _ args _ => useLeaves c st args
+  | .join => (st, [])
+  | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
 
 /-! ## The pass over a body -/
 
@@ -791,6 +797,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .ret s r => (s.map Src.places).getD [] ++ r.toList
   | .pop p _ => [p]
   | .branch p => [p]
+  | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can
