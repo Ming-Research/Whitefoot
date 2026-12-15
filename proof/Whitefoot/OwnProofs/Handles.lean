@@ -461,8 +461,8 @@ namespace Realized
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
 
-/-- The result of `allAgree_of_reached`, available at every prefix before
-the concurrency proof uses the handle count. -/
+/-- The frame invariant `allAgree_of_reached` gives, beside the second, available
+at every prefix before the concurrency proof uses the handle count. -/
 def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
 /-- The scope and return part proves both clauses on the row result, of a
@@ -494,8 +494,9 @@ end Realized
 
 /-- `ReleasedExactlyOnce` for one program that starts and joins no strand:
 the trace proof joined to the three remaining obligations. Block Z can
-supply the frame hypothesis by applying `allAgree_of_reached` to the same
-step obligations used for `FramesAgree`. The trace proof and the three
+supply the frame hypothesis, and `RowEventsAgree` by `rowEventsAgree_of_shared`,
+by applying `allAgree_of_reached` to the same step obligations used for
+`FramesAgree`. The trace proof and the three
 obligations read the run's one strand (`Program.sequential`), so of a
 program that starts or joins a strand the statement stays open. -/
 theorem releasedExactlyOnce_of_obligations
