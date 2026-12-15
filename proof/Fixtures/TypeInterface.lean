@@ -672,7 +672,7 @@ private def bindingChain (arg : TyW) : NameScope :=
 private def chainChecks (arg : TyW) (expected : Ty) : Bool :=
   let sc := bindingChain arg
   let (xs, errors) := expandArgs sc none sc.d.site [tyN "B"]
-  errors.isEmpty && XArg.types xs == [expected] && shapeReports sc.p sc.d []
+  errors.isEmpty && xs.map XArg.types == some [expected] && shapeReports sc.p sc.d []
 
 #guard chainChecks (tyN "Option" [tyP "u8"]) (Ty.option Ty.u8)
 #guard chainChecks (tyP "u8") Ty.u8
@@ -737,6 +737,12 @@ private def repeatedBindings : NameScope :=
   let sc := repeatedBindings
   ["B", "C", "D"].all fun n =>
     (elabTy sc none sc.d.site (tyN "Option" [tyN n])).toOption.isNone
+-- No use copies a list that disagrees with its header: on the model
+-- before the repair, B, C and D gave 2, 4 and 8 positions.
+#guard
+  let sc := repeatedBindings
+  ["B", "C", "D"].all (fun n => (expandArgs sc none sc.d.site [tyN n]).1.isNone) &&
+    ((expandArgs sc none sc.d.site [tyN "A"]).1.map List.length) == some 1
 #guard
   let sc := repeatedBindings
   (elabTy sc none sc.d.site (tyN "Option" [tyN "A"])).toOption == some (Ty.option Ty.u8)
