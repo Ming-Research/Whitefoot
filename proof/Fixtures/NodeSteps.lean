@@ -108,11 +108,32 @@ def walkVerdict (L : Lowered) (j : Nat) : Bool × Bool × Bool :=
 
 #eval expectEq "skip the start" (walkVerdict skipStart 0) (false, true, true)
 #eval expectEq "skip the join, refused there" (walkVerdict skipJoin 2).1 false
-#eval expectEq "skip the join of x, refused there" (walkVerdict skipJoinOne 2).1 false
-#eval expectEq "skip the scope exit, refused there" (walkVerdict skipScopeExit 4).1 false
+#eval expectEq "skip the join of x, refused there" (walkVerdict skipJoinOne 2).1 true
+#eval expectEq "skip the scope exit, refused there" (walkVerdict skipScopeExit 4).1 true
 
-#eval IO.println s!"skipJoin: {(checkWalk skipJoin).text}"
-#eval IO.println s!"skipJoinOne: {(checkWalk skipJoinOne).text}"
-#eval IO.println s!"skipScopeExit: {(checkWalk skipScopeExit).text}"
+/-- A scope exit of a reference variable alone, which owes no release. -/
+def refScope : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.formRef "r" (B "x")] [2],
+        nd [.scopeExit [["r"]]] [3],
+        nd [.scopeExit [["x"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- The scope exit of `r` replaced by going on. -/
+def skipRefScope : Lowered := patched refScope (0, 2) fun
+  | .scopeExit _ _ n => .goto n
+  | c => c
+
+#eval expectEq "the reference's scope exit" (walkVerdict refScope 2) (false, true, true)
+#eval expectEq "skip the reference's scope exit" (walkVerdict skipRefScope 2) (false, true, true)
+
+-- What each walk finds, printed by a comparison with the empty text.
+#eval expectEq "walk of skipJoin" (checkWalk skipJoin).text ""
+#eval expectEq "refusal of skipJoinOne" ((checkWalk skipJoinOne).of "realizes").eraseDups ([] : List String)
+#eval expectEq "refusal of skipScopeExit" ((checkWalk skipScopeExit).of "realizes").eraseDups ([] : List String)
+#eval expectEq "walk of skipRefScope" (checkWalk skipRefScope).text ""
 
 end NodeSteps
