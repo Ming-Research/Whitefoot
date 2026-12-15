@@ -78,8 +78,9 @@ merged, parts 4, 5a and 6a together once part 2 has merged, parts 3b and 3c
 together once part 3a has merged, parts 6b and 6c together once part 6a
 has merged, parts 5b and 5c1 together once part 5a has merged, parts 5c2,
 5c3 and 5c4 together once part 5c1 has merged, and part 5c5 once parts 5c2
-and 5c4 and the items of block E's scope exit and block F's calls and
-waiting frames have merged. Part 3 was one item, 920, until its research found the self
+and 5c4, the items of block E's scope exit and block F's calls and
+waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
+`OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
 transfer's step false under the shared definitions ("The handoff at a self
 transfer and the two writes of a creation (#920)" below); the owner split it
 in three (item 920's question `split`, option 1), so that its corrections
@@ -118,7 +119,7 @@ it only through its statement as a premise.
 | 5c2, heads and edges | `OwnProofs/TargetIdentities.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` and `StartShares` | E's lemmas (`OwnProofs/Joins.lean`) |
 | 5c3, suffixes from one selection | `OwnProofs/SuffixOverlap.lean` | `SuffixJudgmentSound` | B's lemmas of one step (`OwnProofs/Overlap.lean`) |
 | 5c4, a node's row | `OwnProofs/RowShares.lean` | `SharedTargetsApart`, `RowKeepsSharing` and `RowCoversApart`, the premise part 5b takes | part 5c3's `SuffixJudgmentSound`; part 5b's lemmas for two paths and for a path against a cover |
-| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames once merged |
+| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
@@ -2214,7 +2215,9 @@ the access's static access and the holder have covers of one identity
 speaks of a written place resolved in the frame's store through a reference
 variable the state holds valid, judged by its locations in that state
 (`resolve`); a call's argument extended by a path of the callee's row is
-such a place. A first draft, never merged, spoke of any list of locations
+such a place where that path's steps, taken by `formationStep`, give the
+places of `.below` of the row's path, which is inferred for field and payload
+steps and which item 930's proof of its call hypothesis confirms. A first draft, never merged, spoke of any list of locations
 and a selection one of them reads to under the map; its premises admit a
 counterexample, read from the definitions and not run: a cover of an
 identity no valid reference variable reads below, with an anchor apart from
@@ -2223,8 +2226,12 @@ whatever the map gives that identity, a proper prefix of the variable's
 place among them. `SuffixJudgmentSound` takes the judgment's answers as holding in
 the store; a question the judgment asks of two suffixes from the cover's
 anchor or from an empty root (`partIndex`, `elemsDistinct` in `stepJudge`)
-speaks of another place than the walk's, which part 5c3's research reads
-before its proof relies on the statement as written.
+speaks of another place than the walk's (a guess: no run tried it, and no
+program names a window part). Part 5c3's research reads those questions
+first; where one speaks of another place, it restates the statement with the
+question's base at the walk's start, and where the checker's answer itself
+can be wrong there, it reports a defect of the judgment for an item of its
+own.
 
 The checks, in `Fixtures/OwnershipTargets.lean`, judge with the model's
 definitions: `targetsShared` at every frame of every machine, and three
