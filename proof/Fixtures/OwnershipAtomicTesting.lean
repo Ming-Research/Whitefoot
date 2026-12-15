@@ -117,7 +117,9 @@ def returnLeavesOpen : Lowered := { prog := [
   (premisesWalkClean "return leaves the statement open" returnLeavesOpen ++
     refusedByClosing "return leaves the statement open" returnLeavesOpen)
 
-/-- A statement begun inside the block of another. -/
+/-- A statement begun inside the block of another, the outer statement's
+end never reached; the inner statement's end leaves none open at the return,
+so only the inner begin's check refuses it. -/
 def nestedStatements : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("w", "u64", .ref)],
     nodes := [
@@ -126,9 +128,7 @@ def nestedStatements : Body T :=
       nd [.atomicBegin "w" (B "h") []] [3],
       nd [.atomicEnd "w"] [4],
       nd [.scopeExit [["w"]]] [5],
-      nd [.atomicEnd "v"] [6],
-      nd [.scopeExit [["v"]]] [7],
-      nd [.scopeExit [["h"]]] [8],
+      nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] }
 
 /-- A branch in the block whose first arm ends the statement and whose second
