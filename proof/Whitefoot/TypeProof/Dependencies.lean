@@ -88,42 +88,8 @@ def ArgumentUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
 def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
   Call sc s a ∨ ArgumentUse sc s a
 
-def argumentFaults (sc : NameScope) : List Staged :=
-  let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-  argumentReports sc inv (typeDecl sc inv).1
-
 def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
-
-/-- The separate module-wide check used in moduleStaged. -/
-def bindingCycleFaults (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) : List Staged :=
-  bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
-
-/-- A qualified path can fail outside chapter 6. The absence of a local
-report alone does not show that a constructor was resolved. -/
-def InitializersResolved (sc : NameScope) : Prop :=
-  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  ∀ c ∈ sc.d.initializerCalls, ∃ id v,
-    (Id.run ((resolveCallee cx none c).run {})).1 = some (.construct id v)
-
-/-- MOD-5 supplies qualified lookups that have no chapter 6 report.
-These premises identify declarations without assuming argument kinds
-or the values of const arguments. -/
-def ArgumentNamesResolved (sc : NameScope) : Prop :=
-  (∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst, BindingTarget sc q dst) ∧
-  (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
-    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
-    groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
-  (∀ pt s q k rest, (pt, s, q, k, rest) ∈ rawTokens sc.d →
-    lookup sc (fnArgUse q pt s) ≠ .error .qualified) ∧
-  ∀ e ∈ sc.d.entries, lookup sc (fnArgUse e.fn none e.site) ≠ .error .qualified
-
-/-- Expansion can read other bindings, including their entry arguments. -/
-def ArgumentsPass (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ bindingCycleFaults pr l3 p m = [] ∧
-    ∀ f d, (f, d) ∈ moduleDecls p m →
-      let sc := NameScope.of pr l3 p m f d
-      InitializersResolved sc ∧ ArgumentNamesResolved sc ∧ argumentFaults sc = []
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
@@ -247,6 +213,14 @@ def ApplicationChecks (sc : NameScope) : Prop :=
       (¬ (Construction sc s id xs ∧ a = .nominal id xs) ∧
         (Cites errors s "FN-2" 1 ∨ ∃ site, NominalAt sc s site id xs ∧ Cites errors site "FN-2" 1))
 
+/-- A bundle selects the standard library modules its records name
+[MOD-10, PROG-2]. Every function that a written use of a unit
+declaration names, by a call, a function argument at any depth or a
+binding's entry, is declared in a selected module. -/
+def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ r sc, ScopeOf pr l3 p r sc → ∀ s a n name xs, Use sc s a →
+    Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
+
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
     ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args))
@@ -347,10 +321,6 @@ def GraphDecides (op : GraphOps) (pr : Params) (l3 : L3Params) (p : Program) : P
       ∃ r, (Modules.Stage.semantic, r) ∈ faults ∧ ReportsChange pr l3 p e k r) ∧
     ∀ x ∈ faults, x.1 = .semantic ∧ ∃ e : Dependency, ∃ k, e.scope.m = m ∧
       Invalid pr l3 p e k ∧ ReportsChange pr l3 p e k x.2
-
-def Formed (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  Declarations inv ∧ ArgumentsPass pr l3 p
 
 /-- This relation reads only written calls at the resolved definition.
 It has no queue, fuel, or hypothesis about expansion cost. -/

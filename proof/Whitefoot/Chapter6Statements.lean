@@ -126,9 +126,12 @@ def InstantiationPreservesWellFormed : Prop :=
 /-! ## FN-6 -/
 
 /-- Finiteness in the FN-6 domain. No restriction on expansion cost
-occurs in the reachability relation or in this statement. -/
+occurs in the reachability relation or in this statement. The module
+judgments supply the bound unit; an entry and a definition are found
+without it, and the selection of the modules a record names is MOD-10's. -/
 def InstancesFinite : Prop :=
   ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
+    (∃ u, Modules.boundUnit (p.typed pr l3) = .ok u) → L3.CallTargetsSelected pr l3 p →
     L3.FiniteInstances pr l3 p ∧
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
       ∀ r, L3.Entry pr l3 p r → L3.Successors enc pr l3 p r
