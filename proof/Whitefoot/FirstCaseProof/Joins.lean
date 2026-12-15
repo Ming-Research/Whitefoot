@@ -53,13 +53,18 @@ def firstCaseRow (q : SourcePt) : Row SourcePt := Code.rowAt firstCaseCode q ([]
 /-- The binding `pending` of the root context's first activation. -/
 def firstCasePending : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1])
 
-/-- The points of the first case's code, at every statement position of
-both functions and phases 0 to 9, whose row joins first. -/
-def firstCaseJoinPoints : List SourcePt :=
-  firstCaseSource.fns.flatMap fun f => f.positions.flatMap fun p =>
+/-- The points of a code, at every statement position of a source's
+functions and phases 0 to 9, whose row for the root context's first
+activation joins first. -/
+def joinPointsOf {C : Type} [Code C SourcePt] (c : C) (src : Source) : List SourcePt :=
+  src.fns.flatMap fun f => f.positions.flatMap fun p =>
     (List.range 10).filterMap fun ph =>
       let q : SourcePt := { fn := f.name, pos := p, phase := ph }
-      if (firstCaseRow q).joinsFirst then some q else none
+      if (Code.rowAt c q ([], 0)).joinsFirst then some q else none
+
+/-- The points of the first case's code, at every statement position of
+both functions and phases 0 to 9, whose row joins first. -/
+def firstCaseJoinPoints : List SourcePt := joinPointsOf firstCaseCode firstCaseSource
 
 /-- The atomic statement of `main` at `[1, 0, 2]` completes into the join
 point of `pending`: its block's last statement goes to the statement's end

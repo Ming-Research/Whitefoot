@@ -318,6 +318,15 @@ Item 878's rows are of 2026-12-10, runs 48539895636 and 48537524558 of the
 check `proof` of the fast workflow, at commits whose checks are those
 merged; the two runs give each module's time in that order.
 
+Since item #1192, the worked example's proof goes through lemmas that hold
+of any literal source record (`SyntaxProof/LiteralRecord.lean`, `LitFacts`),
+shared with the two programs of the first concurrent case
+(`FirstCaseProof/`). `WorkedSegments` now checks the lines by the words
+they begin with and the segments of each choice as `segsBy` gives them,
+where item 878's sorted lines into word classes and compared the starts of
+each choice with a literal; its row above is item 878's. The first case's
+modules have no row: their times were not read.
+
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
 as the file is elaborated and inserts its value as a literal; the kernel then

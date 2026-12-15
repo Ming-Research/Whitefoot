@@ -20,7 +20,8 @@ later 2 in the shared state, and that execution is the first schedule of
 `FirstCaseReachable`, the started context beginning its atomic statement
 while the state is 0, and not the second; a code that differs only in
 joining before the root context's atomic statement stops with both contexts
-waiting; the arrivals `arrivalsOf` reads are the points each context passes
+waiting, and the scan of the kernel's join theorem finds its join there; the
+arrivals `arrivalsOf` reads are the points each context passes
 through, as the construct table's rows give them, with the entry store, the
 edge each join took and the place of each root read by hand from the
 machines; and the code that reads each position off the tree has the rows of
@@ -150,6 +151,11 @@ instance : Code EarlyJoin SourcePt where
         | .waits (.atomic _) => true
         | _ => false)
   | _ => false
+
+-- The scan of `Whitefoot/FirstCaseProof/Joins.lean` finds the join where
+-- this code makes it, before the atomic statement, and none at the join
+-- point WAIT-3 places.
+#guard joinPointsOf EarlyJoin.mk firstCaseSource == [sp "main" [1, 0, 2]]
 
 /-- The points the root context of the first case passes through, from the
 construct table's rows: its entry; the counted loop's preheader, header and
