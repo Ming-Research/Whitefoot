@@ -2015,8 +2015,10 @@ commit `a3729ae86`
 ([run 49543882337](https://github.com/Ming-Research/Whitefoot/actions/runs/49543882337))
 and, with the programs' counts and `ringCall`, on `fc9bc2f81`
 ([run 49592256526](https://github.com/Ming-Research/Whitefoot/actions/runs/49592256526));
-the values below are those two runs'. Nothing here is proved in Lean; what is
-a proposal says so.
+the values below are those two runs', and every guard of the file passes on
+`8213cfa4e`
+([run 49594283379](https://github.com/Ming-Research/Whitefoot/actions/runs/49594283379)).
+Nothing here is proved in Lean; what is a proposal says so.
 
 The fact tried. Beside a run, the fixture keeps for each activation a map from
 target identities to selections (`Tgts`): when a frame arrives at a loop head,
@@ -2125,6 +2127,19 @@ with the soundness of the suffix comparison for two bounded walks from one
 selection, which `OwnProofs/Overlap.lean`'s lemmas of one step give for any
 starting selection. An edge needs the static fact above; a frame that waits
 needs that the callee's writes leave its suffixes' descriptor words alone.
+
+The same case at a call. Read on item 930's branch at `10020f87e`, not merged:
+the lemma that gives a caller's protection of its valid references at a call
+(`waitsForCall` in `OwnProofs/CallSteps.lean`) takes as a hypothesis that,
+for each location of a reference variable that selects its reference
+(`locHolds`), the judgment's answer for that location against an argument's
+location gives the machine's places apart, and nothing on that branch supplies
+it yet. For two covers of one target identity that is the case above, and it
+is asked there of each location alone, the form `joinedTarget` shows false of
+a location that reads below no target; from the judgment's answers for all of
+a reference variable's locations it follows as at an access, through the one
+that reads below its target. So the fact is needed where a call's argument is
+judged against the caller's references, as well as at a row's accesses.
 
 ### Block E's corrections (#818)
 
