@@ -340,6 +340,9 @@ and some machine has the second member completed).
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
+| `StartArgsAreValues` | The starting row checks that each argument is an owned value [WAIT-3]. | proved for every `SiteCode` by `siteCode_startArgsAreValues` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean) |
+| `CellsAccumulate` | Only the site rows give an overlap control, and they list no cells for a member to accumulate. | proved for every `SiteCode` by `siteCode_cellsAccumulate` |
+| `CellsLawfulIn` | At every machine the same empty list leaves no cell whose family or value needs checking. | proved for every `SiteCode` by `siteCode_cellsLawfulIn` |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
 | Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
 | The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
