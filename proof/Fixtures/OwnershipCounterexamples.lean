@@ -99,6 +99,11 @@ def stepAt (L : Lowered) (pt : Pt) : Option (Machine Pt × Frame Pt × RowResult
   | some (st, f) => if f.point == pt then some (m, f, execRow st.reach (L.rowAt pt f.act) m.store []) else none
   | none => none
 
+/-- The store before access `n` of the root frame's row observed by `stepAt`. -/
+def stepStoreBefore (L : Lowered) (m : Machine Pt) (n : Nat) : Option Store := do
+  let (st, f) ← rootFrame m
+  rowStoreBefore L m st f n
+
 /-- Whether the step at `pt` writes a reference into a root that is not a
 binding of the step's own activation. -/
 def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
@@ -671,7 +676,7 @@ def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
        | .run => true
        | _ => false) &&
       stepRealizes cells (valOf [] f.act) L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act
-        (execRow st.reach (L.rowAt pt f.act) m.store []) &&
+        (rowStoreBefore L m st f) (execRow st.reach (L.rowAt pt f.act) m.store []) &&
       (match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
        | some a => a.live.contains x
        | none => false) &&
@@ -2052,7 +2057,8 @@ def primitiveHandleCells : TypeCells T :=
   let L := returnLiveHandle
   match stepAt L (0, j) with
   | some (m, f, res) =>
-    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act res
+    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act
+      (stepStoreBefore L m) res
   | none => false
 #guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
 #eval expectEq "owner left at return under primitiveHandleCells"
@@ -2410,7 +2416,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       let ty := stackRootTy L.prog (fun p => some p) ((m.strands.head?.map (·.frames)).getD [])
-      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act res,
+      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res,
         frameAgrees cells val m.store m.trace ty b f.act [] [] a)
     | none => none
   | _, _ => none
@@ -2731,7 +2737,7 @@ writes the value into `r`'s binding, which then holds no reference. Every
 step realized its node. A formed node now writes no value into a reference
 variable's binding (`nodeFormed`, `Ev.valueWrites`), so the program is not
 formed. Since item 920 a step writes unchanged a reference it read only at a
-transfer's node (`refBindMatches`), and the assignment's step keeps the value
+transfer's node (`transferBindMatches`), and the assignment's step keeps the value
 it displaces, `r`'s reference, in a temporary (`$old`), so that step realizes
 no node either. -/
 
@@ -2846,7 +2852,7 @@ that node. A formed node now writes no value into a reference variable's
 binding (`nodeFormed`, `Ev.valueWrites`), which refuses the node of the
 writing event in each of the four programs (`unformedNodes`, below). Since
 item 920 a step writes unchanged a reference it read only at a transfer's
-node (`refBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
+node (`transferBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -2930,9 +2936,9 @@ and `q: &u8` and transfers to itself once, passing each on as itself.
 `crossedTransfer`'s transfer writes into `p` and its entry target what the
 argument temporary of `q` held, and into `q` and its entry target what that of
 `p` held. Each reference it writes is one the step consumed, written unchanged
-(`refBindMatches`), each parameter and its entry target hold one reference
+(`transferBindMatches`), each parameter and its entry target hold one reference
 (`entryHeld`), and each entry target holds a word, which fits either type
-(`fitsIn`), so every step realizes its node. At the entry after the transfer
+(`fitsIn`), so every step used to realize its node. At the entry after the transfer
 `main`'s frame no longer held what it passed (`argsHeld`, the clause for
 waiting frames as first written): `p`'s target is its `u8`, which no argument
 of type `&u64` gives. Under the clause as block F's part 1 (#819) corrected
@@ -3075,15 +3081,15 @@ def claimKeepsParameter : Lowered :=
 
 `GotoStepAgrees`. `ownParamTransfer` forms `r = &k` to its own parameter `k`
 and reads it in the node of its tail call, which passes `&p^` on. A reference
-a step writes may be one it read, written unchanged (`refBindMatches`), which
-is how a transfer moves a temporary into a parameter. `copiedTailRef`'s tail
+a step wrote could be any one it read, written unchanged, as when a
+transfer moves a temporary into a parameter. `copiedTailRef`'s tail
 call writes into `p`'s argument temporary the reference it read from `r`. The
 temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
 clause on temporaries held up to the transfer, which leaves `p`'s entry
 target a binding of its own activation. `k` stays in scope to the return, so
 that the entry target holds a `u64` at every later step and each of them
 realizes its node (`fitsIn`). A reference the step read is now written
-unchanged only at a transfer's node (`refBindMatches`), and a tail call's
+unchanged only at a transfer's node (`transferBindMatches`), and a tail call's
 temporary holds what its argument's place names (`tailArgsHeld`), so the tail
 call's step is the first not to realize its node; and the frame invariant now
 holds a temporary's targets outside its activation (`passedRefsOutside`), so
@@ -3224,7 +3230,7 @@ on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
 `otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
 place the other edge would have bound, `main`'s `y`. A tail call's temporary
 takes a reference that one of its argument's locations selects
-(`refBindMatches`), and after the join `r` has both locations, so the clause
+(`transferBindMatches`), and after the join `r` has both locations, so the clause
 alone admitted the step; the temporary now holds what the argument's place
 names in the store the step leaves (`tailArgsHeld`), `main`'s `x`, so the tail
 call's step is the first not to realize its node. Every frame agrees
@@ -4924,7 +4930,7 @@ def constLocal : Lowered :=
 
 `WritesUnderRow` and `EffectCover`. The caller passes `&x` to a function
 declaring only a read. At its first node the code reads through `p` and
-copies the reference it read into `z` (`refBindMatches`). The graph gives
+copies the reference it read into `z`. The graph gives
 `z` no declaration. It leaves scope in the same node, so no live binding or
 holder names it at either node boundary, and no release takes it. A scope
 end records the event and the binding still exists in the activation. The
@@ -4941,7 +4947,7 @@ write at the machine where the frame agrees. The initialization of the
 undeclared `z` fails `nodeFormed` [OWN-17]. Independently, `rowsCover`
 requires the location it attributes to be resolved [EFF-2]. Since item 920 a
 step writes unchanged a reference it read only at a transfer's node
-(`refBindMatches`), so the copy into `z` realizes no node either: the run is
+(`transferBindMatches`), so the copy into `z` realizes no node either. The run is
 no longer realized from node 0 of `f`. -/
 
 def unresolvedWrite : Lowered :=
@@ -5097,7 +5103,7 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc id L.prog some pr 0 j m.store f.act res &&
+        stepRealizes tc id L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
           (j == 0 || (bound.holds tc id m.store f.act &&
             (resolvePlace tc b id m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&
@@ -5358,7 +5364,7 @@ def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
   let st := pageStore held
-  argsMatch c id st st oneAct a [t] [.ref (via "r")] [arg]
+  argsMatch c id st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
@@ -5463,9 +5469,9 @@ def pageAfterRebind (target : String) : Lowered :=
 
 def pageBaseLen (l : Lowered) : Option Nat := do
   let (m, f, _) ← stepAt l (0, 3)
-  let (c, _, node) ← nodeAt? cells l.prog l.pr 0 3
-  let .one q ← formationBase c id m.store f.act node.evs (via "r") | none
-  wordAt m.store q Layout.len
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
+  let (_, n) ← Kernel.pageBaseLen c id f.act (stepStoreBefore l m) a node.evs (via "r")
+  return n
 
 #guard premisesHold (pageAfterRebind "a") && premisesHold (pageAfterRebind "b")
 #eval expectEq "page through the old binding" (checkRun (pageAfterRebind "a")).findings []
@@ -5493,8 +5499,9 @@ def pageBindingChecks (wrongFirst : Bool) : Option (Bool × Bool × Option Nat �
   guard (premisesHold l && rangeLenAfter l (0, 3) "s" == some 2)
   let (m, f, .ok store rows _) ← stepAt l (0, 3) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
-  return (refBindsMatch c id m.store f.act a node.evs rows,
-    boundRefsHeld c id m.store f.act a node.evs store, pageBaseLen l, firstUnrealized l)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  return (refBindsMatch c id m.store store f.act a node.evs rows captures,
+    boundRefsHeld cells id m.store f.act store captures, pageBaseLen l, firstUnrealized l)
 
 #eval expectEq "page after a then b" (pageBindingChecks false) (some (true, true, some 2, none))
 #eval expectEq "page with first binding changed to b" (pageBindingChecks true)
@@ -5528,7 +5535,8 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) 
   guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
-  return (boundRefsHeld c id m.store f.act a node.evs store, firstUnrealized l)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  return (boundRefsHeld cells id m.store f.act store captures, firstUnrealized l)
 
 #eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
   (some (true, none))
@@ -5574,9 +5582,10 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
     (writes == [first, first, (base, [p, q])]) true
-  expectEq "same final binding" (boundRefsHeld c id m.store f.act a node.evs store) true
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  expectEq "same final binding" (boundRefsHeld cells id m.store f.act store captures) true
   expectEq "covered writes and first unrealized step"
-    (refBindsMatch c id m.store f.act a node.evs rows, firstUnrealized l)
+    (refBindsMatch c id m.store store f.act a node.evs rows captures, firstUnrealized l)
     (if valid then (true, none) else (false, some "function 0 node 4: what it leaves"))
 
 #eval coveredWrites (fun b es => (b, es)) true
@@ -5634,14 +5643,15 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
-  expectEq "named binding and static locations" (boundRefsHeld c id m.store f.act a node.evs store,
-    refBindsMatch c id m.store f.act a node.evs rows) (true, true)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  expectEq "named binding and static locations" (boundRefsHeld cells id m.store f.act store captures,
+    refBindsMatch c id m.store store f.act a node.evs rows captures) (true, true)
   let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
     | _ => none
   let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
-  let ok := callArgsMatch c l.prog id m.store store f.act a node.evs rows ctl &&
+  let ok := callArgsMatch c l.prog id store f.act a node.evs rows ctl &&
     tailArgsHeld c id store f.act a node.evs
   let run := checkRun l
   expectEq "lowered call returns" run.exit (some 0)

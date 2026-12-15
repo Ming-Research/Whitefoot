@@ -8,6 +8,7 @@ import Fixtures.Types
 import Fixtures.OwnershipCases
 import Fixtures.Probes
 import Fixtures.ConcurrencyCases
+import Whitefoot.RelayCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -1028,6 +1029,23 @@ def main : IO UInt32 := do
       IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
     else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
   | _ => problems := problems.push s!"{firstFile}: firstCaseCode does not end with a status"
+  -- The relay case (`Whitefoot/RelayCase.lean`): the same three checks, its
+  -- code ending with status 7.
+  let relayFile := "../tests/conformance/cases/share-pos-guard-progress-through-relay.wf"
+  let relayFileBytes := (← IO.FS.readBinFile relayFile).toList.map (·.toNat)
+  if relayFileBytes != relayBytes then
+    problems := problems.push s!"{relayFile}: its bytes are not those of relayLines (Whitefoot/RelayCase.lean)"
+  match judgeRecord .source relayFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree relayTree do
+      problems := problems.push s!"{relayFile}: its derivation tree is not relayTree (Whitefoot/RelayCase.lean)"
+  | _ => problems := problems.push s!"{relayFile}: the syntactic stages reject it"
+  match Kernel.run relayCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 7 then
+      IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
+    else problems := problems.push s!"{relayFile}: relayCode ends with another status"
+  | _ => problems := problems.push s!"{relayFile}: relayCode does not end with a status"
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing

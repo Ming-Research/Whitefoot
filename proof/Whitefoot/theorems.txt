@@ -308,19 +308,18 @@ CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 NoLinearSelfHandle L12 proved noLinearSelfHandle
 
 # #824 ConcurrencyProof/FrameRows.lean
-FrameWritesRows L12 open
-FrameRecordsRows L12 open
 FrameRepeatsRows L12 open
 
 # #825 ConcurrencyProof/FrameObjects.lean
-FrameWritesObjects L12 open
-FrameRecordsObjects L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameWritesSites L12 open
-FrameRecordsSites L12 open
 FrameRepeatsSites L12 open
+
+# #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
+# (ConcurrencyProof/StepWalk.lean)
+FrameWrites L12 proved frameWrites
+FrameRecords L12 proved frameRecords
 
 # #827 ConcurrencyProof/Invariants.lean
 MembersJoinedByStarter L12 open
@@ -357,11 +356,9 @@ SerialMatchesInOrder L12 open
 TakenReordersToSerial L12 open
 LateStepsLeave L12 open
 
-# #822 ConcurrencyProof/Theorems.lean: the frame statements from their parts
-# (`frameWrites_of`, `frameRecords_of`, `frameRepeats_of`), and the three
-# simulation statements from the pieces (`ConcurrencyProof/Observables.lean`)
-FrameWrites L12 open
-FrameRecords L12 open
+# #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
+# parts (`frameRepeats_of`), and the three simulation statements from the
+# pieces (`ConcurrencyProof/Observables.lean`)
 FrameRepeats L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
@@ -483,8 +480,22 @@ FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 ResultFactsSound L5 proved resultFactsSound
 
 # #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
-FirstCaseParses L14 open
-FirstCaseAccepted L14 open
+FirstCaseParses L14 proved firstCaseParses
+FirstCaseAccepted L14 proved firstCaseAccepted
 FirstCaseReachable L14 proved firstCaseReachable
-FirstCaseSafe L14 open
-FirstCaseProgress L14 open
+FirstCaseSafe L14 proved firstCaseSafe
+FirstCaseNoStall L14 proved firstCaseNoStall
+FirstCaseEnds L14 proved firstCaseEnds
+FirstCaseProgress L14 proved firstCaseProgress
+
+# #1197 WaitingChildKept.lean: the root context's steps keep the context waiting at its guard,
+# in the first case and in the relay case (RelayCase.lean)
+FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
+FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
+RelayWaitingChildKept L14 open
+RelayWaitingChildMet L14 proved relayWaitingChildMet
+
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+UnguardedDivisionStuck L14 proved unguardedDivisionStuck
+GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
+GuardedDivisionSafe L14 proved guardedDivisionSafe
