@@ -20,8 +20,9 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-! ## Types as part L13 reads them -/
 
-/-- A const argument as part L13's type tokens hold it: a value, or the
-`j`-th const parameter, numbered after the `nt` type parameters. -/
+/-- A const argument in part L13's prefix order. A literal or name has
+one token, a const parameter follows the `nt` type parameters in the
+numbering, and an operation precedes its two operands. -/
 def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
@@ -43,9 +44,8 @@ def Ty.toTyRefList (nt : Nat) : List Ty → TyRef
   | t :: ts => Ty.toTyRef nt t ++ Ty.toTyRefList nt ts
 end
 
-/-- A const argument from part L13's prefix order, with the tokens after it:
-a value, the `k`-th type or const parameter numbered after the `nt` type
-parameters, a named const, or an operation over two. -/
+/-- Read one const argument in part L13's prefix order and return the
+tokens following it. Subtract `nt` to recover a const parameter's index. -/
 def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
   | 0, _ => none
   | _ + 1, [] => none
