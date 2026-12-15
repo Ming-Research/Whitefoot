@@ -122,6 +122,7 @@ import Whitefoot.Forget
 import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
 import Whitefoot.WalkTests
+import Whitefoot.OpenOrders
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -227,6 +228,12 @@ import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.OverlapCaseProof.Choice
+import Whitefoot.PremiseForms
+import Whitefoot.PremiseFormsProof
+import Whitefoot.PremiseWalk
+import Whitefoot.OverlapCasePremisesWalk
+import Whitefoot.OverlapCasePremises
+import Whitefoot.OverlapCaseTrees
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -339,8 +346,10 @@ import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.Calls
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -426,6 +435,12 @@ list no cells, settling both premises about accumulated cells.
 `OverlapStall.lean` compares executions when the first member loops.
 `WalkClosure.lean` covers every prefix using the step lemma of
 `ForgetProof.lean` to set aside internal events and strand step counts.
+Part L12's premises of each machine on that case: a finite check of each
+premise in `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a
+walk of them carried to every environment by `PremiseWalk.lean`, the
+kernel's walks of the case with them in `OverlapCasePremisesWalk.lean`, the
+premises proved in `OverlapCasePremises.lean` and the statements that take
+them applied to the case in `OverlapCaseTrees.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

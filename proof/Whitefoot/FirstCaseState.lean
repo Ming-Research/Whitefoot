@@ -34,11 +34,6 @@ namespace Kernel
 
 /-! ## The setting -/
 
-/-- The owned type of a mode and type, if it is one. -/
-def MT.ownedTy? : MT → Option Ty
-  | .owned t => some t
-  | .ref _ => none
-
 /-- An integer type's least and greatest value. -/
 def mtRange : MT → Option (Int × Int)
   | .owned (.int bits signed) =>
