@@ -982,7 +982,8 @@ def typeArgumentProbe : Probe :=
 #guard [closureAllocates, holdsHeapLayout, recursiveComponent, calledActual, uncalledActual, unusedHelper,
     typeArgument].all fun p =>
       let typed := p.typed fixtureParams l3Fixture
-      !(namedEntries typed).isEmpty && (namedEntries typed).all
+      closureEnds fixtureParams probeFuel p (.decl rootMod "main") &&
+        !(namedEntries typed).isEmpty && (namedEntries typed).all
         (entryWalksEnd fixtureParams probeFuel (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture))
           typed)
 

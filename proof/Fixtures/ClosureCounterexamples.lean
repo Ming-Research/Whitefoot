@@ -47,12 +47,19 @@ def deepLayout : Program :=
 #guard reportsHeap (runProbeAt 5 deepLayout) "wipe"
 #guard reportsHeap (runProbeAt 64 deepLayout) "wipe"
 #guard runProbeAt 3 (withEntries deepLayout [entryOf "small" ["main"] false]) == .accept
+#guard runProbeAt 3 (withEntries deepLayout
+  [entryOf "tool" ["main"] false, entryOf "small" ["main"] true]) == .unfinished
 
 -- A heap part suffices even with another argument still on the queue.
 #guard holdsHeap fixtureParams 2 (.head "Result" 2 :: (boxOf (prim "u8") ++ deep)) == some true
 #guard holdsHeap fixtureParams 1 (prim "u8") == some false
 #guard runProbeAt 0 (withEntries closureAllocates []) == .accept
 #guard runProbeAt 64 noHeapProgram == .accept
+
+-- MOD-9 resolution precedes all entry walks.
+#guard match runProbeAt 0 privateEntry with
+  | .reject r => r.rule == "MOD-9"
+  | _ => false
 
 -- A known heap rejection must not mask an unfinished nominal schedule.
 #guard

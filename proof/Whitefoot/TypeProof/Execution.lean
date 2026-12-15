@@ -129,7 +129,7 @@ def EntryChecksIndependent (visit : NominalVisits) (pr : Params) (fuel : Nat) (l
       let typed := src.typed pr l3
       Modules.runEntry pr fuel (entryChecks visit pr l3 src) typed (Modules.entryFunction typed.ownRoot e)
     let ends (src : Program) :=
-      ((entryChecks visit pr l3 src).schedule fuel (src.typed pr l3) (run src).functions).2
+      Modules.scheduleEnds pr fuel (entryChecks visit pr l3 src) (src.typed pr l3) e
     let a := run p
     let b := run q
     a.functions = b.functions ∧ inspectionTrace a = inspectionTrace b ∧ a.reports = b.reports ∧
@@ -212,7 +212,8 @@ def EntryCoverage (visit : NominalVisits) (pr : Params) (fuel : Nat) (l3 : L3Par
       Successors enc pr l3 p r ∧
       (∀ key, key ∈ vs.map Prod.fst ↔ ∃ i, Reachable pr l3 p r i ∧ key = enc.pack i) ∧
       ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
-    Modules.noHeapReport pr fuel typed r = heapReport pr fuel typed vs ∧
+    ((∀ x ∈ vs, (Modules.usesHeapOnOwn pr fuel typed x.1).isSome = true) →
+      Modules.noHeapReport pr fuel typed r = heapReport pr fuel typed vs) ∧
     CheckedNominals pr l3 p r run ∧ CheckedReports pr l3 p run ∧
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       (run.reports = [] ↔ EntrySuccess enc pr l3 p r)) ∧
@@ -254,6 +255,7 @@ def WalksParts (pr : Params) (fuel : Nat) (inv : Inventory) (t : Ty) : Prop :=
     (Modules.holdsHeap pr xs.length ref).isSome = true) ∧
   ∀ n b, fuel ≤ n → Modules.holdsHeap pr fuel ref = some b → Modules.holdsHeap pr n ref = some b
 
+/-- MOD-17 independently of the fuel used to decide it. -/
 def UsesHeap (pr : Params) (l3 : L3Params) (p : Program) (enc : Encoding) (i : Instance) : Prop :=
   (∃ k result site, Modules.CallStep.op k result site ∈ Modules.callsOf pr (p.typed pr l3) (enc.pack i) ∧
     Modules.heapAllocating pr k result = true) ∨
@@ -268,12 +270,12 @@ def HeapWalkDecides : Prop :=
   (∀ pr fuel inv t, L3.UsesRows pr inv → L3.Regular inv → L3.Concrete inv t →
     L3.WalksParts pr fuel inv t) ∧
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
     ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
       let typed := p.typed pr l3
-      L3.EntrySuccess enc pr l3 p r →
       ∀ fuel b, Modules.usesHeapOnOwn pr fuel typed (enc.pack i) = some b →
-        (b = true ↔ L3.UsesHeap pr l3 p enc i)
+        (∀ more, fuel ≤ more → Modules.usesHeapOnOwn pr more typed (enc.pack i) = some b) ∧
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.EntrySuccess enc pr l3 p r →
+          (b = true ↔ L3.UsesHeap pr l3 p enc i))
 
 end Kernel

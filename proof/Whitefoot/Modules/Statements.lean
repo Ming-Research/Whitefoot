@@ -190,7 +190,8 @@ def EntryInputsAgree {α : Type} (pr : Params) (fuel : Nat) (others : List Modul
     (left right : InstanceChecks α) (p q : Program) (e : EntryDecl) : Prop :=
   (∀ j ∈ others, ∀ m, j.judge q m = j.judge p m) ∧
   (runEntry pr fuel left p (entryFunction p.ownRoot e)).reports =
-    (runEntry pr fuel right q (entryFunction q.ownRoot e)).reports
+    (runEntry pr fuel right q (entryFunction q.ownRoot e)).reports ∧
+  scheduleEnds pr fuel left p e = scheduleEnds pr fuel right q e
 
 -- spec MOD-9 0845ba02273d2bbb
 /-- MOD-9, line 3. Changing the other entries preserves this entry's
@@ -201,6 +202,7 @@ def EntriesIndependent : Prop :=
     (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
     let q := withEntries p es
     EntryInputsAgree pr fuel others left right p q e →
+    entryWalksEnd pr fuel left p e = entryWalksEnd pr fuel right q e ∧
     entryConditions pr fuel left supplied p u e = entryConditions pr fuel right supplied q u e ∧
     composes pr fuel sel others left supplied p u e = composes pr fuel sel others right supplied q u e
 

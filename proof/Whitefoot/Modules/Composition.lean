@@ -356,28 +356,36 @@ its function. -/
 def callPath (vs : List (Inst × Option Nat)) (k : Nat) : List String :=
   (pathLoop vs (vs.length + 1) k []).map fun i => i.fn.name
 
--- spec MOD-17 1e56031bf7490afa
--- spec MOD-17 de127320f804f1a9
+/-- Cache each answer for both completion and the choice of a report. -/
+def heapAnswers (pr : Params) (fuel : Nat) (p : Program) (vs : List (Inst × Option Nat)) :=
+  vs.map fun x => (x.1, usesHeapOnOwn pr fuel p x.1)
+
 /-- MOD-17's one rejection for an entry that states the no-heap requirement:
 of the first introducing component a breadth-first walk from the entry
 reaches, the first function in that walk that uses the heap on its own,
 with the call path from the entry. A function counts as using the heap when
 its answer within the fuel is `some true`; `check` reads the report only
 when every answer is `some`. -/
-def noHeapReport (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) : Option Rejection :=
-  let vs := closure pr fuel p e
+def chooseHeapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat))
+    (answers : List (Inst × Option Bool)) : Option Rejection :=
   let insts := vs.map (·.1)
   let succs := insts.map fun i => (i, (succsOf pr p i).filter insts.contains)
   let next (i : Inst) : List Inst := (succs.lookup i).getD []
-  let uses (i : Inst) : Bool := usesHeapOnOwn pr fuel p i == some true
-  let req := requiresSet next (insts.filter uses) insts
+  let users := (answers.filter fun x => x.2 == some true).map Prod.fst
+  let req := requiresSet next users insts
   match insts.find? (fun i => introduces next req (componentOf next insts i)) with
   | none => none
   | some i0 =>
     let c := componentOf next insts i0
-    match (indexed vs).find? (fun kv => c.contains kv.2.1 && uses kv.2.1) with
+    match (indexed vs).find? (fun kv => c.contains kv.2.1 && users.contains kv.2.1) with
     | none => none
     | some kv => some (rej "MOD-17" (declSite p kv.2.1.fn) (callPath vs kv.1))
+
+-- spec MOD-17 1e56031bf7490afa
+-- spec MOD-17 de127320f804f1a9
+def noHeapReport (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) : Option Rejection :=
+  let vs := closure pr fuel p e
+  chooseHeapReport pr p vs (heapAnswers pr fuel p vs)
 
 /-! ## Entries and composition -/
 
@@ -440,14 +448,34 @@ structure EntryRun (α : Type) where
   functions : List (Inst × Option Nat)
   checked : List (List Rejection × List (α × List Rejection))
 
-def runEntry {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
-    (fn : DeclRef) : EntryRun α :=
-  let vs := closure pr fuel p fn
-  let visits := (checks.schedule fuel p vs).1
+def inspectVisits {α : Type} (checks : InstanceChecks α) (p : Program)
+    (vs : List (Inst × Option Nat)) (visits : Array (List α)) : EntryRun α :=
   let rows := (indexed vs).map fun (k, pair) =>
     let inspect := checks.inspect p vs k pair.1
     (inspect none, ((visits[k]?).getD []).map fun a => (a, inspect (some a)))
   ⟨vs, rows⟩
+
+def runEntry {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (fn : DeclRef) : EntryRun α :=
+  let vs := closure pr fuel p fn
+  inspectVisits checks p vs (checks.schedule fuel p vs).1
+
+/-- Keep the inputs of the inspections and report until all named entries
+have finished their walks. An entry without a heap requirement needs no
+heap answers. -/
+structure EntryWalk (α : Type) where
+  functions : List (Inst × Option Nat)
+  visits : Array (List α)
+  heap : Option (List (Inst × Option Bool))
+  ended : Bool
+
+def walkEntry {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (e : EntryDecl) : EntryWalk α :=
+  let fn := entryFunction p.ownRoot e
+  let walk := closureLoop pr p fuel [0] [(⟨fn, [], []⟩, none)]
+  let tasks := checks.schedule fuel p walk.1
+  let heap := if e.noHeap then some (heapAnswers pr fuel p walk.1) else none
+  ⟨walk.1, tasks.1, heap, walk.2 && tasks.2 && heap.all (fun xs => xs.all fun x => x.2.isSome)⟩
 
 /-- Whether the walks an entry's conditions read ended within the fuel: the
 closure walk, the schedule of the instance checks and, for an entry that
@@ -455,10 +483,13 @@ states the no-heap requirement, the walks that decide each closure
 function's use of the heap. -/
 def entryWalksEnd {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
     (e : EntryDecl) : Bool :=
-  let fn := entryFunction p.ownRoot e
-  let vs := closure pr fuel p fn
-  closureEnds pr fuel p fn && (checks.schedule fuel p vs).2 &&
-    (!e.noHeap || vs.all fun x => (usesHeapOnOwn pr fuel p x.1).isSome)
+  (walkEntry pr fuel checks p e).ended
+
+/-- The flag contributed by the schedule alone, for comparing two sets of
+instance checks on their respective programs. -/
+def scheduleEnds {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (e : EntryDecl) : Bool :=
+  (checks.schedule fuel p (closure pr fuel p (entryFunction p.ownRoot e))).2
 
 def EntryRun.reports {α : Type} (run : EntryRun α) : List Rejection :=
   run.checked.flatMap fun (fn, visits) => fn ++ visits.flatMap Prod.snd
@@ -468,12 +499,16 @@ declared function has its definition, every required concrete instance
 checks (`instanceCheck`, FN-2 and FN-6, part L3, which reports at the
 template's source and names a call that requested the instance), and the
 entry's no-heap requirement over its own closure. -/
+def finishEntry {α : Type} (pr : Params) (instanceCheck : InstanceChecks α)
+    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (walk : EntryWalk α) :
+    List (Stage × Rejection) :=
+  let run := inspectVisits instanceCheck p walk.functions walk.visits
+  (u.modules.flatMap (pendingDecls p supplied) ++ run.reports ++
+    (walk.heap.bind (chooseHeapReport pr p walk.functions)).toList).map fun r => (Stage.semantic, r)
+
 def entryConditions {α : Type} (pr : Params) (fuel : Nat) (instanceCheck : InstanceChecks α)
     (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (e : EntryDecl) : List (Stage × Rejection) :=
-  let fn := entryFunction p.ownRoot e
-  let run := runEntry pr fuel instanceCheck p fn
-  (u.modules.flatMap (pendingDecls p supplied) ++ run.reports ++
-    (if e.noHeap then (noHeapReport pr fuel p fn).toList else [])).map fun r => (Stage.semantic, r)
+  finishEntry pr instanceCheck supplied p u (walkEntry pr fuel instanceCheck p e)
 
 /-- The verdicts of modules listed in the bound unit's module order, as
 MOD-8 orders them within DIAG-4's stages: every rejection of every module in
@@ -544,8 +579,9 @@ def check {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List M
         match unitVerdicts pr sel others p u.modules [] with
         | some r => .reject r
         | none =>
-          if es.all (entryWalksEnd pr fuel instanceCheck p) then
-            match sel (es.flatMap (entryConditions pr fuel instanceCheck supplied p u)) with
+          let walks := es.map (walkEntry pr fuel instanceCheck p)
+          if walks.all (·.ended) then
+            match sel (walks.flatMap (finishEntry pr instanceCheck supplied p u)) with
             | some r => .reject r
             | none => .accept
           else .unfinished

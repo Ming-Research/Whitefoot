@@ -142,6 +142,7 @@ LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
 InstancesFinite L3 open
+# Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 open
 ConstArgSymbolicIdentity L3 open
@@ -161,11 +162,18 @@ InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
 PartTypesFinite L3 open
+# Used by acceptedClosureEnds_of_parts for stability, including before instance success.
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
 RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
+
+# #1062 TypeProof/Closure.lean
+ClosureWalkExact L3 open
+RootWalksDecide L3 open
+EntryChecksExact L3 open
+AllEntryChecksIndependent L3 open
 
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective

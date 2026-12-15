@@ -172,8 +172,8 @@ holds type tokens and no further function actuals. A call through a formal
 constructs an instance with an empty function list. Recording nested
 bindings only in the FN-6 graph would still miss the leaf in the closure.
 
-`entryConditions` consumes `closure` at the current parameters even if
-`closureEnds` is false. The hypotheses of `ComposedClosureDefined` and
+Before the [short-walk correction](#short-walks-1062), `check` consumed
+`entryConditions` even if `closureEnds` was false. The hypotheses of `ComposedClosureDefined` and
 `NoHeapClosureSound` in `Modules/Statements.lean` concern that same walk.
 Existence of some larger fuel in the two chapter 6 statements alone
 cannot justify using a prefix. Also, `check` can return acceptance when
@@ -212,9 +212,9 @@ and the unchanged-order and heap-free controls.
   the byte control. This isolates the consumer of a typed view. It
   does not establish that every source is projected correctly.
 
-`Modules/Composition.lean` (63–83, 266–280) returns false on an unfinished
-parts queue. `NoHeapClosureSound` in `Modules/Statements.lean` concludes
-that `usesHeapOnOwn` is false, which uses that same queue. The missing
+At the time of the comparison, `Modules/Composition.lean` returned false
+on an unfinished parts queue. `NoHeapClosureSound` in `Modules/Statements.lean`
+concluded that `usesHeapOnOwn` was false using that same queue. The missing
 link is an equivalence with an independent path of zero or more TYPE-12
 owned steps to a row with its own storage on the heap (MOD-17, OWN-15).
 It must hold for every concrete type the instance uses, private fields
@@ -296,8 +296,8 @@ leaves the numerical boundary open. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
-The table assigns the 41 original statements and 17 additional statements
-registered as open in `proof/Whitefoot/theorems.txt`.
+The table assigns the original statements and additional statements in
+`proof/Whitefoot/theorems.txt`, including the parts of piece 14.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
@@ -314,7 +314,11 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
-| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, including `EntryChecksIndependent`, exact per-instance coverage, termination and stable results at the actual consumers, and `HeapWalkDecides` | 2, 3, 9, 11, 13 |
+| 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
+| 14.2 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
+| 14.3 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
+| 14.4 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
+| 14.5 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11, 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
@@ -503,13 +507,13 @@ Restricting expansion later only narrows this domain. The proof needs
 no enumeration of argument combinations and implies no polynomial cost
 bound.
 
-#1062 proves that the computation used by `entryConditions` terminates
+Piece 14 must show that the computation used by `entryConditions` terminates
 and has that exact closure. Each required concrete instance is checked
 after substitution. Preserve the specified rejection, including its
 source and requesting call (MOD-8), and the breadth-first choice of the
-heap report (MOD-17). For a bounded helper, prove the actual bound
-sufficient and results stable at larger bounds. A proof for an unrelated
-fuel leaves the gap open.
+heap report (MOD-17). The [short-walk correction](#short-walks-1062)
+separates completion at some fuel from correctness and stability at
+every fuel that gives a verdict.
 
 #505 keeps the mathematical closure independent of the expansion
 condition. #1062 may take that condition as a separate hypothesis for
@@ -522,8 +526,8 @@ effect, the existing draft judgments apply without an extra condition.
 #1051 relates a correctly decoded view to the Storage and Parts columns.
 #1050 and #1057 establish the coding laws. #1059 accounts for parameters,
 results and values evaluated, bound or released. For each such concrete
-type `t`, #1062 proves that the heap test used by `usesHeapOnOwn`
-returns true on its encoding exactly when there is a type `u` with
+type `t`, piece 14.3 must show that a decided heap test used by `usesHeapOnOwn`
+returns `some true` on its encoding exactly when there is a type `u` with
 `OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
 #1043 instantiates both results at the actual operations. The L13 proofs
 in #515 consume them for composition and reporting.
@@ -715,7 +719,7 @@ failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/run
 
 ### Short walks (#1062)
 
-`Modules.Params.fuel` (`Modules/View.lean`) bounds the execution-closure
+In the model at `c19b7d359`, `Modules.Params.fuel` (`Modules/View.lean`) bounds the execution-closure
 walk (`closureLoop`) and the walk of a type's parts (`partsLoop`) in
 `Modules/Composition.lean`; nothing else in the library reads it. At fuel 0
 `closureEnds` is false and `holdsHeap` is false for every input, by the
@@ -746,8 +750,10 @@ because the file was not yet imported by `Fixtures.lean`.)
 The last rows show that `closureEnds` alone is not enough: the closure walk
 ended and the parts walk did not. The module verdicts are the same at both
 fuels, since the rejection at 64 comes from the entry's conditions. The
-probe was removed after the run; a repair's regression asserts the required
-answer at the short fuel instead of the acceptance.
+probe was removed after the run. At `5ab539f62`,
+[`proof` run 49647980520](https://github.com/Ming-Research/Whitefoot/actions/runs/49647980520/job/152912610646)
+failed only the two guards in `Fixtures/ClosureCounterexamples.lean`
+requiring that the two programs not be accepted at fuel 0 and 3 respectively.
 
 No fixed fuel can serve every program, since closure and part counts are
 unbounded (and can be exponential, see below). A repair either gives the
@@ -762,6 +768,33 @@ can only guard a well-founded walk, which also needs a finite token
 alphabet for each walk. The nominal visits that `NominalVisits` must
 schedule follow `Requested.nested` through fields and need the same
 treatment as the two walks.
+
+Piece 14.1 takes fuel out of `Modules.Params`. The closure and the nominal
+schedule each return a completion flag. `holdsHeap` returns `some true`
+as soon as it finds a heap part, `some false` on an exhausted queue and
+`none` on an incomplete search. A heap-allocating call or any positive
+type answer decides `usesHeapOnOwn` even if another type is undecided.
+`check` reads heap answers only for a named entry stating `no_heap`.
+After module success, it returns `unfinished` if any required walk is
+incomplete, before selecting any entry rejection. With no named entry
+the check still ends at the verdicts of the program's own modules.
+
+`AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
+fuel for all selected entries with TYPE-12 rows from `EntryCoverage` at
+each completed fuel. `WalksParts` states correctness for decided answers,
+completion at the owned-part count and stability with more fuel.
+`HeapWalkDecides` also needs stability for a decided use on a failed
+instance. In `TypeProof/Sources.lean`, `SuccessfulRoots` supplies
+`Concrete` only under `EntrySuccess`. `PartTypesFinite` alone therefore
+does not cover a failing entry. `RootWalksDecide` requires eventual
+answers on every reachable root independently of instance success.
+
+`acceptedClosureEnds_of_parts` fixes the completed list of callers,
+takes bounds on that list's schedule and type roots and combines them
+over the program's named entries. Its hypotheses are the statements of
+parts 14.2–14.5, `TypedViewSources` and `InstancesFinite`. These remain
+proof obligations. The argument gives no numerical bound on expansion
+cost and does not supply the structural restriction studied in #1088.
 
 ## Cost of visiting instances
 
