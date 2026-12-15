@@ -58,9 +58,10 @@ site, and under the one that overlaps nothing? Criterion, the relay's
 
 ## What the probes gave
 
-Two temporary probes ran in CI and were removed. The first is commit
+Three temporary probes ran in CI and were removed. The first is commit
 `3c95de9a1` of this item's branch (fast workflow run 49531485340), the
-second commit `0ecf6a048` (run 49532713483).
+second commit `0ecf6a048` (run 49532713483), the third commit `7ce5f592a`
+(run 49536812949), on [the variant below](#the-variant-whose-first-member-never-returns).
 
 - **The compiler** (three tests of `compiler/src/driver/tests.rs`, all
   passed): the candidate compiles, its ledger holds the line above, and the
@@ -134,12 +135,53 @@ theorems.
    environments which choose alike at the sites a walk reaches give the same
    walk, and one walk for each choice.
 
+## The variant whose first member never returns
+
+```
+fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {
+  loop {
+    set slot^ = value;
+  }
+}
+```
+
+`main` is the candidate's with its first call `spin(slot: &left, value:
+3_u64)`, and `store` stays for the second. The third probe ran two tests on
+it, both passed: the compiler accepts it, and its ledger holds
+`PAR permitted   stall.wf:15  pair(spin, store)  eligible`. The same
+function with `return unit;` written after the loop is rejected under FN-1
+(`UnreachableStatement`, the probe's other two tests), so the body ends
+with the loop. Nothing of it has run on the Lean rows.
+
+## What the owner chose
+
+On 2026-12-15 the owner took three options of this item's questions: the
+candidate above is the program; the comparison for a member that does not
+return is proved on the variant above, by the lemma of finding 3; and the
+work is cut into five parts joined by their statements, of which this
+item's work does the first:
+
+1. the statements and the shared interface: the program in the corpus, the
+   sites derived from the permission judgment, the lemma of finding 5, and
+   every statement about the candidate as an open row with a run of its
+   own;
+2. the proofs of acceptance and permission;
+3. the walks and the statements about results and the external history;
+4. the variant, the lemma of finding 3 and the comparison for a member that
+   does not return;
+5. the general statements of part L12 and the statements of the trees of
+   #918 and #1031, decided and where possible proved on the candidate.
+
 ## Inferred, to confirm in the work
 
 - The lemma of finding 5 follows `stepStrand_unordered` case by case; no
   proof is written.
-- A variant whose first member loops is accepted by the compiler and its
-  pair permitted; no compilation was run.
 - The lemma of finding 3 is new; its size is not known. The step function's
   cases are walked once in `ConcurrencyProof/StepWalk.lean`, for a relation
-  between one step's start and its result, not between two machines.
+  between one step's start and its result, not between two machines, and
+  the statement of part L1 nearest to it, `SameRespectsSteps`, is open.
+- The views of the candidate's two calls can be read from its tree, the
+  callee's effect row included; no derivation is written. The path judgment
+  they are compared by exists: `judge` of `proof/Whitefoot/Places.lean`
+  answers disjoint for two paths without steps rooted at two bindings
+  (source reading of `rootsApart` and `rootsApartFor`).
