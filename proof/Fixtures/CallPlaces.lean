@@ -215,8 +215,8 @@ def layoutL : List (Pt × String × Nat) :=
 /-- The values of a frame's captured endpoints: `lo` and `hi` as the store
 holds them at the step. -/
 def loopVal (m : Machine Pt) (fr : Frame Pt) : Valuation := fun sym =>
-  if sym = nameIx "lo" then natAt m.store (v fr.act "lo")
-  else if sym = nameIx "hi" then natAt m.store (v fr.act "hi")
+  if sym = symIx "lo" then natAt m.store (v fr.act "lo")
+  else if sym = symIx "hi" then natAt m.store (v fr.act "hi")
   else 0
 
 def realL : Realization FTy Pt :=
@@ -251,14 +251,14 @@ theorem fnL_exit : progL.fn? "exit_now" = some exitFn := by
   first | rfl | (simp [Prog.fn?, List.find?, progL, mainL, fillFn, exitFn, hostFn]; done)
 
 theorem loopVal_lo (m : Machine Pt) (fr : Frame Pt) :
-    loopVal m fr (nameIx "lo") = natAt m.store (v fr.act "lo") := by
+    loopVal m fr (symIx "lo") = natAt m.store (v fr.act "lo") := by
   unfold loopVal
   exact if_pos rfl
 
 theorem loopVal_hi (m : Machine Pt) (fr : Frame Pt) :
-    loopVal m fr (nameIx "hi") = natAt m.store (v fr.act "hi") := by
+    loopVal m fr (symIx "hi") = natAt m.store (v fr.act "hi") := by
   unfold loopVal
-  rw [if_neg (show nameIx "hi" ≠ nameIx "lo" by decide), if_pos rfl]
+  rw [if_neg (show symIx "hi" ≠ symIx "lo" by decide), if_pos rfl]
 
 /-- The write entry `fill`'s row has at the call, its argument's path
 substituted. -/
@@ -271,13 +271,13 @@ theorem fill_subst :
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
     (h : st.get? (v act (entryName "buf")) = some (.range b es)) :
     (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
-      (es.drop (val (nameIx "lo"))).take (val (nameIx "hi") - val (nameIx "lo")) := by
+      (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
   have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
     have h' : st.root? (.binding act (entryName "buf")) = some (.range b es) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
-        selStep callCells val st sel (.range .u64 (nameIx "lo") (nameIx "hi"))).map Sel.places).getD [] :=
+        selStep callCells val st sel (.range .u64 (symIx "lo") (symIx "hi"))).map Sel.places).getD [] :=
     rfl
   rw [e, hr]
   rfl

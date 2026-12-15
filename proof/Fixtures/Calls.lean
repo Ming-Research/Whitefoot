@@ -164,6 +164,10 @@ def pathNames : List String :=
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
 
+/-- The captured value a position name stands for: the source occurrence
+numbered by its place in `pathNames` [REF-1]. -/
+def symIx (n : String) : Sym := .at (nameIx n)
+
 /-- A step as place resolution gives it [REF-1] over the fixture's types:
 names read by their place in `pathNames`, and every position stepping from a
 `u64` storage. -/
@@ -172,9 +176,9 @@ def stepOf : RStep → StepR FTy
   | .payload v f => .payload (nameIx v) (nameIx f)
   | .measure m => .measure (nameIx m)
   | .part p => .part .u64 p
-  | .page k => .page .u64 (nameIx k)
-  | .index i => .index .u64 (nameIx i)
-  | .range lo hi => .range .u64 (nameIx lo) (nameIx hi)
+  | .page k => .page .u64 (symIx k)
+  | .index i => .index .u64 (symIx i)
+  | .range lo hi => .range .u64 (symIx lo) (symIx hi)
 
 /-- What OWN-7's judgment reads at a call whose state proves the pairs of
 position values `facts` distinct: part L4's `judge` over the fixture's
@@ -183,7 +187,7 @@ def overlapAt (facts : List (String × String)) : OverlapAt FTy where
   tc := callCells
   pr q :=
     match q with
-    | .ne a b => facts.any fun (x, y) => nameIx x == a && nameIx y == b
+    | .ne a b => facts.any fun (x, y) => symIx x == a && symIx y == b
     | _ => false
   resolve p := some ⟨p.root, p.steps.map stepOf⟩
 
