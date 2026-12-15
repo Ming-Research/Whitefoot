@@ -152,7 +152,7 @@ variable {C P : Type} [Code C P]
 
 /-- The store before the access a row's prefix ends at is the one the prefix
 leaves (`rowStoreBefore`). -/
-theorem RowPrefix.rowStoreBefore {code : C} {m : Machine P} {st : Strand P} {f : Frame P}
+theorem RowPrefix.storeBefore {code : C} {m : Machine P} {st : Strand P} {f : Frame P}
     {row : Row P} {s : Store} {acc : List RowEvent}
     (h : RowPrefix st.reach (Code.rowAt code f.point f.act) m.store row s acc) :
     rowStoreBefore code m st f (RowEvent.accesses acc).length = some s := by
@@ -442,7 +442,7 @@ theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched 
   rw [hrecs] at hheld
   have hh := held_at x.prior [] _ hheld hi
   rw [List.nil_append] at hh
-  have hb := x.path.rowStoreBefore
+  have hb := x.path.storeBefore
   rw [hb, Option.any_some] at hs hh
   obtain ⟨pre, e, post, l, r, hevs, hev, hn⟩ :=
     event_at (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.node.evs 0 d.input _ sa hi

@@ -369,7 +369,7 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       rw [hrel] at h
       exact h
     rw [← hroot]
-    exact whole_root hc.1.2 hcomp q hq
+    exact whole_root hc.1.2.1 hcomp q hq
 
 /-! ## Returns -/
 
@@ -537,15 +537,17 @@ private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
         exact typed_ordinary hn (List.all_eq_true.mp held q mem)
 
 /-- A row check rules out a residual dereference. Thus even a cover can
-reach a reserved root only if the static location names it directly. -/
+reach a reserved root only if the static location names it directly. The
+location may select in a store `w` that holds `store`'s entry binding for a
+reference parameter it is rooted at. -/
 private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
-    {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {now : Store}
-    (hu : underRow tc pr b.row true l = true)
-    (hc : concretizesB tc val (formationStore store now act l.known.root) act l p = true) :
+    {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
+    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val w act l p = true)
+    (hentry : ∀ x, l.root = .refParam x →
+      w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x))) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
-  generalize hw : formationStore store now act l.known.root = w at hc
   have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
     cases l with
     | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
@@ -581,12 +583,9 @@ private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat ×
     obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr
     have hx : b.inRow x = true := List.any_eq_true.mpr ⟨e, he,
       (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
-    have hentry : w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x)) := by
-      rw [← hw, Joins.known_root, h]
-      exact Store.root?_setRoot_self _ _ _
     have heq : heldTargets store (.binding act (entryName x)) =
         ovPlaces (rootSel w act (.refParam x)) := by
-      simp only [heldTargets, rootSel, hentry]
+      simp only [heldTargets, rootSel, hentry x h]
       cases store.root? (.binding act (entryName x)) with
       | none => rfl
       | some v => cases v <;> rfl
@@ -677,7 +676,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   unfold stateBeforeLast at hl
   rw [he, drop_last] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
-  rcases selected_root names entries ht hrow hs with h | ⟨x, hx, heq⟩
+  rcases selected_root names entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
   · intro act y hy
     rw [heq] at hy
@@ -940,9 +939,14 @@ private theorem recorded_write {dest : Option Place} {before : Nat → Option St
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
-  obtain ⟨z, hz, hk, l, hl, hu, _, hc⟩ :=
+  obtain ⟨z, hz, hk, l, hl, hu, now, hc⟩ :=
     matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
-  rcases selected_root names entries ht hu hc with h | ⟨x, hx, he⟩
+  have hentry : ∀ x, l.root = .refParam x →
+      (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
+        m.store.root? (.binding f.act (entryName x)) := fun x h => by
+    rw [Joins.known_root, h]
+    exact Store.root?_setRoot_self _ _ _
+  rcases selected_root names entries ht hu hc hentry with h | ⟨x, hx, he⟩
   · exact .inl h
   obtain ⟨pre, e, post, k, hevs, hacc⟩ := access_event c hz
   have hg := good_before hr hb hj ha hevs
