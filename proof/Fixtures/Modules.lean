@@ -802,13 +802,17 @@ def recursiveComponentProbe : Probe :=
 
 #guard recursiveComponentProbe.agrees
 
+/-- The function-kind formal `fn work() -> result: u8 pure` of `runDef`. -/
+def workFormal : Generic :=
+  { name := "work", kind := "fn",
+    fnSig := some { results := [{ name := "result", ty := [.prim "u8"] }], row := [.lit "pure"] } }
+
 /-- `fn name<fn work() -> result: u8 pure>() -> result: u8 pure { body }`:
 `run`, which calls its function-kind formal, or `keep`, which does not. -/
 def runDef (name : String) (a b : Nat) (body : List StmtW) : DeclView :=
   { fnDef name rootMain a b body with
     generic := true,
-    header := { u8Sig with generics := [{ name := "work", kind := "fn",
-      fnSig := some { results := [{ name := "result", ty := [.prim "u8"] }], row := [.lit "pure"] } }] } }
+    header := { u8Sig with generics := [workFormal] } }
 
 -- tests/conformance/cases/stor8-neg-called-allocating-actual
 def calledActual : Program :=
