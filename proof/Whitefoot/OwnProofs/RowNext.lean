@@ -14,10 +14,11 @@ Lemmas both block D's proof of `GotoStepAgrees` and its proof of
 `CreateStepAgrees` read: the machine a realized row step leaves, in terms of
 the machine just after its row (`Machine.afterRow`), after a step that goes
 on at a node (`goto_machine`) and after a creation (`create_machine`,
-`create_ok_store`), with its store, trace, record and one strand
-(`strands_after`, `goto_after`, `create_after`); that no strand of a realized run
-redirects a place, so a creation's handle lands on the binding its node names
-(`reached_noRedirect`, `Strand.reached_nil`); the analysis's state at a
+`create_ok_store`), with its store, trace, record and, in a run of a program
+that starts and joins no strand, its one strand (`strands_after`, `goto_after`,
+`create_after`); that no strand of such a run redirects a place, so a
+creation's handle lands on the binding its node names (`reached_noRedirect`,
+`Strand.reached_nil`); the analysis's state at a
 running frame's node (`stateAt_running`); that the declared types of a
 stack's roots, a waiting frame's hold on what the frame above writes and the
 waiting frames' agreement do not change when the running frame moves within

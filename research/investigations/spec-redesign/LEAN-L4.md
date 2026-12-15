@@ -4498,3 +4498,105 @@ strand keeps another strand's frames in agreement only if no reference or
 destination of one strand's frames selects storage another strand writes:
 part L12's `ReferencesStayInContext` and `RowsStayLocalIn` (block I, #827)
 with `FrameWrites` and `FrameRecords` (#1197). By reading.
+
+## Realization for several strands (#1221): starts and joins
+
+Built by #1221, the first of three items the owner split the work into (the
+others: a further handle and atomic statements; the relation of the
+transcribed first case as a theorem). Each line says how it was confirmed.
+
+**What the relation now admits.** `Ev` has a start (`start f args dest`,
+owned arguments only, `dest` the binding of a binding statement), a join of
+every strand the activation started (`join`) and the join of one binding
+(`joinOne x`), which binds `x` as `init` would (`References.lean`, `evStep`).
+`controlMatches` admits `.start`, `.join` and `.joinOne` at a node whose last
+event is the matching event (`Realizes.lean`); `callArgsMatch` checks a
+start's argument values against the callee's parameter types; `evTyped`
+asks a started function's parameters to be own-mode and its result to be the
+destination's declared type, or to have drop where there is none;
+`resultsLandDead` asks a `joinOne`'s binding to be dead or primitive; and
+`nodeFormed` asks a join to be its node's only event (`Ev.standsAlone`), as a
+transfer is. The step clause of `RealizesProgram` adds
+`joinsTakeUnboundStarts`: a step that ends with `.join` joins no strand whose
+result goes to a binding, since the join's step writes each joined result to
+the binding its strand names (`joinResults`) and the analysis holds that
+binding dead. By the build of the library.
+
+**The shape of a realized run.** `Strands.reached_strands`
+(`OwnProofs/Strands.lean`) proves `StrandsShape` of every machine a realized
+run reaches, by `reaches_invariant`: distinct strand identities; every strand
+redirects nothing, reaches through no other strand's atomic statement and
+holds no object; its frames are at nodes and a completed strand has none; it
+runs rows, or waits at a join node for the strands its join names, going on
+at a successor in the same function, a join of every strand naming none whose
+result goes to a binding and a join of one binding naming the one strand
+whose result goes there; and every strand a frame started and has not joined,
+and every strand a waiting strand joins, is a strand of the machine whose
+result, where it goes to a binding of the frame's activation, fits the type
+that binding is declared with (`ResultFits`): while the strand runs, the
+function it began with has that result type, and once it has completed, the
+result it holds fits it (`fitsTy`). The last clause rests on `retFits` at the
+started strand's last return and on the start's typing (`evTyped`), and on no
+agreement of frames, so it is a clause of the shape and neither a conjunct of
+`AllAgree` nor a statement of its own. `reached_shape`, the one strand of a run
+of a program that starts and joins no strand (`Program.sequential`), is its
+corollary. By the build and the axiom check.
+
+**What stays one-strand.** The proofs that read `m.strands = [st]`
+(`Calls.lean`, `Handles.lean`, `HandleCount.lean`, `ReleaseOwners.lean`,
+`RowCreate.lean`, `RowNext.lean`, `TerminalHandles.lean`) take
+`prog.sequential = true`, and their block statements, all open rows, take it
+as a premise; `otherStepsAgree_of_sequential` keeps the old proof of
+`OtherStepsAgree`, whose row is open again: it now speaks of the step of a
+strand waiting at a join. `ReleaseWalkOrder` stays proved for every program:
+`WalkOrder.lean` splits on the stepping strand's mode, and a joining step
+creates no object. `StartStepAgrees` and `JoinStepAgrees` are new open rows,
+premises of `framesAgree_of_obligations`. Beyond the eight uses of
+`reached_shape` the plan counted, `ReleaseOwners.lean`'s `route` needed the
+premise too (it ruled out every control but the five a one-strand step ends
+with), and `RowCreate.lean` names `Joins.Resolved` in full, since
+`Strands.lean` imports part L12's `FrameStep`, which brings `Kernel.Resolved`
+of `OpJudgments.lean` into scope. By the build.
+
+**What the fixtures showed.** `Fixtures/OwnershipStrands.lean` runs
+programs through the fixtures' lowering, which now lowers the three events,
+and `checkWalk` (`Fixtures/Lowering.lean`) follows every interleaving
+(`nextMachines`), judging each strand in its mode (a strand waiting at a join
+by its frames' agreement with the state on entry to the join's node) and the
+mirror of `StrandsShape` at every machine:
+
+1. Five accepted programs (a bound start joined and used; two whole-statement
+   starts joined at the return; a started function that calls another in a
+   loop; a bound start whose binding's scope closes before its join; a self
+   transfer with a bound start unjoined, joined after the transfer) have no
+   finding on any interleaving, and every interleaving ends with status 0.
+   The first meets a machine with two strands that have not completed, one
+   with a strand waiting at a join, and more than one interleaving.
+2. A join node that initializes a binding of a type with release work before
+   its join is refused by `nodeFormed`, and accepted by the analysis and
+   `callsTyped`; without that condition, the only
+   finding of the walk is the waiting strand's frame against its join node's
+   entry state. So a join node holds only its join.
+3. A bound start of a function whose result has release work, joined only by
+   a join of every strand, has the program's form and typing, and is refused
+   by `joinsTakeUnboundStarts` and by no other condition of a step;
+   without it, the frame disagrees after the joining step, at the node after
+   the join, where the binding holds the result the analysis holds dead.
+4. A start of a function with a reference parameter is refused by
+   `callsTyped`; without it, a frame of the walk disagrees. A lowering whose
+   start passes a reference, and one whose join writes another binding, are
+   refused by `stepRealizes`; a use of the result before its join by the
+   analysis; a join of one binding onto a live binding that is not primitive
+   by `resultsLandDead`.
+5. `controlMatches` holds of the start control the construct table's row of
+   the first case ends with (`main` at `[1, 0, 1]`) and of the join of one
+   binding a machine of its execution runs, against a body that transcribes
+   the two statements with the table's binding names, and not of the start
+   control against a body whose start names another destination. The whole
+   `stepRealizes` is not asked of these rows: the hidden bindings fail it for
+   other reasons (above, "The rows of the first concurrent case realize no
+   chapter-7 program").
+
+Confirmed by the `proof` check, which builds the fixtures and runs their
+checks. The walk follows a tree: the fixtures keep each started function, and
+the starter's stretch between a start and its join, to a few steps.

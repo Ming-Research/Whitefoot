@@ -7,10 +7,10 @@ import Whitefoot.OwnProofs.Store
 `OtherStepsAgree` of a program that starts and joins no strand
 (`otherStepsAgree_of_sequential`). A realized run of such a program has one
 strand, in the mode that runs rows, each of its frames at a point of a node
-(`reached_shape`, `OwnProofs/Common.lean`): `controlMatches` admits only
-`goto`, `scopeExit`, `call`, `ret` and the creation of a shared object at its
-nodes, so no step starts, joins or overlaps a context, or reaches a host or
-atomic statement. So a step that is neither a step the strand owes nor a row
+(`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of such a program
+`controlMatches` admits only `goto`, `scopeExit`, `call`, `ret` and the
+creation of a shared object (`stepRealizes_realizable`), so no step starts,
+joins or overlaps a context, or reaches a host or atomic statement. So a step that is neither a step the strand owes nor a row
 step that ends with a control is a row step of a strand with no frame or
 whose row is not defined, which gives no machine. Of a program that starts a
 strand, `OtherStepsAgree` speaks of the step of a strand that joins, which

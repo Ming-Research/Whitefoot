@@ -194,7 +194,8 @@ RowHeldFit L4 open
 # OwnProofs/RowNext.lean holds
 GotoStepAgrees L4 open
 # #1085 createStepAgrees_of_obligations proves this from RowEventsAgree,
-# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed.
+# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed, of a
+# program that starts and joins no strand (#1221).
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
