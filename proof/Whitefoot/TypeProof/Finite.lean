@@ -20,7 +20,7 @@ theorem FiniteSet.cover (h : FiniteSet P) : Cover P := by
 theorem Cover.finiteSet (h : Cover P) : FiniteSet P := by
   obtain ⟨xs, h⟩ := h
   induction xs generalizing P with
-  | nil => exact ⟨[], by simp, fun x => ⟨fun hx => nomatch hx, h x⟩⟩
+  | nil => exact ⟨[], by simp, fun x => ⟨(fun hx => nomatch hx), h x⟩⟩
   | cons x xs ih =>
     by_cases hx : P x
     · obtain ⟨ys, nd, mem⟩ := ih (P := fun y => y ≠ x ∧ P y)

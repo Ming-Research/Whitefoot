@@ -115,7 +115,10 @@ theorem constSubst_comp (cs : List CArg) {a : CArg} (h : ConstScoped ρ.length a
     simp only [CArg.subst]
     cases e : CArg.evalOp o x y with
     | none => simp [CArg.subst, e]
-    | some v => split <;> simp_all only [CArg.subst, e, ↓reduceIte]
+    | some v =>
+      by_cases fits : (decide (0 ≤ v) && decide (v < 2 ^ 64)) = true
+      · simp only [CArg.subst, e, if_pos fits]
+      · simp only [CArg.subst, e, if_neg fits]
 
 theorem subst_comp (ts : List Ty) (cs : List CArg) {t : Ty} (h : Scoped σ.length ρ.length t) :
     (t.subst σ ρ).subst ts cs =
@@ -145,13 +148,14 @@ theorem ConstScoped.subst {a : CArg} (h : ConstScoped ρ.length a)
     generalize CArg.subst ρ a = x at ha ⊢
     generalize CArg.subst ρ b = y at hb ⊢
     cases x <;> cases y <;> try exact ⟨ha, hb⟩
-    split <;> (try split) <;> simp [ConstScoped]
+    repeat' split
+    all_goals simp [ConstScoped]
 
 theorem Scoped.subst {t : Ty} (h : Scoped σ.length ρ.length t)
     (args : ∀ u ∈ σ, Scoped n c u) (consts : ∀ a ∈ ρ, ConstScoped c a) :
     Scoped n c (t.subst σ ρ) := by
   induction t using tyInduction with
-  | int | float | unit => exact h
+  | int | float | unit => simp [Ty.subst, Scoped, Ty.paramsIn, Ty.withArgs]
   | param j => exact args _ (getD_mem (h.1 j (by simp [Ty.paramsIn])) (.param j))
   | run b t ih => exact scoped_run.mpr (ih (scoped_run.mp h))
   | named d us ds ih =>
