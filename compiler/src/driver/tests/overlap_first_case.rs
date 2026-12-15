@@ -2,15 +2,12 @@
 //! overlap, of its two controls and of its variant whose first call never
 //! returns.
 //!
-//! The Lean model (`proof/Whitefoot/OverlapCase.lean`) states that its own
-//! judgment permits exactly the pair of calls of
-//! `par1-pos-two-calls-write-two-bindings.wf` and neither control's pair, and
-//! (`proof/Whitefoot/OverlapStall.lean`) that it permits the variant's pair.
-//! These tests pin what this compiler's judgment says of the same four
-//! programs, line by line, so that a change to either judgment that makes
-//! them part is seen here. The controls' and the variant's sources are
-//! written once more, as Lean literals, in `proof/Whitefoot/OverlapCase.lean`
-//! and `proof/Whitefoot/OverlapStall.lean`.
+//! The Lean judgment in `proof/Whitefoot/OverlapCase.lean` permits the pair
+//! of calls of `par1-pos-two-calls-write-two-bindings.wf` and denies both
+//! controls' pairs. It also permits the variant's pair, as proved in
+//! `proof/Whitefoot/OverlapStall.lean`. These tests pin the compiler's
+//! whole ledger for the same four programs, including the decisions
+//! about adjacent declarations.
 
 use super::ledger_of;
 
@@ -59,11 +56,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// The case with its first call's callee a function that loops writing its
-/// reference and never returns; `overlapStallLines` in
-/// `proof/Whitefoot/OverlapStall.lean` holds the same lines. The loop is the
-/// body's last statement: a `return` after a loop with no `break` is
-/// unreachable [FN-1].
+/// The first call loops writing through its reference. These lines match
+/// `overlapStallLines` in `proof/Whitefoot/OverlapStall.lean`. A `return`
+/// after the loop would be unreachable because it has no `break` [FN-1].
 const STALL: &[u8] = b"fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {
   loop {
     set slot^ = value;
@@ -108,10 +103,8 @@ fn the_first_overlap_case_permits_its_pair_of_calls() {
     );
 }
 
-/// The variant whose first call never returns compiles, and its ledger is the
-/// case's: the pair of `spin` and `store` is permitted, as the pair of calls
-/// that both return is. Its non-returning callee changes no condition of
-/// PAR-1, whose judgment reads each call's effect row.
+/// PAR-1 reads each call's effect row. The variant must compile and retain
+/// permission for the pair even though `spin` never returns.
 #[test]
 fn the_first_overlap_case_variant_whose_first_call_never_returns_is_permitted() {
     assert_eq!(

@@ -10,7 +10,8 @@ program. The sections up to [What the owner chose](#what-the-owner-chose)
 are the research before the plan, on 2026-12-15, against main `f1b778535`;
 [The statements of part 1](#the-statements-of-part-1) records what the
 first part of the work added, and its table which statements #1227 and
-#1228 have since proved; [the general statements on the
+#1228 have since proved. [The statements of #1229](#the-statements-of-1229)
+cover a first member that loops. [The general statements on the
 case](#the-general-statements-on-the-case-1230-research) records #1230's
 check of the two trees of part L12 on the case. Each line says whether it
 was run in CI, proved, read from the source, or inferred.
@@ -127,12 +128,11 @@ theorems.
    main's machine a final machine with a member that has not completed needs
    a stuck member, exhaustion, or an end of the execution while members run
    (source reading of `stepStrand`), and the candidate has none of them. A
-   member that never returns is a member that loops,
-   and its executions are unbounded: each step adds to the trace and to the
-   strand's count of steps, so no bounded walk covers them. That comparison
-   needs a variant program and a walk over machines with the trace and the
-   step counts set aside, which rests on a lemma the library does not have:
-   a step depends on neither.
+   member can also loop forever. A loop that keeps writing grows the trace
+   and the strand's step count without bound. The comparison for that
+   variant uses `StepsIgnoreTraceAndCounts` to set aside internal events
+   and step counts under the no-exhaustion premise
+   ([the statements of #1229](#the-statements-of-1229)).
 4. **The kernel proof of this program uses no lemma of the two trees.** The
    walk decides every interleaving of 46 machines; the exchange, serial and
    reordering lemmas (#918) and the member lemmas (#1031) are needed for
@@ -162,7 +162,12 @@ it, both passed: the compiler accepts it, and its ledger holds
 `PAR permitted   stall.wf:15  pair(spin, store)  eligible`. The same
 function with `return unit;` written after the loop is rejected under FN-1
 (`UnreachableStatement`, the probe's other two tests), so the body ends
-with the loop. Nothing of it has run on the Lean rows.
+with the loop. The permanent test
+`the_first_overlap_case_variant_whose_first_call_never_returns_is_permitted`
+in `compiler/src/driver/tests/overlap_first_case.rs` checks acceptance and
+the [whole ledger](#the-whole-ledgers) under the name `stall.wf`. It passed
+in [run 49617039184](https://github.com/Ming-Research/Whitefoot/actions/runs/49617039184)
+before the proof of the step lemma.
 
 ## Two controls the judgment must refuse
 
@@ -326,11 +331,10 @@ check more than a statement says (the views, the forced sites).
 #1230 reads `OverlapCaseSeparationSound` and `OverlapCasePermittedChoice`
 as the premises of part L12's statements at this code; both hold, as
 `SourceSitesProof.lean` proves, of every code with sites from a source, the
-second once each site's own view is permitted. #1229 states the
-variant's statements in its own work; part 1 runs the variant on the same
-judgment and rows (two guards: its one site is the run of `spin` and
-`store`, and to 12 steps under the choice that takes it no strand is stuck
-and some machine has the second member completed).
+second once each site's own view is permitted. The
+[proofs of #1229](#the-statements-of-1229) replace part 1's native checks
+of the variant's site, absence of stuck strands within 12 steps and
+completion of the later member on one schedule.
 
 ### Premises
 
@@ -390,6 +394,54 @@ the site is not taken, and not where it is: some interleaving leaves 3 in
 `left`. The test therefore tells an overlap's result from that of another
 program. Under either choice, the forced site of the control whose later
 call reads `right` is not alike its in-order end (finding 1).
+
+## The statements of #1229
+
+The variant uses the [same parameters](#premises) as the returning case.
+The source in `proof/Whitefoot/OverlapStall.lean` comes from the literal
+tree of `overlapStallLines`. Both the site judgment and the machine read
+that source. The compiler test and the Lean literal spell the lines
+separately. A native guard checks the literal tree against the syntax
+judgment on the Lean lines.
+
+| Statement in `proof/Whitefoot/theorems.txt` | Row | Theorem | What it proves |
+| --- | --- | --- | --- |
+| `StepsIgnoreTraceAndCounts` | L1 proved | `stepsIgnoreTraceAndCounts` | For any code, machine and strand, without exhaustion, forgetting before a step preserves its stop or effects and its result after forgetting. |
+| `OverlapStallSites` | L14 proved | `overlapStallSites_derived` | PAR-1 derives the one site of the two calls in `main`. |
+| `OverlapStallRunsOn` | L14 proved | `overlapStallRunsOn` | With every order open, every reachable machine under either choice has no end, no host event and no stuck strand. Some strand can step and the starter has not passed the join. |
+| `OverlapStallHostHistory` | L14 proved | `overlapStallHostHistory` | Every prefix has the end and projected host history of a prefix of the source executed in order. The initial machine already supplies both. |
+| `OverlapStallLaterMemberRuns` | L14 proved | `overlapStallLaterMemberRuns` | Taking the site allows strand `[1]` to complete with 5 in `right`. Declining it never reaches that value. |
+
+`Machine.forget` in `Forget.lean` keeps the host events in order and
+resets each strand's step count. `ForgetProof.lean` proves the step lemma
+and its consequence for `stepBy`. Under `Env.unordered` the trusted base
+reports no exhaustion. Each checked machine reads no input and the only
+choice key it can read is `([], 0)`, so the two closures cover every
+`Env` with orders open.
+
+`WalkClosure.lean` checks the start, the test at every gathered machine
+and membership of every projected successor. `closes_reaches` then gives
+the test at every reachable machine after projection by induction on
+`Reaches`. The kernel checks both closures. The native guards in
+`proof/Fixtures/OverlapStall.lean` count 6 machines in order and 14 taking
+the site. Fuel bounds the gathering alone. The witness for the later
+member uses the original machine. The root initializes the two bindings
+and starts the members, `spin` enters the loop and writes once, then
+`store` writes and returns (`stallSchedule`, `stepsAlong_reaches`).
+
+The returning case supplies a control under both choices. The root reaches
+the sum before the execution ends. The closure with `starterHeld` fails
+there and with the same fuel and an always-true test it closes. Another
+control reports exhaustion after one step. Resetting the counts then
+allows a step where the original machine stops. The guards, theorem table
+and axiom check passed in [run 49654682023](https://github.com/Ming-Research/Whitefoot/actions/runs/49654682023/job/152936671410).
+
+The variant's races are outside these statements. Forgetting discards
+the access events needed to compare them. The comparison also leaves out
+an execution that ends while a member is running. That case needs host
+steps from source (#494). `NonCompletingIteration` in
+`proof/Whitefoot/Concurrency.lean` requires a final machine with an
+incomplete member. The looping variant has no final machine in these runs.
 
 ## The general statements on the case (#1230): research
 
@@ -486,7 +538,7 @@ Two controls, both forced sites the judgment refuses:
 | #918 | `LateStepsLeave` | vacuously: no step is late, since every final has every member completed (`OverlapCaseMembersReturn`) | `piecesHold` (empty late part) |
 | #918 | `PermissionKeepsInOrder` | yes | `piecesHold`, `inOrderMatched` |
 | #918 | `HostEffectsFollowSharedState` | yes, thinly: one host event, the end (finding 2) | `piecesHold` |
-| #918 | `NonCompletingIteration` | no: no final has a member that has not completed; #1229's variant reaches it | none |
+| #918 | `NonCompletingIteration` | No final has an incomplete member. [The looping variant](#the-statements-of-1229) has no final. | none |
 | #1031 | `MemberPlaceFrame` | yes | `placeFrameAt` |
 | #1031 | `MemberLineage`, `MemberObjectPlaces`, `MemberFactsRestrict` | proved for every code | none needed |
 | #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, at the places `needsOf` samples, not each part |
@@ -582,10 +634,3 @@ and the standard axioms check, and the static check. Two temporary commits
 inverted each control: `49a5bc962` (fast run 49637880029) on the scripts and
 `efd0328a8` (fast run 49637875261) on the case; each inverted guard failed
 the build, and no other did.
-
-## Inferred, to confirm in the work
-
-- The lemma of finding 3 is new; its size is not known. The step function's
-  cases are walked once in `ConcurrencyProof/StepWalk.lean`, for a relation
-  between one step's start and its result, not between two machines, and
-  the statement of part L1 nearest to it, `SameRespectsSteps`, is open.

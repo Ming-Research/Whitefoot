@@ -4,26 +4,18 @@ import Whitefoot.WalkChoice
 /-!
 # The walk of every machine an endless execution reaches
 
-`walk` (`Walk.lean`) follows every sequence of steps up to a number of
-steps, so it covers an execution only if every execution ends within that
-number. An execution of a member that loops never ends, and its trace and its
-strands' counts of steps grow at every step. `Machine.forget` sets both
-aside, and no step reads them (`StepsIgnoreTraceAndCounts`), so the machines
-such an execution reaches, with both set aside, may be finitely many.
+`walk` in `Walk.lean` needs a bound on the length of every execution.
+When a member loops, internal events and strand step counts can grow
+without bound. Projecting each machine by `Machine.forget` can leave a
+finite set even then.
 
-`closureFrom` gathers them: from the start, it takes every step of every
-strand, sets the trace and the counts aside, and keeps each machine it has
-not met, comparing machines with `Machine.sameB`. `closes` checks that what
-it gathered is closed under the steps (`closedUnder`), that the start is
-among it, and that every machine of it passes a test. When the kernel finds
-`closes` true, every machine an execution reaches passes the test with its
-trace and counts set aside (`closes_reaches`), under every environment that
-chooses as the walked one does at the one key the strands read the choice
-at, as `walk_safe_choice` carries a walk.
-
-Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine, for part L14's variant of the first case of
-automatic overlap whose first member never returns.
+`closureFrom` takes each possible next step and queues each new projected
+machine. `closes` checks that the resulting set contains the projected
+start, passes a test at every machine and is closed under projected steps.
+`closes_reaches` transfers the test to every reachable machine after
+projection. As in `walk_safe_choice`, the test checks that no strand reads
+an input and that all choices read the same key. This covers every
+environment with orders open that chooses alike at that key.
 -/
 
 namespace Kernel
@@ -36,10 +28,9 @@ deriving instance DecidableEq for Counts
 
 /-! ## Comparing machines
 
-A machine may hold functions: an object's walk, a pending release's walk, an
-atomic statement's test and a cell's family. `Machine.sameB` compares two
-machines that hold none, and says `false` of any that does; when it says
-`true` the two are equal (`Machine.eq_of_sameB`). -/
+An object's walk, a pending release, an atomic statement or a cell's
+family may hold a function. The comparison declines these cases.
+A positive comparison proves equality (`Machine.eq_of_sameB`). -/
 
 /-- Whether two lists are alike element by element under `f`. -/
 def listSameB {α : Type} (f : α → α → Bool) : List α → List α → Bool
@@ -47,16 +38,14 @@ def listSameB {α : Type} (f : α → α → Bool) : List α → List α → Boo
   | a :: l, b :: l' => f a b && listSameB f l l'
   | _, _ => false
 
-/-- Whether two modes are equal: `false` for an atomic statement, whose
-header holds a test, and for a join that reduces into cells. -/
+/-- Compare modes except atomic statements and joins that reduce into cells. -/
 def Mode.sameB [DecidableEq P] : Mode P → Mode P → Bool
   | .run, .run => true
   | .joining ids [] next, .joining ids' [] next' => decide (ids = ids') && decide (next = next')
   | .host d n, .host d' n' => decide (d = d') && decide (n = n')
   | _, _ => false
 
-/-- Whether two pending steps are equal: `false` for a release, which holds
-its walk. -/
+/-- Compare pending ends of life. A release holds a walk. -/
 def Pending.sameB : Pending → Pending → Bool
   | .endOfLife o r, .endOfLife o' r' => decide (o = o') && decide (r = r')
   | _, _ => false
@@ -72,8 +61,7 @@ def Strand.sameB [DecidableEq P] (x y : Strand P) : Bool :=
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
     decide (x.result = y.result) && decide (x.steps = y.steps)
 
-/-- Whether two machines are equal: `false` when either holds an object's
-walk, and as `Strand.sameB` says for their strands. -/
+/-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
 def Machine.sameB [DecidableEq P] (m n : Machine P) : Bool :=
   decide (m.store = n.store) && decide (m.objects = n.objects) &&
     listSameB Strand.sameB m.strands n.strands && decide (m.trace = n.trace) &&
@@ -138,9 +126,8 @@ private theorem Machine.mem_of_memB [DecidableEq P] {m : Machine P} {S : List (M
 
 /-! ## Gathering the machines -/
 
-/-- What `closureFrom` gives: the machines it gathered, once none is left
-to take a step from; the first machine it found that fails the test; or that
-it ran out of fuel. -/
+/-- Gathering finishes with the machines visited, finds a machine failing
+the test or runs out of fuel. -/
 inductive ClosureResult (P : Type) where
   | closed (seen : List (Machine P))
   | failed (m : Machine P)
@@ -159,9 +146,8 @@ def addMet (sf : List (Machine P) × List (Machine P)) (xs : List (Machine P)) :
     let x := x.forget
     if Machine.memB sf.1 x then sf else (x :: sf.1, sf.2 ++ [x])) sf
 
-/-- Take the steps of every strand from each machine of `frontier`, first to
-last, testing each, and keep each machine they give that has not been met;
-at most `fuel` machines are taken. -/
+/-- Test at most `fuel` machines, taking them in order from `frontier`.
+Queue new successors of each machine that passes. -/
 def closureFrom (c : C) (env : Env) (test : Machine P → Bool) :
     Nat → List (Machine P) → List (Machine P) → ClosureResult P
   | _, seen, [] => .closed seen
