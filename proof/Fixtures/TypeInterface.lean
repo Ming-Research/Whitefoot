@@ -238,20 +238,23 @@ private def withMake (b : DeclView) : Program :=
 
 private def bufferProgram : Program := withMake bufferScope.d
 
+/-- The program the entry runs read: its views with the calls and types
+typing gives, as `EntryCoverage` runs them. -/
+private def bufferTyped : Program := bufferProgram.typed fixtureParams l3Fixture
+
 private def bufferChecks (ns : List Nat) :=
   let sc := NameScope.of fixtureParams l3Fixture bufferProgram bundleModule constructedFile bufferScope.d
   let visits : List NominalDemand := ns.map fun n => ⟨sc, [.constant (.lit n)], cat 40 50⟩
   entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture bufferProgram
 
 private def checkedBuffers (ns : List Nat) : List Ty :=
-  let run := runEntry fixtureParams (bufferChecks ns) bufferProgram (.decl bundleModule "main")
+  let run := runEntry fixtureParams (bufferChecks ns) bufferTyped (.decl bundleModule "main")
   (visitKeys (inspectedNominals run)).filterMap typePart
 
 private def bufferReports (ns : List Nat) : List Rejection :=
-  let p := bufferProgram
-  match boundUnit p, namedEntries p with
+  match boundUnit bufferTyped, namedEntries bufferTyped with
   | .ok u, [e] =>
-    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied p u e).map Prod.snd
+    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied bufferTyped u e).map Prod.snd
   | _, _ => [rej "missing entry" default []]
 
 #guard checkedBuffers [] == [] && (bufferReports []).isEmpty
@@ -554,12 +557,13 @@ private def missingConsts : List Staged :=
   let b := { bufferScope.d with argumentSites := [((0, 2),
     { argument := cat 17 22, instanceSite := some (cat 16 23) })] }
   let p := withMake b
+  let typed := p.typed fixtureParams l3Fixture
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
   let visits : List NominalDemand := [⟨sc, [.constant (.lit 0)], cat 40 50⟩]
   let checks := entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture p
-  match boundUnit p, namedEntries p with
+  match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    (entryConditions fixtureParams checks fixtureSupplied p u e).map
+    (entryConditions fixtureParams checks fixtureSupplied typed u e).map
       (fun (_, r) => (r.rule, r.site, r.payload.reverse.take 4)) ==
       [("CONST-1", cat 16 23, [reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
         reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text])]
