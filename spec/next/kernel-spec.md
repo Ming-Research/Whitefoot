@@ -41,7 +41,7 @@ Rejection: none.
 An operation's classification is fixed by its row of the operation table [OP-17] and the obligations attached to it, never by a call site.
 Rejection: none.
 
-[EFF-4] An execution ends by its own source only at the return of its entry [PROG-3] or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
+[EFF-4] An execution ends by its own source only when the return of its entry [PROG-3] ends it as [EXEC-8] states or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
 Rejection: none.
 
 [META-2] No rule's meaning depends on the context around what it judges, and no rule supplies a default.
