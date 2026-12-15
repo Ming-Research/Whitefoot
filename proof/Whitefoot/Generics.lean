@@ -542,27 +542,40 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
       | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++ d.entries.flatMap fun e => e.targs.flatMap (named e.site)
 
-/-- The nodes reached from `seen` within `fuel` steps. -/
-def bindingReach {α : Type} [BEq α] (deps : α → List α) : Nat → List α → List α
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let next := seen.flatMap deps
-    let new := (next.filter (!seen.contains ·)).eraseDups
-    if new.isEmpty then seen else bindingReach deps fuel (seen ++ new)
+/-- A cycle of `deps` steps through `start`, searched breadth first within
+`fuel` rounds: the shortest path from one of `start`'s successors back to
+`start`, the successor first and `start` last, the earliest in `deps`' order
+among the shortest. `frontier` holds the current round's paths, each latest
+node first, and `seen` the nodes they have entered. -/
+def bindingCycle {α : Type} [BEq α] (deps : α → List α) (start : α) :
+    Nat → List (List α) → List α → Option (List α)
+  | 0, _, _ => none
+  | fuel + 1, frontier, seen =>
+    match frontier.find? (·.head? == some start) with
+    | some path => some path.reverse
+    | none =>
+      let next := frontier.flatMap fun path =>
+        ((path.head?.map deps).getD []).filterMap fun z => if seen.contains z then none else some (z :: path)
+      let fresh := next.foldl (init := ([] : List (List α))) fun acc path =>
+        if acc.any (·.head? == path.head?) then acc else acc ++ [path]
+      if fresh.isEmpty then none else bindingCycle deps start fuel fresh (seen ++ fresh.filterMap (·.head?))
 
-/-- Condition 7 over a module's bindings: each binding that reaches itself.
-A binding is its declaration, so a binding of another module that shares a
-binding's spelling is another node. A binding of another module reaches none
-of this module's: a module names only its graph row's modules, and the
-graph is acyclic (MOD-10). -/
+/-- Condition 7 over a module's bindings: each binding on a cycle, payload
+the cycle from its successor back to it. A binding is its declaration, so a
+binding of another module that shares a binding's spelling is another node.
+A binding of another module reaches none of this module's: a module names
+only its graph row's modules, and the graph is acyclic (MOD-10). So every
+node of a cycle is one of `decls`, and the cycle is at most `decls.length`
+long. -/
 def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
   let refOf (sc : NameScope) (d : DeclView) : DeclRef := .decl sc.m d.name
   let deps (r : DeclRef) : List DeclRef :=
     ((decls.find? fun (sc, d) => refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
   decls.filterMap fun (sc, d) =>
-    if d.kind == .binding &&
-        (bindingReach deps (decls.length + 1) (deps (refOf sc d)).eraseDups).contains (refOf sc d) then
-      some (Modules.Stage.semantic, condRej "FN-3" 7 d.site [d.name])
+    let succ := (deps (refOf sc d)).eraseDups
+    if d.kind == .binding then
+      (bindingCycle deps (refOf sc d) (decls.length + 1) (succ.map ([·])) succ).map fun cycle =>
+        (Modules.Stage.semantic, condRej "FN-3" 7 d.site (cycle.map (·.name)))
     else none
 
 /-- Resolve each selected function independently of the binding's

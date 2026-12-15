@@ -806,10 +806,15 @@ private def rawUse (args : List TyW) (shape : List Staged) : Bool :=
 #guard rawUse [[.const { left := .num 2 }]] appliedBinding
 #guard rawUse [] []
 
--- Repeated dependencies must not multiply the list of seen bindings.
+-- The search gives the shortest path from a successor back to the start,
+-- the successor first, and none for a start that reaches a cycle without
+-- lying on it; a repeated dependency is one successor.
 #guard
-  let deps (n : String) := if n == "D" then ["C", "C"] else if n == "C" then ["B", "B"] else []
-  bindingReach deps 3 ["D"] == ["D", "C", "B"]
+  let deps (n : String) :=
+    if n == "D" then ["C", "C", "E"] else if n == "C" then ["B", "B"] else if n == "B" then ["D"]
+    else if n == "E" then ["D"] else if n == "F" then ["B"] else []
+  let cycle (s : String) := bindingCycle deps s 6 ((deps s).eraseDups.map ([·])) (deps s).eraseDups
+  cycle "D" == some ["E", "D"] && cycle "B" == some ["D", "C", "B"] && cycle "F" == none
 
 -- A complete empty group still lets the parent judge its arity.
 #guard
