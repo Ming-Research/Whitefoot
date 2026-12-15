@@ -468,7 +468,7 @@ constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _
+    intro a n x st p es h hs ok _ hp _ _
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
     have owed := h.before x mem
     rw [hp] at owed
@@ -506,7 +506,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     · refine PendingApart.of_strands ?_ h.now
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
   set := by
-    intro a m x st h _ _ owes _ admitted
+    intro a m x st h _ _ owes _ admitted _
     refine h.install ?_
     intro e he
     cases e with
@@ -531,12 +531,12 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   create := fun h ok => h.keeps (create_keeps ok)
   share := fun h ok => h.keeps (share_keeps ok)
   close := by
-    intro a m n y hs hd d pend x st h ok _ _ hp _
+    intro a m n y hs hd d pend x st h ok _ _ hp _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   begin := fun h ok => h.keeps (begin_keeps ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ hp _
+    intro a m n y os pend x st h ok _ _ hp _ _
     have k := complete_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   reduce := fun h ok => h.keeps (reduceCells_keeps ok)

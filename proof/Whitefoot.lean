@@ -125,6 +125,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
+import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
@@ -188,6 +189,8 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.ConcurrencyProof.OwnStep
+import Whitefoot.ReadyArrivalsProof
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
@@ -331,7 +334,9 @@ in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 derivation tree; part L8 the checker's state of chapter 11, its fact sources,
 joins, loop headers and call continuations, whose facts are L7's relations and
 which fills L7's `Derivation` with its states and what they describe, with
-what other parts give it collected in `StateSetting`; part L9 the one
+what other parts give it collected in `StateSetting`, and the statement that
+an execution's arrivals are, machine by machine, the strands that execute a
+row next (`ReadyArrivals.lean`, proved in `ReadyArrivalsProof.lean`); part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
 (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
 statements under `DerivationProof/`; part L10 chapter 11's certificates, with
