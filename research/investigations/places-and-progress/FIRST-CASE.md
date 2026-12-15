@@ -10,7 +10,9 @@ kernel's checks are in [FirstCaseProbe.lean](../../../proof/Whitefoot/FirstCaseP
 and the native runs in [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean),
 with the same derivation run on other source forms in
 [Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean).
-Item #1175 proves the propositions. The draft is `spec/next/` at main
+The two schedules, their kernel checks and the proof of `FirstCaseReachable`
+are in [FirstCaseSchedules.lean](../../../proof/Whitefoot/FirstCaseSchedules.lean)
+(item #1193). Item #1175 proves the other propositions. The draft is `spec/next/` at main
 `5e92af0d4`.
 
 ## One program, one reading
@@ -54,14 +56,15 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with an `open` row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt).
+Each is a closed `Prop` with a row of part L14 in
+[theorems.txt](../../../proof/Whitefoot/theorems.txt). `FirstCaseReachable`'s
+row is `proved`, and the others are `open`.
 
 | Proposition | What it says |
 | --- | --- |
 | `FirstCaseParses` | The bytes derive `firstCaseTree` [GRAM-1, GRAM-2]. |
 | `FirstCaseAccepted` | The bytes parse, GIVE-1 finds no failure, and WAIT-3, SHARE-2 and SHARE-1 reject nothing in the views read from the tree. |
-| `FirstCaseReachable` | Two machines are reachable with every order open. In the first, the child waits at its guard while the state is 0 and the root has not completed. In the second, the state is 1 and the child waits at its statement before it takes effect. |
+| `FirstCaseReachable` | Two schedules are reachable with every order open, and no execution passes both. In the first, the child's step that begins its atomic statement leaves the state at 0 with the root's statement not yet in effect, and the child's next step waits there. In the second, the root's statement has taken effect before that step, and the state is 1 before it and after it. In every order of the inputs no machine comes after a step of each kind. The proof of that last part rests on `StepsAppendToTheTrace` (part L1): each step of an execution only appends to the trace. |
 | `FirstCaseSafe` | `SafeRuns` holds for every `env`: no reachable machine under `env.unordered` has a stuck strand or a race. |
 | `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
@@ -214,7 +217,7 @@ This review was written 1 h 42 min after the three items started, at
 | The row at the starting call; the start within five steps | proved |
 | Join site, its edge and its scope exit | run |
 | Status 0 and the event order | run, one execution |
-| Both schedules | run, in that execution; `FirstCaseReachable` open |
+| Both schedules | proved on 2026-12-15, 07:00 UTC (`firstCaseReachable`, commit `af6ccd152`, `proof` check of fast workflow run 49484971288); each schedule fails the other's check, also proved. The review's "run, in that execution" was one execution that met both of the statement's earlier, weaker conditions |
 | The early join stops with both contexts waiting | run |
 | Joins elsewhere: two starts joined at the statement naming both; a start in a value initializer's arm joined before its delivery; [wait3-pos-join-before-the-using-statement](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf) exiting with 6 | run |
 | Other source forms: later statements whose edges stay in or leave the starting call's block; whole-statement starts of two conformance cases, exiting as their manifest entries say; atomic blocks left at their end or by `continue`; chapter 12's views on 16 cases against their verdicts, a starting call in a contract clause among them | run |
