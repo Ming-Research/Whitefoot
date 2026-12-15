@@ -22,6 +22,7 @@ ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
 StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
+StepsIgnoreTraceAndCounts L1 proved stepsIgnoreTraceAndCounts
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -144,8 +145,8 @@ InstantiationPreservesWellFormed L3 open
 # Joined by part 13f from the parts of #1061 below
 InstancesFinite L3 open
 AcceptedClosureEnds L3 open
-ConstArgInRange L3 open
-ConstArgSymbolicIdentity L3 open
+ConstArgInRange L3 proved constArgInRange
+ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 BinderTypeFunctional L3 open
 AssignStoresOnce L3 open
 TypingFillsView L3 open
@@ -156,7 +157,7 @@ ExpandedArguments L3 open
 HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
-ConstReadback L3 open
+ConstReadback L3 proved constReadback
 ConstArgumentSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
@@ -616,3 +617,9 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1229 OverlapStall.lean, the first member loops.
+OverlapStallSites L14 proved overlapStallSites_derived
+OverlapStallRunsOn L14 proved overlapStallRunsOn
+OverlapStallHostHistory L14 proved overlapStallHostHistory
+OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
