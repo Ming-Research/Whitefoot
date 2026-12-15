@@ -1,0 +1,176 @@
+import Fixtures.BoundContextSchedules
+import Whitefoot.Walk
+
+/-!
+# The walk of every interleaving of the first concurrent program's script
+
+The kernel evaluates one walk (`Walk.lean`) of `blockEnd`, the script of
+`tests/programs/bound_context_block_end.wf` in `BoundContextSchedules.lean`,
+under the empty environment with every order open. The theorems of
+`Walk.lean` turn it into statements over every environment, as the proofs of
+the first case's safety and progress will: every machine an execution
+reaches has no strand whose next step reads the environment or is stuck;
+every execution that ends where no strand has a step ends with status 0,
+its shared state having held 1 and later 2; no execution takes 40 steps;
+and from every machine an execution reaches, some execution ends.
+
+Each `#guard` fails the build when a walk that must be false is true, or
+when its control, the same walk with the failing test left out, is false.
+-/
+
+namespace Probe.Walk
+
+open Kernel Probe Probe.BoundContext
+
+/-! ## The tests of the walk -/
+
+/-- The `u64` the shared object's state holds, if it holds one. -/
+def stateValue (m : Machine Pt) : Option Int :=
+  match m.store.get? ⟨.state theObject, []⟩ with
+  | some (.owned (.int 64 false k)) => some k
+  | _ => none
+
+/-- The code of the exit status the execution ended with, if any. -/
+def exitCode (m : Machine Pt) : Option Int :=
+  match m.ended with
+  | some (.owned (.agg _ _ (.full (.int _ _ k) .nil))) => some k
+  | _ => none
+
+/-- Whether no strand of the machine is stuck, with every order open. -/
+def noneStuck (c : Script) (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    match stepStrand c ({} : Env).unordered m st.id with
+    | .stop (.stuck _) => false
+    | _ => true
+
+/-- The test at each machine: no strand's next step reads the environment,
+and no strand is stuck. -/
+def checked (c : Script) (m : Machine Pt) : Bool :=
+  envFree c m && noneStuck c m
+
+/-- How far the shared state has got: 1 once it has held 1, then 2 once it
+has held 2. -/
+def phase (p : Nat) (m : Machine Pt) : Nat :=
+  if p == 0 && stateValue m == some 1 then 1
+  else if p == 1 && stateValue m == some 2 then 2
+  else p
+
+/-- The test where no strand has a step: the execution ended with status 0,
+its shared state having held 1 and later 2. -/
+def endsAfterBoth (p : Nat) (m : Machine Pt) : Bool :=
+  exitCode m == some 0 && p == 2
+
+/-! ## The kernel's walk and what it proves of every environment -/
+
+set_option maxHeartbeats 4000000 in
+/-- Every interleaving of `blockEnd` under the empty environment with every
+order open, evaluated by the kernel. -/
+theorem blockEnd_walk :
+    walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth 40 0
+      (Machine.start blockEnd) = true := by
+  decide +kernel
+
+theorem checked_envFree : ∀ m, checked blockEnd m = true → envFree blockEnd m = true := by
+  intro m h
+  simp only [checked, Bool.and_eq_true] at h
+  exact h.1
+
+/-- The walk is true under every environment with every order open. -/
+theorem blockEnd_walk_every (env : Env) :
+    walk blockEnd env.unordered (checked blockEnd) phase endsAfterBoth 40 0
+      (Machine.start blockEnd) = true := by
+  rw [walk_unordered_envFree (env₂ := ({} : Env)) checked_envFree]
+  exact blockEnd_walk
+
+/-- Every machine an execution reaches passes `checked`. -/
+theorem blockEnd_checked (env : Env) (m : Machine Pt)
+    (h : Reaches blockEnd env.unordered (Machine.start blockEnd) m) : checked blockEnd m = true :=
+  walk_reaches (blockEnd_walk_every env) h
+
+/-- Every execution that ends where no strand has a step ends with status 0,
+its shared state having held 1 and later 2. -/
+theorem blockEnd_ends_after_both (env : Env) (w : List StrandId) (m : Machine Pt)
+    (hp : Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m)
+    (hf : Final blockEnd env.unordered m) :
+    endsAfterBoth (carryAlong blockEnd env.unordered phase 0 (Machine.start blockEnd) w) m = true :=
+  walk_final (blockEnd_walk_every env) hp hf
+
+/-- No execution takes 40 steps. -/
+theorem blockEnd_bounded (env : Env) (w : List StrandId) (m : Machine Pt)
+    (hp : Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m) :
+    w.length < 40 :=
+  walk_bound (blockEnd_walk_every env) hp
+
+/-- From every machine an execution reaches, some execution ends where no
+strand has a step. -/
+theorem blockEnd_ends (env : Env) (m : Machine Pt)
+    (h : Reaches blockEnd env.unordered (Machine.start blockEnd) m) :
+    ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
+  walk_ends (blockEnd_walk_every env) h
+
+#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.checked_envFree
+  Probe.Walk.blockEnd_walk_every Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both
+  Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_ends
+
+/-! ## Walks that are false -/
+
+/-- The steps of the longest execution from `m`, if each takes fewer than
+`fuel` steps. -/
+def longest (c : Script) (env : Env) : Nat → Machine Pt → Option Nat
+  | 0, _ => none
+  | fuel + 1, m =>
+    let next := nextMachines c env m
+    if next.isEmpty then some 0
+    else
+      next.foldl
+        (fun acc m' =>
+          match acc, longest c env fuel m' with
+          | some k, some l => some (max k (l + 1))
+          | _, _ => none)
+        (some 0)
+
+-- The number of steps is exact: the walk of `blockEnd` is true with one step
+-- more than its longest execution takes, and false with that many.
+#guard match longest blockEnd ({} : Env).unordered 60 (Machine.start blockEnd) with
+  | some k =>
+    walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth (k + 1) 0
+        (Machine.start blockEnd) &&
+      !walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth k 0
+        (Machine.start blockEnd)
+  | none => false
+
+-- With the join moved before the root's write every execution stops with
+-- both contexts waiting, so no end passes the test at the end; with a test
+-- at the end that every machine passes the walk is true.
+#guard !walk earlyJoin ({} : Env).unordered (checked earlyJoin) phase endsAfterBoth 40 0
+  (Machine.start earlyJoin)
+#guard walk earlyJoin ({} : Env).unordered (checked earlyJoin) phase (fun _ _ => true) 40 0
+  (Machine.start earlyJoin)
+
+-- A test that one machine an execution reaches fails, the shared state
+-- holding 1, makes the walk false.
+#guard !walk blockEnd ({} : Env).unordered (fun m => checked blockEnd m && stateValue m != some 1)
+  phase endsAfterBoth 40 0 (Machine.start blockEnd)
+
+/-- A root that writes an input of the execution to a binding [EXEC-7], then
+returns. -/
+def takesInput : Script := ⟨[
+  [ fun a => .finish (.input (v a "x") (0, 1)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ]
+]⟩
+
+-- Its first step reads the environment: the start fails `envFree`, so a walk
+-- whose test includes it is false; with no test at each machine the walk is
+-- true.
+#guard !envFree takesInput (Machine.start takesInput)
+#guard !walk takesInput ({} : Env).unordered (envFree takesInput) (fun _ _ => ())
+  (fun _ _ => true) 10 () (Machine.start takesInput)
+#guard walk takesInput ({} : Env).unordered (fun _ => true) (fun _ _ => ())
+  (fun _ _ => true) 10 () (Machine.start takesInput)
+
+-- Repeated contention never ends, so no number of steps bounds its
+-- executions: with no other test, the walk is false.
+#guard !walk (contention false) ({} : Env).unordered (fun _ => true) (fun _ _ => ())
+  (fun _ _ => true) 40 () (Machine.start (contention false))
+
+end Probe.Walk
