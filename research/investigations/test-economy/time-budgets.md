@@ -3018,6 +3018,12 @@ cases. On one machine, three alternations of the tree before the change
 (run 48524393492, jobs `ab`). Both scripts returned `rc=0` before and after
 in all 18 pairs and both were faster after the change in every pair.
 
+These measurements are of the tree before main let the exit of the child
+interrupt the wrapper's sleep on Linux and macOS (PR806, `ccedc8135`). The
+wrapper installs no such handler on the Windows host, so the 5 ms start is what
+shortens its wait there; on the other two hosts the interrupt already ends the
+sleep when the child exits. No measurement of the two together was made.
+
 | Machine | `test-proof-check.sh` before | after | `test-run-check.sh` before | after |
 |---|---|---|---|---|
 | 6975P (3 machines) | 19.4 to 20.2 | 2.57 to 2.68 | 1.24 to 1.44 | 1.16 to 1.22 |

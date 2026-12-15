@@ -10,8 +10,9 @@
 #
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
-# ends, the key without the pinned LLVM major, no trim), and the run must fail:
-# a check that stopped detecting its condition is seen at the end of this file.
+# ends, the key without the pinned LLVM major, the key without the host's
+# clang, no trim), and the run must fail: a check that stopped detecting its
+# condition is seen at the end of this file.
 set -eu
 LC_ALL=C
 export LC_ALL
