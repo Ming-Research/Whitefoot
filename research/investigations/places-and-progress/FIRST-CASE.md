@@ -183,7 +183,9 @@ take the same `leavesBlock` and `returnWith` as a return does.
   as its premise. For this file a weaker premise only makes the claim
   stronger, and the file has no repeated contention: the root's statement
   is the only one that can take effect while the child's guard is false.
-  So the claim is still expected to hold (source reading). Correcting
+  So the claim is still expected to hold (source reading). That at least
+  one execution of the file is `Fair` is proved (`firstCase_fair_exists`),
+  so the statement cannot hold for want of a fair execution. Correcting
   `Fair` to WAIT-2's promise is item #1180's, as
   [PREDICTION.md](PREDICTION.md#divergences-found) records.
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
@@ -257,7 +259,9 @@ This review was written 1 h 42 min after the three items started, at
 | The arrivals of the execution equal the points the rows give, read by hand | run |
 | `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
 | The shared state holds 1 and later 2 before the end | run |
-| `FirstCaseSafe`, `FirstCaseProgress` | open |
+| `FirstCaseSafe` | open |
+| `FirstCaseProgress` | open (#1196). Proved on commit `a47ae9ecc` (`proof` check of fast workflow run 49489162521): a fair execution whose paths of steps are bounded reaches a machine at which no strand steps, and the steps it took are such a path (`fair_ends_where_bounded`, `FairEnd.lean`); the premise is met: the execution that gives each turn to the first strand that can step is fair (`firstCase_fair_exists`, `FirstCaseProgress.lean`). The walk of every interleaving that joins them waits for #1194 |
+| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | run (`Fixtures/FirstCaseProgress.lean`) |
 | `FirstCaseFactsWith` | open, waits for L8 |
 
 The machine had every construct the file needs; no step was missing. The
