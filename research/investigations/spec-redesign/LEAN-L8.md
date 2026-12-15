@@ -188,6 +188,27 @@ state, is where the obligations are derived: the exit's state names no
 result binder, and a parameter the body set reads its new version there,
 while a postcondition reads it at entry (the probe `ExitView`).
 
+`ReadyArrivals.lean` states STATE-1's coverage machine by machine, for any
+code. A strand is `Ready` at a machine when the execution has not ended and
+the strand has not completed, owes no release or end of life, and is in the
+mode that executes its running frame's row; `readyOf` lists those strands
+and lists exactly them where the strands' ids are distinct (`readyOf_iff`).
+`readyArrivals` reads each ready strand of each machine of an execution as
+an arrival at its frame's point, and `CoveredRuns` says that the state
+derived for that point covers each, a point with no state covering none.
+It and `arrivalsOf` read an execution's machines from its start through
+`fromStart`, `Execution` listing them newest first, take each activation's
+entry store and the edges its joins took from one pass over the machines,
+`arrivalRecords`, keyed by strand and activation, and place a root that
+stands for what a reference refers to where that reference points
+(`placesAt`). `ReadyArrivalsProof.lean` proves three closed statements,
+listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
+machine; `ReadySinceArrival`, each ready strand arrived at its frame at
+some step and its record has not changed since, a repeated arrival
+counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
+`arrivalsOf` reads is covered. The statements import no proof file, so a
+statement that reads them needs none of part L12's proofs.
+
 ## What the checks cover
 
 ### The probes
