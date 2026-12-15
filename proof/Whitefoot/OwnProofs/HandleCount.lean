@@ -1631,8 +1631,7 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, {id := [], frames :=
     [{point := Code.entry c, act := ([], 0), origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
   all_goals try simp only [Active, binding, state, storeHandles_start]
-  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, Active,
-    Store.root?, storeHandles, heldCount, Covered, Ready]
+  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)
