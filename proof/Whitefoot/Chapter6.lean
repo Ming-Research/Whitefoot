@@ -20,8 +20,9 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-! ## Types as part L13 reads them -/
 
-/-- A const argument as part L13's type tokens hold it: a value, or the
-`j`-th const parameter, numbered after the `nt` type parameters. -/
+/-- A const argument in part L13's prefix order. A literal or name has
+one token, a const parameter follows the `nt` type parameters in the
+numbering, and an operation precedes its two operands. -/
 def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
@@ -43,10 +44,36 @@ def Ty.toTyRefList (nt : Nat) : List Ty → TyRef
   | t :: ts => Ty.toTyRef nt t ++ Ty.toTyRefList nt ts
 end
 
+/-- Read one const argument in part L13's prefix order and return the
+tokens following it. Subtract `nt` to recover a const parameter's index. -/
+def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
+  | 0, _ => none
+  | _ + 1, [] => none
+  | fuel + 1, tok :: rest =>
+    match tok with
+    | .const n => some (.lit n, rest)
+    | .param k => some (.param (k - nt), rest)
+    | .head h 0 => some (.named h, rest)
+    | .head h 2 =>
+      if h.startsWith "const " then
+        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
+          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
+      else none
+    | _ => none
+
+/-- One argument of a nominal's list, after those before it: at the first
+`nT` positions a type, read by `readTy`, and after them a const argument,
+read whole by `CArg.ofTyRef` with `fuel`. -/
+def Ty.readArg (nt nT fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
+    (acc : Option (List Ty × List CArg × TyRef)) (j : Nat) : Option (List Ty × List CArg × TyRef) :=
+  acc.bind fun (ts, cs, r) =>
+    if j < nT then (readTy r).map fun (t, r') => (ts ++ [t], cs, r')
+    else (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], r')
+
 /-- A type from part L13's prefix order, with the tokens after it: each head
 read as a primitive, a run, or the nominal of that spelling in the
 inventory, whose type parameters take its first arguments and its const
-parameters the rest. -/
+parameters the rest, each a whole const argument (`Ty.readArg`). -/
 def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × TyRef)
   | 0, _ => none
   | _ + 1, [] => none
@@ -64,42 +91,23 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
           match inv.decls.find? (·.1.text == h) with
           | none => none
           | some (d, decl) =>
-            let nT := decl.tparams.length
-            let step (acc : Option (List Ty × List CArg × TyRef)) (j : Nat) : Option (List Ty × List CArg × TyRef) :=
-              acc.bind fun (ts, cs, r) =>
-                if j < nT then (Ty.ofTyRef inv nt fuel r).map fun (t, r') => (ts ++ [t], cs, r')
-                else
-                  match r with
-                  | .const n :: r' => some (ts, cs ++ [.lit n], r')
-                  | .param k :: r' => some (ts, cs ++ [.param (k - nt)], r')
-                  | _ => none
-            ((List.range a).foldl step (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
+            ((List.range a).foldl (Ty.readArg nt decl.tparams.length fuel (fun r => Ty.ofTyRef inv nt fuel r))
+              (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
 
-/-- A const argument from part L13's prefix order, with the tokens after it:
-a value, the `k`-th type or const parameter numbered after the `nt` type
-parameters, a named const, or an operation over two. -/
-def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
-  | 0, _ => none
-  | _ + 1, [] => none
-  | fuel + 1, tok :: rest =>
-    match tok with
-    | .const n => some (.lit n, rest)
-    | .param k => some (.param (k - nt), rest)
-    | .head h 0 => some (.named h, rest)
-    | .head h 2 =>
-      if h.startsWith "const " then
-        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
-          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
-      else none
-    | _ => none
+/-- What a reader gives when it reads its whole input: none when tokens are
+left after what it read. -/
+def readWhole {α : Type} : Option (α × TyRef) → Option α
+  | some (x, []) => some x
+  | _ => none
 
 /-- An instance's actuals read back, its type arguments and then its const
 arguments, each read whole with as much fuel as it has tokens: none when
-one does not read back, which then names no type or value of this program,
-so no argument is dropped and every argument keeps its position. -/
+one does not read back, or leaves tokens after it, which then names no type
+or value of this program, so no argument is dropped and every argument keeps
+its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
-  ((tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)).bind fun σ =>
-    ((tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)).map fun ρ => (σ, ρ)
+  ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
+    ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
 
 /-- Whether a const argument is a value: a literal, or an operation over
 values, which `const-reject` evaluates. -/
@@ -366,13 +374,13 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   let use := typeNameUse q pt site
   match lookup sc use with
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
-  | .ok found =>
-    let (xs, errors) := expandArgs sc pt site items
+  | .ok found => do
+    let xs ← (expandArgs sc pt site items).1
     let (name, ps, runtime) := match namedTy found [] sc with
       | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
       | .run .. => (q.text, [XParam.ty "T" .none], false)
       | _ => (q.text, [], false)
-    if !errors.isEmpty || kindsAgree ps xs ||
+    if kindsAgree ps xs ||
         (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
 
@@ -414,11 +422,12 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     let (found, st) := Id.run ((resolveCallee cx none c).run {})
     match found with
     | some (.construct id _) =>
-      let (args, errors) := expandArgs sc none c.site c.bare
-      if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
-      else if kindsAgree (nominalParams sc c.callee none) args then []
-      else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
-        [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
+      match expandArgs sc none c.site c.bare with
+      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
+      | (some args, _) =>
+        if kindsAgree (nominalParams sc c.callee none) args then []
+        else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
+          [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
     | _ => st.staged
 
 /-- Elaboration also encounters const names, with the entire enclosing
@@ -566,14 +575,17 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
       | none => []
     some (.op k declared)
-  else
-    let xs := (expandArgs sc (some i) c.site c.targs).1
-    let fnArgs := xs.filterMap fun
-      | .formal k => some (FnArg.formal k)
-      | .raw q items => some (FnArg.path q (refs (expandArgs sc (some i) c.site items).1))
-      | .entry r ts cs => some (FnArg.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt)))
-      | _ => none
-    some (.func c.callee (refs xs) fnArgs)
+  else do
+    let xs ← (expandArgs sc (some i) c.site c.targs).1
+    let fnArg : XArg → Option (List FnArg) := fun
+      | .formal k => some [.formal k]
+      | .raw q items => do
+        let args ← (expandArgs sc (some i) c.site items).1
+        return [.path q (refs args)]
+      | .entry r ts cs => some [.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt))]
+      | _ => some []
+    let fnArgs ← xs.mapM fnArg
+    return .func c.callee (refs xs) fnArgs.flatten
 
 mutual
 /-- A type and every type argument in it, at any depth. -/

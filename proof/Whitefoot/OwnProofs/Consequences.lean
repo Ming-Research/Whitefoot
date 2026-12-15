@@ -246,7 +246,7 @@ theorem slot_base_typed {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty}
     refine ⟨t, rfl, ?_⟩
     cases s <;> simp [StepR.baseTy?] at hu <;> subst u <;>
       simp only [slotStepTyped, hs, h, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ht <;>
-      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩
+      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩ | exact ⟨ht.1, ht.2.imp_right And.left⟩
 
 omit [DecidableEq Ty] in
 /-- At a local holder or a parameter entry, a fitting selection of a
@@ -407,7 +407,7 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   generalize hnr : nodeReleases c a node.evs = r at hcm
   obtain ⟨rels, ends'⟩ := r
   simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 

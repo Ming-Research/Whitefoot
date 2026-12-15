@@ -552,7 +552,7 @@ theorem stepFrom_reaches {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     (hseq : R.prog.sequential = true)
     (hfrom : R.StepFrom m s st m') : Reaches R.code R.env (Machine.start R.code) m' ∧ NoRedirect m := by
   unfold Realized.StepFrom Realized.Reached at hfrom
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, _, hstep⟩ := hfrom
+  obtain ⟨⟨hreal, _, hreach, _⟩, _, _, hstep, _⟩ := hfrom
   exact ⟨hreach.tail hstep, reached_noRedirect hseq hreal hreach⟩
 
 /-- A row step of a strand of a realized run that owes no step and runs rows:
@@ -568,7 +568,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
         .next m'' e ∧ m' = commit m'' e := by
   have hid : st.id = s := strand?_id hfrom.2.2.1
   unfold Realized.StepFrom at hfrom
-  obtain ⟨_, _, hs, hstep⟩ := hfrom
+  obtain ⟨_, _, hs, hstep, _⟩ := hfrom
   obtain ⟨m'', e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m'' e := by
     unfold stepBy at hstep
@@ -782,9 +782,8 @@ theorem frameAgreesAt_of_valued {R : Realized C P Ty}
     (h : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy frames) b f'.act holes releasing a = true) :
     R.FrameAgreesAt m' frames f' holes releasing := by
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
-  rw [frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact
-    hn hb ha]
-  exact h
+  exact frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact
+    hn hb ha h
 
 /-- After a step of a realized run that keeps the frames waiting below the
 running one, they agree at the machine reached exactly when they agree there
@@ -802,7 +801,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
     holes f' callers ?_
   intro g hg
   exact (capturesKept_of_realizes hreal m m' s t t' st st' g g hreach hstep hst
-    (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2 f' callers hfr' hg
+    (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end
 
@@ -814,7 +813,8 @@ namespace SelfTransfer
 
 /-- The facts at the handoff after the scopes have ended. The running
 frame still agrees with the old state. Its parameters are bound anew by
-the row, whose accesses are judged against that old state. -/
+the row, whose accesses are judged against that old state and the stores
+before them (`stores`). -/
 structure Handoff (P Ty : Type) [DecidableEq Ty] where
   c : Ctx Ty
   fn : Nat
@@ -825,6 +825,7 @@ structure Handoff (P Ty : Type) [DecidableEq Ty] where
   s : StrandId
   act : ActId
   store : Store
+  stores : Nat → Option Store
   es : List RowEvent
   reach : StrandReach
   row : Row P
@@ -838,7 +839,7 @@ structure Handoff (P Ty : Type) [DecidableEq Ty] where
   oldLive : ∀ x ∈ a.live, ∀ t, c.body.decl? x = some (t, .own) → c.tc.primitive t = true
   before : frameAgrees c.tc val m.store m.trace rt c.body act [] [] a = true
   run : execRow reach row m.store [] = .ok store es (.goto next)
-  matchesRow : accessesMatch c.tc val m.store act none (RowEvent.accesses es)
+  matchesRow : accessesMatch c.tc val m.store stores act none (RowEvent.accesses es)
     (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
@@ -915,7 +916,7 @@ theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn j : 
         split at h
         · rename_i f n hl
           exact False.elim (he f n hl)
-        · simpa [hp, ctxAt, hn] using h
+        · simpa [hp, ctxAt, hn] using (Bool.and_eq_true_iff.mp h).2
       exact ⟨k, by simp [hh.1], .inl ⟨rfl, hh.2⟩⟩
 
 /-! ## Parameters on re-entry -/
@@ -1049,35 +1050,36 @@ private theorem fits : fitsIn d.c.tc d.store d.c.body d.act [] (entryState d.c.b
 /-! ## The whole-root operations of the transfer -/
 
 omit [DecidableEq Ty] in
-private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {us : List Access} {vs : List (SAccess Ty)}
-    (h : accessesMatch tc val st act none us vs = true) :
-    (∀ u ∈ us, ∃ v ∈ vs, accessMatches tc val st act none u v = true) ∧
-    (∀ v ∈ vs, ∃ u ∈ us, accessMatches tc val st act none u v = true) := by
-  induction us generalizing vs with
+private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf : Nat → Option Store}
+    {act : ActId} {us : List Access} {vs : List (SAccess Ty)}
+    (h : accessesMatch tc val st bf act none us vs = true) :
+    (∀ u ∈ us, ∃ v ∈ vs, ∃ now, accessMatches tc val st now act none u v = true) ∧
+    (∀ v ∈ vs, ∃ u ∈ us, ∃ now, accessMatches tc val st now act none u v = true) := by
+  induction us generalizing vs bf with
   | nil => cases vs <;> simp [accessesMatch] at h ⊢
   | cons u us ih =>
     cases vs with
     | nil => cases h
     | cons v vs =>
       obtain ⟨hv, hs⟩ := Bool.and_eq_true_iff.mp h
+      obtain ⟨now, _, hv⟩ := any_witness hv
       obtain ⟨toStatic, toMachine⟩ := ih hs
       constructor
       · intro a ha
         rcases List.mem_cons.mp ha with rfl | hm
-        · exact ⟨v, List.mem_cons_self, hv⟩
+        · exact ⟨v, List.mem_cons_self, now, hv⟩
         obtain ⟨b, hb, ok⟩ := toStatic _ hm
         exact ⟨b, List.mem_cons_of_mem _ hb, ok⟩
       · intro a ha
         rcases List.mem_cons.mp ha with rfl | hm
-        · exact ⟨u, List.mem_cons_self, hv⟩
+        · exact ⟨u, List.mem_cons_self, now, hv⟩
         obtain ⟨b, hb, ok⟩ := toMachine _ hm
         exact ⟨b, List.mem_cons_of_mem _ hb, ok⟩
 
 omit [DecidableEq Ty] in
-private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st act none u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act none u ⟨k, [bindingLoc y], false, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -1086,7 +1088,7 @@ private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {a
 private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
     (u.kind = .consume ∧ ∃ j, u.place = Place.binding d.act (tempName "arg" j)) ∨
     (u.kind = .write ∧ ∃ y ∈ d.c.body.boundNames, u.place = Place.binding d.act y) := by
-  obtain ⟨v, hv, ok⟩ := (matched d.matchesRow).1 u hu
+  obtain ⟨v, hv, _, ok⟩ := (matched d.matchesRow).1 u hu
   simp only [evAccesses] at hv
   obtain ⟨j, hj, hv⟩ := List.mem_flatMap.mp hv
   have lt := List.mem_range.mp hj
@@ -1119,7 +1121,7 @@ private theorem consumes (hi : i < d.c.body.params.length) :
   have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
       evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
-  obtain ⟨u, hu, ok⟩ := (matched d.matchesRow).2 _ hm
+  obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
 
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
@@ -1131,7 +1133,7 @@ private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
     exact List.mem_cons_of_mem _ List.mem_cons_self
-  obtain ⟨u, hu, ok⟩ := (matched d.matchesRow).2 _ hm
+  obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
 
 
@@ -1822,7 +1824,7 @@ entry [FN-10]. Both paths retain the waiting frames. The run's one strand
 (`reached_shape`) is what the proof reads, so of a program that starts or
 joins a strand the statement stays open. -/
 theorem gotoStepAgrees_of_obligations
-    (row : RowEventsAgree) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
+    (row : RowEventsAgreeShared) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
     (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (store : Store) (evs : List RowEvent) (n : P) :
@@ -1832,7 +1834,7 @@ theorem gotoStepAgrees_of_obligations
   obtain ⟨hs, ht, hr, hnew, only⟩ := goto_after hseq hfrom hp hm hfr hres
   have real := hfrom.1.1
   have reach := hfrom.1.2.2.1
-  have step := hfrom.2.2.2
+  have step := hfrom.2.2.2.1
   have hst := hfrom.2.2.1
   have hag := hfrom.2.1
   obtain ⟨_, _, hss⟩ := stepBy_next step
@@ -1879,15 +1881,21 @@ theorem gotoStepAgrees_of_obligations
   have rt : R.rootTy st'.frames = R.rootTy st.frames := by
     rw [hfr]
     exact stackRootTy_point hj hk
-  have runAgrees : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
+  have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' f') store f.act := by
+    have hc := (capturesKept_of_realizes real m m' s s s st st' f f' reach step hst
+      (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers rfl fn k b a' hk hb
+      (Realized.ins_of_stateAt hb ha')
+    rw [hs] at hc
+    exact hc
+  have runAgrees : frameAgrees R.tc (R.val m' f') store (m.afterRow s store evs).trace
       (R.rootTy st.frames) b f.act [] [] a' = true := by
     rcases kind with ⟨ordinary, he⟩ | ⟨transfers, rfl⟩
     · obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
       obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
       have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha'
+      exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha' carried
         (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
-          ha ho before hres)
+          ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
       obtain ⟨_, _, _, en, tr, fit, _, _⟩ := stepLeaves_parts leaves
@@ -1903,10 +1911,11 @@ theorem gotoStepAgrees_of_obligations
       rw [hs] at roots
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial))
+      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
-        rt := R.rootTy st.frames, m, s, act := f.act, store, es := evs, reach := st.reach,
+        rt := R.rootTy st.frames, m, s, act := f.act, store, stores := rowStoreBefore R.code m st f, es := evs,
+        reach := st.reach,
         row := Code.rowAt R.code f.point f.act, next := n, record := hag.1, roots,
         cells := ?_, distinct := namesB.1, names := ?_, rows := ?_, oldLive := live, before,
         run := res, matchesRow := ?_, binds := ?_, entry := en, passed := tr, fit := fit }
@@ -1933,8 +1942,7 @@ theorem gotoStepAgrees_of_obligations
   rw [hp]
   change R.FrameAgreesAt m' st'.frames f' [] [] ∧ R.SuspendedAgree m' st'.frames [] f' callers
   constructor
-  · refine frameAgreesAt_of_valued real reach step hst hfr hnew (callers := callers)
-      (f' := f') (rest := callers) rfl rfl hk hb ha' ?_
+  · refine ⟨fn, k, b, a', hk, hb, ha', ?_⟩
     rw [hs, ht, rt]
     exact runAgrees
   · apply (suspendedAgree_after real reach step hst hfr hnew (f' := f') rfl st'.frames [] ).mp

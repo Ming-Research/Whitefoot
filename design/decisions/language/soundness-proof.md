@@ -21,6 +21,10 @@ The draft's Lean model leaves out which rule, place, expected terminals and firs
 The construct table's rows run on the draft model's machine, with operation values, callee resolution, releases and field steps as parameters that later parts of the model give.
 - rejected: an agent proposed describing each row as data alone (accesses, control, obligations) until the parts that give operation values and releases exist; the owner rejected it, because the rows would have no evidence from running, and the older parser's provisional rows would stay longer.
 
+### decision source-starts-pass-only-values
+The Lean proof that starts pass only values covers all code with overlap sites from a source, since the starting row is undefined if an argument evaluates to a reference.
+- rejected: an agent proposed proving the premise only for programs without `spawn`; the architect rejected it for the owner, because programs with both starts and overlap sites would need an extra premise until the model checks argument types.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -62,16 +66,31 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l3-proofs-share-statements-before-composition
-Part L3 has one shared interface, twenty proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, and one composition.
+Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, and one composition.
+- replaced: piece 9's four const argument proofs and the instance reader repair as one item was on main; the architect changed it for the owner, because pieces 2 and 14 would have to wait for the longest proof or work against definitions about to change.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
+
+### decision l3-instance-finiteness-is-proved-in-parts
+L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
+- rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.
+
+### decision lean-model-forms-the-standard-librarys-graph
+The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
+- rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
+
+### decision instances-finite-takes-selected-call-targets
+L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
+- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-twelve-parts
-Part L4's block D is proved in twelve parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+### decision l4-block-d-is-proved-in-sixteen-parts
+Part L4's block D is proved in sixteen parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+- replaced: part 5c, a shared target identity, as one item was on main; the architect changed it for the owner, because the access bound the other parts prove against would reach main only with four to six thousand lines of proof, while they prove against a definition with a counterexample.
+- rejected: an agent proposed part 5c's correction and statements as one item and all its proofs as another; the architect rejected it for the owner, because that item, 3,500 to 5,000 lines, would be the chapter's longest, its proofs not written at once, and part 5b's premise waiting for it whole.
 - replaced: part 5, the validity judgment's soundness, as one item with the corrections and the invariant fact its research found was on main; the architect changed it for the owner, because merged blocks' proofs would be redone, about the size of block D, and the corrections would reach main last.
 - rejected: an agent proposed the corrections and the proof, its one unproved case a premise, as one item; the architect rejected it for the owner, because the corrections would reach main only with over a thousand lines of proof, while other parts prove against definitions about to change.
 - replaced: part 6, what an access keeps, as one item with the shared corrections its research found was on main; the architect changed it for the owner, because the corrections reach main first and the two statements' proofs are written at once.
@@ -107,10 +126,20 @@ Part L4's realization for several strands is built in three items, each merged o
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
 
+### decision l4-realization-judges-each-access-in-the-store-before-it
+L4's realization judges each access of a step in the store the step's earlier accesses leave, a reference parameter's root naming the target the step started with.
+- rejected: an agent proposed a program-form premise excluding nodes whose accesses read a binding or measure an earlier event of the node writes; the architect rejected it for the owner, because the theorems would leave such nodes out, and a construct row making them would bring the gap back.
+
 ### decision captured-symbols-are-kept-by-a-premise
-The Lean model's statements about runs take as a premise that a step keeps the value of each captured symbol a valid reference names, and of every symbol of a waiting frame.
+The Lean model's run statements take as a premise that a step keeps the symbols valid references and waiting frames name, and gives a loop head's identities values selecting what rebound ones hold.
 - rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
 - rejected: an agent proposed that the checker end a reference when the binding its index was read from is written; the owner rejected it, because REF-1 keeps the reference, and a loop that advances an index while holding a reference would be refused.
+- rejected: an agent proposed stating each identity's value, the selector's at its position in the place the edge delivers; the architect rejected it for the owner, because it names the state left and the edge taken, and it implies the premise taken, so no theorem gains from it.
+- rejected: an agent proposed no premise for those identities and a valuation that exists inside the frame invariant; the architect rejected it for the owner, because the invariant's shape and every merged and running block's proofs would change, as against a recorded valuation.
+
+### decision lean-header-identities-are-keyed-by-the-path-to-the-selector
+The Lean model keys a loop head's identity of a rebound offset by loop, variable, root, the kinds of the steps down to its selector and endpoint: one identity per position across alternatives.
+- rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it, as the compiler does; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
 
 ### decision l4-no-hole-observed-covers-every-read
 Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.
@@ -174,6 +203,11 @@ The first overlap case's proof has five parts: statements with derived sites, ac
 The first overlap case's statements speak of the choice at the site of its two calls; sites derived from a source hold only calls, so PAR-1's overlaps of its `let` statements are outside them.
 - rejected: an agent proposed making the second `let` read the first binding, so that the compiler permits only the pair of calls; the architect rejected it for the owner, because the probes' results would no longer hold and the work would wait for another round of CI.
 - rejected: an agent proposed first letting a declaration or an assignment be a member of a site; the architect rejected it for the owner, because it is a new mechanism of unknown size that the two trees' proofs might follow, and the case and its later parts would wait for it.
+
+### decision first-overlap-case-general-statements-have-three-parts
+The check of the two trees' general statements on the first overlap case has three parts: deciders and tables, per-machine premises, and premises over every point.
+- rejected: an agent proposed one item doing the three parts in order; the architect rejected it for the owner, because the table for the re-cut would wait for over a thousand lines of proof, one review would check all three, and a blocked part would hold the others.
+- rejected: an agent proposed only the deciders and the tables, with the premises left to native runs; the architect rejected it for the owner, because the forms only approximate their propositions, so the premises would not be shown satisfiable, and proving them would need another item.
 
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
@@ -264,9 +298,17 @@ Part L8's statements read an execution's arrivals from its start, keep entry sto
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
 - rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
 
+### decision lean-segments-keep-count-total-and-boundaries-apart
+The Lean model's run of segments stores its segment count as `len`, its element total as `cap` and its boundaries after the slots; `all`, extents, shape, fit and release read the total.
+- rejected: an agent proposed making a run of segments' `len` its element total and changing only the shared statement; the architect rejected it for the owner, because the model would disagree with the specification, where `len` counts segments, and facts about `s.len` would be read wrongly.
+
 ### decision l4-part-five-proves-an-access-keeps-what-selections-read
 Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding nor a place its selection is read at; block D's part 5 proves it, and part 6 speaks of stores alone.
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
+
+### decision l4-target-identities-are-a-second-invariant
+Part L4's map of what each frame's target identities stand for, taken anew at loop heads, is a second invariant beside the frame invariant, kept in its induction by obligations of its own.
+- rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
 
 ### decision lean-model-leaves-references-to-descriptor-words-out
 Part L4's model gives a storage's descriptor words no typed position, and its premise `measuresKept` takes no reference bound or passed at a measure.

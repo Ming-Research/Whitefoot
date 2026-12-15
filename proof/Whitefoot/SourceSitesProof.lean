@@ -15,6 +15,8 @@ place stands only for the whole binding of the root's first activation it
 names (`siteDenotes`), so two places the judgment separates name two
 bindings. The second holds once each site's own view is permitted under the
 code's judges: every other key has the view of a site with no member.
+A test reads the views' places by a function, `sitePlace?`, equal to the
+denotation (`sitePlace_eq_some_iff`).
 -/
 
 namespace Kernel
@@ -52,6 +54,32 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
     cases hproved
   · have hr' : r' ≠ r := fun h => hr h.symm
     simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
+
+/-- The function `sitePlace?` gives exactly the place `siteDenotes` relates
+a view's place to. -/
+theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
+    sitePlace? o n k q = some x ↔ siteDenotes o n k q x := by
+  show sitePlace? o n k q = some x ↔ (o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r)
+  by_cases hq : o = [] ∧ ∃ r, q = (⟨.binding r, []⟩ : SitePlace)
+  · obtain ⟨rfl, r, rfl⟩ := hq
+    have e : sitePlace? [] n k ⟨.binding r, []⟩ = some (Place.binding ([], 0) r) := rfl
+    rw [e]
+    constructor
+    · intro h
+      cases h
+      exact ⟨rfl, r, rfl, rfl⟩
+    · rintro ⟨-, r', h, rfl⟩
+      cases h
+      rfl
+  · have e : sitePlace? o n k q = none := by
+      obtain ⟨root, steps⟩ := q
+      cases o <;> cases root <;> cases steps <;> first | rfl | exact (hq ⟨rfl, _, rfl⟩).elim
+    rw [e]
+    constructor
+    · intro h
+      cases h
+    · rintro ⟨ho, r, hr, -⟩
+      exact (hq ⟨ho, r, hr⟩).elim
 
 /-- A code with sites whose every site's view is permitted under its judges
 makes every choice of the implementation a permitted one. -/

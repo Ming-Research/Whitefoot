@@ -88,46 +88,8 @@ def ArgumentUse (sc : NameScope) (s : Site) (a : Argument) : Prop :=
 def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
   Call sc s a ∨ ArgumentUse sc s a
 
-def argumentFaults (sc : NameScope) : List Staged :=
-  let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-  argumentReports sc inv (typeDecl sc inv).1
-
 def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
-
-/-- The separate module-wide check used in moduleStaged. -/
-def bindingCycleFaults (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) : List Staged :=
-  bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
-
-/-- A qualified path can fail outside chapter 6. The absence of a local
-report alone does not show that a constructor was resolved. -/
-def InitializersResolved (sc : NameScope) : Prop :=
-  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
-  ∀ c ∈ sc.d.initializerCalls, ∃ id v,
-    (Id.run ((resolveCallee cx none c).run {})).1 = some (.construct id v)
-
-def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
-  ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
-    scopeOf sc r i = some dst
-
-/-- MOD-5 supplies qualified lookups that have no chapter 6 report.
-These premises identify declarations without assuming argument kinds
-or the values of const arguments. -/
-def ArgumentNamesResolved (sc : NameScope) : Prop :=
-  (∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst, BindingTarget sc q dst) ∧
-  (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
-    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
-    groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
-  (∀ pt s q k rest, (pt, s, q, k, rest) ∈ rawTokens sc.d →
-    lookup sc (fnArgUse q pt s) ≠ .error .qualified) ∧
-  ∀ e ∈ sc.d.entries, lookup sc (fnArgUse e.fn none e.site) ≠ .error .qualified
-
-/-- Expansion can read other bindings, including their entry arguments. -/
-def ArgumentsPass (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] ∧ bindingCycleFaults pr l3 p m = [] ∧
-    ∀ f d, (f, d) ∈ moduleDecls p m →
-      let sc := NameScope.of pr l3 p m f d
-      InitializersResolved sc ∧ ArgumentNamesResolved sc ∧ argumentFaults sc = []
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
@@ -298,6 +260,11 @@ inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop wher
 def Arc (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) (x y : DeclRef) : Prop :=
   ∃ e, DependencyIn pr l3 p [m] e ∧ e.src = x ∧ e.dst = y
 
+/-- A written arc of the unit: a declaration of a unit module whose written
+use names another declaration of a unit module. -/
+def WrittenArc (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
+  ∃ sc s args, ScopeOf pr l3 p x sc ∧ Written sc s y args ∧ ∃ sc', ScopeOf pr l3 p y sc'
+
 def Invalid (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency) (k : Nat) : Prop :=
   DependencyIn pr l3 p [e.scope.m] e ∧ Walk (Arc pr l3 p e.scope.m) e.dst e.src ∧
   ∃ a, e.args[k]? = some a ∧ admitted (header e.scope) (header e.receiver) k a = false
@@ -351,10 +318,6 @@ def GraphDecides (op : GraphOps) (pr : Params) (l3 : L3Params) (p : Program) : P
       ∃ r, (Modules.Stage.semantic, r) ∈ faults ∧ ReportsChange pr l3 p e k r) ∧
     ∀ x ∈ faults, x.1 = .semantic ∧ ∃ e : Dependency, ∃ k, e.scope.m = m ∧
       Invalid pr l3 p e k ∧ ReportsChange pr l3 p e k x.2
-
-def Formed (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  Declarations inv ∧ ArgumentsPass pr l3 p
 
 /-- This relation reads only written calls at the resolved definition.
 It has no queue, fuel, or hypothesis about expansion cost. -/
@@ -424,6 +387,28 @@ def constantSources (sc : NameScope) : List (Site × NameScope) :=
         (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
       | _ => none
 
+/-- The applications in the type of a constant a declaration reads,
+expanded in the constant's own record. -/
+def ConstantItem (sc : NameScope) (a : Argument) : Prop :=
+  ∃ s source, (s, source) ∈ constantSources sc ∧ ItemAt source none source.d.site source.d.constTy a
+
+/-- The applications in a function's signature, read at its declaration:
+its members' and its parameters', results' and function parameters'
+types. -/
+def SignatureItem (sc : NameScope) (a : Argument) : Prop :=
+  MemberUse sc sc.d.site a ∨
+    ∃ w ∈ (sc.d.header.params ++ sc.d.header.results).map (·.ty) ++ formalTypes sc.d,
+      ItemAt sc none sc.d.site w a
+
+/-- A bundle selects the standard library modules its records name
+[MOD-10, PROG-2]. Every function that a written use of a unit
+declaration names, by a call, a function argument at any depth or a
+binding's entry, or that the type of a constant it reads names, is
+declared in a selected module. -/
+def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ r sc, ScopeOf pr l3 p r sc → ∀ a n name xs, ((∃ s, Use sc s a) ∨ ConstantItem sc a) →
+    Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
+
 /-- Types supplied by other records. Expand the written term before
 projecting any Ty. A constant is closed, whereas a function boundary
 uses the callee's entire actual vector, including function bindings. -/
@@ -474,6 +459,16 @@ inductive Generated (pr : Params) (l3 : L3Params) (p : Program) : Argument → P
       Generated pr l3 p (.nominal (.program m n) xs) →
       Use sc s a → substitute xs a = some b → Generated pr l3 p b
   | part (a b) : Generated pr l3 p a → Subterm a b → Generated pr l3 p b
+
+/-- The terms the nominals of the unit generate through their fields
+alone: `Generated`'s nominal, field and part rules. -/
+inductive FieldGenerated (pr : Params) (l3 : L3Params) (p : Program) : Argument → Prop where
+  | nominal (m n sc) : ScopeOf pr l3 p (.decl m n) sc → (sc.d.kind = .struct ∨ sc.d.kind = .enum) →
+      FieldGenerated pr l3 p (.nominal (.program m n) ((positions (header sc)).map fun x => .formal x.kind x.index))
+  | field (m n sc xs s a b) : ScopeOf pr l3 p (.decl m n) sc →
+      FieldGenerated pr l3 p (.nominal (.program m n) xs) →
+      Use sc s a → substitute xs a = some b → FieldGenerated pr l3 p b
+  | part (a b) : FieldGenerated pr l3 p a → Subterm a b → FieldGenerated pr l3 p b
 
 def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   FiniteSet (Generated pr l3 p) ∧ ∀ r, Entry pr l3 p r → FiniteSet (Reachable pr l3 p r) ∧

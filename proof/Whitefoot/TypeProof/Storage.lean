@@ -15,7 +15,7 @@ namespace Kernel
 
 def ExtentBounds : Prop :=
   ∀ lengths v i a b, L3.checkedExtent lengths v i = some (a, b) →
-    ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n
+    ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n
 
 namespace L3
 
@@ -110,7 +110,7 @@ def ReadsBack (op : SegmentOps) : Prop :=
   ∀ (ns : List Nat) (fill : Owned), ns.sum ≤ u64Max → ns.length ≤ u64Max →
     let v := op.make ns fill
     op.lengths v = some ns ∧ op.lengths (segmentMetadata v) = some ns ∧
-    storedLen v = some ns.sum ∧
+    storedTotal v = some ns.sum ∧
     segmentRun.view v = some ⟨(segmentsOf ns fill).flatten, ns.sum, 0⟩ ∧
     (∀ i n, ns[i]? = some n →
       checkedExtent op.lengths v i = some ((ns.take i).sum, (ns.take i).sum + n)) ∧

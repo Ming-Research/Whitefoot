@@ -118,6 +118,9 @@ import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
+import Whitefoot.Forget
+import Whitefoot.ForgetProof
+import Whitefoot.WalkClosure
 import Whitefoot.WalkTests
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
@@ -142,6 +145,7 @@ import Whitefoot.FirstCaseProof.Refused
 import Whitefoot.FirstCaseProof.Parses
 import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.FirstCaseProof.Mutant
+import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -207,14 +211,19 @@ import Whitefoot.RelayCase
 import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.ReferentOperand
+import Whitefoot.SyntaxProof.ReferentOperand
+import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
 import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapStall
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
+import Whitefoot.SourceRowsProof
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
@@ -250,6 +259,7 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
@@ -280,6 +290,7 @@ import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
 import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.DomainFailure
 import Whitefoot.OpProof.Groups
 import Whitefoot.OpProof.Hull
 import Whitefoot.OpProof.FactsExact
@@ -322,16 +333,25 @@ import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Subscripts
+import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Cells
+import Whitefoot.TypeProof.Instances
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
-and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
+and 4, with the proofs of its statements under `SyntaxProof/`. Its
+`ReferentOperand.lean` connects an infix row's second operand to the state
+root read at a Domain failure (`OpProof/DomainFailure.lean`), with the
+division examples in `FirstCaseProof/DivisorRead.lean`. Part L3 covers the
 types of chapter 6, the type property table, layout ceilings, value equality
-and const items, with its shared proof interface under `TypeProof/`;
+and const items, with its shared proof interface and the proofs of its
+statements under `TypeProof/`;
 part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
@@ -383,7 +403,8 @@ stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
+`FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
+proved in `FirstCaseProof/Division.lean`; and the first case of automatic overlap,
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
@@ -394,7 +415,12 @@ case under both choices and of its source in order in
 what its executions do proved from them in `OverlapCaseResults.lean`; its
 acceptance, its site, its two controls' refusal and two premises of part L12
 at its code are proved under `OverlapCaseProof/`, those premises for every
-code with sites from a source in `SourceSitesProof.lean`.
+code with sites from a source in `SourceSitesProof.lean`. For the same codes
+`SourceRowsProof.lean` proves that starts pass only values and that sites
+list no cells, settling both premises about accumulated cells.
+`OverlapStall.lean` compares executions when the first member loops.
+`WalkClosure.lean` covers every prefix using the step lemma of
+`ForgetProof.lean` to set aside internal events and strand step counts.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

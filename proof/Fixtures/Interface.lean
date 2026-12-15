@@ -46,7 +46,7 @@ def capturedStore : Store :=
               (.binding ([], 0) "r", .ref (slotOf 1))] }
 
 /-- The values of the symbols now: `i`'s symbol is 0. -/
-def nowVal : Valuation := fun s => if s == 7 then 0 else s
+def nowVal : Valuation := fun s => if s == 7 then 0 else s.own
 
 #guard ((resolvePlace cells capturedBody nowVal capturedStore ([], 0) (via "r")).map Sel.places) ==
   some [slotOf 1]
@@ -63,7 +63,7 @@ def throughStore : Store :=
               (.binding ([], 0) "run", .range aPlace [slotOf 0, slotOf 1])] }
 
 /-- The identity valuation: symbol `n` is `n`. -/
-def idVal : Valuation := fun s => s
+def idVal : Valuation := Sym.own
 
 -- A question about a written place through a reference variable asks about
 -- the storage the reference selects [REF-1], as the summarized formations ask.

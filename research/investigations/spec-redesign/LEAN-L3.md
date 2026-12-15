@@ -105,7 +105,7 @@ from `b73ca3205` are unchanged.
 | TypesTesting 123 | No release work at 1 | Both 1 and 2 give work. The keys coincide. Following `holdingStepTys` at the actual arguments gives false and true. Testing the substituted expression for zero gives true and false. |
 | Chapter6 1465 | FN-6 refuses a type argument with a free const index | The literal and parameter both pass. The trial descent into all const arguments also separates a nested product containing the parameter from a literal. |
 | Chapter6 2063 | TYPE-2 condition 4 at the field of `Reset<T>` containing `Reset<u8>` | The model accepts. The child returns to itself. The open parent does not. Putting a box around the child admits the declaration. |
-| Chapter6 2134 | Read back `Array<u8, 2 - 1>` from the instance | The nested read gives `none`. The same operation alone reads back unchanged. |
+| Chapter6 2134 | Read back `Array<u8, 2 - 1>` from the instance | The nested read gave `none` while the operation alone read back unchanged. After #1057 both read back unchanged. |
 | Chapter6 2147 | FN-2 requires the one const argument of a source nominal | The arity test allows omission. A supplied argument passes too. Only the three dual-capacity forms have the corresponding runtime spelling. |
 | Chapter6 2176 | The execution closure reaches the function passed to the inner call | With two functions that each call their formal, the closure reaches the inner function and misses its actual. Both programs pass the model. With one level it reaches the actual. |
 
@@ -162,9 +162,11 @@ loss of information.
   file. This tests the unconditional interface theorem on records, without
   claiming the source projection would produce that site.
 
-The closure gap also crosses the module boundary. `Chapter6.lean` reads
-only literals and parameters for consts inside a type, discards leftover
-tokens in `instanceArgs` and does no instance checks on a failed decode.
+The closure gap also crosses the module boundary. In `Chapter6.lean`,
+#1057 made `Ty.ofTyRef` read each nested const with `CArg.ofTyRef`,
+including names and operations. `instanceArgs` now rejects a type or
+const argument with tokens left over. `chapter6InstanceCheck` still
+performs no instance checks on a failed decode.
 `Declarations.lean` (354–417) skips function arguments while elaborating
 a nominal. FN-3 identifies an instance by its expanded arguments, including
 the functions. In `Modules/Composition.lean` (198–261) a function reference
@@ -290,14 +292,17 @@ The split puts all common definitions and statements in #505.
 Each file below is under `proof/Whitefoot/TypeProof/`. The last column
 names the sources of premises by piece number. Use only the needed
 statements from #505 as hypotheses, even if the other proof has merged.
-Within L3, pieces 2–21 depend only on #505. Piece 14 (#1062) also
+Within L3, pieces 2–21 use the shared statements of #505. Pieces 2 and
+14 need the instance reader repair in 9a. A reference to piece 9 in the
+premises column covers its two parts. Piece 14 (#1062) also
 depends on the expansion cost study (#1088). Its chosen direction
 leaves the numerical boundary open. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
 The table assigns the 41 original statements and 17 additional statements
-registered as open in `proof/Whitefoot/theorems.txt`.
+registered as open in `proof/Whitefoot/theorems.txt`, and #1061's five
+statements of parts 13a to 13e.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
@@ -309,11 +314,13 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 6 #1054 | `Placement.lean` | `PlacementHoldsInInstances`, `PlacementDecides`, `PlaceFaultReached` | 3, 4 |
 | 7 #1055 | `Values.lean` | `EqValueIsIdentity`, `ReleaseCellCovers` | None |
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
-| 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback`, `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
+| 9a #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` and the instance reader repair | None |
+| 9b follow-up | `ConstArgs.lean` | `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
-| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
+| 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
+| 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
 | 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, including `EntryChecksIndependent`, exact per-instance coverage, termination and stable results at the actual consumers, and `HeapWalkDecides` | 2, 3, 9, 11, 13 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -368,7 +375,18 @@ The shared files imported by `Interface.lean` divide the remaining work.
   and `elabItems` reads each declaration's own token list. A use of
   `B` can therefore read `A : I<Option<u8>>` through `B : I<A>`.
   Siblings share the result by declaration identity within that
-  elaboration. `BindingUses` checks the spelling before expansion.
+  elaboration. `Expands.binding` requires the binding's arguments to
+  fill its interface's written header, one type or const position per
+  parameter (`interfacePositions`), and its entries to name the members
+  in order. `bindingItems` checks those conditions before caching the type
+  and const positions. A binding with two arguments for one parameter
+  keeps its own FN-3 diagnostic. Later references cannot duplicate
+  that invalid list. The separate cycle traversal records each reached
+  name once, even when several edges reach it in the same round.
+  `expandArgs` distinguishes a complete empty list from a failed child.
+  Only a complete list supports a parent count or kind judgment under
+  DIAG-4. `EncodingFaithful` requires that list for every successful
+  expansion. `BindingUses` checks the spelling before expansion.
   An applied binding name such as `A<2>` owes FN-3 condition 3 at that
   occurrence, even if A alone would supply the expected arguments.
   `BindingEntries` requires every selected function's lookup report
@@ -393,7 +411,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   arguments for FN-3 condition 6. The same `argumentReports` supplies
   `ArgumentsPass` and `moduleStaged`. A complete application can still
   fail CONST-1.
-- #1057 proves `ConstArgumentSources` in `Sources.lean`. `ConstLookups`
+- Piece 9b follows #1057 and proves `ConstArgumentSources`, stated in
+  `Sources.lean`. `ConstLookups`
   requires a resolution report for either missing operand independently
   of argument formation. `SuppliesConst` follows a direct token, forwarded
   binder or binding in its own scope. FN-3 acyclicity bounds the path to
@@ -436,8 +455,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `Array<u8, n - 1>` must still give CONST-1. #1059 relates inferred
   types to these full keys before projection. In particular it must
   reconcile the caller's scope in `Typing.lean`'s `placeTy` for named
-  constants with the declaration scope for imported items. #1061 proves
-  finiteness of the inferred terms, their subterms in `Generated` and
+  constants with the declaration scope for imported items. Parts 13c, 13d
+  and 13f of #1061 prove finiteness of the inferred terms, their subterms in `Generated` and
   the `Needed` keys across all functions reachable from one entry.
 - #1062 supplies `NominalVisits` grouped by requesting function in the
   entry's breadth-first order. `entryChecks` passes that schedule and
@@ -466,7 +485,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
   `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
   two operations to preserve `entryConditions` and `composes` for that entry.
-- `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
+- `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`, which
+  `Segments.lean` proves ([Segment readback](#segment-readback-1068)).
   #1069 takes any reader of the segment metadata for `rowCells`.
   #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.
@@ -484,9 +504,11 @@ The shared statements specify reachability independently of any queue,
 enumeration order or representation of a family of instances. For each
 selected entry the execution closure consists exactly of the entry and
 the instances reached by actual calls after substitution (MOD-17).
-Supplying a function without calling it adds no such call. #1061 proves
-that every successor has a written source and that both reachable sets
-are finite under the existing well-formedness and FN-6 hypotheses.
+Supplying a function without calling it adds no such call. #1061 and its
+parts 13a to 13f prove that every successor has a written source and that
+both reachable sets are finite under the well-formedness and FN-6
+hypotheses, a bound unit and `CallTargetsSelected`
+([Instance finiteness](#instance-finiteness-1061)).
 Restricting expansion later only narrows this domain. The proof needs
 no enumeration of argument combinations and implies no polynomial cost
 bound.
@@ -534,7 +556,9 @@ reading the base must yield 3, reading `all` must yield 5 and reading
 segment 1 must yield 0 on that same value. #1069
 proves the subscript and extent clauses using the bounds as a
 premise and `PropertyTable.lean`'s `slotOf_lt` for the slot capacity
-bound. It also proves the primitive and handle flags are disjoint,
+bound. As merged by #505 the extent check, `ReadsBack` and `LawfulCells`
+read the total from the `len` word; [Segment readback](#segment-readback-1068)
+records why and how #1068 moved it to the `cap` word. It also proves the primitive and handle flags are disjoint,
 as required by the last clause of `LawfulCells` (see the
 `primitiveHandleCells` example in `LEAN-L4.md`). Both projections take
 the primitive flag from TYPE-1 and the handle flag from the TYPE-12
@@ -551,41 +575,250 @@ must exercise the same required answers before and after the change.
 
 ### Reports for rejected binding uses
 
-#505 merges the shared statements with the model its review read at
+#505 merged the shared statements with the model its review read at
 `26b6983e4`. Two answers of that model, both on programs FN-3 already
-rejects, belong to #1210, which depends on #505.
+rejects, were left to #1210.
 
 1. A binding whose own list disagrees with its interface header still
-   supplies that list to later declarations. Take a one-parameter
+   supplied that list to later declarations. Take a one-parameter
    interface `I` with `A : I<u8>`, `B : I<A, A>`, `C : I<B, B>` and
-   `D : I<C, C>`. B alone owes FN-3 condition 3. The guard requiring
-   that uses of `B`, `C` and `D` do not elaborate failed. The review
-   read `bindingItems` as copying a list of twice the length at each
-   level. No run measured that length.
+   `D : I<C, C>`. B alone owes FN-3 condition 3. On the model of main
+   `d51f20cbb`, B, C and D expanded to 2, 4 and 8 positions, doubling
+   with each declaration (a temporary guard of `512ce1c93`,
+   [run](https://github.com/Ming-Research/Whitefoot/actions/runs/49611097234)).
+   The cycle walk `bindingReach` kept a name once for each edge that
+   reached it, so its list also multiplied in each round.
 2. An applied binding name inside another argument, as in
-   `f::<Tag<A<2>>>()`, owes FN-3 condition 3 at `A<2>`. The guards
-   requiring that report alone failed for the enclosing call and the
-   enclosing binding. The review read the extra report as FN-2
-   condition 1 at `f`, formed from the empty list left by the failed
-   child. DIAG-4 excludes a parent rejection inferred from an
-   unfinished child.
+   `f::<Tag<A<2>>>()`, owes FN-3 condition 3 at `A<2>`. The enclosing
+   call, binding and initializer constructor each added a report of
+   their own, formed from the list left short by the failed child.
+   A raw function argument `fn f::<Tag<A<2>>>` also gave more than the
+   inner report; the code reads the extra one as FN-3 condition 6 on
+   the short list. DIAG-4 excludes a parent rejection inferred from
+   an unfinished child.
 
-The guards of `fc3aef4c3`, `802c34e4c` and `e6b3a6f57` state the
-required answers. The proof check of `e6b3a6f57` failed at lines 733,
-736, 777 and 779 of `Fixtures/TypeInterface.lean`, among others
-([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018945835)).
-`5e325b765` passed `proof` and `static`
-([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018948251)).
-It checks a binding against its header before caching its positions and
-has `expandArgs` give no list for an unfinished child. It also restates
-`Expands.binding` and `EncodingFaithful` in `TypeProof/Expansion.lean`:
-under the relation #505 merges, a binding with a wrong list still has
-a derivation, so the encoder must expand it. No review has read that
-repair. `2fb9eccad` reverts the repair and `f1de30b2f` the three
-commits of guards, so #505 merges none of the four. They stay in its
-branch history, and #1210 restores them by reverting those two
-commits. #1050 proves `EncodingFaithful` against
-the relation #1210 leaves.
+#1210 restored the guards of `fc3aef4c3`, `802c34e4c` and `e6b3a6f57`
+(`85c1cb756`) and the repair `5e325b765` (`c182d29c9`), which #505 had
+reverted. On main's model eight of those guards failed, at lines 733,
+736, 781, 783, 785, 789, 812 and 814 of `512ce1c93`'s
+`Fixtures/TypeInterface.lean` (same run). With the repair, `proof` and
+`static` passed
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49611102613)).
+The guard `rawUse` for the raw function argument failed on main's model
+at its own line
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49614494599))
+and passed with the repair
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49614491639)).
+A guard on the repaired model requires that B, C and D expand to no
+list and A to one position.
+
+The repair publishes a binding's positions only when they fill its
+interface's header, so each reference contributes at most the header's
+width. `expandArgs` gives no list when any written item fails, and
+every parent judgment that reads the list skips it then. The relation
+`Expands.binding` is restated to match, and `EncodingFaithful` requires
+a complete list with no rejection for every derivation.
+
+Two open statements read this change, one in each direction.
+
+- No report implies an expansion. The first conjuncts of
+  `ApplicationChecks` and `BindingApplication`, and the second of
+  `InitializerChecks`, need a derivation for each written list of a
+  program with `ArgumentsPass`. Each way `expandItem` or `bindingItems`
+  gives no list is excluded by a conjunct of `ArgumentsPass`:
+  - an applied binding name, and an interface application that names
+    no introduction: FN-3 condition 3 in `applicationFaults`, which
+    reads every token of every root, call arguments, raw arguments and
+    initializer constructors included;
+  - a function parameter written with arguments: FN-3 condition 6 in
+    `rawArgFaults`;
+  - a binding whose list misses its header, supplies a function
+    position, or names entries out of order or missing:
+    `bindingFaults` (conditions 3 to 5) on its declaration;
+  - a binding entry whose function or arguments fail:
+    `entryArgumentFaults` and `entryFaults`;
+  - a cycle, where `bindingItems` runs out of declarations:
+    `bindingCycleFaults`;
+  - an unqualified lookup that fails: its resolution report;
+  - a qualified one, which has no chapter 6 report:
+    `ArgumentNamesResolved` and `InitializersResolved`.
+  A token list the grammar cannot give, such as one `takeItems` cannot
+  split, is not a parsed program.
+- A derivation implies a complete list. The third conjunct of
+  `EncodingFaithful` needs each condition `expandItem` and
+  `bindingItems` check to follow from a premise of `Expands`. Four
+  conditions were written differently:
+  - The site: `bindingItems` reads at the binding's site and
+    `Expands.binding` at its first argument's. `lookup` reads no site
+    (`Names.lean`), so a lookup, and every elaboration built on
+    lookups, succeeds at both or at neither.
+  - The header: `Expands.binding` compared with the expanded header
+    (`header dst`), `bindingItems` with the written one. An interface
+    header holding a group or a function parameter told them apart,
+    so both now read `interfacePositions` (`1396fe047`).
+  - The interface's scope: `BindingTarget` requires it, and
+    `bindingItems` now does too.
+  - `suppliesFunction` and the fuel: an item that supplies a function
+    position gives an argument of kind `fn`, which no position of
+    `interfacePositions` takes. A derivation is finite, so it enters
+    each binding at most once along a path, and `declCount` bounds the
+    number of bindings.
+
+  One difference remains. A binding entry's function is found by
+  `lookup` in `bindingArgs` and by `Modules.resolveFn` in
+  `Expands.function`. The difference predates #1210, since the old
+  `bindingArgs` dropped an entry whose lookup failed. #1050 proves
+  `EncodingFaithful` against the relation #1210 leaves and needs the
+  two to agree on a resolved entry.
+
+The draft states that an interface header holds no group and no
+function parameter (FN-3), but no rejection condition judges it, and
+`gparam` admits both. A binding of such an interface publishes no
+positions in the model while `bindingFaults` accepts it, so
+`ApplicationChecks` fails for a use of it until the draft gives that
+header a rejection.
+
+### Segment readback (#1068)
+
+`SegmentReadback` as #505 merged it could not hold: it asked the
+constructed value's `len` word (part 0, `storedLen`) to hold the element
+total and the store's descriptor, which reads the same word, to give the
+segment count. `proof/Fixtures/SegmentCounterexamples.lean` proves it false
+for the lengths `[0]` (`segmentReadback_first_false`; first run on
+`42f96b594`, [run 49611378412](https://github.com/Ming-Research/Whitefoot/actions/runs/49611378412)).
+Three definitions of part L4 equated the two counts too: `selStep` selected
+`all` up to `len`, and `windowShapedExcept`, `fitsF` and `walkF` read only
+four parts and filled the slots below `len`.
+
+The specification counts segments in `len` (TYPE-12's Measures row,
+`box_segments_filled`'s `ensures result.inner.len == lengths^.len`), so the
+model now keeps them apart, as the statement's descriptor clause already
+asked:
+
+| Part | Holds |
+| --- | --- |
+| 0, `len` | the segment count |
+| 1, `cap` | the element total (`storedTotal`) |
+| 2, `head` | 0 |
+| 3, the slots | every element, each slot filled |
+| 4 | the boundaries, one more than the lengths, as words (`afterSlots`) |
+
+`filledEnd` gives, once, where the filled offsets end (`len`, or `cap` for a
+run of segments), and `afterSlots` what may follow the slots; the shape, the
+fit and the release walk read both, and `all` selects up to `cap`. The extent
+check, `ExtentBounds`, `ReadsBack` and `LawfulCells` read `storedTotal`.
+Because a run's `len` may exceed its `cap` (lengths `[0, 0, 0]`), an element
+index, range or page at a run of segments itself is no longer typed
+(`slotStepTyped`) or shaped (`shapedAt`, which `OverlapSound` reads); the
+specification has no such step either, since a subscript of a run of
+segments selects a segment. #1067 and #1069 read `storedTotal` in place of
+`storedLen`.
+
+`Segments.lean` builds the run with `segmentsMake` and reads the boundaries
+with `segmentsLengths`, and proves `SegmentReadback` with no other piece's
+statement as a premise. The guards in `SegmentCounterexamples.lean`, for the
+lengths `[2, 0, 3]`, read `len` 3, `all` 5, segment 1 empty and segment 0
+of 2 elements, a fitting run and a release walk of 5 handles; on
+`57568a252`, which has the construction and the definitions before the
+separation, the guards of `all`, segments 1 and 0, the fit and the walk
+failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
+
+### Instance finiteness (#1061)
+
+#1061 found four defects of the shared statements and the model, fixed
+them, and divided the rest of the proof into parts 13a to 13f, each a later
+item that takes the others' statements as premises.
+
+**The standard library's graph was never judged.** `boundUnit` selected
+`std` modules without forming the standard library's graph, so two `std`
+modules whose rows name each other could recurse through one another with
+no module's FN-6 judgment seeing the cycle, and generate infinitely many
+instances. MOD-10 judges that graph "by the rules of this chapter as every
+package is". `stdFormation` in `Modules/Graph.lean` now forms it whenever a
+program selects a `std` module, after the program's own graph. The guards at
+the end of `proof/Fixtures/Modules.lean` failed before the fix (MOD-1 for
+rows that name each other and MOD-10 for a `std` graph that binds a package,
+[run 49640294517](https://github.com/Ming-Research/Whitefoot/actions/runs/49640294517))
+and pass after it, with every conformance case's verdict unchanged
+([run 49640290337](https://github.com/Ming-Research/Whitefoot/actions/runs/49640290337)).
+Part L13's `Modules.StdVerdictIndependentOfProgram` takes as a premise that
+the `std` graph binds no package; an accepted program now gives it.
+
+**Witnesses against `InstancesFinite` as #505 merged it.**
+
+- (a) It did not require a bound unit. When `boundUnit p` fails,
+  `unitModules` is empty (`Declarations.lean` 687), so `Formed` and
+  `PassesFN6` hold vacuously and `Generated` is empty, since `ScopeOf`
+  requires a unit module (`TypeProof/Dependencies.lean` 13). But a bundle's
+  entry and its calls are found without the unit: `namedEntries` gives
+  `main` (`Composition.lean` 388) and `definitionOf` reads the records
+  (`Composition.lean` 220). Any call `main` writes breaks the last conjunct
+  of `FiniteInstances`. The statement now takes
+  `∃ u, Modules.boundUnit (p.typed pr l3) = .ok u`, the form `ModulesPass`
+  gives, and `typedUnitOk` gives the raw program's bound unit from it.
+- (b) A bundle selects `std` modules from `RecordView.paths`, its uses,
+  aliases and callees (`Modules/Graph.lean` 518, 568). Before typing a
+  record's `calls` are empty (`View.lean` 563), so a bundle that names
+  `std::x::f` only in a call does not select `std::x`, while the typed
+  program does (`Chapter6.lean` 634). A bundle may name every `std` module
+  (`mayName`, `Modules/Graph.lean` 225), so `main` requests `std::x::f`,
+  whose term `Generated` cannot hold. The probe on `7ffa330ba`, reverted
+  next, showed both selections and `resolveFn`'s target
+  ([run 49640301056](https://github.com/Ming-Research/Whitefoot/actions/runs/49640301056)).
+- (c) A function argument or a binding entry's function is never a path of
+  `paths`, before typing or after, so its module is not selected by it.
+- (d) `stdModuleOf` takes the longest registered prefix
+  (`Modules/Graph.lean` 500): with modules `x` and `x::f` registered,
+  `std::x::f` selects `x::f`, not `x`, which declares `f`. The same probe
+  showed it.
+- (e) A constant a unit declaration reads is resolved in its own record,
+  which `constantSources` finds whether or not its module is selected, and
+  its type may apply a nominal to a function (`Map<SeedKey>`). Inferred
+  from the definitions, with no probe.
+
+`InstancesFinite` takes `L3.CallTargetsSelected`: every function a written
+use of a unit declaration names, by a call, a function argument at any depth
+or a binding entry, or that the type of a constant it reads names, is
+declared in a unit module. Part L13's selection by what a record resolves
+into would give it, and until then the premise is passed up to the join.
+
+**`Regular` did not carry `Formed`.** `PartTypesFinite` reads `Regular`, and
+`WrittenEdges` relates the FN-6 report to the written graph only under
+`Formed`, so `Regular` now asks for `Formed` of the same program.
+
+**The parts.** Part 13a speaks of written arcs, not of `DependencyOf`: a
+cycle of calls through a function argument may cross modules with an
+acyclic module graph (module B's `g` passes B's `h` to module A's `apply`,
+and `h` calls `g`). The argument such a cycle grows is still written in one
+module, by the supplier, and `Generated` closes only over written terms.
+The rank bound is over written arcs: let R(h) count the heads that reach `h`
+along them; an application of `h` in a generated term has argument depth at
+most D·R(h), D the deepest written term, since an arc on a cycle is one
+module's `Arc` (13a), whose arguments `WrittenEdges` admits, and an arc off
+every cycle raises R.
+
+Without `CallTargetsSelected`, `Generated` may grow without bound outside
+the unit: `Inferred.signature` reads any function's signature
+(`boundaryScope` needs no unit module), so two functions of an unselected
+module whose signatures name each other at a larger argument do so
+(inferred). `Regular` has no such premise, so `PartTypesFinite` is joined
+from `FieldGenerated`, the terms the unit's nominals generate through their
+fields alone, which never leave the unit.
+
+| Part | Statement | Its prover's premises | Bound unit | Estimate |
+| --- | --- | --- | --- | --- |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
+| 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
+| 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
+| 13d | `CallsCovered` | `ExpandedArguments` | taken: an entry is reachable without it while `Generated` is empty | 800 to 1200 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
+| 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+
+13f takes the finiteness of `Reachable`, of the inferred terms and of
+`Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
+from `successors_of_view`. 13e reads `ExpandedArguments`' commutation of
+`typePart` with substitution: an owned part of a concrete type is a field
+term substituted by the type's arguments, or a part of an argument.
 
 ## Cost of visiting instances
 
