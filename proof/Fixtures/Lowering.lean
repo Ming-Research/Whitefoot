@@ -37,6 +37,10 @@ def Kernel.Sym.own : Kernel.Sym → Nat
   | .at n => n
   | .header .. => 0
 
+/-- A number a fixture passes where a captured symbol stands is the source
+occurrence of that number, as a numeral is. -/
+instance : Coe Nat Kernel.Sym := ⟨.at⟩
+
 /-- The captured symbols the references a state holds valid name in the known
 prefixes of their locations (`StepR.syms`). -/
 def Kernel.AState.heldSyms {Ty : Type} (a : Kernel.AState Ty) : List Kernel.Sym :=
