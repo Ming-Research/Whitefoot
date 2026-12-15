@@ -639,6 +639,10 @@ structure Watch where
   failures : Array String := #[]
   /-- The state monitor's record. -/
   cover : Cover := {}
+  /-- How many arrivals the machine itself reports in the run so far: those
+  of the start (`startArrivals`) and of each step (`stepArrivals`). The state
+  monitor decides STATE-1 at every one, so `cover.arrivals` equals it. -/
+  seen : Nat := 0
 
 /-- A held value, as a report shows it. -/
 def showHeld : Held → String
@@ -754,6 +758,7 @@ requirements, and at each arrival the state monitor decides STATE-1
 callee's entry; and a return's, at the caller's continuation, the call's
 result being the value returned. -/
 def observe (c : Case) (m m' : Machine WPt) (w : Watch) : Watch :=
+  let w := { w with seen := w.seen + (stepArrivals m m').length }
   match m.strands, m'.strands with
   | [st], [st'] =>
     match st.pending, st.mode, st.frames with
@@ -799,6 +804,7 @@ to its first point passes are owed at the start. -/
 def watchRun (c : Case) : Outcome WPt × Watch :=
   let m := Machine.start (Watched.mk c.code) false
   let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
+  let w := { w with seen := (startArrivals m).length }
   let w := match topFrame m with
     | some f =>
       let w := { w with entries := [(f.act, m.store)] }
@@ -870,6 +876,16 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
       else agree := agree + 1
   return (problems, agree)
 
+/-- What the state monitor decided over the fragment's run and accept cases
+(`fragment-cases.txt`), as the monitor gave it before it was made generic over
+the state setting: the cases it ran, the arrivals it decided, those that
+repeated the roots' contents and witness of the arrival last decided at their
+point, the roots' contents compared for each of `Fixture.kinds`, and the facts
+evaluated for each of `FactSource.all`. It records the monitor's own output,
+so it changes only where the fragment's cases, the model's rules or the step
+limit `budget` do; the problem the check reports then gives the new totals. -/
+def fragmentMonitorTotals : List Nat := []
+
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
@@ -922,6 +938,9 @@ def main : IO UInt32 := do
       times := times.push (s!"{id} ({o.kept})", (← IO.monoMsNow) - started)
       if w.cover.arrivals > 0 then monitored := monitored + 1
       arrivals := arrivals + w.cover.arrivals
+      if w.cover.arrivals != w.seen then
+        problems := problems.push
+          s!"{id} ({kind}): the state monitor decided {w.cover.arrivals} arrivals, the machine reports {w.seen}"
       again := again + w.cover.again
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
@@ -1003,6 +1022,14 @@ def main : IO UInt32 := do
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
+  let totals : List Nat :=
+    [monitored, arrivals, again] ++ Fixture.kinds.map (fun k => (contents.lookup k).getD 0) ++
+      FactSource.all.map fun k => (facts.lookup k).getD 0
+  if totals != fragmentMonitorTotals then
+    problems := problems.push
+      (s!"the state monitor's totals over the fragment's cases are {totals}, not the recorded " ++
+        s!"{fragmentMonitorTotals}: cases, arrivals, repeats, then the contents by {Fixture.kinds}, " ++
+        s!"then the facts by {FactSource.all.map (·.text)}")
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.
