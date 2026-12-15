@@ -8,9 +8,9 @@ import Whitefoot.RaceByEvents
 A temporary probe, removed by the commit after it runs (research record
 `LEAN-L4.md`, "Realization for several strands (#1224)"): the machines the
 walk of `firstAtomic` passes and its longest execution, natively; the walk
-natively, with its controls; and, at most 20 000 machines with the native
-walk true, the kernel's check of the walk and of the decidable premises,
-timed. It fails the build with its numbers.
+natively, with its controls. It fails the build with its numbers. The
+kernel's checks are timed in `OwnershipAtomicRealizesProbeRebound.lean` and
+`OwnershipAtomicRealizesProbeStatic.lean`, each a process of its own.
 -/
 
 namespace OwnFixture
@@ -58,26 +58,8 @@ run_cmd show CommandElabM Unit from do
   let stat := staticPremises cells firstAtomic.pr firstAtomic.prog
   let rebound := noReboundHolders cells firstAtomic.pr firstAtomic.prog
   let consts := constantsHeld cells firstAtomic.prog (Machine.start firstAtomic).store
-  let b := Syntax.mkNumLit (toString bound)
-  let s0 ← IO.monoMsNow
-  elabCommand (← `(command| set_option Elab.async false in set_option maxHeartbeats 0 in
-    example : staticPremises cells firstAtomic.pr firstAtomic.prog = true := by decide +kernel))
-  let s1 ← IO.monoMsNow
-  elabCommand (← `(command| set_option Elab.async false in set_option maxHeartbeats 0 in
-    example : noReboundHolders cells firstAtomic.pr firstAtomic.prog = true := by decide +kernel))
-  let s2 ← IO.monoMsNow
-  let kWalk ←
-    if r.1 ≤ 20000 && nodeOk then do
-      let k0 ← IO.monoMsNow
-      elabCommand (← `(command| set_option Elab.async false in set_option maxHeartbeats 0 in
-        example : walk firstAtomic ({} : Env).unordered (probeNode firstAtomic) (fun _ _ => ()) probeLeaf $b ()
-            (Machine.start firstAtomic) = true := by decide +kernel))
-      let k1 ← IO.monoMsNow
-      pure s!"{k1 - k0} ms"
-    else pure "skipped"
-  throwError m!"probe #1224: machines {r.1}, longest {r.2}, native count {t1 - t0} ms; native walk \
+  throwError m!"probe #1224, native: machines {r.1}, longest {r.2}, count {t1 - t0} ms; walk \
     {nodeOk} in {t2 - t1} ms, with one step fewer {fewer}; atomicC machines {countC.1}, longest {countC.2}, \
-    bare walk {bareC}, realization walk {nodeC}; static {stat}, rebound {rebound}, constants {consts}; \
-    kernel static {s1 - s0} ms, kernel rebound {s2 - s1} ms, kernel walk {kWalk}"
+    bare walk {bareC}, realization walk {nodeC}; static {stat}, rebound {rebound}, constants {consts}"
 
 end OwnFixture
