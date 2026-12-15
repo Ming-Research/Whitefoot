@@ -107,7 +107,8 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the active specification, `spec/next/`, `proof/`,
-   the conformance cases or `.github/check-spec-next.py`, whose overlay
+   the conformance cases, `tests/programs/bound_context_block_end.wf`, whose
+   bytes the Lean model states, or `.github/check-spec-next.py`, whose overlay
    `proof.yml` reads, `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
@@ -309,7 +310,8 @@ program execution.
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
-  in `spec/next/`, `proof/`, the conformance cases, the overlay's script
+  in `spec/next/`, `proof/`, the conformance cases,
+  `tests/programs/bound_context_block_end.wf`, the overlay's script
   `.github/check-spec-next.py`, that workflow or its scripts for proof checking
   and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
