@@ -1,7 +1,7 @@
 import Fixtures.FirstCaseCorners
 import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapCase
-import Whitefoot.WalkChoice
+import Whitefoot.OverlapCaseWalk
 
 /-!
 # Runs of the first case of automatic overlap
@@ -9,22 +9,21 @@ import Whitefoot.WalkChoice
 `Whitefoot/OverlapCase.lean` states, of
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`, its
 acceptance, the site the judgment of [PAR-1] derives for it and for two
-controls, and what every execution of its code with that site does; items
-#1227 to #1230 prove the statements. Until then each has a run here: the
-judgment's result, or the machine's every interleaving under the choice that
-takes the site and under the one that overlaps nothing, evaluated natively.
+controls, and what every execution of its code with that site does. Item
+#1228 proved the statements about its executions from the kernel's walks
+(`Whitefoot/OverlapCaseWalk.lean`, `Whitefoot/OverlapCaseResults.lean`);
+items #1227 and #1230 prove the others, and until then each has a run here:
+the judgment's result, evaluated natively.
 
 The checks that the runs can fail: the views the judgment reads are the
-reads and writes each statement makes, its arguments' included; a site
+reads and writes each statement makes, its arguments' included; and a site
 forced onto either control, which the judgment refuses, gives results the
-source executed in order does not; and the walk's tests at each machine of
-the case's code hold, which `walk_safe_choice` needs to carry each walk to
-every environment. The kernel walks the code under each choice with that
-test, and `walk_safe_choice` carries the two walks to every environment;
-item #1228's walks, which add the statements' tests, replace these three
-theorems. The variant whose first call
-never returns, which item #1229 compares, gets its site from the same
-judgment and runs on the same rows.
+source executed in order does not, by the test of an end the walks of the
+case read (`endsAlike`). The forced site of the control whose calls write
+one binding ends alike its source in order where it overlaps nothing, and
+not where it overlaps, so that test tells an overlap's result from another
+program's. The variant whose first call never returns, which item #1229
+compares, gets its site from the same judgment and runs on the same rows.
 -/
 
 namespace OverlapCaseProbe
@@ -130,105 +129,6 @@ def memberPlaces (ms : List (Member SitePlace × Bool)) : List (Nat × SitePlace
   (memberPlaces ms).all fun (k, p) => (memberPlaces ms).all fun (k', q) =>
     k == k' || overlapCaseCode.judges.separate p q != .proved || viewPlacesApart p q
 
-/-! ## Every interleaving under both choices -/
-
-/-- Whether two stores hold the same value at every root. -/
-def sameStoreB (s t : Store) : Bool :=
-  (s.roots.all fun x => decide (t.root? x.1 = some x.2)) &&
-    (t.roots.all fun x => decide (s.root? x.1 = some x.2))
-
-/-- The machine the source executed in order ends at. -/
-def plainEnd : Option (Machine SourcePt) :=
-  match runFrom overlapCasePlainCode ({} : Env) 40 (Machine.start overlapCasePlainCode) with
-  | .ended _ m => some m
-  | _ => none
-
-/-- `FinalsAlike` of a machine and the machine the source executed in order
-ends at. -/
-def likePlain (m : Machine SourcePt) : Bool :=
-  match plainEnd with
-  | some m₀ =>
-    sameStoreB m.store m₀.store && decide (m.ended = m₀.ended) &&
-      decide ((history m.trace).map Event.proj = (history m₀.trace).map Event.proj)
-  | none => false
-
-/-- A machine's end and external history are those of a machine the source
-executed in order reaches: nothing before the end, and the in-order end's
-after it. -/
-def historyLikePlain (m : Machine SourcePt) : Bool :=
-  match plainEnd with
-  | some m₀ =>
-    if m.ended.isSome then
-      decide (m.ended = m₀.ended) &&
-        decide ((history m.trace).map Event.proj = (history m₀.trace).map Event.proj)
-    else (history m.trace).isEmpty
-  | none => false
-
-/-- `MembersComplete` as a test. -/
-def membersCompleteB (m : Machine SourcePt) : Bool :=
-  m.members.all fun (y, k) => !k.taken || (m.strand? y).any (·.completed)
-
-/-- `RightBeforeLeft` as a test. -/
-def rightBeforeLeft (m : Machine SourcePt) : Bool :=
-  decide (m.store.get? overlapCaseLeft = some (.owned (.int 64 false 0))) &&
-    decide (m.store.get? overlapCaseRight = some (.owned (.int 64 false 5)))
-
-/-- The test at each machine: no strand is stuck, no race is in the trace,
-the history is one the in-order execution has, and no strand reads an input
-or the choice other than at the case's one site. -/
-def caseNode (e : Env) (m : Machine SourcePt) : Bool :=
-  noneStuck overlapCaseCode e.unordered m && !races m.trace && historyLikePlain m &&
-    checkedAt overlapCaseCode e ([], 0) m
-
-/-- The test where no strand has a step: the execution ended with status 0,
-alike the in-order end, both members having completed. -/
-def caseLeaf (m : Machine SourcePt) : Bool :=
-  decide (m.ended = some (.owned (exitStatusValue 0))) && likePlain m && membersCompleteB m
-
-/-- Whether some machine within `n` steps of `m` passes `p`. -/
-def anyWithin {C P : Type} [Code C P] (c : C) (env : Env) (p : Machine P → Bool) : Nat → Machine P → Bool
-  | 0, m => p m
-  | n + 1, m => p m || (nextMachines c env m).any (anyWithin c env p n)
-
-/-- Whether every machine within `n` steps of `m` passes `p`. -/
-def allWithin {C P : Type} [Code C P] (c : C) (env : Env) (p : Machine P → Bool) : Nat → Machine P → Bool
-  | 0, m => p m
-  | n + 1, m => p m && (nextMachines c env m).all (allWithin c env p n)
-
--- `OverlapCaseSafe`, `OverlapCaseEnds`, `OverlapCaseKeepsInOrder` (one
--- direction), `OverlapCaseHostHistory` and `OverlapCaseMembersReturn` under
--- each choice: every interleaving passes the tests, and every one ends within
--- 20 steps.
-#guard walk overlapCaseCode overlapTaken.unordered (caseNode overlapTaken) (fun _ _ => ()) (fun _ m => caseLeaf m)
-  20 () (Machine.start overlapCaseCode)
-#guard walk overlapCaseCode ({} : Env).unordered (caseNode {}) (fun _ _ => ()) (fun _ m => caseLeaf m)
-  20 () (Machine.start overlapCaseCode)
-
--- The other direction of `OverlapCaseKeepsInOrder`: every execution of the
--- source in order ends at the machine `likePlain` compares with, whose end
--- is status 0, and some execution of the code with its site reaches a final
--- machine under each choice (the walks above).
-#guard walk overlapCasePlainCode ({} : Env).unordered
-  (fun m => checked overlapCasePlainCode m && historyLikePlain m) (fun _ _ => ())
-  (fun _ m => likePlain m && decide (m.ended = some (.owned (exitStatusValue 0)))) 20 ()
-  (Machine.start overlapCasePlainCode)
-
--- `OverlapCaseOverlapShows`: some machine under the choice that takes the
--- site holds 5 in `right` while `left` holds 0, and no machine of the source
--- in order does.
-#guard anyWithin overlapCaseCode overlapTaken.unordered rightBeforeLeft 20 (Machine.start overlapCaseCode)
-#guard !anyWithin overlapCasePlainCode ({} : Env).unordered rightBeforeLeft 20
-  (Machine.start overlapCasePlainCode)
-
--- The choice lemma's hypotheses hold at every machine of both walks: no
--- strand reads an input, and the only key read is the site's, `([], 0)`.
-#guard walk overlapCaseCode overlapTaken.unordered
-  (fun m => inputFree overlapCaseCode m && choiceAt overlapCaseCode ([], 0) m) (fun _ _ => ())
-  (fun _ _ => true) 20 () (Machine.start overlapCaseCode)
-#guard walk overlapCaseCode ({} : Env).unordered
-  (fun m => inputFree overlapCaseCode m && choiceAt overlapCaseCode ([], 0) m) (fun _ _ => ())
-  (fun _ _ => true) 20 () (Machine.start overlapCaseCode)
-
 /-! ## A site forced onto a control gives another result -/
 
 /-- A control's code with the run of its two calls forced into a site, which
@@ -243,68 +143,37 @@ def controlEnd (src : Source) : Option (Machine SourcePt) :=
   | .ended _ m => some m
   | _ => none
 
-/-- Whether every interleaving of a control's forced site, under the choice
-that takes it, ends with the store of the control's source in order. -/
-def forcedAlike (src : Source) : Bool :=
-  match controlEnd src with
-  | some m₀ =>
-    walk (forced src) overlapTaken.unordered (fun _ => true) (fun _ _ => ())
-      (fun _ m => sameStoreB m.store m₀.store && decide (m.ended = m₀.ended)) 20 ()
-      (Machine.start (forced src))
-  | none => false
+/-- Whether every interleaving of a control's forced site under `env`, with
+every order open, ends within 20 steps alike the control's source in order
+(`endsAlike`): with its store, its end and its external history. -/
+def forcedAlike (src : Source) (env : Env) : Bool :=
+  walk (forced src) env.unordered (fun _ => true) (fun _ _ => ())
+    (fun _ m => endsAlike (controlEnd src) m) 20 () (Machine.start (forced src))
 
--- Both controls run in order to an end, and their forced sites do not all
--- end alike it: both calls writing `left` may leave 3 there, and the forced
--- site evaluates the later call's argument `right` before the earlier call
--- writes it, leaving 0 in `left` where the source leaves 1.
-#guard (controlEnd sameBindingSource).isSome && !forcedAlike sameBindingSource
-#guard (controlEnd operandReadSource).isSome && !forcedAlike operandReadSource
+-- Both controls run in order to an end. The control whose calls write one
+-- binding ends, with its site forced, alike its source in order where the
+-- site is not taken, and not where it is: taken, some interleaving leaves 3
+-- in `left`, where the source leaves 5.
+#guard (controlEnd sameBindingSource).isSome
+#guard forcedAlike sameBindingSource {}
+#guard !forcedAlike sameBindingSource overlapTaken
+#guard anyWithin (forced sameBindingSource) overlapTaken.unordered
+  (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 3))) 20
+  (Machine.start (forced sameBindingSource))
+
+-- The forced site of the control whose later call's value argument reads
+-- what the earlier call writes evaluates that argument, `right`, before the
+-- earlier call writes it, under either choice: it leaves 0 in `left`, where
+-- the source leaves 1.
+#guard (controlEnd operandReadSource).isSome
+#guard !forcedAlike operandReadSource {}
+#guard !forcedAlike operandReadSource overlapTaken
 #guard match controlEnd operandReadSource with
   | some m₀ => m₀.store.get? overlapCaseLeft == some (.owned (.int 64 false 1))
   | none => false
 #guard anyWithin (forced operandReadSource) overlapTaken.unordered
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
-
-/-! ## The kernel's walks under each choice
-
-The kernel walks every interleaving of the case's code under the choice that
-overlaps nothing and under the one that takes the site, with the test
-`walk_safe_choice` reads at each machine: no strand reads an input or is
-stuck, and every strand that reads the choice reads it at `([], 0)`. Every
-environment chooses one of the two there. -/
-
-/-- Every interleaving of the case's code under the choice that overlaps
-nothing, with every order open, passes `checkedAt` and ends within 20
-steps. -/
-theorem overlapCase_walk_inOrder :
-    walk overlapCaseCode ({} : Env).unordered (checkedAt overlapCaseCode {} ([], 0))
-      (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start overlapCaseCode) = true := by
-  decide +kernel
-
-/-- Every interleaving of the case's code under the choice that takes its
-site, with every order open, passes `checkedAt` and ends within 20 steps. -/
-theorem overlapCase_walk_taken :
-    walk overlapCaseCode overlapTaken.unordered (checkedAt overlapCaseCode overlapTaken ([], 0))
-      (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start overlapCaseCode) = true := by
-  decide +kernel
-
-/-- Under every environment with every order open, whether or not it takes
-the site of the two calls, no machine an execution of the case's code
-reaches has a stuck strand. -/
-theorem overlapCase_never_stuck (env : Env) :
-    ∀ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
-      ∀ s why, stepStrand overlapCaseCode env.unordered m s ≠ .stop (.stuck why) := by
-  cases h : env.overlap [] 0 with
-  | false =>
-    exact (walk_safe_choice overlapCase_walk_inOrder checkedAt_parts env
-      (show env.overlap [] 0 = false from h)).1
-  | true =>
-    exact (walk_safe_choice overlapCase_walk_taken checkedAt_parts env
-      (show env.overlap [] 0 = true from h)).1
-
-#standard_axioms_only OverlapCaseProbe.overlapCase_walk_inOrder OverlapCaseProbe.overlapCase_walk_taken
-  OverlapCaseProbe.overlapCase_never_stuck
 
 /-! ## The variant whose first call never returns -/
 
@@ -323,6 +192,11 @@ def stallLines : List String := [
 /-- The variant's code with the sites the judgment derives. -/
 def stallCode? : Option SiteCode :=
   (FirstCaseCorners.codeFor (FirstCaseCorners.textOf stallLines) overlapCaseParams).map siteCodeOf
+
+/-- Whether every machine within `n` steps of `m` passes `p`. -/
+def allWithin {C P : Type} [Code C P] (c : C) (env : Env) (p : Machine P → Bool) : Nat → Machine P → Bool
+  | 0, m => p m
+  | n + 1, m => p m && (nextMachines c env m).all (allWithin c env p n)
 
 -- The judgment derives the variant one site, the run of its two calls.
 #guard (stallCode?.map (·.sites)) == some [{ fn := "main", first := [2], count := 2 }]
