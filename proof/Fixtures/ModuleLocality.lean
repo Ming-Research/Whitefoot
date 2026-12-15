@@ -19,13 +19,14 @@ namespace Kernel.Modules.Fixtures
 
 open Kernel.Modules
 
-/-- `mod8-pos-pending-declaration-checks` with the definition of `later` added
-to `data/sign.wf`. -/
+/-- `mod8-pos-pending-declaration-checks` with a definition of `later`, which
+returns its parameter, added to `data/sign.wf`. -/
 def pendingDefined : Program :=
   { pendingChecks with
     records := pendingChecks.records.map fun fr =>
       if fr.1 == dataSign then
-        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190 [] [prim "i32"] laterSig)] })
+        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190
+          [retAtom (rd "value" (signAt 185 190)) (signAt 178 191)] laterSig)] })
       else fr }
 
 /-- A module's verdict with the fixture choice and no other chapter's
