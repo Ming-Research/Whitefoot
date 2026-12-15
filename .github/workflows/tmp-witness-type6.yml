@@ -1,7 +1,6 @@
 name: TYPE-6 on a binding and type parameter of the same spelling
 on:
   push:
-    branches: [work-1275-26e0fade]
     paths: [proof/Fixtures/TypeInterface.lean, .github/workflows/tmp-witness-type6.yml]
 
 permissions:

@@ -1000,7 +1000,7 @@ set_option maxRecDepth 4096 in
 example : ∃ xs ys, Expands (scope caller) none caller.site [tyN "B"] xs ∧
     Expands (scope caller) none caller.site [tyN "B"] ys ∧ xs ≠ ys := by
   refine ⟨[.typeParam 0], [], ?_, ?_, by simp⟩
-  · exact .atom _ _ _ _ (.param 0) _ rfl (by intros; contradiction) rfl
+  · exact .atom _ _ _ _ (.param 0) _ rfl (by intro _ _ _ h; cases h) rfl
   · exact .binding _ _ _ (here "B") (.decl bundleModule "B") binding (scope binding)
       (here "I") [] (scope iface) [] [] rfl rfl rfl
       ⟨.decl bundleModule "I", iface, rfl, rfl⟩ (.nil _ _ _) rfl rfl (.nil _ _ _)
