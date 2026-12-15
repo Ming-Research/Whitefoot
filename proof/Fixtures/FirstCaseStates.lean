@@ -82,13 +82,14 @@ def placeIn (store : Store) (act : ActId) (r : String) : Option Place :=
 no cases it makes, by the node's kind in the state it reaches, holds what
 the store holds at its root's place, none where it holds nothing. -/
 def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Option Place) (store : Store) : Wit :=
-  x.owns.foldl (fun w (n, r) =>
+  x.owns.foldl (fun (w : Wit) (nr : String × String) =>
+    let (n, r) := nr
     let held := (place r).bind store.get?
     let isBase := match st.node? n with
       | some ⟨_, .ver .base, _⟩ => true
       | _ => false
-    let bases := w.base.filter (·.1 != n)
-    let owns := w.own.filter (·.1 != n)
+    let bases := w.base.filter fun (p : String × Owned) => p.1 != n
+    let owns := w.own.filter fun (p : String × Held) => p.1 != n
     if isBase then
       let base := match held with
         | some (.owned o) => (n, o) :: bases
@@ -109,7 +110,7 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
     let (wits, problems) := acc
     let act := sa.frame.act
     let here := s!"{dst.fn} at {dst.pos}, phase {dst.phase}"
-    let others := wits.filter (·.1 != act)
+    let others := wits.filter fun (p : ActId × Wit) => p.1 != act
     match states.lookup (SPt.of dst) with
     | none => ((act, { last := dst }) :: others, problems ++ [s!"{here}: no state"])
     | some st =>
@@ -122,7 +123,7 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
           | [x] => (witnessOver st w x place a.store, [])
           | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
           | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let params := ((firstCaseSource.fn? dst.fn).map (·.params)).getD []
+      let params := ((firstCaseSource.fn? dst.fn).map fun (f : SourceFn) => f.params).getD []
       let base : String → Option Owned := fun x =>
         match params.find? (entryVerName · == x) with
         | some q =>
@@ -208,15 +209,15 @@ def boundAtStart : SrcCode σ1 :=
   let moved := match c.table.lookup joinPt with
     | some (.step _ acts) => acts.filter bindsResult
     | _ => []
-  let owns := ((c.arrive (sp "main" [1, 0, 1] 5) (sp "main" [1, 0, 1] 6)).head?.map (·.owns)).getD []
+  let owns := ((c.arrive (sp "main" [1, 0, 1] 5) (sp "main" [1, 0, 1] 6)).head?.map fun (x : Arrive) => x.owns).getD []
   { c with
     table := c.table.map fun (q, i) =>
       if q == joinPt then (q, Into.mapActs (·.filter (!bindsResult ·)) i)
       else if q == startPt then (q, Into.mapActs (· ++ moved) i)
       else (q, i),
     arrivals := c.arrivals.map fun ((s, d), xs) =>
-      if s == sp "main" [1, 0, 1] 5 && d == sp "main" [1, 0, 1] 6 then ((s, d), xs.map fun x => { x with owns := [] })
-      else if s == sp "main" [1, 0, 1] && d == sp "main" [1, 0, 2] then ((s, d), xs.map fun x => { x with owns })
+      if s == sp "main" [1, 0, 1] 5 && d == sp "main" [1, 0, 1] 6 then ((s, d), xs.map fun (x : Arrive) => { x with owns := [] })
+      else if s == sp "main" [1, 0, 1] && d == sp "main" [1, 0, 2] then ((s, d), xs.map fun (x : Arrive) => { x with owns })
       else ((s, d), xs) }
 
 /-- Whether some problem of a walk is at a point and says what `what` says. -/
@@ -251,7 +252,7 @@ def stateIn (c : SrcCode σ1) (p : SourcePt) : Option (State σ1) := stateAt c f
 
 /-- The roots of the state at a machine point. -/
 def rootsAt (c : SrcCode σ1) (p : SourcePt) : List String :=
-  ((stateIn c p).map fun st => st.roots.map (·.1)).getD []
+  ((stateIn c p).map fun (st : State σ1) => st.roots.map (·.1)).getD []
 
 /-- The guard's fact at the started context's block entry: a branch's fact
 that the read of the object's state root's version there is not 0. -/
@@ -355,12 +356,13 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
 /-! ## A state in the kernel -/
 
 /-- The first case's source with its started function alone. -/
-def childSource : Source := { firstCaseSource with fns := firstCaseSource.fns.filter (·.name == "wait_until_set") }
+def childSource : Source :=
+  { firstCaseSource with fns := firstCaseSource.fns.filter fun (f : SourceFn) => f.name == "wait_until_set" }
 
 -- The kernel evaluates the started context's code and finds a branch's fact
 -- in the state at its block's entry.
 example : ((stateAt (srcCode firstCaseParams firstCaseStateParams childSource) firstCaseDerives
-    (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun st => st.facts.any (·.source == .branch)) = some true := by
+    (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) = some true := by
   decide +kernel
 
 end FirstCaseStates

@@ -168,7 +168,7 @@ def firstCaseDecl (name : String) : Option Tree :=
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
 def firstCaseParamTys (name : String) : List (String × MT × Bool) :=
-  match (firstCaseDecl name).bind fun d => d.kids.find? (·.prod == "param_list") with
+  match (firstCaseDecl name).bind fun (d : Tree) => d.kids.find? (·.prod == "param_list") with
   | some pl =>
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
@@ -285,14 +285,14 @@ def firstCaseBindings (f : SourceFn) : List (String × MT) :=
     | some s0 =>
       let s := s0.stmt
       if s.prod == "let_stmt" then
-        match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
+        match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
           match firstCaseExprTyIn env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
-        match (s.kids.find? (·.prod == "for_binding")).map fun b => b.kids.filter (·.prod == "atom") with
+        match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
         | some (lo :: _) =>
           match firstCaseAtomTy env lo with
           | some t =>
@@ -319,7 +319,7 @@ def firstCaseExprTy (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
 declarations. -/
 def firstCaseStateParams : SourceStateParams firstCaseStateSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys f.name,
-                    contract := { params := f.params, result := ((firstCaseResult f.name).map (·.1)).getD "",
+                    contract := { params := f.params, result := ((firstCaseResult f.name).map Prod.fst).getD "",
                                   requires := [], ensures := [] },
                     ctx := {} }
   declared := firstCaseDeclared

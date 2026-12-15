@@ -264,11 +264,11 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       (joined.filterMap (·.2.2)).findSome? fun (q, j, es) =>
         if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
     let headers : List (SPos × HeaderInfo) := headerParts.map fun (_, _, qh, _) => qh
-    let arrives := chains.map fun (e, _, _, hdr) =>
+    let arrives : List ((SourcePt × SourcePt) × Arrive) := chains.map fun (e, _, _, hdr) =>
       let h := hdr.bind fun (q, _) => headers.lookup q
       ((e.src, e.dst),
        ({ src := e.src, branch := e.branch, join := joinOf e, header := h,
-          result := e.call.map fun c => c.info.result,
+          result := e.call.map fun (c : SymCall σ) => c.info.result,
           owns := e.owns ++ ((h.map HeaderInfo.owns).getD []) } : Arrive))
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),
@@ -287,16 +287,22 @@ def depsOf {σ : StateSetting} : Into σ SPt → List SPt
   | .invariant p _ _ _ => [p]
 
 /-- The points in an order in which each follows the points its state is
-computed from. -/
+computed from. Each pass places, in the table's order, every point whose
+inputs are placed by then, so a chain in the table's order takes one pass. -/
 def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
   let known := table.map (·.1)
-  let rec go : Nat → List SPt → List SPt → List (SPt × Into σ SPt) → List SPt
-    | 0, _, done, _ => done
-    | n + 1, placed, done, rest =>
-      let (ready, wait) := rest.partition fun (_, i) => (depsOf i).all fun d => placed.contains d || !known.contains d
-      if ready.isEmpty then done
-      else go n (placed ++ ready.map (·.1)) (done ++ ready.map (·.1)) wait
-  go (table.length + 1) [] [] table
+  let pass := fun (placed : List SPt) (rest : List (SPt × Into σ SPt)) =>
+    rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
+      if (depsOf qi.2).all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
+      else (acc.1, qi :: acc.2)) (placed, [])
+  -- `placed` holds the placed points last first.
+  let rec go : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
+    | 0, placed, _ => placed.reverse
+    | n + 1, placed, rest =>
+      let (placed', wait) := pass placed rest
+      if wait.length == rest.length then placed'.reverse
+      else go n placed' wait.reverse
+  go (table.length + 1) [] table
 
 /-- The symbolic code of a source, under the rows' parameters and what the
 parts that type and judge it give. -/

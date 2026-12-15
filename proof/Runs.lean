@@ -609,7 +609,7 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun x => x.branch == truth ()
+          | cands => cands.find? fun (x : Arrive) => x.branch == truth ()
         match chosen with
         | none =>
           (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
