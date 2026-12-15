@@ -102,9 +102,16 @@ the entry stores and the join edges in one pass over the machines,
 `arrivalRecords`, keyed by strand and activation. The runner's state
 monitor (`Runs.lean`) takes from `stepArrivals`, the per-step function
 that `arrivalsOf` is built on, which steps are arrivals, and keeps its own
-entry stores and latest points as it runs, since it observes the one
-strand of the fragment's runs and decides STATE-1 at each arrival in the
-same pass. Fixtures check, against values read by hand from the first
+entry stores and latest points as it runs, since a fragment's run has
+millions of steps and its machines are not kept; it decides STATE-1 at
+each arrival in the same pass, under any state setting. For the first case
+it takes the strand that stepped from the step itself, places a root that
+stands for what a reference refers to by `placesAt` and `referentBinding`,
+and keeps a version with no cases apart from the values of its own in its
+witness, as `witnessOver` does. Over both schedules it decides every
+arrival the library reads from the execution and reports the failure
+positions the independent walk of `FirstCaseStates.lean` reports on each of
+the fixture's wrong codes. Fixtures check, against values read by hand from the first
 case's machines, that `arrivalsOf` gives the same entry stores and the
 same edges at the counted loop's header, both from the machines in their
 run order and from the list as `Execution` holds it, read through
