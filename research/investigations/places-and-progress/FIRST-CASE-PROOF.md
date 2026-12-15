@@ -116,8 +116,8 @@ is the largest part, about 180 ms for each end.
 ## Measurement 3: the order of the arrivals, and the environment as a variable
 
 Two questions, each with its criterion written before the run. The files are
-`ArrivalOrderProbe.lean`, in `proof/Fixtures/` for its run and in
-[first-case-walk](first-case-walk/) after it, and
+[ArrivalOrderProbe.lean](first-case-walk/ArrivalOrderProbe.lean), which was
+in `proof/Fixtures/` for its runs, and
 [EnvVariableProbe.lean](first-case-walk/EnvVariableProbe.lean).
 
 **The order of the arrivals.** `Describes` reads the arrivals of an execution
@@ -194,8 +194,28 @@ type):
   same machines from the start nor those in reverse; from the start they are
   the fixture's points, for both contexts.
 
-The run is repeated with the error mended for the first points, the header's
-edges and the entries.
+The run was repeated with the error mended.
+
+**Result** (commit `469290ce3`, fast workflow run 49492732689). The list is
+`runSched` from the start, which the file's theorem `runSched_start` proves
+an `Execution` for any code and schedule.
+
+| What `arrivalsOf` reads | of the list newest first, as `Describes` gives it | of the same machines from the start |
+| --- | --- | --- |
+| Arrivals | 20 | 21 |
+| First three points | `main[2]` phase 4, `main[2]`, `main[1]` phase 2 | `main[0]`, `main[1]`, `main[1]` phase 2 |
+| Edges the loop header's two arrivals took | none, none | 0, then 1 |
+| Root context's arrivals whose entry is the start's store | 0 of 15 | 15 of 15 |
+| Started context's arrivals whose entry is the store where it first exists | 0 of 5 | 6 of 6 |
+
+The fault holds by the criterion. Read as `Describes` calls it,
+`arrivalsOf` loses one arrival of the started context, begins at the end of
+`main`, gives no arrival its activation's entry and gives the header no
+edge. From the start it gives the fixture's points, the edges and every
+entry. So `FirstCaseFactsWith`, and every statement of part L8 that reads
+`Describes` with `arrivalsOf`, speaks of a mirrored execution until
+`arrivalSteps` reads the list as `Execution` gives it; the fixture's guards
+did not see it because they pass the list from the start.
 
 ## Parts that can start on main's definitions
 
@@ -273,6 +293,11 @@ interface, the walk and what a true walk proves. Four parts follow. None
 reads the acceptance part, the order of `arrivalsOf` or the proposition of
 the facts. What each statement below rests on is a reading of the source
 unless a measurement is named; none is proved yet.
+
+The four parts are the items #1194 (the walk), #1195 (safety), #1196
+(progress) and #1197 (the frame lemma). The first batch was #1192
+(acceptance) and #1193 (the two schedules, merged as PR814, with
+`StepsAppendToTheTrace` proved for any code).
 
 ### The walk (any code; main's definitions only)
 
