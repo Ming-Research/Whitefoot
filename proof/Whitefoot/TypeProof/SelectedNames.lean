@@ -94,7 +94,7 @@ theorem InUnit.look (v : InUnit u sc) {use : NameUse} {t : Target} {cls : DeclCl
     dsimp only at h
     split at h
     · split at h
-      · contradiction
+      · cases h
       · split at h <;> contradiction
     · try dsimp only at h
       split at h
@@ -159,7 +159,7 @@ theorem InUnit.member (v : InUnit u sc) {g : Modules.Generic} {src : NameScope}
           exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, hp⟩)))))
         have ht := v.path hq hr
         apply v.scope _ he
-        cases ref <;> exact ht
+        cases r <;> exact ht
       · contradiction
     · contradiction
   · contradiction
