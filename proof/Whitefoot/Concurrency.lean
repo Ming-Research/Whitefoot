@@ -271,7 +271,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    (m.endedByHost || !(m.ended.any fun h => h.handleList.contains o))
+    !(m.ended.any fun h => h.handleList.contains o)
 
 /-- A callee can decide a fresh cell without a cell in its signature.
 The creating origin alone does not confine a handle in shared state:
