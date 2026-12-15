@@ -215,13 +215,14 @@ theorem overlapCaseKeepsInOrderOneCode : OverlapCaseKeepsInOrderOneCode := by
   intro env
   refine ⟨fun m hr hf hb => ?_, fun m₀ hr₀ hf₀ hb₀ => ?_⟩
   · have hl := overlapCase_final hr hf hb
-    have hterm : terminatesBy env.inOrder 0 = false :=
-      overlapCase_notTerminates hr (by simp [hl.1]) hb
-    obtain ⟨m₀, hr₀, hf₀, ha₀⟩ := overlapCase_ends_normal hterm
+    -- The choice that overlaps nothing keeps the environment's inputs, its
+    -- termination among them.
+    have hterm := overlapCase_notTerminates hr (by simp [hl.1]) hb
+    obtain ⟨m₀, hr₀, hf₀, ha₀⟩ := overlapCase_ends_normal (env := env.inOrder) hterm
     exact ⟨m₀, hr₀, hf₀, endsAlike_alike hl.2.2.1 ha₀⟩
   · have hl := overlapCase_final hr₀ hf₀ hb₀
-    have hterm : terminatesBy env 0 = false := overlapCase_notTerminates hr₀ (by simp [hl.1]) hb₀
-    obtain ⟨m, hr, hf, ha⟩ := overlapCase_ends_normal hterm
+    have hterm := overlapCase_notTerminates hr₀ (by simp [hl.1]) hb₀
+    obtain ⟨m, hr, hf, ha⟩ := overlapCase_ends_normal (env := env) hterm
     exact ⟨m, hr, hf, endsAlike_alike ha hl.2.2.1⟩
 
 theorem overlapCaseHostHistory : OverlapCaseHostHistory := by
