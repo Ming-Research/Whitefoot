@@ -235,3 +235,10 @@ with it. In a build that process could be Lake itself, which then reports no fil
 **6. A 1 GiB reserve leaves too little.** The cgroup killed the hog at 14,677 MiB, and the job ended by itself, but
 the least MemAvailable was 203 MiB, under the criterion's 0.5 GiB. The reserve stays 2 GiB. With it, the least
 MemAvailable seen in this record is 1,139 MiB.
+
+## What was built from this record
+
+Answer (a) of question 2, with no swap and the reserve of 2 GiB, is `.github/proof-check.sh`'s memory limit on each
+stage (item 1206). Its tests are the memory section of `.github/test-proof-check.sh` and the stopped-`lean` cases of
+`.github/proof-summary.pl --self-test`. The hosted runs of the check `proof` on a commit holding both this change and
+the `proof/` of `b09f9b1f4` are named in the item's report.

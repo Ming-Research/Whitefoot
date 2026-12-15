@@ -18,6 +18,13 @@
 # next message, Lake's progress line or a line of another kind are its text.
 # A failed stage with no such error, such as a `lake exe` stage that reports
 # its own message, is shown by the end of its output.
+#
+# A `lean` that the kernel stopped for the stage's memory limit
+# (.github/proof-check.sh) has no such line: Lake names the module in the
+# failed job's line `✖ [N/M] Building MODULE` and says only `error: Lean exited
+# with code 137` after it. That error is shown as `MODULE/PATH.lean: Lean exited
+# with code 137`, and the line proof-check.sh adds to the stage's output, `proof-check:
+# STAGE reached its memory limit of N MiB: ...`, is shown after the errors.
 use strict;
 use warnings;
 use Encode ();
@@ -60,12 +67,13 @@ sub progress {
     return 1 if $line =~ /^(?:real|user|sys) [\d.]+$/;
     return 1 if $line =~ /^\s*[\x{2714}\x{2716}\x{26A0}\x{28FF}]/;
     return 1 if $line =~ /^\s*\[\d+\/\d+\]/;
+    return 1 if $line =~ /^proof-check: \S+ used at most /;
     return 0;
 }
 
 sub errors {
     my (@lines) = @_;
-    my (@found, $current);
+    my (@found, $current, $module);
     my $end = sub {
         push @found, $current if $current && $current->{severity} eq 'error';
         undef $current;
@@ -76,7 +84,19 @@ sub errors {
             my ($before, $file, $row, $column, $after, $text) = ($1, $2, $3, $4, $5, $6);
             $file =~ s{^(?:\./)+}{};
             $current = { severity => $before // $after // 'error', where => "$file:$row:$column", lines => [$text] };
-        } elsif (progress($line) || $line =~ /^(?:error|warning|info|trace): / || $line =~ /^Some required /) {
+        } elsif ($line =~ /^\s*\x{2716} \[\d+\/\d+\] Building (\S+)/) {
+            # The job that failed: the module of the `error: Lean exited` that follows its trace line.
+            $end->();
+            $module = $1;
+        } elsif (defined $module && $line =~ /^error: Lean exited with code (\d+)$/) {
+            my $code = $1;
+            $end->();
+            (my $path = $module) =~ s{\.}{/}g;
+            push @found, { severity => 'error', where => "$path.lean", lines => ["Lean exited with code $code"] };
+        } elsif (progress($line)) {
+            $end->();
+            undef $module;
+        } elsif ($line =~ /^(?:error|warning|info|trace|proof-check): / || $line =~ /^Some required /) {
             $end->();
         } elsif ($current && @{ $current->{lines} } < LINES) {
             push @{ $current->{lines} }, $line;
@@ -129,6 +149,8 @@ sub summary {
             my @new = grep { !$seen{"$_->{where}\n$_->{lines}[0]"}++ } @all;
             push @blocks, [ 'stage', "$label:" ];
             push @blocks, [ 'error', shown($_) ] for @new;
+            # The line proof-check.sh adds to the stage that reached its memory limit.
+            push @blocks, [ 'error', cut_bytes($_, LINE) ] for grep { /^proof-check: \S+ reached its memory limit of / } @lines;
             push @blocks, [ 'note', '  the errors of the stages before' ] unless @new;
         } else {
             push @blocks, [ 'tail', "$label, the end of its output:\n" . tail_of(@lines) ];
@@ -306,7 +328,7 @@ sub self_test {
     $log->($dir, 'proof-runs', $run_lines . "the case stuck at its step 7\nerror: A.lean:1:2: boom\nmore\n" . "proof-check: proof-runs reached its memory limit of 13653 MiB: its processes together needed more, and the kernel stopped the largest of them (1 times)\n");
     $text = $run->($dir);
     $check->('the limit line is not a line of the message before it',
-        scalar($text =~ m{^A\.lean:1:2: boom\n  more\n} && $text !~ /^ +proof-check/m));
+        scalar($text =~ m{^A\.lean:1:2: boom\n  more\n}m &&$text !~ /^ +proof-check/m));
 
     # Many errors: the summary keeps its limit and counts what it leaves out.
     $dir = tempdir(CLEANUP => 1);
