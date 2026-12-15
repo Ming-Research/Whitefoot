@@ -8,6 +8,7 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
+import Whitefoot.RaceByEvents
 import Whitefoot.Grammar
 import Whitefoot.Lexer
 import Whitefoot.Literals
@@ -317,4 +318,7 @@ the walk of every interleaving in `Walk.lean`, which, when the kernel finds it
 true, proves its tests of every execution under every environment.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
+`RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
+sentence, serves part L14's first case: a check of races by events that
+misses none `races` finds, and the race of a prefix of a trace.
 -/
