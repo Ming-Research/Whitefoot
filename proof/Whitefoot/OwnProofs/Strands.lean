@@ -687,22 +687,39 @@ theorem ret_strands {r : Option Owned}
   cases callers with
   | nil =>
     simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact .inl (by simp only [Machine.emit_strands]))
-      | (cases h; exact .inr (.inl ⟨rfl, rfl⟩))
+    split at h
+    · cases h
+    split at h
+    · cases h
+      left
+      simp only [Machine.emit_strands]
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    exact .inr (.inl ⟨rfl, rfl⟩)
   | cons g rest =>
     simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact .inl (by simp only [Machine.emit_strands]))
-      | (cases h; exact .inr (.inr ⟨g, rest, rfl, by
-          rw [setStrand_strands, lifecycleWrite_strands (by assumption)]
-          simp only [Machine.emit_strands] <;> rfl⟩))
-      | (cases h; exact .inr (.inr ⟨g, rest, rfl, by
-          simp only [setStrand_strands, Machine.emit_strands] <;> rfl⟩))
+    split at h
+    · cases h
+    split at h
+    · cases h
+      left
+      simp only [Machine.emit_strands]
+    split at h
+    · cases h
+    split at h
+    · cases h
+    refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
+    split at h
+    · split at h
+      · cases h
+        have hs := lifecycleWrite_strands ‹lifecycleWrite _ _ _ _ _ = .ok _›
+        simp only [setStrand_strands, hs, Machine.emit_strands]
+      · cases h
+    · cases h
+      simp only [setStrand_strands, Machine.emit_strands]
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -811,7 +828,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     · rename_i m₄ h₄
       cases h
       exact pick (by simp only [Machine.emit_strands, joinResults_strands _ _ _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr, hc])
+        reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr])
     · cases h
   · cases h
 
