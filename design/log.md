@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 The state monitor's totals over the fragment are recorded
+
+Nodes: language/soundness-proof
+
+Summary: The Lean runner's state monitor was made generic over the state setting and now runs the first concurrent case. A new decision records that `lake exe runs` keeps the monitor's totals over the fragment's cases as a list read off the unchanged monitor, beside the check that its decided arrivals equal the machine's; the approach of keeping only the arrival check is refused as a rejected line.
+
 ## 2026-12-08 The new checker's invariants run beside the active one
 
 Nodes: compiler/checker/invariants
