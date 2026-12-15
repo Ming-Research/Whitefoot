@@ -280,9 +280,9 @@ abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r 
   storeRootApart st a r = true
 
 /-- The placement premise of an atomic entry, decidable for a given place. -/
-abbrev AtomicPlacement {σ : StateSetting} (_st : State σ) (_a a' : ArrivalAt σ)
+abbrev AtomicPlacement {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ)
     (root : String) (p : Place) : Prop :=
-  a'.place root = some p
+  a'.place root = some p ∧ StoreRootApart st a p.root
 
 /-- L3 types the contents actually observed in the new store. No
 version equality is assumed. -/
