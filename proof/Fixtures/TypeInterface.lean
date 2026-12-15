@@ -974,6 +974,13 @@ example :
     elabTy (scope caller) none caller.site (tyN "B") = .ok (.param 0) :=
   ⟨rfl, rfl⟩
 
+-- The binding still contributes its complete list, here empty.
+set_option maxRecDepth 4096 in
+example : Expands (scope caller) none caller.site [tyN "B"] [] :=
+  .binding _ _ _ (here "B") (.decl bundleModule "B") binding (scope binding)
+    (here "I") [] (scope iface) [] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", iface, rfl, rfl⟩ (.nil _ _ _) rfl rfl (.nil _ _ _)
+
 end GroupArgument
 
 -- A binding of an interface another module publishes still publishes its

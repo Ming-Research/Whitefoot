@@ -747,7 +747,7 @@ the `std` graph binds no package; an accepted program now gives it.
 **Witnesses against `InstancesFinite` as #505 merged it.**
 
 - (a) It did not require a bound unit. When `boundUnit p` fails,
-  `unitModules` is empty (`Declarations.lean` 687), so `Formed` and
+  `Modules.Program.unitModules` in `Declarations.lean` is empty, so `Formed` and
   `PassesFN6` hold vacuously and `Generated` is empty, since `ScopeOf`
   requires a unit module (`TypeProof/Dependencies.lean` 13). But a bundle's
   entry and its calls are found without the unit: `namedEntries` gives
@@ -808,10 +808,10 @@ fields alone, which never leave the unit.
 | Part | Statement | Its prover's premises | Bound unit | Estimate |
 | --- | --- | --- | --- | --- |
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
-| 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
+| 13b | `WrittenUsesFinite` | None. `WrittenUses.lean` covers the written lists using uniqueness of expansion | No bound unit needed. An empty module list gives no scopes. | Proved in #1275 |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | `ExpandedArguments` | taken: an entry is reachable without it while `Generated` is empty | 800 to 1200 lines |
-| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | No bound unit needed. With no unit module the inventory holds only the prelude's and host modules' rows (`Inventory.ofProgram` in `Declarations.lean`). | 400 to 700 lines |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 
 13f takes the finiteness of `Reachable`, of the inferred terms and of
@@ -819,6 +819,35 @@ fields alone, which never leave the unit.
 from `successors_of_view`. 13e reads `ExpandedArguments`' commutation of
 `typePart` with substitution: an owned part of a concrete type is a field
 term substituted by the type's arguments, or a part of an argument.
+
+#### Written uses (#1275)
+
+`TypeProof/WrittenUses.lean` proves `writtenUsesFinite` directly.
+`expands_functional` inducts on a derivation of `Expands`. A written
+list has at most one expanded list, so membership in that list gives
+a finite cover for `ItemAt`, even when a group supplies several items.
+The declaration records, calls, generic positions, members, written
+items and constant sources give the remaining finite indices. Selecting
+the distinct members of each cover gives `FiniteSet`. A signature item
+occurs at the declaration site, including a member read through a group.
+
+At [the witness commit](https://github.com/Ming-Research/Whitefoot/commit/21a523902f56a62d81f897ef622d6ed8eca24a2c)
+the [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49660880129)
+verified two expansions of the same `B` in `Option<B, u8>`. The type
+lookup found the function's type parameter and `Expands.atom` yielded
+`[.typeParam 0]`. The group lookup found the empty binding of a
+zero-member interface and `Expands.binding` yielded `[]`. FN-3 expands
+the group first. Like `Expands.nominal`, `Expands.atom` now requires
+`groupTarget` to return `none` for a name at the head of the item.
+`Fixtures/TypeInterface.lean` checks both lookups and the empty expansion.
+
+The [model probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49663599880/job/152968577552)
+found both lookups in two scopes. In one module `type6Inventory`
+reported TYPE-6 condition 5. With an alias of `pkg::data::B`,
+`type6Inventory` and `moduleStaged` returned empty lists for both
+modules. The module check rejected the alias under MOD-4 because the
+type parameter would shadow it. The uniqueness proof applies to both
+scopes independently of those rejections.
 
 ## Cost of visiting instances
 
