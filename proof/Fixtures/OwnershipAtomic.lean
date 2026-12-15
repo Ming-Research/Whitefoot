@@ -16,7 +16,9 @@ hand in the construct table's order, with the table's binding names
 shares the handle, starts `wait_until_set` with it, runs its own atomic
 statement, joins the started context at the loop body's end and closes the
 body's scope; `wait_until_set` runs its atomic statement, whose guard waits for
-the state to be set, and releases its handle. The loop's header test is a
+the state to be set, and releases its handle. Each assignment's node ends with a
+scope exit that leaves no binding's scope, which releases the value the
+assignment displaced, as chapter 7's bodies release it. The loop's header test is a
 flag, since chapter 7's events have no comparison; the counted binder
 `index` is not written.
 
@@ -73,7 +75,7 @@ def firstMain (handle : String := handleM) : Body T :=
       nd [.handle handle (B cellM)] [4],
       nd [.start 1 [mv (B handle)] (some pendingM)] [5],
       nd [.atomicBegin valueM (B cellM) []] [6],
-      nd [.assign (via valueM) (.leaf (lit (u 1)))] [7],
+      nd [.assign (via valueM) (.leaf (lit (u 1))), .scopeExit []] [7],
       nd [.atomicEnd valueM] [8],
       nd [.scopeExit [[valueM]]] [9],
       nd [.joinOne pendingM] [10],
@@ -88,7 +90,7 @@ def firstWait : Body T :=
   { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], result := some "unit",
     nodes := [
       nd [.atomicBegin valueW (B "cell") [via valueW]] [1],
-      nd [.assign (via valueW) (.leaf (lit (u 2)))] [2],
+      nd [.assign (via valueW) (.leaf (lit (u 2))), .scopeExit []] [2],
       nd [.atomicEnd valueW] [3],
       nd [.scopeExit [[valueW]]] [4],
       nd [.scopeExit [["cell"]]] [5],
@@ -128,7 +130,7 @@ def movedHandle : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.init "g" (.leaf (mv (B "h")))] [3],
-      nd [.assign (via "v") (.leaf (lit (u 1)))] [4],
+      nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
       nd [.scopeExit [["h", "g"]]] [7],
@@ -144,7 +146,7 @@ def atomicA : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "b" (.leaf (lit (boxed (u 1)))), .atomicBegin "v" (B "h") []] [2],
-      nd [.assign (via "v") (.leaf (lit (u 1)))] [3],
+      nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "b"]]] [6],
@@ -267,7 +269,7 @@ def atomicG : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
-      nd [.assign (via "v") (.leaf (lit (u 1)))] [4],
+      nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
       nd [.scopeExit [["h"]]] [7],
