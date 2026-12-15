@@ -389,6 +389,7 @@ def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
   let below : List (Point × TyW × Site) :=
     atSite none d.site (L3.formalTypes d) ++
+    d.members.flatMap (fun mem => atSite none mem.site (L3.signatureTypes mem.sig)) ++
     (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
   whole.flatMap (judge (noPlaceForms inv)) ++ below.flatMap (judge (argumentForms inv))
 

@@ -807,7 +807,10 @@ What the three later parts owe:
 The guards of part 1 are in `proof/Fixtures/Chapter6.lean`: the case
 transcriptions `formalInHeader`, `typeInHeader` and `pagedRunTypeArgument`,
 and the constructed programs after "Interface headers, binding entries and
-type arguments".
+type arguments". On `dc3618d3b`, which holds them with the model before
+part 1, each refusing guard failed and each accepting one held, but for the
+member signature's guard, whose layout did not parse there
+([run 49651382417](https://github.com/Ming-Research/Whitefoot/actions/runs/49651382417)).
 
 ## Cost of visiting instances
 
