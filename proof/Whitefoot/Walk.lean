@@ -1,5 +1,5 @@
 import Whitefoot.Statements
-import Whitefoot.Confluence
+import Whitefoot.FairEnd
 
 /-!
 # The walk of every interleaving, and what a true walk proves
@@ -119,10 +119,7 @@ theorem strand_of_stepBy {m m' : Machine P} {s : StrandId} (h : stepBy c env m s
     ∃ st ∈ m.strands, st.id = s := by
   cases hs : m.strand? s with
   | none =>
-    have hn : stepBy c env m s = none := by
-      unfold stepBy stepStrand
-      cases m.ended <;> simp [hs]
-    rw [hn] at h
+    rw [stepBy_none_of_absent hs] at h
     cases h
   | some st =>
     have hf : m.strands.find? (·.id == s) = some st := hs
@@ -343,7 +340,7 @@ theorem stepStrand_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c 
     rw [← hid]
     exact readsEnv_of_envFree h (List.mem_of_find?_eq_some hf)
 
-theorem filterMap_congr_mem {β γ : Type} {f g : β → Option γ} {l : List β}
+private theorem filterMap_congr_mem {β γ : Type} {f g : β → Option γ} {l : List β}
     (h : ∀ x ∈ l, f x = g x) : l.filterMap f = l.filterMap g := by
   induction l with
   | nil => rfl

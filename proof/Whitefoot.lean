@@ -111,6 +111,7 @@ import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
 import Whitefoot.Determinism
+import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
@@ -176,6 +177,7 @@ import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.FirstCaseSchedules
+import Whitefoot.FirstCaseProgress
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -309,9 +311,10 @@ packages, module verdicts and composition; part L14 chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean`, with the proof of its two
-schedules in `FirstCaseSchedules.lean` and the walk of every interleaving in
-`Walk.lean`, which, when the kernel finds it true, proves its tests of every
-execution under every environment.
+schedules in `FirstCaseSchedules.lean`, `FairEnd.lean`'s facts of where a
+fair execution ends, which its progress reads in `FirstCaseProgress.lean`, and
+the walk of every interleaving in `Walk.lean`, which, when the kernel finds it
+true, proves its tests of every execution under every environment.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
