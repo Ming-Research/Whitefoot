@@ -66,8 +66,8 @@ import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.OwnershipAtomicRealizesProbe
-import Fixtures.OwnershipAtomicRealizesProbeRebound
-import Fixtures.OwnershipAtomicRealizesProbeStatic
+import Fixtures.OwnershipAtomicRealizesProbeDefs
+import Fixtures.OwnershipAtomicRealizesProbeWalk
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
