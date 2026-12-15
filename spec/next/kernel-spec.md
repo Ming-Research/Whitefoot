@@ -1146,7 +1146,8 @@ The rejected conditions:
 4. a binding entry that is unknown, repeated, extra or out of order, in the semantic stage, at that entry;
 5. a member with no binding entry, in the semantic stage, at the binding declaration;
 6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
-7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle.
+7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle;
+8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter.
 
 Rejection: [FN-3] at the failed condition's site, payload the condition, the spelling and the origins, with the payload that the condition names.
 
