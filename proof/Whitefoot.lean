@@ -218,6 +218,12 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.OverlapCaseProof.Choice
+import Whitefoot.PremiseForms
+import Whitefoot.PremiseFormsProof
+import Whitefoot.PremiseWalk
+import Whitefoot.OverlapCasePremisesWalk
+import Whitefoot.OverlapCasePremises
+import Whitefoot.OverlapCaseTrees
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -400,7 +406,13 @@ case under both choices and of its source in order in
 what its executions do proved from them in `OverlapCaseResults.lean`; its
 acceptance, its site, its two controls' refusal and two premises of part L12
 at its code are proved under `OverlapCaseProof/`, those premises for every
-code with sites from a source in `SourceSitesProof.lean`.
+code with sites from a source in `SourceSitesProof.lean`; and part L12's
+premises of each machine on that case: a finite check of each premise in
+`PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a walk of them
+carried to every environment by `PremiseWalk.lean`, the kernel's walks of
+the case with them in `OverlapCasePremisesWalk.lean`, the premises proved in
+`OverlapCasePremises.lean` and the statements that take them applied to the
+case in `OverlapCaseTrees.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
