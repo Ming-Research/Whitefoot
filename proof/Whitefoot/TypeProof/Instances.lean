@@ -13,7 +13,7 @@ before and after typing, and the successors the composition walks.
 
 namespace Kernel
 namespace L3
-open Modules (DeclRef Site Program Params Inst)
+open Modules (DeclRef Site Params Inst)
 
 /-! ## Equality of the instance keys
 
@@ -229,7 +229,7 @@ theorem mem_foldl_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) :
   | y :: l, acc => by
     rw [List.foldl_cons, mem_foldl_dedup x l]
     by_cases h : acc.contains y = true
-    · rw [if_pos h]
+    · simp only [h, ↓reduceIte]
       have hy : y ∈ acc := by simpa using h
       constructor
       · rintro (h1 | h1)
@@ -240,8 +240,8 @@ theorem mem_foldl_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) :
         · rcases List.mem_cons.mp h1 with h2 | h2
           · exact Or.inl (h2 ▸ hy)
           · exact Or.inr h2
-    · rw [if_neg h]
-      simp only [List.mem_append, List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false]
+    · simp only [h, ↓reduceIte]
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false]
       constructor
       · rintro ((h1 | h1) | h1)
         · exact Or.inl h1
@@ -258,7 +258,7 @@ theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) (l : List α) :
   rw [mem_foldl_dedup x l []]
   simp
 
-theorem mem_succsOf {pr : Params} {p : Program} {i j : Inst} :
+theorem mem_succsOf {pr : Params} {p : Modules.Program} {i j : Inst} :
     j ∈ Modules.succsOf pr p i ↔ ∃ site, Modules.CallStep.inst j site ∈ Modules.callsOf pr p i := by
   unfold Modules.succsOf
   rw [mem_dedup, List.mem_filterMap]
@@ -274,7 +274,7 @@ theorem mem_succsOf {pr : Params} {p : Program} {i j : Inst} :
 
 /-- `ViewOf` relates the composition's calls to `Requests` at each
 reachable instance; the successors forget the site and repeats. -/
-theorem successors_of_view {enc : Encoding} {pr : Params} {l3 : L3Params} {p : Program} {r : DeclRef}
+theorem successors_of_view {enc : Encoding} {pr : Params} {l3 : L3Params} {p : Modules.Program} {r : DeclRef}
     (hv : ViewOf enc pr l3 p) (he : Entry pr l3 p r) : Successors enc pr l3 p r := by
   intro i hi j
   have hc := (hv r he i hi).2.2.2.2.2.2.1
@@ -288,7 +288,7 @@ theorem successors_of_view {enc : Encoding} {pr : Params} {l3 : L3Params} {p : P
 
 /-! ## The bound unit before and after typing -/
 
-theorem unitModules_of_not_ok {p : Program} (h : ∀ u, Modules.boundUnit p ≠ .ok u) :
+theorem unitModules_of_not_ok {p : Modules.Program} (h : ∀ u, Modules.boundUnit p ≠ .ok u) :
     p.unitModules = [] := by
   unfold Modules.Program.unitModules
   cases hb : Modules.boundUnit p with
@@ -296,7 +296,7 @@ theorem unitModules_of_not_ok {p : Program} (h : ∀ u, Modules.boundUnit p ≠ 
   | reject r => rfl
   | input w => rfl
 
-theorem typed_records_of_unit_empty (pr : Params) (l3 : L3Params) (p : Program) (h : p.unitModules = []) :
+theorem typed_records_of_unit_empty (pr : Params) (l3 : L3Params) (p : Modules.Program) (h : p.unitModules = []) :
     (p.typed pr l3).records = p.records := by
   unfold Modules.Program.typed
   simp only [h, List.find?_nil]
@@ -309,14 +309,14 @@ theorem typed_records_of_unit_empty (pr : Params) (l3 : L3Params) (p : Program) 
 
 /-- Typing fills the records of the bound unit's modules; with no bound
 unit it fills none, and the program is unchanged. -/
-theorem typed_of_unit_empty (pr : Params) (l3 : L3Params) (p : Program) (h : p.unitModules = []) :
+theorem typed_of_unit_empty (pr : Params) (l3 : L3Params) (p : Modules.Program) (h : p.unitModules = []) :
     p.typed pr l3 = p := by
   have e : p.typed pr l3 = { p with records := (p.typed pr l3).records } := rfl
   rw [e, typed_records_of_unit_empty pr l3 p h]
 
 /-- The module judgments read the typed program's bound unit; the
 statements read the source program's, which then forms too. -/
-theorem typedUnitOk {pr : Params} {l3 : L3Params} {p : Program} {u : Modules.BoundUnit}
+theorem typedUnitOk {pr : Params} {l3 : L3Params} {p : Modules.Program} {u : Modules.BoundUnit}
     (h : Modules.boundUnit (p.typed pr l3) = .ok u) : ∃ u', Modules.boundUnit p = .ok u' := by
   cases hb : Modules.boundUnit p with
   | ok u' => exact ⟨u', rfl⟩
