@@ -1852,7 +1852,22 @@ F3 checks `heldAt` and `frameReads` at both the base and next batch.
 The exchange checks the same two decisions on bindings. `Bump` checks
 the reference's selection and both stores at the call. `ExitView` and
 `OnRoute` check the return reads, the latter with its payload binders.
-All earlier expectations in this file are unchanged.
+
+In `Interfaces`, the checked rewrite of the exchange's length comparison
+succeeds once. That same body holds for the mapped array of length 3 and
+fails when only that array is shortened to length 2. The two examples prove
+`ReadMapAgrees` and its negation respectively. Omitting a mapping is a
+separate check of rewrite failure. The read and branch examples also
+establish `ActOutput` for their coverage witnesses.
+
+[Run 49657154611](https://github.com/Ming-Research/Whitefoot/actions/runs/49657154611/job/152945577752)
+on `9756ef43a` showed that the earlier probes accepted both a transfer
+dropping J1's carried relation and a request with an unmapped name.
+`extendsB` now checks carried inclusion on ordinary transfers, including a
+local invariant after J1. A join input uses `ExtendsWhere` with the selected
+input's condition. For the ordinary names in the exchange,
+`valuesForHolds` requires each requested mapping, the source and target
+frame entries, their types and the actual node contents.
 
 ### Clause formation controls
 
@@ -1881,6 +1896,21 @@ Run 48962819752 on `34e7dcd2d` also failed the guards for
 Run 48963639384 on `29b9043c4` built `UnmappedReferent`, `CapturedName`
 and `EntryValidity` on the earlier model. Run 48964681451 on `48d467b73`
 built these examples and all the corrected guards together.
+
+`LaterIndex` checks the full lists from `owedAtEntry` and `owedReads`.
+In both lists the dereference of the entry parameter precedes the indexed
+read, each exactly once. Both entry obligations come from postcondition 0.
+In the second range's upper bound both reads have the first binder in
+scope. The direct subscript has no binder.
+
+`EqualExtents` also forms two adjacent ranges with a shared endpoint read
+from a parameter holding 1. Writing 0 to the parameter changes its version.
+The checked rewrites still give both lengths as 1 and the first elements as
+3 and 7, at the original physical slots. At the call boundary, for a named
+argument and a temporary alike, the examples derive the required selection
+from `ArgsBind` and `ReturnArgs` and refute each premise for a different
+slot and for reversed slots. Removing only the caller's validity also
+refutes `ArgsBind`. `ReturnArgs` compares the captured contents and types.
 
 ### The symbolic code of a source
 

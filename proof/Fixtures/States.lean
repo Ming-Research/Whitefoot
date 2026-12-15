@@ -849,7 +849,7 @@ def useA : ReadUse := ⟨[], "a", len (n "a"), none⟩
 -- Change only the contents of the mapped array, keeping its name and type.
 def shorter : RelFrame stSetting.toRelSetting :=
   { mappedFrame with roots := mappedFrame.roots.map fun e =>
-      if some e.name == swapReads.name "a" then { e with held := .owned (arrV [1, 2]) } else e }
+      if swapReads.name "a" == some e.name then { e with held := .owned (arrV [1, 2]) } else e }
 
 #guard (statedFailure setting { params := [("a", T.arr u64)] } .requirement lenA).isNone
 #guard decideStated setting pointF lenA
