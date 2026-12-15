@@ -335,6 +335,73 @@ def pairP : StmtW :=
 #guard rejectsBy (typed [stmt (.call (callW (here "take") (cat 805 820) [("x", lit "1" "u32" (cat 810 815))]))
   (cat 800 821)]) "TYPE-5"
 
+/-- `enum E { A(a: u8); B(b: u16); }`, `fn take(x: argTy)` and `main`, which
+binds `e = E::B(b: 1_u16)` and matches it, arm A binding `a` as `v` and arm B
+binding `b` as `w`; arm B passes `w` to `take`. -/
+def sharedArms (w argTy : String) : Program :=
+  constructed
+    [.decl { kind := .enum, name := "E", variants := ["A", "B"], site := cat 10 15,
+             fields := [{ name := "a", ty := tyP "u8", variant := some "A", site := cat 16 18 },
+                        { name := "b", ty := tyP "u16", variant := some "B", site := cat 19 21 }] },
+     unitGeneric "take" [] 300 [] [{ name := "x", ty := tyP argTy }],
+     mainWith
+       [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+           (member := some "B")))) (cat 800 816),
+        stmt (.matchS (.atom (rd "e" (cat 820 821))) [
+          { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 822 830 },
+          { head := .variant "B" [("b", w)] false, inner := 1, site := cat 831 840 }]) (cat 820 841),
+        stmt (.call (callW (here "take") (cat 850 860) [("x", rd w (cat 855 856))])) (cat 850 861) [1]]]
+
+-- An arm's field binder is seen only in its arm's body [TYPE-6 line 1010], so two
+-- arms that bind one spelling bind two fresh binders [TYPE-6 line 1046, GRAM-8
+-- line 440]. Arm B's binder takes its own field's `u16` [TYPE-5 line 938]
+-- whatever arm A's binder is spelled, so `take(x: u16)` admits it and
+-- `take(x: u8)` does not.
+#guard accepted (sharedArms "w" "u16")
+#guard rejectsBy (sharedArms "w" "u8") "TYPE-5"
+#guard accepted (sharedArms "v" "u16")
+#guard rejectsBy (sharedArms "v" "u8") "TYPE-5"
+
+/-! ## The view typing fills
+
+A function's heap requirement reads the types of its parameters and of each
+value its body evaluates, binds or releases, and its closure follows the calls
+its body writes [MOD-17 lines 652-653]. Typing fills both into the view part
+L13 reads (`Program.typed`), so they come from the declaration and its
+statements alone. -/
+
+/-- `fn keep(x: u64) -> r: unit pure` with the statements `body`, and `main`. -/
+def keep (body : List StmtW) : Program :=
+  let sig : Sig := { params := [{ name := "x", ty := tyP "u64" }], results := [{ name := "r", ty := tyP "unit" }],
+                     row := [.lit "pure"] }
+  constructed [.decl (fnView "keep" sig body (cat 100 101)), mainWith []]
+
+def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
+
+-- The parameter's `u64` is among `keep`'s types whether or not its body has a
+-- statement.
+#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) constructedFile
+  "keep").any (·.types.contains u64Ref)
+#guard (derivedDecl (keep []) constructedFile "keep").any (·.types.contains u64Ref)
+
+/-- `fn f() -> r: unit pure` with no statement, and a call written into its
+view. This is the one view of the fixtures that writes `calls`: it checks
+that typing replaces what a view holds with the calls the body writes. -/
+def leftoverCall : Program :=
+  constructed [.decl { kind := .func, name := "f", body := true, site := cat 100 101,
+                       header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
+                       calls := [{ callee := .op .other [], site := cat 102 103 }] },
+               mainWith []]
+
+-- A body with no statement writes no call.
+#guard (derivedDecl leftoverCall constructedFile "f").any (·.calls.isEmpty)
+
+-- `one();` evaluates and releases a `u64`, as `let y = one();` binds one.
+#guard (derivedDecl (typed [stmt (.letE "y" (.call (callW (here "one") (cat 805 810)))) (cat 800 811)])
+  constructedFile "main").any (·.types.contains u64Ref)
+#guard (derivedDecl (typed [stmt (.call (callW (here "one") (cat 805 810))) (cat 800 811)])
+  constructedFile "main").any (·.types.contains u64Ref)
+
 /-! ## FN-3 and FN-5: groups and member calls -/
 
 -- A repeated member of an interface is FN-3's condition 2 [FN-3 line 1142].
