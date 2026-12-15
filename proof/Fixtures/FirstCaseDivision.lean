@@ -1,4 +1,4 @@
-import Whitefoot.FirstCaseDivision
+import Whitefoot.FirstCaseDivisionWalk
 
 /-!
 # Probes of the division variants of the first case
@@ -6,14 +6,18 @@ import Whitefoot.FirstCaseDivision
 `Whitefoot/FirstCaseDivision.lean` builds two variants of the first
 concurrent case whose started context's block sets the shared state to
 `2_u64 / value^`, one keeping the atomic statement's guard and one without
-it, and `Whitefoot/FirstCaseDivisionStuck.lean` proves what one schedule
-does on each. These guards check, natively, what those files take as built:
-each variant's literal bytes are its lines', its literal tree is the one the
-model's judgment derives from those bytes, and its lines differ from the
-first case's only at the lines the variant replaces; chapter 12's views pass
-both variants, as they pass the first case; and the interpreter's execution
-of the guarded variant ends with status 0, its state having been set to 1 by
-the root context and then to 2 / 1 by the started context.
+it; `Whitefoot/FirstCaseDivisionStuck.lean` proves what one schedule does on
+each, and `Whitefoot/FirstCaseDivisionWalk.lean` that no execution of the
+guarded one is stuck. These guards check, natively, what those files take as
+built: each variant's literal bytes are its lines', its literal tree is the
+one the model's judgment derives from those bytes, and its lines differ from
+the first case's only at the lines the variant replaces; chapter 12's views
+pass both variants, as they pass the first case; and the interpreter's
+execution of the guarded variant ends with status 0, its state having been
+set to 1 by the root context and then to 2 / 1 by the started context. They
+also check that the kind of walk the guarded variant's safety rests on sees
+the unguarded variant's stuck division: run on that variant, it is false
+with its stuck test and true with that test left out.
 -/
 
 namespace FirstCaseDivisionProbe
@@ -64,5 +68,15 @@ def lineOf (l : String) : Option Nat := firstCaseLines.findIdx? (· == l)
 #guard match Kernel.run guardedDivisionCode firstCaseEnv 2000 with
   | .ended h _ => h == .owned (exitStatusValue 0)
   | _ => false
+
+-- The walk of every interleaving of the unguarded variant is false with
+-- the stuck test, and true without it: the stuck test alone refuses it,
+-- not the bound and not the test where no strand has a step, which here
+-- every machine passes.
+#guard walk unguardedDivisionCode ({} : Env).unordered (envFree unguardedDivisionCode)
+  (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start unguardedDivisionCode)
+#guard !walk unguardedDivisionCode ({} : Env).unordered
+  (fun m => envFree unguardedDivisionCode m && noneStuck unguardedDivisionCode ({} : Env).unordered m)
+  (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start unguardedDivisionCode)
 
 end FirstCaseDivisionProbe

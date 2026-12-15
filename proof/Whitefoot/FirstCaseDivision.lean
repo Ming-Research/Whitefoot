@@ -15,12 +15,15 @@ leaves a strand that divides by 0 stuck.
 This file states, of the two programs, what their machines do: the
 unguarded variant has a schedule whose started context is stuck at the
 division while the state it holds is 0 (`UnguardedDivisionStuck`, proved in
-`FirstCaseDivisionStuck.lean`); the guarded variant waits at its guard on
-the same schedule (`GuardedDivisionWaitsAtZero`, proved there too); and no
-execution of the guarded variant, in any order of its inputs, has a stuck
-strand, each one that ends ends with status 0, and from every machine it
-reaches one ends (`GuardedDivisionSafe`). Whether the checker accepts either
-variant is chapter 11's judgment, which these statements do not read.
+`FirstCaseDivisionStuck.lean`); on the guarded variant, the started
+context's step that begins its statement on that schedule leaves it waiting
+at its guard while the state is 0 (`GuardedDivisionWaitsAtZero`, proved
+there too); and no execution of the guarded variant, in any order of its
+inputs, has a stuck strand, each one that ends ends with status 0, and from
+every machine it reaches one ends (`GuardedDivisionSafe`, proved by a walk
+of every interleaving in `FirstCaseDivisionWalk.lean`). Whether the checker
+accepts either variant is chapter 11's judgment, which these statements do
+not read.
 
 Each variant is built as the first case is: its lines are the first case's
 with the changed lines replaced, its tree a literal the model's judgment

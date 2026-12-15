@@ -112,6 +112,7 @@ import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
+import Whitefoot.WalkSafe
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -187,6 +188,7 @@ import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -326,10 +328,13 @@ that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 reads in `FirstCaseProgress.lean`, and the walk of every interleaving in
 `Walk.lean`, which, when the kernel finds it true, proves its tests of every
 execution under its environment, and, with every order open and `envFree`
-among its tests, under every environment; and two variants of that program
-whose started context divides by the shared state, with and without its
-atomic statement's guard (`FirstCaseDivision.lean`), whose schedules are
-proved in `FirstCaseDivisionStuck.lean`.
+among its tests, under every environment, with `WalkSafe.lean`'s
+`walk_safe`, which gathers what such a walk proves of stuck strands and ends;
+and two variants of that program whose started context divides by the shared
+state, with and without its atomic statement's guard
+(`FirstCaseDivision.lean`), whose schedules are proved in
+`FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
+`FirstCaseDivisionWalk.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
