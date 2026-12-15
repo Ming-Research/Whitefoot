@@ -335,6 +335,223 @@ def pairP : StmtW :=
 #guard rejectsBy (typed [stmt (.call (callW (here "take") (cat 805 820) [("x", lit "1" "u32" (cat 810 815))]))
   (cat 800 821)]) "TYPE-5"
 
+/-- `enum E { A(a: u8); B(b: u16); }`, `fn take(x: argTy)` and `main`, which
+binds `e = E::B(b: 1_u16)` and matches it, arm A binding `a` as `v` and arm B
+binding `b` as `w`; arm B passes `w` to `take`. -/
+def sharedArms (w argTy : String) : Program :=
+  constructed
+    [.decl { kind := .enum, name := "E", variants := ["A", "B"], site := cat 10 15,
+             fields := [{ name := "a", ty := tyP "u8", variant := some "A", site := cat 16 18 },
+                        { name := "b", ty := tyP "u16", variant := some "B", site := cat 19 21 }] },
+     unitGeneric "take" [] 300 [] [{ name := "x", ty := tyP argTy }],
+     mainWith
+       [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+           (member := some "B")))) (cat 800 816),
+        stmt (.matchS (.atom (rd "e" (cat 820 821))) [
+          { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 822 830 },
+          { head := .variant "B" [("b", w)] false, inner := 1, site := cat 831 840 }]) (cat 820 841),
+        stmt (.call (callW (here "take") (cat 850 860) [("x", rd w (cat 855 856))])) (cat 850 861) [1]]]
+
+-- An arm's field binder is seen only in its arm's body [TYPE-6 line 1010], so two
+-- arms that bind one spelling bind two fresh binders [TYPE-6 line 1046, GRAM-8
+-- line 440]. Arm B's binder takes its own field's `u16` [TYPE-5 line 938]
+-- whatever arm A's binder is spelled, so `take(x: u16)` admits it and
+-- `take(x: u8)` does not.
+#guard accepted (sharedArms "w" "u16")
+#guard rejectsBy (sharedArms "w" "u8") "TYPE-5"
+#guard accepted (sharedArms "v" "u16")
+#guard rejectsBy (sharedArms "v" "u8") "TYPE-5"
+
+/-! ## The view typing fills
+
+A function's heap requirement reads the types of its parameters and of each
+value its body evaluates, binds or releases, and its closure follows the calls
+its body writes [MOD-17 lines 652-653]. Typing fills both into the view part
+L13 reads (`Program.typed`), so they come from the declaration and its
+statements alone. -/
+
+/-- `fn keep(x: u64) -> r: unit pure` with the statements `body`, and `main`. -/
+def keep (body : List StmtW) : Program :=
+  let sig : Sig := { params := [{ name := "x", ty := tyP "u64" }], results := [{ name := "r", ty := tyP "unit" }],
+                     row := [.lit "pure"] }
+  constructed [.decl (fnView "keep" sig body (cat 100 101)), mainWith []]
+
+def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
+
+-- The parameter's `u64` is among `keep`'s types whether or not its body has a
+-- statement.
+#guard (derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)]) constructedFile
+  "keep").any (·.types.contains u64Ref)
+#guard (derivedDecl (keep []) constructedFile "keep").any (·.types.contains u64Ref)
+
+/-- `fn f() -> r: unit pure` with no statement, and a call written into its
+view. This is the one view of the fixtures that writes `calls`: it checks
+that typing replaces what a view holds with the calls the body writes. -/
+def leftoverCall : Program :=
+  constructed [.decl { kind := .func, name := "f", body := true, site := cat 100 101,
+                       header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
+                       calls := [{ callee := .op .other [], site := cat 102 103 }] },
+               mainWith []]
+
+-- A body with no statement writes no call.
+#guard (derivedDecl leftoverCall constructedFile "f").any (·.calls.isEmpty)
+
+-- `one();` evaluates and releases a `u64`, as `let y = one();` binds one.
+#guard (derivedDecl (typed [stmt (.letE "y" (.call (callW (here "one") (cat 805 810)))) (cat 800 811)])
+  constructedFile "main").any (·.types.contains u64Ref)
+#guard (derivedDecl (typed [stmt (.call (callW (here "one") (cat 805 810))) (cat 800 811)])
+  constructedFile "main").any (·.types.contains u64Ref)
+
+/-! ## TYPE-5: binders declared below the body's own block
+
+Each binder below is declared in a block nested in `main`'s body, and a later
+call passes it to a parameter of a fixed type. The binder takes its
+initializer's type [TYPE-5 line 939], an arm's field binder its field's and a
+counted loop's binder `u64` [TYPE-5 line 944]; it is visible where it is read
+[TYPE-6 lines 1009-1011]; and an argument of another type than its
+parameter's is condition 4 [TYPE-5 lines 944, 951]. So each program is
+admitted with the parameter of its binder's type and refused with another. -/
+
+/-- `enum E { A(a: u8); B(b: u16); }`, `struct P { x: u16; }`, `fn two() ->
+(a: u8, b: u16) pure`, `fn t8(x: u8)`, `fn t16(x: u16)`, `fn t64(x: u64)` and
+`main` with `body`. -/
+def nestedBinders (body : List StmtW) : Program :=
+  constructed
+    [.decl { kind := .enum, name := "E", variants := ["A", "B"], site := cat 10 15,
+             fields := [{ name := "a", ty := tyP "u8", variant := some "A", site := cat 16 18 },
+                        { name := "b", ty := tyP "u16", variant := some "B", site := cat 19 21 }] },
+     structOf "P" [("x", tyP "u16")] 30,
+     .decl (fnView "two" { results := [{ name := "a", ty := tyP "u8" }, { name := "b", ty := tyP "u16" }],
+                           row := [.lit "pure"] }
+       [stmt (.ret [.atom (lit "1" "u8" (cat 105 110)), .atom (lit "2" "u16" (cat 112 117))]) (cat 102 118)]
+       (cat 100 101)),
+     unitGeneric "t8" [] 300 [] [{ name := "x", ty := tyP "u8" }],
+     unitGeneric "t16" [] 400 [] [{ name := "x", ty := tyP "u16" }],
+     unitGeneric "t64" [] 500 [] [{ name := "x", ty := tyP "u64" }],
+     mainWith body]
+
+/-- `if 1_u8 == 1_u8 { … } else { … }` at `a`, its blocks `inner` and `other`. -/
+def ifTrue (a inner other : Nat) (scope : List Nat := []) : StmtW :=
+  stmt (.ifS (.infix "==" (lit "1" "u8" (cat a (a + 3))) (lit "1" "u8" (cat (a + 4) (a + 7))) (cat a (a + 7)))
+    inner other) (cat a (a + 8)) scope
+
+/-- `f(x: v);` at `a`, in the block `scope`. -/
+def pass (f v : String) (a : Nat) (scope : List Nat) : StmtW :=
+  stmt (.call (callW (here f) (cat a (a + 5)) [("x", rd v (cat (a + 2) (a + 3)))])) (cat a (a + 6)) scope
+
+/-- `main` binds `e = E::B(b: 1_u16)` and, in an `if`'s then-block, matches
+it: arm A binds `a` as `v` and passes it to `fa`, arm B binds `b` as `v` and
+passes it to `fb`. -/
+def armsBoth (fa fb : String) : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     ifTrue 817 0 1,
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", "v")] false, inner := 1, site := cat 836 843 }]) (cat 826 844) [0],
+     pass fa "v" 845 [0, 0],
+     pass fb "v" 852 [0, 1]]
+
+-- Each arm's `v` is its own fresh binder of its own field's type [TYPE-6
+-- lines 1010, 1046], so arm A's is `u8` and arm B's `u16`, and each is read
+-- in its own arm: neither takes the other's type.
+#guard accepted (armsBoth "t8" "t16")
+#guard rejectsBy (armsBoth "t16" "t16") "TYPE-5"
+#guard rejectsBy (armsBoth "t8" "t8") "TYPE-5"
+
+/-- `main` binds `p = P(x: 1_u16)` and, in an `if`'s then-block, writes
+`let P(x: q) = p;` and passes `q` to `f`. -/
+def destrNested (f : String) : Program :=
+  nestedBinders
+    [stmt (.letE "p" (.call (callW (here "P") (cat 800 815) [("x", lit "1" "u16" (cat 805 810))]))) (cat 800 816),
+     ifTrue 817 0 1,
+     stmt (.letDestr (here "P") [] [("x", "q")] false (place "p" (cat 830 831)) true) (cat 826 832) [0],
+     pass f "q" 833 [0]]
+
+#guard accepted (destrNested "t16")
+#guard rejectsBy (destrNested "t8") "TYPE-5"
+
+/-- In an `if`'s then-block, `for i in 0_u64..1_u64 { f(x: i); }`. -/
+def loopNested (f : String) : Program :=
+  nestedBinders
+    [ifTrue 800 0 1,
+     stmt (.forLoop none "i" (lit "0" "u64" (cat 810 815)) (lit "1" "u64" (cat 816 821)) 0) (cat 809 822) [0],
+     pass f "i" 823 [0, 0]]
+
+#guard accepted (loopNested "t64")
+#guard rejectsBy (loopNested "t8") "TYPE-5"
+
+/-- In an `if`'s then-block, `let (m, n) = two();` and `f(x: n);`. -/
+def listNested (f : String) : Program :=
+  nestedBinders
+    [ifTrue 800 0 1,
+     stmt (.letList ["m", "n"] (callW (here "two") (cat 810 815))) (cat 809 816) [0],
+     pass f "n" 817 [0]]
+
+#guard accepted (listNested "t16")
+#guard rejectsBy (listNested "t8") "TYPE-5"
+
+/-- In an `if`'s then-block, a value initializer binding `v`, whose block
+delivers `1_u16` [GIVE-1 line 426], and `f(x: v);`. -/
+def valueNested (f : String) : Program :=
+  nestedBinders
+    [ifTrue 800 0 1,
+     stmt (.letValue "v" 0) (cat 809 812) [0],
+     stmt (.give (.atom (lit "1" "u16" (cat 814 819)))) (cat 813 820) [0, 0],
+     pass f "v" 821 [0]]
+
+#guard accepted (valueNested "t16")
+#guard rejectsBy (valueNested "t8") "TYPE-5"
+
+/-! ## MOD-17: a call's result released unbound
+
+An expression statement releases its call's results [the `expr_stmt` row,
+line 499], and a function uses the heap on its own when a value its body
+evaluates, binds or releases holds a type whose own storage is on the heap
+[MOD-17 line 653]. The rejection names, of the first introducing component,
+the first function in the breadth-first walk from the entry that uses the
+heap on its own [MOD-17 line 656]. -/
+
+/-- A span of `main.wf`. -/
+def heapAt (a b : Nat) : Site := ⟨rootMain, a, b⟩
+
+/-- `fn wipe() -> result: u8 pure { first; return 0_u8; }`, `fn mk() ->
+result: Option<Box<u8>> pure { let c = wipe(); return None::<Box<u8>>(); }`
+and `main`, which calls `wipe`, under an entry that states `no_heap`: `wipe`
+and `mk` call each other, one component, which `main`'s walk reaches at
+`wipe` first. -/
+def releasesUnbound (first : StmtW) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnView "wipe" u8Sig
+          [first, stmt (.ret [.atom (lit "0" "u8" (heapAt 145 149))]) (heapAt 138 150)] (heapAt 93 123)),
+        .decl (fnView "mk" { results := [{ name := "result", ty := tyN "Option" [tyN "Box" [tyP "u8"]] }],
+                             row := [.lit "pure"] }
+          [stmt (.letE "c" (.call (callW (here "wipe") (heapAt 220 226)))) (heapAt 212 227),
+           stmt (.ret [.call { callW (here "None") (heapAt 237 252) with bare := [tyN "Box" [tyP "u8"]] }])
+             (heapAt 230 253)]
+          (heapAt 160 205)),
+        .decl (mainView
+          [stmt (.letE "code" (.call (callW (here "wipe") (heapAt 300 306)))) (heapAt 290 307),
+           stmt (.ret [.call (callW (here "exit_status") (heapAt 310 341) [("code", rd "code" (heapAt 335 339))])])
+             (heapAt 310 342)]
+          (heapAt 260 288))] }),
+     (rootIface, rootInterface rootIface)]
+
+def mod17Payload (p : Program) : Option (List String) :=
+  match runProbe p with
+  | .reject r => if r.rule == "MOD-17" then some r.payload else none
+  | _ => none
+
+-- `mk();` releases a value of `Option<Box<u8>>`, whose payload is a `Box`, so
+-- `wipe` uses the heap on its own and is named first, as it is when it binds
+-- that value.
+#guard mod17Payload (releasesUnbound (stmt (.call (callW (here "mk") (heapAt 130 134))) (heapAt 130 135))) ==
+  some ["main", "wipe"]
+#guard mod17Payload (releasesUnbound (stmt (.letE "d" (.call (callW (here "mk") (heapAt 130 134))))
+  (heapAt 126 135))) == some ["main", "wipe"]
+
 /-! ## FN-3 and FN-5: groups and member calls -/
 
 -- A repeated member of an interface is FN-3's condition 2 [FN-3 line 1142].

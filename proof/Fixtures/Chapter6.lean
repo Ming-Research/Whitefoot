@@ -1950,7 +1950,7 @@ def valueBlock : Program :=
   | some m, some d =>
     let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
     ((Kernel.typeDecl (Kernel.NameScope.of fixtureParams l3Fixture valueBlock m constructedFile d) inv).2.locals.lookup
-      ("v", some 0)).any fun lt =>
+      ("v", some 0, Kernel.ScopeKey.block [])).any fun lt =>
         match lt.mt with
         | .owned t => some t == Kernel.primTy "u16"
         | _ => false
