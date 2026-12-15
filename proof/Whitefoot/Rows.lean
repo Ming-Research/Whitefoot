@@ -481,7 +481,7 @@ def namesBinding (body : List Tree) (q : SPos) (x binder : String) : Bool :=
     | some s => (ownBases s.stmt).contains x && List.lookup x (scopeIn body [] p []) == some binder
     | none => false
 
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 56f899d4e4d1ff11
 /-- Whether the statement at `q`, or a statement inside it, has an edge that
 leaves the block at `b`: a return; a propagation, whose failure returns
 [ERR-3]; a break or continue of a loop the block lies in, as the rows
@@ -512,7 +512,7 @@ inductive JoinSite where
   | blockEnd
   deriving DecidableEq, Repr
 
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 56f899d4e4d1ff11
 /-- The join site of the starting call bound to `x` by statement `s` of the
 block `ss` at `b`: the beginning of the first later statement of the block
 that names the binding or has an edge leaving the block, and otherwise the
@@ -552,7 +552,7 @@ def startsWhole (body : List Tree) : Bool :=
     | none => false
 
 -- spec GRAM-13 4157197529794437
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 56f899d4e4d1ff11
 /-- Where control goes from index `i` of the block at `b`: the first statement
 to run there; at the end of an ordinary loop's body, its body entry, or the
 loop itself when the body is empty; at the end of a counted loop's body, its
@@ -564,7 +564,8 @@ header of each ordinary loop whose body it starts, and each invariant
 statement it skips, the trailing ones of a block it leaves included. Where
 control arrives at the join site of starting calls of the block, at a
 statement or at the block's end, it goes first to the join point of the
-first of them (phase 5 at its position) [WAIT-3]; `here` is false when those
+first of them (phase 5 at its position), before the edge and the releases
+of a scope exit [WAIT-3]; `here` is false when those
 joins have been made, and a block it climbs to is joined at all the same.
 `fuel` bounds the levels climbed. -/
 def resumeCore (body : List Tree) : Nat → Bool → SPos → Nat → Option Arrival
@@ -1128,7 +1129,8 @@ once and enters the arm `selectArm` gives [GRAM-12]. A starting call
 evaluates its arguments, starts a context at its callee's entry and goes on
 at its statement's successor; a binding statement's is joined at its join
 point (phase 5), which writes the binding, and the site's edge follows
-(phase 6); a function that starts a call as a whole statement joins every
+(phase 6), so at a block's end the join comes before the releases of its
+scope exit; a function that starts a call as a whole statement joins every
 context it started before each return (phase 9) [WAIT-3]. A binding of
 `shared_new` or `shared_share`, as the callee resolves them, creates an
 object or a further handle [EXEC-2]. An atomic statement reads its handle,

@@ -1,6 +1,6 @@
 # The first concurrent case in Lean
 
-[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Schedules](SCHEDULES.md)
+[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Schedules](SCHEDULES.md) · [Prediction](PREDICTION.md)
 
 This record belongs to item #1172. It states, in Lean, what the first
 concurrent program, [bound_context_block_end.wf](../../../tests/programs/bound_context_block_end.wf),
@@ -134,6 +134,12 @@ rows end such an edge outside the model, with its reason, and a fixture
 checks this for a break, a delivery and a return. The first case's blocks
 end only at their ends, so its statement does not need this.
 
+No fixture runs a propagated failure. The stand-in refuses the `outcome`
+parameter that part L6 gives [ERR-3], so the join before a propagation that
+leaves a starting call's block, the joins before a propagated return, and a
+propagation out of an atomic block are read from the rows' code alone. They
+take the same `leavesBlock` and `returnWith` as a return does.
+
 ### Shared definitions the propositions take as given
 
 - **`Fair` is weaker than WAIT-2.** Finding 1 of [SCHEDULES.md](SCHEDULES.md#findings)
@@ -143,14 +149,18 @@ end only at their ends, so its statement does not need this.
   stronger, and the file has no repeated contention: the root's statement
   is the only one that can take effect while the child's guard is false.
   So the claim is still expected to hold (source reading). Correcting
-  `Fair` to WAIT-2's promise is outside this item.
-- **EXEC-7 admits orders no execution follows** (finding 2 of
-  [SCHEDULES.md](SCHEDULES.md#findings)). Both statements over all
-  executions read `env.unordered`, and the reachability witnesses use the
-  empty environment. So no prescribed order enters the first case. Which
-  orders EXEC-7 admits as inputs is outside this item.
-- **What reaching a legal wait means** (finding 3) is not exercised: no
-  statement of the file contends with another for its object.
+  `Fair` to WAIT-2's promise is item #1180's, as
+  [PREDICTION.md](PREDICTION.md#divergences-found) records.
+- **EXEC-7 admitted orders no execution follows** (finding 2 of
+  [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
+  from the execution, and `Env.unordered` carries that sentence. Both
+  statements over all executions read `env.unordered`, and the reachability
+  witnesses use the empty environment. So no prescribed order enters the
+  first case.
+- **What reaching a legal wait means** (finding 3) is now stated by WAIT-2:
+  a strand reaches one at each wait it begins, also one that ends at once.
+  The file does not exercise it: no statement of the file contends with
+  another for its object.
 - **The entry's last return does not check for values left to release.**
   `FirstCaseProgress` requires the object's end of life before the end. The
   machine makes the end of life only when the object's last handle ends.
@@ -162,7 +172,7 @@ end only at their ends, so its statement does not need this.
 
 Item #1173 ran hand-written scripts of the file on the interpreter
 ([SCHEDULES.md](SCHEDULES.md)). Item #1174 derived its behavior from the
-draft alone. This work derives the rows
+draft alone ([PREDICTION.md](PREDICTION.md)). This work derives the rows
 from the source.
 
 | Claim | This work | #1173 | #1174 |
@@ -183,8 +193,10 @@ Two findings of #1174 bear on the language, not on this file:
 - A `spawn`ed call's postcondition reaches its starter before the join. The
   owner chose that it holds only after the join, in #1174's question
   `spawn_facts`.
-- The draft does not list the guard as a fact at the block's entry, and
-  does not say what a statement's binding knows of the state at entry.
+- The draft did not list the guard as a fact at the block's entry, nor say
+  what a statement's binding knows of the state at entry. It now does, by
+  STATE-2's row for an atomic statement and a bullet of STATE-3
+  ([PREDICTION.md](PREDICTION.md#the-drafts-added-sentences-and-their-examples)).
 
 ## Evidence on 2026-12-15
 
