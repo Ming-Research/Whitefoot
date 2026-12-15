@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Strands
 
 /-!
 # The frame invariant of part L4 and its induction

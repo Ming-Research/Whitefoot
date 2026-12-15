@@ -15,8 +15,8 @@ the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run of a program that starts and joins no strand reaches has one strand, in
 the mode that runs rows, each of whose frames is at a point of a node
-(`reached_shape`); `OwnProofs/Strands.lean` gives the shape of every
-strand of any realized run (`reached_strands`). The start's store holds only
+(`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
+every strand of any realized run, `reached_strands`). The start's store holds only
 the named constants' roots, which hold no handle (`storeHandles_start`); that
 no step changes them is `ConstantsKept.lean`'s.
 -/
@@ -192,12 +192,11 @@ theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Pro
   obtain ⟨rels, ends⟩ := r
   cases ctl <;> simp only [Control.concurrent] at hc
   all_goals
-    simp only [Bool.and_eq_true] at h
-    obtain ⟨_, h2⟩ := h
-    split at h2
-    · rename_i heq
-      exact ⟨_, heq, rfl⟩
-    · cases h2
+    cases hl : evs.getLast? with
+    | none => simp [hl] at h
+    | some e =>
+      refine ⟨e, rfl, ?_⟩
+      cases e <;> first | rfl | simp [hl] at h
 
 /-- A defined step that realizes its node, in a program that starts and joins
 no strand, ends with a control a realized step of such a program ends with. -/
@@ -421,112 +420,6 @@ theorem endOfLife_strands {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Opt
     | (cases h; done)
     | (cases h; simp [Machine.emit_strands, Machine.setObj])
 
-/-- A machine whose strands are another's has its shape. -/
-theorem RunShape.of_strands {nodeOf : P → Option (Nat × Nat)} {m m' : Machine P}
-    (h : m'.strands = m.strands) (hs : RunShape nodeOf m) : RunShape nodeOf m' := by
-  obtain ⟨x, hx, hm, hf⟩ := hs
-  exact ⟨x, h.trans hx, hm, hf⟩
-
-/-- Replacing the one strand of a machine by a strand of its identity, in the
-mode that runs rows with its frames at nodes, gives a machine of the shape. -/
-theorem RunShape.setStrand {nodeOf : P → Option (Nat × Nat)} {m : Machine P} {x y : Strand P}
-    (h : m.strands = [x]) (hid : y.id = x.id) (hm : y.mode = .run) (hf : AtNodes nodeOf y.frames) :
-    RunShape nodeOf (m.setStrand y) := by
-  refine ⟨y, ?_, hm, hf⟩
-  simp [Machine.setStrand, h, hid]
-
-/-- A step a strand owes keeps the shape: it replaces the strand by one with
-other steps owed. -/
-theorem shape_pendingStep {nodeOf : P → Option (Nat × Nat)} {m m'' : Machine P} {x st : Strand P}
-    {p : Pending} {e : List Effect} (hsts : m.strands = [x]) (hid : st.id = x.id) (hm : st.mode = .run)
-    (hf : AtNodes nodeOf st.frames) (h : pendingStep m st p = .next m'' e) : RunShape nodeOf m'' := by
-  cases p with
-  | release q walk =>
-    cases hr : release walk m st.id q with
-    | error err => simp [pendingStep, hr] at h
-    | ok res =>
-      obtain ⟨m2, pend⟩ := res
-      simp only [pendingStep, hr] at h
-      cases h
-      exact RunShape.setStrand (by rw [release_strands hr, hsts]) hid hm hf
-  | endOfLife o recv =>
-    cases hr : endOfLife m st.id o recv with
-    | error err => simp [pendingStep, hr] at h
-    | ok res =>
-      obtain ⟨m2, pend⟩ := res
-      simp only [pendingStep, hr] at h
-      cases h
-      exact RunShape.setStrand (by rw [endOfLife_strands hr, hsts]) hid hm hf
-
-/-- A control that goes on at points of nodes keeps the shape: it replaces the
-one strand by one of its identity in the same mode, or ends the execution. -/
-theorem shape_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env} {m m'' : Machine P}
-    {x st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff e : List Effect} (hsts : m.strands = [x]) (hxm : x.mode = .run) (hxf : AtNodes nodeOf x.frames)
-    (hid : st.id = x.id) (hmode : st.mode = .run) (hcallers : AtNodes nodeOf callers)
-    (hgo : ControlGoesOn nodeOf ctl) (h : applyControl env m st f callers ctl accs eff = .next m'' e) :
-    RunShape nodeOf m'' := by
-  have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.id = x.id → y.mode = .run →
-      AtNodes nodeOf y.frames → RunShape nodeOf (m0.setStrand y) :=
-    fun m0 y h0 hy hym hyf => RunShape.setStrand (h0.trans hsts) hy hym hyf
-  have hsame : ∀ m0 : Machine P, m0.strands = m.strands → RunShape nodeOf m0 :=
-    fun m0 h0 => ⟨x, h0.trans hsts, hxm, hxf⟩
-  have hhere : ∀ n : P, (nodeOf n).isSome = true → AtNodes nodeOf ({ f with point := n } :: callers) := by
-    intro n hn g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact hn
-    · exact hcallers g hg
-  cases ctl
-  case goto n =>
-    simp only [applyControl] at h
-    cases h
-    exact hset _ _ rfl hid hmode (hhere n hgo)
-  case call entry args dest resume =>
-    obtain ⟨hen, hre⟩ := hgo
-    simp only [applyControl] at h
-    cases h
-    refine hset _ _ (by simp [Machine.setCounts, Machine.emit_strands]) hid hmode ?_
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact hen
-    · exact hhere resume hre g hg
-  case ret r =>
-    cases callers with
-    | nil =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
-        | (cases h; exact hset _ _ rfl hid hmode (by simp [AtNodes]))
-    | cons g rest =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; refine hset _ _ ?_ hid hmode hcallers; rw [lifecycleWrite_strands (by assumption)]
-           (try simp [Machine.emit_strands]); done)
-        | (cases h; refine hset _ _ ?_ hid hmode hcallers; (try simp [Machine.emit_strands]); done)
-        | (cases h; refine hsame _ ?_; (try simp [Machine.emit_strands]); done)
-  case scopeExit es rs n =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact hset _ _ (by first | simp [Machine.emit_strands] | (split <;> simp [Machine.emit_strands]))
-          hid hmode (hhere n hgo))
-  case create k w v d n =>
-    cases k
-    case shared =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact hset _ _ (by simp only [Machine.setCounts]; rw [create_strands (by assumption)])
-            hid hmode (hhere n hgo))
-    all_goals exact False.elim hgo
-  all_goals exact False.elim hgo
-
 end
 
 /-- A strand's next step, where the execution has not ended, the strand is
@@ -553,71 +446,6 @@ theorem RunShape.strand_eq {P : Type} {m : Machine P} {x st : Strand P} {s : Str
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   rw [hsts] at hmem
   simpa using hmem
-
-/-- Every machine a realized run of a program that starts and joins no strand
-(`Program.sequential`) reaches has one strand, in the mode that runs rows,
-each of whose frames is at a point of a node (`RunShape`): the run starts
-with the entry's one frame at node 0 of the entry function, a step it owes
-keeps them, and a realized row step of such a program ends with a control
-that goes on at points of nodes (`stepRealizes_realizable`,
-`controlMatches_goesOn`), which starts, joins and overlaps no context and
-reaches no host or atomic statement. -/
-theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
-    (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : RunShape nodeOf m := by
-  refine reaches_invariant (RunShape nodeOf) ?_ ?_ hr
-  · have hentry : nodeOf (Code.entry c) = some (0, 0) := by
-      unfold RealizesProgram at hreal
-      exact hreal.2.2.2.2.2.2.2.2.2.2.1
-    refine ⟨_, rfl, rfl, ?_⟩
-    intro g hg
-    simp only [List.mem_singleton] at hg
-    subst hg
-    show (nodeOf (Code.entry c)).isSome = true
-    simp [hentry]
-  · intro m m' s hrm hsh hstep
-    obtain ⟨x, hsts, hxm, hxf⟩ := hsh
-    obtain ⟨m'', e, hss⟩ := stepBy_next hstep
-    have hm' : m' = commit m'' e := by
-      unfold stepBy at hstep
-      simp only [hss] at hstep
-      split at hstep
-      · exact (Option.some.inj hstep).symm
-      · cases hstep
-    subst hm'
-    refine RunShape.of_strands (m := m'') rfl ?_
-    obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-    have hstx := RunShape.strand_eq hsts hs
-    subst hstx
-    cases hp : st.pending with
-    | cons p rest =>
-      rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-      exact shape_pendingStep (st := { st with steps := st.steps + 1, pending := rest }) hsts rfl hxm hxf hss
-    | nil =>
-      rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
-      have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-      unfold rowStep at hss
-      rw [hreach] at hss
-      cases hfr : st.frames with
-      | nil => simp [hfr] at hss
-      | cons f callers =>
-        have hrun : RunningFrame c env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-        cases hex : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-        | stuck why => simp [hfr, hex] at hss
-        | ok store evs ctl =>
-          rw [hex] at hrz
-          obtain ⟨cx, s0, node, _, hacts, _⟩ := stepRealizes_ok hrz
-          unfold stepActs at hacts
-          simp only [Bool.and_eq_true] at hacts
-          have hgo := controlMatches_goesOn (stepRealizes_realizable hseq hrz) hacts.2
-          simp only [hfr, hex] at hss
-          have hcallers : AtNodes nodeOf callers := fun g hg => hxf g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
-          refine shape_applyControl (x := st) (st := { st with frames := f :: callers, steps := st.steps + 1 }) ?_
-            hxm hxf rfl hxm hcallers hgo hss
-          simp only [Machine.noteClaims_strands, Machine.emit_strands, hsts]
 
 /-- The analysis's state on entry to node `j` of function `fn`, read from its
 pass. -/
