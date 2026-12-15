@@ -5149,3 +5149,155 @@ mirror of `StrandsShape` at every machine:
 Confirmed by the `proof` check, which builds the fixtures and runs their
 checks. The walk follows a tree: the fixtures keep each started function, and
 the starter's stretch between a start and its join, to a few steps.
+
+## Realization for several strands (#1223): a further handle and atomic statements
+
+Built by #1223, the second of the three items #1221 split the work into. Each
+line says how it was confirmed.
+
+**The state root before #1223.** `SRoot.state h` named the binding of a
+handle, and every reading of a state-rooted place read that binding again
+(`rootSel`, `resolveAccesses`, `selectionReads`, the fixtures' lowering), so a
+reference to an object's state followed the handle's binding and not the
+object. SHARE-2 says otherwise: an atomic statement reads its handle once, as
+it begins, the handle forms no path, and the root is the statement's binding,
+which leaves scope with the block. Probe: on main's model at `76a2b11d9`, a
+shared handle `h`, `r = &h.state`, then `h` moved into `g`, with the state
+given the type `u64` its creation names; the root frame agrees on entry to the
+node after the formation and not on entry to the node after the move
+(`PROBE2 n2 [(0, true)] n3 [(0, false)] s []`, the `proof` check of the probe
+commit `172660a16`, reverted by `dc47b71d8`). The reference still names the
+object's state, which the move does not touch; the model lost it because it
+read the handle's binding again. The same program on main is accepted by the
+analysis and has the program's form, but not its typing, since an object's
+state had no type (`callsTyped` false; probe commit `3c9c3d890`).
+
+**What the relation now admits.** `Ev` has a further handle (`handle x h`), an
+atomic statement's begin (`atomicBegin x h guard`) and its end
+(`atomicEnd x`). `SRoot.state x` names the statement's binding `x`: the begin
+binds `x` to `⟨.state x, []⟩` as a formation binds, and the root's selection
+reads the reference `x` holds, which the begin's row writes from the handle it
+read (`rootSel`, `Places.lean`; `evStep`, `References.lean`).
+`staticRel.rootIs` ends a reference rooted at the state when `x` leaves scope,
+and the end ends every reference rooted at it, `x` included, by an `.other`
+invalidation: the statement's access ends there, and the object's life may end
+with it where the statement held its last handle [SHARE-3, EXEC-2].
+`TypeCells.state` gives a handle type's state type; `evTyped` asks a
+creation's value to be of it, a further handle's binding to be of the shared
+handle's type and the statement's binding to be declared with the state type,
+`LawfulCells` unchanged. `Body.atomicsFormed` asks no written place to be
+rooted at a state, no event but the begin to bind a statement's binding, and
+the construct table's order: the end alone in its node, each successor the one
+scope exit that ends the binding, which no other node ends
+(`Rows.lean`: phase 7 completes, phase 8's edge ends the binding).
+`controlMatches` admits `.share`, `.atomicBegin` and `.atomicEnd` against
+those events, a share and a begin naming the object the handle they read
+holds, the begin's binding holding the reference to its whole state; the
+begin's write of the binding is a reference record `refBindsMatch` takes
+(`atomicBindMatches`). The guard's reads are steps of the statement in mode
+`atomic`, which the relation leaves to part L12's guard rules, as the steps of
+a strand waiting at a join are left to `OtherStepsAgree`. By the build.
+
+**The frame invariant's type of a state.** `stackRootTy` takes the store and
+types `Root.state o` with the declared type of an atomic binding of a frame of
+the stack that holds `.ref ⟨.state o, []⟩`. A program that runs no atomic
+statement has no such binding, so its types do not depend on the store
+(`stackRootTy_store`), and the one-strand proofs convert between the stores
+they judge in. By the build.
+
+**The shape.** `StrandShape` allows a strand to hold one object, and to wait
+in mode `atomic` at a node whose last event begins a statement, holding
+nothing, going on at a successor. A step in mode `atomic` keeps the strand
+waiting or takes effect: it then holds the object and runs rows at the
+statement's next point (`atomic_strands`). `reached_strands` stays proved for
+every realized run. By the build and the axiom check.
+
+**What stays open.** `ShareStepAgrees`, `AtomicBeginStepAgrees` and
+`AtomicEndStepAgrees` are new open rows, premises of
+`framesAgree_of_obligations`. `OtherStepsAgree` now also speaks of the steps of
+a strand whose statement has begun and not taken effect.
+
+**A starting call's handles.** `RowsKeepHandles` compares the handles a
+row's store holds, with those its control carries, against the handles before
+the row (`Control.carriedHandles`, `OwnStatements.lean`), and #1221 left a
+starting call's arguments out of what a control carries. The first case's
+start of `wait_until_set` moves its handle into the started strand, and the
+walk reported `RowsKeepHandles` at that start (`proof` check of `81880ee4a`);
+`carriedHandles` now counts a starting call's arguments as a call's, and the
+finding is gone (`proof` check of `6c277b281`). No proof read the start's
+case: the count's proofs rule out every control a sequential run does not
+take.
+
+**What the fixtures showed.** `Fixtures/OwnershipAtomic.lean`, with the
+lowering's rows for the three events and `checkWalk` judging a strand whose
+statement has begun and not taken effect by its frames' agreement with the
+state on entry to the begin's node (`FrameAgrees atomic`):
+
+1. The first case, transcribed in the construct table's order with the
+   table's binding names, is accepted, has the program's form and typing,
+   and has no finding on any interleaving, each ending with status 0. The walk
+   meets a machine with a strand waiting at an atomic statement, one with two
+   strands that have not completed and one with a strand holding the object,
+   along more than one interleaving.
+2. The state root's witness, a block that moves its handle into another
+   binding and then writes the state through its binding, is accepted with no
+   finding.
+3. A begin's node that also initializes a binding of a type with release work
+   is refused by `nodeFormed`, and accepted otherwise; the walk's only
+   findings are the waiting strand's (`FrameAgrees atomic`). So a begin
+   stands alone in its node.
+4. An end followed by another event before its binding's scope exit, and the
+   binding's scope exit before the end, are refused by `atomicsFormed`; so is
+   a formation into the statement's binding, and a formation whose place is
+   written rooted at a state.
+5. A lowering whose further handle writes another binding is refused by
+   `stepRealizes` at that node.
+6. A statement's binding declared with another type than the state's, and a
+   creation whose value is not of its handle's state type, are refused by
+   `callsTyped`, and accepted and formed otherwise; without the typing, the
+   walk reports a frame finding.
+7. A reference formed to the state in the block and used after the binding's
+   scope exit is refused by the analysis at the use.
+8. A block that passes its handle to a function that releases it, so that the
+   statement holds the object's last handle and its end ends the object's life
+   before the binding leaves scope, is accepted with no finding. With the
+   end's invalidation dropped (the end then ends no reference), the walk
+   reports the frame's disagreement on entry to the binding's scope exit, the
+   node after the end, and `StaticValidityIsRefValid` of the binding there:
+   the analysis still holds the binding's reference valid while the state it
+   names has been released (`proof` check of the probe commit `321c19a66`,
+   reverted by `a9d564e4e`). So the end's invalidation is what keeps the
+   frame in agreement between the end and the scope exit.
+9. `controlMatches` holds of the further handle, the begin, the end and the
+   binding's scope exit the construct table's rows of the first case end with
+   (`main` at `[1, 0, 0]`, `[1, 0, 2]`, phase 7 and phase 8), against the
+   transcription, and not of the further handle against a body whose further
+   handle binds another name.
+
+**Statements closed on every path.** The form as first written judged the end
+only by the scope exit after it, so two programs met every decidable premise
+of the relation and still had walks that were not clean (`proof` check of
+`e24e5b737`, run 49647975972, `Fixtures/OwnershipAtomicTesting.lean`): an end
+naming a reference variable other than the open statement's binding, after
+which the machine had completed the statement and released the object while
+the analysis held the open statement's binding valid; and a callee that
+returned with its statement begun, after which its caller's statement on the
+object never took effect (no strand has a step). SHARE-3 completes the
+statement whose block ends, SHARE-2 ends the binding's scope on every edge
+that ends the block, and the construct table gives no code for an edge that
+leaves the block before its end (`leavingAtomic`). `Body.atomicsClosed` now
+asks, in one pass in source order, that a begin be reached with no statement
+open, an end with its own statement open, and a return or a transfer with
+none open, and that the edges meeting at a node, forward or back, leave one
+statement open. Both programs are refused by it alone, being accepted and
+typed with walks that are not clean; so are a statement begun inside another,
+an arm that ends the statement joining one that does not, and a backedge that
+leaves a statement open at its loop's head, each refused by its own part of
+the pass; a block with a branch and a loop inside it walks clean.
+
+The transcription's assignments end their node with a scope exit that leaves
+no scope, which releases the value the assignment displaced, as every fixture
+of chapter 7 writes an assignment; without it, `stepRealizes` refuses the
+node, since its control leaves the displaced value's release undone
+(`proof` check of `81880ee4a`). Confirmed by the `proof` check of
+`6c277b281`.
