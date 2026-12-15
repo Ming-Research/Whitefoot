@@ -64,14 +64,17 @@ private def pNested (nested : Bool) : Program :=
 private def pTaggedMain : DeclView :=
   pMain [pCall "f" [tyN "Tag" [tyN "B1"]] 60, pCall "f" [tyN "Tag" [tyN "B2"]] 70]
 
-private def pTagged : Program :=
+private def pTagDecls : List ItemView :=
   let i := ifaceView "I" [{ name := "run", sig := pUnitSig, site := cat 2 5 }] (cat 1 6)
-  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 7 12,
-    header := { generics := [{ name := "I", kind := "interface", group := some (here "I") }] } }
+  let tagHeader : Sig := { generics := [{ name := "I", kind := "interface", group := some (here "I") }] }
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 7 12, header := tagHeader }
   let bind (n h : String) (a : Nat) :=
     bindingView n "I" [] [{ member := "run", fn := here h, site := cat (a + 2) (a + 6) }] (cat a (a + 8))
-  constructed [.decl i, .decl tag, .decl (pUnitFn "h1" 13), .decl (pUnitFn "h2" 18), .decl (bind "B1" "h1" 30),
-    .decl (bind "B2" "h2" 40), .decl (pUnitFn "f" 50 [{ name := "T" }]), .decl pTaggedMain]
+  [.decl i, .decl tag, .decl (pUnitFn "h1" 13), .decl (pUnitFn "h2" 18), .decl (bind "B1" "h1" 30),
+    .decl (bind "B2" "h2" 40)]
+
+private def pTagged : Program :=
+  constructed (pTagDecls ++ [.decl (pUnitFn "f" 50 [{ name := "T" }]), .decl pTaggedMain])
 
 /-- info: "accept" -/
 #guard_msgs in #eval pVerdict (runProbe pTagged)
@@ -177,5 +180,21 @@ private def pEntryCycle : Program :=
 #guard (bindingCycleFaults fixtureParams l3Fixture pEntryCycle bundleModule).isEmpty
 /-- info: "accept" -/
 #guard_msgs in #eval pVerdict (runProbe pEntryCycle)
+
+/-! ## P9: a value of `Tag<B2>` passed where `Tag<B1>` is declared -/
+
+private def pTagMismatch (arg : String) : Program :=
+  let takeTag := fnView "take_tag"
+    { params := [{ name := "x", ty := tyN "Tag" [tyN "B1"] }], results := [{ name := "r", ty := tyP "unit" }],
+      row := [.lit "pure"] }
+    [stmt (.ret [.atom (lit "unit" "" (cat 51 55))]) (cat 51 56)] (cat 50 51)
+  let build := stmt (.letE "t" (.call { callee := here "Tag", bare := [tyN arg], site := cat 60 66 })) (cat 58 67)
+  let pass := stmt (.call (callW (here "take_tag") (cat 68 78) [("x", mv "t" (cat 70 71))])) (cat 68 79)
+  constructed (pTagDecls ++ [.decl takeTag, .decl (pMain [build, pass])])
+
+/-- info: "accept" -/
+#guard_msgs in #eval pVerdict (runProbe (pTagMismatch "B1"))
+/-- info: "accept" -/
+#guard_msgs in #eval pVerdict (runProbe (pTagMismatch "B2"))
 
 end Kernel.Modules.Fixtures

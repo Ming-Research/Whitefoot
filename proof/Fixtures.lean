@@ -50,6 +50,7 @@ import Fixtures.ModuleLocality
 import Fixtures.Chapter6
 import Fixtures.Chapter6Testing
 import Fixtures.TypeInterface
+import Fixtures.ArgumentProbe
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
