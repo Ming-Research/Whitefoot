@@ -142,6 +142,7 @@ import Whitefoot.FirstCaseProof.Refused
 import Whitefoot.FirstCaseProof.Parses
 import Whitefoot.FirstCaseProof.Joins
 import Whitefoot.FirstCaseProof.Mutant
+import Whitefoot.FirstCaseProof.Division
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -323,6 +324,7 @@ import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Segments
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -331,7 +333,8 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
 and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
 types of chapter 6, the type property table, layout ceilings, value equality
-and const items, with its shared proof interface under `TypeProof/`;
+and const items, with its shared proof interface and the proofs of its
+statements under `TypeProof/`;
 part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
@@ -383,7 +386,8 @@ stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
+`FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
+proved in `FirstCaseProof/Division.lean`; and the first case of automatic overlap,
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
