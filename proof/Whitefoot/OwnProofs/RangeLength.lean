@@ -110,21 +110,24 @@ private theorem range_length {refs : List (String × Option Sel)} {p : RPlace Ty
     change formationStep c.tc v st s (.range t lo hi) = some sel at he
     cases s with
     | one q =>
-      cases hd : descriptor st q with
-      | none => simp [formationStep, selStep, hd] at he
-      | some w =>
-        obtain ⟨n, head, cap⟩ := w
-        simp only [formationStep, selStep, hd, Option.map_some, Option.some.injEq] at he
-        subst sel
-        exact ⟨_, _, held_elems hs, by simp [slotPlaces, offsets]⟩
+      simp only [formationStep] at he
+      split at he
+      · cases hd : descriptor st q with
+        | none => simp [selStep, hd] at he
+        | some w =>
+          obtain ⟨n, head, cap⟩ := w
+          simp only [selStep, hd, Option.map_some, Option.some.injEq] at he
+          subst sel
+          exact ⟨_, _, held_elems hs, by simp [slotPlaces, offsets]⟩
+      · contradiction
     | elems q es =>
       by_cases hb : v hi ≤ es.length
-      · simp only [formationStep, ite_eq_left hb, selStep, Option.some.injEq] at he
+      · simp [formationStep, Sel.len?, hb, selStep] at he
         subst sel
         refine ⟨_, _, held_elems hs, ?_⟩
         rw [List.length_take, List.length_drop]
         omega
-      · simp [formationStep, hb] at he
+      · simp [formationStep, Sel.len?, hb] at he
 
 /-- The descriptor used to form a page also supplies the base's
 length at formation, including on a partially filled final page. -/

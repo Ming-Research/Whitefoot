@@ -122,9 +122,6 @@ CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 open
 ReleaseCellCovers L3 open
-SlotMapInjective L3 open
-OffsetsContiguous L3 open
-PageMapInjective L3 open
 CopyDecides L3 open
 DropDecides L3 open
 EqTypeDecides L3 open
@@ -166,10 +163,15 @@ WrittenEdges L3 open
 PartTypesFinite L3 open
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
-ExtentBounds L3 open
 RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
+
+# #1067 TypeProof/Subscripts.lean
+SlotMapInjective L3 proved slotMapInjective
+OffsetsContiguous L3 proved offsetsContiguous
+PageMapInjective L3 proved pageMapInjective
+ExtentBounds L3 proved extentBounds
 
 # #1068 TypeProof/Segments.lean
 SegmentReadback L3 proved segmentReadback
@@ -186,8 +188,12 @@ HeaderSummaryConverges L4 open
 ReleaseTraversalTerminates L4 open
 NodropNeverReleased L4 open
 
-# #1010 OwnProofs/RowSteps.lean, block D, part 2
+# #1010 OwnProofs/RowSteps.lean, block D, part 2: rowEventsAgree_of_obligations
+# gives RowEventsAgreeShared from parts 4 to 6, and RowEventsAgree follows from
+# it and the induction's obligations (rowEventsAgree_of_shared,
+# allAgree_of_reached)
 RowEventsAgree L4 open
+RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
 # #921 OwnProofs/RowEstablished.lean, block D, part 4
@@ -201,8 +207,32 @@ RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
 
-# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b; #1140 (part 5c) proves the premise it takes
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
+# (part 5c4) as a premise
 RowInvalidationSound L4 open
+
+# Block D, part 5c: what a target identity stands for in a frame. #1140 (part
+# 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
+# Part 5c2, OwnProofs/TargetIdentities.lean
+TargetIdentitiesOwn L4 open
+EdgeKeepsSharing L4 open
+StartShares L4 open
+# Part 5c3, OwnProofs/SuffixOverlap.lean
+SuffixJudgmentSound L4 open
+# Part 5c4, OwnProofs/RowShares.lean
+SharedTargetsApart L4 open
+RowKeepsSharing L4 open
+RowCoversApart L4 open
+# Part 5c5, OwnProofs/StepShares.lean
+OwedStepShares L4 open
+GotoStepShares L4 open
+ScopeExitStepShares L4 open
+CreateStepShares L4 open
+CallEntryShares L4 open
+ReturnShares L4 open
+OtherStepsShare L4 open
+StartStepShares L4 open
+JoinStepShares L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
@@ -213,11 +243,11 @@ RowHeldFit L4 open
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
 # OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
-# GotoStepAgrees from RowEventsAgree, EdgeKeepsAgreement and
+# GotoStepAgrees from RowEventsAgreeShared, EdgeKeepsAgreement and
 # SuspendedFramesAgree for each program that starts and joins no strand; of a
 # program that starts or joins a strand it is still to be proved (#1221).
 GotoStepAgrees L4 open
-# #1085 createStepAgrees_of_obligations gives this from RowEventsAgree,
+# #1085 createStepAgrees_of_obligations gives this from RowEventsAgreeShared,
 # SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
 # program that starts and joins no strand; of a program that starts or joins a
 # strand it is still to be proved (#1221).
@@ -530,10 +560,13 @@ FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
-# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block;
+# #1256 proves in FirstCaseProof/Division.lean that each variant's bytes derive its tree
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
 GuardedDivisionSafe L14 proved guardedDivisionSafe
+GuardedDivisionParses L14 proved guardedDivisionParses
+UnguardedDivisionParses L14 proved unguardedDivisionParses
 
 # #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
 # execute a row next, proved in ReadyArrivalsProof.lean
