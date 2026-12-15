@@ -99,13 +99,11 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
       cases hq : u.place with
       | none => exact Or.inl rfl
       | some q =>
-        rw [hq] at hcov
+        simp only [hq] at hcov
         cases hx : S.place k.origin k.site k.index q with
-        | none =>
-          rw [hx] at hcov
-          simp at hcov
+        | none => simp [hx] at hcov
         | some x =>
-          rw [hx] at hcov
+          simp only [hx, Option.any_some] at hcov
           exact Or.inr ⟨q, x, rfl, hx, by simpa using hcov⟩
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
@@ -293,8 +291,8 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
     ∀ o ∈ readFound m st.reach.holding a, SelectsHandle m.store st f (ReadIn (prior ++ [a])) o := by
   intro o ho
   unfold readFound at ho
-  split at ho
-  · rename_i hcond
+  by_cases hcond : (readSourceB st.reach.holding a.place.root && a == { kind := .read, place := a.place }) = true
+  · rw [if_pos hcond] at ho
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
     obtain ⟨hsrc, ha⟩ := hcond
     have hread : ReadIn (prior ++ [a]) a.place := by
@@ -302,25 +300,23 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
       rw [← ha]
       exact List.mem_append_right _ List.mem_cons_self
     cases hget : m.store.get? a.place with
-    | none =>
-      rw [hget] at ho
-      simp at ho
+    | none => simp [hget] at ho
     | some v =>
-      rw [hget] at ho
-      have hov : o ∈ v.handleList := by simpa using ho
+      have hov : o ∈ v.handleList := by simpa [hget] using ho
       cases hr : a.place.root with
       | binding b n => exact .selected hread hloc hget hov (Or.inl ⟨b, n, hr⟩)
       | state t =>
-        simp only [hr] at hsrc
+        simp only [hr, readSourceB] at hsrc
         exact .selected hread hloc hget hov (Or.inr ⟨t, hr, List.contains_iff_mem.mp hsrc⟩)
       | frozen t =>
         unfold handleSourceB at hsb
         simp only [hr, Bool.and_eq_true, List.contains_iff_mem] at hsb
         exact .frozen (SelectsHandle.mono (fun _ hq => List.mem_append_left _ hq) (hseen t hsb.1))
           hread hr hget hov
-      | constant _ => simp [hr] at hsrc
-      | word _ => simp [hr] at hsrc
-  · simp at ho
+      | constant _ => simp [hr, readSourceB] at hsrc
+      | word _ => simp [hr, readSourceB] at hsrc
+  · rw [if_neg hcond] at ho
+    simp at ho
 
 theorem readHandles_sound {m : Machine P} {st : Strand P} {f : Frame P} :
     ∀ (accs prior : List Access) (seen out : List ObjId),
@@ -367,6 +363,7 @@ theorem receivesValue_env {env env' : Env} {m : Machine P} {o : StrandId} {ctl :
   cases ctl with
   | input _ _ => simp [Control.readsInputs] at h
   | hostNow _ _ => simp [Control.readsInputs] at h
+  | create kind _ _ _ _ => cases kind <;> rfl
   | _ => rfl
 
 theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEvent.accesses evs) :
@@ -592,54 +589,55 @@ theorem execRow_of_checkCopyNames {r : StrandReach} (row : Row P) :
     intro s acc s' evs ctl h
     simp only [Row.checkCopyNames] at h
     split at h
-    · simp only [execRow] at h ⊢
-      split at h
-      · rename_i v hd hg
-        simp only [hd, hg]
-        exact ih v h
-      · cases h
+    · revert h
+      simp only [execRow]
+      split
+      · intro h
+        exact ih _ h
+      · intro h
+        cases h
     · simp [execRow] at h
   | consume p k mark ih =>
     intro s acc s' evs ctl h
     simp only [Row.checkCopyNames] at h
     split at h
-    · simp only [execRow] at h ⊢
-      split at h
-      · rename_i v s'' hd hg hput
-        simp only [hd, hg, hput]
-        exact ih v h
-      · cases h
+    · revert h
+      simp only [execRow]
+      split
+      · intro h
+        exact ih _ h
+      · intro h
+        cases h
     · simp [execRow] at h
   | write p v next ih =>
     intro s acc s' evs ctl h
     simp only [Row.checkCopyNames] at h
     split at h
-    · simp only [execRow] at h ⊢
-      split at h
-      · rename_i s'' hd hput
-        simp only [hd, hput]
+    · revert h
+      simp only [execRow]
+      split
+      · intro h
         exact ih h
-      · cases h
+      · intro h
+        cases h
     · simp [execRow] at h
   | claim p update k ih =>
     intro s acc s' evs ctl h
     simp only [Row.checkCopyNames] at h
     split at h
-    · simp only [execRow] at h ⊢
-      split at h
-      · rename_i old hd hg
-        simp only [hd, hg]
-        split at h
-        · rename_i hu
-          simp only [hu]
-          exact ih old h
-        · rename_i new hu
-          split at h
-          · rename_i s'' hput
-            simp only [hu, hput]
-            exact ih old h
-          · cases h
-      · cases h
+    · revert h
+      simp only [execRow]
+      split
+      · split
+        · intro h
+          exact ih _ h
+        · split
+          · intro h
+            exact ih _ h
+          · intro h
+            cases h
+      · intro h
+        cases h
     · simp [execRow] at h
   | outside why =>
     intro s acc s' evs ctl h
@@ -787,26 +785,27 @@ theorem choiceKey_some {c : C} {m : Machine P} {st : Strand P} {k : StrandId × 
       st.frames = f :: callers ∧
         execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next) := by
   unfold choiceKey at h
-  split at h
-  · rename_i hcond
-    simp only [Bool.and_eq_true] at hcond
-    obtain ⟨⟨⟨_, _⟩, hp⟩, hm⟩ := hcond
-    have hmode : st.mode = .run := by
-      revert hm
-      cases st.mode <;> simp
-    refine ⟨hmode, List.isEmpty_iff.mp hp, ?_⟩
-    unfold rowChoiceKey at h
-    cases hf : st.frames with
-    | nil => simp [hf] at h
-    | cons f callers =>
-      simp only [hf] at h
-      cases hr : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-      | stuck _ => simp [hr] at h
-      | ok s' accs ctl =>
-        cases ctl with
-        | overlap members cells next => exact ⟨f, callers, s', accs, members, cells, next, rfl, hr⟩
-        | _ => simp [hr] at h
-  · cases h
+  cases hmode : st.mode with
+  | run =>
+    simp only [hmode, Bool.and_true] at h
+    by_cases hc : (m.ended.isNone && !st.completed && st.pending.isEmpty) = true
+    · rw [if_pos hc] at h
+      simp only [Bool.and_eq_true] at hc
+      refine ⟨rfl, List.isEmpty_iff.mp hc.2, ?_⟩
+      unfold rowChoiceKey at h
+      cases hf : st.frames with
+      | nil => simp [hf] at h
+      | cons f callers =>
+        simp only [hf] at h
+        cases hr : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        | stuck _ => simp [hr] at h
+        | ok s' accs ctl =>
+          cases ctl with
+          | overlap members cells next => exact ⟨f, callers, s', accs, members, cells, next, rfl, hr⟩
+          | _ => simp [hr] at h
+    · rw [if_neg hc] at h
+      cases h
+  | _ => simp [hmode] at h
 
 /-- Under `rootChoosesAt`, only the root strand reads the choice. -/
 theorem rootChoosesAt_key {c : C} {k : StrandId × Nat} {m : Machine P} (h : rootChoosesAt c k m = true)

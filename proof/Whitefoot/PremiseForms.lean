@@ -189,15 +189,19 @@ def handleSourceB (m : Machine P) (seen : List ObjId) (p : Place) : Bool :=
   | .frozen o | .word o => seen.contains o && m.liveRoot o p.root
   | _ => true
 
+/-- Whether a read of a place with root `r` is one a handle may be selected
+by: of a binding, a frozen value or the state of an object the strand holds
+(`holding`). -/
+def readSourceB (holding : List ObjId) : Root → Bool
+  | .binding _ _ | .frozen _ => true
+  | .state o => holding.contains o
+  | _ => false
+
 /-- The handles a read gives its strand: those its place holds, for a read
-the source `ReadIn` names, with no claim and no update mark, of a binding, a
-frozen value or the state of an object the strand holds; none for any other
-access. -/
+the source `ReadIn` names, with no claim and no update mark, of a source
+`readSourceB` admits; none for any other access. -/
 def readFound (m : Machine P) (holding : List ObjId) (a : Access) : List ObjId :=
-  if (match a.place.root with
-      | .binding _ _ | .frozen _ => true
-      | .state o => holding.contains o
-      | _ => false) && a == { kind := .read, place := a.place } then
+  if readSourceB holding a.place.root && a == { kind := .read, place := a.place } then
     ((m.store.get? a.place).map Held.handleList).getD []
   else []
 
