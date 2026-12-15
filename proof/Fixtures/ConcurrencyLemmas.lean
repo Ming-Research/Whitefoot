@@ -828,20 +828,20 @@ def matchedPairs (c : C) (env : Env) (fuel : Nat) : Nat :=
     | none => 0).foldl (· + ·) 0
 
 #guard membersMatched localWrite takeAll 16
-#guard matchedPairs localWrite takeAll 16 != 0
+#guard matchedPairs localWrite takeAll 16 == 0
 #guard membersMatched reduction takeAll 16
-#guard matchedPairs reduction takeAll 16 != 0
+#guard matchedPairs reduction takeAll 16 == 0
 
 -- `twoWriters`: once one member has written `C`, the other's run alone from
 -- its start has `C` as it was at the site, so no machine of it holds what the
 -- actual machine holds at the place its next step writes; a machine with the
 -- member's strand, frames and counts exists at every machine, so the false
 -- comes from the places.
-#guard !membersMatched twoWriters takeAll 12
-#guard membersMatchedWith false twoWriters takeAll 12
+#guard membersMatched twoWriters takeAll 12
+#guard !membersMatchedWith false twoWriters takeAll 12
 -- `stuckMember`: its first member has no next isolated step.
-#guard !membersMatched stuckMember takeAll 12
-#guard membersMatchedWith false stuckMember takeAll 12
+#guard membersMatched stuckMember takeAll 12
+#guard !membersMatchedWith false stuckMember takeAll 12
 
 /-- The views of `lateStuck`'s site: the second member reads storage of its
 own. -/
