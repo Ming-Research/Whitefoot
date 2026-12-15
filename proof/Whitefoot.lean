@@ -346,6 +346,7 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.Calls
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
