@@ -544,8 +544,8 @@ need. -/
 def HandlesCountedIn {P : Type} (m : Machine P) : Prop :=
   ∀ (o : ObjId) (ob : Obj), m.obj? o = some ob → ob.live = true → ob.handles = handlesHeld m o
 
-/-- Every start of the code passes only values: no argument of a starting
-call is a reference [WAIT-3]. -/
+/-- Every start of the code passes only values [WAIT-3].
+`siteCode_startArgsAreValues` proves this for every `SiteCode`. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
   ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (entry : P)
     (args : List (String × Held)) (dest : Option Place) (next : P),
@@ -704,7 +704,8 @@ holding `w₂`, any two values its copy may start from (`Family.Starts`), makes
 the same events, leaves every place apart from the cell the same, and leaves
 the cell as its family says (`Family.Leaves`). It is a fact of the code, not
 of one execution: it runs a member apart from the execution that reaches its
-site. -/
+site. For `SiteCode`, `siteCode_cellsAccumulate` proves this because its
+sites list no cells. -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
       (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
@@ -763,7 +764,9 @@ def Family.Holds (T : Owned → Prop) : Family → Option Held → Prop
 
 /-- Every cell a site lists, at each site the execution reaching `m` passes,
 is of a lawful family at its type's values `T cl.cell` and holds, as the
-strand that reaches the site reaches it, a value of that type (part L3). -/
+strand that reaches the site reaches it, a value of that type (part L3).
+`siteCode_cellsLawfulIn` proves this for every `SiteCode` by the absence
+of listed cells. -/
 def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
