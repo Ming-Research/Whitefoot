@@ -172,13 +172,33 @@ def premises (c : SiteCode) (e : Env) : Bool :=
 -- The kernel must follow the enlarged walk with the original per-machine tests.
 example : premises overlapCaseCode overlapTaken = true := by decide +kernel
 
+def conflictSite : Trial :=
+  ⟨⟨{ params := overlapCaseParams, source := operandReadSource }, overlapCaseSites⟩⟩
+
+def leftIs (n : Int) (m : Machine Point) : Bool :=
+  m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false n))
+
+#guard walk conflictSite ({} : Env).unordered (fun _ => true) (fun _ _ => ())
+    (fun _ m => leftIs 1 m) 20 () (Machine.start conflictSite)
+#guard walk conflictSite overlapTaken.unordered (fun _ => true) (fun _ _ => ())
+    (fun _ m => m.ended.isSome && races m.trace) 20 () (Machine.start conflictSite)
+#guard anyWithin conflictSite overlapTaken.unordered (leftIs 0) 20 (Machine.start conflictSite)
+#guard anyWithin conflictSite overlapTaken.unordered (leftIs 1) 20 (Machine.start conflictSite)
+
 def stallSize (env : Env) : Option Nat :=
-  match closureOf (Trial.mk overlapStallCode) env.unordered (fun _ => true) 50 with
+  match closureOf (Trial.mk overlapStallCode) env.unordered (fun _ => true) 80 with
   | .closed ms => some ms.length
   | _ => none
 
 #guard stallSize {} == some 7
-#guard (stallSize overlapTaken).isSome
+/-- info: some 52 -/
+#guard_msgs in
+#eval stallSize overlapTaken
+
+example : closes (Trial.mk overlapStallCode) overlapTaken.unordered
+    (fun m => checkedAt (Trial.mk overlapStallCode) overlapTaken ([], 0) m &&
+      m.ended.isNone && !(nextMachines (Trial.mk overlapStallCode) overlapTaken.unordered m).isEmpty)
+    52 = true := by decide +kernel
 
 -- A four-step member call, body, callee return and member return.
 #guard (stepsAlong (Trial.mk overlapStallCode) overlapTaken.unordered
@@ -206,7 +226,9 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 
 #guard delayed.sites == [{ fn := "main", first := [3], count := 2 }]
 #guard whileSpinning delayed.base {} (List.replicate 8 []) []
-#guard whileSpinning delayed {} (List.replicate 8 []) [[]]
+#guard whileSpinning delayed {} (List.replicate 8 []) []
+#guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
+#guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
 #guard whileSpinning (Trial.mk delayed) {} (List.replicate 8 []) []
 #guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
