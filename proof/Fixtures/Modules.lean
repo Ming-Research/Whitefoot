@@ -1174,4 +1174,28 @@ def ownFirst : Program :=
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
 
+/-! ## A source bundle has no entry list to replace
+
+MOD-9's entry list is a graph record's; a source bundle has none, its entry
+being its `main` [PROG-3]. Replacing a program's own entries
+(`withEntries`) therefore leaves a bundle's bound unit as it is, also when
+the standard library lies at the empty directory, the bundle's own root
+(`Program.ownRoot`). -/
+
+/-- `stdRowsBundle`'s program, its standard library at the empty
+directory. -/
+def rootStdBundle : Program :=
+  let rows : List (List String × List (List String)) := [(["a"], []), (["b"], [["a"]])]
+  { host := { dirs := [] :: rows.map (·.1), files := ([], "modules.wfg") :: rows.map fun r => (r.1, "module.wfm") },
+    stdRoot := [],
+    graphs := [([], { rows := rows.map fun r =>
+      { path := ⟨.pkg, r.1⟩, deps := r.2.map (fun d => (Path.mk .pkg d, (default : Site))), site := default } })],
+    records := (stdRowsBundle rows).records,
+    main := .bundle [stdBundleFile] }
+
+#guard unitModulesOf (boundUnit rootStdBundle) == [⟨[], []⟩, ⟨[], ["a"]⟩, ⟨[], ["b"]⟩]
+-- An entry list that MOD-9 would refuse in a graph changes nothing.
+#guard unitModulesOf (boundUnit (withEntries rootStdBundle [entryOf "main" ["nowhere", "main"] false])) ==
+  unitModulesOf (boundUnit rootStdBundle)
+
 end Kernel.Modules.Fixtures
