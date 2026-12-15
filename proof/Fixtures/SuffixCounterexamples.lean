@@ -265,4 +265,28 @@ def emptySlice : List (StepR Nat) := [.range 0 0 0]
 #guard (stepsFrom tcA Sym.own storeA singleSlot emptySlice).bind Sel.base? == some baseA
 #guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid emptySlice)
 
+/-! ## Proper ancestry versus equality [REF-2]
+
+The indexed slot is below the slots aggregate. Two field steps reach
+that same slot, so only consumption or release uses the equality case. -/
+
+#guard !mayProperPrefix tcA (holdsIn tcA windowStore)
+  (.cover anchor0 tid sA) (.cover anchor0 tid slotsField)
+
+def firstSlotByFields : List (StepR Nat) := slotsField ++ [.field 0]
+
+#guard (stepsFrom tcA Sym.own windowStore (.one baseA) firstSlotByFields).map Sel.places == some [slotA]
+#guard !mayProperPrefix tcA (holdsIn tcA windowStore)
+  (.cover anchor0 tid firstSlotByFields) (.cover anchor0 tid sA)
+#guard mayPrefixOrSelf tcA (holdsIn tcA windowStore)
+  (.cover anchor0 tid firstSlotByFields) (.cover anchor0 tid sA)
+
+/-! Even at unknown depth, distinct fields after a common referent step
+separate both comparisons [OWN-7]. -/
+
+#guard !mayProperPrefix tcA (holdsIn tcA storeA)
+  (.cover anchor0 tid [.deref, .field 0]) (.cover anchor0 tid [.deref, .field 1])
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA)
+  (.cover anchor0 tid [.deref, .field 0]) (.cover anchor0 tid [.deref, .field 1])
+
 end SuffixCounter
