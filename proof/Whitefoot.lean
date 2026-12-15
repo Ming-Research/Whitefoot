@@ -185,6 +185,7 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
+import Whitefoot.FirstCaseWalk
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
