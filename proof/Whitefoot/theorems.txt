@@ -185,8 +185,8 @@ SegmentReadback L3 proved segmentReadback
 # Part 13a, from LookupExtendsResolve, LookupByRoleOnly and
 # Modules.AcceptedGraphAcyclic
 WrittenCyclesStayInModule L3 open
-# Part 13b, from ExpandedArguments and LookupByRoleOnly
-WrittenUsesFinite L3 open
+# Part 13b, TypeProof/WrittenUses.lean
+WrittenUsesFinite L3 proved writtenUsesFinite
 # Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
 # Part 13d, from ExpandedArguments
