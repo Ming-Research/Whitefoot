@@ -572,7 +572,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let st' := st.bindRef x [.path ⟨.state x, []⟩]
     (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
   | .atomicEnd x =>
-    (st.invalidate c (.other fun _ => false) s!"its atomic statement {x} completed", [])
+    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
 
 /-! ## The pass over a body -/
 
