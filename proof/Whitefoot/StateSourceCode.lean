@@ -15,9 +15,8 @@ computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
 Each edge also says how an arrival over it sets its activation's valuation
-(`Arrive`). It gives the join input, the call's result and each value of
-its own with the root whose place then holds it, marking where a header's
-values begin.
+(`Arrive`): the join input it is, the header it passes, the call's result,
+and each value of its own it makes with the root whose place then holds it.
 -/
 
 namespace Kernel
@@ -68,27 +67,22 @@ def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (Rea
     | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
     | _ => none
 
-/-- A header supplies a version for each written root and, in a counted
-loop, the binder. Each value is paired with the root that holds it. -/
-def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
-  (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
-    (h.counted.toList.map fun b => (b.value, b.root))
-
-/-- An arrival records its source, the branch taken, the join input and the
-result the callee returns. `owns` pairs each other value the edge makes with
-the root that holds it. These include object handles, starting calls' results
-at their joins, atomic statements' states, header versions and counted
-binders. `reads` covers local invariants up to the header and the header's
-own batch. `afterHeader` covers the local invariants that follow it. -/
+/-- How an arrival over an edge sets its activation's valuation: the edge's
+source, which way a branch went, the join input it is, the header it passes,
+the call's result, which the callee's return gives, and each other value of
+its own it makes, a version with no cases among them, with the root whose
+place holds it once the edge is taken: an object's handle, a starting call's
+result at its join, an atomic statement's state, a header's versions and a
+counted loop's binder. `reads` are the local invariants the edge passes and
+the header's batch, read before the header's own values change, and
+`afterHeader` the local invariants that follow the header. -/
 structure Arrive (σ : StateSetting) where
   src : SourcePt
   branch : Option Bool
   join : Option (String × Nat) := none
+  header : Option HeaderInfo := none
   result : Option String := none
   owns : List (String × String) := []
-  /-- The number of entries in `owns` preceding the header's values.
-  With no header all entries are set before `reads`. -/
-  headerStart : Option Nat := none
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
@@ -100,11 +94,7 @@ def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (A
     Option (HeaderInfo × List (ReadSite σ)) → Arrive σ
   | none => a
   | some (h, rest) =>
-    { a with
-      owns := a.owns ++ h.owns
-      headerStart := some a.owns.length
-      reads := a.reads ++ [{ input := last, clauses := h.stated }]
-      afterHeader := rest }
+    { a with header := some h, reads := a.reads ++ [{ input := last, clauses := h.stated }], afterHeader := rest }
 
 /-- The symbolic code of one source: how each point's state arises, each
 header's next-header inputs, the points in an order in which each comes after
@@ -223,6 +213,13 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
     else none
   | none => none
 
+/-- The values of its own a header an arrival passes gives, each with the
+root it is read from in the iteration the arrival begins: each written
+root's header version, and a counted loop's binder. -/
+def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
+  (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
+    (h.counted.toList.map fun b => (b.value, b.root))
+
 /-- The parts of one function's symbolic code. -/
 structure FnCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt) := []
@@ -311,7 +308,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
       let a : Arrive σ :=
         { src := e.src, branch := e.branch, join := joinOf e, reads := localReads vs,
           result := e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns }
+          owns := e.owns ++ ((hr.map fun (h, _) => h.owns).getD []) }
       ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),

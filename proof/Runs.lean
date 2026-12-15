@@ -779,17 +779,14 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
           -- relations on the way are read; the header's own values only after
           -- its batch, read in the state at the end of the incoming edge; and
           -- the join's input once every read on the way is made.
-          let (edgeOwns, headerOwns) := match x.headerStart with
-            | none => (x.owns, [])
-            | some i => (x.owns.take i, x.owns.drop i)
+          let headerOwns := (x.header.map HeaderInfo.owns).getD []
           let w := match x.result with
             | some n => w.setOwn n result
             | none => w
-          let setOwn : Witness → String × String → Witness := fun w (n, r) =>
-            w.set (isBase n) n (heldAt store place r)
-          let w := edgeOwns.foldl setOwn w
+          let w := (x.owns.filter (!headerOwns.contains ·)).foldl (fun w (n, r) =>
+            w.set (isBase n) n (heldAt store place r)) w
           let (cv, w) := checkReads c cv act dst w store entry e.reads
-          let w := headerOwns.foldl setOwn w
+          let w := headerOwns.foldl (fun w (n, r) => w.set (isBase n) n (heldAt store place r)) w
           let (cv, w) := checkReads c cv act dst w store entry e.afterHeader
           let w := match x.join with
             | some (j, i) => w.setTook j i

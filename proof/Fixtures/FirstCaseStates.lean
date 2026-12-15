@@ -217,11 +217,13 @@ def boundAtStart : SrcCode σ1 :=
 /-- Only the first edge into the counted header omits the binder from
 `owns`. The header and the update edge still give the original binder. -/
 def missingBinder : SrcCode σ1 :=
+  let entry := (sp "main" [1], sp "main" [1] 2)
   let root := binderName "index" [1, 0]
-  { firstCaseSym with arrivals := firstCaseSym.arrivals.map fun ((s, d), xs) =>
-      if s == sp "main" [1] && d == sp "main" [1] 2 then
-        ((s, d), xs.map fun (x : Arrive σ1) => { x with owns := x.owns.filter (·.2 != root) })
-      else ((s, d), xs) }
+  let arrivals := firstCaseSym.arrivals.map fun (edge, xs) =>
+    if edge == entry then
+      (edge, xs.map fun (x : Arrive σ1) => { x with owns := x.owns.filter (·.2 != root) })
+    else (edge, xs)
+  { firstCaseSym with arrivals }
 
 /-- Whether some problem of a walk is at a point and says what `what` says. -/
 def foundAt (ps : List String) (at_ what : String) : Bool :=
