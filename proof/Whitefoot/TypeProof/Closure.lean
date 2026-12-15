@@ -34,33 +34,37 @@ structure ClosedWalk (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) (
     (∀ x ∈ vs, (Modules.usesHeapOnOwn pr fuel typed x.1).isSome = true) →
       Modules.noHeapReport pr fuel typed r = heapReport pr fuel typed vs
 
-/-- The bound on a schedule is for a fixed, complete list of callers.
+/-- The function check at a reachable key is independent of the schedule.
+The bound on a schedule is for a fixed, complete list of callers.
 A completed schedule preserves the whole array, including request sites. -/
 def VisitsAt (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) : Prop :=
   let typed := p.typed pr l3
   let checks := entryChecks visit pr l3 p
+  (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+    ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
   ∀ fuel, Modules.closureEnds pr fuel typed r = true →
     let vs := Modules.closure pr fuel typed r
     BreadthFirst (Modules.succsOf pr typed) r vs → ClosureKeys pr l3 p r vs →
-    (∃ n, ∀ more, n ≤ more → (checks.schedule more typed vs).2 = true) ∧
+    (FiniteSet (Needed pr l3 p r) →
+      ∃ n, ∀ more, n ≤ more → (checks.schedule more typed vs).2 = true) ∧
     ((checks.schedule fuel typed vs).2 = true →
       let run := Modules.runEntry pr fuel checks typed r
       (∀ more, fuel ≤ more → checks.schedule more typed vs = checks.schedule fuel typed vs) ∧
-      (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
-        ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
       CheckedNominals pr l3 p r run ∧ CheckedReports pr l3 p run ∧
       ∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
         (run.reports = [] ↔ EntrySuccess enc pr l3 p r))
 
 end L3
 
-/-- Part 2. The finite set and the successors come from FN-6. -/
+/-- Part 2. Successors follow from the view, as in part 13's
+`successors_of_view`. Only existence of an ending fuel needs the finite
+set supplied by FN-6. -/
 def ClosureWalkExact : Prop :=
-  ∀ pr l3 p r, Entry pr l3 p r → FiniteSet (Reachable pr l3 p r) →
+  ∀ pr l3 p r, Entry pr l3 p r →
     (∃ enc, EncodingFaithful enc ∧ ViewOf enc pr l3 p) →
-    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p → Successors enc pr l3 p r) →
     let typed := p.typed pr l3
-    (∃ n, Modules.closureEnds pr n typed r = true) ∧
+    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p → Successors enc pr l3 p r) ∧
+    (FiniteSet (Reachable pr l3 p r) → ∃ n, Modules.closureEnds pr n typed r = true) ∧
     ∀ fuel, Modules.closureEnds pr fuel typed r = true → ClosedWalk pr l3 p r fuel
 
 /-- Part 3 also proves HeapWalkDecides. Even a failing instance can
@@ -76,7 +80,7 @@ def RootWalksDecide : Prop :=
 /-- Part 4 supplies one schedule for all programs and fuels. -/
 def EntryChecksExact : Prop :=
   ∃ visit, ∀ pr l3 sel p u, ModulesPass pr l3 sel p u →
-    ∀ r, Entry pr l3 p r → FiniteSet (Needed pr l3 p r) → VisitsAt visit pr l3 p r
+    ∀ r, Entry pr l3 p r → VisitsAt visit pr l3 p r
 
 /-- Part 5. Replacing the graph entries preserves each run, including
 whether its schedule ended, for any choice of the schedule. -/
@@ -238,8 +242,9 @@ private theorem coverage (heap : HeapWalkDecides) (passed : ModulesPass pr l3 se
   have entry := selected e he
   obtain ⟨finished, scheduled, decided⟩ := (entryWalksEnd_iff pr fuel checks typed e).mp ended
   have walk := closed r entry finished
-  obtain ⟨stable, atKey, nominals, reports, success⟩ :=
-    (visits r entry fuel finished walk.order walk.keys).2 scheduled
+  obtain ⟨atKey, schedule⟩ := visits r entry
+  obtain ⟨stable, nominals, reports, success⟩ :=
+    (schedule fuel finished walk.order walk.keys).2 scheduled
   refine ⟨entry, walk.order, ?_, ?_, walk.report, nominals, reports, success, ?_⟩
   · intro more le
     obtain ⟨ends, functions⟩ := walk.stable more le
@@ -282,7 +287,8 @@ private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 se
   · let r := Modules.entryFunction typed.ownRoot e
     have entry := selected e he
     obtain ⟨a, ended, walk⟩ := closed r entry
-    obtain ⟨b, schedule⟩ := (visits r entry a ended walk.order walk.keys).1
+    obtain ⟨b, schedule⟩ := ((visits r entry).2 a ended walk.order walk.keys).1
+      (finite.2 r entry).2.2.2.1
     obtain ⟨c, answers⟩ := heap_bound roots passed rows finite entry enc faithful view walk.keys
     refine ⟨max a (max b c), fun k hk _ => ?_⟩
     obtain ⟨ha, hbc⟩ := Nat.max_le.mp hk
@@ -299,9 +305,9 @@ private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 se
 
 end L3
 
-/-- The same schedule witnesses existence, coverage and MOD-9. The
-module and FN-6 premises supply the view, successors and both finite
-sets before any instance is inspected. -/
+/-- The same schedule witnesses existence, coverage and MOD-9.
+Only the existence proof needs FN-6's finite sets and the selection
+of the written call targets. -/
 theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWalkDecides)
     (roots : RootWalksDecide) (checks : EntryChecksExact) (independent : AllEntryChecksIndependent)
     (sources : TypedViewSources) (instances : InstancesFinite) : AcceptedClosureEnds := by
@@ -313,20 +319,18 @@ theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWa
   obtain ⟨formed, fn6, _, entries, _⟩ := sources.2.1 pr l3 sel p u passed
   obtain ⟨enc, faithful, views⟩ := sources.2.2
   have view := (views pr l3 sel p u passed).1
-  obtain ⟨finite, succs⟩ := instances pr l3 p formed fn6
   have selected := fun e he => (entries e he).1
-  have successors := fun r hr a ha hv => succs a ha hv r hr
-  have walks := fun r hr => closure pr l3 p r hr (finite.2 r hr).1
-    ⟨enc, faithful, view⟩ (successors r hr)
-  have exactVisits := fun r hr => visits pr l3 sel p u passed r hr (finite.2 r hr).2.2.2.1
+  have walks := fun r hr => closure pr l3 p r hr ⟨enc, faithful, view⟩
+  have exactVisits := visits pr l3 sel p u passed
   constructor
-  · intro rows
+  · intro rows targets
+    have finite := (instances pr l3 p formed fn6 ⟨u, passed.2.1⟩ targets).1
     refine L3.all_end roots passed rows finite enc faithful view selected ?_ exactVisits
     intro r hr
-    obtain ⟨n, hn⟩ := (walks r hr).1
-    exact ⟨n, hn, (walks r hr).2 n hn⟩
+    obtain ⟨n, hn⟩ := (walks r hr).2.1 (finite.2 r hr).1
+    exact ⟨n, hn, (walks r hr).2.2 n hn⟩
   · intro fuel
-    exact L3.coverage heap passed enc faithful view selected successors
-      (fun r hr => (walks r hr).2 fuel) exactVisits supplied
+    exact L3.coverage heap passed enc faithful view selected (fun r hr => (walks r hr).1)
+      (fun r hr => (walks r hr).2.2 fuel) exactVisits supplied
 
 end Kernel

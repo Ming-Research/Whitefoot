@@ -539,6 +539,14 @@ def BoundUnit.recordOrder (u : BoundUnit) : List FileId :=
 /-- A record's ordinal in the bound unit. -/
 def BoundUnit.ordinal (u : BoundUnit) (f : FileId) : Nat := indexOf f u.recordOrder
 
+-- spec MOD-10 97ebfcef20edac51
+/-- The standard library's graph, judged as every package's is when a
+program selects any of its modules: its form, its rows and its entries. -/
+def stdFormation (p : Program) (stds : List ModId) : Formed Unit :=
+  if stds.isEmpty then .ok () else do
+    let _ ← graphFormation p p.stdRoot
+    pure ()
+
 -- spec PROG-1 90ecc68f76a8b377
 -- spec MOD-2 193c8e69773b135f
 -- spec MOD-10 669a466b2d20333b
@@ -546,7 +554,8 @@ def BoundUnit.ordinal (u : BoundUnit) (f : FileId) : Nat := indexOf f u.recordOr
 packages its graphs bind and the standard library modules its packages'
 rows list with their dependencies in the standard library's graph; a source
 bundle its records and the standard library modules they name by a `std`
-path. Modules are ordered by package, then by row, the program's own
+path, the standard library's graph formed once it selects any. Modules
+are ordered by package, then by row, the program's own
 modules first, then its bound packages' and then the selected standard
 library modules in the standard library's row order, so a program record's
 ordinal never depends on what it selects. Each module's records are read
@@ -559,6 +568,7 @@ def boundUnit (p : Program) : Formed BoundUnit :=
     let named := (rs.flatMap fun f => (p.view f).paths).filterMap fun q =>
       if q.root == .std then stdModuleOf p q.comps else none
     let stds := (stdClose p named).map fun c => (⟨p.stdRoot, c⟩ : ModId)
+    stdFormation p stds
     let recs ← stds.mapM fun n => do
       let r ← moduleRecords p n
       pure (n, r)
@@ -569,6 +579,7 @@ def boundUnit (p : Program) : Formed BoundUnit :=
     let listed := w.order.flatMap fun d => (p.graphAt d).rows.flatMap fun r =>
       r.deps.filterMap fun q => if q.1.root == .std then some q.1.comps else none
     let stds := if root == p.stdRoot then [] else (stdClose p listed).map fun c => (⟨p.stdRoot, c⟩ : ModId)
+    stdFormation p stds
     let recs ← (own ++ stds).mapM fun n => do
       let r ← moduleRecords p n
       pure (n, r)

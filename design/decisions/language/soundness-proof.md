@@ -66,12 +66,24 @@ Part L3 has one shared interface, twenty proof pieces under `proof/Whitefoot/Typ
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
 
 ### decision lean-entry-walks-report-unfinished
-The Lean model passes fuel to entry walks separately from judgment parameters, and `check` returns `unfinished` without a verdict when a required walk does not finish.
+The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
 
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
+
+### decision l3-instance-finiteness-is-proved-in-parts
+L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
+- rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.
+
+### decision lean-model-forms-the-standard-librarys-graph
+The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
+- rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
+
+### decision instances-finite-takes-selected-call-targets
+L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
+- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.

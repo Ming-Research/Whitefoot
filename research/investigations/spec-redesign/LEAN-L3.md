@@ -297,7 +297,7 @@ proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
 The table assigns the original statements and additional statements in
-`proof/Whitefoot/theorems.txt`, including the parts of piece 14.
+`proof/Whitefoot/theorems.txt`, including the parts of pieces 13 and 14.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
@@ -313,7 +313,8 @@ The table assigns the original statements and additional statements in
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
-| 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
+| 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
+| 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
@@ -451,8 +452,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `Array<u8, n - 1>` must still give CONST-1. #1059 relates inferred
   types to these full keys before projection. In particular it must
   reconcile the caller's scope in `Typing.lean`'s `placeTy` for named
-  constants with the declaration scope for imported items. #1061 proves
-  finiteness of the inferred terms, their subterms in `Generated` and
+  constants with the declaration scope for imported items. Parts 13c, 13d
+  and 13f of #1061 prove finiteness of the inferred terms, their subterms in `Generated` and
   the `Needed` keys across all functions reachable from one entry.
 - #1062 supplies `NominalVisits` grouped by requesting function in the
   entry's breadth-first order. `entryChecks` passes that schedule and
@@ -500,9 +501,11 @@ The shared statements specify reachability independently of any queue,
 enumeration order or representation of a family of instances. For each
 selected entry the execution closure consists exactly of the entry and
 the instances reached by actual calls after substitution (MOD-17).
-Supplying a function without calling it adds no such call. #1061 proves
-that every successor has a written source and that both reachable sets
-are finite under the existing well-formedness and FN-6 hypotheses.
+Supplying a function without calling it adds no such call. #1061 and its
+parts 13a to 13f prove that every successor has a written source and that
+both reachable sets are finite under the well-formedness and FN-6
+hypotheses, a bound unit and `CallTargetsSelected`
+([Instance finiteness](#instance-finiteness-1061)).
 Restricting expansion later only narrows this domain. The proof needs
 no enumeration of argument combinations and implies no polynomial cost
 bound.
@@ -792,8 +795,18 @@ completed-schedule controls passed. Both `composes` and `check` now use
 walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
-fuel for all selected entries with TYPE-12 rows from `EntryCoverage` at
-each completed fuel. `WalksParts` states correctness for decided answers,
+fuel for all selected entries from `EntryCoverage` at each completed fuel.
+The existence proof uses TYPE-12 rows and the
+[selection of the call targets](#instance-finiteness-1061).
+`ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
+`InstancesFinite` supplies finite sets of reachable functions and needed
+nominals. Only the bounds on their walks require those sets.
+For coverage, part 14.2 takes the statement of `successors_of_view`
+from piece 13, which needs no selection premise. Part 14.4 supplies
+`CheckedAt` on each reachable key independently of scheduling so the
+join can use it even without an eventual completion bound.
+
+`WalksParts` states correctness for decided answers,
 completion at the owned-part count and stability with more fuel.
 `HeapWalkDecides` also needs stability for a decided use on a failed
 instance. In `TypeProof/Sources.lean`, `SuccessfulRoots` supplies
@@ -807,6 +820,103 @@ over the program's named entries. Its hypotheses are the statements of
 parts 14.2–14.5, `TypedViewSources` and `InstancesFinite`. These remain
 proof obligations. The argument gives no numerical bound on expansion
 cost and does not supply the structural restriction studied in #1088.
+
+### Instance finiteness (#1061)
+
+#1061 found four defects of the shared statements and the model, fixed
+them, and divided the rest of the proof into parts 13a to 13f, each a later
+item that takes the others' statements as premises.
+
+**The standard library's graph was never judged.** `boundUnit` selected
+`std` modules without forming the standard library's graph, so two `std`
+modules whose rows name each other could recurse through one another with
+no module's FN-6 judgment seeing the cycle, and generate infinitely many
+instances. MOD-10 judges that graph "by the rules of this chapter as every
+package is". `stdFormation` in `Modules/Graph.lean` now forms it whenever a
+program selects a `std` module, after the program's own graph. The guards at
+the end of `proof/Fixtures/Modules.lean` failed before the fix (MOD-1 for
+rows that name each other and MOD-10 for a `std` graph that binds a package,
+[run 49640294517](https://github.com/Ming-Research/Whitefoot/actions/runs/49640294517))
+and pass after it, with every conformance case's verdict unchanged
+([run 49640290337](https://github.com/Ming-Research/Whitefoot/actions/runs/49640290337)).
+Part L13's `Modules.StdVerdictIndependentOfProgram` takes as a premise that
+the `std` graph binds no package; an accepted program now gives it.
+
+**Witnesses against `InstancesFinite` as #505 merged it.**
+
+- (a) It did not require a bound unit. When `boundUnit p` fails,
+  `unitModules` is empty (`Declarations.lean` 687), so `Formed` and
+  `PassesFN6` hold vacuously and `Generated` is empty, since `ScopeOf`
+  requires a unit module (`TypeProof/Dependencies.lean` 13). But a bundle's
+  entry and its calls are found without the unit: `namedEntries` gives
+  `main` (`Composition.lean` 388) and `definitionOf` reads the records
+  (`Composition.lean` 220). Any call `main` writes breaks the last conjunct
+  of `FiniteInstances`. The statement now takes
+  `∃ u, Modules.boundUnit (p.typed pr l3) = .ok u`, the form `ModulesPass`
+  gives, and `typedUnitOk` gives the raw program's bound unit from it.
+- (b) A bundle selects `std` modules from `RecordView.paths`, its uses,
+  aliases and callees (`Modules/Graph.lean` 518, 568). Before typing a
+  record's `calls` are empty (`View.lean` 563), so a bundle that names
+  `std::x::f` only in a call does not select `std::x`, while the typed
+  program does (`Chapter6.lean` 634). A bundle may name every `std` module
+  (`mayName`, `Modules/Graph.lean` 225), so `main` requests `std::x::f`,
+  whose term `Generated` cannot hold. The probe on `7ffa330ba`, reverted
+  next, showed both selections and `resolveFn`'s target
+  ([run 49640301056](https://github.com/Ming-Research/Whitefoot/actions/runs/49640301056)).
+- (c) A function argument or a binding entry's function is never a path of
+  `paths`, before typing or after, so its module is not selected by it.
+- (d) `stdModuleOf` takes the longest registered prefix
+  (`Modules/Graph.lean` 500): with modules `x` and `x::f` registered,
+  `std::x::f` selects `x::f`, not `x`, which declares `f`. The same probe
+  showed it.
+- (e) A constant a unit declaration reads is resolved in its own record,
+  which `constantSources` finds whether or not its module is selected, and
+  its type may apply a nominal to a function (`Map<SeedKey>`). Inferred
+  from the definitions, with no probe.
+
+`InstancesFinite` takes `L3.CallTargetsSelected`: every function a written
+use of a unit declaration names, by a call, a function argument at any depth
+or a binding entry, or that the type of a constant it reads names, is
+declared in a unit module. Part L13's selection by what a record resolves
+into would give it, and until then the premise is passed up to the join.
+
+**`Regular` did not carry `Formed`.** `PartTypesFinite` reads `Regular`, and
+`WrittenEdges` relates the FN-6 report to the written graph only under
+`Formed`, so `Regular` now asks for `Formed` of the same program.
+
+**The parts.** Part 13a speaks of written arcs, not of `DependencyOf`: a
+cycle of calls through a function argument may cross modules with an
+acyclic module graph (module B's `g` passes B's `h` to module A's `apply`,
+and `h` calls `g`). The argument such a cycle grows is still written in one
+module, by the supplier, and `Generated` closes only over written terms.
+The rank bound is over written arcs: let R(h) count the heads that reach `h`
+along them; an application of `h` in a generated term has argument depth at
+most D·R(h), D the deepest written term, since an arc on a cycle is one
+module's `Arc` (13a), whose arguments `WrittenEdges` admits, and an arc off
+every cycle raises R.
+
+Without `CallTargetsSelected`, `Generated` may grow without bound outside
+the unit: `Inferred.signature` reads any function's signature
+(`boundaryScope` needs no unit module), so two functions of an unselected
+module whose signatures name each other at a larger argument do so
+(inferred). `Regular` has no such premise, so `PartTypesFinite` is joined
+from `FieldGenerated`, the terms the unit's nominals generate through their
+fields alone, which never leave the unit.
+
+| Part | Statement | Its prover's premises | Bound unit | Estimate |
+| --- | --- | --- | --- | --- |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
+| 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
+| 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
+| 13d | `CallsCovered` | `ExpandedArguments` | taken: an entry is reachable without it while `Generated` is empty | 800 to 1200 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
+| 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+
+13f takes the finiteness of `Reachable`, of the inferred terms and of
+`Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
+from `successors_of_view`. 13e reads `ExpandedArguments`' commutation of
+`typePart` with substitution: an owned part of a concrete type is a field
+term substituted by the type's arguments, or a part of an argument.
 
 ## Cost of visiting instances
 
