@@ -10,7 +10,10 @@
 //! empty cache, and then again under other display paths against a cache
 //! that holds only the proof receipts the first check recorded, so that no
 //! module or composition verdict lets the second check skip its analyses.
-//! The second check must run no analysis afresh.
+//! The second check must run no analysis afresh, and in both checks every
+//! entry the case's module graph names must be accepted: a composition the
+//! front end rejects comes back from `entry_verdict` as a verdict, not as an
+//! error, so each verdict's outcome is read.
 //!
 //! What it cannot see is a key that changes only when the unit's dense
 //! numbering changes, since both checks read the same bytes; the compiler's
@@ -75,6 +78,9 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
     check_module_case(&case.id, &root, cache, limits);
 }
 
+/// Checks the module program at `root` and then every entry its graph names,
+/// panicking, with `id`, the entry's name and the rendered diagnostic, on a
+/// check that fails or on an entry that is rejected.
 fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: CompilerLimits) {
     let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
         .unwrap_or_else(|failure| panic!("{id}: {failure:?}"));
@@ -153,6 +159,15 @@ fn coverage(case: &Case, directory: &Path) -> Coverage {
     }
 }
 
+/// A rejected entry fails the coverage check, even after an accepted one.
+///
+/// No accepted case in the corpus names a rejected entry, so the full walk
+/// below cannot show that its entry loop reads each verdict. This builds the
+/// one module program that can: the rejected `STOR-8` case's records under a
+/// graph whose first entry accepts the function that the second, `no_heap`,
+/// entry rejects. It runs one small program through `check_module_case`, the
+/// helper both passes of the walk use, and costs one module check and two
+/// entry compositions.
 #[test]
 #[should_panic(expected = "stor8-neg-entry-closure-allocates: entry small rejected")]
 fn fails_when_a_named_entry_is_rejected() {
