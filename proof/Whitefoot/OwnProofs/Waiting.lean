@@ -194,7 +194,7 @@ any earlier rebinding in this node. No store reached later is consulted. -/
 theorem UpdatePush.selected (u : UpdatePush R) :
     resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
       some (.one u.dest) := by
-  obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2
+  obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
   have run : RunningFrame R.code R.env u.before u.strand u.st u.caller :=
     ⟨u.step.1.2.2.1, (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
   obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run

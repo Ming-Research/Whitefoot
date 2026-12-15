@@ -74,6 +74,8 @@ def rows : List TRow := [
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
+  { name := "Ring<Outer>", elem := some "Outer", window := true, ring := true },
+  { name := "Rings", fields := ["Ring<Outer>", "Ring<Outer>"] },
   { name := "Ticket", drop := false, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
