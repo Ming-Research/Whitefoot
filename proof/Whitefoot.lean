@@ -217,6 +217,7 @@ import Whitefoot.OverlapCaseResults
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
+import Whitefoot.SourceRowsProof
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
 import Whitefoot.PremiseFormsProof
@@ -408,7 +409,9 @@ case under both choices and of its source in order in
 what its executions do proved from them in `OverlapCaseResults.lean`; its
 acceptance, its site, its two controls' refusal and two premises of part L12
 at its code are proved under `OverlapCaseProof/`, those premises for every
-code with sites from a source in `SourceSitesProof.lean`; and part L12's
+code with sites from a source in `SourceSitesProof.lean`. For the same codes
+`SourceRowsProof.lean` proves that starts pass only values and that sites
+list no cells, settling both premises about accumulated cells. Part L12's
 premises of each machine on that case: a finite check of each premise in
 `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a walk of them
 carried to every environment by `PremiseWalk.lean`, the kernel's walks of
