@@ -145,8 +145,8 @@ InstantiationPreservesWellFormed L3 open
 InstancesFinite L3 open
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
-ConstArgInRange L3 open
-ConstArgSymbolicIdentity L3 open
+ConstArgInRange L3 proved constArgInRange
+ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 BinderTypeFunctional L3 open
 AssignStoresOnce L3 open
 TypingFillsView L3 open
@@ -157,7 +157,7 @@ ExpandedArguments L3 open
 HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
-ConstReadback L3 open
+ConstReadback L3 proved constReadback
 ConstArgumentSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open

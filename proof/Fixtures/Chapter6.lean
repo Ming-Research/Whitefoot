@@ -1741,6 +1741,14 @@ def sigParamDecl : DeclView :=
    .named (.program dataMod "Point") [] []].all fun t =>
     ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
 
+-- A type's symbolic const argument, an operation over a const parameter or a
+-- named const, reads back whole, as it does alone (#1057).
+#guard
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints
+  [Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [.op "-" (.param 0) (.lit 1)],
+   Kernel.Ty.prelude "Array" [Kernel.Ty.option (.param 0)] [.named "LIMIT"]].all fun t =>
+    ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
+
 /-! ## Groups expanded at their uses, and the places, writes and deliveries typing gives
 
 Each program below is accepted or refused for one property of chapter 6's
@@ -1959,6 +1967,28 @@ def valueBlock : Program :=
 #guard
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture valueBlock
   Kernel.instanceArgs inv 2 [[.head "Unknown" 0], Kernel.Ty.toTyRef 0 Kernel.Ty.u64] == none
+
+-- A const actual of an operation reads back, alone and nested in a type
+-- actual, and an actual followed by tokens it does not read gives no actuals
+-- (#1057).
+#guard
+  let a := Kernel.CArg.op "-" (.lit 2) (.lit 1)
+  Kernel.instanceArgs (Kernel.Inventory.of []) 0 [a.toTyRef 0] == some ([], [a])
+#guard
+  let t := Kernel.Ty.prelude "Array" [Kernel.Ty.u8] [.op "-" (.lit 2) (.lit 1)]
+  Kernel.instanceArgs (Kernel.Inventory.of []) 1 [t.toTyRef 0] == some ([t], [])
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 1 [[.param 0, .param 0]] == none
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 0 [[.const 1, .const 2]] == none
+
+-- The type and const groups each retain their order. A trailing token in
+-- the second argument of either group invalidates the whole instance.
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0], [.const 3], [.const 5]] ==
+  some ([Kernel.Ty.u8, Kernel.Ty.u64], [.lit 3, .lit 5])
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0, .const 9], [.const 3], [.const 5]] == none
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0], [.const 3], [.const 5, .const 9]] == none
 
 
 /-! ## CONST-1: a named const at the value CONST-2 gives it

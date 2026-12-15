@@ -66,7 +66,8 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 - rejected: an agent proposed proving all of L2's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes one piece at a time, and keeps one work open while other works change the files it changes.
 
 ### decision l3-proofs-share-statements-before-composition
-Part L3 has one shared interface, twenty proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, and one composition.
+Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, and one composition.
+- replaced: piece 9's four const argument proofs and the instance reader repair as one item was on main; the architect changed it for the owner, because pieces 2 and 14 would have to wait for the longest proof or work against definitions about to change.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
 
 ### decision lean-entry-walks-report-unfinished
