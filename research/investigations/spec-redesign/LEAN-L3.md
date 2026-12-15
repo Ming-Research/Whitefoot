@@ -297,7 +297,13 @@ proofs of finiteness and coverage can proceed independently of that
 boundary. Only #1043 applies the proofs to one another.
 
 The table assigns the 41 original statements and 17 additional statements
-registered as open in `proof/Whitefoot/theorems.txt`.
+registered as open in `proof/Whitefoot/theorems.txt`, and the five
+statements of piece 11's parts 3 to 7, which `TypeProof/Sources.lean`
+states. Piece 11 is proved in seven parts, each an item: the rows of #1059
+and #1267 to #1272. A premise that a part's own research adds is another
+piece's or part's statement, recorded in the part's row. Of piece 13's
+statements, `Formed` and `ViewOf` are hypotheses, so its row names piece 11
+as a whole.
 
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
@@ -311,11 +317,17 @@ registered as open in `proof/Whitefoot/theorems.txt`.
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
 | 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback`, `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
-| 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
+| 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
+| 11 #1267 | `TypingState.lean` | Part 2: `NoReferenceStored` and `BinderTypeFunctional` | None |
+| 11 #1268 | `EntryViews.lean` | Part 3: `TypedViewsEntryFree`, typing's view and inventory under a changed entry list | None |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
+| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
+| 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
+| 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
-| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, including `EntryChecksIndependent`, exact per-instance coverage, termination and stable results at the actual consumers, and `HeapWalkDecides` | 2, 3, 9, 11, 13 |
-| 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 11, 12 |
+| 14 #1062 | `Closure.lean` | `AcceptedClosureEnds`, including `EntryChecksIndependent`, exact per-instance coverage, termination and stable results at the actual consumers, and `HeapWalkDecides` | 2, 3, 9, 13, and of 11 `TypedViewsEntryFree` (#1268) |
+| 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
@@ -334,9 +346,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
 
 - `Domains.lean` separates the declaration, application, scope and
   storage conditions. `InventorySources` supplies unique lookup from
-  the selected module verdicts. `TypedViewSources` supplies `Formed`,
-  `PassesFN6` and `ScopeTypes` and gives `SuccessfulRoots` after
-  `EntrySuccess` for the whole selected entry. The capability and placement
+  the selected module verdicts. `TypedViewSources` supplies `Formed` and
+  `PassesFN6` (#1269) and `ScopeTypes` (#1270), and gives `SuccessfulRoots`
+  (#1272) after `EntrySuccess` for the whole selected entry. The capability and placement
   decisions can still reject an argument. Layout existence requires a concrete
   storage demand with no cycle below it. For TYPE-2 #1064 follows a
   prefix to a returning instance. Only the cycle contributes candidates
@@ -393,8 +405,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- #1059 supplies `InitializersResolved` and `ArgumentNamesResolved` through
-  `TypedViewSources`, including qualified paths checked by MOD-5. #1050
+- #1269 supplies `InitializersResolved` and `ArgumentNamesResolved` through
+  `ModuleVerdictSources`' `Formed`, including qualified paths checked by MOD-5. #1050
   proves `BindingApplication` and `InitializerChecks` in `ApplicationChecks`.
   A binding checks the ordered expanded kinds against the interface
   header even without members (FN-3 condition 3). Each entry checks its
@@ -418,18 +430,19 @@ The shared files imported by `Interface.lean` divide the remaining work.
   within it. A separately recorded application head occupies offset zero.
   Record projection supplies the argument, operand, operator and concrete
   instantiation spans wherever they differ from the enclosing span.
-  #1059 preserves them through typing and supplies scoped elaboration
-  through `ScopeTypes`. #1062 proves `CheckedConsts` and `ReportedAt` in
+  Typing keeps them, since it fills only a view's calls, types and written
+  types (`typedDecl`), and #1270 supplies scoped elaboration through
+  `ScopeTypes`. #1062 proves `CheckedConsts` and `ReportedAt` in
   `Execution.lean` for functions and nominals. A member uses the interface
   scope and the const values selected by FN-3 forwarding. An instance
   fault keeps its template location and the separate MOD-8 request.
   #1043 supplies these results to the actual checks.
-- `Sources.lean` gives #1051's `withRows` projection and #1059's
+- `Sources.lean` gives #1051's `withRows` projection and #1271's
   `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
   implementation record even when the interface supplies the inventory
   entry. It also supplies MOD-15 correspondence. For an empty root
   vector, PROG-3 requires an ordinary invocation of a nongeneric bundle
-  definition or MOD-9 entry. #1059 transfers that check to the actual
+  definition or MOD-9 entry. #1269 transfers that check to the actual
   definition. This premise applies to entry checks only. It adds no
   bundle rejection under FN-7. #1061 relates the view to `succsOf` by
   `Successors`. `Execution.lean` specifies #1062's `EntryCoverage` and
@@ -444,7 +457,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   the inventory's interface and substitutes the callee's full arguments,
   including function bindings. Binding `make::<m>()` can thus require
   `Buffer<m>` inside `Option<Buffer<m>>`. At zero its field
-  `Array<u8, n - 1>` must still give CONST-1. #1059 relates inferred
+  `Array<u8, n - 1>` must still give CONST-1. #1271 relates inferred
   types to these full keys before projection. In particular it must
   reconcile the caller's scope in `Typing.lean`'s `placeTy` for named
   constants with the declaration scope for imported items. #1061 proves
@@ -464,7 +477,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - MOD-9 compares a fixed entry before and after replacing the graph's
   entry list. Both graphs must form, so duplicate entry names and
   unregistered modules still receive their graph diagnostics. Neither
-  module nor instance success is assumed. #1059 shows that replacement
+  module nor instance success is assumed. #1268 shows that replacement
   preserves the inventory and bound unit and commutes with typing.
   #1063 shows that the chapter 6 judgments on the two typed views agree.
   #1062 uses the same schedule as for coverage. It receives the closure
@@ -520,8 +533,10 @@ program and the same closure computation. Until an amendment takes
 effect, the existing draft judgments apply without an extra condition.
 
 #1051 relates a correctly decoded view to the Storage and Parts columns.
-#1050 and #1057 establish the coding laws. #1059 accounts for parameters,
-results and values evaluated, bound or released. For each such concrete
+#1050 and #1057 establish the coding laws. Typing writes the types of
+parameters, results and values evaluated, bound or released into the view
+(`valueTypes`), the types `ValueType` holds of (`L3.valueType_iff`, #1059),
+and #1271 relates them to the instances (`ViewOf`). For each such concrete
 type `t`, #1062 proves that the heap test used by `usesHeapOnOwn`
 returns true on its encoding exactly when there is a type `u` with
 `OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
@@ -826,6 +841,17 @@ proof must follow and not measured:
 | `ScopeTypes` | 1,500 to 2,500 |
 | `ViewOf` | 2,000 to 4,000 |
 | `SuccessfulRoots` | 800 to 1,500 |
+
+The architect chose seven parts for the owner, each an item: part 1 (#1059)
+and parts 2 to 7 (#1267 to #1272), whose rows the
+[statement map](#statement-and-file-map) gives. Part 1 keeps both trial
+repairs. It writes the body of every function of `Fixtures/Modules.lean`,
+`Fixtures/ModuleLocality.lean` and `Fixtures/TypeInterface.lean` as
+statements transcribed from its case, so no fixture writes a view's calls or
+types. It also fills the typed view's types from `valueTypes`, the owned
+types of parameters, results and every value a statement evaluates, the
+types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
+then holds of an unbound result too.
 
 ## Cost of visiting instances
 

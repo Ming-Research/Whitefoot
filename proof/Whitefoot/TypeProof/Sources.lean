@@ -293,9 +293,50 @@ def InterfaceConstantsTyped : Prop :=
         (∀ x ∈ cp.visible, HasType inv x.2.1 x.2.2) ∧
         (∀ c ∈ cp.items, L3.Applied inv c.ty)
 
+/-! ## The parts of `TypedViewSources`
+
+Piece 11 proves `TypedViewSources` in parts (#1059): each statement below is
+one later part's, and `typedViewSources_of_parts` in `TypeProof/Typing.lean`
+derives `TypedViewSources` from the five. -/
+
+/-- #1268. Typing reads no entry: replacing the graph's entry list keeps
+the inventory and the bound unit and commutes with typing. -/
+def TypedViewsEntryFree : Prop :=
+  ∀ pr l3 p, L3.EntryViewsIndependent pr l3 p
+
+/-- #1269. Module acceptance gives the program's formation, FN-6 and
+regularity, and each selected entry's definition with an empty header. -/
+def ModuleVerdictSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    let inv := Inventory.ofProgram pr l3 p
+    L3.Formed pr l3 p ∧ L3.PassesFN6 pr l3 p ∧ L3.Regular inv ∧
+    ∀ e, L3.Selected pr l3 p e →
+      let r := Modules.entryFunction (p.typed pr l3).ownRoot e
+      L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
+
+/-- #1270. Module acceptance gives each declaration's value types, placement
+questions and written const arguments within its scope (`ScopeTypes`). -/
+def ScopeTypeSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    let inv := Inventory.ofProgram pr l3 p
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
+
+/-- #1271. One faithful instance encoder relates the typed view of every
+accepted program to its instances (`ViewOf`). -/
+def ViewSources : Prop :=
+  ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ViewOf enc pr l3 p
+
+/-- #1272. Under a faithful encoder that relates an accepted program's typed
+view to its instances, each type root of a successful entry is stored,
+concrete and on no layout cycle. -/
+def SuccessfulRootsHold : Prop :=
+  ∀ enc, L3.EncodingFaithful enc → ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    L3.ViewOf enc pr l3 p → L3.SuccessfulRoots enc pr l3 p
+
 /-- In particular, module acceptance supplies the FN-6 premise at
-the original records. A leftover call in an empty body has no source.
-The instance encoder is common to all programs and their consumers. -/
+the original records. The instance encoder is common to all programs and
+their consumers. -/
 def TypedViewSources : Prop :=
   (∀ pr l3 p, L3.EntryViewsIndependent pr l3 p) ∧
   (∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →

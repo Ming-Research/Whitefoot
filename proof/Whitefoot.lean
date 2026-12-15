@@ -326,6 +326,7 @@ import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Typing
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
