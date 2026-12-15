@@ -310,33 +310,29 @@ def joinBeforeUse : String :=
   "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
   "  let seen = observe(start: 0_u8);\n  return std::process::exit_status(code: seen);\n}\n"
 
+/-- The first case's parameters, with the releases of `joinBeforeUse` in
+place of the first case's: the return of `mark` releases its parameter
+`flag`, and the return of `observe` releases its binding `flag`, both
+handles of a `Shared<u8>`. Without them the started call would stop at its
+return, its parameter still holding a handle [STOR-3]. -/
+def joinBeforeUseParams : Params :=
+  { firstCaseParams with
+    release := fun pt act gone =>
+      (gone.filter fun b =>
+        (pt.fn == "mark" && b == "flag") || (pt.fn == "observe" && b == binderName "flag" [0])).map
+        fun b => (Place.binding act b, Owned.handles) }
+
 -- The join comes before the conditional statement, not at the use inside
 -- it, so its atomic statement reads the 1 the started call wrote, and the
--- program exits with 1 + 5, under the first case's parameters, which resolve
--- the prelude's object functions and read both handles as `Shared`.
+-- program exits with 1 + 5.
 #guard match sourceOf joinBeforeUse with
   | some src =>
-    let code : SourceCodeK := { source := src, params := firstCaseParams }
+    let code : SourceCodeK := { source := src, params := joinBeforeUseParams }
     let ms := picked code {} 2000 (Machine.start code)
     (match ms.getLast? with
       | some m => m.ended.bind Fixture.statusOf == some 6
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
-
--- Diagnostic: how the run of `joinBeforeUse` ends.
-#eval show IO Unit from do
-  match sourceOf joinBeforeUse with
-  | none => throw (IO.userError "joinBeforeUse does not parse")
-  | some src =>
-    let code : SourceCodeK := { source := src, params := firstCaseParams }
-    let ms := picked code {} 2000 (Machine.start code)
-    let pts := (arrivedPoints ms []).map fun p => s!"{p.fn}{p.pos}/{p.phase}"
-    let last := ms.getLast?
-    let stops := match last with
-      | some m => reprStr (stopsOf code {} m)
-      | none => "no machine"
-    let status := reprStr ((last.bind (·.ended)).bind Fixture.statusOf)
-    throw (IO.userError s!"stops {stops}\nstatus {status} machines {ms.length}\npoints {pts.drop (pts.length - 7)}")
 
 end FirstCaseProbe
