@@ -763,7 +763,8 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let acts : Bool :=
       match nodeAt? cells L.prog L.pr fn j, res with
       | some (c, st0, node), .ok store evs ctl =>
-        stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act st0 node store evs ctl
+        stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act (rowStoreBefore L m st f) st0 node
+          store evs ctl
       | _, _ => false
     let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
