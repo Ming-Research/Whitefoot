@@ -949,7 +949,7 @@ is open. SHARE-2 ends the binding's scope on every edge that ends the block,
 and the construct table gives no code for an edge that leaves a block before
 its end (`leavingAtomic`). -/
 def Ev.openAfter (o : Option String) : Ev Ty → Option (Option String)
-  | .atomicBegin x _ _ => some (some x)
+  | .atomicBegin x _ _ => if o.isNone then some (some x) else none
   | .atomicEnd x => if o == some x then some none else none
   | .ret .. | .transfer .. => if o.isNone then some none else none
   | _ => some o
@@ -986,7 +986,7 @@ def Body.atomicsClosed (b : Body Ty) : Bool :=
   (List.range b.nodes.length).all fun j =>
     match (ins[j]?).bind id with
     | none => true
-    | some o => (outAt j).isSome && (leaves o 0 || true)
+    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
 
 /-- Whether a body's atomic statements have the form the construct table gives
 them. No place an event names or a guard reads is rooted at an object's state:
