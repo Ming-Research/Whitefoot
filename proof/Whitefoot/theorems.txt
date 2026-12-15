@@ -122,9 +122,6 @@ CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 open
 ReleaseCellCovers L3 open
-SlotMapInjective L3 open
-OffsetsContiguous L3 open
-PageMapInjective L3 open
 CopyDecides L3 open
 DropDecides L3 open
 EqTypeDecides L3 open
@@ -166,10 +163,15 @@ WrittenEdges L3 open
 PartTypesFinite L3 open
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
-ExtentBounds L3 open
 RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
+
+# #1067 TypeProof/Subscripts.lean
+SlotMapInjective L3 proved slotMapInjective
+OffsetsContiguous L3 proved offsetsContiguous
+PageMapInjective L3 proved pageMapInjective
+ExtentBounds L3 proved extentBounds
 
 # #1068 TypeProof/Segments.lean
 SegmentReadback L3 proved segmentReadback
@@ -558,10 +560,13 @@ FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
-# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block;
+# #1256 proves in FirstCaseProof/Division.lean that each variant's bytes derive its tree
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
 GuardedDivisionSafe L14 proved guardedDivisionSafe
+GuardedDivisionParses L14 proved guardedDivisionParses
+UnguardedDivisionParses L14 proved unguardedDivisionParses
 
 # #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
 # execute a row next, proved in ReadyArrivalsProof.lean
