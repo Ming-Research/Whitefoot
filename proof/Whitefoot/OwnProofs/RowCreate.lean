@@ -2025,15 +2025,21 @@ theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} (hseq : R.
 end Creation
 
 open Creation in
-/-- A shared creation keeps the running frame after both writes. The row
-and the waiting frames enter through their own obligations, and the bound
-on object identities through the reachable machine's well-formedness. -/
+/-- `CreateStepAgrees` for one program that starts and joins no strand: a
+shared creation keeps the running frame after both writes. The row and the
+waiting frames enter through their own obligations, and the bound on object
+identities through the reachable machine's well-formedness. The run's one
+strand (`reached_shape`) is what the proof reads, so of a program that
+starts or joins a strand the statement stays open. -/
 theorem createStepAgrees_of_obligations
-    (hSeq : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.prog.sequential = true)
     (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
-    (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed) : CreateStepAgrees := by
-  intro C P Ty _ _ R m m' s st f callers store es w x d n hf hp hm hfr res
-  have hseq := hSeq R
+    (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (store : Store) (es : List RowEvent) (w : Owned → List ObjId) (x : Owned) (d : Place) (n : P) :
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store es (.create .shared w x d n) → R.AllAgree m' := by
+  intro hf hp hm hfr res
   have real := hf.1.1
   obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2
   have hend := (stepStrand_next_shape hss).1

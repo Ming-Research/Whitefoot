@@ -1816,14 +1816,19 @@ private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
 
 end
 
-/-- The step to the next node of this function, including a self transfer
-to its entry [FN-10]. Both paths retain the waiting frames. -/
+/-- `GotoStepAgrees` for one program that starts and joins no strand: the
+step to the next node of this function, including a self transfer to its
+entry [FN-10]. Both paths retain the waiting frames. The run's one strand
+(`reached_shape`) is what the proof reads, so of a program that starts or
+joins a strand the statement stays open. -/
 theorem gotoStepAgrees_of_obligations
-    (hSeq : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.prog.sequential = true)
-    (row : RowEventsAgree) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree) :
-    GotoStepAgrees := by
-  intro C P Ty code dec R m m' s st f callers store evs n hfrom hp hm hfr hres
-  have hseq := hSeq R
+    (row : RowEventsAgree) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (store : Store) (evs : List RowEvent) (n : P) :
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.goto n) → R.AllAgree m' := by
+  intro hfrom hp hm hfr hres
   obtain ⟨hs, ht, hr, hnew, only⟩ := goto_after hseq hfrom hp hm hfr hres
   have real := hfrom.1.1
   have reach := hfrom.1.2.2.1

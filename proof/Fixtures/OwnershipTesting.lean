@@ -1625,15 +1625,15 @@ def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
 
 The terminal proof must fit the composition using just the frame, row,
 scope and counting obligations, with no extra assumption about the final store,
-for programs that start and join no strand (`Program.sequential`). -/
+for a program that starts and joins no strand (`Program.sequential`). -/
 
-example (hSeq : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.prog.sequential = true)
-    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    (hFrames : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ReachableFrames)
-    (hScope : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ScopeAndReturn)
-    (hCount : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.CountHandles) :
-    ReleasedExactlyOnce :=
-  releasedExactlyOnce_of_obligations hSeq hWF hRow hEdge hFrames hScope hCount terminalHandles
+example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (hFrames : R.ReachableFrames) (hScope : R.ScopeAndReturn) (hCount : R.CountHandles) (m : Machine P)
+    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) : AllHandlesEnded m :=
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hseq hFrames hScope hCount (terminalHandles R) m
+    hm hr he hg).2.1
 
 /-! ## Realizing calls and successive reference bindings -/
 

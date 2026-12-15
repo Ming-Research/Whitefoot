@@ -210,11 +210,15 @@ RowHeldFit L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
-# OwnProofs/RowNext.lean holds
+# OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
+# GotoStepAgrees from RowEventsAgree, EdgeKeepsAgreement and
+# SuspendedFramesAgree for each program that starts and joins no strand; of a
+# program that starts or joins a strand it is still to be proved (#1221).
 GotoStepAgrees L4 open
-# #1085 createStepAgrees_of_obligations proves this from RowEventsAgree,
-# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed, of a
-# program that starts and joins no strand (#1221).
+# #1085 createStepAgrees_of_obligations gives this from RowEventsAgree,
+# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
+# program that starts and joins no strand; of a program that starts or joins a
+# strand it is still to be proved (#1221).
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
@@ -290,6 +294,9 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
 # #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
 # #1039 OwnProofs/TerminalHandles.lean, clause 2
+# releasedExactlyOnce_of_obligations gives the statement for each program that
+# starts and joins no strand; of a program that starts or joins a strand it is
+# still to be proved (#1221).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)

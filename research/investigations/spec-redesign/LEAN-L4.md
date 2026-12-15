@@ -4548,7 +4548,12 @@ corollary. By the build and the axiom check.
 `prog.sequential = true`, and their block statements, all open rows, take it
 as a premise; `otherStepsAgree_of_sequential` keeps the old proof of
 `OtherStepsAgree`, whose row is open again: it now speaks of the step of a
-strand waiting at a join. `ReleaseWalkOrder` stays proved for every program:
+strand waiting at a join. The compositions `gotoStepAgrees_of_obligations`,
+`createStepAgrees_of_obligations` and `releasedExactlyOnce_of_obligations`
+give their statement's conclusion for one realized program `R` with
+`R.prog.sequential = true`, a premise of that `R`; asked of every realized
+program, the premise would hold of none that starts a strand, and nothing
+could apply them. `ReleaseWalkOrder` stays proved for every program:
 `WalkOrder.lean` splits on the stepping strand's mode, and a joining step
 creates no object. `StartStepAgrees` and `JoinStepAgrees` are new open rows,
 premises of `framesAgree_of_obligations`. Beyond the eight uses of
