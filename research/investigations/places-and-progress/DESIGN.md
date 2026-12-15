@@ -2,9 +2,10 @@
 
 **Start with [the existing execution model](BASELINE.md).** It explains
 why some finite programs need interleaving, what Firn relies on and which
-claims still need checking. The proposals below remain alternatives.
+claims still need checking. First [try the proof on existing programs](PROOF.md#first-prove-a-concurrent-fragment-of-todays-language).
+The proposals below remain alternatives.
 
-**Research proposal.** The first experiment should keep ordinary code
+**Alternative experiment.** Keep ordinary code
 sequential, let a service choose one ready occurrence at a time, and prove
 when the implementation may execute several such choices together. Try
 the hard cases on Firn before deciding which language constructs to keep.

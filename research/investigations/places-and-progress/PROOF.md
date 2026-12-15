@@ -8,6 +8,74 @@ identifies the draft and Lean sources cited here. The audit is a source
 reading and a worked mathematical example. Reproducing it in Lean and
 checking the active compiler would be separate experiments.
 
+## First prove a concurrent fragment of today's language
+
+Keep moves, references and calls. Prove their current rules where this
+fragment uses them. Keep explicit starts and use the draft's one-object
+atomic statements. Defer the alternative service model. This is a proposal
+for the order of work. The [coverage list](../../../proof/Whitefoot/coverage.txt)
+still puts SAFE-1 through SAFE-3 in L14 as pending. The
+[proof ledger](../../../proof/Whitefoot/theorems.txt) lists isolation of
+started strands, atomic exclusion, race freedom and preservation of order
+under overlap as open.
+
+### Where the parts meet
+
+The [ownership proof](../../../proof/Whitefoot/OwnProofs/Common.lean)
+proves `reached_shape`. Every state reached under its present
+[`RealizesProgram` relation](../../../proof/Whitefoot/Realizes.lean)
+has just one strand. The [L4 notes](../spec-redesign/LEAN-L4.md) describe
+the five controls admitted by `controlMatches`. A statement about the
+other strands in this fragment cannot establish what happens when one
+strand changes the store while another waits.
+
+The [L12 plan](../../../proof/Whitefoot/Concurrency.lean) already gives the
+induction. Given a race-free prefix, prove the next step accesses valid
+places and the declared effects cover its accesses. Use separation and
+the rules for shared state to extend the race-free prefix by one step.
+Extend the ownership invariant to all live frames, including suspended
+ones. Show which facts survive a step by another strand. Derive these
+premises from the same accepted source and execution at the top.
+
+The [source rows](../../../proof/Whitefoot/Rows.lean) exclude `spawn`
+from `callOf`. The [spawnLet case](../../../proof/Fixtures/ConcurrencyCases.lean)
+supplies start and join instructions by hand. Use the source rules to
+derive both instructions and their positions. A test that supplies them
+cannot detect a misplaced join in the translation.
+
+### What the first proof must distinguish
+
+1. Start with [the block-end case](../../../tests/programs/bound_context_block_end.wf).
+   Prove acceptance and exhibit a reachable state with both strands live
+   and the child waiting on zero. Prove safety for every interleaving.
+   With sufficient resources, no external termination and the stated
+   progress conditions, prove the parent sets one, the child sets two
+   and the join completes. Moving the join before the first write must
+   break this last claim.
+2. Keep [the full queue](../../../tests/programs/deadlock_loop_join.wf) as a
+   separate check. The producer needs space for its ninth entry. The parent
+   joins it before starting the consumer. The [compiler tests](../../../compiler/tests/programs/contexts.rs)
+   expect completion for the first case and a deadlock report for this one.
+   Draft EXEC-8 admits this stop. A guarantee of [local deadlock freedom](PROGRESS.md)
+   for all accepted programs requires changing what the language accepts
+   or how it runs this case. A stronger fairness assumption cannot free a
+   full queue when the only consumer has yet to start.
+3. For automatic overlap, exhibit an accepted pair of disjoint writes that
+   actually overlap in a reachable execution. Compare every permitted run
+   with one that keeps explicit starts and turns off only automatic overlap.
+   Require the same final values on completion. Check the [external histories](BASELINE.md#fix-the-comparison-before-proving-it)
+   on prefixes too, including when an earlier member never returns.
+
+There is also a separate progress question. Draft [WAIT-2](../../../spec/next/kernel-spec.md)
+promises eventual effect for a begun unguarded atomic statement under its
+finite-step condition. In the [interpreter](../../../proof/Whitefoot/Interpreter.lean),
+`Fair` lets a strand which can step lose that ability before its turn.
+If one contender repeatedly releases and reacquires the object, the other's
+opportunity can end each time. The latter can wait forever under this test.
+State the obligation on acquisition explicitly and check the runtime
+against it. This argument concerns the formal premise. It does not establish
+starvation in the running system.
+
 ## Start from actual executions
 
 At point p let R(p) be the set of concrete arrivals. Each includes the
