@@ -815,21 +815,14 @@ def lateStuck : Script := ⟨[
     fun _ => .finish (.ret none) ]
 ]⟩
 
-/-- Whether some strand of a machine is stuck. -/
-def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
-  m.strands.any fun st =>
-    match stepStrand c env m st.id with
-    | .stop (.stuck _) => true
-    | _ => false
-
 -- The views permit the site. In order the second member never executes, and
 -- no machine within twelve steps has a stuck strand; taken, its step is not
 -- defined while the first member runs on. No premise of the statements of
 -- part L12 excludes it: a step that is not defined makes no event.
 #guard (pathJudges).runPermits
   [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]
-#guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !someStuck lateStuck {} m
-#guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => someStuck lateStuck takeAll m
+#guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !Probe.Determinism.anyStuck lateStuck {} m
+#guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => Probe.Determinism.anyStuck lateStuck takeAll m
 
 /-- The first member overlaps two members of its own, then takes a step that
 is not defined; the second member returns. Taken, the first member reaches
