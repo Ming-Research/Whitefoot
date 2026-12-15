@@ -29,9 +29,12 @@ not read.
 Each variant is built as the first case is: its lines are the first case's
 with the changed lines replaced, its tree a literal the model's judgment
 computes from its bytes, and its code the construct table's rows over its
-source with the first case's parameters. `Fixtures/FirstCaseDivision.lean`
-checks natively that each literal tree is the one its bytes derive, and that
-the lines differ from the first case's only where said.
+source with the first case's parameters. `FirstCaseProof/Division.lean`
+proves, by the first case's route, that each variant's bytes derive its
+literal tree (`GuardedDivisionParses`, `UnguardedDivisionParses`), so the
+statements below speak of the tree their source derives.
+`Fixtures/FirstCaseDivision.lean` checks natively that the lines differ from
+the first case's only where said.
 -/
 
 namespace Kernel
@@ -79,6 +82,16 @@ def unguardedDivisionItems : List CTree :=
 
 /-- The unguarded variant's derivation tree. -/
 def unguardedDivisionTree : Tree := .node "program" (CTree.toTreeList unguardedDivisionItems)
+
+/-- The guarded variant's bytes derive one tree, `guardedDivisionTree`, by
+the syntactic stages of chapter 3 [GRAM-1, GRAM-2]. -/
+def GuardedDivisionParses : Prop :=
+  ∃ toks, judgeRecord .source guardedDivisionBytes = .derived guardedDivisionTree toks
+
+/-- The unguarded variant's bytes derive one tree, `unguardedDivisionTree`,
+by the syntactic stages of chapter 3 [GRAM-1, GRAM-2]. -/
+def UnguardedDivisionParses : Prop :=
+  ∃ toks, judgeRecord .source unguardedDivisionBytes = .derived unguardedDivisionTree toks
 
 /-- The guarded variant's code: the construct table's rows over its source,
 with the first case's parameters. -/
