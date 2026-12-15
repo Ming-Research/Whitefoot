@@ -1154,7 +1154,7 @@ private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
       exact release_visits hk.1.1.2
   · contradiction
 
-theorem allows_control (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
+theorem allows_control (hseq : R.prog.sequential = true) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
     (hFrames : R.ReachableFrames) (hExit : ExitsWalkTheirType R)
     {s : StrandId} {store : Store} {es : List RowEvent} {ctl : Control P}
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
@@ -1173,7 +1173,7 @@ theorem allows_control (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
   rw [run.2.2.2.1, hfr] at hs
   have hf : R.FrameAgreesAt m st.frames f [] [] := by rw [hfr]; exact hs.1
   have hw : R.SuspendedAgree m st.frames [] f callers := by rw [hfr]; exact hs.2
-  have hkind := stepRealizes_realizable hz
+  have hkind := stepRealizes_realizable hseq hz
   cases ctl
   case goto => trivial
   case call =>
@@ -1633,7 +1633,8 @@ theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
   all_goals try simp only [Active, binding, state, storeHandles_start]
   all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
-theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
+theorem step (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
+    (hWait : SuspendedFramesAgree)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)
     (hr : R.Reached m) (h : Invariant m) {s : StrandId} (hstep : stepBy R.code R.env m s = some m') :
     Invariant m' := by
@@ -1681,7 +1682,7 @@ theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : Suspen
           · rename_i he; exact (beq_iff_eq.mp he).symm
           · cases hs
         subst s
-        have hal := allows_control hRow hWait hFrames hExit hr run hfr hex hst
+        have hal := allows_control hseq hRow hWait hFrames hExit hr run hfr hex hst
         have hacts : (m.afterRow st.id store evs).store.acts = m.store.acts :=
           (congrArg Store.acts hst).trans hstore.acts
         have hf' : ∀ a ∈ (m.afterRow st.id store evs).store.acts,
@@ -1699,13 +1700,13 @@ theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : Suspen
         rw [← hfr] at hss
         exact control hcar hb' hf' hs' hn hc' hp hfr (by rw [hst]; exact hal) hss
 
-theorem invariant_of_reached (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
+theorem invariant_of_reached (hseq : R.prog.sequential = true) (hWF : ReachableWellFormed) (hRow : RowEventsAgree)
     (hWait : SuspendedFramesAgree) (hFrames : R.ReachableFrames)
     (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R) (hr : R.Reached m) :
     Invariant m := by
   refine reaches_invariant Invariant (start R.code) ?_ hr.2.2.1
   intro m₁ m₂ s hreach ih hs
-  exact step hWF hRow hWait hFrames hKeep hExit ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ ih hs
+  exact step hseq hWF hRow hWait hFrames hKeep hExit ⟨hr.1, hr.2.1, hreach, hr.2.2.2⟩ ih hs
 
 end HandleCount
 
@@ -1714,9 +1715,9 @@ the empty destination before the control writes the result. This uses
 block F's row statement, independently of any race-freedom premise. -/
 theorem countHandles_of_suspended (hWait : SuspendedFramesAgree)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : R.CountHandles := by
-  intro hWF hRow _ hFrames hKeep hExit m hr
+  intro hseq hWF hRow _ hFrames hKeep hExit m hr
   exact counted_of_reached (R := R)
     (fun _ hp => HandleCount.counted
-      (HandleCount.invariant_of_reached hWF hRow hWait hFrames hKeep hExit hp)) hr
+      (HandleCount.invariant_of_reached hseq hWF hRow hWait hFrames hKeep hExit hp)) hr
 
 end Kernel
