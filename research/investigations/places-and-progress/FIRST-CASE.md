@@ -196,9 +196,40 @@ take the same `leavesBlock` and `returnWith` as a return does.
   every interleaving; see `FirstCaseProgress` in the table below). That at
   least one execution of the file is `Fair` is proved
   (`firstCase_fair_exists`), so the statement does not hold for want of a
-  fair execution. Correcting
-  `Fair` to WAIT-2's promise is item #1180's, as
-  [PREDICTION.md](PREDICTION.md#divergences-found) records.
+  fair execution.
+  - Since #1180, `Fair` stays as it was, as weak fairness. The model states
+    the rest of WAIT-2's promise for a begun statement as `StarvationFree`
+    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    The promise is the two together, and a progress statement that needs it,
+    such as one under contention or a join that waits on a contended
+    statement, takes both as premises.
+    [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
+    proves, on the contention script whose rounds are atomic statements
+    alone, an execution that is `Fair`, meets the premise and is not
+    `StarvationFree` (`contention_fair_not_starvationFree`), and another that
+    is all three (`contention_served_fair_starvationFree`; commit
+    `362ef8710`, `proof` check of fast workflow run 49538933791).
+  - Every statement that names `Fair` needs weak fairness alone, and none
+    takes `StarvationFree`. Three take `Fair` as a premise:
+    `fair_ends_where_bounded` (`FairEnd.lean`), `walk_fair` (`Walk.lean`) and
+    `FirstCaseProgress` (`FirstCase.lean`), each over code whose every path
+    of steps is bounded. Four conclude that an execution is `Fair`:
+    `fair_of_reaches_final` and `fair_firstSteps` (`FairEnd.lean`),
+    `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
+    (`Fixtures/BoundContextSchedules.lean`).
+  - The runtime is trusted, without proof, to keep WAIT-2's progress line,
+    which promises progress only while every strand keeps reaching its
+    completion or a legal wait. `Fair` is required of every execution, so a
+    statement under `Fair` is backed by the runtime's promise only on
+    executions where that premise holds. It holds of every fair execution of
+    the first case (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
+    end as reached, since no strand steps after it
+    (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
+    return of the entry leaves the root's strand neither completed nor at a
+    wait (`returned_reachesWaits` and `returned_root_runs` in
+    `Fixtures/Starvation.lean`).
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
   [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
   from the execution, and `Env.unordered` carries that sentence. Both
