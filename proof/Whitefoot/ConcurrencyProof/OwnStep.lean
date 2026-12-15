@@ -176,13 +176,13 @@ theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id
 so far: the frame relation, distinct strand ids, and a record of `s` that is
 the one at `a` or advances it. -/
 structure Kept (s : StrandId) (a m : Machine P) : Prop where
-  rel : Rel s a m
+  rel : FrameStep.Rel s a m
   ids : (m.strands.map (·.id)).Nodup
   own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances x y)
 
 variable {s : StrandId} {a m n : Machine P} {x st : Strand P}
 
-theorem Kept.keep (h : Kept s a m) (r : Rel s a n) (e : n.strands = m.strands) : Kept s a n where
+theorem Kept.keep (h : Kept s a m) (r : FrameStep.Rel s a n) (e : n.strands = m.strands) : Kept s a n where
   rel := r
   ids := by rw [e]; exact h.ids
   own := fun x hx => by
@@ -192,7 +192,7 @@ theorem Kept.keep (h : Kept s a m) (r : Rel s a n) (e : n.strands = m.strands) :
     rw [e]
     exact hy
 
-theorem Kept.append (h : Kept s a m) (r : Rel s a n) {z : Strand P} (e : n.strands = m.strands ++ [z])
+theorem Kept.append (h : Kept s a m) (r : FrameStep.Rel s a n) {z : Strand P} (e : n.strands = m.strands ++ [z])
     (fresh : ∀ y ∈ m.strands, y.id ≠ z.id) : Kept s a n where
   rel := r
   ids := by
@@ -210,7 +210,7 @@ theorem Kept.append (h : Kept s a m) (r : Rel s a n) {z : Strand P} (e : n.stran
     rw [e]
     exact find?_append_some (show m.strands.find? (·.id == s) = some y from hy)
 
-theorem Kept.set (h : Kept s a m) (r : Rel s a (m.setStrand st)) (hx : a.strand? s = some x)
+theorem Kept.set (h : Kept s a m) (r : FrameStep.Rel s a (m.setStrand st)) (hx : a.strand? s = some x)
     (hid : st.id = s) (adv : Advances x st) : Kept s a (m.setStrand st) where
   rel := r
   ids := by rw [setStrand_ids]; exact h.ids
@@ -267,10 +267,11 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     (by rw [setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
     intro a m y o entry args dest h ho hx
-    refine h.append (z := { id := o ++ [(m.counts o).started],
-        frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
-                     origin := o ++ [(m.counts o).started] }],
-        resultTo := dest })
+    refine h.append
+      (z := { id := o ++ [(m.counts o).started],
+              frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                           origin := o ++ [(m.counts o).started] }],
+              resultTo := dest })
       ((frameWalk c env s).start h.rel ho hx) ?_ (fresh_child h.rel.now o)
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
@@ -282,7 +283,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       hs hid adv
   begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
   complete := fun h ok hs hid hp fr adv =>
-    (h.keep (Rel.complete h.rel ok) (complete_strands _ ok)).set
+    (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
       ((frameWalk c env s).complete h.rel ok hs hid hp fr adv) hs hid adv
   reduce := fun h ok => h.keep ((frameWalk c env s).reduce h.rel ok) (reduceCells_strands _ ok)
   results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
@@ -298,7 +299,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
     ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
     (fun m m' s _ h step => by
-      have k := (keptWalk c env s).step ⟨Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+      have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
       exact ⟨k.rel.now, k.ids⟩)
     reach
   exact key.2
@@ -310,7 +311,7 @@ theorem ownStep {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {
     {x y : Strand P} (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
     (hx : m.strand? s = some x) (hy : m'.strand? s = some y) : y = x ∨ Advances x y := by
   have k := (keptWalk c env s).step
-    ⟨Rel.refl (inv_reaches reach (inv_start c)), strandIds_nodup reach, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+    ⟨FrameStep.Rel.refl (inv_reaches reach (inv_start c)), strandIds_nodup reach, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
   obtain ⟨y', hy', h⟩ := k.own x hx
   obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
   exact h
