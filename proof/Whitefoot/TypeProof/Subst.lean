@@ -17,7 +17,7 @@ theorem tyInduction {P : Ty → Prop}
     (param : ∀ j, P (.param j)) (run : ∀ b t, P t → P (.run b t)) (t : Ty) : P t :=
   @Ty.rec P (fun ts => ∀ x ∈ ts, P x) int float unit named param run
     (fun _ h => nomatch h)
-    (fun x _ ih rest y h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ih) (rest y)) t
+    (fun _ _ ih rest y h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ih) (rest y)) t
 
 theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (ts : List Ty) :
     Ty.substList σ ρ ts = ts.map (Ty.subst σ ρ) := by
@@ -117,8 +117,8 @@ theorem constSubst_comp (cs : List CArg) {a : CArg} (h : ConstScoped ρ.length a
     | none => simp [CArg.subst, e]
     | some v =>
       by_cases fits : (decide (0 ≤ v) && decide (v < 2 ^ 64)) = true
-      · simp only [CArg.subst, e, if_pos fits]
-      · simp only [CArg.subst, e, if_neg fits]
+      · simp only [CArg.subst, ite_eq_left fits]
+      · simp only [CArg.subst, e, ite_eq_right fits]
 
 theorem subst_comp (ts : List Ty) (cs : List CArg) {t : Ty} (h : Scoped σ.length ρ.length t) :
     (t.subst σ ρ).subst ts cs =
