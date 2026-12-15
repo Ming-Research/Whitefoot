@@ -459,7 +459,7 @@ node and of the forwarding node, the construct table's failure edge. With
 `SuppliedCodeConfined`, every frame an execution reaches is at a point the
 layout places or at a point of a supplied definition. Every body's vertices
 are numbered below its count (`BodyView.numbered`), so the search for the
-vertices its entry reaches closes within `vertices` rounds (`reachable`): the
+vertices its entry reaches closes within `vertices` rounds (`reachableVertices`): the
 count is the structural graph's, which the reading of a body (#762) gives. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧

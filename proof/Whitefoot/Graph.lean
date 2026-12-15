@@ -32,7 +32,7 @@ unreachable statement is
 rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/
-def reachable (b : BodyView T) : List Nat :=
+def reachableVertices (b : BodyView T) : List Nat :=
   bodyReach b b.vertices [b.entry] [b.entry]
 
 /-- Which of FN-11's two conditions fails. -/
@@ -57,7 +57,7 @@ judgment, and this one adds no case for it. The rejection is at the
 unreachable statement's production, or at the function's closing brace when
 the normal exit is reachable. -/
 def fn11Check (b : BodyView T) : Option Fn11Fail :=
-  let r := reachable b
+  let r := reachableVertices b
   match b.statements.find? (fun s => !r.contains s) with
   | some s => some (.unreachable s)
   | none => if r.contains b.normalExit then some .normalExitReachable else none

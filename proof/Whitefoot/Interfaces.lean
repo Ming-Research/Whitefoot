@@ -299,7 +299,7 @@ def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
 /-- Whether a body's vertices are numbered below its count (`vertices`): its
 entry is, and so is every target of `succ` of a vertex below the count. The
 search for the vertices the entry reaches closes within `vertices` rounds
-only on a numbered view (`reachable`); `ControlCellsStructural` asks it of
+only on a numbered view (`reachableVertices`); `ControlCellsStructural` asks it of
 every body, and the count is part L2's structural graph's [GRAM-13, FN-11],
 which the reading of a body (#762) gives. -/
 def BodyView.numbered {T : Type} (b : BodyView T) : Bool :=
