@@ -760,55 +760,71 @@ end
 
 /-! ## The valuation across a step
 
-A frame's agreement reads the valuation only at the captured symbols the
-references the state holds valid name (`AState.heldSyms`), and a realized
-run's step keeps those of the first frame of each strand and every symbol of
-a frame that waits (`CapturesKept`). So agreement under the valuation of the
-machine a step starts from is agreement under the next machine's, and the
-statements about the machine just after a row (`RowEventsAgree`,
-`SuspendedFramesAgree`) are stated under the former. -/
+A frame's agreement reads the valuation only through the locations of the
+references the state holds valid (`holderSelected`). A realized run's step
+carries the valuation of the first frame of each strand, and of a frame a
+call leaves waiting, to one under which each variable the frame's node may
+rebind, as a loop head may, still has a location that selects what it holds,
+and keeps the value of every other valid reference's symbols
+(`CapturesCarried`); it keeps every symbol of a frame that waits before and
+after it (`CapturesKept`). So agreement under the valuation of the machine a
+step starts from gives agreement under the next machine's, and the statements
+about the machine just after a row (`RowEventsAgree`, `SuspendedFramesAgree`)
+are stated under the former. -/
 
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- A frame agrees with a state alike under two valuations equal on the
-symbols the state's valid references name. -/
-theorem frameAgrees_congr_val {tc : TypeCells Ty} {v w : Valuation} {store : Store} {trace : History}
+/-- A frame that agrees with a state under one valuation agrees with it under
+another that carries it (`CapturesCarried`): a variable the state holds valid
+that may be rebound has a location that selects what it holds under the
+first, so under the second, and every other variable's locations name symbols
+whose values the second keeps. -/
+theorem frameAgrees_of_carried {tc : TypeCells Ty} {v w : Valuation} {store : Store} {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    (h : ∀ i ∈ a.heldSyms, v i = w i) :
-    frameAgrees tc v store trace rootTy b act holes releasing a =
-      frameAgrees tc w store trace rootTy b act holes releasing a := by
-  unfold frameAgrees
-  congr 1
-  apply own_all_congr
+    {rb : List String} (hc : CapturesCarried tc rb a v w store act)
+    (h : frameAgrees tc v store trace rootTy b act holes releasing a = true) :
+    frameAgrees tc w store trace rootTy b act holes releasing a = true := by
+  unfold frameAgrees at h ⊢
+  simp only [Bool.and_eq_true] at h ⊢
+  refine ⟨h.1, List.all_eq_true.mpr ?_⟩
   intro x hx
-  try dsimp only
+  have hr := List.all_eq_true.mp h.2 x hx
   cases hinv : x.invalid with
   | some _ => simp
   | none =>
-    have hl : ∀ l ∈ x.targets, ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i :=
-      fun l hl i hi => h i (mem_heldSyms hx hinv hl hi)
-    simp only [Option.isSome_none, Bool.false_or]
-    cases hr : store.root? (.binding act x.name) with
-    | none => rfl
+    obtain ⟨hreb, hkeep⟩ := hc x hx hinv
+    simp only [hinv, Option.isSome_none, Bool.false_or] at hr ⊢
+    cases he : store.root? (.binding act x.name) with
+    | none => simp [he] at hr
     | some held =>
-      try dsimp only
-      cases ht : held.targets with
-      | none => rfl
+      cases hs : held.targets with
+      | none => simp [he, hs] at hr
       | some ts =>
-        try dsimp only
-        rw [own_any_congr (fun l hl' => locHolds_congr (tc := tc) (st := store) (act := act) l ts held.base
-          (hl l hl'))]
+        simp only [he, hs, Bool.and_eq_true] at hr ⊢
+        refine ⟨⟨⟨?_, hr.1.1.2⟩, hr.1.2⟩, hr.2⟩
+        by_cases hm : x.name ∈ rb
+        · have hsel := hreb hm ⟨v, by simp only [holderSelected, he, hs]; exact hr.1.1.1⟩
+          simpa only [holderSelected, he, hs] using hsel
+        · have heq : x.targets.any (fun l => locHolds tc w store act l ts held.base) =
+              x.targets.any (fun l => locHolds tc v store act l ts held.base) := by
+            apply own_any_congr
+            intro l hl
+            apply locHolds_congr
+            intro i hi
+            exact hkeep hm l hl i (Loc.mem_syms_of_known hi)
+          rw [heq]
+          exact hr.1.1.1
 
 end
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Across a step of a realized run, the first frame of a strand agrees with
-the state on entry to its node under the next machine's valuation exactly
-when it does under the valuation the frame of its activation had in the
-machine the step starts from (`CapturesKept`). -/
+/-- Across a step of a realized run, the first frame of a strand that agrees
+with the state on entry to its node under the valuation the frame of its
+activation had in the machine the step starts from agrees with it under the
+next machine's valuation (`CapturesKept`, `frameAgrees_of_carried`). -/
 theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {g g' : Frame P} {rest : List (Frame P)}
@@ -816,12 +832,12 @@ theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st')
     (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf g'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
-    (store : Store) (trace : History) (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place) :
-    frameAgrees R.tc (R.val m' g') store trace rootTy b act holes releasing a =
-      frameAgrees R.tc (R.val m g) store trace rootTy b act holes releasing a := by
-  have hk := (capturesKept_of_realizes hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
-    fn j b a hn hb (Realized.ins_of_stateAt hb ha)
-  exact frameAgrees_congr_val hk
+    {trace : History} {rootTy : Root → Option Ty} {holes releasing : List Place}
+    (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
+    frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true :=
+  frameAgrees_of_carried
+    ((capturesKept_of_realizes hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
+      fn j b a hn hb (Realized.ins_of_stateAt hb ha)) h
 
 namespace Realized
 
@@ -881,9 +897,9 @@ with the state on entry to its node to the machine after the events, where
 it agrees with the state after the node, but at the place the step's control
 writes later (`Control.pendingDest`) and the places it releases
 (`Control.releasedPlaces`), under the valuation of the step's machine: the
-machine after the row is no machine a run reaches, and the captured symbols
-the agreement reads keep their values across the step (`CapturesKept`,
-`frameAgrees_of_capturesKept`). A transfer's node is left out: its row writes
+machine after the row is no machine a run reaches, and the step carries the
+valuation the agreement reads to the next machine's (`CapturesKept`,
+`frameAgrees_of_capturesKept`, `EdgeKeepsAgreement`). A transfer's node is left out: its row writes
 the parameters, which the state after the node holds dead, and its step goes
 on with the state on entry to the body (`entryState`), which no edge reaches,
 so `GotoStepAgrees` judges it against that state. -/
@@ -1242,19 +1258,27 @@ def TargetIdentitiesOwn : Prop :=
       t.1 ≤ j ∧ (R.stateAt fn j = some a → t.1 = j → t.2 = h.name ∧ suf = [])
 
 /-- Part 5c2: an edge keeps the second invariant, as `EdgeKeepsAgreement`
-keeps the first, in the same store: the map the frame arrives with, its
-entries for the identities of a head it arrives at taken anew from what their
-reference variables hold, is one under which the state on entry to the node
-the edge reaches reads below its target identities. -/
+keeps the first, in the same store and under the same two valuations: the
+frame's before the step, under which it agrees with the state after its node
+and reads below its identities, and the one the step carries it to
+(`CapturesCarried`), which gives the opaque identities a head names in place
+of the captured symbols of a variable its loop may rebind values under which
+a location selects what the variable holds. For other valid variables the
+step keeps the symbols of both the anchor and the suffix of each cover,
+so `Loc.readsBelow` can read the same projections. The map the frame arrives with,
+its entries for the identities of a head it arrives at taken anew from what
+their reference variables hold, is one under which the state on entry to the
+node the edge reaches reads below its target identities. -/
 def EdgeKeepsSharing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
-    (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History)
+    (node : Node Ty) (o a : AState Ty) (val val' : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place) (G : TargetMap),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
-    R.stateAt fn k = some a → frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
+    R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
+    frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
     targetsShared R.tc val store act G o = true →
-    ∃ G', targetsShared R.tc val store act G' a = true
+    ∃ G', targetsShared R.tc val' store act G' a = true
 
 /-- Part 5c3: the comparison of two covers of one target identity by their
 suffixes is sound. Where the judgment answers that the first's suffix `s` may
@@ -1365,18 +1389,23 @@ head its backedge returns to, whatever the declared types of the roots
 (`rootTy`). A node's state joins its forward predecessors'; a loop head's
 gives its reference variables the entering edges' descriptions joined with
 what its summary holds of its backedges, validity meeting over both
-(`enterHolders`). The program is formed (`programFormed`): an edge is the
+(`enterHolders`), each variable its loop may rebind with the head's opaque
+identities in place of its captured symbols (`Holder.atHeader`). So the
+agreement after the edge is under the valuation the step carries the frame's
+to (`CapturesCarried`), which gives those identities values under which a
+location selects what the variable holds. The program is formed (`programFormed`): an edge is the
 structural graph's (`Body.edgesFormed`), so the pass judged the state it
 reaches against the node it leaves, and the scopes agree where the edges meet
 (`scopesClosed`). -/
 def EdgeKeepsAgreement : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
-    (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History)
+    (node : Node Ty) (o a : AState Ty) (val val' : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
-    R.stateAt fn k = some a → frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
-    frameAgrees R.tc val store trace rootTy b act holes releasing a = true
+    R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
+    frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
+    frameAgrees R.tc val' store trace rootTy b act holes releasing a = true
 
 /-- At a cut just above `f`, older bindings cannot name its activation.
 This includes entry copies and argument temporaries, and the base of an
@@ -1691,7 +1720,8 @@ def OwedStepShares : Prop :=
 
 /-- Part 5c5: a realized row step that goes on at a node of its function,
 a self transfer's included, keeps the second invariant (`RowKeepsSharing`,
-`EdgeKeepsSharing`). -/
+and `EdgeKeepsSharing` under the frame's valuations before and after the
+step, which `CapturesKept` relates by `CapturesCarried`). -/
 def GotoStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (n : P),

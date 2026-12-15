@@ -168,10 +168,11 @@ def framesWithHoles (st : Strand Pt) : List (Frame Pt × List Place × List Plac
 /-- `EdgeKeepsSharing` at the edges a step takes: for the frame of each strand
 that takes a row step at `m` and is at machine `m'` at a node an edge of its
 node reaches, where it agrees with the state after its node in `m'`'s store
-and reads below its identities under the map before it arrived (`G`), it
-reads below them under the map after (`G'`) with the state on entry to the
-node reached. -/
-def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m m' : Machine Pt) :
+and reads below its identities under the map before it arrived (`G`), both
+under the frame's valuation for the step (`vals`), it reads below them under
+the map after (`G'`) and the valuation at `m'` (`vals'`) with the state on
+entry to the node reached. -/
+def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgts) (m m' : Machine Pt) :
     List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
@@ -193,10 +194,11 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m 
               match (an.pass.outs[j]?).bind id, (an.pass.ins[k]?).bind id with
               | some o, some a =>
                 let val := valOf vals g.act
+                let val' := valOf vals' g.act
                 let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store g.act (mapOf G g.act) o &&
-                    !targetsShared tc val m'.store g.act (mapOf G' g.act) a then
+                    !targetsShared tc val' m'.store g.act (mapOf G' g.act) a then
                   some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
                 else none
               | _, _ => none
@@ -297,7 +299,7 @@ def targetsFrom (tc : TypeCells T) (L : Lowered) (renew : Bool) :
       let old : List ActId := m.strands.flatMap fun st => st.frames.map fun f => f.act
       let G' := m'.strands.foldl (fun acc st => st.frames.foldl (fun acc g =>
         if moved.contains g.act || !old.contains g.act then arriveAt tc L m'.store acc g renew else acc) acc) G
-      let edges := if m'.ended.isSome then [] else edgeSharing tc L (stepVals L m' now) G G' m m'
+      let edges := if m'.ended.isSome then [] else edgeSharing tc L now (stepVals L m' now) G G' m m'
       targetsFrom tc L renew n m' now G' (acc ++ edges)
 
 /-- The identities at a run's start. -/
@@ -398,21 +400,23 @@ def freshTarget : Lowered :=
         nd [.branch (B "first")] [13, 15],
         nd [.formRange "x" (B "arr") 0 2] [14],
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
-        nd [.formRange "x" (B "arr") 1 3] [16],
+        nd [.formRange "x" (at_ "arr" [.range "Array<Outer>" 1 3]) 0 2] [16],
         nd [.branch (B "a2")] [17, 18],
         nd [.assign (B "a2") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.scopeExit [["arr", "other", "spare", "first", "a1", "a2", "x", "y"]]] [20],
         nd [retStatus 0] []] }],
     facts := [(0, .ne 0 1), (0, .le 0 2), (0, .leLen 2 (B "other")), (0, .leLen 2 (B "arr")),
-      (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+      (0, .le 1 3), (0, .leLen 3 (B "arr")), (0, .leLen 2 (at_ "arr" [.range "Array<Outer>" 1 3]))] }
 
-/-- `x` is a range of `arr` rebound around a loop, so a cover of `arr`. In
-the first iteration `y = &arr[2].0`, in the second `y = &x^[1].0`; the two
-edges join before `y` is read. After the first, `y` holds `arr[2].0`, which
-its path selects, and which lies under the anchor of its cover of `x`'s
-identity while `x^[1].0` is `arr[1].0`: a location that selects the reference
-and does not read below its target. -/
+/-- `x` is a range of `arr` rebound around a loop, to `arr[0..2]` and to
+`arr[1..3][0..2]`, which selects `arr[1..3]`: two static shapes that share the
+range step `[ι0..ι1]` of the head's identities, so a cover anchored at
+`arr[ι0..ι1]` [REF-1]. In the first iteration `y = &arr[0].0`, in the second
+`y = &x^[1].0`; the two edges join before `y` is read. After the first, `y`
+holds `arr[0].0`, which its path selects, and which lies under the anchor of
+its cover of `x`'s identity, `arr[0..2]` then, while `x^[1].0` is `arr[1].0`:
+a location that selects the reference and does not read below its target. -/
 def joinedTarget : Lowered :=
   { prog := [{
       locals := [("arr", "Array<Outer>", .own), ("spare", "Inner", .own), ("first", "bool", .own),
@@ -427,18 +431,19 @@ def joinedTarget : Lowered :=
         nd [.formRef "y" (B "spare")] [7],
         nd [.branch (B "a1")] [8, 18],
         nd [.branch (B "direct")] [9, 10],
-        nd [.formRef "y" (at_ "arr" [.index "Array<Outer>" 2, .field 0])] [11],
+        nd [.formRef "y" (at_ "arr" [.index "Array<Outer>" 0, .field 0])] [11],
         nd [.formRef "y" (via "x" [.index "Range<Outer>" 1, .field 0])] [11],
         nd [.read (via "y")] [12],
         nd [.branch (B "first")] [13, 16],
         nd [.formRange "x" (B "arr") 0 2] [14],
         nd [.assign (B "direct") (.leaf (lit (bool false))), .scopeExit []] [15],
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 7),
-        nd [.formRange "x" (B "arr") 1 3] [17],
+        nd [.formRange "x" (at_ "arr" [.range "Array<Outer>" 1 3]) 0 2] [17],
         nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 7),
         nd [.scopeExit [["arr", "spare", "first", "a1", "direct", "x", "y"]]] [19],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 0 2), (0, .leLen 2 (B "arr")), (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "arr")), (0, .le 1 3), (0, .leLen 3 (B "arr")),
+      (0, .leLen 2 (at_ "arr" [.range "Array<Outer>" 1 3]))] }
 
 /-- A ring of two filled slots of `Outer`. -/
 def outerRing : Owned := storage 2 2 0 [some (outerOf 1), some (outerOf 2)]
@@ -660,6 +665,41 @@ the head's identity reads below a selection it no longer holds. -/
 #eval expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
   ((findingsOfKind (targetFindings freshTarget (renew := false)) "EdgeKeepsSharing").head?)
   (some "function 0 node 14 to 8")
+
+/-! ## A captured subscript in a cover's suffix
+
+On edge 6 to 7 of `ringWithin`, `y = &x^[0].0` shares the target of `x`.
+Only the suffix of `y` names symbol 0. Giving it value 2 on arrival loses
+sharing because the ring has length 2. The step must also fail the premise
+that preserves the captured index [REF-1]. -/
+
+def ringSuffixMoved : Option (List Finding × List Finding) := do
+  let ms := machinesFrom ringWithin 400 (Machine.start ringWithin) []
+  let (head, vals) ← ms.find? fun (m, _) => stepsAt m (· == (0, 5))
+  let (_, h) ← rootFrame head
+  let G := arriveAt cells ringWithin head.store [] h
+  let m ← pick ringWithin {} head
+  guard (stepsAt m (· == (0, 6)))
+  let before := stepVals ringWithin m vals
+  let m' ← pick ringWithin {} m
+  let (_, f) ← rootFrame m'
+  guard (f.point == (0, 7))
+  let now := stepVals ringWithin m' before
+  let check := fun vs => capturesMoved ringWithin m' before vs [f.act] ++
+    edgeSharing cells ringWithin before vs G G m m'
+  return (check now, check (((f.act, 0), 2) :: now))
+
+#eval expectEq "ringWithin: edge 6 to 7 as run and with only the suffix subscript changed"
+  ringSuffixMoved (some ([], [("CapturesKept", "function 0 node 7: symbol 0"),
+    ("EdgeKeepsSharing", "function 0 node 6 to 7")]))
+
+-- At node 7 there is no rebinding. The premise itself keeps the index
+-- in y's suffix even though its anchor, top, names no symbol.
+example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : ActId}
+    (hy : y ∈ a.holders) (hv : y.invalid = none)
+    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] ∈ y.targets)
+    (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
+  (hc y hy hv).2 (by simp) _ hl 0 (by decide)
 
 /-! ## A subscript past a ring's length below a cover
 

@@ -784,9 +784,8 @@ theorem frameAgreesAt_of_valued {R : Realized C P Ty}
     (h : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy frames m'.store) b f'.act holes releasing a = true) :
     R.FrameAgreesAt m' frames f' holes releasing := by
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
-  rw [frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact
-    hn hb ha]
-  exact h
+  exact frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact
+    hn hb ha h
 
 /-- After a step of a realized run that keeps the frames waiting below the
 running one, they agree at the machine reached exactly when they agree there
@@ -804,7 +803,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
     holes f' callers ?_
   intro g hg
   exact (capturesKept_of_realizes hreal m m' s t t' st st' g g hreach hstep hst
-    (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2 f' callers hfr' hg
+    (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end
 
@@ -1880,13 +1879,19 @@ theorem gotoStepAgrees_of_obligations
   have rt : R.rootTy st'.frames = R.rootTy st.frames := by
     rw [hfr]
     exact stackRootTy_point hj hk
-  have runAgrees : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
+  have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' f') store f.act := by
+    have hc := (capturesKept_of_realizes real m m' s s s st st' f f' reach step hst
+      (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers rfl fn k b a' hk hb
+      (Realized.ins_of_stateAt hb ha')
+    rw [hs] at hc
+    exact hc
+  have runAgrees : frameAgrees R.tc (R.val m' f') store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] [] a' = true := by
     rcases kind with ⟨ordinary, he⟩ | ⟨transfers, rfl⟩
     · obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
       obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
       have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha'
+      exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha' carried
         (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
           ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj ha) hres)
     · have he := single transfers
@@ -1904,7 +1909,7 @@ theorem gotoStepAgrees_of_obligations
       rw [hs] at roots
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial))
+      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
       rw [Realized.rootTy_store hseq st.frames store m.store]
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
@@ -1935,8 +1940,7 @@ theorem gotoStepAgrees_of_obligations
   rw [hp]
   change R.FrameAgreesAt m' st'.frames f' [] [] ∧ R.SuspendedAgree m' st'.frames [] f' callers
   constructor
-  · refine frameAgreesAt_of_valued real reach step hst hfr hnew (callers := callers)
-      (f' := f') (rest := callers) rfl rfl hk hb ha' ?_
+  · refine ⟨fn, k, b, a', hk, hb, ha', ?_⟩
     rw [hs, ht, rt]
     exact runAgrees
   · apply (suspendedAgree_after real reach step hst hfr hnew (f' := f') rfl st'.frames [] ).mp
