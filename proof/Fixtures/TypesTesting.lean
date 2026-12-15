@@ -47,8 +47,9 @@ def chainDecls : List (String × Decl) :=
 
 -- OP-9 and TYPE-12's `fields in sequence`: a struct's pair is the sequence
 -- rule over its fields' pairs, read at its arguments, so each `Dk<X>` has X's
--- pair and `D1<u8>` has `u8`'s, (1, 1). Reaching `u8` from `D1<u8>` descends
--- 2^10 fields, each `Dk` doubling its argument's nesting.
+-- pair and `D1<u8>` has `u8`'s, (1, 1). D10 takes one field step to its
+-- argument. Each preceding declaration takes one plus twice the next
+-- count, so the path from `D1<u8>` to `u8` has 2^10 - 1 field steps.
 #guard layoutOf (Inventory.of chainDecls) (prog "D1" [u8]) == some (1, 1)
 -- The properties that follow owned parts reach the same depth.
 #guard decideCopy (Inventory.of chainDecls) [] (prog "D1" [u8])
