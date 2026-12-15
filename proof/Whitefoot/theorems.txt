@@ -487,4 +487,4 @@ FirstCaseParses L14 proved firstCaseParses
 FirstCaseAccepted L14 proved firstCaseAccepted
 FirstCaseReachable L14 proved firstCaseReachable
 FirstCaseSafe L14 open
-FirstCaseProgress L14 open
+FirstCaseProgress L14 proved firstCaseProgress

@@ -15,8 +15,11 @@ A true walk proves, of every execution from its machine: every machine it
 reaches passes `node` (`walk_reaches`); every sequence of steps that ends
 where no strand has a step passes `leaf` with the value carried along it
 (`walk_final`); every sequence of steps is shorter than the walk's number of
-steps (`walk_bound`); and from every machine it reaches some sequence of
-steps ends where no strand has a step (`walk_ends`).
+steps (`walk_bound`); from every machine it reaches some sequence of
+steps ends where no strand has a step (`walk_ends`); and every fair execution
+(`Fair`) reaches a machine where no strand has a step and stays there, which
+passes `leaf` with the value carried along the steps the execution took
+(`walk_fair`).
 
 A walk runs under one environment. `envFree` tests that no strand's next
 step reads the environment beyond its orders and its exhaustion. Under
@@ -268,6 +271,52 @@ theorem walk_ends {n : Nat} {a : α} {m m' : Machine P}
     ∃ m'', Reaches c env m' m'' ∧ Final c env m'' := by
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr
   exact walk_ends_from _ _ _ (walk_path h hp).2
+
+/-! ## What a true walk proves of a fair execution -/
+
+/-- The value carried along a sequence of steps and one step more is the
+value at its end carried to the machine that step gives. -/
+theorem carryAlong_append_step {s : StrandId} {m'' : Machine P} :
+    ∀ {w : List StrandId} {a : α} {m m' : Machine P},
+      Confluence.Path (stepBy c env) m w m' → stepBy c env m' s = some m'' →
+      carryAlong c env carry a m (w ++ [s]) = carry (carryAlong c env carry a m w) m''
+  | [], a, m, m', hp, hs => by
+    cases hp
+    simp [carryAlong, hs]
+  | t :: w, a, m, m', hp, hs => by
+    obtain ⟨m₁, ht, hp'⟩ := Confluence.Path.uncons hp
+    rw [List.cons_append, carryAlong_cons ht, carryAlong_cons ht]
+    exact carryAlong_append_step hp' hs
+
+/-- At each turn of an execution that follows its schedule, the value carried
+along the steps it took stays, or is carried to that turn's machine. -/
+theorem carryAlong_takenSteps_succ {ms : Nat → Machine P} {sched : Nat → StrandId} {a : α}
+    (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) (n : Nat) :
+    carryAlong c env carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
+        carryAlong c env carry a (ms 0) (takenSteps c env ms sched n) ∨
+      carryAlong c env carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
+        carry (carryAlong c env carry a (ms 0) (takenSteps c env ms sched n)) (ms (n + 1)) := by
+  cases h : stepBy c env (ms n) (sched n) with
+  | none =>
+    left
+    simp only [takenSteps, h]
+  | some m' =>
+    right
+    have e : ms (n + 1) = m' := by simp [hstep n, h]
+    simp only [takenSteps, h]
+    rw [e]
+    exact carryAlong_append_step (path_takenSteps c env ms sched hstep n) h
+
+/-- A fair execution from a true walk's machine reaches a machine where no
+strand has a step and stays there, and that machine passes `leaf` with the
+value carried along the steps the execution took to it. -/
+theorem walk_fair {n : Nat} {a : α} {ms : Nat → Machine P} {sched : Nat → StrandId}
+    (h : walk c env node carry leaf n a (ms 0) = true) (hf : Fair c env ms sched) :
+    ∃ N, Final c env (ms N) ∧ (∀ k, N ≤ k → ms k = ms N) ∧
+      leaf (carryAlong c env carry a (ms 0) (takenSteps c env ms sched N)) (ms N) = true := by
+  obtain ⟨N, hN, hstay, hpath⟩ :=
+    fair_ends_where_bounded (ms := ms) n (fun _ _ hp => walk_bound h hp) hf
+  exact ⟨N, hN, hstay, walk_final h (hpath N) hN⟩
 
 /-! ## Every environment -/
 

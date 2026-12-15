@@ -325,7 +325,9 @@ that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 reads in `FirstCaseProgress.lean`, and the walk of every interleaving in
 `Walk.lean`, which, when the kernel finds it true, proves its tests of every
 execution under its environment, and, with every order open and `envFree`
-among its tests, under every environment.
+among its tests, under every environment, and of every fair execution where
+it ends; the kernel's walk of that program, which its progress reads, is in
+`FirstCaseWalk.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

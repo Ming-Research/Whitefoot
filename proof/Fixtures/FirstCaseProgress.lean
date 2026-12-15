@@ -1,4 +1,5 @@
 import Whitefoot.FirstCaseProgress
+import Fixtures.BoundContextSchedules
 
 /-!
 # A control of the first case's progress
@@ -13,12 +14,24 @@ at its guard for a write that comes only after the join, and the root
 context waits at the join for the started context. The rows derive that join
 from the source, as they derive the first case's; no row is written by hand.
 
-These guards check, natively, that the variant's literal tree is the one the
+The guards check, natively, that the variant's literal tree is the one the
 model's judgment derives from its bytes, that chapter 12's views pass it as
 they pass the first case, and that the interpreter's execution stops with
 the root context waiting at the join, the started context at its atomic
 statement, and no atomic effect of the root context. The variant is built
 as a literal, as the first case is, so that the kernel can follow it too.
+
+Two kernel theorems walk every interleaving of the variant (`walk`,
+`Walk.lean`) with the code, environment, test at each machine, carried phase
+and number of steps of the first case's walk (`FirstCaseWalk.lean`), and
+differ in the test where no strand has a step alone. With the first case's
+test, the one its progress reads, the walk is false
+(`earlyJoin_progress_walk_false`); with the test that the execution has not
+ended, the root context waits at the join, the started context waits at its
+atomic statement and the root context's atomic statement never took effect,
+it is true (`earlyJoin_stops_walk`). So every interleaving of the variant
+stops there, and the first walk is false for its test where no strand has a
+step: that test tells the variant's ends from the first case's.
 -/
 
 namespace FirstCaseProgressProbe
@@ -94,5 +107,44 @@ def earlyJoinCode : SourceCodeK := { source := earlyJoinSource, params := firstC
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
   | .ended h _ => h == .owned (exitStatusValue 0)
   | _ => false
+
+/-! ## Every interleaving of the variant -/
+
+/-- Whether a strand's next step waits at the join of the started context. -/
+def stepWaitsAtJoin : StrandStep SourcePt → Bool
+  | .stop (.waits (.join [0])) => true
+  | _ => false
+
+/-- Whether a strand's next step waits at an atomic statement. -/
+def stepWaitsAtAtomic : StrandStep SourcePt → Bool
+  | .stop (.waits (.atomic _)) => true
+  | _ => false
+
+/-- The test where no strand has a step: the execution has not ended, the
+root context waits at the join of the started context, which waits at its
+atomic statement, and the root context's atomic statement never took
+effect. -/
+def stoppedAtJoinAndGuard (_ : Nat) (m : Machine SourcePt) : Bool :=
+  m.ended.isNone &&
+    stepWaitsAtJoin (stepStrand earlyJoinCode firstCaseEnv.unordered m []) &&
+    stepWaitsAtAtomic (stepStrand earlyJoinCode firstCaseEnv.unordered m [0]) &&
+    !(m.trace.toList.any (isAtomicEffectOf []))
+
+/-- The variant's walk with the first case's test where no strand has a step
+is false. -/
+theorem earlyJoin_progress_walk_false :
+    walk earlyJoinCode firstCaseEnv.unordered (envFree earlyJoinCode) firstCasePhase
+      firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = false := by
+  decide +kernel
+
+/-- The same walk with the test that both contexts wait and the root
+context's atomic statement never took effect is true. -/
+theorem earlyJoin_stops_walk :
+    walk earlyJoinCode firstCaseEnv.unordered (envFree earlyJoinCode) firstCasePhase
+      stoppedAtJoinAndGuard firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = true := by
+  decide +kernel
+
+#standard_axioms_only FirstCaseProgressProbe.earlyJoin_progress_walk_false
+  FirstCaseProgressProbe.earlyJoin_stops_walk
 
 end FirstCaseProgressProbe
