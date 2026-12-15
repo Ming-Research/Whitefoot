@@ -76,6 +76,56 @@ State the obligation on acquisition explicitly and check the runtime
 against it. This argument concerns the formal premise. It does not establish
 starvation in the running system.
 
+### How to run the first experiment
+
+Fix one input file, [bound_context_block_end.wf](../../../tests/programs/bound_context_block_end.wf).
+Vary the schedule. Record three separate results.
+
+| Result | Evidence | What remains open |
+| --- | --- | --- |
+| The machine distinguishes the two join positions | Use a script on the existing interpreter. Exhibit the two waits after an early join. | A script can put the join in the right place by hand. |
+| This source program has the stated behavior | Derive acceptance and execution from the same file. Prove safety over every reachable state and progress on fair executions. | Another program using the same constructs may behave differently. |
+| A rule works for a class of programs | Replace the fixed input by all accepted blocks of a stated form. Prove the reusable claim and apply it to the file. | Other constructs and their combinations still need proofs. |
+
+Run the following investigations in parallel. They share the file, the
+[interpreter](../../../proof/Whitefoot/Interpreter.lean) and the expected
+observations. Keep a single definition of each judgment.
+
+- **Execution.** Start with the [existing scripts and search](../../../proof/Fixtures/Concurrency.lean).
+  Check that a child can wait on zero. It can also start after the parent
+  writes one. Check the two writes before release and the completed join.
+  Change only the join position in the script. Exhibit a reachable state
+  where the parent waits for its child, the child waits on zero and no
+  step can change either wait. A constant continuation then satisfies
+  `Fair` without completing. Search exhaustion proves nothing. A proof by
+  enumeration must cover every successor and every reachable prefix.
+- **Source.** Derive the join position from WAIT-3. Check exactly one join
+  after the parent's atomic block and before the loop back edge. Compare
+  with the [compiler test](../../../compiler/src/lowering/tests/contexts.rs).
+  A join at function exit could give the same status. List every missing
+  source rule, including the `atomic_stmt` case in
+  [Rows.lean](../../../proof/Whitefoot/Rows.lean). Retire each manual input
+  as the corresponding rule becomes available.
+- **Proof.** Use [SafeRuns](../../../proof/Whitefoot/Statements.lean) for
+  the absence of stuck steps and races with effect orders open and
+  resources available. Separately establish the truth of the recorded
+  facts at every actual arrival and completion under the stated progress
+  conditions. Prove the acceptance and correspondence premises for this
+  file. A conditional lemma with an uninhabited premise cannot count.
+- **Independent check.** Derive the expected behavior from the draft.
+  Compare it with the model and the compiler. Report the first disagreement
+  with a short trace, the rule involved and the smallest change that
+  distinguishes the readings. Preserve any failing case as a check.
+
+At the first review, distinguish a missing proof from a missing model
+definition, a false claim and a disagreement over the intended behavior.
+For the last two, state which programs or executions each repair would
+allow or exclude. Decide the intended behavior before changing the shared
+statement. Recheck its uses and both examples after a change. Keep working
+on independent claims. A first reusable result could locate the join for
+any block whose bound result is unused and whose suffix has no early exit.
+Keep the general deadlock and automatic overlap questions separate.
+
 ## Start from actual executions
 
 At point p let R(p) be the set of concrete arrivals. Each includes the
