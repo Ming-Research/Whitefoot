@@ -1,14 +1,17 @@
 import Whitefoot.TypeProof.Interface
 
-/-! # Finitely many instances (#1061)
+/-! # Lemmas for joining piece 13 (#1061)
 
-Part L3's piece 13: `InstancesFinite` and `PartTypesFinite`, proved from
-the statements of the pieces they read (#1050's `ExpandedArguments`,
-#1060's `WrittenEdges`, #1059's `ViewOf`) and part L13's
-`AcceptedGraphAcyclic`, each taken as a premise.
+Part L3's piece 13 states `InstancesFinite` and `PartTypesFinite` and the
+five parts 13a to 13e that prove them in `Chapter6Statements.lean`; part
+13f joins them with the lemmas here.
 
-This file holds the parts that read the module model: the bound unit
-before and after typing, and the successors the composition walks.
+- `typedUnitOk` gives the source program's bound unit, which 13a and 13d
+  take, from the typed program's, which `InstancesFinite` takes.
+- `successors_of_view` gives `InstancesFinite`'s `Successors` conjunct
+  from `ViewOf`.
+- The `LawfulBEq` instances and `mem_dedup` read the composition's
+  successors, which `succsOf` deduplicates by the derived `BEq` of `Inst`.
 -/
 
 namespace Kernel
@@ -17,29 +20,20 @@ open Modules (DeclRef Site Params Inst)
 
 /-! ## Equality of the instance keys
 
-The composition removes repeated successors by the derived `BEq` of
-`Inst`; each of the types it is made of compares field by field. -/
+Lean's derived `BEq` compares a constructor's fields as
+`a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two
+different constructors as `false`. -/
 
 theorem modId_eq_of_beq {a b : Modules.ModId} (h : (a == b) = true) : a = b := by
   rcases a with ⟨p1, q1⟩
   rcases b with ⟨p2, q2⟩
-  first
-  | (have h2 : (p1 == p2 && q1 == q2) = true := h
-     simp only [Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
-  | (have h2 : (true && p1 == p2 && q1 == q2) = true := h
-     simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
-  | (have h2 : (p1 == p2 && (q1 == q2 && true)) = true := h
-     simp only [Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
+  have h2 : (p1 == p2 && q1 == q2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
 
 theorem modId_beq_refl (a : Modules.ModId) : (a == a) = true := by
   rcases a with ⟨p1, q1⟩
-  first
-  | exact (show (p1 == p1 && q1 == q1) = true by simp)
-  | exact (show (true && p1 == p1 && q1 == q1) = true by simp)
-  | exact (show (p1 == p1 && (q1 == q1 && true)) = true by simp)
+  exact (show (p1 == p1 && q1 == q1) = true by simp)
 
 instance : LawfulBEq Modules.ModId where
   eq_of_beq h := modId_eq_of_beq h
@@ -50,16 +44,9 @@ theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
   | decl m1 n1 =>
     cases b with
     | decl m2 n2 =>
-      first
-      | (have h2 : (m1 == m2 && n1 == n2) = true := h
-         simp only [Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
-      | (have h2 : (true && m1 == m2 && n1 == n2) = true := h
-         simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
-      | (have h2 : (m1 == m2 && (n1 == n2 && true)) = true := h
-         simp only [Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
+      have h2 : (m1 == m2 && n1 == n2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
     | prel n2 =>
       have h2 : (DeclRef.decl m1 n1 == DeclRef.prel n2) = false := rfl
       rw [h2] at h
@@ -71,28 +58,13 @@ theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
       rw [h2] at h
       cases h
     | prel n2 =>
-      first
-      | (have h2 : (n1 == n2) = true := h
-         rw [eq_of_beq h2])
-      | (have h2 : (true && n1 == n2) = true := h
-         simp only [Bool.true_and, beq_iff_eq] at h2
-         rw [h2])
-      | (have h2 : (n1 == n2 && true) = true := h
-         simp only [Bool.and_true, beq_iff_eq] at h2
-         rw [h2])
+      have h2 : (n1 == n2) = true := h
+      rw [eq_of_beq h2]
 
 theorem declRef_beq_refl (a : DeclRef) : (a == a) = true := by
   cases a with
-  | decl m n =>
-    first
-    | exact (show (m == m && n == n) = true by simp)
-    | exact (show (true && m == m && n == n) = true by simp)
-    | exact (show (m == m && (n == n && true)) = true by simp)
-  | prel n =>
-    first
-    | exact (show (n == n) = true by simp)
-    | exact (show (true && n == n) = true by simp)
-    | exact (show (n == n && true) = true by simp)
+  | decl m n => exact (show (m == m && n == n) = true by simp)
+  | prel n => exact (show (n == n) = true by simp)
 
 instance : LawfulBEq DeclRef where
   eq_of_beq h := declRef_eq_of_beq h
@@ -103,64 +75,31 @@ theorem tyTok_eq_of_beq {a b : Modules.TyTok} (h : (a == b) = true) : a = b := b
   | param k1 =>
     cases b with
     | param k2 =>
-      first
-      | (have h2 : (k1 == k2) = true := h
-         rw [eq_of_beq h2])
-      | (have h2 : (true && k1 == k2) = true := h
-         simp only [Bool.true_and, beq_iff_eq] at h2
-         rw [h2])
-      | (have h2 : (k1 == k2 && true) = true := h
-         simp only [Bool.and_true, beq_iff_eq] at h2
-         rw [h2])
+      have h2 : (k1 == k2) = true := h
+      rw [eq_of_beq h2]
     | head _ _ => exact absurd h (by intro h'; cases h')
     | const _ => exact absurd h (by intro h'; cases h')
   | head n1 a1 =>
     cases b with
     | head n2 a2 =>
-      first
-      | (have h2 : (n1 == n2 && a1 == a2) = true := h
-         simp only [Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
-      | (have h2 : (true && n1 == n2 && a1 == a2) = true := h
-         simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
-      | (have h2 : (n1 == n2 && (a1 == a2 && true)) = true := h
-         simp only [Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h2
-         rw [h2.1, h2.2])
+      have h2 : (n1 == n2 && a1 == a2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
     | param _ => exact absurd h (by intro h'; cases h')
     | const _ => exact absurd h (by intro h'; cases h')
   | const c1 =>
     cases b with
     | const c2 =>
-      first
-      | (have h2 : (c1 == c2) = true := h
-         rw [eq_of_beq h2])
-      | (have h2 : (true && c1 == c2) = true := h
-         simp only [Bool.true_and, beq_iff_eq] at h2
-         rw [h2])
-      | (have h2 : (c1 == c2 && true) = true := h
-         simp only [Bool.and_true, beq_iff_eq] at h2
-         rw [h2])
+      have h2 : (c1 == c2) = true := h
+      rw [eq_of_beq h2]
     | param _ => exact absurd h (by intro h'; cases h')
     | head _ _ => exact absurd h (by intro h'; cases h')
 
 theorem tyTok_beq_refl (a : Modules.TyTok) : (a == a) = true := by
   cases a with
-  | param k =>
-    first
-    | exact (show (k == k) = true by simp)
-    | exact (show (true && k == k) = true by simp)
-    | exact (show (k == k && true) = true by simp)
-  | head n k =>
-    first
-    | exact (show (n == n && k == k) = true by simp)
-    | exact (show (true && n == n && k == k) = true by simp)
-    | exact (show (n == n && (k == k && true)) = true by simp)
-  | const k =>
-    first
-    | exact (show (k == k) = true by simp)
-    | exact (show (true && k == k) = true by simp)
-    | exact (show (k == k && true) = true by simp)
+  | param k => exact (show (k == k) = true by simp)
+  | head n k => exact (show (n == n && k == k) = true by simp)
+  | const k => exact (show (k == k) = true by simp)
 
 instance : LawfulBEq Modules.TyTok where
   eq_of_beq h := tyTok_eq_of_beq h
@@ -169,23 +108,13 @@ instance : LawfulBEq Modules.TyTok where
 theorem fnRef_eq_of_beq {a b : Modules.FnRef} (h : (a == b) = true) : a = b := by
   rcases a with ⟨f1, t1⟩
   rcases b with ⟨f2, t2⟩
-  first
-  | (have h2 : (f1 == f2 && t1 == t2) = true := h
-     simp only [Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
-  | (have h2 : (true && f1 == f2 && t1 == t2) = true := h
-     simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
-  | (have h2 : (f1 == f2 && (t1 == t2 && true)) = true := h
-     simp only [Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2])
+  have h2 : (f1 == f2 && t1 == t2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
 
 theorem fnRef_beq_refl (a : Modules.FnRef) : (a == a) = true := by
   rcases a with ⟨f, t⟩
-  first
-  | exact (show (f == f && t == t) = true by simp)
-  | exact (show (true && f == f && t == t) = true by simp)
-  | exact (show (f == f && (t == t && true)) = true by simp)
+  exact (show (f == f && t == t) = true by simp)
 
 instance : LawfulBEq Modules.FnRef where
   eq_of_beq h := fnRef_eq_of_beq h
@@ -194,27 +123,13 @@ instance : LawfulBEq Modules.FnRef where
 theorem inst_eq_of_beq {a b : Inst} (h : (a == b) = true) : a = b := by
   rcases a with ⟨f1, t1, g1⟩
   rcases b with ⟨f2, t2, g2⟩
-  first
-  | (have h2 : (f1 == f2 && (t1 == t2 && g1 == g2)) = true := h
-     simp only [Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2.1, h2.2.2])
-  | (have h2 : (f1 == f2 && t1 == t2 && g1 == g2) = true := h
-     simp only [Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1.1, h2.1.2, h2.2])
-  | (have h2 : (true && f1 == f2 && t1 == t2 && g1 == g2) = true := h
-     simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1.1, h2.1.2, h2.2])
-  | (have h2 : (f1 == f2 && (t1 == t2 && (g1 == g2 && true))) = true := h
-     simp only [Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h2
-     rw [h2.1, h2.2.1, h2.2.2])
+  have h2 : (f1 == f2 && (t1 == t2 && g1 == g2)) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2.1, h2.2.2]
 
 theorem inst_beq_refl (a : Inst) : (a == a) = true := by
   rcases a with ⟨f, t, g⟩
-  first
-  | exact (show (f == f && (t == t && g == g)) = true by simp)
-  | exact (show (f == f && t == t && g == g) = true by simp)
-  | exact (show (true && f == f && t == t && g == g) = true by simp)
-  | exact (show (f == f && (t == t && (g == g && true))) = true by simp)
+  exact (show (f == f && (t == t && g == g)) = true by simp)
 
 instance : LawfulBEq Inst where
   eq_of_beq h := inst_eq_of_beq h
