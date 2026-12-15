@@ -140,6 +140,7 @@ LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
+# Joined by part 13f from the parts of #1061 below
 InstancesFinite L3 open
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 open
@@ -156,6 +157,7 @@ ConstArgumentSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
+# Joined by part 13f from GeneratedFinite and PartTypesFromFields (#1061)
 PartTypesFinite L3 open
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
@@ -196,6 +198,22 @@ ExtentBounds L3 proved extentBounds
 
 # #1068 TypeProof/Segments.lean
 SegmentReadback L3 proved segmentReadback
+
+# #1061 TypeProof/Instances.lean: the parts of InstancesFinite and
+# PartTypesFinite (Chapter6Statements.lean), each proved by a later item that
+# takes the others' statements as premises; part 13f joins them with
+# typedUnitOk and successors_of_view
+# Part 13a, from LookupExtendsResolve, LookupByRoleOnly and
+# Modules.AcceptedGraphAcyclic
+WrittenCyclesStayInModule L3 open
+# Part 13b, from ExpandedArguments and LookupByRoleOnly
+WrittenUsesFinite L3 open
+# Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
+GeneratedFinite L3 open
+# Part 13d, from ExpandedArguments
+CallsCovered L3 open
+# Part 13e, from ExpandedArguments and HeapProjection
+PartTypesFromFields L3 open
 
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 proved overlapSound
