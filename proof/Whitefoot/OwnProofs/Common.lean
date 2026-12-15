@@ -590,8 +590,8 @@ theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store
           · cases he; exact .inr here
           · exact ih rest he
 
-/-- The conjunct of `RealizesProgram` that keeps the captured symbols the
-frames' agreement reads (`CapturesKept`). -/
+/-- The conjunct of `RealizesProgram` that carries the captured symbols the
+frames' valid references name across a step (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
@@ -601,18 +601,6 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
   exact hk
 
 /-! ## Valuations that agree on the symbols read -/
-
-omit [DecidableEq Ty] in
-/-- A symbol of the known prefix of a location of a reference the state holds
-valid is one of the state's `heldSyms`. -/
-theorem mem_heldSyms {a : AState Ty} {x : Holder Ty} {l : Loc Ty} {i : Sym} (hx : x ∈ a.holders)
-    (hinv : x.invalid = none) (hl : l ∈ x.targets) (hi : i ∈ l.known.steps.flatMap StepR.syms) :
-    i ∈ a.heldSyms := by
-  unfold AState.heldSyms
-  rw [List.mem_flatMap]
-  refine ⟨x, hx, ?_⟩
-  rw [hinv]
-  exact List.mem_flatMap.mpr ⟨l, hl, hi⟩
 
 /-- `List.all` of two predicates that agree on the list's members. -/
 theorem own_all_congr {α : Type} {l : List α} {f g : α → Bool} (h : ∀ x ∈ l, f x = g x) :
@@ -727,6 +715,14 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl
+
+omit [DecidableEq Ty] in
+/-- The symbols of a location's known prefix are among its captured symbols. -/
+theorem Loc.mem_syms_of_known {l : Loc Ty} {i : Sym} (hi : i ∈ l.known.steps.flatMap StepR.syms) :
+    i ∈ l.syms := by
+  cases l with
+  | path p => exact hi
+  | cover a t suf => exact List.mem_append.mpr (.inl hi)
 
 omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the
