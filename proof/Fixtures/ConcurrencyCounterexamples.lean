@@ -10,16 +10,20 @@ gives of it: a corrected premise's form (`ConcurrencyPremises.lean`) is false
 on it, or the corrected conclusion holds. Each `#guard` fails the build when
 the machine gives another outcome.
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md` names the statement
-each instance bears on and the correction.
+each instance bears on and the correction. The forms defined here
+(`afterSteps`, `afterIncompleteB`) read any code whose points have an
+equality.
 -/
 
 namespace Probe.ConcurrencyCounterexamples
 
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises
 
+variable {C P : Type} [Code C P] [BEq P]
+
 /-- The machine after the steps of `sched` from the start, each a step of the
 strand it names that the inputs allow; `none` when one is not allowed. -/
-def afterSteps (c : Script) (env : Env) (sched : List StrandId) : Option (Machine Pt) :=
+def afterSteps (c : C) (env : Env) (sched : List StrandId) : Option (Machine P) :=
   sched.foldl (fun m s => m.bind fun x => stepBy c env x s) (some (Machine.start c))
 
 /-- `Covered` as part L12 first wrote it, decided over the events of one
@@ -45,7 +49,7 @@ def coveredB (views : List (Member Path')) (stands : Nat → Path' → Place →
 
 /-- Whether origin `x` executes for a member of a taken site an earlier member
 of which has not completed (`AfterIncomplete`). -/
-def afterIncompleteB (m : Machine Pt) (x : StrandId) : Bool :=
+def afterIncompleteB (m : Machine P) (x : StrandId) : Bool :=
   m.members.any fun (y, k) =>
     y.isPrefixOf x && k.taken &&
       m.members.any fun (y', k') =>
@@ -811,21 +815,14 @@ def lateStuck : Script := ⟨[
     fun _ => .finish (.ret none) ]
 ]⟩
 
-/-- Whether some strand of a machine is stuck. -/
-def someStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
-  m.strands.any fun st =>
-    match stepStrand c env m st.id with
-    | .stop (.stuck _) => true
-    | _ => false
-
 -- The views permit the site. In order the second member never executes, and
 -- no machine within twelve steps has a stuck strand; taken, its step is not
 -- defined while the first member runs on. No premise of the statements of
 -- part L12 excludes it: a step that is not defined makes no event.
 #guard (pathJudges).runPermits
   [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]
-#guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !someStuck lateStuck {} m
-#guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => someStuck lateStuck takeAll m
+#guard (passed lateStuck {} 12 (Machine.start lateStuck)).all fun m => !Probe.Determinism.anyStuck lateStuck {} m
+#guard (passed lateStuck takeAll 4 (Machine.start lateStuck)).any fun m => Probe.Determinism.anyStuck lateStuck takeAll m
 
 /-- The first member overlaps two members of its own, then takes a step that
 is not defined; the second member returns. Taken, the first member reaches

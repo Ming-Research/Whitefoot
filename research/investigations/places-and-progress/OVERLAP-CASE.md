@@ -9,8 +9,11 @@ conclusions, as [FIRST-CASE.md](FIRST-CASE.md) did for the first concurrent
 program. The sections up to [What the owner chose](#what-the-owner-chose)
 are the research before the plan, on 2026-12-15, against main `f1b778535`;
 [The statements of part 1](#the-statements-of-part-1) records what the
-first part of the work added. Each line says whether it was run in CI,
-proved, read from the source, or inferred.
+first part of the work added, and its table which statements #1227 and
+#1228 have since proved; [the general statements on the
+case](#the-general-statements-on-the-case-1230-research) records #1230's
+check of the two trees of part L12 on the case. Each line says whether it
+was run in CI, proved, read from the source, or inferred.
 
 ## The candidate program
 
@@ -285,12 +288,12 @@ the derivation of sites from the judgment
 `proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
 walks every interleaving of the code with its site natively, to 20 steps,
 under the choice that takes the site and under the one that overlaps
-nothing. The kernel also walks the code under each choice with the test
+nothing. The kernel also walked the code under each choice with the test
 `walk_safe_choice` reads at each machine (`checkedAt`), and from the two
-walks proves for every environment that no machine an execution reaches has
-a stuck strand (`overlapCase_never_stuck`); #1228's walks, which add the
-statements' tests, carry them to every environment the same way and replace
-these. The kernel's walks of another hand-written code with a site,
+walks proved for every environment that no machine an execution reaches has
+a stuck strand (`overlapCase_never_stuck`); #1228 replaced these with walks
+that add the statements' tests ([the statements of #1228](#the-statements-of-1228)).
+The kernel's walks of another hand-written code with a site,
 `localWrite`, whose members write the two parts of one binding, failed the
 proof check twice while the same walks evaluated natively passed (fast runs
 49596797845 and 49598339254 against 49596792848), so a native pass alone
@@ -298,24 +301,32 @@ does not show that the kernel finishes a walk.
 
 | Statement | Row | Proved by | Run |
 | --- | --- | --- | --- |
-| `OverlapCaseParses` | `OverlapCaseParses L14 open` | #1227 | `lake exe runs` compares the file's bytes with the literal and the judgment's tree with the literal tree; the fixture's guards do the same for both controls |
-| `OverlapCaseAccepted` | `OverlapCaseAccepted L14 open` | #1227 | a guard: GIVE-1 finds no failure and chapter 12's views reject nothing |
-| `OverlapCaseSites` | `OverlapCaseSites L14 open` | #1227 | a guard: `sitesOf` of the case is the literal site |
-| `OverlapCasePermitted` | `OverlapCasePermitted L14 open` | #1227 | a guard: the run of the two calls' views is permitted; another that the views are exactly one write of `left` and one of `right` |
-| `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; a site forced onto it does not end as the source in order does |
-| `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; the later call's views are exactly a write of `left` and a read of `right`; a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
-| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 open` | #1227 | a guard at the places of the site's views only: where the judgment proves two members' places separate, the bindings they stand for do not overlap. The statement quantifies over every place, which no run covers |
-| `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 open` | #1227 | a guard at the three kinds of key the views tell apart (the root's site, a key past its sites, another origin); that these cover every key is a source reading of `SiteCode.views` |
-| `OverlapCaseSafe` | `OverlapCaseSafe L14 open` | #1228 | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
-| `OverlapCaseEnds` | `OverlapCaseEnds L14 open` | #1228 | the two walks: every final machine has ended with status 0 |
-| `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 open` | #1228 | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
-| `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 open` | #1228 | the two walks, whose finals are all alike the same in-order end |
-| `OverlapCaseHostHistory` | `OverlapCaseHostHistory L14 open` | #1228 | the two walks: before the end every history is empty, and the end and its history are the in-order end's |
-| `OverlapCaseMembersReturn` | `OverlapCaseMembersReturn L14 open` | #1228 | the two walks: every final machine has every taken member completed |
-| `OverlapCaseOverlapShows` | `OverlapCaseOverlapShows L14 open` | #1228 | two guards to 20 steps: some machine under the choice that takes the site holds 5 in `right` and 0 in `left`, and no machine of the code without a site does under the choice that overlaps nothing; that it reads no choice at all is inferred from its rows, which build no site |
+| `OverlapCaseParses` | `OverlapCaseParses L14 proved overlapCaseParses` | #1227, proved | the case as a literal record whose facts the kernel checks (`OverlapCaseProof/Parses.lean`); `lake exe runs` compares the file's bytes with the literal. Both controls' lines derive their literal trees by the same route (`sameBindingParses`, `operandReadParses`), and each byte literal is its lines' bytes (`*Bytes_lines`, `OverlapCaseProof/Judged.lean`) |
+| `OverlapCaseAccepted` | `OverlapCaseAccepted L14 proved overlapCaseAccepted` | #1227, proved | the kernel computes GIVE-1's failures and chapter 12's rejections, none |
+| `OverlapCaseSites` | `OverlapCaseSites L14 proved overlapCaseSites_derived` | #1227, proved | the kernel evaluates `sitesOf` of the case |
+| `OverlapCasePermitted` | `OverlapCasePermitted L14 proved overlapCasePermitted` | #1227, proved | the kernel evaluates the judgment of the run; a guard that the views are exactly one write of `left` and one of `right` |
+| `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 proved overlapCaseSameBindingRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; a guard that a site forced onto it does not end as the source in order does |
+| `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 proved overlapCaseOperandReadRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; guards that the later call's views are exactly a write of `left` and a read of `right`, and that a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
+| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 proved overlapCaseSeparationSound` | #1227, proved | for every code with sites from a source (`siteCode_separationSound`, `SourceSitesProof.lean`): every view is a run, the judgment separates no place from itself, and two bindings of different names do not overlap |
+| `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 proved overlapCasePermittedChoice` | #1227, proved | from its form for every code with sites (`siteCode_permittedChoice`), given each site's view is permitted, which the kernel evaluates for the case's one site |
+| `OverlapCaseSafe` | `OverlapCaseSafe L14 proved overlapCaseSafe` | #1228, proved | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
+| `OverlapCaseEnds` | `OverlapCaseEnds L14 proved overlapCaseEnds` | #1228, proved | the two walks: every final machine has ended with status 0 |
+| `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder` | #1228, proved | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
+| `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode` | #1228, proved | the two walks, whose finals are all alike the same in-order end |
+| `OverlapCaseHostHistory` | `OverlapCaseHostHistory L14 proved overlapCaseHostHistory` | #1228, proved | the two walks: before the end every history is empty, and the end and its history are the in-order end's |
+| `OverlapCaseMembersReturn` | `OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn` | #1228, proved | the two walks: every final machine has every taken member completed |
+| `OverlapCaseOverlapShows` | `OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows` | #1228, proved | two guards to 20 steps: some machine under the choice that takes the site holds 5 in `right` and 0 in `left`, and no machine of the code without a site does under the choice that overlaps nothing; that it reads no choice at all is inferred from its rows, which build no site |
+
+The run column of the rows #1228 proved says what part 1 ran; #1228 removed
+those runs, which [its proofs](#the-statements-of-1228) cover. The run
+column of the rows #1227 proved says how each is proved; #1227 removed the
+fixture's runs that each of its statements now states, and kept those that
+check more than a statement says (the views, the forced sites).
 
 #1230 reads `OverlapCaseSeparationSound` and `OverlapCasePermittedChoice`
-as the premises of part L12's statements at this code. #1229 states the
+as the premises of part L12's statements at this code; both hold, as
+`SourceSitesProof.lean` proves, of every code with sites from a source, the
+second once each site's own view is permitted. #1229 states the
 variant's statements in its own work; part 1 runs the variant on the same
 judgment and rows (two guards: its one site is the run of `spin` and
 `store`, and to 12 steps under the choice that takes it no strand is stuck
@@ -327,13 +338,13 @@ and some machine has the second member completed).
 | --- | --- | --- |
 | The literal bytes are the file's | `lake exe runs` | run |
 | Judgment and execution read one program | by definition: both read `overlapCaseSource` | definition |
-| The literal site is the one the judgment derives | `OverlapCaseSites` | run; #1227 proves it |
+| The literal site is the one the judgment derives | `OverlapCaseSites` | proved (`overlapCaseSites_derived`) |
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
 | Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
-| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken`, whose test at each machine is `checkedAt` | proved |
+| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
 
 The rows run with the first concurrent case's stand-ins
 ([FIRST-CASE.md](FIRST-CASE.md#values-that-stand-in-for-later-parts)), and
@@ -343,6 +354,234 @@ contract and no argument selects a step (part L9); its boundary nodes are
 none when every parameter and result type of its callee is a scalar
 (part L3); and every type's cells are empty, so `overlapsR` answers from the
 roots and paths alone.
+
+## The statements of #1228
+
+#1228 proved the seven statements about the case's executions
+(`proof/Whitefoot/OverlapCaseResults.lean`) from four kernel computations
+(`proof/Whitefoot/OverlapCaseWalk.lean`), all to 20 steps:
+
+- the walk of the code with its site under the choice that overlaps nothing
+  and under the one that takes the site. At each machine it tests
+  `checkedAt` and that the end and external history are those of a machine
+  the source in order reaches. At each machine where no strand has a step it
+  tests status 0, no race by `racesE`, the store, end and projected history
+  of the end of one run of the source in order (`endsAlike`), and every taken
+  member completed (`membersCompleteTest`);
+- the walk of the source in order. At each machine it tests `checked` and
+  that `left` and `right` do not hold 0 and 5; at each end, status 0 and
+  `endsAlike` the same run's end;
+- the search, under the choice that takes the site, for a machine holding 5
+  in `right` and 0 in `left` (`anyWithin`).
+
+`walk_safe_choice` carries the first two to every environment, since every
+environment chooses one of the two at the site's key, and `walk_safe` carries
+the third. Two ends each alike the one run's end are alike each other
+(`endsAlike_alike`). The race clause of `OverlapCaseSafe` goes from a
+machine to an end it reaches, as `firstCaseSafe` does. The tests and their
+soundness lemmas that hold of any code, `sameStoreTest`,
+`membersCompleteTest`, `endsAlike` and `anyWithin`, are in
+`proof/Whitefoot/WalkTests.lean`.
+
+The fixture `proof/Fixtures/OverlapCase.lean` keeps a control of the end
+test. With the site forced onto the control whose calls both write `left`,
+every interleaving ends `endsAlike` that control's own in-order end where
+the site is not taken, and not where it is: some interleaving leaves 3 in
+`left`. The test therefore tells an overlap's result from that of another
+program. Under either choice, the forced site of the control whose later
+call reads `right` is not alike its in-order end (finding 1).
+
+## The general statements on the case (#1230): research
+
+#1230 checks the statements of the two trees of part L12, #918 (results of
+an overlap are the in-order ones) and #1031 (a taken member is never
+stuck), on the case, and asks which of them the case reaches. The section
+up to [the split](#the-split) is the research before its plan, on
+2026-12-15, against main `22dff8d60` (both #1227 and #1228 merged);
+[What the work added](#what-the-work-added) records the work itself. Each
+line says whether it was run in CI, proved, read from the source, or
+inferred.
+
+### What the deciders were
+
+Read from the source: `proof/Fixtures/ConcurrencyLemmas.lean` decides
+#918's statements (`exchangesHold`, `readBackHolds`, `piecesHold`,
+`inOrderMatched`) and, of #1031's, only the composed statement and its
+obligation premise (`takenMembersDefined`, `obligationsSoundB`); the other
+#1031 statements had no executable form. Every decider, and the chain it
+stands on (`Determinism.lean`, `Concurrency.lean`, `ConcurrencyPremises.lean`,
+`ConcurrencyCounterexamples.lean`), took a hand-written `Script`.
+
+### The probes
+
+- Commit `ded4925c8` (fast run 49616899708, failed): the chain made generic
+  over `[Code C P] [BEq P]`, the record of sites over any place type
+  (`SitesOf Q`, `Sites` kept as the scripts' `SitesOf Path'`), and a file
+  of guards on the case. Two faults of the probe, not of the approach: one
+  parameter left at the scripts' point type, and the coverage check, which
+  requires every fixture file to be imported by `Fixtures.lean`.
+- Commit `abcd80f26` (fast run 49631808664, proof job passed in 208 s): the
+  same with both fixed. Every existing guard on the scripts still holds, so
+  the generic chain decides as the script one did. The guards on the case
+  (`proof/Fixtures/OverlapCaseTrees.lean`) all hold; they are listed below.
+- Commit `fa87b7208` (fast run 49631806224, proof job passed in 234 s): the
+  same plus two kernel walks of the case under the choice that takes the
+  site, whose test at each machine is the premises' forms
+  (`rowsStayLocalAt`, `handlesCountedAt`, `cellsHoldAt`, `coveredInB`, and
+  separately `sitesAtChoice` with the judgment's views). Both passed; the
+  file was then removed. The two job times are from different runs with no
+  paired base, and recent proof jobs of other works took 247 to 484 s
+  (engine timings), so they bound the kernel walks' cost only loosely.
+
+The probe also wrote two deciders for #1031, which the work kept in
+`Fixtures/ConcurrencyLemmas.lean` ([What the work added](#what-the-work-added)):
+`placeFrameAt` (`MemberPlaceFrame` at the places `placesOf` samples) and
+`membersMatched` (at every machine of every execution, every taken member
+has a machine of its run alone from its start with the same frames, the same
+counts of its origins and the same values at the places its next isolated
+step needs: `MemberPrefixesMatch` with the agreement `MemberPlacesStable`
+gives).
+
+### What the case gave
+
+Run in CI (`abcd80f26`), every guard below holds:
+
+- the case under the choice that overlaps nothing and under the one that
+  takes its site: no stuck strand or race; no machine has an object or a
+  pending step; every member's origin is the root's; some member is taken;
+  the steps are of the classes rows and sites, never objects;
+- the frames and invariants (`framesAndInvariants`) under both choices;
+- the exchange (`exchangesHold`) under both choices, with independent pairs
+  and repeated reads to compare (both counts nonzero), and the read-back of
+  orders (`readBackHolds`);
+- the premises' forms (`premisesHold`) under both choices and under orders
+  that name the end (`endsIn`); with places that stand for nothing the
+  cover fails (`!premisesHold … noPlaces`);
+- the three pieces and the three statements at every final of the taken
+  choice under orders that name the end (`piecesHold`), and piece 1 (a)
+  (`inOrderMatched`);
+- `obligationsSoundB` and `takenMembersDefined` under the taken choice, and
+  `!obligationsSoundB` with places that stand for nothing;
+- `placeFrameAt` at every machine under both choices, and `membersMatched`
+  under the taken choice.
+
+Two controls, both forced sites the judgment refuses:
+
+- the control whose calls both write `left`: `piecesHold` is false, because
+  every final races and none meets the premises;
+- the control whose later call reads `right`: `piecesHold` is **true**. The
+  forced site changes the result from the source's (finding 1), but #918's
+  statements compare one code under its two choices, and both choices
+  evaluate the arguments at the site row alike. No statement of the two
+  trees sees the hoisting; #1231 owns it.
+
+### Which statements the case reaches
+
+| Tree | Statement | The case reaches it | Decided on the case by |
+| --- | --- | --- | --- |
+| #918 | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps` | yes: the two members' steps are independent | `exchangesHold` |
+| #918 | `OrdersReadBack` | yes, thinly: its one ordered effect is the end | `readBackHolds` |
+| #918 | `SerialMatchesInOrder` (a), (b) | yes | `inOrderMatched`; `serialMatchB` in `piecesHold` |
+| #918 | `TakenReordersToSerial` | yes | `piecesHold` |
+| #918 | `LateStepsLeave` | vacuously: no step is late, since every final has every member completed (`OverlapCaseMembersReturn`) | `piecesHold` (empty late part) |
+| #918 | `PermissionKeepsInOrder` | yes | `piecesHold`, `inOrderMatched` |
+| #918 | `HostEffectsFollowSharedState` | yes, thinly: one host event, the end (finding 2) | `piecesHold` |
+| #918 | `NonCompletingIteration` | no: no final has a member that has not completed; #1229's variant reaches it | none |
+| #1031 | `MemberPlaceFrame` | yes | `placeFrameAt` |
+| #1031 | `MemberLineage`, `MemberObjectPlaces`, `MemberFactsRestrict` | proved for every code | none needed |
+| #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, at the places `needsOf` samples, not each part |
+| #1031 | `MemberOrdinaryPlaces`, `MemberPlacesStable` (second conjuncts) | no: no member waits at a site of its own | none |
+| #1031 | `MemberRowTransfers`, `MemberStepTransfers` | yes, rows only | `membersMatched` with `takenMembersDefined` |
+| #1031 | `MemberPendingTransfers` | no: no strand ever has a pending step | none |
+| #1031 | `MemberJoinLaunch`, `MemberJoinAvailable`, `MemberJoinReduce`, `MemberJoinReplay`, `MemberJoinOrder`, `MemberJoinTransfers` | no: every site is the root's, so no member starts one | none |
+| #1031 | `MemberBirths`, `MemberOtherSteps` | yes | `membersMatched` and `frameRecordsAt` |
+| #1031 | `MemberPrefixPositions`, `MemberPrefixesMatch` | yes, ordinary positions only, no suspension | `membersMatched` |
+| #1031 | `TakenMemberStepsDefined` | yes | `takenMembersDefined` |
+
+### The premises on the case
+
+| Premise | Where it holds of the case | Route to a proof |
+| --- | --- | --- |
+| `SeparationSound`, `PermittedChoice` | every code with sites from a source, every environment | proved (#1227: `siteCode_separationSound`, `overlapCasePermittedChoice`); a form that reads a view's place reads `sitePlace?`, which `sitePlace_eq_some_iff` proves equal to `siteDenotes`, the bridge part 2's soundness lemmas cross |
+| `Good` (`SafeRuns` and a reached machine) | every environment | proved (#1228: `overlapCaseSafe`) |
+| `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
+| `Final`, `MembersComplete` at finals | every environment | proved (#1228: `overlapCaseEnds`, `overlapCaseMembersReturn`) |
+| `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | a test at the walk's leaves, under a named environment |
+| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `MembersReturned`, `¬ Race` at a final | run at every machine; the kernel walks the forms (`fa87b7208`) | soundness lemmas from each form to its `Prop`, which none has yet, and kernel walks under named environments |
+| `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | the same, with walks of each member's runs alone; `Fixtures/MemberTransfer.lean` proves `MemberFacts` of a hand-written code this way |
+| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | read from the source: `siteMembers` ends with `.overlap ms.reverse [] n`, and no row of `Rows.lean` ends with `.overlap`, so every code with sites from a source lists no cell; a lemma over the row builders would prove it for every such code. A walk cannot reach `CellsAccumulate` alone: it quantifies over every environment with orders, and `OpenOrdersAllowEveryStep` (part L1) is open |
+| `StartArgsAreValues` | no row of the case starts a call | quantifies over every point and every store, which no walk covers; read from the source, `sourceRowWith` ends with `.start` only through `startTo` (`Rows.lean`), so a lemma over the row builders, `withArgs`, `withAtom`, `withExpr` and the others, would prove it for every source that starts no call |
+| `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
+
+Inferred, from the sizes of the nearest precedents: the soundness lemmas
+and walks of the per-machine premises are of the order of
+`Fixtures/MemberTransfer.lean`'s proof of `MemberFacts` for a hand-written
+code (about 1 100 lines), and the lemma of the order of a few hundred
+lines over the row builders of `Rows.lean` (`writeAll`,
+`withAtom`, `withPlace`, `withSteps`, `withAtoms`, `withExpr`, `withExprs`,
+`withArgs`) and `sourceRowWith`.
+
+### The split
+
+The owner's question `split`, which the architect answered for the owner on
+2026-12-15, cut the check into three parts:
+
+1. this item: the deciders made generic, every one run on the case, the
+   reach table and the premise table above;
+2. a new item: the per-machine premises proved on the case, by a soundness
+   lemma from each form to its `Prop` and kernel walks of the case and of
+   each taken member's runs alone, taking `StartArgsAreValues` and
+   `CellsAccumulate` as hypotheses;
+3. a new item: those two premises proved for every code with sites from a
+   source, by a lemma over the row builders.
+
+### What the work added
+
+Each line is run in CI or proved; the runs are fast runs of the proof check.
+
+- The five fixture files of the chain decide any code whose points have an
+  equality (`[Code C P] [BEq P]`) and views over any place type
+  (`SitesOf Q`); their module docs say so. Of the chain's comparisons,
+  `Fixtures/ConcurrencyLemmas.lean` keeps one value equality: `heldSame` is
+  the structural equality of `Option Held`, and the store and member tests
+  are the library's `sameStoreTest` and `membersCompleteTest`
+  (`Whitefoot/WalkTests.lean`).
+- `Fixtures/ConcurrencyLemmas.lean` holds the two forms for #1031:
+  `placeFrameStep` and `placeFrameAt` (`MemberPlaceFrame`), and
+  `runsFrom`, `startOf`, `needsOf`, `positionAt`, `membersMatched` and
+  `matchedPairs` (`MemberPrefixesMatch` with `MemberPlacesStable`'s
+  agreement). `needsOf` samples the places `MemberNeeds` names: every
+  binding of the member's current activation either store names, and each
+  place its next isolated step accesses with the places under it that
+  `placesOf` samples. A member waiting at a site of its own passes
+  `positionAt` untested (`MemberWaiting`'s branch). Both hold on
+  `localWrite` and `reduction` under the taken choice, with pairs to compare.
+  Controls: `twoWriters` fails `membersMatched` and passes it with the
+  places not compared (`membersMatchedWith false`), so the failure is the
+  place agreement; `stuckMember` likewise, its first member having no next
+  isolated step.
+- `proof/Whitefoot/SourceSites.lean` defines `sitePlace?`, the denotation
+  of a source site's views as a function, and
+  `proof/Whitefoot/SourceSitesProof.lean` proves
+  `sitePlace_eq_some_iff : sitePlace? o n k q = some x ↔ siteDenotes o n k q x`.
+  `siteDenotes` has no decision procedure, so a guard could only compare the
+  function with itself.
+- `proof/Fixtures/OverlapCaseTrees.lean` runs every form the reach table
+  names on the case, its views' places read by `sitePlace?`, under the
+  choice that overlaps nothing, the taken choice and the two with orders
+  that name the end, each group of guards naming its statements and tree
+  item. Beyond the research's guards: under both choices no machine has an
+  object or a pending step and every member is the root's; `inOrderMatched`
+  and `premisesHold` under the in-order choice with orders; `matchedPairs`
+  nonzero. Control: a machine of the case paired with a successor whose
+  `left` was set by no event fails `placeFrameStep`.
+
+Runs: commit `f8fb76a7c` (fast run 49637873196) passed the proof check, every
+guard on the scripts and on the case holding, with `sitePlace_eq_some_iff`
+and the standard axioms check, and the static check. Two temporary commits
+inverted each control: `49a5bc962` (fast run 49637880029) on the scripts and
+`efd0328a8` (fast run 49637875261) on the case; each inverted guard failed
+the build, and no other did.
 
 ## Inferred, to confirm in the work
 
