@@ -70,6 +70,14 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
 #guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
 
+-- A shared handle's state type is its type argument; a frozen handle, a box
+-- and a primitive have none.
+#guard cells.state (Ty.prelude "Shared" [Ty.u64]) == some Ty.u64
+#guard cells.state (Ty.prelude "SharedRead" [Ty.u8]) == some Ty.u8
+#guard cells.state (Ty.prelude "Frozen" [Ty.u64]) == none
+#guard cells.state (Ty.prelude "Box" [Ty.u64]) == none
+#guard cells.state Ty.u64 == none
+
 -- Check the definition itself, even when the inventory lists its signature.
 private def localErrors (second : String) : List String :=
   let sig : Sig := { params := [{ name := "x", ty := tyP "u8" }, { name := second, ty := tyP "u64" }] }

@@ -76,6 +76,15 @@ def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   | .entriesOwned, .named _ (v :: _) _ => some (Ty.option v)
   | _, _ => elementType inv t
 
+/-- A shared handle's state type: the type argument of a row whose release
+ends a handle and whose parts reach a shared state, `Shared<T>` and
+`SharedRead<T>` [TYPE-12]. A frozen object's value is no state an atomic
+statement reaches, so `Frozen<T>` has none. -/
+def stateType (inv : Inventory) (t : Ty) : Option Ty :=
+  match (rowOf inv t).release, (rowOf inv t).parts, t with
+  | .handle, .stateReached, .named _ (s :: _) _ => some s
+  | _, _, _ => none
+
 /-- A complete projection, including the cells unused by LawfulCells.
 The release action belongs to this value alone. Its parts get their own
 actions on the release walk. -/
@@ -87,6 +96,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     elem := slotType inv
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
+    state := stateType inv
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
