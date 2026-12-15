@@ -30,7 +30,8 @@ The Lean model's relation part reads the machine's values and places, and merged
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
 ### decision lean-parts-read-one-record-view
-The Lean model's parts read a written program through part L13's one record view, which holds each written fact once; chapter 6's typing fills the view fields part L13 took as given.
+Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and chapter 12's views read the parse tree's `Source` until that view holds starts and atomics.
+- rejected: an agent proposed adding starts and atomic statements to the record view before chapter 12's views read it; the architect rejected it for the owner, because the first concurrent program's statement, proof and probes would wait for that projection.
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
