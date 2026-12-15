@@ -957,7 +957,7 @@ most D·R(h), D the deepest written term, since an arc on a cycle is one
 module's `Arc` (13a), whose arguments `WrittenEdges` admits, and an arc off
 every cycle raises R.
 
-Part 13c can use `allCallTargetsSelected` when following
+Part 13c uses `allCallTargetsSelected` when following
 `Inferred.signature`, since `boundaryScope` itself reads a function
 signature without checking membership of its module. The proof of
 `PartTypesFinite` still uses `FieldGenerated`, the terms the unit's
