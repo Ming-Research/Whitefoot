@@ -38,7 +38,7 @@ def wordsOf : Parts → Option (List Nat)
 def segmentsMake (ns : List Nat) (fill : Owned) : Owned :=
   .agg false 0 (.full (.int 64 false ns.length) (.full (.int 64 false ns.sum) (.full (.int 64 false 0)
     (.full (.agg false 0 (Parts.ofList (List.replicate ns.sum (some fill))))
-      (.full (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun b => some (.int 64 false b)))) .nil)))))
+      (.full (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b)))) .nil)))))
 
 /-- The lengths a run of segments' boundaries give, read from the part after
 its slots. -/
@@ -75,24 +75,24 @@ theorem gaps_boundaries : ∀ ns : List Nat, gapsOf (boundariesOf ns) = ns
     simp only [List.map_cons, Nat.add_zero] at shift
     simp only [boundariesOf, htl, List.map_cons, Nat.add_zero, gapsOf, Nat.sub_zero, shift, ih]
 
-theorem words_ofList : ∀ l : List Nat, wordsOf (Parts.ofList (l.map fun b => some (.int 64 false b))) = some l
+theorem words_ofList : ∀ l : List Nat, wordsOf (Parts.ofList (l.map fun (b : Nat) => some (Owned.int 64 false b))) = some l
   | [] => rfl
   | b :: l => by simp [Parts.ofList, wordsOf, words_ofList l]
 
-theorem boundsOnly_ofList : ∀ l : List Nat, (Parts.ofList (l.map fun b => some (.int 64 false b))).wordsOnly = true
+theorem boundsOnly_ofList : ∀ l : List Nat, (Parts.ofList (l.map fun (b : Nat) => some (Owned.int 64 false b))).wordsOnly = true
   | [] => rfl
   | b :: l => by simp [Parts.ofList, Parts.wordsOnly, boundsOnly_ofList l]
 
 theorem make_bounds (ns : List Nat) (fill : Owned) :
     (segmentsMake ns fill).at? [Layout.slots + 1] =
-      some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun b => some (.int 64 false b)))) := by
+      some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b)))) := by
   first
   | rfl
   | simp [segmentsMake, Owned.at?, Parts.get?, Layout.slots]
 
 theorem metadata_bounds (ns : List Nat) (fill : Owned) :
     (segmentMetadata (segmentsMake ns fill)).at? [Layout.slots + 1] =
-      some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun b => some (.int 64 false b)))) := by
+      some (.agg false 0 (Parts.ofList ((boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b)))) := by
   first
   | rfl
   | simp [segmentMetadata, segmentsMake, Owned.setAt, Parts.set?, Owned.at?, Parts.get?, Layout.slots]
@@ -136,13 +136,21 @@ theorem checked_make (ns : List Nat) (fill : Owned) (i : Nat) :
 
 /-! ## The window the run holds -/
 
+theorem replicate_append (a : Owned) :
+    ∀ m n : Nat, List.replicate m a ++ List.replicate n a = List.replicate (m + n) a
+  | 0, n => by simp
+  | m + 1, n => by
+    show a :: (List.replicate m a ++ List.replicate n a) = List.replicate (m + 1 + n) a
+    rw [replicate_append a m n, show m + 1 + n = (m + n) + 1 by omega]
+    rfl
+
 theorem flatten_segments (ns : List Nat) (fill : Owned) :
     (segmentsOf ns fill).flatten = List.replicate ns.sum fill := by
   induction ns with
   | nil => rfl
   | cons n ns ih =>
     simp only [segmentsOf, List.map_cons, List.flatten_cons, List.sum_cons] at ih ⊢
-    rw [ih, List.replicate_add]
+    rw [ih, replicate_append]
 
 theorem slots_replicate (s : Nat) (a : Owned) :
     View.slots ⟨List.replicate s a, s, 0⟩ = List.replicate s (some a) := by
@@ -150,8 +158,8 @@ theorem slots_replicate (s : Nat) (a : Owned) :
   · simp [View.slots]
   · intro j h1 _
     have hj : j < s := by simpa [View.slots] using h1
-    have hm : (j + s - 0 % max s 1) % max s 1 = j := by
-      rw [Nat.zero_mod, Nat.sub_zero, show max s 1 = s by omega, Nat.add_mod_right, Nat.mod_eq_of_lt hj]
+    have hm : (j + s) % max s 1 = j := by
+      rw [show max s 1 = s by omega, Nat.add_mod_right, Nat.mod_eq_of_lt hj]
     simp [View.slots, hm, hj]
 
 theorem view_make (ns : List Nat) (fill : Owned) :

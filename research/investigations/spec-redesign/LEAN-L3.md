@@ -466,7 +466,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `EntryInputsIndependent` and supplies `Modules.EntryInputsAgree` through
   `ActualEntryChecks`. #515 applies L13's `EntriesIndependent` to these
   two operations to preserve `entryConditions` and `composes` for that entry.
-- `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`.
+- `Storage.lean` specifies #1068's `SegmentOps` by `ReadsBack`, which
+  `Segments.lean` proves ([Segment readback](#segment-readback-1068)).
   #1069 takes any reader of the segment metadata for `rowCells`.
   #1043 must use one reader for
   both successful construction and the complete `actualCells` projection.
@@ -534,7 +535,9 @@ reading the base must yield 3, reading `all` must yield 5 and reading
 segment 1 must yield 0 on that same value. #1069
 proves the subscript and extent clauses using the bounds as a
 premise and `PropertyTable.lean`'s `slotOf_lt` for the slot capacity
-bound. It also proves the primitive and handle flags are disjoint,
+bound. As merged by #505 the extent check, `ReadsBack` and `LawfulCells`
+read the total from the `len` word; [Segment readback](#segment-readback-1068)
+records why and how #1068 moved it to the `cap` word. It also proves the primitive and handle flags are disjoint,
 as required by the last clause of `LawfulCells` (see the
 `primitiveHandleCells` example in `LEAN-L4.md`). Both projections take
 the primitive flag from TYPE-1 and the handle flag from the TYPE-12
@@ -586,6 +589,51 @@ commits of guards, so #505 merges none of the four. They stay in its
 branch history, and #1210 restores them by reverting those two
 commits. #1050 proves `EncodingFaithful` against
 the relation #1210 leaves.
+
+### Segment readback (#1068)
+
+`SegmentReadback` as #505 merged it could not hold: it asked the
+constructed value's `len` word (part 0, `storedLen`) to hold the element
+total and the store's descriptor, which reads the same word, to give the
+segment count. `proof/Fixtures/SegmentCounterexamples.lean` proves it false
+for the lengths `[0]` (`segmentReadback_first_false`; first run on
+`42f96b594`, [run 49611378412](https://github.com/Ming-Research/Whitefoot/actions/runs/49611378412)).
+Three definitions of part L4 equated the two counts too: `selStep` selected
+`all` up to `len`, and `windowShapedExcept`, `fitsF` and `walkF` read only
+four parts and filled the slots below `len`.
+
+The specification counts segments in `len` (TYPE-12's Measures row,
+`box_segments_filled`'s `ensures result.inner.len == lengths^.len`), so the
+model now keeps them apart, as the statement's descriptor clause already
+asked:
+
+| Part | Holds |
+| --- | --- |
+| 0, `len` | the segment count |
+| 1, `cap` | the element total (`storedTotal`) |
+| 2, `head` | 0 |
+| 3, the slots | every element, each slot filled |
+| 4 | the boundaries, one more than the lengths, as words (`afterSlots`) |
+
+`filledEnd` gives, once, where the filled offsets end (`len`, or `cap` for a
+run of segments), and `afterSlots` what may follow the slots; the shape, the
+fit and the release walk read both, and `all` selects up to `cap`. The extent
+check, `ExtentBounds`, `ReadsBack` and `LawfulCells` read `storedTotal`.
+Because a run's `len` may exceed its `cap` (lengths `[0, 0, 0]`), an element
+index, range or page at a run of segments itself is no longer typed
+(`slotStepTyped`) or shaped (`shapedAt`, which `OverlapSound` reads); the
+specification has no such step either, since a subscript of a run of
+segments selects a segment. #1067 and #1069 read `storedTotal` in place of
+`storedLen`.
+
+`Segments.lean` builds the run with `segmentsMake` and reads the boundaries
+with `segmentsLengths`, and proves `SegmentReadback` with no other piece's
+statement as a premise. The guards in `SegmentCounterexamples.lean`, for the
+lengths `[2, 0, 3]`, read `len` 3, `all` 5, segment 1 empty and segment 0
+of 2 elements, a fitting run and a release walk of 5 handles; on
+`57568a252`, which has the construction and the definitions before the
+separation, the guards of `all`, segments 1 and 0, the fit and the walk
+failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
 
 ## Cost of visiting instances
 
