@@ -613,7 +613,7 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     else match elabTy sc pt site t with
       | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
       | .error _ => [])
-  if d.kind != .func || d.stmts.isEmpty then ({ d with written }, [])
+  if d.kind != .func then ({ d with written }, [])
   else
     let (st, cx) := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
