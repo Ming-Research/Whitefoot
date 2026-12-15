@@ -483,8 +483,8 @@ FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 ResultFactsSound L5 proved resultFactsSound
 
 # #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
-FirstCaseParses L14 open
-FirstCaseAccepted L14 open
+FirstCaseParses L14 proved firstCaseParses
+FirstCaseAccepted L14 proved firstCaseAccepted
 FirstCaseReachable L14 proved firstCaseReachable
 FirstCaseSafe L14 open
 FirstCaseProgress L14 open
