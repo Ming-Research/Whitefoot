@@ -168,7 +168,12 @@ minute, so the job probably met that limit: an inference, not a reading. The
 second run (commit `b09f9b1f4`, the arrivals' file alone, run 49491059251)
 was stopped 58 s into the build by the runner's own shutdown (exit code 143,
 "The runner has received a shutdown signal"), before the file was built, and
-says nothing of either question. It is repeated on the same files.
+says nothing of either question. The third run (commit `e48e0c255`, the
+same files, run 49491378236) was stopped the same way 76 s in, at the same
+stage of the build. Two runs then tell the file from the runner: one with
+the file's one theorem about closed machines replaced by a theorem of any
+code and schedule, and one with no file of this measurement at all, which
+must pass as main does.
 
 ## Parts that can start on main's definitions
 

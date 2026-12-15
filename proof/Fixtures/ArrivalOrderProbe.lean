@@ -6,10 +6,10 @@ import Fixtures.FirstCase
 `Describes` reads the arrivals of an execution from the list `Execution`
 accepts, whose newest machine comes first, and `FirstCaseFactsWith` gives it
 `arrivalsOf`, which reads its list from the start. This file builds one
-execution of the first case as `Execution` takes it, proves that it is one,
-and reports what `arrivalsOf` reads of that list and of the same machines in
-the order of time, as error messages, so that one run of the proof check
-returns them. The question, the comparison and the criterion are in
+execution of the first case as `Execution` takes it, proves that the list
+any schedule gives is one, and reports what `arrivalsOf` reads of that list
+and of the same machines in the order of time, as error messages, so that
+one run of the proof check returns them. The question, the comparison and the criterion are in
 `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`, where the
 file is kept once its results are in.
 -/
@@ -49,6 +49,14 @@ theorem runSched_execution (c : SourceCodeK) (env : Env) (ss : List StrandId) :
       have h' : Execution c env (m' :: m :: acc) := And.intro (Exists.intro s hs) h
       simpa [runSched, hs] using ih m' (m :: acc) h'
 
+/-- The machines any schedule gives from the start are an execution, so
+`newestFirst` below is one: it is `runSched` from the start by definition.
+The theorem is stated of any code and schedule, so that its check reduces no
+machine. -/
+theorem runSched_start (c : SourceCodeK) (env : Env) (ss : List StrandId) :
+    Execution c env (runSched c env ss (Machine.start c) []) :=
+  runSched_execution c env ss (Machine.start c) [] (Eq.refl (Machine.start c))
+
 /-- The schedule that steps the first strand of the machine that can step,
 for at most `fuel` steps. -/
 def firstFirst (c : SourceCodeK) (env : Env) : Nat → Machine SourcePt → List StrandId
@@ -67,13 +75,6 @@ def newestFirst : List (Machine SourcePt) :=
   runSched firstCaseCode firstCaseEnv
     (firstFirst firstCaseCode firstCaseEnv 400 (Machine.start firstCaseCode))
     (Machine.start firstCaseCode) []
-
-/-- It is an execution, whatever the schedule. -/
-theorem newestFirst_execution : Execution firstCaseCode firstCaseEnv newestFirst :=
-  runSched_execution firstCaseCode firstCaseEnv
-    (firstFirst firstCaseCode firstCaseEnv 400 (Machine.start firstCaseCode))
-    (Machine.start firstCaseCode) []
-    (rfl : Machine.start firstCaseCode = Machine.start firstCaseCode)
 
 /-- The same machines from the start. -/
 def oldestFirst : List (Machine SourcePt) := newestFirst.reverse
