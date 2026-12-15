@@ -192,8 +192,8 @@ WrittenCyclesStayInModule L3 open
 WrittenUsesFinite L3 open
 # Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
-# Part 13d, from ExpandedArguments
-CallsCovered L3 open
+# Part 13d, TypeProof/Calls.lean (#1277)
+CallsCovered L3 proved callsCovered
 # Part 13e, from ExpandedArguments and HeapProjection
 PartTypesFromFields L3 open
 
