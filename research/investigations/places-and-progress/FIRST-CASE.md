@@ -125,6 +125,13 @@ points listed.
 | Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
 | Facts at each point | chapter 11 | L8 (#762) |
 
+The rows also leave one construct unmodeled. A `break`, `continue`,
+delivery, return or propagation inside an atomic block leaves the block,
+and the statement must complete on that edge [SHARE-2, SHARE-3, GIVE-1]. The
+rows end such an edge outside the model, with its reason, and a fixture
+checks this for a break, a delivery and a return. The first case's blocks
+end only at their ends, so its statement does not need this.
+
 ### Shared definitions the propositions take as given
 
 - **`Fair` is weaker than WAIT-2.** Finding 1 of [SCHEDULES.md](SCHEDULES.md#findings)
