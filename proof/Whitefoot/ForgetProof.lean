@@ -441,9 +441,6 @@ private theorem goto_unstep {x y : Strand P} {p : P} (h : x.unstep = y.unstep) :
 private theorem changeSteps_reach (st : Strand P) (k : Nat) :
     ({ st with steps := k } : Strand P).reach = st.reach := rfl
 
-private theorem changeSteps_origin (st : Strand P) (k : Nat) :
-    ({ st with steps := k } : Strand P).origin = st.origin := rfl
-
 private theorem changeSteps_writes (st : Strand P) (k : Nat) :
     ({ st with steps := k } : Strand P).writes = st.writes := rfl
 
@@ -476,10 +473,10 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
-        | (rename_i _ hx _ hy; exact ((hd.writePairs _ _ _).ok_ok hx hy).install rfl)
-        | (rename_i _ hx _ hy; exact ((hd.writePairs _ _ _).ok_error hx hy).elim)
-        | (rename_i _ hx _ hy; exact ((hd.writePairs _ _ _).error_ok hx hy).elim)
-        | (rename_i _ hx _ hy; obtain rfl := (hd.writePairs _ _ _).error_error hx hy; rfl)
+        | (rename_i hx _ _ hy; exact ((hd.writePairs _ _ _).ok_ok hx hy).install rfl)
+        | (rename_i hx _ _ hy; exact ((hd.writePairs _ _ _).ok_error hx hy).elim)
+        | (rename_i hx _ _ hy; exact ((hd.writePairs _ _ _).error_ok hx hy).elim)
+        | (rename_i hx _ _ hy; obtain rfl := (hd.writePairs _ _ _).error_error hx hy; rfl)
         | rfl
   | tail entry args rel =>
     simp only [applyControl, h.store, h.counts, changeSteps_writes, changeSteps_reached]
@@ -554,21 +551,22 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
     · exact he.install rfl
   | host fn args waits d ws next =>
     -- The left result is split before the right one, each write before
-    -- what follows it, so the names of the four results are in that order.
+    -- what follows it, so the names of the four results are in that order;
+    -- each split names the result, what it holds and the equation.
     have hc := h.setCounts f.origin
       { b.counts f.origin with hostCalls := (b.counts f.origin).hostCalls + 1 }
     simp only [applyControl, h.counts, changeSteps_writes, changeSteps_reached]
     repeat' split
     all_goals first
       | exact (hc.emit _ _).install rfl
-      | (rename_i _ wx _ wy
+      | (rename_i wx _ _ wy
          obtain rfl := ((hc.emit _ _).writePairs _ _ _).error_error wx wy
          rfl)
-      | (rename_i _ wx _ wy _ _
+      | (rename_i wx _ _ wy _ _ _
          exact (((hc.emit _ _).writePairs _ _ _).error_ok wx wy).elim)
-      | (rename_i _ wx _ _ _ wy
+      | (rename_i wx _ _ _ _ _ wy
          exact (((hc.emit _ _).writePairs _ _ _).ok_error wx wy).elim)
-      | (rename_i _ wx _ lx _ wy _ ly
+      | (rename_i wx _ _ lx _ _ wy _ _ ly
          have hw := (((hc.emit _ _).writePairs _ _ _).ok_ok wx wy).write st.id st.writes (st.reached d)
            (env.inputs.hostOutcome f.origin (b.counts f.origin).hostCalls)
          first
@@ -660,8 +658,7 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
   · rfl
   · rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨st, k, ha, hb⟩
     · rw [ha, hb] <;> rfl
-    · simp only [ha, hb, h.counts, h.waiting, changeSteps_origin, changeSteps_reach,
-        changeSteps_writes, changeSteps_reached]
+    · simp only [ha, hb, h.waiting, changeSteps_reach, changeSteps_writes, changeSteps_reached]
       split
       · rfl
       · split
