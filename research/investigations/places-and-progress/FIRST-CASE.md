@@ -7,7 +7,9 @@ concurrent program, [bound_context_block_end.wf](../../../tests/programs/bound_c
 should satisfy, and lists the premises the statement still rests on. The
 statement is [FirstCase.lean](../../../proof/Whitefoot/FirstCase.lean). The
 kernel's checks are in [FirstCaseProbe.lean](../../../proof/Whitefoot/FirstCaseProbe.lean)
-and the native runs in [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean).
+and the native runs in [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean),
+with the same derivation run on other source forms in
+[Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean).
 Item #1175 proves the propositions. The draft is `spec/next/` at main
 `5e92af0d4`.
 
@@ -203,6 +205,7 @@ This review was written 1 h 42 min after the three items started, at
 | Both schedules | run, in that execution; `FirstCaseReachable` open |
 | The early join stops with both contexts waiting | run |
 | Joins elsewhere: two starts joined at the statement naming both; a start in a value initializer's arm joined before its delivery; [wait3-pos-join-before-the-using-statement](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf) exiting with 6 | run |
+| Other source forms: later statements whose edges stay in or leave the starting call's block; whole-statement starts of two conformance cases, exiting as their manifest entries say; atomic blocks left at their end or by `continue`; chapter 12's views on 16 cases against their verdicts, a starting call in a contract clause among them | run |
 | The arrivals of the execution equal the points the rows give, read by hand | run |
 | `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
 | The shared state holds 1 and later 2 before the end | run |

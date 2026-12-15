@@ -38,16 +38,41 @@ def callPath (call : Tree) : List String :=
   | some c => calleePath (c.tokens.length * 4 + 8) c
   | none => []
 
+/-- Whether a node is a call marked `spawn`, a starting call [GRAM-5]. -/
+def isSpawnCall (n : Tree) : Bool := n.prod == "call" && hasLeaf n.kids "spawn"
+
+/-- The starting call at `location` standing as `place`, as `startingCall`
+reads it: its callee's `waits` [WAIT-1] and reference parameters, as the
+function the callee resolves to declares them, and whether its result type
+has the drop property. A callee that resolves to no function of the source
+does not wait. -/
+def startingAt (prm : Params) (src : Source) (ty : SourceTyping) (location : String) (place : StartPlace)
+    (n : Tree) : StartingCall :=
+  match prm.callee src (callPath n) with
+  | .function g =>
+    match src.fn? g with
+    | some gf =>
+      { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams, resultDrops := ty.resultDrops g }
+    | none => { location, place, calleeWaits := false }
+  | _ => { location, place, calleeWaits := false }
+
+/-- The name a declaration declares, for a location: the leaf after its
+keyword, or its production where it has none. -/
+def declName (d : Tree) : String :=
+  match (leafTexts d.kids).dropWhile fun t =>
+      !["fn", "struct", "enum", "interface", "binding", "const"].contains t with
+  | _ :: name :: _ => name
+  | _ => d.prod
+
 -- spec WAIT-3 b831ecc6b88c2509
-/-- The starting calls of a source, each as `startingCall` reads it: every
-call marked `spawn` that a statement holds of its own, standing as the whole
-right side of a binding statement, as a whole statement, or elsewhere; its
-callee's `waits` [WAIT-1] and reference parameters, as the function the
-callee resolves to declares them, and whether its result type has the drop
-property. A callee that resolves to no function of the source does not
-wait. -/
+/-- The starting calls of a source, each as `startingAt` reads it: every
+call marked `spawn` that a statement of a function body holds of its own,
+standing as the whole right side of a binding statement, as a whole
+statement, or as an operand of the statement; and every one a declaration
+holds outside its function body, in a signature, a contract clause or a type
+invariant. -/
 def startingCallsOf (prm : Params) (src : Source) (ty : SourceTyping) : List StartingCall :=
-  src.fns.flatMap fun f =>
+  (src.fns.flatMap fun f =>
     f.positions.flatMap fun p =>
       match stmtAt f.body p with
       | none => []
@@ -57,19 +82,14 @@ def startingCallsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Sta
           if (spawnBinding? s0).isSome then .bindingRhs
           else if (spawnStatement? s0).isSome then .statement
           else .other s!"an operand of a {s.prod}"
-        s.own.filterMap fun n =>
-          if n.prod == "call" && hasLeaf n.kids "spawn" then
-            let path := callPath n
-            let location := s!"{f.name} {p}: spawn {"::".intercalate path}"
-            some (match prm.callee src path with
-              | .function g =>
-                match src.fn? g with
-                | some gf =>
-                  { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams,
-                    resultDrops := ty.resultDrops g }
-                | none => { location, place, calleeWaits := false }
-              | _ => { location, place, calleeWaits := false })
-          else none
+        (s.own.filter isSpawnCall).map fun n =>
+          startingAt prm src ty s!"{f.name} {p}: spawn {"::".intercalate (callPath n)}" place n) ++
+  -- A declaration's own nodes leave out its body's statements, which the
+  -- positions above read.
+  src.decls.flatMap fun d =>
+    (d.own.filter isSpawnCall).map fun n =>
+      startingAt prm src ty s!"{declName d}: spawn {"::".intercalate (callPath n)}"
+        (.other s!"a part of the declaration of {declName d} outside a function body") n
 
 /-- The own nodes of the statements inside the block of the statement at
 `q`. -/

@@ -46,13 +46,15 @@ structure SourceFn where
 
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
-fields in declared order; and each struct with its fields in declared
-order. -/
+fields in declared order; each struct with its fields in declared order;
+and its declarations, each the node of an item, whose parts outside function
+bodies (signatures, contracts, type invariants) chapter 12's views read. -/
 structure Source where
   aliases : List (String × List String)
   fns : List SourceFn
   enums : List (String × List (String × List String)) := []
   structs : List (String × List String) := []
+  decls : List Tree := []
   deriving Inhabited
 
 /-- The bytes of the leaves among a node's children. -/
@@ -110,7 +112,8 @@ def readSource (tree : Tree) : Source :=
           | some fl => (fl.kids.filter (·.prod == "vfield")).filterMap fieldName
           | none => [])),
     structs := (decls.filter (·.prod == "struct_decl")).map fun st =>
-      (typeName st.kids, (st.kids.filter (·.prod == "field")).filterMap fieldName) }
+      (typeName st.kids, (st.kids.filter (·.prod == "field")).filterMap fieldName),
+    decls }
 
 /-- The function of a name. -/
 def Source.fn? (src : Source) (name : String) : Option SourceFn := src.fns.find? (·.name == name)
