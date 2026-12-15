@@ -9,8 +9,9 @@ conclusions, as [FIRST-CASE.md](FIRST-CASE.md) did for the first concurrent
 program. The sections up to [What the owner chose](#what-the-owner-chose)
 are the research before the plan, on 2026-12-15, against main `f1b778535`;
 [The statements of part 1](#the-statements-of-part-1) records what the
-first part of the work added. Each line says whether it was run in CI,
-proved, read from the source, or inferred.
+first part of the work added, and its table which statements #1227 and
+#1228 have since proved. Each line says whether it was run in CI, proved,
+read from the source, or inferred.
 
 ## The candidate program
 
@@ -298,14 +299,14 @@ does not show that the kernel finishes a walk.
 
 | Statement | Row | Proved by | Run |
 | --- | --- | --- | --- |
-| `OverlapCaseParses` | `OverlapCaseParses L14 open` | #1227 | `lake exe runs` compares the file's bytes with the literal and the judgment's tree with the literal tree; the fixture's guards do the same for both controls |
-| `OverlapCaseAccepted` | `OverlapCaseAccepted L14 open` | #1227 | a guard: GIVE-1 finds no failure and chapter 12's views reject nothing |
-| `OverlapCaseSites` | `OverlapCaseSites L14 open` | #1227 | a guard: `sitesOf` of the case is the literal site |
-| `OverlapCasePermitted` | `OverlapCasePermitted L14 open` | #1227 | a guard: the run of the two calls' views is permitted; another that the views are exactly one write of `left` and one of `right` |
-| `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; a site forced onto it does not end as the source in order does |
-| `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; the later call's views are exactly a write of `left` and a read of `right`; a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
-| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 open` | #1227 | a guard at the places of the site's views only: where the judgment proves two members' places separate, the bindings they stand for do not overlap. The statement quantifies over every place, which no run covers |
-| `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 open` | #1227 | a guard at the three kinds of key the views tell apart (the root's site, a key past its sites, another origin); that these cover every key is a source reading of `SiteCode.views` |
+| `OverlapCaseParses` | `OverlapCaseParses L14 proved overlapCaseParses` | #1227, proved | the case as a literal record whose facts the kernel checks (`OverlapCaseProof/Parses.lean`); `lake exe runs` compares the file's bytes with the literal. Both controls' lines derive their literal trees by the same route (`sameBindingParses`, `operandReadParses`), and each byte literal is its lines' bytes (`*Bytes_lines`, `OverlapCaseProof/Judged.lean`) |
+| `OverlapCaseAccepted` | `OverlapCaseAccepted L14 proved overlapCaseAccepted` | #1227, proved | the kernel computes GIVE-1's failures and chapter 12's rejections, none |
+| `OverlapCaseSites` | `OverlapCaseSites L14 proved overlapCaseSites_derived` | #1227, proved | the kernel evaluates `sitesOf` of the case |
+| `OverlapCasePermitted` | `OverlapCasePermitted L14 proved overlapCasePermitted` | #1227, proved | the kernel evaluates the judgment of the run; a guard that the views are exactly one write of `left` and one of `right` |
+| `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 proved overlapCaseSameBindingRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; a guard that a site forced onto it does not end as the source in order does |
+| `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 proved overlapCaseOperandReadRefused` | #1227, proved | the kernel evaluates `sitesOf` of the control; guards that the later call's views are exactly a write of `left` and a read of `right`, and that a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
+| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 proved overlapCaseSeparationSound` | #1227, proved | for every code with sites from a source (`siteCode_separationSound`, `SourceSitesProof.lean`): every view is a run, the judgment separates no place from itself, and two bindings of different names do not overlap |
+| `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 proved overlapCasePermittedChoice` | #1227, proved | from its form for every code with sites (`siteCode_permittedChoice`), given each site's view is permitted, which the kernel evaluates for the case's one site |
 | `OverlapCaseSafe` | `OverlapCaseSafe L14 proved overlapCaseSafe` | #1228, proved | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
 | `OverlapCaseEnds` | `OverlapCaseEnds L14 proved overlapCaseEnds` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has ended with status 0 |
 | `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
@@ -315,10 +316,15 @@ does not show that the kernel finishes a walk.
 | `OverlapCaseOverlapShows` | `OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows` | #1228, proved | two guards to 20 steps: some machine under the choice that takes the site holds 5 in `right` and 0 in `left`, and no machine of the code without a site does under the choice that overlaps nothing; that it reads no choice at all is inferred from its rows, which build no site |
 
 The run column of the rows #1228 proved says what part 1 ran; #1228 removed
-those runs, which [its proofs](#the-statements-of-1228) cover.
+those runs, which [its proofs](#the-statements-of-1228) cover. The run
+column of the rows #1227 proved says how each is proved; #1227 removed the
+fixture's runs that each of its statements now states, and kept those that
+check more than a statement says (the views, the forced sites).
 
 #1230 reads `OverlapCaseSeparationSound` and `OverlapCasePermittedChoice`
-as the premises of part L12's statements at this code. #1229 states the
+as the premises of part L12's statements at this code; both hold, as
+`SourceSitesProof.lean` proves, of every code with sites from a source, the
+second once each site's own view is permitted. #1229 states the
 variant's statements in its own work; part 1 runs the variant on the same
 judgment and rows (two guards: its one site is the run of `spin` and
 `store`, and to 12 steps under the choice that takes it no strand is stuck
@@ -330,7 +336,7 @@ and some machine has the second member completed).
 | --- | --- | --- |
 | The literal bytes are the file's | `lake exe runs` | run |
 | Judgment and execution read one program | by definition: both read `overlapCaseSource` | definition |
-| The literal site is the one the judgment derives | `OverlapCaseSites` | run; #1227 proves it |
+| The literal site is the one the judgment derives | `OverlapCaseSites` | proved (`overlapCaseSites_derived`) |
 | A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |

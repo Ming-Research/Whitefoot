@@ -350,7 +350,7 @@ theorem terminateStep_alike {env : Env} {x y m : Machine P}
     cases ht
   | some kv =>
     obtain ⟨k, v⟩ := kv
-    rw [hterm] at ht ⊢
+    rw [hterm] at ht
     dsimp only at ht ⊢
     rw [hx] at ht
     rw [hy]

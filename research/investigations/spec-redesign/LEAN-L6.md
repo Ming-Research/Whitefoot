@@ -299,8 +299,9 @@ access gives no step taken there a new object or a shared effect.
   comments in `Realizes.lean` and `OwnStatements.lean` now say this. With
   the host's steps in `Reaches`, L4's `reaches_invariant` takes a step of
   any source, and `framesAgree_of_obligations` gives the host's steps to
-  an obligation of block F, `HostStepsAgree`, which this work proves
-  (`hostStepsAgree`, `OwnProofs/Calls.lean`, beside L4's
+  an obligation of block F, `HostStepsAgree`, and those of the second
+  invariant L4 merged later to `HostStepsShare`, which this work proves
+  (`hostStepsAgree`, `hostStepsShare`, `OwnProofs/Calls.lean`, beside L4's
   `otherStepsAgree_of_sequential`) from the shape of the strands of every
   machine a realized run reaches (`reached_strands`,
   `OwnProofs/Strands.lean`), extended to the host's steps: every strand

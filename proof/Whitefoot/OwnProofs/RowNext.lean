@@ -588,7 +588,7 @@ theorem stepFrom_reaches {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     (hseq : R.prog.sequential = true)
     (hfrom : R.StepFrom m s st m') : Reaches R.code R.env (Machine.start R.code) m' ∧ NoRedirect m := by
   unfold Realized.StepFrom Realized.Reached at hfrom
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, _, hstep⟩ := hfrom
+  obtain ⟨⟨hreal, _, hreach, _⟩, _, _, hstep, _⟩ := hfrom
   exact ⟨hreach.tail (s := .strand s) hstep, reached_noRedirect hseq hreal hreach⟩
 
 /-- A row step of a strand of a realized run that owes no step and runs rows:
@@ -604,7 +604,7 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
         .next m'' e ∧ m' = commit m'' e := by
   have hid : st.id = s := strand?_id hfrom.2.2.1
   unfold Realized.StepFrom at hfrom
-  obtain ⟨_, _, hs, hstep⟩ := hfrom
+  obtain ⟨_, _, hs, hstep, _⟩ := hfrom
   obtain ⟨m'', e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m'' e := by
     unfold stepBy at hstep
@@ -1858,7 +1858,7 @@ entry [FN-10]. Both paths retain the waiting frames. The run's one strand
 (`reached_shape`) is what the proof reads, so of a program that starts or
 joins a strand the statement stays open. -/
 theorem gotoStepAgrees_of_obligations
-    (row : RowEventsAgree) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
+    (row : RowEventsAgreeShared) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
     (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (store : Store) (evs : List RowEvent) (n : P) :
@@ -1868,7 +1868,7 @@ theorem gotoStepAgrees_of_obligations
   obtain ⟨hs, ht, hr, hnew, only⟩ := goto_after hseq hfrom hp hm hfr hres
   have real := hfrom.1.1
   have reach := hfrom.1.2.2.1
-  have step := hfrom.2.2.2
+  have step := hfrom.2.2.2.1
   have hst := hfrom.2.2.1
   have hag := hfrom.2.1
   obtain ⟨_, _, hss⟩ := stepBy_next step
@@ -1923,7 +1923,7 @@ theorem gotoStepAgrees_of_obligations
       have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha'
         (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
-          ha ho before hres)
+          ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
       obtain ⟨_, _, _, en, tr, fit, _, _⟩ := stepLeaves_parts leaves

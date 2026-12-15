@@ -599,7 +599,9 @@ def measureStepTyped (tc : TypeCells Ty) (t : Ty) (m : Nat) (last : Bool) : Bool
 /-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
 A page, segment or window part needs its own storage descriptor
 [REF-4, TYPE-10]. Within elements already selected an index or a new
-range uses offsets alone [TYPE-8]. -/
+range uses offsets alone [TYPE-8]. At a run of segments itself a subscript
+selects a segment and `all` every element, so no element index, range or
+page steps from it [TYPE-12, REF-4]. -/
 def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : Bool :=
   let base := p.take n
   match b.placeTy tc base, p.steps[n]? with
@@ -610,8 +612,8 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
     | .field _ | .payload .. => fieldStepTyped tc t s
     | .measure m => measureStepTyped tc t m (n + 1 == p.steps.length)
-    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || t == u)
-    | .page u _ => descriptor u (decide (0 < tc.pageSize t))
+    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || (t == u && !tc.segmented t))
+    | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
     | .segAll u | .segment u _ => descriptor u (tc.segmented t)
     | .part u _ => descriptor u (tc.window t)
   | _, _ => false
@@ -1321,14 +1323,30 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
+/-- Check the bounds on the selection at formation [OP-4, REF-4]. A write
+or rebinding can shorten the source after row entry. A ring's slot map
+can wrap an out-of-bounds index, and `List.take` can truncate a range.
+For an index into captured elements, `selStep` already uses checked lookup. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
+    (s : StepR Ty) : Option Sel :=
+  match sel, s with
+  | .one _, .index _ i =>
+    if (sel.len? st).any (fun n => decide (val i < n)) then selStep tc val st sel s else none
+  | _, .range _ _ hi =>
+    if (sel.len? st).any (fun n => decide (val hi ≤ n)) then selStep tc val st sel s else none
+  | _, _ => selStep tc val st sel s
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1]: a referent step through a reference variable reads what the
 variable holds then, the reference a record of the row bound it to or, with
 none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`), and every
 other step reads the store the step started from, as `accessMatches` does.
-Each step is `resolvePlace`'s `selStep`: an access forms no reference, so it
-owes no formation's bound (`formationStep`).
+Each step owes a formation's bound (`formationStep`): a subscript below, and a
+range's end at most, the `len` of what it steps from [OP-4]. A step written
+below a reference variable carried around a loop lies in its cover's suffix,
+which no `Loc.boundedAt` reads, and a ring's slot map takes a subscript past
+its length to the slot of one below it.
 A location of the access may be a loop head's cover, which selects every
 place under its anchor, a storage's descriptor words included; this asks for
 the place the variable's reference selects. An access of a whole binding
@@ -1337,7 +1355,7 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (prior 
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
   | some p =>
-    match resolvePlaceWith (selStep c.tc val st) c.body st act (boundSoFar act prior) p with
+    match resolvePlaceWith (formationStep c.tc val st) c.body st act (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place
     | none => false
   | none => true
@@ -1369,16 +1387,6 @@ def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
     if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
   | _ => none
-
-/-- A re-slice owes its upper bound against the elements selected at
-formation [REF-4]. A cover's anchor and the node's entry reference can
-both be longer than this selection. -/
-def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store)
-    (sel : Sel) (s : StepR Ty) : Option Sel :=
-  match sel, s with
-  | .elems _ es, .range _ _ hi =>
-    if val hi ≤ es.length then selStep tc val st sel s else none
-  | _, _ => selStep tc val st sel s
 
 /-- Resolve a reference formation, including a reference argument [REF-4].
 Named bindings supply the selections made earlier in the node. At a call
@@ -1991,7 +1999,8 @@ that promises no injectivity (`LawfulSubscripts` governs injectivity).
 A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
-run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
+run of segments of [WIN-1]'s shape lies within its element total
+(`storedTotal`) [OP-4, OP-13].
 Construction fixes the boundaries [OP-13, REF-4]. Editing an element or
 any part of it preserves every extent, even while a take leaves a hole.
 Replacing the entire run may give it different boundaries.
@@ -2005,7 +2014,7 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     (∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
-      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+      ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n) ∧
     ∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false)

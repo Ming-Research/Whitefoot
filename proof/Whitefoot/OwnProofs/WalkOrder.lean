@@ -285,15 +285,21 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         · cases hss
       rw [same] at hw
       exact ih o w hw
-    | host dest next =>
+    | host k dest writes next produced =>
       have same : m₂.walks = m.walks := by
-        simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
-          ↓reduceIte] at hss
-        split at hss
-        · rename_i m₃ h₃
-          cases hss
-          simp only [Machine.setStrand, emit_walks, write_walks h₃]
-        · cases hss
+        cases produced with
+        | none =>
+          simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
+            ↓reduceIte] at hss
+          all_goals first | cases hss | simp at hss
+        | some v =>
+          simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
+            ↓reduceIte] at hss
+          split at hss
+          · rename_i m₃ h₃
+            cases hss
+            simp only [Machine.setStrand, emit_walks, write_walks h₃]
+          · cases hss
       rw [same] at hw
       exact ih o w hw
     | atomic target hd seen next =>

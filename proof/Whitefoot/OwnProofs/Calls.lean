@@ -5,8 +5,8 @@ import Whitefoot.OwnProofs.Store
 # Part L4, block F, part 1 (#819): the steps a realized run does not take
 
 `OtherStepsAgree` of a program that starts and joins no strand
-(`otherStepsAgree_of_sequential`), and `HostStepsAgree` of every program
-(`hostStepsAgree`), each a theorem of namespace `Kernel` whose type is the
+(`otherStepsAgree_of_sequential`), and `HostStepsAgree` and `HostStepsShare`
+of every program (`hostStepsAgree`, `hostStepsShare`), each a theorem of namespace `Kernel` whose type is the
 statement, listed in `Whitefoot/theorems.txt` under this file. A realized run
 of a program that starts and joins no strand has one strand, in the mode
 that runs rows, each of its frames at a point of a node (`reached_shape`,
@@ -21,7 +21,8 @@ strand that joins, which this proof leaves open. Every strand of a machine
 any realized run reaches runs rows or waits at a join (`reached_strands`), so
 the host produces no outcome in it (`produceStep` needs a strand that waits
 on the host), and its termination ends the execution, after which the
-invariant asks only that the machine keep its trace.
+invariant asks only that the machine keep its trace, and the second invariant
+(`Realized.AllShare`) nothing.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
@@ -48,7 +49,7 @@ theorem otherStepsAgree_of_sequential {C P Ty : Type} [Code C P] [DecidableEq Ty
     (hfrom : R.StepFrom m s st m') (hpend : st.pending = [])
     (hrow : ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
         R.result m st f = .ok store evs ctl)) : R.AllAgree m' := by
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep⟩ := hfrom
+  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep, _⟩ := hfrom
   obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hreach
   have hstx := RunShape.strand_eq hsts hst
   subst hstx
@@ -84,6 +85,20 @@ theorem hostStepsAgree : HostStepsAgree := by
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
     refine ⟨hrec.trans hq.1, ?_⟩
+    intro h
+    simp [hend] at h
+
+/-- Every step of the host keeps the second invariant: the host produces no
+outcome in a realized run (`reached_strands`), and the termination ends the
+execution, after which `Realized.AllShare` asks nothing. -/
+theorem hostStepsShare : HostStepsShare := by
+  intro C P Ty _ _ R m m' src hreached _ hsrc hstep
+  obtain ⟨hreal, _, hr, _⟩ := hreached
+  cases src with
+  | strand s => exact absurd rfl (hsrc s)
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands hreal hr) hstep).elim
+  | terminate =>
+    obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate hstep
     intro h
     simp [hend] at h
 

@@ -156,24 +156,27 @@ def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
   boundedIn (fun q => q.holds tc val st act) p
 
 /-- Whether the value at the one place a store's selection of `p` gives has
-[WIN-1]'s shape of storage type `t` (`windowShaped`); a selection of elements
-steps relative to its range, whose base the earlier step judged. -/
+[WIN-1]'s shape of storage type `t` (`windowShaped`), a type other than a run
+of segments, whose `len` counts segments and whose elements a segment index
+or `all` selects [REF-4]; a selection of elements steps relative to its
+range, whose base the earlier step judged. -/
 def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
     Bool :=
   match concretize tc val st act p with
   | some (.one q) =>
     (match st.get? q with
-     | some (.owned v) => windowShaped tc t v
+     | some (.owned v) => !tc.segmented t && windowShaped tc t v
      | _ => false)
   | _ => true
 
-/-- Whether the storage each step that selects slots of a place steps from
-has [WIN-1]'s shape in a store (`shapedAt`), so that its `len` is at most
-its capacity. -/
+/-- Whether the storage each step that selects slots by offsets below its
+`len` steps from has [WIN-1]'s shape in a store (`shapedAt`), so that its
+`len` is at most its capacity. `all` selects every slot below the capacity
+and needs no shape. -/
 def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t) =>
+    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) =>
       shapedAt tc val st act t (p.take n)
     | _ => true
 

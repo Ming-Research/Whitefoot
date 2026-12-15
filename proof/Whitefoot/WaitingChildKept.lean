@@ -49,7 +49,7 @@ theorem bindingsApart_keeps [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
   apply Classical.byContradiction
   intro hne
   have foot : InFootprint m m' ⟨.binding f.act name, []⟩ :=
-    frameWrites C P c env m m' s ⟨.binding f.act name, []⟩ reach step hne
+    frameWrites C P c env m m' (.strand s) ⟨.binding f.act name, []⟩ reach step hne
   have hb := (inFootprintB_iff m m' _).mpr foot
   have held : (m.store.root? (.binding f.act name)).isSome = true ∨
       (m'.store.root? (.binding f.act name)).isSome = true := by
@@ -95,7 +95,7 @@ theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
   refine ⟨?_, ?_, ?_⟩
   · apply Classical.byContradiction
     intro hne
-    have gone := ((frameRecords C P c env.unordered m m' [] reach step).1 [0] (by decide) hne).1
+    have gone := ((frameRecords C P c env.unordered m m' (.strand []) reach step).1 [0] (by decide) hne).1
     rw [hch] at gone
     cases gone
   · intro ch' hch' f hf name
