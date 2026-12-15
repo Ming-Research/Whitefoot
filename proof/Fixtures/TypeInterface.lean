@@ -737,6 +737,10 @@ private def repeatedBindings : NameScope :=
   let sc := repeatedBindings
   ["B", "C", "D"].all fun n =>
     (elabTy sc none sc.d.site (tyN "Option" [tyN n])).toOption.isNone
+-- Temporary measurement for #1210 on main's model: each level doubles.
+#guard
+  let sc := repeatedBindings
+  ["B", "C", "D"].map (fun n => (expandArgs sc none sc.d.site [tyN n]).1.length) == [2, 4, 8]
 #guard
   let sc := repeatedBindings
   (elabTy sc none sc.d.site (tyN "Option" [tyN "A"])).toOption == some (Ty.option Ty.u8)
