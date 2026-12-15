@@ -609,7 +609,9 @@ private theorem formation_names {prog : Program Ty} (hn : namesFormed prog = tru
   cases e <;> try exact True.intro
   all_goals
     intro x hx
-    exact h x (by simp [Ev.names, hx, SRoot.name?])
+    first
+      | cases hx
+      | exact h x (by simp [Ev.names, hx, SRoot.name?])
 
 private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
@@ -905,7 +907,9 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
     have h := targets_resolved (b := c.body) (node := node) hg hp l hl
     cases l <;> exact h
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne =>
+  | atomicBegin x p g =>
+    simp [evAccesses, Destination.source (b := c.body) (node := node) (hs x (by simp [Ev.names]))]
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | handle | atomicEnd =>
     simp [evAccesses]
 
 end
