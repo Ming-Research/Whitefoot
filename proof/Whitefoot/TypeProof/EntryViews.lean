@@ -12,10 +12,10 @@ directory. No module verdict or instance check is assumed.
 namespace Kernel
 namespace EntryChange
 
-open Modules (Program EntryDecl withEntries DirId Formed Walk walkLoop walk graphFormation
+open Modules (Program EntryDecl withEntries DirId Walk walkLoop walk graphFormation
   registeredIn entriesFailure stdFormation boundUnit FileId RecordView)
 
-private theorem bindOk {α β : Type} {x : Formed α} {k : α → Formed β} {b : β}
+private theorem bindOk {α β : Type} {x : Modules.Formed α} {k : α → Modules.Formed β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
   cases x with
   | ok a => exact ⟨a, rfl, h⟩
