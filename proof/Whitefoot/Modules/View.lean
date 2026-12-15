@@ -530,6 +530,16 @@ structure StmtW where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- DIAG-1 spans within an argument. A symbolic expression is evaluated
+at the type argument of its concrete instantiation [CONST-1]. -/
+structure ArgumentSites where
+  argument : Site
+  left : Option Site := none
+  right : Option Site := none
+  operator : Option Site := none
+  instanceSite : Option Site := none
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -565,6 +575,16 @@ structure DeclView where
   /-- A binding's written interface application and its entries [FN-3]. -/
   bindsTo : Option (Path × List TyW) := none
   entries : List BindEntry := []
+  /-- Spans within a written site for raw function arguments [FN-3].
+  Index the fn tokens in prefix order within each item, taking written
+  types, formal and member signatures, entry arguments, the binding
+  application and initializer constructors in that order. A token
+  sharing its item's site omits it. -/
+  rawArgSites : List (Nat × Site) := []
+  /-- Written application or type number in `constRoots`, then token
+  offset in prefix order. A separately stored application head occupies
+  offset zero. Only spans equal to the enclosing span may be omitted. -/
+  argumentSites : List ((Nat × Nat) × ArgumentSites) := []
   /-- A const item's written type and value [CONST-2]. -/
   constTy : TyW := []
   cvalue : List CVTok := []

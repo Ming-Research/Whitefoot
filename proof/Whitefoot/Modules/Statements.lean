@@ -149,8 +149,8 @@ theorem correspondenceEquivalence : CorrespondenceEquivalence := by
 supplies, for every function of its execution closure, once the closure's
 walk has ended. -/
 def ComposedClosureDefined : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u →
     composes pr sel others instanceCheck supplied p u e = none →
@@ -161,8 +161,8 @@ def ComposedClosureDefined : Prop :=
 /-- MOD-17: an entry that states the no-heap requirement and composes has no
 function in its execution closure that uses the heap on its own. -/
 def NoHeapClosureSound : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
     composes pr sel others instanceCheck supplied p u e = none →
@@ -179,18 +179,26 @@ def NoHeapReportUsesHeap : Prop :=
 def withEntries (p : Program) (es : List EntryDecl) : Program :=
   { p with graphs := p.graphs.map fun x => if x.1 == p.ownRoot then (x.1, { x.2 with entries := es }) else x }
 
+/-- Each program supplies its own instance checks. Composition reads the
+reports of the two runs, while the supplying chapter can compare visits
+without requiring equality of the programs stored in their scopes. -/
+def EntryInputsAgree {α : Type} (pr : Params) (others : List ModuleJudgment)
+    (left right : InstanceChecks α) (p q : Program) (e : EntryDecl) : Prop :=
+  (∀ j ∈ others, ∀ m, j.judge q m = j.judge p m) ∧
+  (runEntry pr left p (entryFunction p.ownRoot e)).reports =
+    (runEntry pr right q (entryFunction q.ownRoot e)).reports
+
 -- spec MOD-9 0845ba02273d2bbb
-/-- MOD-9, line 3: entries of one graph impose no requirement on one another:
-an entry's composition is the same whatever the graph's other entries are,
-for judgments that do not read the entries. -/
+/-- MOD-9, line 3. Changing the other entries preserves this entry's
+conditions and composition when the other chapters supply equal inputs. -/
 def EntriesIndependent : Prop :=
-  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+  ∀ (α : Type) (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (left right : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
-    (∀ j ∈ others, ∀ (q : Program) (m : ModId) (fs : List EntryDecl), j.judge (withEntries q fs) m = j.judge q m) →
-    (∀ (q : Program) (i : Inst) (fs : List EntryDecl), instanceCheck (withEntries q fs) i = instanceCheck q i) →
-    composes pr sel others instanceCheck supplied p u e =
-      composes pr sel others instanceCheck supplied (withEntries p es) u e
+    let q := withEntries p es
+    EntryInputsAgree pr others left right p q e →
+    entryConditions pr left supplied p u e = entryConditions pr right supplied q u e ∧
+    composes pr sel others left supplied p u e = composes pr sel others right supplied q u e
 
 -- spec PROG-1 22906eca39a893e7
 /-- PROG-1, line 1: every name a module's record writes that resolves to a
