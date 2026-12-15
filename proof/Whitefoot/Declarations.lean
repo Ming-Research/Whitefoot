@@ -417,36 +417,19 @@ private def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
       let some (_, r1) := takeItems (fuel + 1) k rest | throw none
       if inArgs then elabItems binding sc pt site inArgs fuel n r1 else throw none
 
-/-- An interface header has only type and const positions [FN-3].
-Function arguments would disappear from the type projection, so check
-for them at the top level before reading the projected list. -/
-private def suppliesFunction (sc : NameScope) : TyW → Bool
-  | .fnArg _ _ :: _ => true
-  | .name q _ :: _ =>
-    match groupTarget sc none sc.d.site q with
-    | some (.binding _ d) => !d.entries.isEmpty
-    | _ => false
-  | _ => false
-
 /-- Each step enters a different declaration on an acyclic FN-3 path.
-Only publish a list matching the declared interface. Thus each reference
-contributes at most its written header width, even on a rejected chain.
-The binding's own check still sees its arguments and diagnoses the first
-mismatch at the declaration that wrote it. -/
+Read that declaration's own tokens in its own scope. Sibling uses share
+the completed projection by declaration identity. -/
 private def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
     if let some xs := (← get).lookup r then return xs
     let some src := scopeOf sc r b | throw none
-    let some (q, args) := b.bindsTo | throw none
-    let some (.iface _ iface) := groupTarget src none b.site q | throw none
-    if b.entries.map (·.member) != iface.members.map (·.name) || args.any (suppliesFunction src) then
-      throw none
+    let some (_, args) := b.bindsTo | throw none
     let ts := args.flatten
     let (xs, tail) ← elabItems (fun r' d => bindingItems depth src r' d)
       src none b.site true (ts.length + 1) args.length ts
-    let kinds := xs.map fun x => match x with | .ty _ => "" | .c _ => "const"
-    if !tail.isEmpty || kinds != iface.header.generics.map (·.kind) then throw none
+    if !tail.isEmpty then throw none
     modify fun memo => (r, xs) :: memo
     return xs
 
@@ -583,19 +566,25 @@ def TArg.toXArg : TArg → XArg
 /-- A binding's complete argument list [FN-3]: its application's arguments,
 read in the binding, then each entry's function in written order, which
 FN-3's condition 4 holds to its interface's member order. -/
-def bindingArgs (sc : NameScope) (r : DeclRef) (b : DeclView) : Option (List XArg) := do
-  let bsc ← scopeOf sc r b
-  let (app, _) ← ((bindingItems (declCount sc.p) sc r b).run []).toOption
-  let entries ← b.entries.mapM fun e => do
-    let ref : DeclRef ← match lookup bsc (fnArgUse e.fn none e.site) with
-      | .ok (.target (.decl r' _) _) => some r'
-      | .ok (.target (.prelude n _) _) => some (.prel n)
-      | _ => none
-    let (as, tail) ← (elabArgs bsc none e.site true e.targs.length e.targs.flatten).toOption
-    guard tail.isEmpty
-    return XArg.entry ref (as.filterMap fun | .ty t => some t | _ => none)
-      (as.filterMap fun | .c a => some a | _ => none)
-  return app.map TArg.toXArg ++ entries
+def bindingArgs (sc : NameScope) (r : DeclRef) (b : DeclView) : List XArg :=
+  match scopeOf sc r b with
+  | none => []
+  | some bsc =>
+    let args := (b.bindsTo.map (·.2)).getD []
+    let app : List XArg := match elabArgs bsc none b.site true args.length args.flatten with
+      | .ok (as, _) => as.map TArg.toXArg
+      | .error _ => []
+    let entries := b.entries.filterMap fun e =>
+      let ref : Option DeclRef := match lookup bsc (fnArgUse e.fn none e.site) with
+        | .ok (.target (.decl r' _) _) => some r'
+        | .ok (.target (.prelude n _) _) => some (.prel n)
+        | _ => none
+      ref.map fun r' =>
+        let as := match elabArgs bsc none e.site true e.targs.length e.targs.flatten with
+          | .ok (as, _) => as
+          | .error _ => []
+        XArg.entry r' (as.filterMap fun | .ty t => some t | _ => none) (as.filterMap fun | .c a => some a | _ => none)
+    app ++ entries
 
 /-- An interface application's forwarded list [FN-3]: the binders of the
 introduction it names, in order, then that introduction's function
@@ -610,42 +599,47 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
-/-- One written argument can supply zero or more positions. A failed
-lookup keeps its resolution report. A malformed group or a failed
-binding is diagnosed at its own use or declaration. -/
-private def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
-    Except (Option Rejection) (List XArg) := do
-  match t with
-  | [.const k] => return [.c (← elabConst sc pt site k)]
-  | .fnArg q n :: rest =>
-    match (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) with
-    | some k =>
-      if n != 0 then throw none
-      return [.formal k]
-    | none =>
-      let some (items, []) := takeItems (rest.length + 1) n rest | throw none
-      return [.raw q items]
-  | .name q k :: rest =>
-    match groupTarget sc pt site q with
-    | some (.binding r b) =>
-      if k != 0 then throw none
-      let some xs := bindingArgs sc r b | throw none
-      return xs
-    | some (.iface r _) =>
-      let some (items, []) := takeItems (rest.length + 1) k rest | throw none
-      let some (gi, g) := introductionOf sc r items | throw none
-      return forwardedArgs sc gi g
-    | none => return [.ty (← elabTy sc pt site t)]
-  | _ => return [.ty (← elabTy sc pt site t)]
-
-/-- Resolve every item independently. Only a complete expansion supplies
-positions for a parent's instantiation judgment [DIAG-4]. In particular,
-an empty group gives `some []` and a failed child gives `none`. -/
-def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
-    Option (List XArg) × List Rejection :=
-  let results := items.map (expandItem sc pt site)
-  let groups : Option (List (List XArg)) := results.mapM Except.toOption
-  (groups.map List.flatten, results.filterMap fun | .error r => r | .ok _ => none)
+/-- A call's written argument list after FN-3's expansion, each item read at
+the call: a const argument; a function argument, a function parameter of
+the declaration by its position, or a raw one; a binding's name, which
+stands for its complete argument list; an interface application, which
+forwards the introduction it names; or a type. Each failed lookup is given
+with the list; an interface application that names no introduction is
+FN-3's condition 3 (`applicationFaults`). -/
+def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : List XArg × List Rejection :=
+  items.foldl (fun (acc : List XArg × List Rejection) t =>
+    let (out, rejs) := acc
+    match t with
+    | [.const k] =>
+      match elabConst sc pt site k with
+      | .ok a => (out ++ [.c a], rejs)
+      | .error (some r) => (out, rejs ++ [r])
+      | .error none => (out, rejs)
+    | .fnArg q n :: rest =>
+      match (q.single?).bind fun nm => (fnBinders sc).findIdx? (· == nm) with
+      | some k => (out ++ [.formal k], rejs)
+      | none => (out ++ [.raw q (((takeItems (rest.length + 1) n rest).map (·.1)).getD [])], rejs)
+    | .name q k :: rest =>
+      match groupTarget sc pt site q with
+      | some (.binding r b) =>
+        -- The enclosing header sees the binding's fixed positions.
+        -- applicationFaults checks k at the use itself, before a
+        -- malformed use can count as a complete instantiation.
+        (out ++ bindingArgs sc r b, rejs)
+      | some (.iface r _) =>
+        match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
+        | some (gi, g) => (out ++ forwardedArgs sc gi g, rejs)
+        | none => (out, rejs)
+      | none =>
+        match elabTy sc pt site t with
+        | .ok ty => (out ++ [.ty ty], rejs)
+        | .error (some r) => (out, rejs ++ [r])
+        | .error none => (out, rejs)
+    | _ =>
+      match elabTy sc pt site t with
+      | .ok ty => (out ++ [.ty ty], rejs)
+      | .error (some r) => (out, rejs ++ [r])
+      | .error none => (out, rejs)) ([], [])
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none

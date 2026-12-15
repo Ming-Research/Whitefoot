@@ -368,17 +368,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   and `elabItems` reads each declaration's own token list. A use of
   `B` can therefore read `A : I<Option<u8>>` through `B : I<A>`.
   Siblings share the result by declaration identity within that
-  elaboration. `Expands.binding` requires the binding's arguments to
-  match its interface header and its entries to name the members in
-  order. `bindingItems` checks those conditions before caching the type
-  and const positions. A binding with two arguments for one parameter
-  keeps its own FN-3 diagnostic. Later references cannot duplicate
-  that invalid list. The separate cycle traversal records each reached
-  name once, even when several edges reach it in the same round.
-  `expandArgs` distinguishes a complete empty list from a failed child.
-  Only a complete list supports a parent count or kind judgment under
-  DIAG-4. `EncodingFaithful` requires that list for every successful
-  expansion. `BindingUses` checks the spelling before expansion.
+  elaboration. `BindingUses` checks the spelling before expansion.
   An applied binding name such as `A<2>` owes FN-3 condition 3 at that
   occurrence, even if A alone would supply the expected arguments.
   `BindingEntries` requires every selected function's lookup report

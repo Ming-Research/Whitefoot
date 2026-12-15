@@ -106,6 +106,10 @@ def InitializersResolved (sc : NameScope) : Prop :=
   ∀ c ∈ sc.d.initializerCalls, ∃ id v,
     (Id.run ((resolveCallee cx none c).run {})).1 = some (.construct id v)
 
+def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
+  ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
+    scopeOf sc r i = some dst
+
 /-- MOD-5 supplies qualified lookups that have no chapter 6 report.
 These premises identify declarations without assuming argument kinds
 or the values of const arguments. -/

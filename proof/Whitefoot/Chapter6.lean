@@ -366,13 +366,13 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   let use := typeNameUse q pt site
   match lookup sc use with
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
-  | .ok found => do
-    let xs ← (expandArgs sc pt site items).1
+  | .ok found =>
+    let (xs, errors) := expandArgs sc pt site items
     let (name, ps, runtime) := match namedTy found [] sc with
       | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
       | .run .. => (q.text, [XParam.ty "T" .none], false)
       | _ => (q.text, [], false)
-    if kindsAgree ps xs ||
+    if !errors.isEmpty || kindsAgree ps xs ||
         (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
 
@@ -414,12 +414,11 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     let (found, st) := Id.run ((resolveCallee cx none c).run {})
     match found with
     | some (.construct id _) =>
-      match expandArgs sc none c.site c.bare with
-      | (none, errors) => errors.map fun r => (Modules.Stage.resolution, r)
-      | (some args, _) =>
-        if kindsAgree (nominalParams sc c.callee none) args then []
-        else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
-          [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
+      let (args, errors) := expandArgs sc none c.site c.bare
+      if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
+      else if kindsAgree (nominalParams sc c.callee none) args then []
+      else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
+        [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
     | _ => st.staged
 
 /-- Elaboration also encounters const names, with the entire enclosing
@@ -567,17 +566,14 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
       | none => []
     some (.op k declared)
-  else do
-    let xs ← (expandArgs sc (some i) c.site c.targs).1
-    let fnArg : XArg → Option (List FnArg) := fun
-      | .formal k => some [.formal k]
-      | .raw q items => do
-        let args ← (expandArgs sc (some i) c.site items).1
-        return [.path q (refs args)]
-      | .entry r ts cs => some [.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt))]
-      | _ => some []
-    let fnArgs ← xs.mapM fnArg
-    return .func c.callee (refs xs) fnArgs.flatten
+  else
+    let xs := (expandArgs sc (some i) c.site c.targs).1
+    let fnArgs := xs.filterMap fun
+      | .formal k => some (FnArg.formal k)
+      | .raw q items => some (FnArg.path q (refs (expandArgs sc (some i) c.site items).1))
+      | .entry r ts cs => some (FnArg.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt)))
+      | _ => none
+    some (.func c.callee (refs xs) fnArgs)
 
 mutual
 /-- A type and every type argument in it, at any depth. -/
