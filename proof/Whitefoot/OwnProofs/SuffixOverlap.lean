@@ -297,7 +297,7 @@ private theorem no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
   | true =>
     simp only [machineRel, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at hp
     have ht : p.covers q = true := ov_covers_iff.mpr ⟨hp.1.1.symm, hp.2⟩
-    contradiction
+    exact ht.symm.trans hc
 
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
