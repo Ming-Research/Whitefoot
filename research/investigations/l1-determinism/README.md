@@ -252,7 +252,7 @@ there that proves it:
 |---|---|---|---|
 | `refl`, `symm`, `trans` | the equivalence is one | its definition | proved, `Machine.Same.refl`, `.symm`, `.trans` |
 | `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity | `SameRespectsSteps`; `evEqv` and `outEqv` follow from `Machine.Same` |
-| `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open | `OpenOrdersAllowEveryStep` |
+| `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open | proved, `openOrdersAllowEveryStep` (`OpenOrders.lean`) |
 | `diamond` | two steps of different strands commute | below | `StepsCommute` |
 | `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's | `EndIsKept` |
 | `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects | `OneEndInTurn` |
