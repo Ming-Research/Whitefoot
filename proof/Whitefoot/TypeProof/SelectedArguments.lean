@@ -57,7 +57,8 @@ theorem forwarded (u : BoundUnit) (sc : NameScope) (gi : Nat) (g : Modules.Gener
     split
     · exact .typeParam _
     · exact .constant _
-  · obtain ⟨⟨i,n⟩, _, he⟩ := List.mem_filterMap.mp ha
+  · obtain ⟨⟨i, n⟩, _, he⟩ := List.mem_filterMap.mp ha
+    change (if n.startsWith s!"#{gi}." then some (Argument.fnParam i) else none) = some a at he
     split at he
     · cases he; exact .fnParam _
     · contradiction
