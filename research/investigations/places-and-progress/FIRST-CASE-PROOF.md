@@ -159,11 +159,16 @@ same walk with one check more. Otherwise the part proves the theorem that a
 step whose row is no host call, input or overlap site is the same under
 every environment.
 
-**Result of the first run** (commit `264190a90`, both files, fast workflow
-run 49486601528): the proof job did not end within the 20 minutes
-`fast.yml` gives it and was cancelled, so it returned no message of either
-file. The second run has the arrivals' file alone, which tells which file
-did not end.
+**The runs so far.** The first run (commit `264190a90`, both files, fast
+workflow run 49486601528) ended with its proof job cancelled and no message
+of either file. The engine recorded no duration for the job. `fast.yml`
+gives the job 20 minutes, and the distance between this job's number and the
+next job's of the run is about 25 times that of a run whose job took a
+minute, so the job probably met that limit: an inference, not a reading. The
+second run (commit `b09f9b1f4`, the arrivals' file alone, run 49491059251)
+was stopped 58 s into the build by the runner's own shutdown (exit code 143,
+"The runner has received a shutdown signal"), before the file was built, and
+says nothing of either question. It is repeated on the same files.
 
 ## Parts that can start on main's definitions
 
