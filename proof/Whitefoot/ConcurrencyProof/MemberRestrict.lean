@@ -495,7 +495,7 @@ private theorem Progress.set (h : Progress a m) {st : Strand P} (owes : NoLifeOw
 variable {C : Type} [Code C P] {c : C} {env : Env}
 
 /-- `Progress` is closed under every operation a step composes. -/
-private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
+private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := by
     intro a n x st p es h hs ok _ hp _
     have owed := h.queued x (List.mem_of_find?_eq_some hs)
@@ -510,9 +510,9 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Prog
   drop := fun h => h.store _
   write := fun h ok => h.write ok
   counts := fun h _ _ _ => h.counts _ _
-  call := fun h _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
+  call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
-    intro a m y o entry args dest h _
+    intro a m y o entry args dest h _ _
     apply Progress.emit
     · apply Progress.counts
       apply (h.store _).more
@@ -521,8 +521,8 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Prog
       rcases List.mem_cons.mp hk with rfl | hb
       · trivial
       · exact quiet (StepWalk.quietArgs _ args) _ hb
-  launch := fun h _ => h.launch _ _ _ _ _ _ _
-  inOrder := fun h _ => h.inOrder _ _ _ _
+  launch := fun h _ _ => h.launch _ _ _ _ _ _ _
+  inOrder := fun h _ _ => h.inOrder _ _ _ _
   create := fun h ok => h.create ok
   share := fun h ok => h.share ok
   close := by
@@ -540,7 +540,7 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Prog
 
 private theorem Progress.step (h : Progress a m) {s : StrandId} (ok : stepBy c env m s = some n) :
     Progress a n :=
-  h.trans ((walk c env s).step h.current ok)
+  h.trans ((progressWalk c env s).step h.current ok)
 
 private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
     Progress a n := by

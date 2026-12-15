@@ -910,7 +910,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
     counts_ite _ o _ _, if_neg (child_ne _ _)]
   exact h.now.first _
 
-theorem Rel.launch (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y : StrandId)
+theorem Rel.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y : StrandId)
     (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat), Rel s a m →
       Rel s a (startMembers m y o site cells r k entries).1
@@ -919,7 +919,7 @@ theorem Rel.launch (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (y
     rw [startMembers_cons]
     exact Rel.launch ho hx y site cells r rest _ (k + 1) (h.memberNext ho hx y site cells r k entry args)
 
-theorem Rel.inOrder (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (site : Nat) :
+theorem Rel.inOrder {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat), Rel s a m →
       Rel s a (inOrderMembers m o site i entries).1
   | [], _, _, h => h
@@ -1309,7 +1309,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
 
 /-! ## The walk -/
 
-theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
+theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
     intro a n x st p es h hs ok hid _ hfr
     cases p with
@@ -1379,7 +1379,7 @@ theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (path : Reaches c env m n) (h : Inv m) : Inv n := by
   induction path with
   | refl => exact h
-  | step m m' m'' s first _ ih => exact ih ((walk c env s).step (Rel.refl h) first).now
+  | step m m' m'' s first _ ih => exact ih ((frameWalk c env s).step (Rel.refl h) first).now
 
 end FrameStep
 
@@ -1387,13 +1387,13 @@ open FrameStep in
 /-- A step changes only its own records and those it starts or names. -/
 theorem frameRecords : FrameRecords := by
   intro C P _ c env m m' s reach step
-  have h := (walk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step
+  have h := (frameWalk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step
   exact ⟨h.strands, h.objects, h.counts, h.members⟩
 
 open FrameStep in
 /-- A step changes what a place holds only under its footprint. -/
 theorem frameWrites : FrameWrites := by
   intro C P _ c env m m' s q reach step hq
-  exact ((walk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step).store q hq
+  exact ((frameWalk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step).store q hq
 
 end Kernel

@@ -66,8 +66,8 @@ theorem inOrderMembers_cons (m : Machine P) (o : StrandId) (site i : Nat) (entry
           (inOrderMembers (inOrderNext m o site i args) o site (i + 1) rest).2) := rfl
 
 /-- The machine after the first member of an overlap site whose permission is
-taken starts (`startMembers`). -/
-def startNext (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+taken is begun, before its events (`startMembers`). -/
+def startBase (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     (k : Nat) (entry : P) (args : List (String × Held)) : Machine P :=
   let c := m.counts o
   let child := o ++ [c.started]
@@ -79,10 +79,16 @@ def startNext (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) 
     { id := child, frames := [{ point := entry, act, origin := child }], member := true,
       starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,
       within := r.holding, withinReadOnly := r.readOnly }
-  let m' : Machine P :=
-    { m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
-             members := m.members ++ [(child, { origin := o, site, index := k, taken := true })] }
-  (m'.setCounts o { c with started := c.started + 1 }).emit s (.start child :: bindEvents act args)
+  ({ m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
+            members := m.members ++ [(child, { origin := o, site, index := k, taken := true })] } :
+      Machine P).setCounts o { c with started := c.started + 1 }
+
+/-- The machine after the first member of an overlap site whose permission is
+taken starts (`startMembers`). -/
+def startNext (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (k : Nat) (entry : P) (args : List (String × Held)) : Machine P :=
+  (startBase m s o site cells r k entry args).emit s
+    (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args)
 
 theorem startMembers_cons (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (entry : P) (args : List (String × Held))
@@ -126,11 +132,11 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     (m.counts o).acts ≤ k.acts → (m.counts o).started ≤ k.started → R a (m.setCounts o k)
   /-- The activation a call begins, its events and its counts. -/
   call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
-    R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
+    (∃ x, a.strand? s = some x) → R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
       (bindEvents (o, (m.counts o).acts) args)).setCounts o { m.counts o with acts := (m.counts o).acts + 1 })
   /-- A start: the started strand, its activation, the counts and the events. -/
   start : ∀ {a m : Machine P} {y o : StrandId} {entry : P} {args : List (String × Held)}
-    {dest : Option Place}, R a m → a.originOf s = o →
+    {dest : Option Place}, R a m → a.originOf s = o → (∃ x, a.strand? s = some x) →
     R a ((({ m with store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
                     strands := m.strands ++ [{ id := o ++ [(m.counts o).started],
                       frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
@@ -141,10 +147,10 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- The members of a site whose permission is taken. -/
   launch : ∀ {a m : Machine P} {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
     {i : Nat} {entries : List (P × List (String × Held))}, R a m → a.originOf s = o →
-    R a (startMembers m y o site cells r i entries).1
+    (∃ x, a.strand? s = some x) → R a (startMembers m y o site cells r i entries).1
   /-- The members of a site executed in order. -/
   inOrder : ∀ {a m : Machine P} {o : StrandId} {site i : Nat} {entries : List (P × List (String × Held))},
-    R a m → a.originOf s = o → R a (inOrderMembers m o site i entries).1
+    R a m → a.originOf s = o → (∃ x, a.strand? s = some x) → R a (inOrderMembers m o site i entries).1
   /-- A creation. -/
   create : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place},
@@ -361,7 +367,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     exact w.set h hs hid owesNone (.here e rfl)
   case call entry args dest resume =>
     cases ok
-    exact w.set (w.call h ho) hs hid owesNone (.cons e rfl (.here e rfl))
+    exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl))
   case ret result =>
     have exit := w.emit (y := st.id) (ks := activationEnd m.store f.act) h (quietExit _ _)
     repeat' split at ok
@@ -377,7 +383,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
            | (subst_vars; exact w.set out hs hid owesNone (.callers e)))
   case start entry args dest next =>
     cases ok
-    exact w.set (w.start h ho) hs hid owesNone (.here e rfl)
+    exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl)
   case join =>
     cases ok
     exact w.set h hs hid owesNone (.here e rfl)
@@ -391,10 +397,10 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       (Nat.le_refl _) (Nat.le_refl _)
     split at ok
     · cases ok
-      exact w.set (w.launch g ho) hs hid owesNone (.of_eq hfr)
+      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr)
     · cases ok
       refine w.set ?_ hs hid owesNone ?_
-      · apply w.emit (w.inOrder g ho)
+      · apply w.emit (w.inOrder g ho ⟨x, hs⟩)
         intro k hk
         obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
         exact quietArgs frame.act args _ hb
