@@ -241,7 +241,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
-          rustup default stable
+          rustup show active-toolchain
           cargo fetch --locked --manifest-path compiler/Cargo.toml
 
       # This host already requires io_uring. The case uses taskset with
@@ -300,6 +300,13 @@ jobs:
         shell: bash
         run: |
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$(cygpath -u "$RUNNER_TEMP")/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # The first rustc call would otherwise install the pinned nightly while
+      # the job times its host inventory. Keep the download in setup.
+      - name: Install the pinned Rust toolchain
+        id: windows-rust
+        timeout-minutes: 5
+        run: rustup show active-toolchain
 
       - name: Install the pinned llvm-mingw
         id: windows-llvm-mingw

@@ -289,11 +289,11 @@ program execution.
   second gate, I/O or sanitizer run for it. A red is fixed
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
-  When the change differs from its merge base in `compiler`,
-  `spec/kernel-spec.md`, `spec/kernel-appendix.md`, `tests/programs/compute`,
-  `tests/performance`, `measure/` or `.github/measure-build-cache.sh`, name the
-  measurement `compute-regression` to `run_tests` before the merge and state
-  its result in the pull request.
+- When a task calls for a performance measurement, use the affected build
+  or check's own timings for compiler or CI speed. If the task needs fresh
+  timings of generated programs on the compute kernels, request
+  `compute-regression` through `run_tests` before merge and report the result
+  in the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
@@ -336,9 +336,11 @@ program execution.
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
   on GitHub's machine and, where one fails, listing each Lean error's file,
   line and column) when named; a request names the commit to check, so an
-  earlier commit of a branch is checked by a request of its own. It keeps each
-  work's build on the 14900K, and
-  `fast-state.yml` keeps main's build there after each push to `main`. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
+  earlier commit of a branch is checked by a request of its own. GitHub restores
+  separate test and lint builds that `fast-state.yml` saves on each push to `main`.
+  A fast Lean check can also reuse the first successful cold or broad build
+  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML (`.github/junit.py`); each file's header says how.
