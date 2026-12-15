@@ -6,25 +6,26 @@ import Fixtures.SourceStates
 
 `Whitefoot/FirstCase.lean` states the first concurrent case,
 `tests/programs/bound_context_block_end.wf`, of one code, `firstCaseCode`.
-These guards run that code on the machine and check what the statements
-claim of it in one execution each: the literal tree is the judgment's; the
-starting call's row starts a context whose result goes to `pending`; the
-join WAIT-3 places sits after the root context's atomic statement and
-before the counted loop's update; the execution ends with status 0 after the
-events in their order, its stores holding 1 and later 2 in the shared state;
-both schedules of `FirstCaseReachable` are reached;
-a code that differs only in joining before the root context's atomic
-statement stops with both contexts waiting; the views pass the first case
-and refuse the case whose callee does not wait; the arrivals `arrivalsOf`
-reads are the points each context passes through, as the construct table's
-rows give them, with the entry store, the edge each join took and the place
-of each root read by hand from the machines; the code that reads each position off the tree has the
-rows of the runner's memo-backed code; and the row at the starting call and
-the start within five steps are what the kernel's theorems of
-`Whitefoot/FirstCaseProbe.lean` evaluate. Three more programs show joins
-WAIT-3 places elsewhere: two bound starting calls joined at the statement
-that names both; a starting call in a value initializer's arm joined before
-the arm's delivery; and the conformance case
+That its bytes derive its literal tree, that it is accepted, that the case
+whose callee does not wait derives its tree and is refused, and where its
+join is are kernel theorems (`Whitefoot/FirstCaseProbe.lean`,
+`Whitefoot/FirstCaseProof/`). These guards check what no theorem states, by
+running the code on the machine: the literal bytes are the lines'; the
+starting call's row starts a context at `wait_until_set`'s entry with its
+argument and goes on to the atomic statement; in one execution, the root
+context passes the atomic statement's end, the join and the counted loop's
+update in that order, the execution ends with status 0 after the events in
+their order, its stores holding 1 and later 2 in the shared state, and both
+schedules of `FirstCaseReachable` are reached; a code that differs only in
+joining before the root context's atomic statement stops with both contexts
+waiting; the arrivals `arrivalsOf` reads are the points each context passes
+through, as the construct table's rows give them, with the entry store, the
+edge each join took and the place of each root read by hand from the
+machines; and the code that reads each position off the tree has the rows of
+the runner's memo-backed code. Three more programs show joins WAIT-3 places
+elsewhere: two bound starting calls joined at the statement that names both;
+a starting call in a value initializer's arm joined before the arm's
+delivery; and the conformance case
 `wait3-pos-join-before-the-using-statement`, whose join comes before the
 conditional statement that names the binding in its block, which then exits
 with 6, as the manifest states.
@@ -70,15 +71,8 @@ def inOrder (xs want : List SourcePt) : Bool :=
 activation. -/
 def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1])
 
--- The literal bytes are the lines', and the literal tree is the tree the
--- model's judgment derives from them.
+-- The literal bytes are the lines'.
 #guard firstCaseBytes == linesBytes firstCaseLines
-#guard match judgeRecord .source firstCaseBytes with
-  | .derived t _ => Tree.same t firstCaseTree
-  | _ => false
-#guard match judgeRecord .source refusedCaseBytes with
-  | .derived t _ => Tree.same t refusedCaseTree
-  | _ => false
 
 -- The row of the starting call reads the moved handle, then starts a
 -- context at `wait_until_set`'s entry whose result goes to `pending`.
@@ -91,37 +85,11 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
     | _ => false
   | _ => false
 
--- What the kernel's theorems of `FirstCaseProbe.lean` evaluate, natively:
--- the starting call's destination, and the start within five steps.
-#guard firstCaseStartDest == some (some pendingPlace)
-#guard (firstCaseAfter 5 (Machine.start firstCaseCode)).trace.toList.any fun e => e.kind == .start [0]
-
--- The join WAIT-3 places for `pending` is the only join of the code: the
--- end of the loop body, which the root context's atomic statement reaches
--- when it completes, goes to the join point, and the join goes on to the
--- loop's update.
-#guard (posInfo (firstCaseSource.fn? "main").get! [1, 0, 2]).map (·.next) ==
-  some (some (([1, 0, 1], 5), []))
-#guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1] 5) ([], 0) with
-  | .finish (.joinOne dest next) => dest == pendingPlace && next == sp "main" [1, 0, 1] 6
-  | _ => false
-#guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1] 6) ([], 0) with
-  | .finish (.scopeExit ends [] next) =>
-    ends == [Root.binding ([], 0) (binderName "pending" [1, 0, 1]), Root.binding ([], 0) (binderName "handle" [1, 0, 0])] &&
-      next == sp "main" [1] 3
-  | _ => false
+-- In the execution, the root context arrives at the atomic statement's end
+-- and edge, the join point of `pending`, the edge after the join and the
+-- counted loop's update, in that order.
 #guard inOrder (arrivedPoints firstMachines []) [sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3]
-
-/-- Whether a row joins: its first step is a join. -/
-def joins : Row SourcePt → Bool
-  | .finish (.joinOne _ _) | .finish (.join _) => true
-  | _ => false
-
-#guard (firstCaseSource.fns.flatMap fun f => f.positions.flatMap fun p =>
-    (List.range 10).filterMap fun ph =>
-      if joins (Code.rowAt firstCaseCode (sp f.name p ph) ([], 0)) then some (sp f.name p ph) else none) ==
-  [sp "main" [1, 0, 1] 5]
 
 -- The execution ends with status 0, and its trace holds the start, the root
 -- context's atomic effect, the started context's, the end of one of its
@@ -201,12 +169,6 @@ instance : Code EarlyJoin SourcePt where
         | .waits (.atomic _) => true
         | _ => false)
   | _ => false
-
--- The views pass the first case and refuse the case whose callee does not
--- wait by WAIT-3.
-#guard giveFailures firstCaseTree == []
-#guard sourceRejections firstCaseParams firstCaseSource firstCaseTyping == []
-#guard (sourceRejections firstCaseParams refusedCaseSource firstCaseTyping).map (·.rule) == ["WAIT-3"]
 
 /-- The points the root context of the first case passes through, from the
 construct table's rows: its entry; the counted loop's preheader, header and
