@@ -378,14 +378,6 @@ def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
     items.map fun w => (pt, w, s)
   let whole : List (Point × TyW × Site) :=
     d.writtenCalls.flatMap (fun (i, c) => atSite (some i) c.site (c.bare ++ c.targs)) ++
-    d.writtenCalls.flatMap (fun (i, c) => atSite (some i) c.site c.targs) ++
-    atSite none d.site (((d.bindsTo.map Prod.snd).getD []).flatMap fun w =>
-      match w with
-      | [Modules.WTok.name q 0] =>
-        match lookup sc (groupUse q none d.site) with
-        | .ok (.target (.decl _ b) _) => (b.bindsTo.map Prod.snd).getD []
-        | _ => []
-      | _ => []) ++
     (indexed d.stmts).flatMap (fun (i, s) =>
       match s.kind with
       | .letDestr _ bare _ _ _ _ => atSite (some i) s.site bare
@@ -393,13 +385,11 @@ def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
     atSite none d.site ((d.bindsTo.map Prod.snd).getD []) ++
     d.entries.flatMap (fun e => atSite none e.site e.targs) ++
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
-    ((L3.rawTokens d).take 1).flatMap fun (pt, site, _, k, rest) =>
+    (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
   let below : List (Point × TyW × Site) :=
-    let byValue (sig : Modules.FnSigW) : List TyW := ((sig.params.filter (·.kind == "")) ++ sig.results).map (·.ty)
-    atSite none d.site (d.header.params.map (·.ty)) ++
-    atSite none d.site ((d.header.generics.filterMap (·.fnSig)).flatMap byValue) ++
-    d.members.flatMap (fun mem => atSite none mem.site (byValue mem.sig)) ++
+    atSite none d.site (L3.formalTypes d) ++
+    d.members.flatMap (fun mem => atSite none mem.site (L3.signatureTypes mem.sig)) ++
     (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
   whole.flatMap (judge (noPlaceForms inv)) ++ below.flatMap (judge (argumentForms inv))
 
