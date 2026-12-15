@@ -173,7 +173,29 @@ same files, run 49491378236) was stopped the same way 76 s in, at the same
 stage of the build. Two runs then tell the file from the runner: one with
 the file's one theorem about closed machines replaced by a theorem of any
 code and schedule, and one with no file of this measurement at all, which
-must pass as main does.
+must pass as main does. The run with no file passed in 77 s (commit
+`4de08e6aa`, run 49492278960), and the run with the theorem restated built
+the file (commit `73d3476c8`, run 49492274377): so what stopped the runner
+was the theorem `newestFirst_execution`, whose statement held the closed
+list of machines and whose proof was a term the elaborator had to compare
+with it. Why that comparison exhausts the runner is a guess: it reduces the
+machine's steps outside the kernel. The first run held the same theorem, so
+it says nothing of the environment as a variable either, and that question
+is withdrawn unmeasured: the part that owns the walk (#1194) proves the
+theorem about steps that do not read the environment.
+
+Of the arrivals, that run returned two of its four reports, the other two
+lost to an error of this file's own (a function's argument without its
+type):
+
+- the list has 29 machines, the newest ended and the oldest not, as
+  `Execution` takes it;
+- the points `arrivalsOf` reads of it are neither the points it reads of the
+  same machines from the start nor those in reverse; from the start they are
+  the fixture's points, for both contexts.
+
+The run is repeated with the error mended for the first points, the header's
+edges and the entries.
 
 ## Parts that can start on main's definitions
 

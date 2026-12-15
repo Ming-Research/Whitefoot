@@ -97,10 +97,12 @@ def summary (ms : List (Machine SourcePt)) : String :=
   let root := all.filter (·.1.fn == "main")
   let child := all.filter (·.1.fn == "wait_until_set")
   let start := (Machine.start firstCaseCode).store
-  let rootOk := (root.filter fun (_, a) => sameStore a.entry start).length
+  let rootOk := (root.filter fun (x : SourcePt × ArrivalAt Fixture.sourceStateSetting) =>
+    sameStore x.2.entry start).length
   let childOk :=
     match oldestFirst.find? (fun m => (m.strand? [0]).isSome) with
-    | some m0 => (child.filter fun (_, a) => sameStore a.entry m0.store).length
+    | some m0 => (child.filter fun (x : SourcePt × ArrivalAt Fixture.sourceStateSetting) =>
+        sameStore x.2.entry m0.store).length
     | none => 0
   s!"{all.length} arrivals, first {(all.take 3).map (show1 ·.1)}\n" ++
     s!"header took {header}, root entry right {rootOk}/{root.length}, child entry right {childOk}/{child.length}"
