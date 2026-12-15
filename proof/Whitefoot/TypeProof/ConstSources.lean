@@ -214,5 +214,147 @@ private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
   · exact raw_item raw
   · exact whole (entry_root he)
 
+/-! ## Semantic diagnostics at an existing slot -/
+
+-- Changing the diagnostic span leaves candidate selection unchanged.
+private theorem lookup_site (sc : NameScope) (u : NameUse) (s : Site) :
+    lookup sc { u with site := s } = lookup sc u := by
+  rfl
+
+private theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
+    groupTarget sc pt s q = groupTarget sc pt default q := by
+  unfold groupTarget
+  rw [show lookup sc (groupUse q pt s) = lookup sc (groupUse q pt default) from
+    lookup_site sc (groupUse q pt default) s]
+
+private theorem term_facts {sc : NameScope} {pt : Point} {s : Site} {t : Modules.CTerm} {a : CArg}
+    (h : elabCTerm sc pt s t = .ok a) :
+    (∀ s', elabCTerm sc pt s' t = .ok a) ∧
+    (a.closed = true → ctermSymbolic sc pt s t = false) := by
+  cases t with
+  | num n => exact ⟨fun _ => h, fun _ => rfl⟩
+  | name n =>
+    simp only [elabCTerm] at h
+    cases e : lookup sc (constNameUse n pt s) with
+    | error miss => rw [e] at h; contradiction
+    | ok f =>
+      constructor
+      · intro s'
+        simp only [elabCTerm, show lookup sc (constNameUse n pt s') = .ok f from
+          (lookup_site sc (constNameUse n pt s) s').trans e]
+        rw [e] at h
+        exact h
+      · cases f with
+        | target _ _ => simp [ctermSymbolic, e]
+        | «local» l =>
+          rw [e] at h
+          cases h
+          intro closed
+          contradiction
+
+private theorem const_facts {sc : NameScope} {pt : Point} {s : Site} {c : Modules.ConstW} {a : CArg}
+    (h : elabConst sc pt s c = .ok a) :
+    (∀ s', elabConst sc pt s' c = .ok a) ∧
+    (a.closed = true →
+      (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt s) = false) := by
+  obtain ⟨l, _ | ⟨op, mode, r⟩⟩ := c
+  · cases hl : elabCTerm sc pt s l with
+    | error err => simp only [elabConst, hl] at h; cases h
+    | ok x =>
+      simp only [elabConst, hl] at h
+      cases h
+      obtain ⟨left, fixed⟩ := term_facts hl
+      exact ⟨fun s' => by simp only [elabConst, left s']; rfl,
+        fun closed => by simp [fixed closed]⟩
+  · cases hl : elabCTerm sc pt s l with
+    | error err => simp only [elabConst, hl] at h; cases h
+    | ok x =>
+      cases hr : elabCTerm sc pt s r with
+      | error err => simp only [elabConst, hl, hr] at h; cases h
+      | ok y =>
+        simp only [elabConst, hl, hr] at h
+        cases h
+        obtain ⟨left, fixedL⟩ := term_facts hl
+        obtain ⟨right, fixedR⟩ := term_facts hr
+        refine ⟨fun s' => by simp only [elabConst, left s', right s']; rfl, ?_⟩
+        intro closed
+        simp only [CArg.closed, Bool.and_eq_true] at closed
+        simp [fixedL closed.1, fixedR closed.2]
+
+-- Condition 3 reports just the first mismatch, in operand order.
+private theorem first_mapped {α β γ : Type} (xs : List α) (f : α → Option β)
+    (g : α → Option γ) (report : β → γ) (eq : ∀ x, g x = (f x).map report) :
+    (xs.filterMap g).head? = (xs.findSome? f).map report := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases hx : f x <;> simp [List.filterMap_cons, List.findSome?_cons, eq, hx, ih]
+
+private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
+    (incl : ∀ bad ∈ a.faults, bad ∈ errors) (recv : a.receiver = some ty) :
+    WrittenReports a ty errors := by
+  let s := a.sites.argument
+  let terms := a.value.left :: (a.value.op.map (·.2.2)).toList
+  let mismatch := fun t =>
+    match t, ctermTy a.source a.point s t with
+    | .name n, some tt => if tt == ty then none else some (n, tt)
+    | _, _ => none
+  let report := fun p : String × Ty =>
+    (Modules.Stage.semantic, condRej "CONST-1" 3 s [p.1, p.2.text, ty.text])
+  let check := fun t =>
+    match t, some ty, ctermTy a.source a.point s t with
+    | .name n, some t', some tt => if tt == t' then none else some (report (n, tt))
+    | _, _, _ => none
+  have first := first_mapped terms mismatch check report (by
+    intro t
+    cases t with
+    | num _ => rfl
+    | name n =>
+      dsimp only [check, mismatch]
+      cases ctermTy a.source a.point s (.name n) with
+      | none => rfl
+      | some tt => split <;> rfl)
+  simp only [ConstSlot.faults, recv, constSemantics] at incl
+  dsimp only [WrittenReports]
+  split
+  next mode =>
+    rw [if_pos mode] at incl
+    exact incl _ List.mem_cons_self
+  next mode =>
+    rw [if_neg mode] at incl
+    have status : ∃ result, terms.findSome? mismatch = result := ⟨_, rfl⟩
+    obtain ⟨result, hm⟩ := status
+    cases result with
+    | some pair =>
+      obtain ⟨n, tt⟩ := pair
+      rw [hm] at first
+      obtain ⟨tail, ht⟩ : ∃ tail, terms.filterMap check = report (n, tt) :: tail := by
+        cases he : terms.filterMap check with
+        | nil => rw [he] at first; contradiction
+        | cons x xs =>
+          rw [he] at first
+          exact ⟨xs, by rw [show x = report (n, tt) from Option.some.inj first]⟩
+      dsimp only [terms, mismatch, s] at hm
+      rw [hm]
+      apply incl
+      dsimp only [terms, check, report, s] at ht
+      rw [ht]
+      exact List.mem_cons_self
+    | none =>
+      rw [hm] at first
+      have ht : terms.filterMap check = [] := by
+        cases he : terms.filterMap check with
+        | nil => rfl
+        | cons x xs => rw [he] at first; contradiction
+      dsimp only [terms, mismatch, s] at hm
+      rw [hm]
+      intro arg fault elaborated closed failed
+      have fixed := (const_facts elaborated).2 closed
+      apply incl
+      dsimp only [terms, check, report, s] at ht
+      rw [ht]
+      simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte, fixed, elaborated]
+      simp [const4Fault, failed]
+
 end L3
 end Kernel
