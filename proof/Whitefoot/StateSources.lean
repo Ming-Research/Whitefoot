@@ -910,6 +910,38 @@ def binderEdge (st : State σ) (x upper : String) (inside : Bool) (site : String
     st.addFact site [] (.rel (if inside then .cmp .lt (st.termOf b) (st.termOf u) else .cmp .ge (st.termOf b) (st.termOf u))) .header
   | _, _ => st
 
+-- spec STATE-2 5ee7726ee894be6a
+-- spec STATE-3 9ef9f2b965b23e35
+/-- The entry of an atomic statement's block, the statement's object's state
+being the root `root` of type `ty`: at each arrival the state is a root of
+its own, `ver`, a version with no cases whose content the valuation gives,
+like a reference parameter's referent at entry, but known along no path: an
+ordinary root, compared whole with the store at each arrival, and no formal
+(`State.formal?`) whose observations a row protects. So a fact from before
+the statement, one about an earlier statement on that object among them,
+stays a fact about the values it names and none about this version; and each
+invariant the state's type carries is a fact over its whole read. The
+guard's relation enters as a branch's condition on its true edge, by the
+`Act.branch` that follows the guard's own acts. -/
+def atomicEntry (st : State σ) (root ver : String) (ty : σ.Ty) (site : String) : State σ :=
+  let st := (st.addNode ver (.ver .base) ty).setRoot root ver
+  let st := { st with known := st.known.filter (·.1 != root) }
+  let vName := versionReadName ver []
+  let st := st.readInto vName root []
+  let value := st.canon vName
+  (σ.carries ty).zipIdx.foldl (fun st (c, i) =>
+    let (binder, s) := σ.carriedClause c
+    st.addFact s!"{site} invariant {i}" []
+      (s.toValues { name := fun y => if y == binder then some value else none }) .atomic) st
+
+-- spec STATE-3 c439e6559372cdb0
+/-- A root that leaves scope [REF-2]: from then on the state gives it no
+version, and no name reads it. Its versions and values stay nodes, and every
+fact about them stays, since facts name values and not places. -/
+def leave (st : State σ) (root : String) : State σ :=
+  { st with roots := st.roots.filter (·.1 != root), known := st.known.filter (·.1 != root),
+            names := st.names.filter (·.2 != root) }
+
 -- spec STATE-2 639220da223d1438
 /-- A local invariant at its point, once its relation is derived [REL-6]:
 its relation alone, its certificate's steps adding nothing [PRF-1]. -/
@@ -928,8 +960,11 @@ a source of STATE-2: a literal, the read of a place, a row's application, a
 measure's read, a constant's read and a value of its own enter as values;
 a reference's formation, a payload binder's referent, a binding's coming to
 exist, a write of a place and a write through a reference change roots; a
-branch's edge and a selection's arm add their facts. Each names what it
-makes, so a point's states name the same values every time. -/
+branch's edge and a selection's arm add their facts; the entry of an
+atomic statement's block gives the statement's state a root of its own, with
+the invariants its type carries; and a root that leaves scope leaves the
+state. Each names what it makes, so a point's states name the same values
+every time. -/
 inductive Act (σ : StateSetting) where
   | lit (name : String) (v : Owned) (ty : σ.Ty)
   | read (name root : String) (path : SPath)
@@ -945,7 +980,9 @@ inductive Act (σ : StateSetting) where
   | through (ref : String) (place : SPath) (w : WriteKind) (ver : String)
   | branch (c : String) (truth : Bool) (site : String)
   | arm (s : String) (arms : List ArmPattern) (k : Nat) (site : String)
+  | atomic (root ver : String) (ty : σ.Ty) (site : String)
   | binder (x upper : String) (inside : Bool) (site : String)
+  | leave (root : String)
 
 namespace State
 
@@ -1012,7 +1049,9 @@ def perform (st : State σ) : Act σ → State σ
     st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
+  | .atomic root ver ty site => st.atomicEntry root ver ty site
   | .binder x upper inside site => st.binderEdge x upper inside site
+  | .leave root => st.leave root
 
 /-- Steps' transfers, in order. -/
 def applyAll (st : State σ) (acts : List (Act σ)) : State σ :=
@@ -1146,7 +1185,11 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       match p with
       | .literal t => st.termReadsValues t
       | _ => true
+  | .atomic root ver _ _ =>
+    st.fresh ver && st.placementFresh root &&
+      !st.has (versionReadName ver []) && (st.aliases.lookup (versionReadName ver [])).isNone
   | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome
+  | .leave root => (st.rootVer root).isSome
 
 namespace State
 

@@ -107,7 +107,8 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the active specification, `spec/next/`, `proof/`,
-   the conformance cases or `.github/check-spec-next.py`, whose overlay
+   the conformance cases, `tests/programs/bound_context_block_end.wf`, whose
+   bytes the Lean model states, or `.github/check-spec-next.py`, whose overlay
    `proof.yml` reads, `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
@@ -309,7 +310,8 @@ program execution.
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
-  in `spec/next/`, `proof/`, the conformance cases, the overlay's script
+  in `spec/next/`, `proof/`, the conformance cases,
+  `tests/programs/bound_context_block_end.wf`, the overlay's script
   `.github/check-spec-next.py`, that workflow or its scripts for proof checking
   and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
@@ -338,6 +340,8 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
+  A fast Lean check can also reuse the first successful cold or broad build
+  of its work for the same Lean configuration. Formal checks use only main's cache.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

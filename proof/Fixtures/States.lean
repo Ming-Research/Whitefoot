@@ -20,7 +20,8 @@ STATE-6's path that no relation names, SKELETON.md's S2, a write through a
 joined reference, a join's input check and a state form whose margin is 0
 (STATE-4), a call's writes through a reference parameter
 (CALL-6), an exit's view of its result and a parameter the body set (REL-3),
-and a routed postcondition's state at an exit (REL-6, CALL-6).
+a routed postcondition's state at an exit (REL-6, CALL-6), and the entry of
+an atomic statement's block (STATE-2, STATE-3).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
 whose effect row writes `p^.lo`, and the stand-in theory step of
@@ -233,6 +234,11 @@ def wrong : St := st.addFact "distinct" [] (.rel (.cmp .ne (n "c1") (n "c2"))) .
 #guard (callContinuation stSetting {} (k "c1" "call 1")).actsFormed [.declare "x" "x" "c1" "x1"]
 #guard (callContinuation stSetting s1 (k "c2" "call 2")).actsFormed [.declare "y" "y" "c2" "y1"]
 #guard s1.WellFormed && st.WellFormed
+
+/-- The check reports no problem at this arrival, so by the check's
+soundness the state covers it; the wrong state above reports one. -/
+example : Covers stSetting st a :=
+  checkCovers_covers (v := v) (kind := fun _ => "") (by decide +kernel) rfl rfl
 
 end F2
 
@@ -901,5 +907,75 @@ def vMoved : SValuation := { Exchange.v with place := aMoved.place }
   (·.startsWith "the root a did not hold")
 
 end Interfaces
+
+/-! ## The entry of an atomic statement's block (STATE-2, STATE-3)
+
+`saved` is declared before two atomic statements on one object. The first,
+guarded by `0 < value^`, sets `saved` to the state it reads, 5, and writes 1
+to the state. Before the second statement another strand writes 0. At the
+second statement's entry the state is a root of its own, so the arrival
+where it holds 0 is covered, while the reading that keeps the first
+statement's version, whose content is 1, is not. The guard's fact stays a
+fact of the value `saved` holds, so `0 < saved`, a division by `saved`'s
+domain, is derived there, and `0 < value^` is not; a state that carries the
+first statement's `value^ == 1` to the new version fails by that fact. A
+guard of the second statement adds its relation at the block's entry, and
+the invariant a state's type carries is a fact there. -/
+
+namespace AtomicEntry
+
+def first : St :=
+  (stateAtEntry stSetting (sig [])).applyAll
+    [.lit "zero" (u 0) u64, .declare "saved" "saved" "zero" "saved0",
+     .atomic "obj" "obj1" u64 "first", .read "g1" "obj" [], .row "pos1" "<" ["zero", "g1"] T.bool,
+     .branch "pos1" true "first guard", .write "saved" [] (.value "g1") "saved1",
+     .lit "one" (u 1) u64, .write "obj" [] (.value "one") "obj1w"]
+
+/-- The second statement's binder and its read of the state. -/
+def binder : List (Act stSetting) :=
+  [.form "rv" "obj" [] (T.ref u64) none, .declare "value" "value" "rv" "value2", .read "g2" "obj" []]
+
+def second : St := first.applyAll (.atomic "obj" "obj2" u64 "second" :: binder)
+
+/-- The reading the draft left open: the second statement's state keeps the
+first statement's version. -/
+def stale : St := first.applyAll binder
+
+def a : ArrivalAt stSetting := arrive [("obj", o 0), ("saved", o 5), ("value", .ref (pl "obj"))]
+def v : SValuation := witness a [("obj1", u 5), ("obj2", u 0)]
+
+/-- The wrong state: the first statement's write read as a fact of this
+statement's state. -/
+def wrong : St := second.addFact "carried" [] (.rel (.cmp .eq (n "v obj2") (lit 1))) .atomic
+
+def savedNonzero : Obligation := .holds .localInvariant 0 (.rel (.cmp .lt (lit 0) (n "saved"))) none
+def stateNonzero : Obligation := .holds .localInvariant 0 (.rel (.cmp .lt (lit 0) (deref "value"))) none
+
+def guarded : St := second.applyAll [.row "pos2" "<" ["zero", "g2"] T.bool, .branch "pos2" true "second guard"]
+
+def aGuarded : ArrivalAt stSetting := arrive [("obj", o 4), ("saved", o 5), ("value", .ref (pl "obj"))]
+def vGuarded : SValuation := witness aGuarded [("obj1", u 5), ("obj2", u 4)]
+
+#guard covered second a v
+#guard second.rootVer "obj" == some "obj2"
+#guard contentFails stale a v
+#guard factFails wrong a v
+#guard derives second savedNonzero
+#guard !derives second stateNonzero
+#guard derives stale stateNonzero
+#guard derives guarded stateNonzero
+#guard covered guarded aGuarded vGuarded
+#guard factFails guarded a v
+
+def pairState : St := (stateAtEntry stSetting (sig [])).applyAll [.atomic "pobj" "pobj1" T.pair "pair"]
+
+def aOrdered : ArrivalAt stSetting := arrive [("pobj", .owned (pairV 1 9 0))]
+def aCrossed : ArrivalAt stSetting := arrive [("pobj", .owned (pairV 9 1 0))]
+
+#guard pairState.facts.any fun f => f.id == "pair invariant 0" && f.source == .atomic
+#guard covered pairState aOrdered (witness aOrdered [("pobj1", pairV 1 9 0)])
+#guard factFails pairState aCrossed (witness aCrossed [("pobj1", pairV 9 1 0)])
+
+end AtomicEntry
 
 end StateProbe

@@ -460,9 +460,15 @@ condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
 (`HeldAt`); a constant's read
-where the store holds the constant at its root's place; every other act
-changes nothing; and each node an act makes has a content, a value of its
-type, the step's row being defined there. -/
+where the store holds the constant at its root's place; the entry of an
+atomic statement's block places the state's root where the object's state is
+and gives its new version what the store holds there, the store agreeing
+with the arrival before it outside that root, since other strands' statements
+may have written the state since then, and the invariants it adds hold there,
+which every edge that leaves a block on that object owes [REL-3]; every
+other act, a root's leaving scope among them, changes nothing; and each node
+an act makes has a content, a value of its type, the step's row being
+defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
@@ -516,6 +522,18 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name len root path ty sel e = true
+  | .atomic root ver ty site =>
+    ∃ p, a'.place root = some p ∧
+      a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
+      a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
+      (∀ q : Place, q.root ≠ p.root → a'.store.get? q = a.store.get? q) ∧
+      ConstantsKept σ.toRelSetting a.store a'.store ∧
+      NewNodesTaken σ st v (.atomic root ver ty site) ∧
+      StoreTyped σ (st.perform (.atomic root ver ty site)) a' ∧
+      ∀ fact ∈ (st.perform (.atomic root ver ty site)).facts, st.facts.all (·.id != fact.id) →
+        Holds σ.toRelSetting
+          (frameOf σ (st.perform (.atomic root ver ty site))
+            (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- Old values, including the exact captures and all their operands,
@@ -1049,7 +1067,9 @@ function whose body the program gives, from the callee's exit arrival that
 `StepStaysCovered` covers, carried from the callee's entry and exit stores
 to the caller's. The type invariants REL-3 gives as requirements and as
 postconditions (`InvariantsAtEntry`, `InvariantsAtReturn`) have no provider
-yet: part L7's owed lists hold the written clauses alone. -/
+yet: part L7's owed lists hold the written clauses alone. `arrivals`
+receives the execution's machines as `Execution` lists them, newest first,
+and reads them from its start through `fromStart` (`Arrivals.lean`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=

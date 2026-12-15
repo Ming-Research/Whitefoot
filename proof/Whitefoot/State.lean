@@ -21,6 +21,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
+-- spec STATE-2 5ee7726ee894be6a
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -30,6 +31,7 @@ inductive FactSource where
   | row
   | branch
   | arm
+  | atomic
   | entry
   | formation
   | constant
@@ -41,8 +43,8 @@ inductive FactSource where
 
 /-- Every source, in the table's order. -/
 def FactSource.all : List FactSource :=
-  [.type, .measure, .row, .branch, .arm, .entry, .formation, .constant, .join, .header, .call,
-   .invariant]
+  [.type, .measure, .row, .branch, .arm, .atomic, .entry, .formation, .constant, .join, .header,
+   .call, .invariant]
 
 /-- A source as a report names it. -/
 def FactSource.text : FactSource → String
@@ -51,6 +53,7 @@ def FactSource.text : FactSource → String
   | .row => "an application of an operation table row"
   | .branch => "a branch's condition"
   | .arm => "a selection's arm"
+  | .atomic => "an atomic statement"
   | .entry => "a function's entry"
   | .formation => "a reference's formation"
   | .constant => "a read of a constant"
@@ -1073,58 +1076,89 @@ structure CoverReport where
   facts : List FactSource := []
   problems : List String := []
 
+/-- No problem where a check holds, else the one problem it names. -/
+def problemUnless (c : Bool) (m : String) : List String :=
+  if c then [] else [m]
+
+/-- No problem where a place holds no value or the version has no type, else
+the problem that the value is not one of the type, where it is not. -/
+def typedProblem (σ : StateSetting) (h : Option Held) (ty : Option σ.Ty) (m : String) : List String :=
+  match h, ty with
+  | some h, some ty => problemUnless (typedHeld σ h ty) m
+  | _, _ => []
+
+/-- What fails of a join's choice under a valuation: where its condition
+holds, it took one of the inputs it kept. -/
+def joinProblems (v : SValuation) (e : Cond × String × List Nat) : List String :=
+  problemUnless (!(v.holds e.1 && !(e.2.2.any fun i => v.took e.2.1 == some i)))
+    s!"the join {e.2.1} took an input it left out"
+
+/-- What fails of an ordinary root placed at `p`: the store holds its
+version's content there, a value of the version's type, and, where the state
+has the root's version at entry, the entry store held that version's content
+there, a value of its type. -/
+def ordinaryRootProblems (σ : StateSetting) (st : State σ) (a : ArrivalAt σ)
+    (memo : List (String × Option Held)) (root ver : String) (p : Place) : List String :=
+  problemUnless (sameHeld (a.store.get? p) (contentIn memo ver))
+      s!"the root {root} does not hold the content of its version {ver}" ++
+    typedProblem σ (a.store.get? p) (st.tyOf ver)
+      s!"the root {root} does not hold a value of its version's type" ++
+    (if st.has (entryVerName root) then
+      problemUnless (sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)))
+          s!"the root {root} did not hold the content of its version at entry at the activation's entry" ++
+        typedProblem σ (a.entry.get? p) (st.tyOf (entryVerName root))
+          s!"the root {root} did not hold a value of its version's type at the activation's entry"
+    else [])
+
+/-- What fails of a root placed at `p` (`RootAgreement`): a formal referent's
+observations and entry snapshot, or an ordinary root's contents. -/
+def placedRootProblems (σ : StateSetting) (st : State σ) (a : ArrivalAt σ)
+    (memo : List (String × Option Held)) (root ver : String) (p : Place) : List String :=
+  match st.formal? root with
+  | some d =>
+    problemUnless (formalAgreement st d memo a.entry a.store root ver p)
+      s!"the root {root} disagrees with its observations or entry snapshot"
+  | none => ordinaryRootProblems σ st a memo root ver p
+
+/-- What fails of a root of a state at an arrival: it has a place, and
+agrees with the stores there. -/
+def rootProblems (σ : StateSetting) (st : State σ) (a : ArrivalAt σ)
+    (memo : List (String × Option Held)) (root ver : String) : List String :=
+  match a.place root with
+  | some p => placedRootProblems σ st a memo root ver p
+  | none => [s!"the root {root} has no place"]
+
+/-- What fails of a fact under a valuation (`FactsHold`): where its
+condition holds and its route selects it, it is true in the frame, and a
+fact of a value's type names only values with a content. -/
+def factProblems (σ : StateSetting) (st : State σ) (v : SValuation)
+    (memo : List (String × Option Held)) (fr : RelFrame σ.toRelSetting) (fact : Fact) : List String :=
+  if v.holds fact.cond then
+    problemUnless (!fact.selectedAt fr || decideStated σ.toRelSetting fr fact.stated)
+        s!"the fact {fact.id} ({fact.source.text}) is not true" ++
+      problemUnless (!(fact.source == .type &&
+          fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone)))
+        s!"the fact {fact.id} ({fact.source.text}) names a value with no content"
+  else []
+
 /-- Decide STATE-1 for an arrival under a valuation whose places and join
-choices are the arrival's: each root's content and its type, its content at
-entry and that content's type, each join's choice, and each fact whose
-condition holds, decided over its finite ranges, with, for a fact of a
-value's type, that the value it names has a content. `kind` names the
-transfer that made each version, for the report. -/
+choices are the arrival's: each join's choice, each root's place and
+agreement with the stores (`rootProblems`), and each fact whose condition
+holds, decided over its finite ranges, with, for a fact of a value's type,
+that the value it names has a content. `kind` names the transfer that made
+each version, for the report. -/
 def checkCovers (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (kind : String → String) : CoverReport :=
   let memo := evalAll σ v st
   let fr := frameOf σ st memo a.entry a.store a.history
   let r : CoverReport := {}
-  let r := st.joins.foldl (fun r (c, j, ins) =>
-    if v.holds c && !(ins.any fun i => v.took j == some i) then
-      { r with problems := r.problems ++ [s!"the join {j} took an input it left out"] }
-    else r) r
-  let r := st.roots.foldl (fun r (root, ver) =>
-    let r := { r with contents := r.contents ++ [kind ver] }
-    match a.place root with
-    | some p =>
-      match st.formal? root with
-      | some d =>
-        if formalAgreement st d memo a.entry a.store root ver p then r
-        else { r with problems := r.problems ++ [s!"the root {root} disagrees with its observations or entry snapshot"] }
-      | none =>
-        let r := if sameHeld (a.store.get? p) (contentIn memo ver) then r
-          else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
-        let r := match a.store.get? p, st.tyOf ver with
-          | some h, some ty =>
-            if typedHeld σ h ty then r
-            else { r with problems := r.problems ++ [s!"the root {root} does not hold a value of its version's type"] }
-          | _, _ => r
-        if st.has (entryVerName root) then
-          let r := if sameHeld (a.entry.get? p) (contentIn memo (entryVerName root)) then r
-            else { r with problems := r.problems ++
-              [s!"the root {root} did not hold the content of its version at entry at the activation's entry"] }
-          match a.entry.get? p, st.tyOf (entryVerName root) with
-          | some h, some ty =>
-            if typedHeld σ h ty then r
-            else { r with problems := r.problems ++
-              [s!"the root {root} did not hold a value of its version's type at the activation's entry"] }
-          | _, _ => r
-        else r
-    | none => { r with problems := r.problems ++ [s!"the root {root} has no place"] }) r
+  let r := st.joins.foldl (fun r e => { r with problems := r.problems ++ joinProblems v e }) r
+  let r := st.roots.foldl (fun r rv =>
+    { r with contents := r.contents ++ [kind rv.2],
+             problems := r.problems ++ rootProblems σ st a memo rv.1 rv.2 }) r
   st.facts.foldl (fun r fact =>
-    if v.holds fact.cond then
-      let r := { r with facts := r.facts ++ [fact.source] }
-      let r := if !fact.selectedAt fr || decideStated σ.toRelSetting fr fact.stated then r
-        else { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) is not true"] }
-      if fact.source == .type && fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone) then
-        { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) names a value with no content"] }
-      else r
-    else r) r
+    { r with facts := r.facts ++ (if v.holds fact.cond then [fact.source] else []),
+             problems := r.problems ++ factProblems σ st v memo fr fact }) r
 
 -- spec STATE-1 1bd97dd118f67560
 /-- A state is contradictory when no valuation that chooses among its joins'

@@ -506,13 +506,15 @@ def ValueActsCovered : Prop :=
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- The acts of an edge keep a covered arrival covered: a binding's coming
-to exist, a branch's edge, a selection's arm and a counted binder's edge,
-each formed in a well-formed state. Proved by piece 2 (#895). -/
+to exist, a branch's edge, a selection's arm, a counted binder's edge, the
+entry of an atomic statement's block and a root's leaving scope, each formed
+in a well-formed state. Proved by piece 2 (#895). -/
 def EdgeActsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ x root y ver, act = .declare x root y ver) ∨ (∃ c t site, act = .branch c t site) ∨
-      (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) →
+      (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) ∨
+      (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 end Kernel

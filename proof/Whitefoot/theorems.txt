@@ -21,6 +21,7 @@ AllocationTotal L1 proved allocationTotal
 ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
+StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -166,6 +167,25 @@ AssignStoresOnce L3 open
 TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
+# L3 shared statements and their composition (TypeProof/Interface.lean)
+ExpandedArguments L3 open
+HeapProjection L3 open
+SummaryFixedPoint L3 open
+InterfaceConstantsTyped L3 open
+ConstReadback L3 open
+ConstArgumentSources L3 open
+InventorySources L3 open
+TypedViewSources L3 open
+WrittenEdges L3 open
+PartTypesFinite L3 open
+HeapWalkDecides L3 open
+LayoutCyclesBelow L3 open
+ExtentBounds L3 open
+SegmentReadback L3 open
+RowCellsLawful L3 open
+ActualCellsLawful L3 open
+ActualEntryChecks L3 open
+
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 proved overlapSound
 SameOrDisjointSound L4 proved sameOrDisjointSound
@@ -193,7 +213,7 @@ RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
 
-# #922 OwnProofs/RowInvalidation.lean, block D, part 5
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b; #1140 (part 5c) proves the premise it takes
 RowInvalidationSound L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
@@ -204,10 +224,15 @@ RowHeldFit L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
-# OwnProofs/RowNext.lean holds
+# OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
+# GotoStepAgrees from RowEventsAgree, EdgeKeepsAgreement and
+# SuspendedFramesAgree for each program that starts and joins no strand; of a
+# program that starts or joins a strand it is still to be proved (#1221).
 GotoStepAgrees L4 open
-# #1085 createStepAgrees_of_obligations proves this from RowEventsAgree,
-# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed.
+# #1085 createStepAgrees_of_obligations gives this from RowEventsAgree,
+# SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
+# program that starts and joins no strand; of a program that starts or joins a
+# strand it is still to be proved (#1221).
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
@@ -218,8 +243,14 @@ EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 ScopeExitStepAgrees L4 open
 OwedStepAgrees L4 open
 
-# #819 OwnProofs/Calls.lean, block F's part 1
-OtherStepsAgree L4 proved otherStepsAgree
+# #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
+# and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
+# statement about the step of a strand that joins
+OtherStepsAgree L4 open
+
+# #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
+StartStepAgrees L4 open
+JoinStepAgrees L4 open
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow
@@ -277,6 +308,9 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
 # #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
 # #1039 OwnProofs/TerminalHandles.lean, clause 2
+# releasedExactlyOnce_of_obligations gives the statement for each program that
+# starts and joins no strand; of a program that starts or joins a strand it is
+# still to be proved (#1221).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
@@ -321,19 +355,18 @@ CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 NoLinearSelfHandle L12 proved noLinearSelfHandle
 
 # #824 ConcurrencyProof/FrameRows.lean
-FrameWritesRows L12 open
-FrameRecordsRows L12 open
 FrameRepeatsRows L12 open
 
 # #825 ConcurrencyProof/FrameObjects.lean
-FrameWritesObjects L12 open
-FrameRecordsObjects L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameWritesSites L12 open
-FrameRecordsSites L12 open
 FrameRepeatsSites L12 open
+
+# #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
+# (ConcurrencyProof/StepWalk.lean)
+FrameWrites L12 proved frameWrites
+FrameRecords L12 proved frameRecords
 
 # #827 ConcurrencyProof/Invariants.lean
 MembersJoinedByStarter L12 open
@@ -370,11 +403,9 @@ SerialMatchesInOrder L12 open
 TakenReordersToSerial L12 open
 LateStepsLeave L12 open
 
-# #822 ConcurrencyProof/Theorems.lean: the frame statements from their parts
-# (`frameWrites_of`, `frameRecords_of`, `frameRepeats_of`), and the three
-# simulation statements from the pieces (`ConcurrencyProof/Observables.lean`)
-FrameWrites L12 open
-FrameRecords L12 open
+# #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
+# parts (`frameRepeats_of`), and the three simulation statements from the
+# pieces (`ConcurrencyProof/Observables.lean`)
 FrameRepeats L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
@@ -393,7 +424,11 @@ MemberOrdinaryPlaces L12 open
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
-# #1033 ConcurrencyProof/MemberTransfer.lean
+# ConcurrencyProof/MemberRows.lean
+MemberRowTransfers L12 open
+# ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
 # #1127 ConcurrencyProof/JoinLaunch.lean
 MemberJoinLaunch L12 open
@@ -490,3 +525,51 @@ FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
 ResultFactsSound L5 proved resultFactsSound
+
+# #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
+FirstCaseParses L14 proved firstCaseParses
+FirstCaseAccepted L14 proved firstCaseAccepted
+FirstCaseReachable L14 proved firstCaseReachable
+FirstCaseSafe L14 proved firstCaseSafe
+FirstCaseNoStall L14 proved firstCaseNoStall
+FirstCaseEnds L14 proved firstCaseEnds
+FirstCaseProgress L14 proved firstCaseProgress
+
+# #1197 WaitingChildKept.lean: the root context's steps keep the context waiting at its guard,
+# in the first case and in the relay case (RelayCase.lean)
+FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
+FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
+RelayWaitingChildKept L14 open
+RelayWaitingChildMet L14 proved relayWaitingChildMet
+
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+UnguardedDivisionStuck L14 proved unguardedDivisionStuck
+GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
+GuardedDivisionSafe L14 proved guardedDivisionSafe
+
+# #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
+# execute a row next, proved in ReadyArrivalsProof.lean
+ArrivalReady L8 proved arrival_ready
+ReadySinceArrival L8 proved ready_since_arrival
+ArrivalsCovered L8 proved covered_arrivals
+
+# #1220 OverlapCase.lean: the first case of automatic overlap,
+# tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites
+# derived by SourceSites.lean. #1227 proves the acceptance and the
+# permission, #1228 the executions (OverlapCaseResults.lean, from the walks of
+# OverlapCaseWalk.lean), #1230 the premises of part L12.
+OverlapCaseParses L14 open
+OverlapCaseAccepted L14 open
+OverlapCaseSites L14 open
+OverlapCasePermitted L14 open
+OverlapCaseSameBindingRefused L14 open
+OverlapCaseOperandReadRefused L14 open
+OverlapCaseSeparationSound L14 open
+OverlapCasePermittedChoice L14 open
+OverlapCaseSafe L14 proved overlapCaseSafe
+OverlapCaseEnds L14 proved overlapCaseEnds
+OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder
+OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
+OverlapCaseHostHistory L14 proved overlapCaseHostHistory
+OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
+OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows

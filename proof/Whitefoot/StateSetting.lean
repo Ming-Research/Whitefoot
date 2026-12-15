@@ -222,7 +222,8 @@ inductive WriteKind where
 inductive Ver where
   /-- A version with no cases, whose content is the valuation's: a
   parameter's value at its function's entry, a reference parameter's
-  referent there [STATE-6], a constant's one version [STATE-3]. -/
+  referent there [STATE-6], a constant's one version, an atomic statement's
+  state at each arrival at the statement [STATE-3]. -/
   | base
   /-- A version whose content is a value, which a step that writes the whole
   root gives. -/

@@ -23,6 +23,14 @@ namespace Kernel.Modules.Fixtures
 
 open Kernel.Modules
 
+/-- A probe supplying only a function check has no nominal tasks. -/
+def perFunction (checkOne : Program → Inst → List Rejection) : InstanceChecks Empty where
+  schedule _ _ := #[]
+  inspect p _ _ i task :=
+    match task with
+    | none => checkOne p i
+    | some a => nomatch a
+
 /-- The rules the fixtures cite, in the order the draft defines them. -/
 def ruleOrder : List String :=
   ["GRAM-8", "PROG-1", "PROG-2", "PROG-3", "PROG-4", "PROG-5", "MOD-1", "MOD-2", "MOD-3", "MOD-12",
@@ -175,7 +183,7 @@ def someEntry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, sit
 -- only in the module forms stage. Each stage is complete over the unit before
 -- the next begins [DIAG-4], so the second module's module forms rejection is
 -- reported.
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (fun _ _ => [])
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (perFunction (fun _ _ => []))
   (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
 
 def semanticInSecond : ModuleJudgment :=
@@ -186,9 +194,9 @@ def semanticInSecond : ModuleJudgment :=
 -- the choice would take first. After the frontend stages, composition judges
 -- the verdicts in the bound unit's module order [MOD-8], so the first
 -- module's rejection is reported, in either order of the judgments.
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (fun _ _ => [])
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (perFunction (fun _ _ => []))
   (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (fun _ _ => [])
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (perFunction (fun _ _ => []))
   (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
 
 end Kernel.Modules.Fixtures
