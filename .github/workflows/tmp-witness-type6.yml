@@ -1,7 +1,5 @@
 name: TYPE-6 on a binding and type parameter of the same spelling
-on:
-  push:
-    paths: [proof/Fixtures/TypeInterface.lean, .github/workflows/tmp-witness-type6.yml]
+on: push
 
 permissions:
   contents: read
@@ -28,6 +26,6 @@ jobs:
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
       - name: Build the model and chapter 6 fixtures
-        run: perl ../.github/run-check.pl proof-build lake build Whitefoot Fixtures.Chapter6
+        run: perl ../.github/run-check.pl proof-build lake build Fixtures.Chapter6
       - name: Evaluate inventory and staged reports for both programs
-        run: perl ../.github/run-check.pl --row proof-build witness-type6 lake env lean Fixtures/TypeInterface.lean
+        run: perl ../.github/run-check.pl --row proof-build witness-type6 lake env lean WitnessType6.lean
