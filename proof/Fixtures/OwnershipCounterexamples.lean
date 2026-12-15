@@ -243,10 +243,14 @@ def rangeAsValue : Lowered :=
 
 `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`, with
 `ValidReferenceExists`. `cur = &values[0..4]` before a loop whose body forms
-`view = &cur^[0..1]` and then rebinds `cur = &values[1..3]`. The two shapes
-of `cur` that reach the loop's head share the root `values` and no step, so
-the head's description of `cur` is the cover `values.**`, and `view`'s one
-location is that cover extended by the range step. The step at the formation
+`view = &cur^[0..1]` and then rebinds `cur = &cur^[1..3]`, which selects
+`values[1..3]`. The two shapes of `cur` that reach the loop's head, with the
+head's identities `ι0`, `ι1` in place of their captured offsets [REF-1], share
+the root `values` and the step `[ι0..ι1]`, so the head's description of `cur`
+is the cover `values[ι0..ι1].**`, and `view`'s one location is that cover
+extended by the range step. The first round of the summaries asks REF-4's
+bound of the re-slice of the head's path `values[ι0..ι1]`, which the facts
+state over the identities (`headRange`). The step at the formation
 writes a range of no element, or, in `rangeOutsideCover`, a range of a place
 under `values` that does not exist. A cover's location selects every place
 under its anchor and no length (`locHolds`), so the step realized its node,
@@ -258,8 +262,14 @@ run-time resolution of the formed place selects (`boundRefsHeld`,
 `resolveFormation`), so the formation's step is the first that does not realize
 its node. -/
 
+/-- The range step `[ι0..ι1]` over a base of type `ty` that loop head `h`
+gives reference variable `g` as the first step of a path from root `r`: its
+two ends are the head's identities (`StepR.atHeader`) [REF-1]. -/
+def headRange (h : Nat) (g : String) (r : SRoot) (ty : T) : StepR T :=
+  .range ty (.header h g r [.range] 0) (.header h g r [.range] 1)
+
 /-- `cur = &values[0..4]`, then a loop that forms `view = &cur^[0..1]` and
-rebinds `cur = &values[1..3]`; the formation of `view` writes a range of no
+rebinds `cur = &cur^[1..3]`; the formation of `view` writes a range of no
 element. -/
 def rangeThroughCover : Lowered :=
   { prog := [{
@@ -272,12 +282,13 @@ def rangeThroughCover : Lowered :=
         nd [.formRange "cur" (B "values") 0 4] [3],
         nd [.branch (B "more")] [4, 7],
         nd [.formRange "view" (via "cur") 0 1] [5],
-        nd [.formRange "cur" (B "values") 1 3] [6],
+        nd [.formRange "cur" (via "cur") 1 3] [6],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["values", "more", "cur", "view"]]] [8],
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "values")), (0, .le 0 1), (0, .leLen 1 (via "cur")),
-      (0, .le 1 3), (0, .leLen 3 (B "values"))],
+      (0, .le 1 3), (0, .leLen 3 (via "cur")),
+      (0, .leLen 3 ⟨.binding "values", [headRange 3 "cur" (.binding "values") "Array<u8>"]⟩)],
     patch := [((0, 4), patchRow (fun _ v =>
       match v with
       | .range b _ => .range b []
@@ -499,7 +510,7 @@ def ringFrame (slots : Owned) (facts : List (Query T)) : Lowered :=
 
 /-- The values of the captured symbols at node 2. -/
 def ringVal (s : Sym) : Nat :=
-  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s
+  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s.own
 
 /-- Whether, at the frame at node 2, the judgment says `p` and `q` are
 disjoint, every fact the derivation states holds, and some machine place `p`
@@ -2398,7 +2409,7 @@ def heldIndex : Lowered :=
 
 /-- The valuation that gives the captured symbol `1` the value 0 and every
 other symbol its own number. -/
-def driftVal (s : Sym) : Nat := if s == 1 then 0 else s
+def driftVal (s : Sym) : Nat := if s == 1 then 0 else s.own
 
 /-- The captured symbols the references valid on entry to a point's node name
 (`AState.heldSyms`), each once. -/
@@ -2427,7 +2438,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
 #guard premisesHold heldIndex
 #eval expectEq "heldIndex's run" ((checkRun heldIndex).findings, (checkRun heldIndex).exit) ([], some 0)
 #eval expectEq "heldIndex's step and frame at node 2, each symbol its own number"
-  (underVal heldIndex (0, 2) fun s => s) (some (true, true))
+  (underVal heldIndex (0, 2) Sym.own) (some (true, true))
 #eval expectEq "heldIndex's step and frame at node 2, the symbol `1` given 0"
   (underVal heldIndex (0, 2) driftVal) (some (true, false))
 #eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
@@ -2482,14 +2493,17 @@ def staleCapture : Lowered :=
 
 `recaptureLoop before` forms `r = &a[before]` ahead of a loop whose body
 forms `r = &a[200]` and then writes `k`, the binding the symbol 200 is read
-from; the loop runs twice. With `before` another symbol, 100, the head's
-description of `r` is the cover `a.**` [REF-1], which names no symbol: the
-symbol 200 has the value 0 in the first iteration and 1 in the second, and no
-reference the analysis holds valid names it when its value changes; the run
-is clean. With `before` 200 the head keeps the shape `a[200]`, and on the
-second arrival at the body's formation `r` holds slot 0 while its location
-selects slot 1: every step realizes its node, and that frame does not agree,
-at the step that moves the symbol 200 while `r` names it (`CapturesKept`). -/
+from; the loop runs twice. Whatever `before` is, the two formations reach the
+head with one static shape, and the head's description of `r` is that shape
+with the head's opaque identity in place of the index, `a[ι]` [REF-1], which
+names neither 100 nor 200: the symbol 200 has the value 0 in the first
+iteration and 1 in the second, and no reference the analysis holds valid
+names it when its value changes. `ι` takes on each arrival the index of what
+`r` holds (`CapturesKept`), so both runs are clean. Before the head had the
+identities it kept `a[200]` when `before` was 200, and on the second arrival
+at the body's formation `r` held slot 0 while its location selected slot 1:
+the step that moved the symbol 200 while `r` named it was the first whose
+frame did not agree. -/
 
 /-- `r = &a[before]`, then a loop of two iterations whose body forms
 `r = &a[200]` and sets `k` to 1, then a read through `r`. -/
@@ -2515,8 +2529,7 @@ def recaptureLoop (before : Sym) : Lowered :=
 #eval expectEq "recaptureLoop's run, the symbols before and in the loop two"
   ((checkRun (recaptureLoop 100)).findings, (checkRun (recaptureLoop 100)).exit) ([], some 0)
 #eval expectEq "recaptureLoop's run, one symbol before and in the loop"
-  ((checkRun (recaptureLoop 200)).findings, (checkRun (recaptureLoop 200)).exit)
-  ([("CapturesKept", "function 0 node 3: symbol 200"), ("FrameAgrees", "function 0 node 3")], some 0)
+  ((checkRun (recaptureLoop 200)).findings, (checkRun (recaptureLoop 200)).exit) ([], some 0)
 
 /-! ## A self transfer that writes a value of another shape into a parameter
 
@@ -2819,12 +2832,14 @@ def shareIntoWord : Lowered :=
 What the runs above with a symbol given two values have in common: across one
 step, a frame that waits keeps the value of every symbol, and the frame about
 to take a step keeps the value of each symbol that a reference valid on entry
-to its node names in the known prefix of a location (`AState.heldSyms`).
-`RealizesProgram` takes it (`CapturesKept`), and every run is checked against
-it under the valuation `checkRun` keeps (`capturesMoved`): every accepted
-case's run keeps the symbols (`unclean`), and so do the clean runs above;
-`staleCapture` and `recaptureLoop 200` do not, at the step whose frame is the
-first that does not agree. -/
+to its node names in a location, including a cover's suffix (`AState.heldSyms`),
+where the node's loop, if it is a head, may not rebind the reference; a
+reference it may rebind names the head's identities, whose values make its
+description select what it holds (`CapturesCarried`). `RealizesProgram` takes
+it (`CapturesKept`), and every run is checked against it under the valuation
+`checkRun` keeps (`capturesMoved`): every accepted case's run keeps the
+symbols (`unclean`), and so do the clean runs above; `staleCapture` does not,
+at the step whose frame is the first that does not agree. -/
 
 #eval expectEq "clean runs above that move a symbol a valid reference names"
   ([("heldIndex", heldIndex), ("recaptureLoop 100", recaptureLoop 100), ("releasingTransfer", releasingTransfer)].filterMap
@@ -3499,6 +3514,20 @@ def machinesFrom (L : Lowered) : Nat → Machine Pt → Vals → List (Machine P
     | some m' => (m, vals) :: machinesFrom L fuel m' vals
     | none => [(m, vals)]
 
+/-- The valuation a check of the step at point `pt` that `stepAt` takes reads:
+a source occurrence's own number, and a loop head's identity the value the
+run gave it for the root frame (`arriveSyms`), which a location the head
+describes names. -/
+def ownAt (L : Lowered) (pt : Pt) : Valuation :=
+  match (machinesFrom L 400 (Machine.start L) []).find? (fun (m, _) => stepsAt m (· == pt)) with
+  | some (m, vals) =>
+    match rootFrame m with
+    | some (_, f) => (fun
+        | .at n => n
+        | s => valOf vals f.act s)
+    | none => Sym.own
+  | none => Sym.own
+
 /-- The machines of a run at which the root frame is at point `pt`: the
 number of steps the strand owes there, and whether the frame agrees with the
 analysis's state on entry to its node. -/
@@ -3605,12 +3634,14 @@ def exitedInLoop : Lowered :=
 
 `EdgeKeepsAgreement`. `part = &a[0..4]` enters a loop that sets
 `part = &part^[1..3]`. The head's summary of `part` is a cover whose anchor
-`a[0..4]` selects the range's elements, and a range selected below them keeps
-the base `a` (`selStep`). `locHolds` asked that a place the anchor selects
-cover that base, which no element does, so the edge into the head did not
-keep agreement, and the rebinding's step was the first that did not realize
-its node, by what it leaves. A cover now holds a range whose base is the base
-of its anchor's own range. -/
+`a[ι0..ι1]`, the entering range with the head's identities [REF-1], selects
+the range's elements, and a range selected below them keeps the base `a`
+(`selStep`). `locHolds` asked that a place the anchor selects cover that base,
+which no element does, so the edge into the head did not keep agreement, and
+the rebinding's step was the first that did not realize its node, by what it
+leaves. A cover now holds a range whose base is the base of its anchor's own
+range. The first round of the summaries asks REF-4's bound of the re-slice of
+the head's path `a[ι0..ι1]`, which the facts state over the identities. -/
 
 /-- `part = &a[0..4]`, then a loop that sets `part = &part^[1..3]`. -/
 def resliced : Lowered :=
@@ -3626,7 +3657,7 @@ def resliced : Lowered :=
         nd [.scopeExit [["a", "more", "part"]]] [6],
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "a")), (0, .le 1 3),
-      (0, .leLen 3 (at_ "a" [.range "Array<u8>" 0 4])), (0, .leLen 3 (via "part"))] }
+      (0, .leLen 3 (at_ "a" [headRange 3 "part" (.binding "a") "Array<u8>"])), (0, .leLen 3 (via "part"))] }
 
 #guard premisesHold resliced
 #guard firstUnrealized resliced == none
@@ -3766,19 +3797,19 @@ def oldAsBox (frames : List (Frame Pt)) (r : Root) : Option T :=
 /-! ## A formation that captures its index again
 
 `FramesAgree`. `r = &y` enters the loop, whose body forms `r = &x[i]`. The
-head's summary adds the root `x` with the path `x[i]`, whose captured symbol
-the formation captures again in the next iteration, while `r` holds the
-element the last one selected: at the formation's second step the frame does
-not agree under the run's valuation, and one valuation of a machine and a
-frame cannot give both values. This is the defect part L4's block D (#817)
-found in `Realized.val`. Its premise that a captured symbol keeps its value
-(`CapturesKept`) is false of the run at both of the formation's steps, since
-`r`, valid on entry to node 7, names the symbol there (`heldSymsAt`): at the
-first the run's valuation gives the symbol, read for the first time, the
-value 0 in place of its own number, and at the second it moves it from 0 to
-1. REF-1 gives a rebound index at a header a finite opaque identity, which the
-model does not have, so that premise leaves out every run of a loop that forms
-an indexed reference again while carrying it past the head. -/
+head's summary adds the root `x` with the path `x[i]`, whose index the head
+gives its opaque identity `ι`, of loop 6, holder `r`, a path of one index step
+and endpoint 0 [REF-1], so the head describes `r` as `y` or `x[ι]`. The
+formation captures `i` again in the next iteration, while `r` holds the
+element the last one selected; no reference valid on entry to the formation's
+node names the formation's symbol (`heldSymsAt`), and `ι` takes on each
+arrival at the head the index of what `r` holds (`CapturesKept`), so the run
+is clean. Before the head had the identities its summary kept the
+formation's symbol: at the formation's second step the frame did not agree
+under the run's valuation, one valuation of a machine and a frame could not
+give both values, and the premise that a captured symbol keeps its value was
+false of the run at both of the formation's steps. That is the defect part
+L4's block D (#817) found in `Realized.val`. -/
 
 /-- `r = &y`, then a loop that forms `r = &x[i]` twice, with `i` 0 and 1. -/
 def recaptured : Lowered :=
@@ -3804,11 +3835,11 @@ def recaptured : Lowered :=
 
 #guard premisesHold recaptured
 #guard realizedThroughout (checkRun recaptured)
-#guard trailAt recaptured (0, 7) == [(0, true), (0, false)]
-#guard (checkRun recaptured).of "FrameAgrees" == ["function 0 node 7"]
-#eval expectEq "the symbols recaptured's references valid at node 7 name" (heldSymsAt recaptured (0, 7)) [10]
-#eval expectEq "recaptured's moved symbols" ((checkRun recaptured).of "CapturesKept")
-  ["function 0 node 7: symbol 10", "function 0 node 7: symbol 10"]
+#guard trailAt recaptured (0, 7) == [(0, true), (0, true)]
+#guard (checkRun recaptured).findings.isEmpty && (checkRun recaptured).exit == some 0
+#eval expectEq "the symbols recaptured's references valid at head 6 name" (heldSymsAt recaptured (0, 6))
+  [.header 6 "r" (.binding "x") [.index] 0]
+#eval expectEq "recaptured's moved symbols" ((checkRun recaptured).of "CapturesKept") []
 
 /-! ## The valuation at a machine that owes a step
 
@@ -3877,22 +3908,20 @@ def owedMoved (L : Lowered) (pt : Pt) (s : Sym) (v : Nat) : Option (List Finding
 
 /-! ## An alias of a loop-carried indexed reference, after its index is read again
 
-REF-1's opaque identity of a rebound index, and the valuation premise. `r`
-carries `&x[i].0` around the loop, so the head's summary names the path
-`x[s].0` with the formation's own symbol `s`. In the body `q = &r^` takes that
-path, the formation `r = &x[i].0` reads `s` again, and a write of `x[j]`, with
-`i != j` true and proved there, is judged apart from `q`'s `x[s].0`, while `q`
-holds the element the last iteration selected, which the write replaces. The
-judgment accepts the read through `q` that follows, and the trace has ended
-`q`. Under the run's valuation `q`'s location no longer selects what `q`
-holds, so the frame does not agree from the write's node on and the read's
-step does not realize its node: no statement's premises hold of this run.
-REF-1 gives the head's index an identity of its own, which no fact about the
-index read in the body reaches, and the model does not have. Block D's
-`CapturesKept` (#817) is false of the run at the formation's second step,
-which moves `s` from 0 to 1 while `r` and `q`, valid on entry to node 9, name
-it; at the first the run's valuation gives `s`, read for the first time, its
-own number, 0, which is the value it reads. -/
+REF-1's opaque identity of a rebound index. `r` carries `&x[i].0` around the
+loop, so the head's summary names the path `x[ι].0`, with the head's identity
+`ι` in place of the formation's symbol `s` [REF-1]. In the body `q = &r^`
+takes that path, the formation `r = &x[i].0` reads `s` again, and a write of
+`x[j]` follows, with `i != j` true and proved there. The fact names `s` and
+not `ι`, so the write is not judged apart from `q`'s `x[ι].0`: it ends `q`
+[REF-2], and the read through `q` after it is refused. In the second
+iteration `q` holds the element the first selected, which the write replaces.
+Before the head had the identities its summary named `s`, the write was
+judged apart from `q`'s `x[s].0`, the program was accepted, and the run's
+frame did not agree from the write's node on, with the premise that a
+captured symbol keeps its value false of the run at the formation's second
+step. With the read before the write (`staleAliasReadFirst`) the program is
+accepted and its run is clean. -/
 
 /-- Symbol 0 is read from `i` and symbol 1 from `j`; the loop runs twice, with
 `i`, `j` as 0, 2 and then 1, 0. -/
@@ -3933,14 +3962,20 @@ def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
         L.facts.all fun (g, q) => g != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
     | none => true
 
-#guard (checkOwnership cells staleAlias.pr staleAlias.prog).isEmpty
-#guard premisesHold staleAlias
+#eval expectEq "staleAlias's rejections" (rejectionsOf staleAlias) ["REF-2 at node 11"]
 #guard factsHoldAt staleAlias fun j => decide (7 ≤ j) && decide (j < 16)
-#guard ((checkRun staleAlias).of "StaticValidityIsRefValid").head? == some "function 0 node 11: q"
-#guard ((checkRun staleAlias).of "FrameAgrees").contains "function 0 node 10"
-#guard (checkRun staleAlias).of "realizes" == ["function 0 node 11"]
-#eval expectEq "the symbols staleAlias's references valid at node 9 name" (heldSymsAt staleAlias (0, 9)) [0]
-#eval expectEq "staleAlias's moved symbols" ((checkRun staleAlias).of "CapturesKept") ["function 0 node 9: symbol 0"]
+
+/-- `staleAlias` with the read through `q` before the write of `x[j]`. -/
+def staleAliasReadFirst : Lowered :=
+  let b := staleAlias.prog.getD 0 {}
+  let nodes := (b.nodes.set 10 (nd [.read (via "q")] [11])).set 11
+    (nd [.assign (at_ "x" [.index "Slots<Box<u64>>" 1]) (.leaf (lit (boxed (u 9)))), .scopeExit []] [12])
+  { staleAlias with prog := [{ b with nodes }] }
+
+#eval expectEq "staleAliasReadFirst's rejections" (rejectionsOf staleAliasReadFirst) []
+#guard premisesHold staleAliasReadFirst
+#eval expectEq "staleAliasReadFirst's run" ((checkRun staleAliasReadFirst).findings, (checkRun staleAliasReadFirst).exit)
+  ([], some 0)
 
 /-! ## Instances of `FramesAgree` found before block F's proofs (#819)
 
@@ -4180,27 +4215,48 @@ before the write the loop's cover hides. -/
 
 /-! ### A write through a loop-carried element reference (#923)
 
-Both formations of r name elements. The loop leaves r at slot 1, with a
-cover rooted at w. The changed code reads the same reference and old
-element, then writes the new word at the head instead of that element.
-The second assignment can restore the head before the row ends. -/
+Both formations of r name elements, of the two rings `w` holds, so they
+reach the loop head with two static shapes under one root and the head
+describes r by a cover anchored at w [REF-1]. The loop leaves r at slot 1 of
+the second ring, where s names slot 0. The changed code reads the same
+reference and old element, then writes the new word at that ring's head
+instead of that element. The second assignment can restore the head before
+the row ends. -/
+
+/-- The second ring of `w`, where `s` and the loop's formation of `r` are. -/
+def secondRing (act : ActId) : Place := (Place.binding act "w").below [1]
 
 def redirectElement : Row Pt → Row Pt
   | .read p k => .read p fun h => redirectElement (k h)
   | .write p v next =>
-    let q := if p == (Place.binding oneAct "w").below [Layout.slots, 1] then
-      (Place.binding oneAct "w").below [Layout.head] else p
+    let q := if p == (secondRing oneAct).below [Layout.slots, 1] then
+      (secondRing oneAct).below [Layout.head] else p
     .write q v (redirectElement next)
   | row => row
 
+/-- Slot `i` of ring `k` of `w`. -/
+def ringOf (k : Nat) (i : Sym) : RPlace T := at_ "w" [.field k, .index "Ring<u64>" i]
+
+/-- `s = &w.1[0]`, `r = &w.0[0]`, then a loop that binds `r = &w.1[1]`, then
+`r^ = 1`, and with `restore` `r^ = 0`, after the loop. -/
 def coveredElement (redirect restore : Bool) : Lowered :=
-  let b := summarizedMeasure.prog.getD 0 {}
   let assignments : List (Ev T) := [.assign (via "r") (.leaf (lit (u 1)))] ++
     (if restore then [.assign (via "r") (.leaf (lit (u 0)))] else [])
-  let nodes := b.nodes.set 3 (nd [.formRef "r" (ringAt 0)] [4])
-  let nodes := nodes.set 5 (nd [.formRef "r" (ringAt 1)] [6])
-  let nodes := nodes.set 7 (nd (assignments ++ [.scopeExit []]) [8])
-  { prog := [{ b with nodes }], patch := if redirect then [((0, 7), redirectElement)] else [] }
+  { prog := [{
+      locals := [("w", "RingPair", .own), ("more", "bool", .own), ("s", "u64", .ref), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (strct [storage 2 2 0 [some (u 3), some (u 4)],
+          storage 2 2 0 [some (u 1), some (u 2)]])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "s" (ringOf 1 0)] [3],
+        nd [.formRef "r" (ringOf 0 0)] [4],
+        nd [.branch (B "more")] [5, 7],
+        nd [.formRef "r" (ringOf 1 1)] [6],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 4),
+        nd (assignments ++ [.scopeExit []]) [8],
+        nd [.scopeExit [["w", "more", "s", "r"]]] [9],
+        nd [retStatus 0] []] }],
+    patch := if redirect then [((0, 7), redirectElement)] else [] }
 
 /-- Check the actual instruction prefix, including the displacement
 temporary, and the final store against the very same holder and slot. -/
@@ -4214,13 +4270,13 @@ def coveredSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   let h ← out.holders.find? (·.name == "s")
   let [l] := h.targets | none
   let root := Root.binding f.act "s"
-  let w := Place.binding f.act "w"
+  let w := secondRing f.act
   let q := w.below [Layout.slots, 0]
   guard (h.invalid.isNone && heldTargets m.store (.binding f.act "r") == [w.below [Layout.slots, 1]])
   guard (heldTargets m.store root == [q] && heldTargets mid root == [q] && heldTargets finalStore root == [q])
   guard (mid.placeExists q && refValid (m.afterRow st.id mid prefixEvents).trace root &&
     finalStore.placeExists q && refValid (m.afterRow st.id finalStore es).trace root)
-  let selected := fun store => locHolds cells id store f.act l [q] none
+  let selected := fun store => locHolds cells Sym.own store f.act l [q] none
   return (selected m.store, selected mid, selected finalStore)
 
 #guard coveredAt (coveredElement false false) 0 7 "r"
@@ -4354,7 +4410,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   let r := Root.binding f.act "r"
   let some (.ref q) := mid.root? r | none
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
-    locHolds cells id mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
+    locHolds cells Sym.own mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
   return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames) b f.act h)
 
@@ -5279,10 +5335,12 @@ def apartUnheld : List String :=
 /-! ## A projection that outlives the target it was taken from [REF-1, REF-2]
 
 `StaticValidityIsRefValid` and `FramesAgree`, with no patch: the code is the
-lowering's. `x` enters the loop as a range of `other`, and each edge back
-rebinds it to a range of `arr`, two shapes with no common step, so from the
-second round on the head describes `x` under `arr` by a cover with the
-target identity of the head and `x`. `y = &x^[1].0` is formed before `x` is
+lowering's. `x` enters the loop as a range of `other`, and the edges back
+rebind it under `arr`, to `arr[0..2]` and to `arr[1..3][0..2]`, which selects
+`arr[1..3]`: two static shapes that share only the range step `[ι0..ι1]` of
+the head's identities [REF-1], so from the second round on the head describes
+`x` under `arr` by a cover anchored at `arr[ι0..ι1]` with the target identity
+of the head and `x`. `y = &x^[1].0` is formed before `x` is
 rebound, so the edges back deliver it as that cover extended by the two
 steps, under `x`'s identity. `y` had no location under `arr` at the head
 before, and as first written the head added the location as it was delivered
@@ -5294,9 +5352,10 @@ target and kept `y` (`mayProperPrefix`). In the third iteration `x` is
 assignment replaces `arr[1]`, a proper prefix of the place `y` selects. The
 program was accepted, the facts the derivation lists holding at the nodes
 that read them, and the trace ended `y` where the analysis held it valid. A
-head now takes a delivered cover of a root its holder does not hold as the
-holder's own, at its anchor with the holder's target identity and no suffix
-(`Loc.asOwn`) [REF-1]. `y` enters the assignment as the cover `arr.**` of
+head now takes a delivered cover as the holder's own, at its anchor with the
+holder's target identity and no suffix: of a root its holder does not hold
+(`Loc.asOwn`), and of any root for a holder its loop may rebind
+(`Loc.atHeader`) [REF-1]. `y` enters the assignment as a cover under `arr` of
 its own identity, which a write under `x`'s identity may reach, so the
 analysis ends `y` there and refuses its read at node 10 [REF-2]. -/
 
@@ -5323,14 +5382,14 @@ def staleTarget : Lowered :=
         nd [.branch (B "first")] [13, 15],
         nd [.formRange "x" (B "arr") 0 2] [14],
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
-        nd [.formRange "x" (B "arr") 1 3] [16],
+        nd [.formRange "x" (at_ "arr" [.range "Array<Outer>" 1 3]) 0 2] [16],
         nd [.branch (B "a2")] [17, 18],
         nd [.assign (B "a2") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.assign (B "a1") (.leaf (lit (bool false))), .scopeExit []] [] (some 8),
         nd [.scopeExit [["arr", "other", "spare", "first", "a1", "a2", "x", "y"]]] [20],
         nd [retStatus 0] []] }],
     facts := [(0, .ne 0 1), (0, .le 0 2), (0, .leLen 2 (B "other")), (0, .leLen 2 (B "arr")),
-      (0, .le 1 3), (0, .leLen 3 (B "arr"))] }
+      (0, .le 1 3), (0, .leLen 3 (B "arr")), (0, .leLen 2 (at_ "arr" [.range "Array<Outer>" 1 3]))] }
 
 /-- The locations the analysis gives reference variable `x` on entry to node
 `j` of function 0. -/
@@ -5348,13 +5407,19 @@ def locationsAt (L : Lowered) (j : Nat) (x : String) : List (Loc T) :=
 def staleY : List (Loc T) := locationsAt staleTarget 9 "y"
 def staleX : List (Loc T) := locationsAt staleTarget 9 "x"
 
+/-- Whether a location is a cover under binding `root`, with target identity
+`t` and no suffix. -/
+def ownCover (root : String) (t : Nat × String) : Loc T → Bool
+  | .cover a t' s => a.root == .binding root && t' == t && s.isEmpty
+  | .path _ => false
+
 #eval expectEq s!"stale target, y at the assignment holds its own identity, of {repr staleY}"
-  (staleY.contains (.cover ⟨.binding "arr", []⟩ (8, "y") []),
+  (staleY.any (ownCover "arr" (8, "y")),
    staleY.any fun l => match l with
      | .cover _ t _ => t == (8, "x")
      | .path _ => false) (true, false)
 #eval expectEq s!"stale target, x at the assignment, of {repr staleX}"
-  (staleX.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
+  (staleX.any (ownCover "arr" (8, "x"))) true
 #eval expectEq "stale target, exit" (checkRun staleTarget).exit (some 0)
 
 /-! ## The release list before any pending release
@@ -5462,9 +5527,9 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc id L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
-          (j == 0 || (bound.holds tc id m.store f.act &&
-            (resolvePlace tc b id m.store f.act p).any (fun s => s.places == [q]) &&
+        stepRealizes tc Sym.own L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
+          (j == 0 || (bound.holds tc Sym.own m.store f.act &&
+            (resolvePlace tc b Sym.own m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&
             (match res with | .stuck _ => empty | .ok .. => !empty)))
       | none => false)
@@ -5512,8 +5577,8 @@ def pageSelection (next : StepR T) (element : Bool) : Bool :=
   | some b, some (m, f, res) =>
     let q := (Place.binding f.act "w").below [Layout.slots, 0]
     let page := at_ "w" [.page "Paged<u64>" 0]
-    selPlaces cells id m.store f.act page == [q] && m.store.holds q &&
-      match resolvePlace cells b id m.store f.act (pagePath next), res with
+    selPlaces cells Sym.own m.store f.act page == [q] && m.store.holds q &&
+      match resolvePlace cells b Sym.own m.store f.act (pagePath next), res with
       | some (.one p), .ok _ _ _ => element && p == q
       | none, .stuck _ => !element
       | _, _ => false
@@ -5558,7 +5623,7 @@ def popResult (t : T) (v : Owned) (occupied : Bool) : Bool :=
     | some (m, f, res) =>
       let w := Place.binding f.act "w"
       let slot := w.below [Layout.slots, 0]
-      selPlaces tripleCells id m.store f.act (at_ "w" [.part t .last]) == [slot] &&
+      selPlaces tripleCells Sym.own m.store f.act (at_ "w" [.part t .last]) == [slot] &&
         m.store.holds slot == occupied &&
         match res with
         | .stuck _ => !occupied
@@ -5604,9 +5669,9 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
   | some b, some (m, f, res) =>
     let w := Place.binding f.act "w"
     let q := w.below [Layout.slots, 0]
-    let sel := fun s => resolvePlace cells b id m.store f.act (via "r" [s])
+    let sel := fun s => resolvePlace cells b Sym.own m.store f.act (via "r" [s])
     m.store.holds q &&
-      match resolvePlace cells b id m.store f.act (via "r"), res with
+      match resolvePlace cells b Sym.own m.store f.act (via "r"), res with
       | some (.one p), .ok .. => whole && p == w
       | some (.elems p es), .stuck _ => !whole && p == w && es == [q] &&
         (sel (.page "Paged<u64>" 0)).isNone && (sel (.part "Paged<u64>" .last)).isNone
@@ -5723,7 +5788,7 @@ def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
   let st := pageStore held
-  argsMatch c id st oneAct a [t] [.ref (via "r")] [arg]
+  argsMatch c Sym.own st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
@@ -5760,9 +5825,9 @@ def entryIndex (tag : T) : RPlace T := ⟨.refParam "r", [.index tag 0]⟩
 #guard namesFormed [entryRingBody "other"]
 #guard (entryRingBody "r").placeTy cells ⟨.refParam "r", []⟩ == some "Slots<u64>"
 #guard fitsIn cells entryRingStore (entryRingBody "r") oneAct [] { live := ["r"] }
-#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Slots<u64>")).any
+#guard (selPlaces cells Sym.own entryRingStore oneAct (entryIndex "Slots<u64>")).any
   fun q => !entryRingStore.holds q
-#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Ring<u64>")).any entryRingStore.holds
+#guard (selPlaces cells Sym.own entryRingStore oneAct (entryIndex "Ring<u64>")).any entryRingStore.holds
 #guard !stepsTyped cells (entryRingBody "r") (entryIndex "Slots<u64>")
 #guard stepsTyped cells (entryRingBody "other") (entryIndex "Ring<u64>")
 
@@ -5829,7 +5894,7 @@ def pageAfterRebind (target : String) : Lowered :=
 def pageBaseLen (l : Lowered) : Option Nat := do
   let (m, f, _) ← stepAt l (0, 3)
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
-  let (_, n) ← Kernel.pageBaseLen c id f.act (stepStoreBefore l m) a node.evs (via "r")
+  let (_, n) ← Kernel.pageBaseLen c Sym.own f.act (stepStoreBefore l m) a node.evs (via "r")
   return n
 
 #guard premisesHold (pageAfterRebind "a") && premisesHold (pageAfterRebind "b")
@@ -5858,17 +5923,20 @@ def pageBindingChecks (wrongFirst : Bool) : Option (Bool × Bool × Option Nat �
   guard (premisesHold l && rangeLenAfter l (0, 3) "s" == some 2)
   let (m, f, .ok store rows _) ← stepAt l (0, 3) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
-  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
-  return (refBindsMatch c id m.store store f.act a node.evs rows captures,
-    boundRefsHeld cells id m.store f.act store captures, pageBaseLen l, firstUnrealized l)
+  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore l m) a node.evs
+  return (refBindsMatch c Sym.own m.store store f.act a node.evs rows captures,
+    boundRefsHeld cells Sym.own m.store f.act store captures, pageBaseLen l, firstUnrealized l)
 
 #eval expectEq "page after a then b" (pageBindingChecks false) (some (true, true, some 2, none))
 #eval expectEq "page with first binding changed to b" (pageBindingChecks true)
   (some (false, true, some 2, some "function 0 node 3: what it leaves"))
 
-/-- The loop gives cur a cover. Its length on entry to node 4 is two.
-Shorten it to one, take a slice, then optionally replace that slice.
-The fixture's facts are checked at node 4 only. -/
+/-- The loop gives cur a cover, anchored at the head's range `a[ι0..ι1]`:
+the backedge's `cur = &cur^[0..1]` adds a second static shape under `a`. Its
+length on entry to node 4 is two. Shorten it to one, take a slice, then
+optionally replace that slice. The first round of the summaries asks REF-4's
+bound of the re-slice of the head's path, which the facts state over the
+identities. The fixture's facts are checked at node 4 only. -/
 def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
   let last : List (Ev T) := if again then [.formRange "view" (via "cur") 0 1] else []
   { prog := [{
@@ -5880,11 +5948,12 @@ def sliceAfterShortening (lo hi : Nat) (again : Bool) : Lowered :=
         nd [.formRange "cur" (B "a") 0 2] [3],
         nd [.branch (B "more")] [4, 7],
         nd ([.formRange "cur" (via "cur") 0 1, .formRange "view" (via "cur") lo hi] ++ last) [5],
-        nd [.formRange "cur" (B "a") 0 1] [6],
+        nd [.formRange "cur" (via "cur") 0 1] [6],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "more", "cur", "view"]]] [8],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")), (0, .leLen 1 (B "a")),
+    facts := [(0, .le 0 1), (0, .le 0 2), (0, .leLen 2 (B "a")),
+      (0, .leLen 1 (at_ "a" [headRange 3 "cur" (.binding "a") "Array<u64>"])),
       (0, .le lo hi), (0, .leLen 1 (via "cur")), (0, .leLen hi (via "cur"))] }
 
 /-- Check the actual length independently of whether the formation is
@@ -5894,8 +5963,9 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) 
   guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
-  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
-  return (boundRefsHeld cells id m.store f.act store captures, firstUnrealized l)
+  let val := ownAt l (0, 4)
+  let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
+  return (boundRefsHeld cells val m.store f.act store captures, firstUnrealized l)
 
 #eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
   (some (true, none))
@@ -5920,7 +5990,9 @@ def changeFirstRange (change : Place → List Place → Place × List Place) : R
   | row => row
 
 /-- Re-slice a covered reference twice and then restore it from its
-owner. The final binding cannot distinguish the first two writes. -/
+owner. The final binding cannot distinguish the first two writes. The
+backedge's re-slice is then of the path `a[0..2]`, whose bound the facts
+state. -/
 def coveredWrites (change : Place → List Place → Place × List Place) (valid : Bool) : IO Unit := do
   let l := sliceAfterShortening 0 2 false
   let b := l.prog.getD 0 {}
@@ -5928,7 +6000,8 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let node := nd [slice, slice, .formRange "cur" (B "a") 0 2] [5]
   let l := { l with
     prog := [{ b with nodes := b.nodes.set 4 node }]
-    patch := [((0, 4), changeFirstRange change)] }
+    patch := [((0, 4), changeFirstRange change)]
+    facts := l.facts ++ [(0, .leLen 1 (at_ "a" [.range "Array<u64>" 0 2]))] }
   expectEq "covered bindings and node facts"
     (premisesHold l && coveredAt l 0 4 "cur" && factsHoldAt l (· == 4)) true
   let some (m, f, .ok store rows _) := stepAt l (0, 4) | throw (IO.userError "no formation step")
@@ -5941,10 +6014,11 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
     (writes == [first, first, (base, [p, q])]) true
-  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
-  expectEq "same final binding" (boundRefsHeld cells id m.store f.act store captures) true
+  let val := ownAt l (0, 4)
+  let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
+  expectEq "same final binding" (boundRefsHeld cells val m.store f.act store captures) true
   expectEq "covered writes and first unrealized step"
-    (refBindsMatch c id m.store store f.act a node.evs rows captures, firstUnrealized l)
+    (refBindsMatch c val m.store store f.act a node.evs rows captures, firstUnrealized l)
     (if valid then (true, none) else (false, some "function 0 node 4: what it leaves"))
 
 #eval coveredWrites (fun b es => (b, es)) true
@@ -5955,8 +6029,10 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
 inductive SliceCall where
   | ordinary | update | tail
 
-/-- The loop gives cur a cover under the incoming range p. At node 4,
-shorten cur to one element and pass a slice directly as an argument
+/-- The loop gives cur a cover under the incoming range p, anchored at the
+head's range `p[ι0..ι1]`: the backedge's `cur = &cur^[0..1]` adds a second
+static shape, whose first-round bound the facts state over the identities. At
+node 4, shorten cur to one element and pass a slice directly as an argument
 [REF-4]. The self-tail call transfers once, passing false for more. -/
 def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let arg : Arg T := .ref (via "cur" [.range "Range<u64>" 0 hi])
@@ -5985,14 +6061,14 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
         nd [.branch (B "more")] [1, 6],
         nd [.init "x" (.leaf (lit (u 0))), .formRange "cur" (via "p") 0 2] [2],
         nd [.branch (B "more")] [4, 3],
-        nd [.formRange "cur" (via "p") 0 1, .scopeExit []] [] (some 2),
+        nd [.formRange "cur" (via "cur") 0 1, .scopeExit []] [] (some 2),
         nd (.formRange "cur" (via "cur") 0 1 :: call) [5],
         next,
         nd [.scopeExit [["more", "p"]]] [7],
         nd [retUnit] []] }] ++ callee,
     facts := [(0, .le 0 2), (0, .leLen 2 (B "a")), (1, .le 0 1), (1, .le 0 2),
-      (1, .leLen 1 ⟨.refParam "p", []⟩), (1, .leLen 2 ⟨.refParam "p", []⟩),
-      (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur"))] }
+      (1, .leLen 1 ⟨.refParam "p", [headRange 2 "cur" (.refParam "p") "Range<u64>"]⟩),
+      (1, .leLen 2 ⟨.refParam "p", []⟩), (1, .leLen 1 (via "cur")), (1, .leLen hi (via "cur"))] }
 
 /-- The named binding and static locations must still match. Inspect the
 actual argument or temporary and the argument check at the call node. -/
@@ -6002,16 +6078,17 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
-  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
-  expectEq "named binding and static locations" (boundRefsHeld cells id m.store f.act store captures,
-    refBindsMatch c id m.store store f.act a node.evs rows captures) (true, true)
+  let val := ownAt l (1, 4)
+  let captures := nodeCaptures c val f.act (stepStoreBefore l m) a node.evs
+  expectEq "named binding and static locations" (boundRefsHeld cells val m.store f.act store captures,
+    refBindsMatch c val m.store store f.act a node.evs rows captures) (true, true)
   let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
     | _ => none
   let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
-  let ok := callArgsMatch c l.prog id store f.act a node.evs rows ctl &&
-    tailArgsHeld c id store f.act a node.evs
+  let ok := callArgsMatch c l.prog val store f.act a node.evs rows ctl &&
+    tailArgsHeld c val store f.act a node.evs
   let run := checkRun l
   expectEq "lowered call returns" run.exit (some 0)
   expectEq "argument and first unrealized step" (ok, (run.of "realizes").head?)
