@@ -392,7 +392,7 @@ a host call completing at once or an input. -/
 def readsNoInput (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     (match st.mode with
-     | .host _ _ => false
+     | .host .. => false
      | _ => true) && !rowReadsInputs c m st
 
 /-- Every per-machine form at one machine, for a walk under the environment
