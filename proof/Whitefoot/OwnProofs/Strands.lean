@@ -853,23 +853,24 @@ theorem ctlAtomicBegin_strands {o : ObjId} {hd : Atomic} {n : P}
     (h : applyControl env m1 st f callers (.atomicBegin o hd n) accs eff = .next m₂ e) :
     st.holding = [] ∧ m₂.strands = setL m1.strands { st with mode := .atomic o hd [] n } := by
   simp only [applyControl] at h
-  cases hh : st.holding with
-  | cons y ys => simp [Strand.reach, hh] at h
-  | nil =>
-    refine ⟨rfl, ?_⟩
-    split at h
+  have hh : st.holding = [] := by
+    cases hh : st.holding with
+    | nil => rfl
+    | cons y ys => simp [Strand.reach, hh] at h
+  refine ⟨hh, ?_⟩
+  split at h
+  · cases h
+  · split at h
     · cases h
-    · split at h
-      · cases h
-        rw [setStrand_strands, OwnStep.begin_strands (by assumption)]
-      · cases h
+      rw [setStrand_strands, OwnStep.begin_strands (by assumption)]
+    · cases h
 
 /-- An atomic statement's end leaves its strand holding no object, at the
 end's successor. -/
 theorem ctlAtomicEnd_strands {n : P}
     (h : applyControl env m1 st f callers (.atomicEnd n) accs eff = .next m₂ e) :
-    ∃ ps, m₂.strands = setL m1.strands { st with holding := [], readOnly := false,
-      frames := { f with point := n } :: callers, pending := ps } := by
+    ∃ ps, m₂.strands = setL m1.strands
+      { st with holding := [], readOnly := false, frames := { f with point := n } :: callers, pending := ps } := by
   simp only [applyControl] at h
   split at h
   · cases h
@@ -981,7 +982,7 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
   split at h
   · split at h
     · cases h
-      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, rfl, hc, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
     · cases h
   · split at h
     · cases h
@@ -989,10 +990,10 @@ theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machi
       · cases h
       · cases h
         refine pick (Machine.emit_strands _ _ _) ?_
-        simp [Strand.goto, hfr, hc]
+        simp [Strand.goto, hfr]
       · split at h
         · cases h
-          exact pick rfl ⟨rfl, rfl, rfl, rfl, hc, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
         · cases h
 
 /-! ## Every step keeps the shape -/
