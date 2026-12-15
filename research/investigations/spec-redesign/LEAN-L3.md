@@ -713,6 +713,56 @@ of 2 elements, a fitting run and a release walk of 5 handles; on
 separation, the guards of `all`, segments 1 and 0, the fit and the walk
 failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
 
+### Short walks (#1062)
+
+`Modules.Params.fuel` (`Modules/View.lean`) bounds the execution-closure
+walk (`closureLoop`) and the walk of a type's parts (`partsLoop`) in
+`Modules/Composition.lean`; nothing else in the library reads it. At fuel 0
+`closureEnds` is false and `holdsHeap` is false for every input, by the
+definitions' second equations. `entryConditions` and `check` read neither
+`closureEnds` nor whether a parts walk ended, so they judge the prefix the
+fuel leaves. `AcceptedClosureEnds` and `EntryCoverage` quantify over every
+`Params`, and `HeapWalkDecides` and `WalksParts` over every `Params` with
+L3's rows (`UsesRows`, which fixes the two columns and not the fuel);
+`ActualEntryChecks` keeps the base's fuel through `withRows`. None of them
+holds at fuel 0 on a program that passes the module stage with a selected
+entry.
+
+The probe `proof/Fixtures/ClosureFuelProbe.lean` at `c19b7d359` asserted the
+answers the model gave; its `proof` check passed
+([run 49638806096](https://github.com/Ming-Research/Whitefoot/actions/runs/49638806096)),
+so each guard held. (The run on `385abc871` stopped at the coverage stage,
+because the file was not yet imported by `Fixtures.lean`.)
+
+| Input | Fuel | Observed |
+| --- | --- | --- |
+| `stor8-neg-entry-closure-allocates` | 0 | closure of one function, `closureEnds` false, `check` accepts |
+| the same | 64 | MOD-17 |
+| `Box<u8>` | 0 / 64 | `holdsHeap` false / true |
+| `Option` four deep around `Box<u8>` | 3 / 5 | `holdsHeap` false / true |
+| `stor8-neg-entry-closure-holds-heap-layout`, `wipe`'s value four `Option`s deep | 3 | `closureEnds` true, `check` accepts |
+| the same | 64 | MOD-17 |
+
+The last rows show that `closureEnds` alone is not enough: the closure walk
+ended and the parts walk did not. The module verdicts are the same at both
+fuels, since the rejection at 64 comes from the entry's conditions. The
+probe was removed after the run; a repair's regression asserts the required
+answer at the short fuel instead of the acceptance.
+
+No fixed fuel can serve every program, since closure and part counts are
+unbounded (and can be exponential, see below). A repair either gives the
+walks a bound proved sufficient on every program that passes the module
+stage, or keeps a fuel and has `check` give no verdict when a walk did not
+end, with the statements speaking of walks that ended and the existence of
+a fuel at which they end. A bound counted in instances follows from FN-6's
+component structure only by a product argument over the condensed graph
+that #1061's plan does not make; a bound on argument size (#1061's rank
+bound) gives finiteness but a count whose bits grow exponentially, so it
+can only guard a well-founded walk, which also needs a finite token
+alphabet for each walk. The nominal visits that `NominalVisits` must
+schedule follow `Requested.nested` through fields and need the same
+treatment as the two walks.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
