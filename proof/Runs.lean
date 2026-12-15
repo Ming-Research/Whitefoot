@@ -80,7 +80,7 @@ machines of an execution it is given (`watchMachines`). The totals it gives
 over the fragment's cases are recorded (`fragmentMonitorTotals`), and the
 arrivals it decides must be those the machine reports in the same run.
 `firstCaseProblems` decides the premises `StepStaysCovered` takes at every
-point of the first concurrent case's symbolic code (`firstCasePremises`), and
+point of the first concurrent case's symbolic code and
 runs the monitor over both schedules of that case:
 every arrival decided and met, the failure positions equal to those of the
 independent walk of `Fixtures/FirstCaseStates.lean` on each of the fixture's
@@ -1197,26 +1197,18 @@ def firstCaseControls : List (String × SrcCode firstCaseStateSetting × Bool ×
    ("starting call's result bound at its start", FirstCaseStates.boundAtStart, false,
       [("main at [1, 0, 1], phase 6", "the root pending@[1, 0, 1] does not hold")])]
 
-/-- The premises `StepStaysCovered` takes of the first case's symbolic
-code, which both schedules run, and the number of its points decided:
-its order, each point's transfer formed in the states before it (the
-atomic statement's entry and the scope ends among them), and each point's
-state well formed. -/
-def firstCasePremises : List String × Nat :=
-  (firstCaseOf firstCaseSym referentBinding).premises ()
-
-/-- The problems of the state monitor's run of the first case: the premises
-of its symbolic code hold (`firstCasePremises`), both schedules meet their
+/-- The problems of the state monitor's run of the first case and the
+number of points checked. Both schedules use the same symbolic code.
+The premises on its order, transfers and states hold, both schedules meet their
 states, the arrivals the monitor decides are those the machines report, the
 monitor and the independent walk of the fixtures agree on every wrong code
 of the states, a root that stands for what a reference refers to must be
 placed there, and the witness and the relations' roots read what they
 should. -/
-def firstCaseProblems : List String := Id.run do
-  let mut ps : List String := []
+def firstCaseProblems : List String × Nat := Id.run do
   let clean := firstCaseOf firstCaseSym referentBinding
-  for f in firstCasePremises.1 do
-    ps := ps ++ [s!"the first case: a premise of StepStaysCovered does not hold: {f}"]
+  let (premises, points) := clean.premises ()
+  let mut ps := premises.map fun f => s!"the first case: a premise of StepStaysCovered does not hold: {f}"
   let schedules : List (String × List (Machine WPt) × List (Machine SourcePt)) :=
     [("the first schedule", firstWatchedMachines, FirstCaseProbe.firstMachines),
      ("the second schedule", secondWatchedMachines, FirstCaseStates.secondMachines)]
@@ -1277,7 +1269,7 @@ def firstCaseProblems : List String := Id.run do
     ps := ps ++ ["a relation's read of `p^` is not the value where `p` points"]
   unless (readRoots (fun _ => none) (fun _ => store) ([], 0) reads).isEmpty do
     ps := ps ++ ["a relation's read of `p^` is placed without a referent function"]
-  return ps
+  return (ps, points)
 
 /-- What the state monitor decided over the fragment's run and accept cases
 (`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
@@ -1502,8 +1494,8 @@ def main : IO UInt32 := do
         IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
       else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
     | _ => problems := problems.push s!"{overlapFile}: overlapCaseCode does not end {choice} with a status"
-  let firstProblems := firstCaseProblems
-  IO.println (s!"states: the premises of StepStaysCovered decided at {firstCasePremises.2} points of the " ++
+  let (firstProblems, firstPoints) := firstCaseProblems
+  IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")
   IO.println (s!"states: the state monitor over both schedules of the first concurrent case: " ++
     s!"{firstProblems.length} problems")

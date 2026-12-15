@@ -133,9 +133,10 @@ def sourceParams (src : Source) (fis : List FnInfo) : SourceStateParams sourceSt
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
     ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, false)), contract := contractOf fi ws,
        ctx := {} } : EntrySig sourceStateSetting)
+  let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn sourceStateSetting :=
     { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
-      resultTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"] }
+      resultTy := statusTy, ctx := { params := [("code", Whitefoot.Ty.int .u8)], results := [("result", statusTy)] } }
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else

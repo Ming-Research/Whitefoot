@@ -409,6 +409,17 @@ what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn f.body [] pos (f.params.reverse.map fun p => (p, p))
 
+/-- The hidden bindings written once by a counted loop's preheader. -/
+def countedCaptures (pos : SPos) : List String :=
+  [binderName "%lower" pos, binderName "%upper" pos]
+
+/-- The roots in scope before a statement. Each enclosing counted loop
+keeps both captures through its body and back to its header [STATE-5].
+Only the source bindings in `scopeAt` participate in name lookup. -/
+def rootsBefore (f : SourceFn) (pos : SPos) : List String :=
+  (scopeAt f pos).map (·.2) ++ (enclosing pos).flatMap fun q =>
+    if (stmtAt f.body q).any (fun s => s.stmt.prod == "for_stmt") then countedCaptures q else []
+
 /-- The bindings in scope at a point: at a counted loop's header or update,
 its binder and both captures too; at an atomic statement's end and after it
 (phases 7 and 8), its bindings too. -/
@@ -416,12 +427,11 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
-        (bindsIn s 0).map (binderName · (pos ++ [0])) ++
-          [binderName "%lower" pos, binderName "%upper" pos]
+        (bindsIn s 0).map (binderName · (pos ++ [0])) ++ countedCaptures pos
       else if s.stmt.prod == "atomic_stmt" && phase ≥ 2 then (bindsIn s 0).map (binderName · (pos ++ [0]))
       else (bindsAfter s).map (binderName · pos)
     | none => []
-  (scopeAt f pos).map (·.2) ++ own
+  rootsBefore f pos ++ own
 
 /-- Every statement position of a block at `b`, each before the positions in
 its own blocks. `fuel` bounds the nesting. -/
@@ -645,7 +655,7 @@ def siteScope (f : SourceFn) (pos : SPos) (x : String) : List String :=
   | none => []
   | some ss =>
     match siteKey ss (joinSiteOf f.body b ss (pos.getLast?.getD 0) x) with
-    | some j => (scopeAt f (b ++ [j])).map (·.2)
+    | some j => rootsBefore f (b ++ [j])
     | none => scopeOfPoint f (b ++ [ss.length - 1]) 0
 
 /-- What the rows at a statement position use that no activation changes:

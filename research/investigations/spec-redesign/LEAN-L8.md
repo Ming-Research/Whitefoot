@@ -1495,38 +1495,34 @@ adds each invariant the type carries over that read as an `.atomic` fact;
 `.atomic` case is main's (the root placed where the object's state is, its
 new version holding what the store holds there, the store unchanged under
 every other root, the invariants holding) with the branch's
-`ConstantsKept`, `NewNodesTaken` and `StoreTyped`, and with
-`StoreRootApart`; `.leave` changes nothing.
+`ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
+`AtomicPlacement` requires the new root's place and `StoreRootApart`.
+`.leave` changes nothing.
 
 `StoreRootApart` asks that no root of the state reads under the object's
 store root: none is placed there, and no formal's capture selects a place
 there. Other strands may write anything under that store root between two
 arrivals, and the case keeps the store only under the other store roots.
-Without the premise, `AtomicApart` (`Fixtures/StateCounterexamples.lean`)
-meets every other conjunct of the case, yet an ordinary root placed at the
-object's place loses its agreement, so `EdgeActsCovered` did not hold of
-`.atomic`. The sixth implementation review found it from the definitions.
-The section ran first on the model without the premise and passed there,
-showing the fault, and then with the premise, which fails on that instance
-and holds on the nearest one, where the object's state has a store root of
-its own and the state covers the arrival. A premise that did not exist
-before cannot be decided on the earlier model, so the section shows the
-fault and the premise's two decisions, as the other premise sections do.
+Without separation, `AtomicApart` (`Fixtures/StateCounterexamples.lean`)
+places the object's state where the ordinary root `c` holds 9. The new
+store holds 7 there. The old version still gives 9 under every valuation.
+Run 49643088680 on `0a6ba8af1` confirmed that the coverage check reports
+the disagreement. The fixture also checks the placement premise used by
+`ActTaken` itself. It must refuse this place and admit the control where
+the object has its own store root, `c` still holds 9 and the new state
+covers the arrival. The new version's input is supplied before the act,
+with the old placements.
 
-Part L4's placement is to supply it, by an argument no part states yet:
-- `placesAt` places every root that stands for no referent at its
-  activation's binding of its name, a binding root, which is no object's
-  state;
-- an atomic statement's own root leaves scope where its block ends
-  (`Act.leave`), so it is no root at a later arrival;
-- a reference parameter's referent, and a formal's capture, lie under an
-  object's state only where the activation was passed a reference into
-  that state. The rest of the argument is a guess until part L4 states it
-  with part L12's SHARE rules: such a reference comes from the binding of
-  an atomic statement on that object [SHARE-2], which holds exclusive
-  access to the state until it completes [SHARE-3], so an atomic
-  statement on the same object in the called activation has no arrival
-  while the outer one holds the state.
+Parts L4 and L12 still owe the general placement argument. The atomic
+row in `Rows.lean` binds a reference to `⟨.state o, []⟩`. In
+`Arrivals.lean`, `placesAt` puts ordinary bindings at `.binding act r`,
+a distinct kind of root [EXEC-2]. The previous statement's object root
+leaves scope at its block's end. For a formal referent or a captured
+range, the proof must also trace the reference to its origin. Access to
+object state requires an enclosing atomic statement [EXEC-2]. SHARE-2
+excludes nested atomic statements and calls that may wait in its guard
+and block. An atomic statement itself may wait. This is the argument
+needed to rule out a live reference into the state at the new entry.
 
 The root is an ordinary root with a fresh base version, not a root kept
 like a formal referent. An ordinary root is compared whole with the store at
@@ -1962,11 +1958,11 @@ it (`SymCode.formedAt` checks acts on the next-header edges and
 `Into.formedIn` checks each act in the state the acts before it leave,
 `joinFormed` at each join, `HeaderInfo.formedIn` at each header and
 `CallInfo.formedIn` at each continuation), and `State.WellFormed` of each
-point's state. It decides the same premises at every point of the first
-concurrent case's symbolic code, which both schedules run
-(`firstCasePremises`), the only source the monitor runs that has an atomic
-statement, so `Act.formedIn` of `.atomic` and `.leave` is decided on a
-real source there. The edge retains the predecessor and acts for each local
+point's state. `firstCaseProblems` checks those premises once on the
+symbolic code shared by both schedules of the first concurrent case,
+including `Act.formedIn` of `.atomic` and `.leave`. It reports the number
+of points checked and uses the same state table for both walks.
+The edge retains the predecessor and acts for each local
 invariant, and for the batch at each header input. The monitor decides
 `heldAt` for the names and `frameReads` for `readsFor` in the incoming
 point frame, after installing a call result and before replacing the
@@ -2088,6 +2084,28 @@ check took 366 ms (a probe on commit `7d9cc50ca`, fast workflow run
 49545409170, removed by the commit after it).
 
 ### Faults the runs caught
+
+Run 49643088014 on `156b54312` checked the first concurrent case's 24
+points and reported two unformed transfers in `main`. Neither failure
+depends on a schedule.
+
+- At the header at `[1]`, `HeaderInfo.formedIn` requires each entering
+  root to have a version of the same type on the next input. The header
+  had both endpoint captures, but the edge into the body ended their
+  scope and `leavingRoots` dropped them before the update. The
+  `for_stmt` row keeps the captures until the loop exits. `rootsBefore`
+  in `Rows.lean` includes each enclosing counted loop's hidden captures
+  in the machine and symbolic scopes, including at join sites. They
+  remain hidden from source lookup. `FirstCaseStates.lean` checks both
+  roots at body entry, the join and the update, and their absence at
+  the return.
+- At the continuation at `[2]`, `CallInfo.argumentsFormed` compares
+  the typed parameter list with the declaration. The context of
+  `std::process::exit_status` was empty even though appendix B declares
+  `code: u8`. Both the first case and the fragment now give its argument
+  and result types. The first case also reads the types of its own
+  declarations from the source. The fixture checks both representations
+  of the host declaration and the source declaration of `wait_until_set`.
 
 Run 48964676620 removed the places from the witness and arrival passed
 to `checkReads` and the roots from the frame passed to the postcondition
