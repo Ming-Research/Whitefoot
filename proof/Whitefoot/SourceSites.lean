@@ -253,7 +253,7 @@ def scalarTypes : List String :=
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
 every parameter and result type of its declaration is a scalar. -/
-def boundaryOf (src : Source) (name : String) : List BNode :=
+def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
   | some d => if (declTypes d).all scalarTypes.contains then [] else [.type 0]
   | none => [.type 0]
@@ -283,7 +283,7 @@ def memberOf (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) : Option 
         match callOf prm src (.node "expr" [c]) with
         | some (g, as) =>
           some ({ accesses := treeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
-                  mayWait := g.waits, calls := boundaryOf src g.name, leaves := leavesStatement s },
+                  mayWait := g.waits, calls := boundaryNodesOf src g.name, leaves := leavesStatement s },
                 obligationsFree src g.name as)
         | none => none
       | [] => none
