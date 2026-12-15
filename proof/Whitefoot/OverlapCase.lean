@@ -31,8 +31,11 @@ other, and its second `let` statement to overlap the first call; the
 machine holds in a site only calls, so no site here holds a statement that
 is no call, and those overlaps are outside these statements.
 
-Each statement is open here and has a run of its own
-(`Fixtures/OverlapCase.lean`); items #1227 to #1230 prove them.
+The statements about the executions, from `OverlapCaseSafe` on, are proved
+in `OverlapCaseResults.lean` from the kernel's walks of
+`OverlapCaseWalk.lean` (item #1228); each other statement is open here and has
+a run of its own (`Fixtures/OverlapCase.lean`), and items #1227 and #1230
+prove them.
 `research/investigations/places-and-progress/OVERLAP-CASE.md` lists each with
 the item that proves it and its evidence. The program's tree, and the
 controls', are literals, computed once from the bytes by the model's own
