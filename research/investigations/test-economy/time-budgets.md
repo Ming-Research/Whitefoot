@@ -3466,14 +3466,52 @@ cases before the memory section with a `sudo` that asks for a password, as a
 host without the limit runs all of them, took 8.2 to 11.5 s off the test in
 every job, and the test passed.
 
-**What it predicts.** The tools half less that difference, per job, against
-its files half: `xeon-6975p` 21.10 to 22.06 s (files 14.82 to 15.54),
-`epyc-9v74` 24.48 to 25.53 s (files 22.80 to 26.68), `xeon-8573c` 25.74 s
-(files 25.13), `epyc-9v45` 23.50 s (files 18.04) and `epyc-7763` 27.57 s
-(files 25.95). The longer half of each job is then within its class's cell,
-the closest the 7763 at 27.57 s of 35 s and the 9V45 at 23.50 s of 30 s. This
-is a prediction from the parts; the stage on the changed tree is measured
-before the merge.
+**What the change does, and what it predicted.** `test-proof-check.sh` now
+runs every case before its memory section with a `sudo` that asks for a
+password, so no stage of those cases makes a cgroup, and restores the real
+`sudo` for the memory section, which has a new case: a restored directory with
+no record of its sources, the build held to the row of a build from nothing,
+`exe theorems` failing, under a 128 MiB limit. It keeps under the limit the
+two checks that the earlier cases made there, the budget row and the status of
+a stage that is not the build. The tools half less the 8.2 to 11.5 s above,
+per job, was predicted against its files half: `xeon-6975p` 21.10 to 22.06 s
+(files 14.82 to 15.54), `epyc-9v74` 24.48 to 25.53 s (files 22.80 to 26.68),
+`xeon-8573c` 25.74 s (files 25.13), `epyc-9v45` 23.50 s (files 18.04) and
+`epyc-7763` 27.57 s (files 25.95).
+
+**The stage after the change.** The same temporary workflow, run 49670894288
+at `f0e418d9c` (16 jobs on `ubuntu-24.04`, the same setup; the merge of main
+that followed, `ab2c8625f`, changes nothing under `Makefile` or `.github`).
+Every run of the stage and of the test exited 0.
+
+| Class | Jobs | Stage, first pass s | its tools half | its files half | Stage, second pass s | `test-proof-check.sh` s | Budget s |
+|---|---:|---|---|---|---|---|---:|
+| `xeon-6975p` | 9 | 21.88 to 23.04 | 21.88 to 23.03 | 14.97 to 15.85 | 21.59 to 22.87 | 9.09 to 9.64 | 35 |
+| `epyc-9v74` | 1 | 27.62 | 25.62 | 27.61 | 25.01 | 11.19 | 35 |
+| `xeon-8573c` | 1 | 26.83 | 26.83 | 24.55 | 25.77 | 11.36 | 35 |
+| `epyc-9v45` | 3 | 22.50 to 26.00 | 22.50 to 26.00 | 15.65 to 16.97 | 22.13 to 23.71 | 9.39 to 10.24 | 30 |
+| `epyc-7763` | 1 | 28.18 | 28.18 | 25.22 | 28.26 | 13.18 | 35 |
+| a Xeon 6973P-C (no column) | 1 | 24.55 | 24.55 | 18.23 | 23.20 | 10.36 | 35 (largest) |
+
+The stage is 5.9 to 10.9 s shorter in each class (a class's fastest run
+before less its slowest now), and the
+longest, 28.18 s on the 7763 (27.57 s predicted), is 6.8 s under its cell; the
+closest to a cell is the 9V45 at 26.00 s of 30 s, one job of three, the other
+two at 22.50 and 23.39 s. `test-proof-check.sh` is 9.09 to 13.18 s, against
+16.99 to 24.84 s. With one job on the 9V74 and 7763, the 8573C and the 6973P-C,
+and three on the 9V45, the table does not show those classes' spread; the
+budget rule asks for 20 runs of a class before a recompute, and the cells stay
+as they are until then.
+
+**The test catches the faults it was changed for.** The job `mutants` of that
+run ran the changed test six ways, each on a copy of `.github`: as it is
+(passed); with `proof-check.sh` dropping the `--row` option of a stage under
+the limit (failed, "the build under the memory limit was not held to the row of
+proof-build"); with it dropping the exit status of a stage that is not the
+build under the limit (failed, "a failed theorem table under the memory limit
+exited 0, not 1"); each of the two with the new case deleted from the test
+(passed, so the case is what catches them); and the case deleted from the
+unmodified script (passed).
 
 **What was not taken.** Fewer `sudo` calls a stage in `proof-check.sh`
 (one call that makes, limits and enters the cgroup, one that removes it)
