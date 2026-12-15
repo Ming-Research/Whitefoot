@@ -68,4 +68,30 @@ def deepLayout : Program :=
   check fixtureParams 64 (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
     checks fixtureSupplied (p.typed fixtureParams l3Fixture) == .unfinished
 
+-- Single-entry composition must wait for the same walks as the program
+-- check, even when the inspections already have a report.
+private def ordinaryEntry : Program :=
+  withEntries closureAllocates [entryOf "small" ["main"] false]
+
+private def fault : Rejection := rej "CONST-1" default []
+
+private def composeAt (fuel : Nat) (p : Program) (scheduled : Bool)
+    (reports : List Rejection) : Verdict :=
+  let typed := p.typed fixtureParams l3Fixture
+  let checks := perFunction fun _ _ => reports
+  match boundUnit typed, namedEntries typed with
+  | .ok u, [e] =>
+    match composes fixtureParams fuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+        { checks with schedule := fun _ _ _ => (#[], scheduled) } fixtureSupplied typed u e with
+    | none => .accept
+    | some r => .reject r
+  | _, _ => .input "expected one entry in a bound unit"
+
+#guard composeAt 64 ordinaryEntry true [] == .accept
+#guard composeAt 64 ordinaryEntry true [fault] == .reject fault
+#guard composeAt 64 ordinaryEntry false [] != .accept
+#guard composeAt 64 ordinaryEntry false [fault] != .reject fault
+#guard composeAt 0 ordinaryEntry true [] != .accept
+#guard composeAt 3 deepLayout true [] != .accept
+
 end Kernel.Modules.Fixtures.ClosureCounterexamples
