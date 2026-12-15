@@ -437,6 +437,35 @@ def ringPastLen : Lowered := ringLoop 0 2
 the one the assignment replaces. -/
 def ringFormedPastLen : Lowered := ringLoop 2 0
 
+/-- `ringWithin` with a call between the formation of `y` and the assignment:
+the callee writes `flag` through its reference parameter while the caller's
+frame waits at node 9 holding `x` and `y`, two covers of one target identity. -/
+def ringCall : Lowered :=
+  { prog := [{
+      locals := [("top", "Rings", .own), ("spare", "Inner", .own), ("again", "bool", .own), ("flag", "bool", .own),
+        ("x", "Ring<Outer>", .ref), ("y", "Inner", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [outerRing, outerRing])))] [1],
+        nd [.init "spare" (.leaf (lit (strct [u 0])))] [2],
+        nd [.init "again" (.leaf (lit (bool true)))] [3],
+        nd [.init "flag" (.leaf (lit (bool true)))] [4],
+        nd [.formRef "x" (at_ "top" [.field 0])] [5],
+        nd [.formRef "y" (B "spare")] [6],
+        nd [.branch (B "again")] [7, 13],
+        nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
+        nd [.call 1 [.ref (B "flag")] [B "flag"] none false] [9],
+        nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
+        nd [.read (via "y")] [11],
+        nd [.formRef "x" (at_ "top" [.field 1])] [12],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 6),
+        nd [.scopeExit [["top", "spare", "again", "flag", "x", "y"]]] [14],
+        nd [retStatus 0] []] },
+    { params := [("p", "bool", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (bool false))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := [(0, .ne 0 1)] }
+
 /-- A run's rejections, the premises it misses, its first step that realizes
 no node, and its exit. -/
 def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat :=
@@ -452,7 +481,7 @@ def cursorPrograms : List (String × TypeCells T × Lowered) :=
   [("writeThroughCover", cells, writeThroughCover), ("staleTarget", cells, staleTarget),
    ("freshTarget", cells, freshTarget), ("joinedTarget", cells, joinedTarget),
    ("ringWithin", cells, ringWithin), ("ringPastLen", cells, ringPastLen),
-   ("ringFormedPastLen", cells, ringFormedPastLen),
+   ("ringFormedPastLen", cells, ringFormedPastLen), ("ringCall", cells, ringCall),
    ("insideLoop", cells, insideLoop), ("afterLoop", cells, afterLoop), ("entryLoop", cells, entryLoop),
    ("resliced", cells, resliced), ("rangeThroughCover", cells, rangeThroughCover),
    ("probeDescent", OwnProbe.pcells, OwnProbe.probeDescent),
@@ -469,8 +498,8 @@ are accepted and whose every step realizes its node, and programs with calls,
 whose frames wait. -/
 def runPrograms : List (String × Lowered) :=
   [("writeThroughCover", writeThroughCover), ("freshTarget", freshTarget), ("joinedTarget", joinedTarget),
-   ("ringWithin", ringWithin), ("insideLoop", insideLoop), ("entryLoop", entryLoop), ("resliced", resliced),
-   ("emptyBeside", emptyBeside), ("regainLoop", OwnHeaderTesting.regainLoop),
+   ("ringWithin", ringWithin), ("ringCall", ringCall), ("insideLoop", insideLoop), ("entryLoop", entryLoop),
+   ("resliced", resliced), ("emptyBeside", emptyBeside), ("regainLoop", OwnHeaderTesting.regainLoop),
    ("deepDelegate", OwnTesting.deepDelegate), ("rebindToOther", OwnTesting.rebindToOther),
    ("callOnBackedge", OwnTesting.callOnBackedge), ("joinedCall", OwnTesting.joinedCall),
    ("rebindAndCall", OwnTesting.rebindAndCall), ("waitingUpdate", OwnTesting.waitingUpdate)]
@@ -546,6 +575,15 @@ def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindin
     if countOf e.2 "pair" == 0 then some e.1 else none)
 
 #eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 7, 0]
+
+#eval expectEq "ringCall: verdict" (runVerdict ringCall) ([], [], none, some 0)
+#eval expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
+  (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 0
+
+#eval expectEq "run programs 1 to 8: cover and pair counts"
+  ((runPrograms.take 8).map fun e => (kindCounts e.2).drop 4) []
+#eval expectEq "run programs 9 to 16: cover and pair counts"
+  ((runPrograms.drop 8).map fun e => (kindCounts e.2).drop 4) []
 
 #eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
   (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)
