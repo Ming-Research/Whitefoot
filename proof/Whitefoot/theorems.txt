@@ -22,6 +22,7 @@ ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
 StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
+StepsIgnoreTraceAndCounts L1 proved stepsIgnoreTraceAndCounts
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -136,7 +137,6 @@ LookupExtendsResolve L3 open
 InventoryConditionsGiveOnce L3 open
 InventoryOrderFree L3 open
 ModifierRemovesCapability L3 open
-NoReferenceStored L3 open
 LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
@@ -146,9 +146,6 @@ InstancesFinite L3 open
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
-BinderTypeFunctional L3 open
-AssignStoresOnce L3 open
-TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
@@ -171,6 +168,31 @@ RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
 
+# #1059 TypeProof/Typing.lean, piece 11's part 1; its typedViewSources_of_parts
+# gives TypedViewSources from the statements of parts 3 to 7, each stated in
+# TypeProof/Sources.lean
+AssignStoresOnce L3 proved assignStoresOnce
+TypingFillsView L3 proved typingFillsView
+
+# #1267, piece 11's part 2
+NoReferenceStored L3 open
+BinderTypeFunctional L3 open
+
+# #1268, piece 11's part 3: entry independence
+TypedViewsEntryFree L3 open
+
+# #1269, piece 11's part 4: what the module verdicts give
+ModuleVerdictSources L3 open
+
+# #1270, piece 11's part 5: ScopeTypes
+ScopeTypeSources L3 open
+
+# #1271, piece 11's part 6: ViewOf
+ViewSources L3 open
+
+# #1272, piece 11's part 7: SuccessfulRoots
+SuccessfulRootsHold L3 open
+
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective
 OffsetsContiguous L3 proved offsetsContiguous
@@ -191,8 +213,8 @@ WrittenCyclesStayInModule L3 open
 WrittenUsesFinite L3 open
 # Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
-# Part 13d, from ExpandedArguments
-CallsCovered L3 open
+# Part 13d, TypeProof/Calls.lean (#1277)
+CallsCovered L3 proved callsCovered
 # Part 13e, from ExpandedArguments and HeapProjection
 PartTypesFromFields L3 open
 
@@ -580,6 +602,12 @@ FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
+# #1257 ReferentOperand.lean, SyntaxProof/ReferentOperand.lean, OpProof/DomainFailure.lean
+TableDomainFailure L5 proved tableDomainFailure
+InfixReadsReferent L2 proved infixReadsReferent
+StepStuckAtDomain L2 proved stepStuckAtDomain
+DivisionStuckOnlyAtZero L2 proved divisionStuckOnlyAtZero
+
 # #1204 FirstCaseDivision.lean: the first case with a division in the started context's block;
 # #1256 proves in FirstCaseProof/Division.lean that each variant's bytes derive its tree
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
@@ -616,3 +644,9 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1229 OverlapStall.lean, the first member loops.
+OverlapStallSites L14 proved overlapStallSites_derived
+OverlapStallRunsOn L14 proved overlapStallRunsOn
+OverlapStallHostHistory L14 proved overlapStallHostHistory
+OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
