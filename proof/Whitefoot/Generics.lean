@@ -530,7 +530,7 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
 
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
-arguments and its entries' arguments name, as `bindingArgs` reads both.
+arguments and its entries' arguments name, as `bindingArgsAt` reads both.
 FN-3's condition 7 is a binding on a cycle of them. -/
 def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
   let named (site : Site) (t : TyW) : List DeclRef :=
@@ -814,12 +814,12 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | .ty t => .ty t
     | .c x => .c x
     | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
-    | .entry r _ _ => .fn ⟨.here, [r.text]⟩ none true
+    | .entry r _ => .fn ⟨.here, [r.text]⟩ none true
     | .raw q items => .fn q none (!items.any (·.any mentions))
   -- the edge a function argument adds, with its complete argument list
   let fnEdge (i : Nat) (site : Site) (a : XArg) : List Edge :=
     match a with
-    | .entry r ts cs => [{ dst := r, args := ts.map EdgeArg.ty ++ cs.map EdgeArg.c, site }]
+    | .entry r xs => [{ dst := r, args := xs.map plain, site }]
     | .raw q items =>
       match lookup sc (fnArgUse q (some i) site) with
       | .ok (.target (.decl r _) _) =>

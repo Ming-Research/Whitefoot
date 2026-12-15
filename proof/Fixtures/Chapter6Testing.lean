@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Whitefoot.TypeProof.Expansion
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1013,5 +1014,32 @@ def closureOfMain (p : Program) : List Inst :=
 #guard runProbe (rawNested "plain") == .accept
 #guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "plain")
 #guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "inner")
+
+/-- A function of `main.wf`'s module. -/
+def fnOf (n : String) : DeclRef := .decl rootMod n
+
+/-- The function argument `fn n` with the arguments `xs`. -/
+def fnArgument (n : String) (xs : List Kernel.L3.Argument := []) : Kernel.L3.Argument := .function (fnOf n) xs
+
+/-- Whether `main`'s closure holds one instance of `n`, the key
+`Kernel.L3.encoding` gives `n` at the arguments `xs`. -/
+def keyedOnce (p : Program) (n : String) (xs : List Kernel.L3.Argument) : Bool :=
+  (closureOfMain p).filter (·.fn == fnOf n) == [Kernel.L3.encoding.pack ⟨fnOf n, xs⟩]
+
+-- The closure's keys are `Kernel.L3.encoding`'s, which keys a function
+-- argument with its own at every depth.
+#guard keyedOnce (rawNested "boxed") "outer" [fnArgument "inner" [fnArgument "boxed"]] &&
+  keyedOnce (rawNested "boxed") "inner" [fnArgument "boxed"] && keyedOnce (rawNested "boxed") "boxed" []
+#guard keyedOnce typedNested "fwd2" [.int 8 false, fnArgument "boxed"] &&
+  keyedOnce typedNested "outer" [fnArgument "inner2" [.int 8 false, fnArgument "boxed"]] &&
+  keyedOnce typedNested "inner2" [.int 8 false, fnArgument "boxed"]
+-- G5's nested key read directly: `inner2` at `u8`, its function argument `boxed`.
+#guard (closureOfMain typedNested).filter (·.fn == fnOf "inner2") ==
+  [{ fn := fnOf "inner2", tys := [[.head "u8" 0]], fns := [{ fn := fnOf "boxed" }] }]
+-- A root's key holds no argument, and two instances that differ only in a
+-- nested function argument have two keys.
+#guard Kernel.L3.encoding.pack (Kernel.L3.root (fnOf "main")) == { fn := fnOf "main" }
+#guard Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "boxed"]]⟩ !=
+  Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "plain"]]⟩
 
 end Kernel.Modules.Fixtures.Chapter6Testing

@@ -615,11 +615,24 @@ def declaredRef (gens : List String) (t : TyW) : TyRef :=
     | .const ⟨.num v, none⟩ => some (.const v)
     | _ => none
 
+/-- The function arguments of a resolved list (`resolveFns`) as part L13's
+view holds them: a function parameter by position, or a function with its
+type arguments, type then const, and its own function arguments, at every
+depth. -/
+def fnArgsOf (nt : Nat) : List XArg → List FnArg
+  | [] => []
+  | .formal k :: xs => .formal k :: fnArgsOf nt xs
+  | .entry r ys :: xs =>
+    .ref r ((XArg.types ys).map (·.toTyRef nt) ++ (XArg.consts ys).map (CArg.toTyRef nt)) (fnArgsOf nt ys) ::
+      fnArgsOf nt xs
+  | _ :: xs => fnArgsOf nt xs
+
 -- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
-function arguments; a function parameter by position; or a construction
-record or other operation with its declared result type. -/
+function arguments, each resolved where the call writes it (`resolveFns`)
+with its own at every depth; a function parameter by position; or a
+construction record or other operation with its declared result type. -/
 def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let fns := fnBinders sc
   let name := (c.callee.comps.getLast?).getD ""
@@ -646,16 +659,8 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | none => []
     some (.op k declared)
   else do
-    let xs ← (expandArgs sc (some i) c.site c.targs).1
-    let fnArg : XArg → Option (List FnArg) := fun
-      | .formal k => some [.formal k]
-      | .raw q items => do
-        let args ← (expandArgs sc (some i) c.site items).1
-        return [.path q (refs args)]
-      | .entry r ts cs => some [.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt))]
-      | _ => some []
-    let fnArgs ← xs.mapM fnArg
-    return .func c.callee (refs xs) fnArgs.flatten
+    let xs ← resolveFns sc (some i) c.site c.targs (← (expandArgs sc (some i) c.site c.targs).1)
+    return .func c.callee (refs xs) (fnArgsOf nt xs)
 
 mutual
 /-- A type and every type argument in it, at any depth. -/
