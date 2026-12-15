@@ -182,12 +182,90 @@ Two parts need no definition that main lacks, and neither reads the other.
 - **The record.** The rows of [FIRST-CASE.md](FIRST-CASE.md) that class both
   schedules as a run "in that execution" are corrected with it.
 
-## What the other parts wait for
+## Second batch: safety, progress and the frame lemma
+
+Measurement 2 chose the kernel's walk, so safety and progress share one
+interface, the walk and what a true walk proves. Four parts follow. None
+reads the acceptance part, the order of `arrivalsOf` or the proposition of
+the facts. What each statement below rests on is a reading of the source
+unless a measurement is named; none is proved yet.
+
+### The walk (any code; main's definitions only)
+
+- **Defines** the walk as a Boolean function of a code, an environment, a
+  bound and a machine, with a value carried along each path: it checks a
+  test at every machine, follows each step `stepBy` gives a strand of the
+  machine, and checks a test of the carried value where no strand steps.
+  [KernelWalk.lean](first-case-walk/KernelWalk.lean) holds the form measured,
+  without the carried value.
+- **Proves,** of a walk that is true from a machine: every machine `Reaches`
+  gives from it passes the test of a machine; every chain of steps from it
+  that ends where no strand steps passes the test of an end, on the value
+  its machines gave; no chain of steps from it is longer than the bound.
+  `stepStrand` answers `absent` for an identifier that names no strand, so
+  the steps of the strands in the list are all the steps.
+- **Every environment.** `SafeRuns` and `FirstCaseProgress` speak of
+  `env.unordered` for every `env`, which keeps the host's outcomes, the input
+  values and the overlap choice of `env`. The interpreter reads them at four
+  places of `Interpreter.lean` (lines 323, 378, 385, 522). Two routes give
+  the walk for every environment, and the part takes the first that holds:
+  the kernel follows the walk with the environment a variable, which ends
+  only if no step read it (a guess, not run); or a theorem that a step whose
+  row is no host call, input or overlap site is the same under two
+  environments, with the walk's test `usesEnv` of measurement 2.
+
+### Safety (waits for the walk, and for the two schedules' lemma that a step only adds events)
+
+- **Proves** `FirstCaseSafe` as main states it, and two new propositions:
+  no reachable machine at which no strand steps has not ended; and every
+  end has status 0 and the events of `firstCaseOrder` in order, the last
+  handle's end and the object's end of life before `ended`.
+- **Its own general lemmas,** on main's definitions and so open to start at
+  once: a race check by events is true of every trace `races` is true of
+  (from `hb_iff_transGen`, proved); a race of a trace is a race of every
+  trace it is a prefix of. With the lemma that a step only adds events and
+  the walk's bound, no race at the 189 ends gives no race at any machine.
+- **Cost.** Measurement 2: 20.5 s for the checks of each machine and 43.2 s
+  for the race check at the ends, less in one walk.
+
+### Progress under `Fair` (waits for the walk only)
+
+- **Proves** `FirstCaseProgress` as main states it, with `Fair` alone.
+- **Its own general theorem,** on main's definitions: where no chain of
+  steps from the first machine is longer than a bound, a fair execution has
+  a turn after which no strand steps, and its machines up to that turn,
+  without the turns that took no step, are a chain of steps. A strand that
+  could step at that turn would by `Fair` step later or stop being able to,
+  and the machine no longer changes.
+- **The first case** then needs one walk whose carried value records that
+  the state held 1 at a machine and 2 at a later one, and whose test of an
+  end reads the status and `firstCaseOrder`.
+- **Wrong results that must fail.** The walk of a code whose root context
+  joins before its atomic statement is false: its child never has a true
+  guard, and the end is no end with status 0.
+
+### The frame lemma (any code; main's definitions only)
+
+- **States and proves,** for a step `stepBy` gives strand `s`:
+  1. every other strand of the machine has the same record after the step.
+     The strand list is written in `Interpreter.lean` only by `setStrand` of
+     the stepping strand's record and by adding a started strand at its end;
+  2. the store differs only at a root the step's own events write or
+     consume, at the bindings of an activation the step begins or ends, and
+     at the roots of an object the step creates or whose life it ends;
+  3. an object's record differs only with an event of its lifecycle in the
+     step's events.
+- **The first case's sentence** follows by the walk: at every machine where
+  the root context's step writes the state and the child waits at its
+  statement, the child's frames and handles are the same after it and its
+  guard reads a different value. The same lemma is then read on the relay
+  program of measurement 1, whose waiting child has two frames and two
+  objects.
+
+## What the facts wait for
 
 | Part | Waits for |
 | --- | --- |
-| Safety of every execution, every handle ended before the end, no stop with every strand waiting, progress under `Fair` | measurement 2's result, which chooses between the kernel's walk and the closure of 48 states; then four general theorems that are the part's shared definitions: the walk covers every reachable machine, a step that reads no host outcome, input or overlap choice is the same under every environment, a fair execution of a finite walk reaches one of its ends, and the race check by events agrees with `races` |
 | The facts at each arrival | a corrected proposition. `Describes` cannot hold of two strands as main defines it: `ActTaken` equates whole stores, and measurement 1 found the root context's binding changed between the child's arrivals and the child's bindings in the root context's arrivals. `arrivalsOf` gives every root the activation's binding, so the state of an atomic statement's object has no place. The library also has no symbolic code of a `Source`, no `StateSetting` and no `derives`: [LEAN-L8.md](../spec-redesign/LEAN-L8.md) and [LEAN-L9.md](../spec-redesign/LEAN-L9.md) say no item covers them |
 | The guarded division, accepted and refused | the same symbolic code and derivation, and the operation table's obligation of `/` read in a state: part L5 judges it with a function from a relation, not with a state of part L8 |
 | That no arrival is left out | a definition of an arrival that does not come from `stepArrivals`, written with the corrected proposition |
-| The lemma that a step of one strand keeps another's frames and handles | its statement over the machine, and its use in the facts' proof, which the corrected proposition fixes |
