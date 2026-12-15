@@ -488,3 +488,8 @@ FirstCaseAccepted L14 proved firstCaseAccepted
 FirstCaseReachable L14 proved firstCaseReachable
 FirstCaseSafe L14 open
 FirstCaseProgress L14 open
+
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+UnguardedDivisionStuck L14 proved unguardedDivisionStuck
+GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
+GuardedDivisionSafe L14 proved guardedDivisionSafe
