@@ -558,6 +558,12 @@ FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
+# #1257 ReferentOperand.lean, SyntaxProof/ReferentOperand.lean, OpProof/DomainFailure.lean
+TableDomainFailure L5 proved tableDomainFailure
+InfixReadsReferent L2 proved infixReadsReferent
+StepStuckAtDomain L2 proved stepStuckAtDomain
+DivisionStuckOnlyAtZero L2 proved divisionStuckOnlyAtZero
+
 # #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero

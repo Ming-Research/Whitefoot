@@ -207,6 +207,8 @@ import Whitefoot.RelayCase
 import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.ReferentOperand
+import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
@@ -280,6 +282,7 @@ import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
 import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.DomainFailure
 import Whitefoot.OpProof.Groups
 import Whitefoot.OpProof.Hull
 import Whitefoot.OpProof.FactsExact

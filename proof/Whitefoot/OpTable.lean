@@ -89,6 +89,10 @@ def isErrValue : Owned → Bool
 /-- A numeric type by the name a call writes it with, such as `u8` or `f64`. -/
 def numTyNamed? (s : String) : Option Ty := (NumTy.all.find? fun t => tyName t.ty == s).map NumTy.ty
 
+/-- The stop reason for an operation applied outside its Domain [OP-17]. -/
+def domainFailureText (spelling : String) : String :=
+  s!"the domain of {spelling}'s row does not hold at its operands"
+
 /-- The operation table as the construct table's operation parameter (part
 L2's `Params.operation`): the value row a spelling names, applied at the type
 arguments a call writes to the operand values. It gives no value, and says
