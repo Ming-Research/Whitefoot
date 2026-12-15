@@ -1006,24 +1006,48 @@ def entryWith (g : SourceFn) : SourcePt × List Passed :=
 /-- The first point of a function. -/
 def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 
+/-- The position of the innermost atomic statement whose block holds the
+statement at `pos`. -/
+def atomicAround (body : List Tree) (pos : SPos) : Option SPos :=
+  (enclosing pos).find? fun q => (stmtAt body q).any (·.stmt.prod == "atomic_stmt")
+
+/-- Whether an edge from the statement at `fromPos` to the point `(q, ph)`
+leaves the block of an atomic statement that holds `fromPos` other than at
+the block's end, which goes to the statement's completion (phase 7). -/
+def leavesAtomic (body : List Tree) (fromPos q : SPos) (ph : Nat) : Bool :=
+  match atomicAround body fromPos with
+  | some a => !inBlock (a ++ [0]) q && !(q == a && ph == 7)
+  | none => false
+
+/-- Why a row ends outside the model where an edge leaves an atomic block by
+a `break`, `continue`, delivery, return or propagation: the statement
+completes on that edge [SHARE-2, SHARE-3, GIVE-1], which the rows do not yet
+make. -/
+def leavingAtomic : String :=
+  "an edge leaving an atomic block waits for the statement's completion on that edge"
+
 -- spec TABLE.construct 59bdb2da7d2d12d8
 -- spec TABLE.construct a858c8e65f60ee99
 /-- An edge of an activation from a position to a point: the bindings whose
 scope it leaves, which leave scope there [REF-2], and the releases of their
 values, which part L4 gives, then the point, which `mk` makes from the point
-and what the walk to it passes [STOR-3, GRAM-13]. -/
+and what the walk to it passes [STOR-3, GRAM-13]. An edge that leaves an
+atomic block other than at its end ends outside the model
+(`leavingAtomic`). -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
   match target with
   | none => .outside "a function body falls through"
   | some ((q, ph), passed) =>
-    let there := pointScopeBy info f q ph
-    let gone := (pointScopeBy info f fromPos fromPhase).filter fun b => !there.contains b
-    let next := mk { fn := f.name, pos := q, phase := ph } passed
-    let ends := gone.map (Root.binding act)
-    match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
-    | [], [] => .finish (.goto next)
-    | _, rel => .finish (.scopeExit ends rel next)
+    if leavesAtomic f.body fromPos q ph then .outside leavingAtomic
+    else
+      let there := pointScopeBy info f q ph
+      let gone := (pointScopeBy info f fromPos fromPhase).filter fun b => !there.contains b
+      let next := mk { fn := f.name, pos := q, phase := ph } passed
+      let ends := gone.map (Root.binding act)
+      match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
+      | [], [] => .finish (.goto next)
+      | _, rel => .finish (.scopeExit ends rel next)
 
 /-- The test an atomic statement's guard gives the machine, from the row
 that evaluates it: its reads, then the truth it ends with [SHARE-3]. A
@@ -1174,9 +1198,11 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         | rel => .write (Place.binding act "%ret") h (.finish (.scopeExit [] rel (mk { pt with phase := 4 } [])))
       -- A function that starts a call as a whole statement joins every
       -- context its activation started before it returns, by any edge
-      -- [WAIT-3].
+      -- [WAIT-3]. A return or propagation inside an atomic block leaves
+      -- that block (`leavingAtomic`).
       let returnWith : Held → Row Q := fun h =>
-        if startsWhole f.body then
+        if (atomicAround f.body pt.pos).isSome then .outside leavingAtomic
+        else if startsWhole f.body then
           .write (Place.binding act "%ret") h (.finish (.join (mk { pt with phase := 9 } [])))
         else returnRest h
       let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
@@ -1360,9 +1386,13 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         match enclosingInit f.body pt.pos, expr? s with
         | some (q, x), some e =>
           let place := Place.binding act (binderName x q)
-          match callOf prm src e with
-          | some (g, as) => callTo g as (some place) ((followingWith f.body q).map point)
-          | none => withExpr prm src act scope fuel e fun h => .write place h (jump (followingWith f.body q))
+          -- A delivery to an initializer outside the atomic block that
+          -- holds it leaves that block.
+          if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then .outside leavingAtomic
+          else
+            match callOf prm src e with
+            | some (g, as) => callTo g as (some place) ((followingWith f.body q).map point)
+            | none => withExpr prm src act scope fuel e fun h => .write place h (jump (followingWith f.body q))
         | none, _ => .outside "a delivery outside a value initializer"
         | _, none => .outside "a delivery with no expression"
       | "if_stmt", ph =>
