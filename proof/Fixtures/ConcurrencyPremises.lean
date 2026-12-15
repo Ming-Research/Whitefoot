@@ -2,7 +2,7 @@ import Fixtures.Concurrency
 import Fixtures.Determinism
 
 /-!
-# The premises of part L12's statements, decided on the scripts
+# The premises of part L12's statements, decided on any code
 
 `Whitefoot/Concurrency.lean` states each premise another part gives of the
 execution at hand: of its trace, or of a machine it passes through and the
@@ -19,41 +19,49 @@ that takes every site: a premise of the machine at hand on every final
 an execution passes through (`passed`), and `OrdersCover` under orders that
 name effects. A premise no accurate script meets, at a final or in the middle
 of an execution, fails the build. `ConcurrencyCounterexamples.lean` shows each
-form false on the instance it answers.
+form false on the instance it answers. The forms read any code whose points
+have an equality and views over any place type (`SitesOf`);
+`Fixtures/OverlapCaseTrees.lean` runs them on the first case of automatic
+overlap, whose views name places of the source.
 -/
 
 namespace Probe.ConcurrencyPremises
 
 open Kernel Probe Probe.Concurrency
 
+variable {C P Q : Type} [Code C P] [BEq P]
+
 /-! ## The forms -/
 
 /-- Every machine an execution under `env` passes through from `m` within
 `fuel` steps, one entry for each sequence of steps. -/
-def passed (c : Script) (env : Env) : Nat → Machine Pt → List (Machine Pt)
+def passed (c : C) (env : Env) : Nat → Machine P → List (Machine P)
   | 0, m => [m]
   | n + 1, m =>
     m :: (m.strands.filterMap fun st => stepBy c env m st.id).flatMap fun m' => passed c env n m'
 
 /-- The machines an execution of `c` under `env` passes through. -/
-def machinesOf (c : Script) (env : Env) (fuel : Nat := 40) : List (Machine Pt) :=
+def machinesOf (c : C) (env : Env) (fuel : Nat := 40) : List (Machine P) :=
   passed c env fuel (Machine.start c)
 
-/-- A script's sites as the judgment reads them: the view of each site, by
+/-- A code's sites as the judgment reads them: the view of each site, by
 the origin that reaches it and that origin's count of sites, and the one
 concrete place each place of a member's view stands for (`Denotes`). -/
-structure Sites where
-  view : StrandId → Nat → SiteView Path'
-  place : StrandId → Nat → Nat → Path' → Option Place
+structure SitesOf (Q : Type) where
+  view : StrandId → Nat → SiteView Q
+  place : StrandId → Nat → Nat → Q → Option Place
+
+/-- The scripts' sites, whose views name constant paths. -/
+abbrev Sites := SitesOf Path'
 
 /-- The view's path covers the given concrete place, or is unresolved. -/
-def pathCoversB (S : Sites) (k : MemberKey) (u : FootAccess Path') (p : Place) : Bool :=
+def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) : Bool :=
   match u.place with
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
 /-- Both the execution and the solo checks use this form of `AccessCovered`. -/
-def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
+def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>
       !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
@@ -62,14 +70,14 @@ def accessCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) (
 
 /-- Check each program access at its trace index, including when the same
 access occurs more than once. Only the machine release follows an end of life. -/
-def memberCoveredB (S : Sites) (m : Machine Pt) (y : StrandId) (k : MemberKey) : Bool :=
+def memberCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) : Bool :=
   m.trace.toList.zipIdx.all fun (e, i) =>
     match e.kind with
     | .access a => !y.isPrefixOf e.origin || accessCoveredB S m y k a || m.objectReleaseAt i
     | _ => true
 
 /-- `CoveredIn` decided over the events of one machine. -/
-def coveredInB (S : Sites) (m : Machine Pt) : Bool :=
+def coveredInB (S : SitesOf Q) (m : Machine P) : Bool :=
   m.members.all fun (y, k) => memberCoveredB S m y k
 
 /-- The row checks of `SitesFaithfulIn` at one machine: at each strand's site, (1) the code
@@ -77,8 +85,8 @@ lists the cells the view accumulates, with families of the same kind, each at
 the place the view's uses of it stand for; and (2) at each waiting step, every
 member the strand executes for has a view that may wait. Members are tried by
 their place below 8, more than any script has. -/
-def siteChecks (fits : StrandId → Nat → SiteView Path' → Nat → Bool)
-    (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
+def siteChecks (fits : StrandId → Nat → SiteView Q → Nat → Bool)
+    (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
@@ -116,12 +124,13 @@ def siteChecks (fits : StrandId → Nat → SiteView Path' → Nat → Bool)
 
 /-- Check actual launches, external word effects and confinement of
 locally created cells at this prefix. -/
-def sitesAtChoice (env : Env) (J : Judges Path') (S : Sites) (c : Script) (m : Machine Pt) : Bool :=
+def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
 
 /-- A site considered for overlap, including the partner condition. -/
-def sitesFaithfulAt := sitesAtChoice takeAll
+def sitesFaithfulAt (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
+  sitesAtChoice takeAll J S c m
 
 /-- Whether place `p` is one a frame of activation `act` may name, its
 references read in `stores` (`LocalTo`). -/
@@ -135,7 +144,7 @@ def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)
          | _ => false) && h.places.any (·.covers p)
   | _ => true
 
-def handleSourceB (m : Machine Pt) (seen : List ObjId) (p : Place) : Bool :=
+def handleSourceB (m : Machine P) (seen : List ObjId) (p : Place) : Bool :=
   match p.root with
   | .frozen o | .word o => seen.contains o && m.liveRoot o p.root
   | _ => true
@@ -143,7 +152,7 @@ def handleSourceB (m : Machine Pt) (seen : List ObjId) (p : Place) : Bool :=
 /-- Accumulate handles read from local sources in order. A frozen field
 can supply another handle only after its own handle has been read. The
 row or guard also checks locality of each binding (`HandleSources`). -/
-def readHandles? (m : Machine Pt) (holding : List ObjId) :
+def readHandles? (m : Machine P) (holding : List ObjId) :
     List Access → List ObjId → Option (List ObjId)
   | [], seen => some seen
   | a :: rest, seen =>
@@ -158,8 +167,8 @@ def readHandles? (m : Machine Pt) (holding : List ObjId) :
     if handleSourceB m seen a.place then readHandles? m holding rest (found ++ seen) else none
 
 /-- The frame's selections in the store before the row (`RowSources`). -/
-def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
-    (evs : List RowEvent) (ctl : Control Pt) : Bool :=
+def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
+    (evs : List RowEvent) (ctl : Control P) : Bool :=
   ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
     ((readHandles? m st.reach.holding (RowEvent.accesses evs) []).any fun seen =>
       ctl.guardWords.all (handleSourceB m seen) &&
@@ -171,7 +180,7 @@ def rowSourcesB (env : Env) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt)
       (localB [m.store] f.act st.reach.redirect)
 
 /-- Locations selected by a successful row or host delivery of this strand. -/
-def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool :=
+def rowLocalB (c : C) (env : Env) (m : Machine P) (st : Strand P) : Bool :=
   match st.mode, st.pending, st.frames with
   | .host _ _, [], _ =>
     (stepBy c env m st.id).isNone ||
@@ -184,7 +193,7 @@ def rowLocalB (c : Script) (env : Env) (m : Machine Pt) (st : Strand Pt) : Bool 
 
 /-- `RowsStayLocalIn` at one machine. Check the frame of each enabled row,
 the next guard word on every attempt and the reads of the guard test. -/
-def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .atomic o h seen _, _, f :: _ =>
@@ -201,12 +210,12 @@ def rowsStayLocalAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
     | _, _, _ => rowLocalB c env m st
 
 /-- `HandlesCountedIn` at one machine. -/
-def handlesCountedAt (m : Machine Pt) : Bool :=
+def handlesCountedAt (m : Machine P) : Bool :=
   m.objects.all fun (o, ob) => !ob.live || ob.handles == handlesHeld m o
 
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
 each cell of an operation holds a value as the strand reaches it. -/
-def cellsHoldAt (c : Script) (m : Machine Pt) : Bool :=
+def cellsHoldAt (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
@@ -223,13 +232,13 @@ def cellsHoldAt (c : Script) (m : Machine Pt) : Bool :=
 /-- Each premise of the machines an execution left, at every machine an
 execution of `c` under `env` passes through, and `CoveredIn` at every final,
 of which there is one at least. -/
-def premisesHold (J : Judges Path') (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+def premisesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all (fun m =>
       sitesAtChoice env J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m) &&
     ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB S)) == some true
 
 /-- The premises that read no view, where a script has no site. -/
-def localPremisesHold (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
+def localPremisesHold (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m => rowsStayLocalAt c env m && handlesCountedAt m
 
 /-- The place a constant path of the root's activation stands for: a binding,
