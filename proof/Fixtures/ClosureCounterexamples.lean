@@ -27,21 +27,16 @@ def reportsHeap (v : Verdict) (fn : String) : Bool :=
 #guard reportsHeap (runProbeAt 3 closureAllocates) "boxed"
 #guard reportsHeap (runProbeAt 64 closureAllocates) "boxed"
 
-def deep : TyRef := optionOf (optionOf (optionOf (optionOf (boxOf (prim "u8")))))
-
-private def layoutWith (types : List TyRef) (calls : List CallView) : Program :=
-  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
-    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (fnDef "wipe" rootMain 93 123 calls types),
-        .decl (mainDef rootMain 326 364 [fnCall "wipe" rootMain 378 384, exitCall rootMain 395 419])] }),
-     (rootIface, rootInterface rootIface)]
+def deep : TyRef := List.replicate 4 (TyTok.head "Option" 1) ++ boxOf (prim "u8")
 
 /-- `stor8-neg-entry-closure-holds-heap-layout` with `wipe`'s value four
 `Option`s deep. -/
 def deepLayout : Program :=
-  layoutWith [deep, prim "u8"] [call rootMain (.op .construction (optionOf [.param 0])) 291 307]
+  let payload := tyN "Option" [tyN "Option" [tyN "Option" [tyN "Box" [tyP "u8"]]]]
+  wipeProgram (wipeDef payload)
 
 -- The closure has ended at three. The fifth part is the first on the heap.
+#guard (derivedTypes deepLayout rootMain "wipe").contains deep
 #guard closureEnds fixtureParams 3 (deepLayout.typed fixtureParams l3Fixture) (.decl rootMod "main")
 #guard holdsHeap fixtureParams 3 deep == none
 #guard runProbeAt 3 deepLayout == .unfinished
@@ -56,15 +51,19 @@ def deepLayout : Program :=
 #guard holdsHeap fixtureParams 2 (.head "Result" 2 :: (boxOf (prim "u8") ++ deep)) == some true
 #guard holdsHeap fixtureParams 1 (prim "u8") == some false
 
--- A separate heap root or an allocating call decides heap use even
--- when the walk of the deep root has yet to reach its box.
+-- Test usesHeapOnOwn directly on its two inputs. In particular, isolate
+-- an allocating call from the Box result that typing would also record.
+private def layoutWith (types : List TyRef) (calls : List CallView) : Program :=
+  wipeProgram { fnDef "wipe" rootMain 93 123 [] with types, calls }
+
 #guard
   let box := boxOf (prim "u8")
+  let boxNew : CallView := ⟨.op .construction (boxOf [.param 0]), mainAt 138 165⟩
   let answer := fun ts cs => usesHeapOnOwn fixtureParams 3 (layoutWith ts cs)
     ⟨.decl rootMod "wipe", [], []⟩
   answer [deep, box] [] == some true &&
     answer [box, deep] [] == some true &&
-    answer [deep] [boxNew rootMain 138 165] == some true &&
+    answer [deep] [boxNew] == some true &&
     answer [deep, prim "u8"] [] == none
 
 #guard runProbeAt 0 (withEntries closureAllocates []) == .accept

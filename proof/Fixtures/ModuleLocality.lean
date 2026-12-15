@@ -19,13 +19,14 @@ namespace Kernel.Modules.Fixtures
 
 open Kernel.Modules
 
-/-- `mod8-pos-pending-declaration-checks` with the definition of `later` added
-to `data/sign.wf`. -/
+/-- `mod8-pos-pending-declaration-checks` with a definition of `later`, which
+returns its parameter, added to `data/sign.wf`. -/
 def pendingDefined : Program :=
   { pendingChecks with
     records := pendingChecks.records.map fun fr =>
       if fr.1 == dataSign then
-        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190 [] [prim "i32"] laterSig)] })
+        (fr.1, { items := [.decl signOfDef, .decl (fnDef "later" dataSign 147 190
+          [retAtom (rd "value" (signAt 185 190)) (signAt 178 191)] laterSig)] })
       else fr }
 
 /-- A module's verdict with the fixture choice and no other chapter's
@@ -38,8 +39,10 @@ def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
 
 /-- An entry's composition, when the program's bound unit forms. -/
 def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
-  match boundUnit p with
-  | .ok u => some (composes fixtureParams probeFuel (selectFor p) [] (perFunction (fun _ _ => [])) fixtureSupplied p u e)
+  let typed := p.typed fixtureParams l3Fixture
+  match boundUnit typed with
+  | .ok u => some (composes fixtureParams probeFuel (selectFor p) [] (perFunction (fun _ _ => []))
+      fixtureSupplied typed u e)
   | _ => none
 
 /-! ## Pair 1: another module's implementation record -/

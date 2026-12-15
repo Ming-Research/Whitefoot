@@ -232,7 +232,7 @@ def ConstArgSymbolicIdentity : Prop :=
 /-- TYPE-5: typing gives each binder one mode and type, the one its
 initializer gives. -/
 def BinderTypeFunctional : Prop :=
-  ∀ (sc : NameScope) (inv : Inventory) (x : String × Point) (a b : LocalTy),
+  ∀ (sc : NameScope) (inv : Inventory) (x : String × Point × ScopeKey) (a b : LocalTy),
     L3.CheckedScope sc inv → (typeDecl sc inv).1 = [] →
     (x, a) ∈ (typeDecl sc inv).2.locals → (x, b) ∈ (typeDecl sc inv).2.locals → a = b
 
