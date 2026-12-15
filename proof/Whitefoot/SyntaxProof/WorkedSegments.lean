@@ -50,10 +50,10 @@ theorem exRanges_form : ∀ p ∈ exRanges,
       (CTree.ctoksList (runOf exItems p.1 p.2)) = true := by
   decide +kernel
 
+set_option maxHeartbeats 4000000 in
 /-- For each choice of the words that start a segment: the segments are the
 chunk runs of `exCut`, each among `exRanges`, and their items' tokens are
 the record's. -/
-set_option maxHeartbeats 4000000 in
 theorem exCuts_hold : ∀ c ∈ startChoices exWords.length,
     segsBy exWords c exBytes = (adjacent (exCut c)).map (fun p => (offAt exOffs p.1, offAt exOffs p.2)) ∧
     (∀ p ∈ adjacent (exCut c), p ∈ exRanges) ∧

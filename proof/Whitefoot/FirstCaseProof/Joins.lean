@@ -94,10 +94,10 @@ theorem firstCase_join_row :
     ((firstCaseSource.fn? "main").bind fun f => (posInfo f [1]).map (·.stmt.prod)) = some "for_stmt" := by
   decide +kernel
 
+set_option maxHeartbeats 4000000 in
 /-- Over every statement position of both functions of the first case and
 phases 0 to 9, the only point whose row's first control joins is the join
 point of `pending`. -/
-set_option maxHeartbeats 4000000 in
 theorem firstCase_join_scan : firstCaseJoinPoints = [{ fn := "main", pos := [1, 0, 1], phase := 5 }] := by
   decide +kernel
 
