@@ -1,7 +1,7 @@
 import Fixtures.FirstCaseCorners
 import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapCase
-import Whitefoot.WalkSafe
+import Whitefoot.WalkChoice
 
 /-!
 # Runs of the first case of automatic overlap

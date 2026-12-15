@@ -52,6 +52,12 @@ once each, in their order in the source.
 
 namespace Kernel
 
+-- Two accesses, and two members, compared field by field: the judgment
+-- looks a member up among those whose obligations the stand-in leaves
+-- unproved.
+deriving instance DecidableEq for FootAccess
+deriving instance DecidableEq for Member
+
 /-! ## A call statement's view -/
 
 /-- A place a site's view names: a root and its steps, a binding by the name

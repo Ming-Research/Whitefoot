@@ -114,6 +114,7 @@ import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
+import Whitefoot.WalkChoice
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -357,9 +358,9 @@ statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
-its tree in `SourceSites.lean`, with `Walk.lean`'s walk under one choice at a
-site, which `WalkSafe.lean`'s `walk_safe_choice` carries to every environment
-that chooses alike there.
+its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
+`walk_safe_choice` carries a walk under one choice at a site to every
+environment that chooses alike there.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

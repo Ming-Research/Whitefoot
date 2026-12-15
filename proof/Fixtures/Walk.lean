@@ -1,5 +1,5 @@
 import Fixtures.BoundContextSchedules
-import Whitefoot.WalkSafe
+import Whitefoot.WalkChoice
 
 /-!
 # The walk of every interleaving of the first concurrent program's script
