@@ -12,7 +12,10 @@ for every table L3 gives.
 
 The model lays out a storage value in one way, `Layout`: the descriptor words
 `len`, `cap` and `head` as parts 0, 1 and 2, and the slots as part 3, a node of
-`cap` parts. A storage type with no window stores `cap = len` and `head = 0`.
+`cap` parts. A storage type with no window stores `cap = len` and `head = 0`,
+except a run of segments: its `len` counts its segments, its `cap` is its
+element total, every slot holds an element, and its boundaries follow the
+slots as part 4, an aggregate of words [OP-13].
 The operation table (part L5) states how its operations change these words,
 reading a window content through this layout (`WindowLayout.machine`).
 -/
@@ -82,10 +85,18 @@ def Layout.head : Nat := 2
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
 
-/-- The `len` a storage value stores, its part 0 [WIN-1]. -/
-def storedLen : Owned → Option Nat
-  | .agg _ _ (.full (.int _ _ n) _) => some n.toNat
+/-- The element total of a run of segments: its `cap` word, part 1, which
+counts the elements of its run apart from the segment count its `len` holds
+[OP-13]. -/
+def storedTotal : Owned → Option Nat
+  | .agg _ _ (.full _ (.full (.int _ _ n) _)) => some n.toNat
   | _ => none
+
+/-- The end of the logical offsets whose slots hold a storage's elements: its
+`len`, or the element total `cap` of a run of segments, whose `len` counts
+segments and whose every slot holds an element [WIN-1, OP-13]. -/
+def filledEnd {Ty : Type} (tc : TypeCells Ty) (t : Ty) (len cap : Nat) : Nat :=
+  if tc.segmented t then cap else len
 
 namespace L3
 
@@ -106,7 +117,7 @@ def segmentMetadata (v : Owned) : Owned :=
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
     Option (Nat × Nat) := do
   let ns ← lengths (segmentMetadata v)
-  let total ← storedLen v
+  let total ← storedTotal v
   if ns.sum == total then extent ns i else none
 
 end L3
