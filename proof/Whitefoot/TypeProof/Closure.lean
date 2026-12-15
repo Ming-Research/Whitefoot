@@ -105,15 +105,8 @@ theorem check_accept_walks_end (visit : NominalVisits) (pr : Params) (fuel : Nat
   | cons first rest =>
     rw [entries] at he
     simp only [entries] at ha
-    split at ha <;> try contradiction
-    rename_i passed
-    split at ha
-    · rename_i ended
-      refine ⟨⟨u, hs, bound, passed⟩, ?_⟩
-      exact List.all_eq_true.mp ended
-        (Modules.walkEntry pr fuel (entryChecks visit pr l3 p) (p.typed pr l3) e)
-        (List.mem_map_of_mem he)
-    · contradiction
+    obtain ⟨passed, ended⟩ := Modules.composeEntries_accept ha
+    exact ⟨⟨u, hs, bound, passed⟩, ended e he⟩
 
 namespace L3
 

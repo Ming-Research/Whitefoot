@@ -315,10 +315,10 @@ The table assigns the original statements and additional statements in
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | `InstancesFinite`, `PartTypesFinite` and coverage of actual successors on the full FN-6 domain, independently of the new restriction | 2, 3, 11, 12 |
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
-| 14.2 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
-| 14.3 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
-| 14.4 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
-| 14.5 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11, 15 |
+| 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
+| 14.3 #1264 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
+| 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
+| 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11, 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 11, 12 |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
@@ -778,6 +778,18 @@ type answer decides `usesHeapOnOwn` even if another type is undecided.
 After module success, it returns `unfinished` if any required walk is
 incomplete, before selecting any entry rejection. With no named entry
 the check still ends at the verdicts of the program's own modules.
+
+The whole-program guards passed at `bbbb4e34f`
+([run 49652295154](https://github.com/Ming-Research/Whitefoot/actions/runs/49652295154/job/152928099988)).
+Single-entry composition still read the reports of a partial walk.
+At `52d2e97e4`, [run 49654484612](https://github.com/Ming-Research/Whitefoot/actions/runs/49654484612/job/152935955648)
+showed that `composes` accepted an incomplete closure and an undecided
+heap check. With an unfinished schedule it accepted an empty report list
+and returned an injected instance rejection when given one. The two
+completed-schedule controls passed. Both `composes` and `check` now use
+`composeEntries` for the selected modules and entry conditions.
+`Modules.composeEntries_accept` proves that acceptance requires completed
+walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries with TYPE-12 rows from `EntryCoverage` at

@@ -524,6 +524,32 @@ def unitVerdicts (pr : Params) (sel : Select) (others : List ModuleJudgment) (p 
   | some r => some r
   | none => ms.findSome? fun m => sel ((judged m).filter (·.1 == .semantic))
 
+/-- What checking a program gives. -/
+inductive Verdict where
+  | accept
+  | reject (r : Rejection)
+  /-- An input-envelope failure [BUILD-1], not a source-language rejection. -/
+  | input (why : String)
+  /-- The model's walks that the verdict reads did not end within its fuel:
+  no source verdict, and no input-envelope failure. -/
+  | unfinished
+  deriving Repr, BEq
+
+/-- Judge the selected modules once. Only complete walks supply the
+entry reports from which DIAG-4 selects a rejection. -/
+def composeEntries {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (es : List EntryDecl) : Verdict :=
+  match unitVerdicts pr sel others p u.modules [] with
+  | some r => .reject r
+  | none =>
+    let walks := es.map (walkEntry pr fuel instanceCheck p)
+    if walks.all (·.ended) then
+      match sel (walks.flatMap (finishEntry pr instanceCheck supplied p u)) with
+      | some r => .reject r
+      | none => .accept
+    else .unfinished
+
 -- spec MOD-8 59fa0e4e137f95da
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
@@ -536,21 +562,8 @@ module order (`unitVerdicts`), before the entry's own conditions
 entry. A standard library module's verdict reads only the library. -/
 def composes {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
-    (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
-  match unitVerdicts pr sel others p u.modules [] with
-  | some r => some r
-  | none => sel (entryConditions pr fuel instanceCheck supplied p u e)
-
-/-- What checking a program gives. -/
-inductive Verdict where
-  | accept
-  | reject (r : Rejection)
-  /-- An input-envelope failure [BUILD-1], not a source-language rejection. -/
-  | input (why : String)
-  /-- The model's walks that the verdict reads did not end within its fuel:
-  no source verdict, and no input-envelope failure. -/
-  | unfinished
-  deriving Repr, BEq
+    (p : Program) (u : BoundUnit) (e : EntryDecl) : Verdict :=
+  composeEntries pr fuel sel others instanceCheck supplied p u [e]
 
 -- spec MOD-8 d7594ec68c130e72
 /-- A program's check: graph formation; then the verdict of every module of
@@ -575,16 +588,7 @@ def check {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List M
     | none =>
       match namedEntries p with
       | [] => .accept
-      | es =>
-        match unitVerdicts pr sel others p u.modules [] with
-        | some r => .reject r
-        | none =>
-          let walks := es.map (walkEntry pr fuel instanceCheck p)
-          if walks.all (·.ended) then
-            match sel (walks.flatMap (finishEntry pr instanceCheck supplied p u)) with
-            | some r => .reject r
-            | none => .accept
-          else .unfinished
+      | es => composeEntries pr fuel sel others instanceCheck supplied p u es
 
 -- spec PROG-3 646d7783975bd649
 -- spec PROG-3 a5e0cfd39fa5f289

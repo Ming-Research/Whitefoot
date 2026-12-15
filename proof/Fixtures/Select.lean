@@ -186,7 +186,7 @@ def someEntry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, sit
 -- the next begins [DIAG-4], so the second module's module forms rejection is
 -- reported.
 #guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
 
 def semanticInSecond : ModuleJudgment :=
   { stage := .semantic, judge := fun _ m =>
@@ -197,8 +197,8 @@ def semanticInSecond : ModuleJudgment :=
 -- the verdicts in the bound unit's module order [MOD-8], so the first
 -- module's rejection is reported, in either order of the judgments.
 #guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
 #guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
 
 end Kernel.Modules.Fixtures

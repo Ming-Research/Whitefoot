@@ -81,17 +81,16 @@ private def composeAt (fuel : Nat) (p : Program) (scheduled : Bool)
   let checks := perFunction fun _ _ => reports
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    match composes fixtureParams fuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
-        { checks with schedule := fun _ _ _ => (#[], scheduled) } fixtureSupplied typed u e with
-    | none => .accept
-    | some r => .reject r
+    composes fixtureParams fuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+      { checks with schedule := fun _ _ _ => (#[], scheduled) } fixtureSupplied typed u e
   | _, _ => .input "expected one entry in a bound unit"
 
 #guard composeAt 64 ordinaryEntry true [] == .accept
 #guard composeAt 64 ordinaryEntry true [fault] == .reject fault
-#guard composeAt 64 ordinaryEntry false [] != .accept
-#guard composeAt 64 ordinaryEntry false [fault] != .reject fault
-#guard composeAt 0 ordinaryEntry true [] != .accept
-#guard composeAt 3 deepLayout true [] != .accept
+#guard composeAt 64 ordinaryEntry false [] == .unfinished
+#guard composeAt 64 ordinaryEntry false [fault] == .unfinished
+#guard composeAt 0 ordinaryEntry true [] == .unfinished
+#guard composeAt 3 deepLayout true [] == .unfinished
+#guard reportsHeap (composeAt 5 deepLayout true []) "wipe"
 
 end Kernel.Modules.Fixtures.ClosureCounterexamples

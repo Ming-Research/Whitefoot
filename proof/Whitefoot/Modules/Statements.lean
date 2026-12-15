@@ -145,6 +145,23 @@ theorem correspondenceEquivalence : CorrespondenceEquivalence := by
   unfold CorrespondenceEquivalence
   exact ⟨fun _ => rfl, fun h => Eq.symm h, fun h₁ h₂ => Eq.trans h₁ h₂⟩
 
+/-- Both single-entry composition and the whole-program check go through
+this completion test before accepting the selected entries. -/
+theorem composeEntries_accept {α : Type} {pr : Params} {fuel : Nat} {sel : Select}
+    {others : List ModuleJudgment} {checks : InstanceChecks α} {supplied : DeclRef → Bool}
+    {p : Program} {u : BoundUnit} {es : List EntryDecl}
+    (accepted : composeEntries pr fuel sel others checks supplied p u es = .accept) :
+    unitVerdicts pr sel others p u.modules [] = none ∧
+      ∀ e ∈ es, entryWalksEnd pr fuel checks p e = true := by
+  simp only [composeEntries] at accepted
+  split at accepted <;> try contradiction
+  rename_i passed
+  split at accepted
+  · rename_i ended
+    exact ⟨passed, fun e he =>
+      List.all_eq_true.mp ended (walkEntry pr fuel checks p e) (List.mem_map_of_mem he)⟩
+  · contradiction
+
 /-- MOD-8, line 4: an entry that composes has a definition, or one the build
 supplies, for every function of its execution closure, once the closure's
 walk has ended. -/
@@ -153,7 +170,7 @@ def ComposedClosureDefined : Prop :=
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u →
-    composes pr fuel sel others instanceCheck supplied p u e = none →
+    composes pr fuel sel others instanceCheck supplied p u e = .accept →
     closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
     ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e),
       (definitionOf p x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨ ∃ n, x.1.fn = .prel n
@@ -167,7 +184,7 @@ def NoHeapClosureSound : Prop :=
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl),
     SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
-    composes pr fuel sel others instanceCheck supplied p u e = none →
+    composes pr fuel sel others instanceCheck supplied p u e = .accept →
     closureEnds pr fuel p (entryFunction p.ownRoot e) = true →
     (∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), (usesHeapOnOwn pr fuel p x.1).isSome = true) →
     ∀ x ∈ closure pr fuel p (entryFunction p.ownRoot e), usesHeapOnOwn pr fuel p x.1 = some false

@@ -37,7 +37,7 @@ def verdictOf (p : Program) (m : ModId) : Option Rejection :=
 def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
 
 /-- An entry's composition, when the program's bound unit forms. -/
-def composesOf (p : Program) (e : EntryDecl) : Option (Option Rejection) :=
+def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
   match boundUnit p with
   | .ok u => some (composes fixtureParams probeFuel (selectFor p) [] (perFunction (fun _ _ => [])) fixtureSupplied p u e)
   | _ => none
@@ -49,8 +49,10 @@ def composesOf (p : Program) (e : EntryDecl) : Option (Option Rejection) :=
 #guard verdictOf pendingDefined rootMod == none
 -- Composition reads the implementation record: `later` is pending in the
 -- first program and defined in the second.
-#guard (composesOf pendingChecks callerEntry).map (fun r => r.map (·.rule)) == some (some "MOD-8")
-#guard composesOf pendingDefined callerEntry == some none
+#guard match composesOf pendingChecks callerEntry with
+  | some (.reject r) => r.rule == "MOD-8"
+  | _ => false
+#guard composesOf pendingDefined callerEntry == some .accept
 
 /-! ## Pair 2: a named module's interface -/
 
