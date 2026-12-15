@@ -12,9 +12,9 @@ the step clause `RealizesProgram` gives at a running frame
 (`realizes_at`); and the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run reaches has one strand, in the mode that runs rows, each of whose frames
-is at a point of a node (`reached_shape`), and its store holds the program's
-named constants where the store it started with does
-(`constantsHeld_reached`).
+is at a point of a node (`reached_shape`). The start's store holds only the
+named constants' roots, which hold no handle (`storeHandles_start`); that no
+step changes them is `ConstantsKept.lean`'s.
 -/
 
 namespace Kernel
@@ -33,6 +33,53 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | refl m => exact fun _ hq => hq
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
+
+/-- A value whose release does no work holds no handle. -/
+theorem Owned.handles_nil_of_releaseWork {v : Owned} (h : v.releaseWork = false) : v.handles = [] := by
+  unfold Owned.releaseWork at h
+  cases hh : v.handles with
+  | nil => rfl
+  | cons o os => rw [hh] at h; simp at h
+
+/-- A named constant's value does no work when released (`Code.consts_static`). -/
+theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
+    (h : (x, v) ∈ Code.consts (P := P) c) : v.releaseWork = false := by
+  have hs : (!v.releaseWork) = true := List.all_eq_true.mp (Code.consts_static (P := P) c) (x, v) h
+  cases hr : v.releaseWork
+  · rfl
+  · rw [hr] at hs
+    exact absurd hs (by decide)
+
+/-- The start's store holds no handle: each of its roots is a named
+constant's, whose value does no work when released (`Code.consts_static`). -/
+theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
+    storeHandles (Machine.start c record : Machine P).store = [] := by
+  have hs := Code.consts_static (P := P) c
+  show ((Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).flatMap (fun x => x.2.handleList) = []
+  generalize Code.consts (P := P) c = l at hs ⊢
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hs
+    have hr : a.2.releaseWork = false := by
+      cases hr : a.2.releaseWork
+      · rfl
+      · have h1 := hs.1
+        rw [hr] at h1
+        exact absurd h1 (by decide)
+    rw [List.map_cons, List.flatMap_cons, ih hs.2, List.append_nil]
+    exact Owned.handles_nil_of_releaseWork hr
+
+/-- A binding of the start's store holds nothing. -/
+theorem Machine.start_root?_binding [Code C P] (c : C) (record : Bool := true) (a : ActId) (x : String) :
+    (Machine.start c record : Machine P).store.root? (.binding a x) = none :=
+  Machine.start_root?_none (fun _ e => by cases e)
+
+/-- An object's state holds nothing at the start. -/
+theorem Machine.start_root?_state [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
+    (Machine.start c record : Machine P).store.root? (.state o) = none :=
+  Machine.start_root?_none (fun _ e => by cases e)
 
 /-- Whether a control is one a realized step ends with: going on at a node,
 leaving scopes, a call, a return, or the creation of a shared object. -/
@@ -187,6 +234,22 @@ theorem Machine.emit_strands (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).strands = m.strands := by
   unfold Machine.emit
   split <;> rfl
+
+/-- Appending events to the trace changes no store. -/
+theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).store = m.store := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-- Counting the claims of one-word cells changes no store. -/
+theorem Machine.noteClaims_store : ∀ (accs : List Access) (m : Machine P),
+    (m.noteClaims accs).store = m.store
+  | [], _ => rfl
+  | a :: as, m => by
+    have ih := Machine.noteClaims_store as
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
 
 /-- Counting the claims of one-word cells changes no strand. -/
 theorem Machine.noteClaims_strands : ∀ (accs : List Access) (m : Machine P),
@@ -455,22 +518,6 @@ theorem reached_shape {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCell
           refine shape_applyControl (x := st) (st := { st with frames := f :: callers, steps := st.steps + 1 }) ?_
             hxm hxf rfl hxm hcallers hgo hss
           simp only [Machine.noteClaims_strands, Machine.emit_strands, hsts]
-
-omit [DecidableEq Ty] in
-/-- The store an execution starts with holds the program's named constants
-(`constantsHeld`), so every store the execution reaches does. The machine's
-start holds no root yet (`Machine.start`), so the premise gives that no body
-declares a constant; once the start binds the program's constants, this is the
-lemma to prove again, from no step writing a constant (`Access.admitted`). -/
-theorem constantsHeld_reached {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {prog : Program Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
-    (_hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true := by
-  unfold constantsHeld at h ⊢
-  simp only [List.all_eq_true] at h ⊢
-  intro b hb ct hct
-  obtain ⟨cn, t⟩ := ct
-  have hc := h b hb (cn, t) hct
-  simp [Machine.start, Store.get?, Store.root?] at hc
 
 /-- The analysis's state on entry to node `j` of function `fn`, read from its
 pass. -/
