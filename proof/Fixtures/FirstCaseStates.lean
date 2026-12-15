@@ -7,12 +7,13 @@ import Fixtures.FirstCase
 `firstCaseSym`. These guards run two executions of the case on the machine,
 the one `run` picks, the first schedule of `FirstCaseReachable`, and one
 that passes the second, and decide STATE-1 at every arrival `arrivalsOf`
-reads, with the machine's stores as the oracle: at each arrival the
-activation's witness is what the edge it took gives (`SrcCode.arrive`), each
-value of its own and each version with no cases read from the store at the
-place of the root that holds it, the parameters' versions at entry from the
-activation's entry store, and each root reached through a reference placed
-where the reference its binding holds names (`referentBinding`). Every
+reads from each execution's start, with the machine's stores as the oracle:
+at each arrival the activation's witness is what the edge it took gives
+(`SrcCode.arrive`), each value of its own and each version with no cases
+read from the store at the place of the root that holds it, the parameters'
+versions at entry from the activation's entry store, and each root reached
+through a reference placed by `arrivalsOf` where the reference its binding
+holds points (`placesAt` under `referentBinding`). Every
 arrival's point has a state and is reached over an edge of the code from the
 activation's last point, and `checkCovers` finds no problem.
 
@@ -69,16 +70,6 @@ structure Wit where
   base : List (String × Owned) := []
   own : List (String × Held) := []
 
-/-- Where a root of an activation is: a root reached through a reference
-where the reference its binding holds names, any other root its binding. -/
-def placeIn (store : Store) (act : ActId) (r : String) : Option Place :=
-  match referentBinding r with
-  | some b =>
-    match store.get? (Place.binding act b) with
-    | some (.ref q) => some q
-    | _ => none
-  | none => some (Place.binding act r)
-
 /-- The witness after an edge: each value of its own and each version with
 no cases it makes, by the node's kind in the state it reaches, holds what
 the store holds at its root's place, none where it holds nothing. -/
@@ -103,10 +94,11 @@ def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Opti
       { w with own }) w
 
 /-- STATE-1 decided at every arrival of an execution under the witness its
-run gives: each problem, with the point where it arose. -/
+run gives: each problem, with the point where it arose. The machines `ms`
+are the execution's from its start. -/
 def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
   let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds ms)
+  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referentBinding ms)
   (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
     let (wits, problems) := acc
     let act := sa.frame.act
@@ -115,13 +107,12 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
     match states.lookup (SPt.of dst) with
     | none => ((act, { last := dst }) :: others, problems ++ [s!"{here}: no state"])
     | some st =>
-      let place := placeIn a.store act
       let (w, found) : Wit × List String :=
         match wits.lookup act with
         | none => ({ last := dst }, [])
         | some w =>
           match c.arrive w.last dst with
-          | [x] => (witnessOver st w x place a.store, [])
+          | [x] => (witnessOver st w x a.place a.store, [])
           | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
           | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
       let params := ((firstCaseSource.fn? dst.fn).map fun (f : SourceFn) => f.params).getD []
@@ -132,9 +123,8 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
           | some (.owned o) => some o
           | _ => none
         | none => w.base.lookup x
-      let a' : ArrivalAt σ1 := { a with place }
-      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place }
-      let r := checkCovers σ1 st a' v fun _ => ""
+      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
+      let r := checkCovers σ1 st a v fun _ => ""
       ((act, { w with last := dst }) :: others, problems ++ found ++ r.problems.map (s!"{here}: " ++ ·)))
     ([], [])).2
 

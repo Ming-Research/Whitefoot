@@ -273,7 +273,9 @@ step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
 `ExitDerivedGivesReturn` the postconditions at each return from a function
 whose body the program gives, from the callee's exit arrival that
 `StepStaysCovered` covers, carried from the callee's entry and exit stores
-to the caller's. -/
+to the caller's. `arrivals` receives the execution's machines as `Execution`
+lists them, newest first, and reads them from its start through `fromStart`
+(`Arrivals.lean`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=
