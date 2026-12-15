@@ -810,7 +810,7 @@ fields alone, which never leave the unit.
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
 | 13b | `WrittenUsesFinite` | None. `WrittenUses.lean` covers the written lists using uniqueness of expansion | No bound unit needed. An empty module list gives no scopes. | Proved in #1275 |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
-| 13d | `CallsCovered` | `ExpandedArguments` | taken: an entry is reachable without it while `Generated` is empty | 800 to 1200 lines |
+| 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
 | 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | No bound unit needed. With no unit module the inventory holds only the prelude's and host modules' rows (`Inventory.ofProgram` in `Declarations.lean`). | 400 to 700 lines |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 
