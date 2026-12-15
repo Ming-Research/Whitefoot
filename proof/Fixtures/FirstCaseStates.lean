@@ -87,14 +87,18 @@ def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Opti
     let isBase := match st.node? n with
       | some ⟨_, .ver .base, _⟩ => true
       | _ => false
+    let bases := w.base.filter (·.1 != n)
+    let owns := w.own.filter (·.1 != n)
     if isBase then
-      { w with base := match held with
-        | some (.owned o) => (n, o) :: w.base.filter (·.1 != n)
-        | _ => w.base.filter (·.1 != n) }
+      let base := match held with
+        | some (.owned o) => (n, o) :: bases
+        | _ => bases
+      { w with base }
     else
-      { w with own := match held with
-        | some h => (n, h) :: w.own.filter (·.1 != n)
-        | none => w.own.filter (·.1 != n) }) w
+      let own := match held with
+        | some h => (n, h) :: owns
+        | none => owns
+      { w with own }) w
 
 /-- STATE-1 decided at every arrival of an execution under the witness its
 run gives: each problem, with the point where it arose. -/
@@ -340,9 +344,9 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
     st.nodes.any (fun n => match n.kind with
       | .val .own => MT.agrees n.ty (MT.owned exitStatusTy)
       | _ => false) &&
-      !st.nodes.any fun n => match n.kind with
+      !(st.nodes.any fun n => match n.kind with
         | .val (.row r _) => r == "std::process::exit_status"
-        | _ => false
+        | _ => false)
   | none => false
 
 #guard exitStatusOwn firstCaseSym

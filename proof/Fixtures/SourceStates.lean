@@ -130,23 +130,24 @@ no references and no shared objects. -/
 def sourceParams (src : Source) (fis : List FnInfo) : SourceStateParams sourceStateSetting :=
   let rels : List (String × FnInfo × List Written) := fis.map fun fi => (fi.fn.name, fi, fnRelations fi)
   let relsOf := fun (f : SourceFn) => ((rels.lookup f.name).map (·.2)).getD []
-  { entry := fun f => (rels.lookup f.name).map fun (fi, ws) =>
-      { fn := fi.fn.name, params := fi.params.map fun (x, ty) => (x, ty, false), contract := contractOf fi ws, ctx := {} }
-    declared := fun name =>
-      if name == "std::process::exit_status" then
-        some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
-               resultTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"] }
-      else
-        (rels.lookup name).bind fun (fi, ws) =>
-          match fi.results with
-          | [(_, ty)] => some { params := fi.fn.params, contract := contractOf fi ws, resultTy := ty }
-          | _ => none
-    litTy := litTy
-    exprTy := fun f pos e =>
-      (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e
-    refOf := fun _ => none
-    stateOf := fun _ => none
-    headerInvariants := fun f q => headerInvs (relsOf f) q
+  let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
+    ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, false)), contract := contractOf fi ws,
+       ctx := {} } : EntrySig sourceStateSetting)
+  let exitStatus : DeclaredFn sourceStateSetting :=
+    { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
+      resultTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"] }
+  let declared := fun (name : String) =>
+    if name == "std::process::exit_status" then some exitStatus
+    else
+      (rels.lookup name).bind fun (fi, ws) =>
+        match fi.results with
+        | [(_, ty)] => some ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty } : DeclaredFn sourceStateSetting)
+        | _ => none
+  { entry, declared, litTy,
+    exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e,
+    refOf := fun _ => none,
+    stateOf := fun _ => none,
+    headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/

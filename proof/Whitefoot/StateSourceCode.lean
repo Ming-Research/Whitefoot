@@ -77,7 +77,7 @@ structure SrcCode (σ : StateSetting) where
   order : List SPt
   arrivals : List ((SourcePt × SourcePt) × List Arrive)
   joins : List (SourcePt × String) := []
-  preds : List (SourcePt × List SourcePt) := []
+  predecessors : List (SourcePt × List SourcePt) := []
 
 /-- How arrivals over the edges from one point to another set the
 valuation. -/
@@ -91,7 +91,7 @@ def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : Option 
 /-- A machine point's predecessors: the sources of the edges that reach it,
 a join's in its inputs' order. -/
 def SrcCode.preds {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List SourcePt :=
-  (c.preds.lookup p).getD []
+  (c.predecessors.lookup p).getD []
 
 /-- The longest common prefix of positions. -/
 def commonPosPrefix : List SPos → SPos
@@ -304,7 +304,7 @@ def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
   let parts := src.fns.map (buildFn prm sp src)
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
-    joins := parts.flatMap (·.joins), preds := parts.flatMap (·.preds) }
+    joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
