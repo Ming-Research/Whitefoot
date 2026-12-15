@@ -12,6 +12,7 @@ namespace Kernel.Modules.Fixtures.ScopeInputs
 open Kernel
 open Kernel.Modules
 open Kernel.Modules.Fixtures
+open Kernel.Modules.Reader (stdDir)
 
 def clean (p : Program) (l3 : L3Params := l3Fixture) : Bool :=
   let t := p.typed fixtureParams l3
@@ -39,7 +40,8 @@ def staleMain : DeclView :=
     calls := [{ callee := .func makePath [] [], site := cat 800 820 }] }
 
 def stale : Program :=
-  bundle staleMain [.decl { kind := .struct, name := "Bad", site := ⟨snapFile, 0, 5⟩,
+  bundle staleMain [.decl {
+    kind := .struct, name := "Bad", site := ⟨snapFile, 0, 5⟩,
     fields := [{ name := "items", ty := tyN "Paged" [tyP "u64"], site := ⟨snapFile, 7, 18⟩ }] }]
 
 #guard stale.unitModules.contains snap
@@ -55,7 +57,8 @@ def callMain : DeclView :=
 
 def direct : Program :=
   bundle callMain [.decl { kind := .struct, name := "Token", isPublic := true, site := ⟨snapFile, 0, 10⟩ },
-    .decl { kind := .func, name := "make", doc := true, isPublic := true, site := ⟨snapFile, 12, 40⟩,
+    .decl {
+      kind := .func, name := "make", doc := true, isPublic := true, site := ⟨snapFile, 12, 40⟩,
       header := { results := [{ name := "result", ty := tyN "Token" }], row := [.lit "pure"] } }]
 
 #guard !direct.unitModules.contains snap
@@ -74,13 +77,15 @@ def imported : Program :=
   moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
     (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := [
-       .decl { kind := .struct, name := "Parcel", isPublic := true, site := ⟨dataIface, 0, 14⟩,
+       .decl {
+         kind := .struct, name := "Parcel", isPublic := true, site := ⟨dataIface, 0, 14⟩,
          fields := [{ name := "size", ty := tyP "u8", site := ⟨dataIface, 15, 23⟩ }] },
        constIn dataIface true "item" (tyN "Parcel")
          [.construct (here "Parcel") [] none ["size"], .num 1 "u8"] 25] }),
      (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
        [pathAlias "item" false ["data", "item"] rootMain 2 3,
-        .decl { kind := .struct, name := "Parcel", site := ⟨rootMain, 10, 26⟩,
+        .decl {
+          kind := .struct, name := "Parcel", site := ⟨rootMain, 10, 26⟩,
           header := { generics := [{ name := "T" }] },
           fields := [{ name := "size", ty := tyN "T", site := ⟨rootMain, 27, 34⟩ }] },
         .decl reader] }),
