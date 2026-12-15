@@ -825,9 +825,9 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
 
 private theorem totalFromSecond (heap : Bool) (tag : Nat) (ps : Parts) :
     storedTotal (.agg heap tag ps) =
-      match ps.get? 1 with
-      | some (some (.int _ _ n)) => some n.toNat
-      | _ => none := by
+      match ps.get? 0, ps.get? 1 with
+      | some (some _), some (some (.int _ _ n)) => some n.toNat
+      | _, _ => none := by
   cases ps with
   | full x r =>
     cases r with
@@ -843,7 +843,8 @@ private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
     split at h <;> try contradiction
     split at h <;> try contradiction
     obtain ⟨ps', hs, rfl⟩ := WinFacts.map_some h
-    rw [totalFromSecond, totalFromSecond, WinFacts.get?_set?_ne _ _ _ _ 1 hs (by decide)]
+    rw [totalFromSecond, totalFromSecond, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide),
+      WinFacts.get?_set?_ne _ _ _ _ 1 hs (by decide)]
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by
