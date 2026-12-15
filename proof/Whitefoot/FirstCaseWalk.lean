@@ -73,18 +73,6 @@ def firstCaseLongest : Nat → Machine SourcePt → Option Nat
           | _, _ => none)
         (some 0)
 
-/-- Research probe, removed before review: the machines of the walk's tree. -/
-def firstCaseTreeSize : Nat → Machine SourcePt → Nat
-  | 0, _ => 0
-  | fuel + 1, m =>
-    (nextMachines firstCaseCode firstCaseEnv.unordered m).foldl
-      (fun acc m' => acc + firstCaseTreeSize fuel m') 1
-
--- Research probe, removed before review: fails on purpose to report the
--- longest execution and the size of the walk's tree.
-#eval show IO Unit from
-  throw (IO.userError s!"probe: longest {firstCaseLongest 80 (Machine.start firstCaseCode)}, tree {firstCaseTreeSize 60 (Machine.start firstCaseCode)}")
-
 -- Natively: the walk is true, and true with one step more than the longest
 -- execution takes and false with that many.
 #guard walk firstCaseCode firstCaseEnv.unordered firstCaseChecked firstCasePhase firstCaseEndsWell
