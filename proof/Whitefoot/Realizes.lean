@@ -915,6 +915,12 @@ EFF-1. -/
 def rowsOnRefParams (prog : Program Ty) : Bool :=
   prog.all fun b => b.row.all fun e => b.params.any fun (x, _, m) => x == e.path.param && m == .ref
 
+/-- The reference variables an event binds. -/
+def Ev.boundRefs : Ev Ty → List String
+  | .formRef r _ | .formRange r .. => [r]
+  | .selectRef _ _ bs => bs.map (·.1)
+  | _ => []
+
 /-- The bindings of a body's atomic statements. -/
 def Body.atomicBinders (b : Body Ty) : List String :=
   b.nodes.flatMap fun node => node.evs.filterMap fun
@@ -1300,12 +1306,6 @@ the range passed at a call (`argsMatch`). -/
 def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   locSelects tc val st act l ts base && l.boundedAt tc val st act
-
-/-- The reference variables an event binds. -/
-def Ev.boundRefs : Ev Ty → List String
-  | .formRef r _ | .formRange r .. => [r]
-  | .selectRef _ _ bs => bs.map (·.1)
-  | _ => []
 
 /-- The locations of the last of a node's events that binds reference
 variable `x`, in the state just after it. -/
