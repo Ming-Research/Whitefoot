@@ -22,25 +22,25 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.MemberSteps 
 
 /-! ## The case -/
 
-#guard !((machinesOf overlapCaseCode {}).all (overlapCasePremisesNode {}))
-#guard !((machinesOf overlapCaseCode overlapTaken).all (overlapCasePremisesNode overlapTaken))
-#guard !(!(machinesOf overlapCaseCode overlapTaken).all
-  (premisesAt overlapCaseCode overlapCaseCode.judges noPlaces overlapTaken ([], 0)))
+#guard (machinesOf overlapCaseCode {}).all (overlapCasePremisesNode {})
+#guard (machinesOf overlapCaseCode overlapTaken).all (overlapCasePremisesNode overlapTaken)
+#guard !(machinesOf overlapCaseCode overlapTaken).all
+  (premisesAt overlapCaseCode overlapCaseCode.judges noPlaces overlapTaken ([], 0))
 
 /-! ## The forms new for the case -/
 
 -- `rootChoosesAt`: a member of the outer site reaches the inner one.
-#guard !(!(machinesOf nestedAccumulation takeAll).all (rootChoosesAt nestedAccumulation ([], 0)))
+#guard !(machinesOf nestedAccumulation takeAll).all (rootChoosesAt nestedAccumulation ([], 0))
 -- `readsNoInput`: each member's row ends with a host call completing at once.
-#guard !(!(machinesOf twoHosts {}).all (readsNoInput twoHosts))
+#guard !(machinesOf twoHosts {}).all (readsNoInput twoHosts)
 -- `noCellsAt`: the site lists two cells.
-#guard !(!(machinesOf reduction takeAll).all (noCellsAt reduction))
+#guard !(machinesOf reduction takeAll).all (noCellsAt reduction)
 -- `soloRowsAt`: the first member's row is not defined, alone or not.
-#guard !(!(machinesOf stuckMember takeAll).all (soloRowsAt stuckMember takeAll.unordered))
+#guard !(machinesOf stuckMember takeAll).all (soloRowsAt stuckMember takeAll.unordered)
 -- `resourcesB`: the execution creates objects whose handles its bindings hold.
-#guard !(!(machinesOf closeInStatement {}).all resourcesB)
+#guard !(machinesOf closeInStatement {}).all resourcesB
 -- `ordersWithin`: the case's end is a host effect and an end.
-#guard !(!(machinesOf overlapCaseCode {}).all (ordersWithin 0 0 0))
+#guard !(machinesOf overlapCaseCode {}).all (ordersWithin 0 0 0)
 
 /-- A row that writes a copy's name: defined, and not defined once its
 operands are checked against the copies' names. -/
@@ -50,8 +50,8 @@ def writesCopy : Script := ⟨[[fun a => .write (copyPlace a 0) (.owned (u8 1)) 
 def writesOwn : Script := ⟨[[fun a => .write (v a "A") (.owned (u8 1)) (.finish (.ret none))]]⟩
 
 -- `copyNamesAt`
-#guard !(!copyNamesAt writesCopy (Machine.start writesCopy))
-#guard !(copyNamesAt writesOwn (Machine.start writesOwn))
+#guard !copyNamesAt writesCopy (Machine.start writesCopy)
+#guard copyNamesAt writesOwn (Machine.start writesOwn)
 
 /-- A machine with one more taken member of the case's site, `[7]`, that no
 strand runs. -/
@@ -60,9 +60,9 @@ def withLostMember (m : Machine SourcePt) : Machine SourcePt :=
 
 -- `doneOrInnerStepB`: at an end of the case, every member is done and no
 -- strand has a step; with a taken member no strand runs, neither holds.
-#guard !((machinesOf overlapCaseCode overlapTaken).any fun m =>
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
   m.ended.isSome && doneOrInnerStepB overlapCaseCode overlapTaken.unordered m &&
-    !doneOrInnerStepB overlapCaseCode overlapTaken.unordered (withLostMember m))
+    !doneOrInnerStepB overlapCaseCode overlapTaken.unordered (withLostMember m)
 
 /-! ## The forms made exact -/
 
@@ -77,8 +77,8 @@ def listedOnce : Store := { roots := [(.binding ([], 0) "r", .ref (at' ([], 1) "
 -- `localB` reads a binding as the store does, by its first entry: the
 -- reference listed second is not what `r` holds, so `A[0]` is not local.
 -- The earlier form read every entry and passed the first store.
-#guard !(!localB [listedTwice] ([], 0) [] (at' ([], 1) "A" 0))
-#guard !(localB [listedOnce] ([], 0) [] (at' ([], 1) "A" 0))
+#guard !localB [listedTwice] ([], 0) [] (at' ([], 1) "A" 0)
+#guard localB [listedOnce] ([], 0) [] (at' ([], 1) "A" 0)
 
 /-- A machine whose binding `h` holds the handle of object `([], 3)`. -/
 def holdsHandle : Machine Pt :=
@@ -86,8 +86,8 @@ def holdsHandle : Machine Pt :=
 
 -- `readFound`: a read marked to update its target gives no handle; the
 -- earlier form took every read with no claim.
-#guard !(readFound holdsHandle [] { kind := .read, place := v ([], 0) "h" } == [([], 3)])
-#guard !(readFound holdsHandle [] { kind := .read, place := v ([], 0) "h", updateTarget := true } == [])
+#guard readFound holdsHandle [] { kind := .read, place := v ([], 0) "h" } == [([], 3)]
+#guard readFound holdsHandle [] { kind := .read, place := v ([], 0) "h", updateTarget := true } == []
 
 /-- `launch n`'s site with view `sv` and the scripts' places. -/
 def siteChecksOf (sv : SiteView Path') (c : Script) : Bool :=
@@ -97,9 +97,9 @@ def siteChecksOf (sv : SiteView Path') (c : Script) : Bool :=
 -- `siteChecks` asks of every cell a use names, not only of the first few
 -- beyond the listed ones: a view that marks cell 4, at a site that lists
 -- none, accumulates a cell the code does not list.
-#guard !(!siteChecksOf (.run [{ accesses := [{ use := .markWrite 4 "1" true, place := none }] },
-  { accesses := [] }]) (launch 2))
-#guard !(siteChecksOf (.run [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]) (launch 2))
+#guard !siteChecksOf (.run [{ accesses := [{ use := .markWrite 4 "1" true, place := none }] },
+  { accesses := [] }]) (launch 2)
+#guard siteChecksOf (.run [{ accesses := [{ use := .read, place := none }] }, { accesses := [] }]) (launch 2)
 
 /-- `n` members at a site that lists the cell `C`, marked. -/
 def launchCell (n : Nat) : Script := ⟨[
@@ -115,7 +115,7 @@ def ninthMarks (q : String) : SiteView Path' :=
 
 -- `siteChecks` asks of every member of a run, not only of the first eight:
 -- the ninth marks `D` for the listed cell `C`.
-#guard !(!siteChecksOf (ninthMarks "D") (launchCell 9))
-#guard !(siteChecksOf (ninthMarks "C") (launchCell 9))
+#guard !siteChecksOf (ninthMarks "D") (launchCell 9)
+#guard siteChecksOf (ninthMarks "C") (launchCell 9)
 
 end PremiseFormsControls
