@@ -2067,8 +2067,10 @@ the case part 5b takes as a premise:
 | `resliced` | 5 | 0 |
 
 `ringCall` is `ringWithin` with a call between the formation of `y` and the
-assignment: 8 of its 16 pairs are at the call's resume node, where its frame
-waits while the callee writes through its own reference parameter. The other
+assignment: 8 of its 16 pairs are at the call's resume node, which its frame
+is at in four machines, two ordered pairs in each; the node runs once, so in
+the others the frame waits there while the callee writes through its own
+reference parameter (read from the count, not from the machines). The other
 ten programs, those of `OwnershipTesting.lean` with calls among them, reach
 no such reference variable, so no program here has a waiting frame whose
 suffix walks a storage the callee writes.
