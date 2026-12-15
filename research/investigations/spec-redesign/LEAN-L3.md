@@ -741,7 +741,8 @@ the `std` graph binds no package; an accepted program now gives it.
 **Witnesses against `InstancesFinite` as #505 merged it.**
 
 - (a) It did not require a bound unit. When `boundUnit p` fails,
-  `unitModules` is empty (`Declarations.lean` 687), so `Formed` and
+  `unitModules` is empty (`Modules.Program.unitModules` in
+  `Declarations.lean`), so `Formed` and
   `PassesFN6` hold vacuously and `Generated` is empty, since `ScopeOf`
   requires a unit module (`TypeProof/Dependencies.lean` 13). But a bundle's
   entry and its calls are found without the unit: `namedEntries` gives
@@ -801,12 +802,23 @@ fields alone, which never leave the unit.
 
 | Part | Statement | Its prover's premises | Bound unit | Estimate |
 | --- | --- | --- | --- | --- |
-| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `LookupByRoleOnly`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | taken: the module graphs formed | 1000 to 1500 lines |
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | `ExpandedArguments` | taken: an entry is reachable without it while `Generated` is empty | 800 to 1200 lines |
-| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Inventory.ofProgram` in `Declarations.lean`) | 400 to 700 lines |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+
+**The target of a prelude lookup (#1274).** With `("Some", .enumVariant)`
+in `prelExtra`, the old second disjunct of `LookupExtendsResolve` held
+even for a target `.decl (.decl m "Some") d` in a module the record
+cannot name. This is a witness to what the disjunct allowed. The actual
+`moduleCandidates` in `Names.lean` pairs each extra with
+`.prelude name .typeName`. The disjunct now requires that target, so a
+program declaration must come from resolution. Part 13a's
+`writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`
+follows each lookup at its own site, including in a binding or interface,
+without comparing roles.
 
 13f takes the finiteness of `Reachable`, of the inferred terms and of
 `Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
