@@ -308,10 +308,10 @@ def controlText : Control SourcePt → String
   | .scopeExit ends _ n => s!"scopeExit {reprStr ends} {reprStr n}"
   | .atomicBegin _ _ n => s!"atomicBegin {reprStr n}"
   | .atomicEnd n => s!"atomicEnd {reprStr n}"
-  | .host _ n => s!"host {reprStr n}"
-  | .hostNow _ n => s!"hostNow {reprStr n}"
+  | .tail e _ _ => s!"tail {reprStr e}"
+  | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ => "endExecution"
+  | .endExecution _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/

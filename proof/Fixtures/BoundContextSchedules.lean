@@ -213,7 +213,7 @@ def contention (hostWait : Bool) : Script := ⟨[
     startWith "s2" (1, 0) "s" none (0, 3),
     beginOn "s" unguarded (0, 4),
     storeEnd "s" 1 (if hostWait then (0, 5) else (0, 3)),
-    fun a => .finish (.host (v a "outcome") (0, 3)) ],
+    fun a => .finish (.host "wait" [] true (v a "outcome") [] (0, 3)) ],
   [ beginOn "s" unguarded (1, 1),
     storeEnd "s" 2 (1, 2),
     releaseHandle "s" (1, 3),
@@ -487,9 +487,19 @@ theorem final_of_isFinal {c : Script} {env : Env} {m : Machine Pt}
 
 /-! ## Repeated contention -/
 
-/-- Strand `[0]` begins its statement once, then the root alone steps. -/
+/-- The machines after each prefix of `sched`, as `trail` gives them, but a
+strand that waits on the host's outcome of its call has the host produce it
+first [HOST-2]: the production is a step of the host's, which no strand's
+step takes. -/
+def servedTrail (c : Script) (env : Env) (sched : List StrandId) : Option (List (Machine Pt)) :=
+  (List.range (sched.length + 1)).mapM fun k =>
+    (sched.take k).foldl (fun m s => m.bind fun x =>
+      stepBy c env ((stepAt c env x (.host s)).getD x) s) (some (Machine.start c))
+
+/-- Strand `[0]` begins its statement once, then the root alone steps, the
+host producing each outcome the root waits on. -/
 def contentionTrail (hostWait : Bool) : Option (List (Machine Pt)) :=
-  trail (contention hostWait) {} ([[], [], [], [0]] ++ List.replicate 40 [])
+  servedTrail (contention hostWait) {} ([[], [], [], [0]] ++ List.replicate 40 [])
 
 /-- A round of the root starts: it is at its statement's beginning, and B's
 statement has begun. -/
