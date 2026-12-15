@@ -6,7 +6,8 @@ import Fixtures.OverlapCase
 
 Part L12's statements that #918 (an overlap's results are the in-order ones)
 and #1031 (a taken member is never stuck) prove for every code each have a
-form in `ConcurrencyPremises.lean` and `ConcurrencyLemmas.lean` that decides
+form in `ConcurrencyPremises.lean` and `ConcurrencyLemmas.lean`, on the
+library's forms of the premises (`Whitefoot/PremiseForms.lean`), that decides
 it on any code. Each `#guard` here runs such a form on `overlapCaseCode`,
 the code of `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 with the site its judgment derives, and fails the build where the form is
@@ -23,7 +24,8 @@ own and no accumulated cell, so the forms of the statements about those
 decide nothing here; the first guards show it.
 `research/investigations/places-and-progress/OVERLAP-CASE.md` gives each
 statement of the two trees with whether the case reaches it and the form
-that decides it.
+that decides it; `Whitefoot/OverlapCasePremises.lean` proves the per-machine
+premises on the case, and `Fixtures/PremiseForms.lean` runs their forms.
 -/
 
 namespace OverlapCaseTrees
@@ -35,8 +37,9 @@ open Kernel Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounter
 view's place stands for. -/
 def sitesFor (c : SiteCode) : SitesOf SitePlace := { view := c.views, place := sitePlace? }
 
-/-- The case's sites. -/
-def caseSites : SitesOf SitePlace := sitesFor overlapCaseCode
+/-- The case's sites, those its premises are proved with
+(`Whitefoot/OverlapCasePremises.lean`). -/
+def caseSites : SitesOf SitePlace := overlapCaseSitesOf
 
 /-- Orders that name the case's one host effect, the end of the execution,
 under the choice `taken` at every site. -/
