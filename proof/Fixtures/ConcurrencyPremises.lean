@@ -2,7 +2,7 @@ import Fixtures.Concurrency
 import Fixtures.Determinism
 
 /-!
-# The premises of part L12's statements, decided on the scripts
+# The premises of part L12's statements, decided on any code
 
 `Whitefoot/Concurrency.lean` states each premise another part gives of the
 execution at hand: of its trace, or of a machine it passes through and the
@@ -19,7 +19,10 @@ that takes every site: a premise of the machine at hand on every final
 an execution passes through (`passed`), and `OrdersCover` under orders that
 name effects. A premise no accurate script meets, at a final or in the middle
 of an execution, fails the build. `ConcurrencyCounterexamples.lean` shows each
-form false on the instance it answers.
+form false on the instance it answers. The forms read any code whose points
+have an equality and views over any place type (`SitesOf`);
+`Fixtures/OverlapCaseTrees.lean` runs them on the first case of automatic
+overlap, whose views name places of the source.
 -/
 
 namespace Probe.ConcurrencyPremises

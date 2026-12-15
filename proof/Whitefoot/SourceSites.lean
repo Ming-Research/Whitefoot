@@ -489,6 +489,13 @@ activation reaches: the binding of that activation it names. -/
 def siteDenotes : Denotes SitePlace := fun o _ _ q x =>
   o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r
 
+/-- `siteDenotes` as a function: the place a view's place stands for, if
+any (`sitePlace_eq_some_iff`). -/
+def sitePlace? (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
+  match o, q with
+  | [], ⟨.binding r, []⟩ => some (Place.binding ([], 0) r)
+  | _, _ => none
+
 /-! ## The code with sites and the code without -/
 
 section Bridge

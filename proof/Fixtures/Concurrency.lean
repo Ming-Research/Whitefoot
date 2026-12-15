@@ -9,7 +9,9 @@ choice that takes its sites, through every interleaving of its strands
 judgment of `Permission.lean` gives another outcome. The judgments read
 views over constant paths (`Path'`), with a derivation that proves two
 paths disjoint exactly when neither is a prefix of the other (`pathJudges`),
-which is sound for such paths.
+which is sound for such paths. `explore` and the tests of its results read
+any code whose points have an equality; `Fixtures/OverlapCaseTrees.lean` runs
+them on the first case of automatic overlap too.
 -/
 
 namespace Probe.Concurrency

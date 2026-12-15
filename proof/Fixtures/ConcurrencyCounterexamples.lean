@@ -10,7 +10,9 @@ gives of it: a corrected premise's form (`ConcurrencyPremises.lean`) is false
 on it, or the corrected conclusion holds. Each `#guard` fails the build when
 the machine gives another outcome.
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md` names the statement
-each instance bears on and the correction.
+each instance bears on and the correction. The forms defined here
+(`afterSteps`, `afterIncompleteB`) read any code whose points have an
+equality.
 -/
 
 namespace Probe.ConcurrencyCounterexamples

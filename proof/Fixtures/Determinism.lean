@@ -19,7 +19,9 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 change of the machine that breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
-library it tests.
+library it tests. The tests read any code whose points have an equality;
+`Fixtures/OverlapCaseTrees.lean` runs them on the first case of automatic
+overlap too.
 -/
 
 namespace Probe.Determinism
