@@ -213,14 +213,6 @@ def ApplicationChecks (sc : NameScope) : Prop :=
       (¬ (Construction sc s id xs ∧ a = .nominal id xs) ∧
         (Cites errors s "FN-2" 1 ∨ ∃ site, NominalAt sc s site id xs ∧ Cites errors site "FN-2" 1))
 
-/-- A bundle selects the standard library modules its records name
-[MOD-10, PROG-2]. Every function that a written use of a unit
-declaration names, by a call, a function argument at any depth or a
-binding's entry, is declared in a selected module. -/
-def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  ∀ r sc, ScopeOf pr l3 p r sc → ∀ s a n name xs, Use sc s a →
-    Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
-
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
     ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args))
@@ -267,6 +259,11 @@ inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop wher
 
 def Arc (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) (x y : DeclRef) : Prop :=
   ∃ e, DependencyIn pr l3 p [m] e ∧ e.src = x ∧ e.dst = y
+
+/-- A written arc of the unit: a declaration of a unit module whose written
+use names another declaration of a unit module. -/
+def WrittenArc (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
+  ∃ sc s args, ScopeOf pr l3 p x sc ∧ Written sc s y args ∧ ∃ sc', ScopeOf pr l3 p y sc'
 
 def Invalid (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency) (k : Nat) : Prop :=
   DependencyIn pr l3 p [e.scope.m] e ∧ Walk (Arc pr l3 p e.scope.m) e.dst e.src ∧
@@ -390,6 +387,28 @@ def constantSources (sc : NameScope) : List (Site × NameScope) :=
         (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
       | _ => none
 
+/-- The applications in the type of a constant a declaration reads,
+expanded in the constant's own record. -/
+def ConstantItem (sc : NameScope) (a : Argument) : Prop :=
+  ∃ s source, (s, source) ∈ constantSources sc ∧ ItemAt source none source.d.site source.d.constTy a
+
+/-- The applications in a function's signature, read at its declaration:
+its members' and its parameters', results' and function parameters'
+types. -/
+def SignatureItem (sc : NameScope) (a : Argument) : Prop :=
+  MemberUse sc sc.d.site a ∨
+    ∃ w ∈ (sc.d.header.params ++ sc.d.header.results).map (·.ty) ++ formalTypes sc.d,
+      ItemAt sc none sc.d.site w a
+
+/-- A bundle selects the standard library modules its records name
+[MOD-10, PROG-2]. Every function that a written use of a unit
+declaration names, by a call, a function argument at any depth or a
+binding's entry, or that the type of a constant it reads names, is
+declared in a selected module. -/
+def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ r sc, ScopeOf pr l3 p r sc → ∀ a n name xs, ((∃ s, Use sc s a) ∨ ConstantItem sc a) →
+    Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
+
 /-- Types supplied by other records. Expand the written term before
 projecting any Ty. A constant is closed, whereas a function boundary
 uses the callee's entire actual vector, including function bindings. -/
@@ -440,6 +459,16 @@ inductive Generated (pr : Params) (l3 : L3Params) (p : Program) : Argument → P
       Generated pr l3 p (.nominal (.program m n) xs) →
       Use sc s a → substitute xs a = some b → Generated pr l3 p b
   | part (a b) : Generated pr l3 p a → Subterm a b → Generated pr l3 p b
+
+/-- The terms the nominals of the unit generate through their fields
+alone: `Generated`'s nominal, field and part rules. -/
+inductive FieldGenerated (pr : Params) (l3 : L3Params) (p : Program) : Argument → Prop where
+  | nominal (m n sc) : ScopeOf pr l3 p (.decl m n) sc → (sc.d.kind = .struct ∨ sc.d.kind = .enum) →
+      FieldGenerated pr l3 p (.nominal (.program m n) ((positions (header sc)).map fun x => .formal x.kind x.index))
+  | field (m n sc xs s a b) : ScopeOf pr l3 p (.decl m n) sc →
+      FieldGenerated pr l3 p (.nominal (.program m n) xs) →
+      Use sc s a → substitute xs a = some b → FieldGenerated pr l3 p b
+  | part (a b) : FieldGenerated pr l3 p a → Subterm a b → FieldGenerated pr l3 p b
 
 def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   FiniteSet (Generated pr l3 p) ∧ ∀ r, Entry pr l3 p r → FiniteSet (Reachable pr l3 p r) ∧
