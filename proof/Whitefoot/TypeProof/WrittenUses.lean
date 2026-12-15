@@ -110,14 +110,14 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     rw [ih₁ left, ih₂ right]
   | const _ _ _ _ _ hc =>
     cases headExpansion other with
-    | const _ hc' =>
+    | const _ _ hc' =>
       cases hc.symm.trans hc'; rfl
-    | atom _ _ _ ht _ _ =>
+    | atom _ _ _ _ ht _ _ =>
       exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
   | atom _ _ _ _ _ _ hn ht ha hp =>
     cases headExpansion other with
     | const => exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
-    | atom _ _ _ ht' _ hp' =>
+    | atom _ _ _ _ ht' _ hp' =>
       cases ht.symm.trans ht'
       rw [Option.some.inj ((atom_readback ha hp).symm.trans (atom_readback ha hp'))]
     | nominal _ _ _ _ _ _ _ _ _ _ ht' _ =>
@@ -129,56 +129,56 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
       cases (hn _ _ _ rfl).symm.trans hg
   | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
     cases headExpansion other with
-    | atom _ _ _ ht' ha _ =>
+    | atom _ _ _ _ ht' ha _ =>
       exact (ha _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
-    | nominal _ _ _ _ _ _ hw' ht' hx =>
+    | nominal _ _ _ _ _ _ _ _ _ hw' ht' hx =>
       cases hw.symm.trans hw'
       cases ht.symm.trans ht'
       rw [ih hx]
-    | binding _ _ _ _ _ _ _ hg _ _ _ _ =>
+    | binding _ _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases hn.symm.trans hg
-    | group _ _ _ _ _ hg _ _ =>
+    | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases hn.symm.trans hg
   | formal _ _ _ _ _ hj =>
     cases headExpansion other with
-    | atom _ _ _ ht _ _ =>
+    | atom _ _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ hj' =>
+    | formal _ _ hj' =>
       cases hj.symm.trans hj'; rfl
-    | function _ _ _ hn _ _ _ =>
+    | function _ _ _ _ _ _ hn _ _ _ =>
       cases hj.symm.trans hn
   | function _ _ _ _ _ _ _ _ _ hn hr hw _ ih =>
     cases headExpansion other with
-    | atom _ _ _ ht _ _ =>
+    | atom _ _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal _ hj =>
+    | formal _ _ hj =>
       cases hn.symm.trans hj
-    | function _ _ _ _ hr' hw' hx =>
+    | function _ _ _ _ _ _ _ hr' hw' hx =>
       cases hr.symm.trans hr'
       cases hw.symm.trans hw'
       rw [ih hx]
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hg hb hw _ _ _ _ _ ih₁ ih₂ =>
     cases headExpansion other with
-    | atom _ _ hn _ _ _ =>
+    | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
-    | binding _ _ _ _ _ _ _ hg' hb' hw' hx he =>
+    | binding _ _ _ _ _ _ _ _ hg' hb' hw' hx he =>
       cases hg.symm.trans hg'
       cases hb.symm.trans hb'
       cases hw.symm.trans hw'
       rw [ih₁ hx, ih₂ he]
-    | group _ _ _ _ _ hg' _ _ =>
+    | group _ _ _ _ _ _ _ _ hg' _ _ =>
       cases hg.symm.trans hg'
   | group _ _ _ _ _ _ _ _ _ _ _ hg hw hi =>
     cases headExpansion other with
-    | atom _ _ hn _ _ _ =>
+    | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
-    | binding _ _ _ _ _ _ _ hg' _ _ _ _ =>
+    | binding _ _ _ _ _ _ _ _ hg' _ _ _ _ =>
       cases hg.symm.trans hg'
-    | group _ _ _ _ _ hg' hw' hi' =>
+    | group _ _ _ _ _ _ _ _ hg' hw' hi' =>
       cases hg.symm.trans hg'
       cases hw.symm.trans hw'
       cases hi.symm.trans hi'
