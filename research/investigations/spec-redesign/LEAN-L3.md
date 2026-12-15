@@ -1082,6 +1082,93 @@ passed the following additional guards in the same file.
   [walk comparison](#a-path-a-row-and-an-instance) covers the separate
   problem of the bound on returning paths.
 
+**A signature without a body.** At `1e52908f8`,
+[`proof` run 49675535925](https://github.com/Ming-Research/Whitefoot/actions/runs/49675535925)
+passed the guards for `usesMaker`. A public function with a const
+parameter `n: u64` returns `Slots<u8, n - 1>`. Its definition is pending.
+Main binds the call's result. At 0 the run visits the function with that
+argument and reports nothing. The type in main retains `0 - 1` even under
+`AtInstance`. Applying `constQuestions` to the declaration itself gives
+CONST-1. At 1 the same judgment gives no fault and main has capacity 0.
+The whole program at 0 is rejected by MOD-8.
+
+`EntrySuccess` in `TypeProof/Sources.lean` reads the instance reports.
+`entryConditions` in `Modules/Composition.lean` lists pending declarations
+separately. `chapter6InstanceCheck` returns no errors when `definitionOf`
+finds no body, and `CheckedAt` in `TypeProof/Execution.lean` explicitly
+requires that result. `Inferred.signature` can lead to a program
+nominal's check but `Slots` itself has no such request. Checking the
+available signature at the instance would preserve the separate MOD-8
+requirement and the ability to check a module against an interface alone.
+
+**Proposed proof boundaries.** The estimate in the typing study counted
+two decisions. The statements leave these implications to prove.
+
+* Read the actual judgments on a reachable key. Relate the number of type
+  binders to the header's type positions and apply the last clause of
+  `EncodingFaithful` using `ViewOf` and `Declarations`. Keep the scope of
+  the declaration when moving between source and typed records. Prove
+  this locally. Using an entry coverage theorem that itself takes
+  `TypedViewSources` would be circular.
+* Check the places that the type of an owned intermediate gives to its
+  parts after substitution, including at the entry's empty argument
+  list. Keep the actual positions of parameters, bindings, results and
+  moves. With `PlacementDecides`, the absence of a refusal gives
+  `PlacementHolds` at each such position. For the existential at an
+  intermediate, combine admission of the outer row at some place with
+  the actual first steps of `PlaceReach`. A run admits no place. TYPE-8
+  checks written types. The operation and PRE-1 inputs must supply
+  scoped applications that preserve absence of runs and literal const
+  arguments when valid inputs are substituted. Keep placement and cycle
+  conclusions out of this condition. Filtering out intermediate results
+  would lose MOD-17's release roots.
+* Trace a const argument from its written position, including a forwarded
+  group, to the substitution in which it is evaluated. Use
+  `ConstArgumentSources` for coverage, CONST-2 for the value of a name
+  and `constQuestions` for the symbolic case. `WrittenReports` alone says
+  what happens on an error, and `ConstArgInRange` assumes the evaluator
+  returned a result. Both leave the case of no result open. Propagate
+  literal values along calls and nominal requests, including the field
+  case of `Requested.nested`. Then follow the sources of the values
+  enumerated by `ValueType`. `ScopeTypes` supplies scope and application.
+* Relate each elaborated program field to a written `Use` at its field
+  site. `ExpandedArguments` commutes projection with substitution.
+  Maintain a witness for every program nominal in the type and its
+  arguments. For a root these are `Needed` by `ViewOf`. In a substituted
+  field, a program nominal is inherited through an argument or supplied
+  by the field use. Apply the request's `nominalFaults` and retain the
+  witnesses for the next step. Induction on `Reach` gives the literal,
+  closed, applied and run-free conditions throughout layout descent,
+  including the initial type by reflexivity.
+* The same field argument works with `FieldGenerated` in place of
+  `Needed` for a nominal's open instance. Its formal vector is a seed.
+  `GeneratedFinite` (13c) gives finitely many such terms without a
+  call-target premise. Use the full vector to follow written uses and
+  project only for the type. Do not invert the erased instance key.
+  `PartTypesFromFields` (13e) as stated takes a concrete root and cannot
+  be applied to an open instance.
+
+The proposed cycle argument is structural induction on an applied
+type. A reachable cycle supplies an infinite walk by repeating the
+returning segment. For a program nominal, lift the walk to the open
+instance by commuting nonparameter layout steps with substitution.
+If the lifted walk reaches a parameter of the start, its actual argument
+has an infinite suffix, excluded by the induction hypothesis. A
+parameter of an intervening declaration can be traversed, as in the
+`P<G<T>>` control.
+
+An infinite walk unable to exit must visit infinitely many program
+nominals counting repetitions. In `Types.lean` and `Layout.lean`, fixed
+pairs terminate descent, a repeated element or the payload of `Option`
+or `Result` selects an argument, and the other fixed fields lead to
+acyclic fixed types. These cases also handle a nonprogram start. Some
+projected program instance therefore repeats by 13c. A shortest return
+between equal types has no internal repetition and supplies a
+`layoutCycles` witness at its length. This gives a cycle **below** the
+open instance. `LayoutCyclesBelow` must then yield a module fault,
+excluded by the module verdicts. The diagnostic and the walk that finds
+the cycle belong to #1064.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
