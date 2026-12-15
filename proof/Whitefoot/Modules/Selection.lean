@@ -2,6 +2,25 @@ import Whitefoot.Modules.Graph
 
 /-! # Package and row closure of a successfully formed graph -/
 
+namespace Kernel.Modules
+
+theorem modId_eq_of_beq {a b : ModId} (h : (a == b) = true) : a = b := by
+  rcases a with ⟨p1, q1⟩
+  rcases b with ⟨p2, q2⟩
+  have h2 : (p1 == p2 && q1 == q2) = true := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  rw [h2.1, h2.2]
+
+theorem modId_beq_refl (a : ModId) : (a == a) = true := by
+  rcases a with ⟨p1, q1⟩
+  exact (show (p1 == p1 && q1 == q1) = true by simp)
+
+instance : LawfulBEq ModId where
+  eq_of_beq h := modId_eq_of_beq h
+  rfl := modId_beq_refl _
+
+end Kernel.Modules
+
 namespace Kernel.Modules.Selection
 
 variable {p : Program} {w : Walk} {d : DirId}
@@ -498,5 +517,183 @@ theorem std_closed {r : Row} {a : Path × Site} (hg : graphFormation p p.stdRoot
       simp [Program.boundPackage, hb rfl] at h
     · contradiction
   exact ⟨hp, (scan_deps valid seeds hr hm ha hp).2.resolve_left (by simp)⟩
+
+/-! ## From graph edges to bound units -/
+
+private theorem std_only (h : graphFormation p p.stdRoot = .ok w) : w.order = [p.stdRoot] := by
+  have hb := (graph_ok h).2.1 rfl
+  unfold graphFormation at h
+  obtain ⟨v, hv, he⟩ := bind_ok h
+  dsimp only at he
+  split at he
+  · contradiction
+  change Formed.ok v = Formed.ok w at he
+  cases he
+  unfold walk at hv
+  obtain ⟨f, hf, hl⟩ := bind_ok hv
+  unfold openGraph at hf
+  split at hf
+  · contradiction
+  next g hg =>
+    split at hf
+    · contradiction
+    · cases hf
+      simp only [Program.graphAt, hg, Option.getD_some] at hb
+      rw [hb] at hl
+      cases e : walkFuel p <;> simp [e, walkLoop] at hl
+      subst v
+      rfl
+
+private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
+    (hn : n ∈ p.deps m) :
+    ∃ r ∈ (p.graphAt m.pkg).rows, r.path.comps = m.path ∧
+      ∃ a ∈ r.deps, p.pathModule m.pkg a.1 = some n := by
+  simp only [Program.deps, hb, Bool.false_eq_true, ↓reduceIte] at hn
+  split at hn
+  · contradiction
+  next r hr =>
+    have he := List.find?_some hr
+    simp only [Bool.and_eq_true, beq_iff_eq] at he
+    exact ⟨r, List.mem_of_find?_eq_some hr, he.2, List.mem_filterMap.mp hn⟩
+
+def stdList (p : Program) (seeds : Paths) : List ModId :=
+  (stdClose p seeds).map fun c => ⟨p.stdRoot, c⟩
+
+private theorem std_dep {m n : ModId} (hs : ∃ z, stdFormation p (stdList p seeds) = .ok z)
+    (hm : m ∈ stdList p seeds) (hb : p.isBundleModule m = false)
+    (hn : n ∈ p.deps m) : n ∈ stdList p seeds := by
+  obtain ⟨z, hz⟩ := hs
+  unfold stdFormation at hz
+  split at hz
+  next he =>
+    have empty := List.isEmpty_iff.mp he
+    rw [empty] at hm
+    contradiction
+  obtain ⟨v, hv, _⟩ := bind_ok hz
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hm
+  obtain ⟨r, hr, hrp, a, ha, hn⟩ := listed_dep hb hn
+  have hmem : r.path.comps ∈ stdClose p seeds := hrp.symm ▸ hc
+  obtain ⟨hp, hdep⟩ := std_closed hv hr hmem ha
+  simp only [Program.pathModule, hp, Program.rootPackage, Option.map_some, Option.some.injEq] at hn
+  exact List.mem_map.mpr ⟨_, hdep, hn⟩
+
+def ownList (p : Program) (w : Walk) : List ModId :=
+  w.order.flatMap fun d => (registeredIn (p.graphAt d)).map fun c => ⟨d, c⟩
+
+def listed (p : Program) (w : Walk) : Paths :=
+  w.order.flatMap fun d => (p.graphAt d).rows.flatMap fun r =>
+    r.deps.filterMap fun q => if q.1.root == .std then some q.1.comps else none
+
+def libraries (p : Program) (root : DirId) (w : Walk) : List ModId :=
+  if root == p.stdRoot then [] else stdList p (listed p w)
+
+private theorem own_dep {m n : ModId} {root : DirId} (hg : graphFormation p root = .ok w)
+    (hb : p.isBundleModule m = false) (hm : m ∈ ownList p w) (hn : n ∈ p.deps m) :
+    n ∈ ownList p w ++ libraries p root w := by
+  obtain ⟨_, _, rows, binds⟩ := graph_ok hg
+  obtain ⟨d, hd, hm⟩ := List.mem_flatMap.mp hm
+  obtain ⟨c, _, rfl⟩ := List.mem_map.mp hm
+  obtain ⟨r, hr, _, a, ha, he⟩ := listed_dep hb hn
+  have edge := (rows_ok (rows d hd)).edge hr ha
+  change Edge p w d ([] ++ registeredIn (p.graphAt d)) a.1 at edge
+  change p.pathModule d a.1 = some n at he
+  simp only [List.nil_append, Edge] at edge
+  unfold Program.pathModule at he
+  cases e : a.1.root with
+  | pkg =>
+    simp only [e, Program.rootPackage, Option.map_some, Option.some.injEq] at he
+    simp only [e] at edge
+    exact List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨d, hd, List.mem_map.mpr ⟨_, edge, he⟩⟩))
+  | std =>
+    simp only [e, Program.rootPackage, Option.map_some, Option.some.injEq] at he
+    simp only [e] at edge
+    have hrn : root ≠ p.stdRoot := by
+      intro eq
+      subst root
+      rw [std_only hg] at hd
+      exact edge.1 (List.mem_singleton.mp hd)
+    have seed : a.1.comps ∈ listed p w :=
+      List.mem_flatMap.mpr ⟨d, hd, List.mem_flatMap.mpr ⟨r, hr,
+        List.mem_filterMap.mpr ⟨a, ha, by simp [e, show (Root.std == Root.std) = true from rfl]⟩⟩⟩
+    apply List.mem_append.mpr
+    right
+    simp only [libraries, beq_iff_eq, hrn, ↓reduceIte]
+    have mem : a.1.comps ∈ stdClose p (listed p w) :=
+      seed_selected (rs := (p.graphAt p.stdRoot).rows) seed edge.2
+    exact List.mem_map.mpr ⟨_, mem, he⟩
+  | ident name =>
+    simp only [e] at edge
+    obtain ⟨t, ht, hc⟩ := edge
+    obtain ⟨hbound, horder⟩ := binds d name t ht
+    simp only [e, Program.rootPackage, hbound, Option.map_some, Option.some.injEq] at he
+    exact List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨t, horder, List.mem_map.mpr ⟨_, hc, he⟩⟩))
+  | here => simp [e, Program.rootPackage] at he
+
+/-- A module a record actually names and may name belongs to the unit.
+Only the bundle's own module needs the written occurrence as evidence. -/
+theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
+    (hm : m ∈ u.modules) (hn : p.mayName m n = true)
+    (written : p.isBundleModule m = true → ∃ f ∈ p.recordsOf m, n ∈ recordModules p m f) :
+    n ∈ u.modules := by
+  simp only [Program.mayName, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at hn
+  rcases hn with rfl | hn
+  · exact hm
+  unfold boundUnit at hu
+  cases hmain : p.main with
+  | bundle files =>
+    simp only [hmain] at hu
+    obtain ⟨rs, hrs, hu⟩ := bind_ok hu
+    obtain ⟨z, hs, hu⟩ := bind_ok hu
+    obtain ⟨recs, _, hu⟩ := bind_ok hu
+    change Formed.ok _ = Formed.ok u at hu
+    cases hu
+    change m ∈ (⟨[], []⟩ : ModId) :: stdList p (bundleSeeds p rs) at hm
+    change n ∈ (⟨[], []⟩ : ModId) :: stdList p (bundleSeeds p rs)
+    by_cases hb : p.isBundleModule m = true
+    · obtain ⟨f, hf, hrec⟩ := written hb
+      simp only [Program.isBundleModule, hmain, beq_iff_eq] at hb
+      subst m
+      have bm : p.isBundleModule ⟨[], []⟩ = true := by simp [Program.isBundleModule, hmain]
+      simp only [moduleRecords, bm, ↓reduceIte] at hrs
+      split at hrs
+      · contradiction
+      next xs hx =>
+        cases hrs
+        rw [hx] at hf
+        simp only [Program.deps, bm, ↓reduceIte] at hn
+        obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hn
+        have seed : c ∈ bundleSeeds p xs := List.mem_filterMap.mpr
+          ⟨_, List.mem_flatMap.mpr ⟨_, hf, hrec⟩, by simp⟩
+        simp only [Program.registered, hmain] at hc
+        split at hc
+        next eq =>
+          obtain rfl := List.mem_singleton.mp hc
+          simp [eq]
+        · exact List.mem_cons_of_mem _ (List.mem_map.mpr
+            ⟨c, seed_selected (rs := (p.graphAt p.stdRoot).rows) seed hc, rfl⟩)
+    · have mem := (List.mem_cons.mp hm).resolve_left (by
+        intro e; subst m; exact hb (by simp [Program.isBundleModule, hmain]))
+      exact List.mem_cons_of_mem _ (std_dep ⟨z, hs⟩ mem (by simpa using hb) hn)
+  | graph root =>
+    simp only [hmain] at hu
+    obtain ⟨v, hg, hu⟩ := bind_ok hu
+    obtain ⟨z, hs, hu⟩ := bind_ok hu
+    obtain ⟨recs, _, hu⟩ := bind_ok hu
+    change Formed.ok _ = Formed.ok u at hu
+    cases hu
+    change m ∈ ownList p v ++ libraries p root v at hm
+    change n ∈ ownList p v ++ libraries p root v
+    have hb : p.isBundleModule m = false := by simp [Program.isBundleModule, hmain]
+    rcases List.mem_append.mp hm with hm | hm
+    · exact own_dep hg hb hm hn
+    · apply List.mem_append.mpr
+      right
+      change stdFormation p (libraries p root v) = .ok z at hs
+      unfold libraries at hm hs ⊢
+      split at hm
+      next e => contradiction
+      next e =>
+        rw [if_neg e] at hs ⊢
+        exact std_dep ⟨z, hs⟩ hm hb hn
 
 end Kernel.Modules.Selection
