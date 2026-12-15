@@ -9,13 +9,9 @@ The lemmas the blocks of part L12's proofs exchange
 a closed `Prop` listed in `theorems.txt` with part L12, and the theorems that
 join them:
 
-- three frame statements: what a step writes (`FrameWrites`) and what it
-  changes of the records it does not own (`FrameRecords`), each proved whole
-  by one walk over every kind of step (`ConcurrencyProof/FrameStep.lean`),
-  and that a step is taken alike where what it reads agrees
-  (`FrameRepeats`), with a part for each class of a strand's step
-  (`stepClass`) and a theorem that gives the whole from its three parts,
-  which splits the class and not the step function;
+- the class of a strand's step (`stepClass`), and three frame statements,
+  each with a part for each class and a theorem that gives the whole from its
+  three parts, which splits the class and not the step function;
 - this part's invariants;
 - the exchange of two steps that do not depend on each other under the
   environment with every order open, that steps respect the equivalence it
@@ -46,8 +42,8 @@ variable {C P : Type}
 /-- The three classes of a strand's step: a row that goes on, calls,
 returns, makes or completes a host call, takes an input or ends the execution
 (`rows`); a step on an object, a scope's exit or a release it owes
-(`objects`); and an overlap site, a start or a join (`sites`). `FrameRepeats`
-has a part for each class, which one block proves. -/
+(`objects`); and an overlap site, a start or a join (`sites`). Each frame
+statement has a part for each class, which one block proves. -/
 inductive StepClass where
   | rows
   | objects
@@ -149,74 +145,22 @@ def InFootprint {P : Type} (m m' : Machine P) (q : Place) : Prop :=
     ∃ (act : ActId) (name : String), q.root = .binding act name ∧
       ¬ (act ∈ m.store.acts ↔ act ∈ m'.store.acts)
 
-/-- Whether an event writes or consumes a place that overlaps `q`. -/
-def Event.writesOver (q : Place) (e : Event) : Bool :=
-  match e.kind with
-  | .access a => a.writes && a.place.overlaps q
-  | _ => false
-
-/-- Whether place `q` is under the step's footprint, decided
-(`inFootprintB_iff`). -/
-def inFootprintB {P : Type} (m m' : Machine P) (q : Place) : Bool :=
-  (stepEvents m m').any (Event.writesOver q) ||
-    match q.root with
-    | .binding act _ => m.store.acts.contains act != m'.store.acts.contains act
-    | _ => false
-
-theorem Event.writesOver_iff {q : Place} {e : Event} :
-    e.writesOver q = true ↔ ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.overlaps q = true := by
-  unfold Event.writesOver
-  cases e.kind <;> simp
-
-theorem contains_bne_iff {l l' : List ActId} {x : ActId} :
-    (l.contains x != l'.contains x) = true ↔ ¬ (x ∈ l ↔ x ∈ l') := by
-  have e : ∀ k : List ActId, x ∈ k ↔ k.contains x = true := fun _ => List.contains_iff_mem.symm
-  rw [e l, e l']
-  cases l.contains x <;> cases l'.contains x <;> decide
-
-theorem inFootprintB_iff {P : Type} (m m' : Machine P) (q : Place) :
-    inFootprintB m m' q = true ↔ InFootprint m m' q := by
-  unfold inFootprintB InFootprint
-  rw [Bool.or_eq_true, List.any_eq_true]
-  apply or_congr
-  · constructor
-    · rintro ⟨e, he, hw⟩
-      exact ⟨e, he, Event.writesOver_iff.mp hw⟩
-    · rintro ⟨e, he, hw⟩
-      exact ⟨e, he, Event.writesOver_iff.mpr hw⟩
-  · cases hr : q.root with
-    | binding act name =>
-      show (m.store.acts.contains act != m'.store.acts.contains act) = true ↔ _
-      rw [contains_bne_iff]
-      constructor
-      · intro h
-        exact ⟨act, name, rfl, h⟩
-      · rintro ⟨act', name', he, h⟩
-        cases he
-        exact h
-    | _ =>
-      constructor
-      · intro h
-        cases h
-      · rintro ⟨_, _, he, _⟩
-        cases he
-
-/-- The frame of writes: from a machine an execution reaches, a strand's
-step changes what a place holds only where the place is under its footprint
-(`InFootprint`). -/
-def FrameWrites : Prop :=
+/-- The frame of writes, at the steps whose class `cls` admits: from a
+machine an execution reaches, a strand's step changes what a place holds only
+where the place is under its footprint (`InFootprint`). -/
+def FrameWritesFor (cls : StepClass → Prop) : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (q : Place),
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → cls (stepClass c m s) → stepBy c env m s = some m' →
     m'.store.get? q ≠ m.store.get? q → InFootprint m m' q
 
-/-- What a step changes of the records it does not own: from a machine an
-execution reaches, a strand's step changes no other strand's record but those
-it starts, which did not exist; no object's record but those its events name
+/-- What a step changes of the records it does not own, at the steps whose
+class `cls` admits: it changes no other strand's record but those it starts,
+which did not exist; no object's record but those its events name
 (`Event.objects`); no origin's counts but its strand's origin's; and it
 removes no member of an overlap site. -/
-def FrameRecords : Prop :=
+def FrameRecordsFor (cls : StepClass → Prop) : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId),
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → cls (stepClass c m s) → stepBy c env m s = some m' →
     (∀ t, t ≠ s → m'.strand? t ≠ m.strand? t →
       m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
     (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
@@ -299,6 +243,24 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
       (∀ e ∈ stepEvents m m', ∀ o ∈ e.objects, n'.obj? o = m'.obj? o) ∧
       ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
 
+/-- A step changes what a place holds only under its footprint. -/
+def FrameWrites : Prop := FrameWritesFor fun _ => True
+/-- `FrameWrites` at the steps of the class of rows; block F1's. -/
+def FrameWritesRows : Prop := FrameWritesFor (· = .rows)
+/-- `FrameWrites` at the steps of the class of objects; block F2's. -/
+def FrameWritesObjects : Prop := FrameWritesFor (· = .objects)
+/-- `FrameWrites` at the steps of the class of sites; block F3's. -/
+def FrameWritesSites : Prop := FrameWritesFor (· = .sites)
+
+/-- A step changes only its own records and those it starts or names. -/
+def FrameRecords : Prop := FrameRecordsFor fun _ => True
+/-- `FrameRecords` at the steps of the class of rows; block F1's. -/
+def FrameRecordsRows : Prop := FrameRecordsFor (· = .rows)
+/-- `FrameRecords` at the steps of the class of objects; block F2's. -/
+def FrameRecordsObjects : Prop := FrameRecordsFor (· = .objects)
+/-- `FrameRecords` at the steps of the class of sites; block F3's. -/
+def FrameRecordsSites : Prop := FrameRecordsFor (· = .sites)
+
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
 /-- `FrameRepeats` at the steps of the class of rows; block F1's. -/
@@ -307,6 +269,22 @@ def FrameRepeatsRows : Prop := FrameRepeatsFor (· = .rows)
 def FrameRepeatsObjects : Prop := FrameRepeatsFor (· = .objects)
 /-- `FrameRepeats` at the steps of the class of sites; block F3's. -/
 def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
+
+theorem frameWrites_of (h₁ : FrameWritesRows) (h₂ : FrameWritesObjects) (h₃ : FrameWritesSites) :
+    FrameWrites := by
+  intro C P _ c env m m' s q r _ h hq
+  cases hk : stepClass c m s with
+  | rows => exact h₁ C P c env m m' s q r hk h hq
+  | objects => exact h₂ C P c env m m' s q r hk h hq
+  | sites => exact h₃ C P c env m m' s q r hk h hq
+
+theorem frameRecords_of (h₁ : FrameRecordsRows) (h₂ : FrameRecordsObjects) (h₃ : FrameRecordsSites) :
+    FrameRecords := by
+  intro C P _ c env m m' s r _ h
+  cases hk : stepClass c m s with
+  | rows => exact h₁ C P c env m m' s r hk h
+  | objects => exact h₂ C P c env m m' s r hk h
+  | sites => exact h₃ C P c env m m' s r hk h
 
 theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
     FrameRepeats := by

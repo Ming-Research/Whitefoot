@@ -5,8 +5,8 @@ import Whitefoot.SyntaxProof.WorkedChars
 
 The kernel checks that every token of the worked example's derivation tree
 is shaped, satisfies a terminal predicate and is legal in value, with the
-literal tables (`WorkedTables.lean`); `LiteralRecord.lean` reads the check
-with the model's tables (`good_tok`).
+literal tables (`WorkedTables.lean`); `WorkedToks.lean` reads the check
+with the model's tables.
 -/
 
 namespace Kernel

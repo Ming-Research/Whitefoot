@@ -65,11 +65,10 @@ the node's context and the analysis's state on entry to it (`nodeAt?`). -/
 theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    {before : Nat → Option Store}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    (h : stepRealizes tc val prog nodeOf pr fn j st act (.ok store evs ctl) = true) :
     ∃ c st0 node, nodeAt? tc prog pr fn j = some (c, st0, node) ∧
       stepActs c fn prog nodeOf val st act st0 node store evs ctl = true ∧
-      stepLeaves c prog val st act before st0 node store evs ctl = true := by
+      stepLeaves c prog val st act st0 node store evs ctl = true := by
   unfold stepRealizes at h
   cases hn : nodeAt? tc prog pr fn j with
   | none => rw [hn] at h; simp at h
@@ -84,8 +83,7 @@ ends with. -/
 theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    {before : Nat → Option Store}
-    (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
+    (h : stepRealizes tc val prog nodeOf pr fn j st act (.ok store evs ctl) = true) :
     ctl.realizable = true := by
   obtain ⟨c, st0, node, _, hacts, _⟩ := stepRealizes_ok h
   unfold stepActs at hacts
@@ -98,7 +96,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
@@ -495,14 +493,42 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
+/-- Every recorded binding passed the location check on a prefix of this
+node. Transfer copies still use the accesses of the entire row. -/
+theorem refBindsMatch_record {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {r : Root} {ts : List Place} {base : Option Place}
+    (h : refBindsMatch c val st act st0 evs rows = true) (hm : RowEvent.refBind r ts base ∈ rows) :
+    ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true := by
+  suffices ∀ (xs : List RowEvent) (pending : List PendingRef),
+      refWritesMatch c val st act st0 evs (RowEvent.accesses rows) pending xs = true →
+      RowEvent.refBind r ts base ∈ xs →
+      ∃ n, refBindMatches c val st act st0 (evs.take n) (RowEvent.accesses rows) r ts base = true by
+    unfold refBindsMatch at h
+    exact this rows _ h hm
+  intro xs
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    intro pending ok mem
+    cases x with
+    | access => exact ih pending ok (by simpa using mem)
+    | refBind =>
+      simp only [refWritesMatch] at ok
+      split at ok
+      · contradiction
+      · obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp ok
+        rcases List.mem_cons.mp mem with eq | later
+        · cases eq
+          exact ⟨_, here⟩
+        · exact ih _ rest later
+
 /-- The parts of what a step leaves (`stepLeaves`), each by its clause. -/
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    {before : Nat → Option Store}
-    (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
-    refBindsMatch c val st store act st0 node.evs evs (nodeCaptures c val act before st0 node.evs) = true ∧
-      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true ∧
-      callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
+    (h : stepLeaves c prog val st act st0 node store evs ctl = true) :
+    refBindsMatch c val st act st0 node.evs evs = true ∧ boundRefsHeld c val st act st0 node.evs store = true ∧
+      callArgsMatch c prog val st store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
       tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
@@ -510,45 +536,6 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
-
-/-- Each binding record of a successful match came from a source
-formation in this row or from a checked transfer. -/
-theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
-    {rows : List RowEvent} {r : Root} {ts : List Place} {base : Option Place}
-    (h : matchRefRecords tc val st act transfer bs rows = true)
-    (hm : RowEvent.refBind r ts base ∈ rows) :
-    (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
-      transfer r ts base = true := by
-  induction rows generalizing bs with
-  | nil => cases hm
-  | cons row rows ih =>
-    cases row with
-    | access a v =>
-      simp only [matchRefRecords] at h
-      exact ih h (by simpa using hm)
-    | refBind root targets q =>
-      cases bs with
-      | nil =>
-        simp only [matchRefRecords, Bool.and_eq_true] at h
-        rcases List.mem_cons.mp hm with he | he
-        · cases he; exact .inr h.1
-        · exact ih h.2 he
-      | cons b bs =>
-        rw [matchRefRecords] at h
-        split at h
-        · rename_i eq
-          obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp h
-          rcases List.mem_cons.mp hm with he | he
-          · cases he
-            exact .inl ⟨b, List.mem_cons_self, beq_iff_eq.mp eq, here⟩
-          · rcases ih rest he with ⟨x, hx, hw⟩ | ht
-            · exact .inl ⟨x, List.mem_cons_of_mem _ hx, hw⟩
-            · exact .inr ht
-        · obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.mp h
-          rcases List.mem_cons.mp hm with he | he
-          · cases he; exact .inr here
-          · exact ih rest he
 
 /-- The conjunct of `RealizesProgram` that keeps the captured symbols the
 frames' agreement reads (`CapturesKept`). -/
