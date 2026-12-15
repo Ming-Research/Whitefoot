@@ -73,6 +73,10 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
 
+### decision const-argument-sources-take-local-premises
+L3 proves const argument lookup and slot reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and checks each receiver against its declaration when the head lookups agree.
+- rejected: an agent proposed requiring complete expansion, well-formed groups, acyclic binding paths and lookup agreement throughout the program for all these conclusions; the architect rejected it for the owner, because a missing argument elsewhere would then prevent using even the guarantee that a failed name lookup is reported.
+
 ### decision l3-instance-finiteness-is-proved-in-parts
 L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
 - rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.
