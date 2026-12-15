@@ -2,6 +2,7 @@ import Whitefoot.OverlapCasePremisesWalk
 import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCaseResults
 import Whitefoot.OverlapCaseProof.Choice
+import Whitefoot.SourceRowsProof
 
 /-!
 # Part L12's per-machine premises on the first case of automatic overlap
@@ -17,9 +18,10 @@ carries them to every environment that chooses alike at the site, and the
 forms' soundness (`PremiseFormsProof.lean`) gives the premises.
 
 The premises the statements take of every point of the code, whatever the
-store (`StartArgsAreValues`, `CellsAccumulate`), are hypotheses here, as is
-an environment whose trusted base reports no exhaustion where a statement
-takes one. `OverlapCaseTrees.lean` applies the statements to the case.
+store (`StartArgsAreValues`, `CellsAccumulate`), hold of every code with
+sites from a source (`SourceRowsProof.lean`). An environment whose trusted
+base reports no exhaustion is a hypothesis where a statement takes one.
+`OverlapCaseTrees.lean` applies the statements to the case.
 -/
 
 namespace Kernel
@@ -98,21 +100,17 @@ def OverlapCaseOrdersCover : Prop :=
 
 /-- The premises of the member simulation hold at every machine an
 execution of the case's code reaches, under any environment whose trusted
-base reports no exhaustion, given that every start passes only values
-(`MemberFacts`). -/
+base reports no exhaustion (`MemberFacts`). -/
 def OverlapCaseMemberFacts : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt),
-    StartArgsAreValues overlapCaseCode → NoExhaustion env →
+  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
     MemberFacts overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
 /-- The premises of the three pieces of the simulation hold at every machine
 an execution of the case's code reaches whose orders cover it, under any
-environment whose trusted base reports no exhaustion, given that every start
-passes only values and every site's cells accumulate (`TakenFaithful`). -/
+environment whose trusted base reports no exhaustion (`TakenFaithful`). -/
 def OverlapCaseTakenFaithful : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt),
-    StartArgsAreValues overlapCaseCode → CellsAccumulate overlapCaseCode T → NoExhaustion env →
+  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m →
     TakenFaithful overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
@@ -151,7 +149,7 @@ theorem overlapCaseOrdersCover : OverlapCaseOrdersCover := by
   exact ordersCover_of_ordersWithin (hw m (reaches_unordered hr)) (Nat.zero_le _) hh he
 
 theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
-  intro T env m hv hno hr
+  intro T env m hno hr
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
   have hsites := hw.sites T m
   rw [overlapCaseSitesOf_denotes] at hsites
@@ -159,7 +157,7 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     separation := overlapCaseSeparationSound
     obligations := overlapCaseObligationsSound env m
     permitted := overlapCasePermittedChoice env
-    values := hv
+    values := siteCode_startArgsAreValues overlapCaseCode
     inexhaustible := hno
     reached := hr
     faithful := overlapCaseStepsFaithful env m hr
@@ -169,12 +167,12 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     resources := hw.resources m }
 
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
-  intro T env m hv hacc hno hr hc
+  intro T env m hno hr hc
   exact {
     sound := overlapCaseSeparationSound
     permitted := overlapCasePermittedChoice env
-    startValues := hv
-    accumulate := hacc
+    startValues := siteCode_startArgsAreValues overlapCaseCode
+    accumulate := siteCode_cellsAccumulate overlapCaseCode T
     noExhaustion := hno
     reached := hr
     faithful := overlapCaseStepsFaithful env m hr
