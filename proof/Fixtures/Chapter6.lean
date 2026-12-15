@@ -1480,6 +1480,27 @@ def paramBesideGroup : Program :=
 -- A type parameter and a group's binder compete in one generic list [TYPE-6].
 #guard rejectsBy paramBesideGroup "TYPE-6"
 
+/-- The name Box is an alias for the interface G. Even a nominal entry
+in the extra constructor and bound data must not supply a second target
+for the field spelling Box<T> alongside the group forwarding T. -/
+private def groupFieldScope : NameScope :=
+  let group := ifaceView "G" [] ⟨rootMain, 10, 20⟩ [{ name := "U" }]
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", site := ⟨rootMain, 21, 60⟩,
+      header := { generics := [{ name := "G", kind := "interface", group := some (here "G"), binders := ["T"] }] },
+      fields := [{ name := "x", ty := tyN "Box" [tyN "T"], site := ⟨rootMain, 40, 50⟩ }] }
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := [pathAlias "Box" true ["G"] rootMain 0 9, .decl group, .decl holder] }),
+     (rootIface, {})]
+  NameScope.of fixtureParams { l3Fixture with prelExtra := [("Box", .nominalType)] } p rootMod rootMain holder
+
+#guard match expandArgs groupFieldScope none default [tyN "Box" [tyN "T"]] with
+  | (some [.ty (.param 0)], []) => true
+  | _ => false
+#guard match elabTy groupFieldScope none default (tyN "Box" [tyN "T"]) with
+  | .error (some r) => r.rule == "TYPE-6"
+  | _ => false
+
 /-- An unlabeled loop, then `loop @outer { loop { break @label; } }`, before
 `main`'s return. -/
 def labeled (label : String) : Program :=

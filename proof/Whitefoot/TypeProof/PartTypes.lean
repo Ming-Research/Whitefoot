@@ -349,10 +349,12 @@ private theorem program_source {d : Decl}
     obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
     have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
         ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
-      unfold DeclId.ofRef
+      simp only [DeclId.ofRef]
       split
-      · exact .inr ⟨_, rfl⟩
-      · exact .inl rfl
+      · right
+        exact ⟨_, rfl⟩
+      · left
+        rfl
     dsimp only at eq
     rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
     exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
@@ -363,12 +365,15 @@ private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
   | nil => cases hd
   | cons entry ds ih =>
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp hd with rfl | hd <;> rcases List.mem_cons.mp he with eq | he
-    · exact (congrArg Prod.snd eq).symm
-    · exact (nd.1 (List.mem_map.mpr ⟨_, he, rfl⟩)).elim
+    rcases List.mem_cons.mp hd with first | rest
     · subst entry
-      exact (nd.1 (List.mem_map.mpr ⟨_, hd, rfl⟩)).elim
-    · exact ih nd.2 hd he
+      rcases List.mem_cons.mp he with eq | tail
+      · exact (congrArg Prod.snd eq).symm
+      · exact (nd.1 (List.mem_map.mpr ⟨(id, e), tail, rfl⟩)).elim
+    · rcases List.mem_cons.mp he with first | tail
+      · subst entry
+        exact (nd.1 (List.mem_map.mpr ⟨(id, d), rest, rfl⟩)).elim
+      · exact ih nd.2 rest tail
 
 /-- Keep the full header, including functions erased by typePart, for
 every program application that can supply a field. -/
@@ -693,7 +698,12 @@ private theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
     | num => rfl
     | name n =>
       rw [elabCTerm, elabCTerm, lr sc (constNameUse n pt s) (constNameUse n pt t) rfl rfl rfl rfl]
-      cases lookup sc (constNameUse n pt t) <;> rfl
+      cases lookup sc (constNameUse n pt t) with
+      | error => rfl
+      | ok x =>
+        cases x with
+        | local => rfl
+        | target dst _ => cases dst <;> rfl
   have left := term c.left
   unfold elabConst
   cases a : elabCTerm sc pt s c.left <;> cases b : elabCTerm sc pt t c.left <;>
@@ -738,7 +748,7 @@ private theorem items_site (lr : LookupByRoleOnly)
       cases w with
       | nil => exact same _
       | cons tok rest =>
-        rw [elabItems, elabItems]
+        rw [elabItems.eq_def binding sc pt s, elabItems.eq_def binding sc pt t]
         cases tok with
         | const c =>
           apply same_bind
@@ -813,7 +823,8 @@ private theorem ordinary_name (ea : ExpandedArguments) {sc : NameScope} {s : Sit
   obtain ⟨enc, faithful⟩ := ea.2.2.2.2.2
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have single : expandItem sc none s (.name q k :: rest) = .ok [.ty t] := by
-    simp [expandItem, ordinary, read, Except.bind]
+    simp [expandItem, ordinary, read]
+    rfl
   have eq : expandArgs sc none s [.name q k :: rest] = (some [.ty t], []) := by
     simp only [expandArgs, List.map_cons, List.map_nil, single]
     rfl
