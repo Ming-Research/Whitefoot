@@ -212,7 +212,8 @@ SegmentReadback L3 proved segmentReadback
 WrittenCyclesStayInModule L3 open
 # Part 13b, from ExpandedArguments and LookupByRoleOnly
 WrittenUsesFinite L3 open
-# Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
+# Part 13c, #1276 TypeProof/Generated.lean: generatedFinite_of_parts proves it
+# from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
 # Part 13d, TypeProof/Calls.lean (#1277)
 CallsCovered L3 proved callsCovered
