@@ -21,6 +21,10 @@ theorem guardedDivision_site :
     referentOperandSite? firstCaseParams guardedDivisionCode.source posInfo divisionPoint =
       some ("/", valueBinding) := by decide +kernel
 
+private theorem unguardedDivision_site :
+    referentOperandSite? firstCaseParams unguardedDivisionCode.source posInfo divisionPoint =
+      some ("/", valueBinding) := by decide +kernel
+
 theorem firstCase_set_noSite :
     referentOperandSite? firstCaseParams firstCaseSource posInfo divisionPoint = none := by
   decide +kernel
@@ -49,9 +53,11 @@ private theorem divisor_measured :
   decide +kernel
 
 /-- Deduce the divisor from the stop with only its type known. -/
-private theorem divisor_from_stop (m : Machine SourcePt)
+private theorem divisor_from_stop (src : Source)
+    (site : referentOperandSite? firstCaseParams src posInfo divisionPoint = some ("/", valueBinding))
+    (m : Machine SourcePt)
     (b : Int) (read : readDivisor m = some b)
-    (stop : stepStrand unguardedDivisionCode firstCaseEnv.unordered m [0] =
+    (stop : stepStrand (SourceCodeK.mk src firstCaseParams) firstCaseEnv.unordered m [0] =
       .stop (.stuck divisionDomainFails)) :
     ∃ f, Ready m [0] f ∧ rootHeld m.store f.act (referentName valueBinding) =
         some (.owned (.int 64 false b)) ∧ b = 0 := by
@@ -66,23 +72,23 @@ private theorem divisor_from_stop (m : Machine SourcePt)
   rename_i x held
   cases Option.some.inj read
   have ready : Ready m [0] f := ⟨he, st, hs, hc, hp, hm, rest, hf⟩
-  have site : referentOperandSite? firstCaseParams unguardedDivisionCode.source posInfo f.point =
-      some ("/", valueBinding) := by rw [point]; decide +kernel
+  rw [← point] at site
   rw [divisionDomainFails_eq] at stop
-  obtain ⟨t, a, d, value, _, zero⟩ := divisionStuckOnlyAtZero unguardedDivisionCode .canonical valueBinding
+  obtain ⟨t, a, d, value, _, zero⟩ := divisionStuckOnlyAtZero ⟨src, firstCaseParams⟩ .canonical valueBinding
     firstCaseEnv.unordered m [0] f st firstCaseParams_div ready hs hr site stop
   rw [held] at value
   simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at value
   exact ⟨f, ready, held, value.2.2.trans (zero value.2.1.symm)⟩
 
-theorem unguardedDivision_divisorZero :
-    ∃ m f, divisionAfter unguardedDivisionCode divisionStuckSchedule = some m ∧ Ready m [0] f ∧
+private theorem divisor_on_schedule (src : Source) (pre : List StrandId)
+    (site : referentOperandSite? firstCaseParams src posInfo divisionPoint = some ("/", valueBinding))
+    (read : (divisionAfter ⟨src, firstCaseParams⟩ pre).bind readDivisor = some 0)
+    (stuck : checkDivisionStuck ⟨src, firstCaseParams⟩ pre = true) :
+    ∃ m f, divisionAfter ⟨src, firstCaseParams⟩ pre = some m ∧ Ready m [0] f ∧
       rootHeld m.store f.act (referentName valueBinding) = some (.owned (.int 64 false 0)) := by
-  have read := divisor_measured
-  have stuck := unguardedDivision_stuckSchedule
   unfold checkDivisionStuck at stuck
-  cases h : divisionAfter unguardedDivisionCode divisionStuckSchedule with
-  | none => simp [h] at read
+  cases h : divisionAfter ⟨src, firstCaseParams⟩ pre with
+  | none => rw [h] at read; contradiction
   | some m =>
     rw [h] at read
     obtain ⟨b, hb⟩ : ∃ b, readDivisor m = some b := ⟨0, read⟩
@@ -90,7 +96,13 @@ theorem unguardedDivision_divisorZero :
     obtain ⟨_, rest⟩ := stuck
     split at rest <;> try contradiction
     obtain ⟨_, stop⟩ := Bool.and_eq_true_iff.mp rest
-    obtain ⟨f, ready, held, zero⟩ := divisor_from_stop m b hb (stuckFor_stop stop)
+    obtain ⟨f, ready, held, zero⟩ := divisor_from_stop src site m b hb (stuckFor_stop stop)
     exact ⟨m, f, rfl, ready, zero ▸ held⟩
+
+theorem unguardedDivision_divisorZero :
+    ∃ m f, divisionAfter unguardedDivisionCode divisionStuckSchedule = some m ∧ Ready m [0] f ∧
+      rootHeld m.store f.act (referentName valueBinding) = some (.owned (.int 64 false 0)) :=
+  divisor_on_schedule unguardedDivisionCode.source divisionStuckSchedule unguardedDivision_site
+    divisor_measured unguardedDivision_stuckSchedule
 
 end Kernel

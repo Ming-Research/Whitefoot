@@ -124,7 +124,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
           simpa [atomKeepsStore, kids] using safe h
         exact via (place p _ (fun h => (move h).elim)) (fun _ => consuming move)
       · rename_i x p kids
-        refine via (place p _ ?_) (fun q => doneAt (.ref q))
+        refine via (place p (fun q => k (.ref q)) ?_) (fun q => doneAt (Held.ref q))
         intro h
         simpa only [atomKeepsStore, kids] using safe h
       · refine via (place _ _ ?_) (fun _ => reading (fun v => doneAt v))
@@ -152,7 +152,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
       | cons s rest =>
         have tail (h : keep = true) : stepsKeepStore n rest = true := by
           have ok := safe h
-          rw [stepsKeepStore] at ok
+          rw [stepsKeepStore.eq_def] at ok
           exact (Bool.and_eq_true_iff.mp ok).1
         rw [withSteps]
         split
@@ -197,7 +197,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
           refine via (atom _ _ ?_) ?_
           · intro h
             have ok := safe h
-            rw [stepsKeepStore] at ok
+            rw [stepsKeepStore.eq_def] at ok
             have offset := (Bool.and_eq_true_iff.mp ok).2
             split at offset <;> grind
           · intro i
@@ -272,7 +272,7 @@ theorem infixReadsReferent : InfixReadsReferent := by
   intro P prm src act scope fuel e a op b k R s acc r kids site
   let app := fun (x y : Held) =>
     match ownedAll [x, y] with
-    | some vs => fromResult (prm.operation (String.join (op.tokens.map (·.text))) [] vs) k
+    | some vs => fromResult (prm.operation (String.join (op.tokens.map Tok.text)) [] vs) k
     | none => Row.outside "an operation on a reference"
   let right := fun x => withAtom prm src act scope fuel b (app x)
   have row : withExpr prm src act scope fuel e k = withAtom prm src act scope fuel a right := by
@@ -293,7 +293,7 @@ theorem infixReadsReferent : InfixReadsReferent := by
   rename_i va vb
   refine .inr ⟨va, u, q, vb, same, ref, got, ?_⟩
   simp only [app, ownedAll, Option.map]
-  cases opResult : prm.operation (String.join (op.tokens.map (·.text))) [] [va, vb] with
+  cases opResult : prm.operation (String.join (op.tokens.map Tok.text)) [] [va, vb] with
   | error why => exact .inl ⟨why, rfl, rfl⟩
   | ok v => exact .inr ⟨v, _, rfl, rfl⟩
 
@@ -384,7 +384,8 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
       withExpr prm src act pi.scope pi.fuel e
         (assign prm src act pi (edge mk prm info fn act pt.pos 0 pi.next)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
-  simp only [sourceRowWith, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte, assign]
+  simp only [sourceRowWith, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte]
+  rfl
 
 private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
     (R : StrandReach) (sp : String) (jump : Row P)
