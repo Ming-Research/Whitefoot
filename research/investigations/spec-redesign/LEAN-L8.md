@@ -1959,12 +1959,15 @@ scope end, a state after an atomic statement would keep the object's state
 with the content the statement wrote, which another strand may since have
 written (`Fixtures/FirstCaseStates.lean`, the first control).
 
-Each edge also says how an arrival over it sets the valuation (`Arrive`):
-the join input it is, the header it passes, the call's result, and each
-other value of its own and version with no cases it makes with the root
-whose place then holds it (`owns`): an object's handle, a starting call's
-result, an atomic statement's state, a header's versions and a counted
-binder. A root that stands for what a reference refers to is named
+Each arrival (`Arrive`) records the join input and the returned result.
+`Arrive.owns` pairs each other value the edge makes, including each
+version with no cases, with its root. These include an object's handle, a
+starting call's result, an atomic statement's state, a header's versions
+and a counted binder. `Arrive.withHeader` records the length of the edge's
+list in `headerStart` as it appends the header's entries. The monitor sets
+the prefix before checking `reads` and the suffix before checking
+`afterHeader`. With no header it sets the whole list before `reads`.
+A root that stands for what a reference refers to is named
 `x^` after the binding `x` that holds the reference, so `referentBinding`
 gives `arrivalsOf` the `referent` that `placesAt` reads.
 
@@ -2082,6 +2085,10 @@ read off the monitor before it was made generic (run 49612885503, then run
 the arrivals the machine reports in the same run. It then runs the monitor
 over the first case's two schedules and over wrong codes of its states, and
 compares it with the independent walk of `FirstCaseStates.lean`.
+The `missingBinder` control removes only the `index` entry in `Arrive.owns`
+on the edge from the preheader. The header still defines the binder and
+the update edge still supplies it. Both walks must report a mismatch at
+the root `index@[1, 0]` on arrival at `main` position `[1]`, phase 2.
 
 Item 510's merge changed one total. The merged monitor evaluated 3,507
 facts of a value's type where main's list recorded 3,509, and run
