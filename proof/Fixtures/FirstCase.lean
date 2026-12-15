@@ -287,7 +287,7 @@ def blockEntryState (referent : String → Option String) : Option (Place × Opt
 -- its name, as a root no reference stands for is, it holds nothing.
 #guard match firstMachines.findSome? (atAtomic · [0]) with
   | some o =>
-    blockEntryState (fun _ => none) ==
+    blockEntryState stateReferent ==
       some (({ root := .state o, path := [] } : Place), some (Held.owned (.int 64 false 1)))
   | none => false
 #guard blockEntryState (fun _ => none) == some (Place.binding ([0], 0) "state", (none : Option Held))
