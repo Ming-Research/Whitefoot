@@ -13,11 +13,14 @@ consumed arguments apart, and a comment gives each remaining hypothesis and
 why it holds. Each section then checks that the statement as corrected
 excludes the instance. Where the correction is a clause of `stepRealizes`,
 the instance's step is the first that does not realize its node, and it makes
-its node's accesses and control (`stepActs`, the two clauses `stepRealizes`
-first had), so it is the clauses on what the step leaves (`stepLeaves`) that
-refuse it: the run's finding says so (`firstUnrealized`). Where the correction
-is to the analysis, the analysis now ends the reference the instance held
-valid. Elsewhere a premise the statement now takes is false of the instance.
+its node's accesses at places their locations select and its node's control
+(`accessesMatch`, `controlMatches`, the two clauses `stepRealizes` first
+had), so it is a clause added since that refuses it, on where an access
+through a reference variable lands (`accessesHeld`) or on what the step
+leaves (`stepLeaves`): the run's finding says so (`firstUnrealized`). Where
+the correction is to the analysis, the analysis now ends the reference the
+instance held valid. Elsewhere a premise the statement now takes is false of
+the instance.
 `research/investigations/spec-redesign/LEAN-L4.md` names each correction and
 the commits at which every instance was checked against the statements as
 first written. Other sections check clauses and premises that no statement
@@ -5005,12 +5008,17 @@ head name different fields of the same owner, so the head describes `cur`
 by a cover anchored at the owner. The first iteration assigns through the
 reference before rebinding it. Both fields hold empty windows, so replacing
 the owner by one of the same shape leaves the selected place present and of
-the right type. The patched step writes the owner in place of the field: a
+the right type. The patched step writes the owner in place of the field. A
 cover's location selects every place under its anchor (`concretizesB`), so
-the step makes its node's accesses (`accessesMatch`) and realizes its node,
-as every other step of the run does. The analysis keeps `cur` across a write
-at its own captured target (`mayProperPrefix`), and the trace ends it, since
-the owner is a proper prefix of the field it selects. -/
+the step makes its node's accesses (`accessesMatch`), and realization as
+first written took it, as every other step of the run. The analysis keeps
+`cur` across a write at its own captured target (`mayProperPrefix`), and the
+trace ends it, since the owner is a proper prefix of the field it selects.
+`cur` holds the field when the step makes its write, so the write is not at
+the place the assignment's path resolves to then (`accessesHeld`, #923)
+[REF-1]: the step is the first of the run that does not realize its node.
+The lowering's own code (`writeThroughCover`) writes the field, and its run
+has no finding. -/
 
 def twoWindows : Owned := strct [empty 1, empty 1]
 
@@ -5077,7 +5085,8 @@ def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
 #guard (checkRun writeCoverAnchor).exit == some 0
 #eval expectEq "cover anchor write, row agreement" ((checkRun writeCoverAnchor).of "RowEventsAgree")
   ["function 0 node 4"]
-#eval expectEq "cover anchor write, first unrealized step" (firstUnrealized writeCoverAnchor) none
+#eval expectEq "cover anchor write, first unrealized step" (firstUnrealized writeCoverAnchor)
+  (some "function 0 node 4")
 
 /-- Whether the analysis holds reference variable `x` valid after the node at
 `pt`, and whether the trace holds it valid after the first step there. -/
@@ -5094,12 +5103,17 @@ def validAfter (L : Lowered) (pt : Pt) (x : String) : Option (Bool × Bool) := d
 `RowEventsAgree`, through `RowInvalidationSound`. The caller passes the same
 array twice. Only the first parameter is written, and the second has no
 entry in the row, so no caller compared the two (`apartOffRowIn`). The second
-gives a local empty range. The derivation's answer that the first parameter
-is apart from that range holds in every store (`Query.holds`), since the
-range selects no element, and the analysis keeps the range across the
+gives a local empty range. The derivation answers that the first parameter is
+apart from that range, and the analysis keeps the range across the
 assignment by it (`mayProperPrefix`). The assignment replaces the range's
 base, which ends the range by the trace (`rangePathEnds`). Every step
-realizes its node. -/
+realizes its node. As first written, an `.apart` answer held where no place
+one side selects overlaps one the other selects, so this one held in every
+store, the range selecting no element. It now also asks that neither side's
+place cover the base of a range the other selects (`Query.holds`), and the
+first parameter's place is the range's base: the answer does not hold at
+function 1's machines (`apartFailing`), so the premise that the derivation's
+answers hold (`ProvesHolds`) is false of the run. -/
 
 def emptyUnderWrite : Lowered :=
   { prog := [{
@@ -5119,13 +5133,30 @@ def emptyUnderWrite : Lowered :=
     facts := [(1, .le 0 0), (1, .leLen 0 ⟨.refParam "q", []⟩),
       (1, .apart ⟨.refParam "p", []⟩ ⟨.refParam "q", [.range "Array<u64>" 0 0]⟩)] }
 
+/-- The points of a run at which an `.apart` answer of the running frame's
+function does not hold, each with the number of such answers. -/
+def apartFailing (L : Lowered) : List (Pt × Nat) :=
+  (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
+    match rootFrame m with
+    | some (_, f) =>
+      let n := (L.facts.filter fun (fn, q) =>
+        match q with
+        | .apart _ _ => fn == f.point.1 && !q.holds cells (valOf vals f.act) m.store f.act
+        | _ => false).length
+      if n == 0 then none else some (f.point, n)
+    | none => none
+
+/-- The number of `.apart` answers a program's derivation lists. -/
+def apartAnswers (L : Lowered) : Nat :=
+  (L.facts.filter fun (_, q) =>
+    match q with
+    | .apart _ _ => true
+    | _ => false).length
+
 #guard premisesHold emptyUnderWrite && entryTakesNothing emptyUnderWrite.prog
 #guard apartOffRowIn emptyUnderWrite == 1
-#guard (machinesFrom emptyUnderWrite 40 (Machine.start emptyUnderWrite) []).all fun (m, vals) =>
-  match rootFrame m with
-  | some (_, f) => emptyUnderWrite.facts.all fun (fn, q) =>
-    fn != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
-  | none => true
+#eval expectEq "empty range, the points at which its `.apart` answer does not hold" (apartFailing emptyUnderWrite)
+  [((1, 0), 1), ((1, 1), 1), ((1, 2), 1), ((1, 2), 1), ((1, 3), 1)]
 #guard agreesIn emptyUnderWrite (1, 1) fun _ s => s
 #guard (checkRun emptyUnderWrite).exit == some 0
 #eval expectEq "empty range, first unrealized step" (firstUnrealized emptyUnderWrite) none
@@ -5133,6 +5164,63 @@ def emptyUnderWrite : Lowered :=
   ["function 1 node 1"]
 #eval expectEq "empty range, the range after the assignment" (validAfter emptyUnderWrite (1, 1) "r")
   (some (true, false))
+
+/-! ### An empty range beside a written array
+
+`emptyUnderWrite` with two arrays and both parameters in the row, so the
+caller compared the two: the answer that `p^` is apart from `q^[0..0]` is
+under the row's entries (`apartOffRowIn`), and holds at every machine of the
+callee with the range's base read too. The program is accepted, its run has
+no finding, and the range is valid after the assignment by the analysis and
+by the trace: the stronger meaning keeps a range beside a written array. -/
+
+def emptyBeside : Lowered :=
+  { prog := [{
+      locals := [("x", "Array<u64>", .own), ("y", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1])))] [1],
+        nd [.init "y" (.leaf (lit (full [u 3])))] [2],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Array<u64>", .ref), ("q", "Array<u64>", .ref)],
+      locals := [("r", "Range<u64>", .ref)], row := [rowWrites "p", rowReads "q"],
+      nodes := [
+        nd [.formRange "r" (via "q") 0 0] [1],
+        nd [.assign (via "p") (.leaf (lit (full [u 2]))), .scopeExit []] [2],
+        nd [.scopeExit [["r"]]] [3],
+        nd [retUnit] []] }],
+    facts := [(1, .le 0 0), (1, .leLen 0 ⟨.refParam "q", []⟩),
+      (1, .apart ⟨.refParam "p", []⟩ ⟨.refParam "q", [.range "Array<u64>" 0 0]⟩)] }
+
+#eval expectEq "emptyBeside: rejections, premises, off-row answers, failing answers"
+  (rejectionsOf emptyBeside, premisesHold emptyBeside, apartOffRowIn emptyBeside, apartFailing emptyBeside)
+  ([], true, 0, [])
+#eval expectEq "emptyBeside: exit and findings"
+  ((checkRun emptyBeside).exit, (checkRun emptyBeside).findings.map fun (k, w) => s!"{k} at {w}")
+  (some 0, [])
+#eval expectEq "emptyBeside: the range after the assignment" (validAfter emptyBeside (1, 1) "r")
+  (some (true, true))
+
+/-! ### The `.apart` answers of the accepted cases
+
+Every accepted transcribed case's `.apart` answers hold at each machine of
+its run whose running frame is in the answer's function, the range's base
+read too. The cases that list such an answer are named, so that the check
+cannot pass with none to judge. -/
+
+/-- The accepted cases with an `.apart` answer that does not hold at a
+machine of its run whose running frame is in the answer's function. -/
+def apartUnheld : List String :=
+  acceptedRuns.filterMap fun (n, c, _) =>
+    let bad := apartFailing c.low
+    if bad.isEmpty then none else some s!"{n}: {bad}"
+
+#eval expectNone "accepted cases with an `.apart` answer that does not hold in its function" apartUnheld
+#eval expectEq "the accepted cases that list an `.apart` answer, with how many"
+  ((acceptedRuns.filterMap fun (n, c, _) =>
+    if apartAnswers c.low == 0 then none else some (n, apartAnswers c.low)))
+  [("exchangeTransfer", 2), ("delegatePair", 2), ("writeThenRead", 2), ("narrowRowDelegate", 2)]
 
 /-! ## A projection that outlives the target it was taken from [REF-1, REF-2]
 
@@ -5143,14 +5231,20 @@ second round on the head describes `x` under `arr` by a cover with the
 target identity of the head and `x`. `y = &x^[1].0` is formed before `x` is
 rebound, so the edges back deliver it as that cover extended by the two
 steps, under `x`'s identity. `y` had no location under `arr` at the head
-before, so the head adds the location as it is delivered (`contribute`), and
-on the next arrival it still names `x`'s identity, which now stands for the
-target `x` has on this arrival. The assignment `x^[0] = ...` compares its
-suffix `[0]` with `y`'s `[1].0` as below one target and keeps `y`
-(`mayProperPrefix`). In the third iteration `x` is `arr[1..3]` and `y` is
-`arr[1].0`, formed while `x` was `arr[0..2]`: the assignment replaces
-`arr[1]`, a proper prefix of the place `y` selects. The facts the derivation
-lists hold at the nodes that read them. -/
+before, and as first written the head added the location as it was delivered
+(`contribute`), so that on the next arrival it still named `x`'s identity,
+which then stood for the target `x` has on this arrival. The assignment
+`x^[0] = ...` compared its suffix `[0]` with `y`'s `[1].0` as below one
+target and kept `y` (`mayProperPrefix`). In the third iteration `x` is
+`arr[1..3]` and `y` is `arr[1].0`, formed while `x` was `arr[0..2]`: the
+assignment replaces `arr[1]`, a proper prefix of the place `y` selects. The
+program was accepted, the facts the derivation lists holding at the nodes
+that read them, and the trace ended `y` where the analysis held it valid. A
+head now takes a delivered cover of a root its holder does not hold as the
+holder's own, at its anchor with the holder's target identity and no suffix
+(`Loc.asOwn`) [REF-1]. `y` enters the assignment as the cover `arr.**` of
+its own identity, which a write under `x`'s identity may reach, so the
+analysis ends `y` there and refuses its read at node 10 [REF-2]. -/
 
 def outerOf (n : Nat) : Owned := strct [strct [u n], u n]
 
@@ -5194,27 +5288,20 @@ def locationsAt (L : Lowered) (j : Nat) (x : String) : List (Loc T) :=
     | none => []
   | none => []
 
-#eval expectEq "stale target, rejections" (rejectionsOf staleTarget) []
+#eval expectEq "stale target, rejections" (rejectionsOf staleTarget) ["REF-2 at node 10"]
 #eval expectEq "stale target, premises missed" (premisesMissed staleTarget) []
-#eval expectEq "stale target, judged premises" (judgedPremisesHold staleTarget) true
 /-- What the analysis gives `y` and `x` on entry to the assignment's node. -/
 def staleY : List (Loc T) := locationsAt staleTarget 9 "y"
 def staleX : List (Loc T) := locationsAt staleTarget 9 "x"
 
-#eval expectEq s!"stale target, y at the assignment holds x's identity, of {repr staleY}"
-  (staleY.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [.index "Range<Outer>" 1, .field 0])) true
+#eval expectEq s!"stale target, y at the assignment holds its own identity, of {repr staleY}"
+  (staleY.contains (.cover ⟨.binding "arr", []⟩ (8, "y") []),
+   staleY.any fun l => match l with
+     | .cover _ t _ => t == (8, "x")
+     | .path _ => false) (true, false)
 #eval expectEq s!"stale target, x at the assignment, of {repr staleX}"
   (staleX.contains (.cover ⟨.binding "arr", []⟩ (8, "x") [])) true
 #eval expectEq "stale target, exit" (checkRun staleTarget).exit (some 0)
-#eval expectEq "stale target, first unrealized step" (firstUnrealized staleTarget) none
-#eval expectEq "stale target, first findings"
-  (((checkRun staleTarget).findings.take 3).map fun (k, w) => s!"{k} at {w}")
-  ["RowEventsAgree at function 0 node 9", "FrameAgrees owed at function 0 node 10",
-   "FrameAgrees at function 0 node 10"]
-#eval expectEq "stale target, rows the frame does not agree after" ((checkRun staleTarget).of "RowEventsAgree")
-  ["function 0 node 9", "function 0 node 10"]
-#eval expectEq "stale target, references the trace ended" ((checkRun staleTarget).of "StaticValidityIsRefValid")
-  ["function 0 node 10: y", "function 0 node 11: y"]
 
 /-! ## The release list before any pending release
 
