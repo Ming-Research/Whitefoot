@@ -269,13 +269,15 @@ descriptor word is outside the model.
 2. Each static access carries the written place it is at (`SAccess.place`,
    `none` for an access of a whole binding), and an access a step makes is
    at that place as the step resolves it then (`accessHeld`, a conjunct of
-   `stepActs` and of `RowAccess.Matched`): through a reference variable, the
-   reference the row's records last bound it to (`boundSoFar`), or what it
-   held on entry, then the remaining steps in the store the step started
-   from (`resolvePlaceWith`, which item 931 merged for a binding and a
-   reference argument). `RowAccess.matched` proves the new conjunct from the
-   step's realization. The redirected rows of `coveredElement` realize no
-   node, and item 922's `writeCoverAnchor` is the same gap.
+   `stepActs` and of `RowAccess.Matched`). For a reference variable,
+   `resolvePlaceWith` (introduced for bindings and reference arguments in
+   item 931) uses its last binding in the row's earlier records (`boundSoFar`).
+   To look up a reference variable with no such binding and to take the
+   remaining path steps, item 923 used the store at step entry. Item 1142
+   uses the store just before the access (see part 5c below).
+   `RowAccess.matched` proves the new conjunct from the step's realization.
+   The redirected rows of `coveredElement` realize no node, and item 922's
+   `writeCoverAnchor` is the same gap.
 3. `RowAccess.Keeps h w` is `keepsAccess`: REF-2's tests (`keepsTests`),
    and the access writes neither the holder's binding nor a place its
    selection is read at in the store it is made in (`wordsKept`,
@@ -2131,20 +2133,34 @@ and the map differs across an edge into a head. The fact is a predicate
 beside `frameAgrees` with the map quantified in each frame, kept by the same
 induction as `AllAgree`; whether the blocks' statements conclude it with
 their frames' agreement or item 1140 proves it kept by statements of its own
-is item 1140's question `placement`. Within a row an access below a reference
-variable is resolved in the store the row started from (`accessHeld`) and a
-formation in the store its event starts in (`captureSelection`), and the
-variable an access is written through need not be valid after the node, so
-the row's statement follows every reference variable valid so far, from the
-fact on entry through the row's formations, where the merged skeleton follows
-only those valid after the node (`RowAccess.Survives`). At each access it
-needs that the descriptor words a kept suffix reads are not written, the
-suffix's counterpart of `wordsKept` and of part 6b. Part 5b's premise is that
-statement at an access, for the holder and for the variable written through,
-with the soundness of the suffix comparison for two bounded walks from one
-selection, which `OwnProofs/Overlap.lean`'s lemmas of one step give for any
-starting selection. An edge needs the static fact above; a frame that waits
-needs that the callee's writes leave its suffixes' descriptor words alone.
+is item 1140's question `placement`.
+
+Within a row, `accessHeld` resolves the written place in the store just
+before the access (`x.before` in `RowAccess.Matched`), accounting for earlier
+reference bindings in the row (`boundSoFar`). Only a reference parameter's
+static root takes its binding from the step's entry store (`formationStore`).
+Even for that root, `formationStep` reads descriptor words and checks bounds
+in `x.before`. A formation uses the store at the start of its event
+(`captureSelection`).
+
+The variable an access is written through need not be valid after the node.
+The proposed row proof therefore follows every reference variable valid so
+far, from the fact on entry through the row's formations. `RowAccess.Survives`
+only covers holders valid after the node. For a cover, `Loc.readsBelow`
+requires the suffix to select the held reference from the mapped target in
+the current store (`stepsFrom`). To carry that fact from `x.before` to
+`x.after` for a reference the access keeps, the proof still needs to show
+that the access leaves the descriptor words the suffix reads unchanged.
+`wordsKept` covers the known prefix, which for a cover ends at its anchor.
+The suffix needs its own preservation argument along the lines of part 6b.
+
+To establish part 5b's premise (`RowCoversApart`) for two covers of one
+identity, the proposed proof uses the fact at the access for both the
+holder and the variable written through. It can then compare two bounded
+walks from one selection (`SuffixJudgmentSound`, using the lemmas for one
+step in `OwnProofs/Overlap.lean`). An edge needs the static fact above.
+A frame that waits needs the callee's writes to leave the descriptor words
+its suffixes read unchanged.
 
 The same case at a call. Read on item 930's branch at `10020f87e`, not merged:
 the lemma that gives a caller's protection of its valid references at a call
