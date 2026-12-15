@@ -19,7 +19,8 @@ that ends with a control is a row step of a strand with no frame or whose row
 is not defined, which gives no machine. Of a program that starts a strand,
 `OtherStepsAgree` speaks of the step of a strand that joins, which this proof
 leaves open. Every strand of a machine any realized run reaches runs rows or
-waits at a join (`reached_strands`), so the host produces no outcome in it
+waits at a join or at an atomic statement (`reached_strands`), so the host
+produces no outcome in it
 (`produceStep` needs a strand that waits on the host), and its termination
 ends the execution, after which the invariant asks only that the machine keep
 its trace, and the second invariant (`Realized.AllShare`) nothing.
@@ -72,8 +73,8 @@ theorem otherStepsAgree_of_sequential {C P Ty : Type} [Code C P] [DecidableEq Ty
     | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
 
 /-- Every step of the host keeps the invariant. Every strand of a machine a
-realized run reaches runs rows or waits at a join (`reached_strands`), so the
-host produces no outcome in it (`produceStep` needs a strand that waits on the
+realized run reaches runs rows or waits at a join or at an atomic statement
+(`reached_strands`), so the host produces no outcome in it (`produceStep` needs a strand that waits on the
 host); the termination ends the execution and keeps the trace's recording, so
 the invariant asks nothing more of the machine after it. -/
 theorem hostStepsAgree : HostStepsAgree := by

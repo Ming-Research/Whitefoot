@@ -1023,7 +1023,7 @@ theorem StrandsShape.of_strands {m m' : Machine P} (h : m'.strands = m.strands)
 omit [DecidableEq Ty] in
 /-- The host produces no outcome at a machine of the shape: a production needs
 a strand waiting on the host, and every strand of the shape runs rows or waits
-at a join. -/
+at a join or at an atomic statement. -/
 theorem StrandsShape.no_production {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
     {s : StrandId} (hsh : StrandsShape tc prog nodeOf m)
     (hstep : stepAt c env m (.host s) = some m') : False := by
@@ -1034,9 +1034,8 @@ theorem StrandsShape.no_production {C : Type} [Code C P] {c : C} {env : Env} {m 
     | none => simp [hs] at hstep
     | some st =>
       have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-      rcases (hsh.2.2 st hmem).mode with hm | ⟨_, _, _, _, _, hm, _⟩
-      · simp [hs, hm] at hstep
-      · simp [hs, hm] at hstep
+      rcases (hsh.2.2 st hmem).mode with hm | ⟨_, _, _, _, _, hm, _⟩ | ⟨_, _, _, _, _, _, _, hm, _⟩
+      all_goals simp [hs, hm] at hstep
   · cases hstep
 
 theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
