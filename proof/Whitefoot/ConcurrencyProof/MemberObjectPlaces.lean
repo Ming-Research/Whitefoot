@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.MemberHandles
+import Whitefoot.ConcurrencyLemmas
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.RelProofs
@@ -1327,6 +1327,50 @@ private theorem stepLaw [Code C P] (c : C) : StepLaw (P := P) c := by
 
 /-! ## Handle selection and confinement -/
 
+private theorem part_handles {ps : Parts} {i : Nat} {v : Owned} {o : ObjId}
+    (get : ps.get? i = some (some v)) (has : o ∈ v.handles) : o ∈ ps.handles := by
+  induction i generalizing ps with
+  | zero =>
+    cases ps <;> simp [Parts.get?] at get
+    subst v
+    exact List.mem_append_left _ has
+  | succ i ih =>
+    cases ps with
+    | nil => simp [Parts.get?] at get
+    | vacant r => exact ih (ps := r) get
+    | full w r => exact List.mem_append_right _ (ih (ps := r) get)
+
+private theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
+    (get : v.at? l = some h) (has : o ∈ h.handles) : o ∈ v.handles := by
+  induction l generalizing v with
+  | nil => simp [Owned.at?] at get; exact get.symm ▸ has
+  | cons i l ih =>
+    cases v <;> simp only [Owned.at?] at get <;> try contradiction
+    split at get <;> try contradiction
+    rename_i a ha
+    exact part_handles ha (ih get)
+
+private theorem stored {store : Store} {p : Place} {h : Held}
+    (get : store.get? p = some h) (has : o ∈ h.handleList) :
+    ∃ w, (p.root, w) ∈ store.roots ∧ o ∈ w.handleList := by
+  cases h with
+  | ref | range => simp [Held.handleList] at has
+  | owned v =>
+    obtain ⟨w, root, atPath⟩ := rel_get?_owned get
+    unfold Store.root? at root
+    obtain ⟨entry, found, val⟩ := rel_map_some root
+    have key : entry.1 = p.root := by simpa using List.find?_some found
+    refine ⟨.owned w, ?_, path_handles atPath has⟩
+    rw [← key, ← val]
+    exact List.mem_of_find?_eq_some found
+
+private theorem storedLive {t : Strand P} {p : Place} {h : Held}
+    (res : MemberResources m t) (get : m.store.get? p = some h) (has : o ∈ h.handleList) :
+    life m o = some true := by
+  obtain ⟨w, entry, contains⟩ := stored get has
+  obtain ⟨ob, ho, hl⟩ := res.1 _ entry o contains
+  simp [life, ho, hl]
+
 private theorem agreesRoot {p : Place} {a b : Store} (target : Target o p.root)
     (eq : a.root? p.root = b.root? p.root) : PlaceAgrees a b p := by
   have get : ∀ path, a.get? ⟨p.root, path⟩ = b.get? ⟨p.root, path⟩ := by
@@ -1341,6 +1385,16 @@ private theorem agreesRoot {p : Place} {a b : Store} (target : Target o p.root)
     subst root
     exact get path
 
+private theorem readAt {a b : Store} {p : Place} (eq : PlaceAgrees a b p) :
+    a.get? p = b.get? p :=
+  eq.2 p (by simp [Place.covers])
+
+private theorem selectedAny {store : Store} {t : Strand P} {f : Frame P} {src : Place → Prop}
+    (sel : SelectsHandle store t f src o) : SelectsHandle store t f (fun _ => True) o := by
+  induction sel with
+  | selected _ loc get has root => exact .selected trivial loc get has root
+  | frozen _ _ root get has ih => exact .frozen ih trivial root get has
+
 private theorem chain {t : Strand P} {f : Frame P} {src : Place → Prop} {os : List ObjId}
     (closed : m.handlesConfined y os = true)
     (apart : ¬ y <+: t.id)
@@ -1350,7 +1404,7 @@ private theorem chain {t : Strand P} {f : Frame P} {src : Place → Prop} {os : 
   unfold Machine.handlesConfined at closed
   induction sel with
   | @selected p h x source _ get has root =>
-    obtain ⟨w, entry, contains⟩ := Store.handleAtRoot get has
+    obtain ⟨w, entry, contains⟩ := stored get has
     have info := List.all_eq_true.mp closed x listed
     simp only [Bool.and_eq_true_iff] at info
     have fromRoot := List.all_eq_true.mp info.1.1.2 (p.root, w) entry
@@ -1363,7 +1417,7 @@ private theorem chain {t : Strand P} {f : Frame P} {src : Place → Prop} {os : 
       have localOnly := List.all_eq_true.mp container.1.2 t mem
       simp [held, List.isPrefixOf_iff_prefix, apart] at localOnly
   | @frozen obj p h x _ source root get has ih =>
-    obtain ⟨w, entry, contains⟩ := Store.handleAtRoot get has
+    obtain ⟨w, entry, contains⟩ := stored get has
     have info := List.all_eq_true.mp closed x listed
     simp only [Bool.and_eq_true_iff] at info
     have fromRoot := List.all_eq_true.mp info.1.1.2 (p.root, w) entry
@@ -1511,28 +1565,17 @@ private theorem protect (law : StepLaw c) (facts : MemberFacts c env J V den T m
     have good : Valid o (.word o) u := root ▸ ok
     exact noClaim facts hist good path step rest outside (members _ member) (word root) (root ▸ row)
 
-private theorem Valid.absent (ok : Valid o r m) (index : o.2 = (m.counts o.1).creations) :
-    m.obj? o = none := by
-  cases h : m.obj? o with
-  | none => rfl
-  | some ob =>
-    have lt := ok.bound (by simp [life, h])
-    rw [index] at lt
-    exact (Nat.lt_irrefl _ lt).elim
-
 private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n) {p : Place} (target : Target o p.root)
-    (good : Valid o p.root n)
     (own : y <+: o.1) (index : o.2 = (n.counts o.1).creations) :
-    OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
-  have actual := (along law (initial c target) facts.reached).1
-  have absent := actual.absent (by rw [pos.counts _ own]; exact index)
-  refine ⟨protect law facts hist target (.inr own) (by simp [life, absent]) (fun _ => own), ?_⟩
-  intro i root
-  rw [← target.identity (k := .frozen) (x := i) root]
-  simp [FrozenRetained, absent, good.absent index]
+    OutsidePreserves c env start m y p := by
+  apply protect law facts hist target (.inr own) _ (fun _ => own)
+  intro dead
+  have ok := (along law (initial c target) facts.reached).1
+  have lt := ok.bound (by rw [dead]; simp)
+  rw [pos.counts _ own, ← index] at lt
+  exact Nat.lt_irrefl _ lt
 
 private theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
@@ -1540,23 +1583,41 @@ private theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den 
     (base : OrdinaryNeedsAgree c env m n y)
     {t : Strand P} {f : Frame P} {next : Machine P} {evs : List RowEvent}
     {prior : List Access} {words : List Place}
-    (lookup : n.strand? y = some t)
+    (lookup : n.strand? y = some t) (frame : f ∈ t.frames)
     (move : stepBy c env.solo n y = some next)
     (sources : HandleSources n t f (RowEvent.accesses evs) words)
     (seen : ∀ a ∈ prior, Seen n next a)
     (included : ∀ a ∈ prior, a ∈ RowEvent.accesses evs)
-    (sel : SelectsHandle n.store t f (ReadIn prior) o) :
-    ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
-  refine pos.selectedHandleOfReads facts lookup sources (fun _ h => included _ h) ?_ ?_ sel
-  · intro p src storage kind
+    (sel : SelectsHandle n.store t f (ReadIn prior) o) : life m o = some true := by
+  obtain ⟨t', ht', ctrl, compare⟩ := pos.control
+  have same := Option.some.inj (ht'.symm.trans lookup)
+  subst t'
+  have member : st.member = true := ctrl.2.2.2.2.2.2.2.2.1
+  have res := facts.resources m ⟨facts.reached, .refl _⟩ st
+    (List.mem_of_find?_eq_some hist.current) member
+  have needs : ∀ p, ReadIn prior p → MemberStorage n t p → MemberNeeds c env n y p := by
+    intro p src storage
     obtain ⟨e, he, eq⟩ := seen { kind := .read, place := p } src
-    refine base p ?_ kind
     exact ⟨t, lookup, storage, .inr ⟨next, move, .inl ⟨e, he, _, eq, rfl⟩⟩⟩
-  · intro p _ obj root live alive
+  induction sel with
+  | @selected p h obj src _ get has root =>
+    have ordinary : OrdinaryRoot p.root ∧ MemberStorage n t p := by
+      rcases root with ⟨a, name, hr⟩ | ⟨obj, hr, held⟩ <;>
+        simp [OrdinaryRoot, MemberStorage, *]
+    have agree := base p (needs p src ordinary.2) ordinary.1
+    exact storedLive res ((readAt agree).trans get) has
+  | @frozen obj p h x earlier src root get has ih =>
     have target : Target obj p.root := .inl root
+    have storage : MemberStorage n t p := by
+      unfold MemberStorage
+      rw [root]
+      exact ⟨f, frame, selectedAny earlier⟩
+    have access := included { kind := .read, place := p } src
+    have live := (selectAt sources access target).2
     have fromStart := (solo law (launchValid law hist target) pos.alone).2 (present live)
-    exact protect law facts hist target fromStart (by unfold life; rw [alive]; simp)
+    have kept := protect law facts hist target fromStart (by rw [ih]; simp)
       (fun w => by rw [root] at w; contradiction)
+    exact storedLive res ((readAt (compare p storage kept)).trans get) has
 
 private theorem wordOrigin {p : Place} (pos : MemberPosition c env m y k st start n)
     (need : MemberNeeds c env n y p) (root : p.root = .word o) : y <+: o.1 := by
@@ -1585,9 +1646,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
     (seen : ∀ a ∈ prior, Seen n next a)
     (included : ∀ a ∈ prior, a ∈ RowEvent.accesses evs)
     (sel : SelectsHandle n.store t f (ReadIn prior) o)
-    (live : n.liveRoot o p.root = true) :
-    OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
+    (live : n.liveRoot o p.root = true) : OutsidePreserves c env start m y p := by
   obtain ⟨t', ht', ctrl, _⟩ := pos.control
   have same := Option.some.inj (ht'.symm.trans lookup)
   subst t'
@@ -1595,16 +1654,11 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
   simp [Member.barred] at free
   have soloRow := (facts.obligations y k start pos.birth free.2 n pos.alone).2.1
   have src := (soloRow t f fs store evs ctl lookup ctrl.2.2.2.2.2.2.1 pending frames row).2.1
-  have handle := coverReads law facts hist pos base lookup move src.2.2.1 seen included sel
-  constructor
-  · obtain ⟨ob, found, alive, _⟩ := handle
-    exact protect law facts hist target
-      ((solo law (launchValid law hist target) pos.alone).2 (present live))
-      (by simp [life, found, alive]) (wordOrigin pos need)
-  · intro i root
-    have eq := target.identity (k := .frozen) (x := i) root
-    subst i
-    exact FrozenRetained.of_handle handle (by rw [root] at live; exact live)
+  have alive := coverReads law facts hist pos base lookup (by rw [frames]; simp) move
+    src.2.2.1 seen included sel
+  exact protect law facts hist target
+    ((solo law (launchValid law hist target) pos.alone).2 (present live))
+    (by rw [alive]; simp) (wordOrigin pos need)
 
 /-- The earlier scope exit checks every queued program release, even if
 the current solo step has not run on the actual strand. -/
@@ -1637,8 +1691,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
     (pos : MemberPosition c env m y k st start n)
     (src : MemberSources c env V den start m n y) (base : OrdinaryNeedsAgree c env m n y)
     (p : Place) (need : MemberNeeds c env n y p) (target : Target o p.root) :
-    OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
+    OutsidePreserves c env start m y p := by
   obtain ⟨t, lookup, loc⟩ := src p need
   rcases loc with ⟨_, _, _, _, rfl⟩ | ⟨next, move, event⟩
   · rcases target with h | h <;> cases h
@@ -1660,7 +1713,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
       have eq : o = (f.origin, (n.counts f.origin).creations) := by
         rw [init] at target
         cases obj <;> simp [Target, ObjKind.root] at target <;> exact target.symm
-      apply fresh law facts hist pos target good
+      apply fresh law facts hist pos target
       · rw [eq]; exact own
       · rw [eq]
   · obtain ⟨t', ht', ctrl, _⟩ := pos.control
@@ -1669,7 +1722,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
     have written := (law good move).write t lookup ctrl.2.2.2.2.2.2.1 a ⟨e, he, kind⟩ rfl
       (savedAccess target saved)
     rcases written with born | used
-    · apply fresh law facts hist pos target good
+    · apply fresh law facts hist pos target
       · rw [born]; exact good.origin y
       · rw [born]
     · obtain ⟨z, f, fs, store, evs, ctl, b, hz, run, pending, frames, row, access, eq, seen⟩ := used
@@ -1684,8 +1737,8 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
 
 end ObjectPlaces
 
-/-- Outside steps preserve each needed frozen place and private word.
-Neither execution has retired the identity of a needed frozen place. -/
+/-- Frozen places and private words needed at a member position agree
+across each outside step between the launch and that position. -/
 theorem memberObjectPlaces : MemberObjectPlaces := by
   intro C P Q code c env J V den T m facts y k st start n hist pos src base p need
   rintro ⟨o, root⟩

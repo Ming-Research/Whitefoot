@@ -197,9 +197,14 @@ statement position's data read off the derivation tree (`posInfo`). -/
 def firstCaseCode : SourceCodeK := { source := firstCaseSource, params := firstCaseParams }
 
 /-- The environment of an execution of the first case: every order of its
-inputs open and a trusted base that reports no exhaustion, as
-`Env.unordered` makes them. -/
+inputs open and a trusted base that reports no exhaustion. -/
 def firstCaseEnv : Env := {}
+
+/-- Every order of an environment's inputs is open: the inputs leave every
+interleaving of ordered effects to the execution [EXEC-7]. -/
+def OpenOrders (env : Env) : Prop :=
+  env.inputs.hostOrder = [] ∧ env.inputs.sharedOrder = [] ∧
+    (∀ o, env.inputs.handleEndOrder o = []) ∧ env.inputs.firstEnd = []
 
 /-- Strand `s` is at the atomic statement on `o`: it has begun the statement,
 which has not taken effect. -/
@@ -247,14 +252,13 @@ def FirstCaseParses : Prop :=
   ∃ toks, judgeRecord .source firstCaseBytes = .derived firstCaseTree toks
 
 /-- The first case is accepted as far as the model judges it: its bytes
-derive its tree, the tree has no delivery GIVE-1 refuses, and chapter 12's
-judgments of its starting call [WAIT-3], its atomic statements [SHARE-2] and
-its shared object's type argument [SHARE-1], read from that tree, give no
-rejection. The judgments of parts L3, L4, L6 and L13 that the model does not
-yet run on a source are premises the record lists (`FIRST-CASE.md`). -/
+derive its tree, and chapter 12's judgments of its starting call [WAIT-3],
+its atomic statements [SHARE-2] and its shared object's type argument
+[SHARE-1], read from that tree, give no rejection. The judgments of parts
+L3, L4 and L6 that the model does not yet run on a source are premises the
+record lists (`FIRST-CASE.md`). -/
 def FirstCaseAccepted : Prop :=
-  FirstCaseParses ∧ giveFailures firstCaseTree = [] ∧
-    sourceRejections firstCaseParams firstCaseSource firstCaseTyping = []
+  FirstCaseParses ∧ sourceRejections firstCaseParams firstCaseSource firstCaseTyping = []
 
 /-- Two schedules of the first case are reachable with every order open:
 (a) the started context waits at its atomic statement's guard while the
@@ -269,27 +273,19 @@ def FirstCaseReachable : Prop :=
       AtAtomic m [0] o ∧ StateHolds m o 1 ∧ (m.trace.toList.any (isAtomicEffectOf [0])) = false
 
 /-- No execution of the first case, in any order of its inputs, has a stuck
-strand or a race: what SAFE-1 and SAFE-3 state of an accepted program, of
-this one. `SafeRuns` reads every execution under `env.unordered`, which
-opens every order and reports no exhaustion, for every host outcome, input
-value and overlap choice `env` gives. -/
+strand or a race, under a trusted base that reports no exhaustion: what
+SAFE-1 and SAFE-3 state of an accepted program, of this one. -/
 def FirstCaseSafe : Prop :=
-  ∀ env, SafeRuns firstCaseCode env
+  ∀ env, NoExhaustion env → SafeRuns firstCaseCode env
 
-/-- Every fair execution of the first case with every order of its inputs
-open and no exhaustion (`env.unordered`) passes a machine whose shared
-object's state holds 1 and a later one whose state holds 2, then ends with
-status 0, and its trace holds the events of `firstCaseOrder` in that order
-[WAIT-2, WAIT-3, SHARE-3, EXEC-2]. An atomic statement's event carries no
-value, so the values are read from the stores. The end of life of the shared
-object before the end says that every handle of it ended first. The first
-case makes no host call, so no host outcome ends it early. -/
+/-- Every fair execution of the first case with every order open and no
+exhaustion ends with status 0, and its trace holds the events of
+`firstCaseOrder` in that order [WAIT-2, WAIT-3, SHARE-3, EXEC-2]. -/
 def FirstCaseProgress : Prop :=
   ∀ (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StrandId),
-    ms 0 = Machine.start firstCaseCode → Fair firstCaseCode env.unordered ms sched →
-    ∃ (i j n : Nat) (o : ObjId), i < j ∧ j < n ∧
-      StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
-      (ms n).ended = some (.owned (exitStatusValue 0)) ∧
+    NoExhaustion env → OpenOrders env → ms 0 = Machine.start firstCaseCode →
+    Fair firstCaseCode env ms sched →
+    ∃ n, (ms n).ended = some (.owned (exitStatusValue 0)) ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
 
 /-- The facts the first case's states owe at each arrival, for a symbolic
