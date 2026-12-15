@@ -1267,15 +1267,15 @@ def firstCaseProblems : List String := Id.run do
   return ps
 
 /-- What the state monitor decided over the fragment's run and accept cases
-(`fragment-cases.txt`), as the monitor gave it before it was made generic over
-the state setting: the cases it ran, the arrivals it decided, those that
-repeated the roots' contents and witness of the arrival last decided at their
-point, the roots' contents compared for each of `Fixture.kinds`, and the facts
-evaluated for each of `FactSource.all`. It records the monitor's own output,
-so it changes only where the fragment's cases, the model's rules or the step
-limit `budget` do; the problem the check reports then gives the new totals. -/
+(`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
+arrivals it decided, those that repeated the roots' contents and witness of
+the arrival last decided at their point, the roots' contents compared for each
+of `Fixture.kinds`, and the facts evaluated for each of `FactSource.all`. It
+records the monitor's own output, so it changes only where the fragment's
+cases, the model's rules or the step limit `budget` do; the problem the check
+reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 3509, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
+  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 3507, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
