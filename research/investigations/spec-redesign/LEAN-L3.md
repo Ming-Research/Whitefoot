@@ -303,8 +303,9 @@ boundary. Only #1043 applies the proofs to one another.
 The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, and the five statements of piece 11's parts
-3 to 7, which `TypeProof/Sources.lean` states. Piece 11 is proved in seven
-parts, each an item: the rows of #1059 and #1267 to #1272. A premise that a
+3 to 7, which `TypeProof/Sources.lean` states. Piece 11 has seven parts
+(#1059 and #1267 to #1272). Its [seventh part](#successful-roots-1272)
+itself takes seven items. A premise that a
 part's own research adds is another piece's or part's statement, recorded in
 the part's row. Piece 13 takes `ViewOf` and `Entry` as hypotheses
 (`successors_of_view`), which piece 11's parts 6 (#1271) and 4 (#1269)
@@ -329,7 +330,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
-| 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
+| 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
@@ -355,7 +356,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   storage conditions. `InventorySources` supplies unique lookup from
   the selected module verdicts. `TypedViewSources` supplies `Formed` and
   `PassesFN6` (#1269) and `ScopeTypes` (#1270), and gives `SuccessfulRoots`
-  (#1272) after `EntrySuccess` for the whole selected entry. The capability and placement
+  (part 7) under the external result conditions and `EntrySuccess` for
+  the whole selected entry. The capability and placement
   decisions can still reject an argument. Layout existence requires a concrete
   storage demand with no cycle below it. For TYPE-2 #1064 follows a
   prefix to a returning instance. Only the cycle contributes candidates
@@ -949,13 +951,11 @@ Two statements hold as written.
 (`PlacementHolds`). `ModulesPass` gives only that `judgeType9` refuses none.
 Joining the two takes piece 6's `PlacementDecides`.
 
-`SuccessfulRoots` asks each type root of a successful entry to be `Stored`
-and not `CyclicBelow`, which takes piece 6's placement decision and
-piece 16's layout cycle statements. Piece 16 takes premises from 13, and
-13 from 11. Taking 16 as a premise of 11 would leave the composition to
-check that no statement of 11 that 13 uses needs 16 (inferred from the
-table; not checked statement by statement). Proved after 16, beside
-`ViewOf`, the question does not arise.
+`SuccessfulRoots` asks each type root of a successful entry to be `Stored`,
+`Concrete` and free of cycles throughout layout descent. The original
+estimate counted the decisions in pieces 6 and 16. The
+[study of part 7](#successful-roots-1272) below revises that estimate
+and separates the premises of the cycle argument from its conclusion.
 
 `TypedViewSources` follows from five statements, each of one part:
 - entry independence;
@@ -963,10 +963,9 @@ table; not checked statement by statement). Proved after 16, beside
   the entry facts);
 - `ScopeTypes`;
 - `ViewOf` with its encoder;
-- `SuccessfulRoots` given `ViewOf`.
+- `SuccessfulRoots` given `ViewOf` and the external result conditions.
 
-An implication proves it from the five, with the same encoder, so its
-meaning need not change.
+The implication uses the same encoder for the last two statements.
 
 Estimated sizes, in lines of Lean, guessed from the model functions each
 proof must follow and not measured:
@@ -979,11 +978,11 @@ proof must follow and not measured:
 | what the module verdicts give | 800 to 1,500 |
 | `ScopeTypes` | 1,500 to 2,500 |
 | `ViewOf` | 2,000 to 4,000 |
-| `SuccessfulRoots` | 800 to 1,500 |
+| `SuccessfulRoots` (original estimate, superseded below) | 800 to 1,500 |
 
-The architect chose seven parts for the owner, each an item: part 1 (#1059)
-and parts 2 to 7 (#1267 to #1272), whose rows the
-[statement map](#statement-and-file-map) gives. Part 1 keeps both trial
+The architect chose seven parts for the owner. The
+[statement map](#statement-and-file-map) gives part 1 (#1059) and
+parts 2 to 7 (#1267 to #1272). Part 1 keeps both trial
 repairs. It writes the body of every function of `Fixtures/Modules.lean`,
 `Fixtures/ModuleLocality.lean` and `Fixtures/TypeInterface.lean` as
 statements transcribed from its case, so no fixture writes a view's calls or
@@ -1107,8 +1106,57 @@ nominal's check but `Slots` itself has no such request. Checking the
 available signature at the instance would preserve the separate MOD-8
 requirement and the ability to check a module against an interface alone.
 
-**Proposed proof boundaries.** The estimate in the typing study counted
-two decisions. The statements leave these implications to prove.
+**Division of part 7.** The architect chose seven items (answer 1 to
+`split` on #1272). The first, #1272, owns the placement and pending
+signature corrections, their regression cases, the conditions on external
+results, six shared statements and one proof by composition. #1064 owns
+the walk and report for the reset field. #1271 owns the agreement of the
+recorded sum with its evaluated instance. Both examples above remain
+evidence for those items.
+
+In `TypeProof/Sources.lean`, keep `ValueType`, `TypeRoot`, `EntrySuccess`,
+`ViewOf` and the three conclusions of `SuccessfulRoots`. Put the input
+condition on the implication from `ViewOf` to `SuccessfulRoots` and on
+the corresponding conclusion of `TypedViewSources`. The condition concerns
+the results supplied at uses of `opResult` and `prelSig` in
+`Typing.lean`. For an operation use the selected OP-17 result at its
+written types, operand types, inventory and bounds (`OpTable.lean`,
+`opRowType` for value rows). Test integer addition with `+` on two
+bytes, the spelling in `Ops.lean` (`Op.base`). The earlier `iadd` probe
+uses a fixture spelling, so its lookup alone cannot isolate a wrong
+result for a real row. For a PRE-1 signature allow its own type and
+const parameters. Require well-scoped applications and preservation
+of run-free types and literal arguments under valid substitution. This
+leaves the placement of every actual part to TYPE-9 and says nothing
+about layout paths. A fabricated row is a failure of the supplied table,
+with no new source diagnostic.
+
+**Shared statements.** Each row below names a later item in order. Use
+one program and inventory, one faithful encoder and its `ViewOf`, and
+the same successful entry in every entry-specific conclusion. In the
+table, checks mean the actual questions at a recovered argument vector.
+Literal arguments include consts in nested type and function arguments
+before projection.
+
+| Item | Input from these items | Result available to the composition |
+| --- | --- | --- |
+| 2. Instance readback and placement | None | Recover the arguments and successful checks at a definition or available signature, respecting the const guard, and at requested nominals. For each concrete root give a place satisfying `PlacementHolds`. |
+| 3. Written const arguments | None | For a written position with literal substitutions and successful applicable source and instance checks, elaboration and substitution yield a literal agreeing with evaluation in the receiver's range. |
+| 4. Calls and requests | Checks from 2 and evaluation from 3 | The arguments of each reachable function and requested nominal have literal consts. |
+| 5. Evaluated values | 2–4 | Every `TypeRoot` is `Concrete`, including intermediate expressions, atoms and each call result. |
+| 6. Fields and layout descent | 2–4 and a concrete starting root | Project a written field use through substitution. Preserve concreteness and the witnesses for program nominals through layout descent, including zero steps. |
+| 7. Layout cycles | Field projection from 6 and a concrete starting root | Transfer a cycle below a root to one below an open program nominal and exclude it using `LayoutCyclesBelow` and the module verdicts. |
+
+State field projection independently of entry success so item 7 can use
+it at an open nominal. Item 4 starts with the empty entry vector and
+uses the guarded check from item 2 only once the current arguments are
+known. Item 5 then discharges the premise of the placement conclusion
+of item 2. Pair that place with the descendant result of item 6 to
+obtain `Stored`, then add the root result of item 5 and the exclusion
+from item 7. Only this implication is proved in #1272. Keep the six
+statements open for their respective proofs and the eventual L3 join.
+
+**Proof routes for the six items.** These are proposed arguments.
 
 * Read the actual judgments on a reachable key. Relate the number of type
   binders to the header's type positions and apply the last clause of
@@ -1185,15 +1233,15 @@ and there is a separate induction over nominal requests. Following the
 sources of a value covers the most cases, including each form of call,
 locals of several scopes and the steps to a selected field.
 
-| Proposed unit | Estimate |
+| Item in part 7 | Estimate |
 | --- | --- |
-| Corrections, regression cases, statements and composition | 400–800 |
-| Instance readback and placement | 600–1,200 |
-| Values of written const arguments | 800–1,500 |
-| Substitution along calls and requests | 700–1,400 |
-| Concrete types of evaluated values | 1,300–2,400 |
-| Field projection and concrete layout descendants | 700–1,400 |
-| Transfer of a layout cycle to an open instance | 900–1,700 |
+| 1. Corrections, regression cases, statements and composition (#1272) | 400–800 |
+| 2. Instance readback and placement | 600–1,200 |
+| 3. Values of written const arguments | 800–1,500 |
+| 4. Substitution along calls and requests | 700–1,400 |
+| 5. Concrete types of evaluated values | 1,300–2,400 |
+| 6. Field projection and concrete layout descendants | 700–1,400 |
+| 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
 
 ### Instance finiteness (#1061)
