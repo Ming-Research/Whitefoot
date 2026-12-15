@@ -6,21 +6,24 @@ This record belongs to item #1172. It states, in Lean, what the first
 concurrent program, [bound_context_block_end.wf](../../../tests/programs/bound_context_block_end.wf),
 should satisfy, and lists the premises the statement still rests on. The
 statement is [FirstCase.lean](../../../proof/Whitefoot/FirstCase.lean). The
-kernel's checks are in [FirstCaseProbe.lean](../../../proof/Whitefoot/FirstCaseProbe.lean)
-and the native runs in [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean),
-with the same derivation run on other source forms in
-[Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean).
-The two schedules, their kernel checks and the proof of `FirstCaseReachable`
-are in [FirstCaseSchedules.lean](../../../proof/Whitefoot/FirstCaseSchedules.lean)
-(item #1193). Item #1175 proves the other propositions. The draft is `spec/next/` at main
-`5e92af0d4`.
+kernel's checks are in [FirstCaseProbe.lean](../../../proof/Whitefoot/FirstCaseProbe.lean).
+The proofs of `FirstCaseParses` and `FirstCaseAccepted`, and the kernel's
+theorems of where the join is, are under [FirstCaseProof/](../../../proof/Whitefoot/FirstCaseProof/)
+(item #1192). The two schedules, their kernel checks and the proof of
+`FirstCaseReachable` are in [FirstCaseSchedules.lean](../../../proof/Whitefoot/FirstCaseSchedules.lean)
+(item #1193). [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean)
+runs what no theorem states natively: one execution's event order and
+values, the early join, the arrivals, the memo-backed rows and three more
+programs. [Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean)
+runs the same derivation on other source forms. Item #1175 proves the other
+propositions. The draft is `spec/next/` at main `5e92af0d4`.
 
 ## One program, one reading
 
 The file's bytes are a literal, `firstCaseBytes`. `lake exe runs` compares
 them with the file on every proof check. The derivation tree is a literal
-too, `firstCaseTree`, and the runner and a fixture compare it with the tree
-the model's judgment derives. Both the views the judgments read and the
+too, `firstCaseTree`. `firstCaseParses` proves that the bytes derive it, and
+the runner compares it with the tree the model's judgment derives. Both the views the judgments read and the
 rows the machine runs read `firstCaseSource`, which is `readSource` of that
 tree. As the owner chose, the reading is the one the construct rows already
 used, not part L13's record view. Item #762 moves both to the record view
@@ -57,8 +60,9 @@ expects the same place.
 ## The propositions
 
 Each is a closed `Prop` with a row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt). `FirstCaseReachable`'s
-row is `proved`, and the others are `open`.
+[theorems.txt](../../../proof/Whitefoot/theorems.txt). The rows of
+`FirstCaseParses`, `FirstCaseAccepted` and `FirstCaseReachable` are
+`proved`, and the others are `open`.
 
 | Proposition | What it says |
 | --- | --- |
@@ -94,16 +98,44 @@ first case's machines.
 
 | Premise | How it is settled | Class |
 | --- | --- | --- |
-| Bytes and tree are the file's | `lake exe runs`, the fixture guards | run |
+| The literal bytes are the file's | `lake exe runs` | run |
+| The bytes derive the literal tree, and GIVE-1 finds no failure in it | `firstCaseParses`, `firstCase_give` | proved |
 | Judgment and execution read one program | by definition: both read `firstCaseSource` | definition |
-| Starts, joins and atomic statements come from the source | the rows above; fixture guards | run |
+| Starts, joins and atomic statements come from the source | the rows above; the theorems below for the join | proved for the join; otherwise run |
 | The row at the starting call starts a context for `pending` | `firstCase_start_row` | proved |
 | The machine starts the context within five steps | `firstCase_starts` | proved |
 | Chapter 12's views pass the file and refuse [wait3-neg-callee-does-not-wait](../../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf) with WAIT-3 | `firstCase_views_pass`, `refusedCase_views_reject` | proved |
+| The refused case's bytes derive the tree the views refuse | `refusedCaseParses` | proved |
+| The atomic statement completes into an edge to the join point of `pending` | `firstCase_atomic_edge` | proved |
+| The join point joins `pending`, and its edge ends the scope of `pending` and `handle` and goes to the counted loop's update | `firstCase_join_row` | proved |
+| That join is the only one of the code | `firstCase_join_scan`: over every statement position of both functions and phases 0 to 9, the only row whose first control, after the writes before it, joins is that join point's; `firstCase_no_whole_starts`: neither function starts a call as a whole statement | the two theorems proved; that together they cover every row is a source reading of `sourceRowWith` |
+| A tree with one production renamed and the same tokens is not derived | `firstCaseMut_item_refused`, `firstCaseMut_not_derived` | proved |
 | An activation joins its contexts before it leaves (item #494's `ChildrenJoinedBeforeLeave` on its unmerged branch) | implied for this code by `FirstCaseSafe`, which has no stuck step at all | source reading |
 
-The kernel proved each of these theorems by `decide +kernel`, with Lean's
-standard axioms only, within the default heartbeat limit.
+The kernel proved each of these theorems with Lean's standard axioms only.
+The checks of data are `decide +kernel`; `firstCase_join_scan` runs under a
+heartbeat limit raised to 4,000,000, as part L2's table checks do, and the
+others under the default.
+
+The source reading behind the join's uniqueness: `sourceRowWith`
+(`proof/Whitefoot/Rows.lean`) makes a `joinOne` only in its arm for phase 5,
+whose row the scan reads at every position, and a `join` only in
+`returnWith`, when `startsWhole` holds of the function's body.
+`returnWith` is also reached behind a continuation, after a read of the
+returned value or a call, which the scan does not look into; no theorem
+states that the scan reads every row that can join. The scan reads the
+rows of the root context's first activation; an activation enters a row
+only through its places.
+
+The bytes derive the tree by the worked example's route. The facts the
+kernel checks of a literal record (`LitFacts` in
+[LiteralRecord.lean](../../../proof/Whitefoot/SyntaxProof/LiteralRecord.lean))
+are its tokens, its items as derivations of `item`, the lower words its
+lines begin with, and its segments for each choice of which of those words
+start one. From those facts, `RecognitionExact` and `GrammarUnambiguous`
+give the derivation. The worked example, this file and the refused case
+are three such records. This file's only column-zero word is `fn`, so it
+has two choices where the worked example has eight.
 
 ### Values that stand in for later parts
 
@@ -182,7 +214,7 @@ from the source.
 
 | Claim | This work | #1173 | #1174 |
 | --- | --- | --- | --- |
-| Verdict | the modeled judgments accept it (run; chapter 12 proved) | — | accepted (source reading) |
+| Verdict | the modeled judgments accept it (`firstCaseAccepted`, proved) | — | accepted (source reading) |
 | Join | derived after the root's atomic statement, before the loop's update | placed there by hand | at the loop body's end, WAIT-3 sentence 5 |
 | Events and values | start; root sets 1; child sets 2 (read from the stores); child's handle ends; join; object's end of life; end | values 0, 1, 2; status 0 | start before the child; root's effect before the child's; child done before the join |
 | Schedules | both occur in the interpreter's execution | both | both reachable |
@@ -211,13 +243,14 @@ This review was written 1 h 42 min after the three items started, at
 
 | Result | Class |
 | --- | --- |
-| The file's bytes and tree equal the literals | run |
-| `FirstCaseParses` | open: #1175, by the worked example's route (`RecognitionExact`, `GrammarUnambiguous`, literal lemmas) |
-| Chapter 12's views pass the file and refuse the WAIT-3 case | proved |
-| GIVE-1 finds no failure | run |
-| `FirstCaseAccepted` | open (its chapter 12 conjunct is proved) |
+| The file's bytes equal the literal | run |
+| `FirstCaseParses` | proved on 2026-12-15 (`firstCaseParses`, by the worked example's route through `LitFacts`; commit `ec849a0a9`, `proof` check of fast workflow run 49488449945). The review's "open: #1175" was before item #1192 took it |
+| Chapter 12's views pass the file and refuse the WAIT-3 case | proved; the refused case's bytes derive the refused tree, proved on 2026-12-15 (`refusedCaseParses`, same run) |
+| GIVE-1 finds no failure | proved on 2026-12-15 (`firstCase_give`, same run); the review had it run |
+| `FirstCaseAccepted` | proved on 2026-12-15 (`firstCaseAccepted`, same run) |
 | The row at the starting call; the start within five steps | proved |
-| Join site, its edge and its scope exit | run |
+| Join site, its edge and its scope exit | proved on 2026-12-15 (`firstCase_atomic_edge`, `firstCase_join_row`, same run); the review had them run |
+| The only join of the code | the scan and the absence of whole-statement starts proved on 2026-12-15 (`firstCase_join_scan`, `firstCase_no_whole_starts`, same run); that they cover every row is a source reading |
 | Status 0 and the event order | run, one execution |
 | Both schedules | proved on 2026-12-15, 07:00 UTC (`firstCaseReachable`, commit `af6ccd152`, `proof` check of fast workflow run 49484971288); each schedule fails the other's check, also proved. The review's "run, in that execution" was one execution that met both of the statement's earlier, weaker conditions |
 | The early join stops with both contexts waiting | run |
@@ -232,8 +265,10 @@ This review was written 1 h 42 min after the three items started, at
 | `FirstCaseFactsWith` | open, waits for L8 |
 
 The machine had every construct the file needs; no step was missing. The
-fixture guards fail on commit `b58f5f423` of this item's branch, which
-restores the rows from before the derivation.
+fixture guards failed on commit `b58f5f423` of this item's branch, which
+restores the rows from before the derivation. The join guards among them
+are now kernel theorems. The fixture guards that still read the rows are
+the execution, arrival and corner guards.
 
 ## What other items use of this work
 
