@@ -62,12 +62,15 @@ import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
+import Fixtures.OwnershipAtomic
+import Fixtures.OwnershipAtomicTesting
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCaseTrees
+import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer

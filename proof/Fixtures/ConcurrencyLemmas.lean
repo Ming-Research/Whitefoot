@@ -683,31 +683,6 @@ def alone (c : C) (env : Env) (y : StrandId) : Nat → Machine P → List (Machi
       | some m' => alone c env y n m'
       | none => []
 
-/-- Whether strand `y`'s next step at `m` is not defined. -/
-def stuckB (c : C) (env : Env) (m : Machine P) (y : StrandId) : Bool :=
-  match stepStrand c env m y with
-  | .stop (.stuck _) => true
-  | _ => false
-
-/-- The isolated row and its original operands. Checking the names
-preserves every operation on a valid path and stops on a copy name. -/
-def soloLocations (c : C) (env : Env) (m : Machine P) (st : Strand P) : Bool :=
-  match st.mode, st.pending, st.frames with
-  | .run, [], f :: _ =>
-    match execRow st.reach (Code.rowAt c f.point f.act).checkCopyNames m.store [] with
-    | .ok _ evs ctl =>
-      let accesses := RowEvent.accesses evs
-      !ctl.waits && rowSourcesB env m st f evs ctl &&
-        (accesses.all fun a => match a.place.root with
-          | .word _ => m.privateWord st.id a.place.root
-          | .state o => st.reach.holding.contains o
-          | _ => true) &&
-        match ctl with
-        | .atomicEnd _ => false
-        | _ => true
-    | .stuck _ => false
-  | _, _, _ => true
-
 /-- Run only the launched member, with all orders open and all inner sites
 in order. Inspect each successful solo row and every enclosing taken view. -/
 def obligationsSoundB (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
