@@ -118,6 +118,9 @@ import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
+import Whitefoot.Forget
+import Whitefoot.ForgetProof
+import Whitefoot.WalkClosure
 import Whitefoot.WalkTests
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
@@ -208,11 +211,15 @@ import Whitefoot.RelayCase
 import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.ReferentOperand
+import Whitefoot.SyntaxProof.ReferentOperand
+import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
 import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapStall
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
@@ -283,6 +290,7 @@ import Whitefoot.OpMeaning
 import Whitefoot.OpJudgments
 import Whitefoot.OpStatements
 import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.DomainFailure
 import Whitefoot.OpProof.Groups
 import Whitefoot.OpProof.Hull
 import Whitefoot.OpProof.FactsExact
@@ -332,13 +340,17 @@ import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Generated
+import Whitefoot.TypeProof.Calls
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
-and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
+and 4, with the proofs of its statements under `SyntaxProof/`. Its
+`ReferentOperand.lean` connects an infix row's second operand to the state
+root read at a Domain failure (`OpProof/DomainFailure.lean`), with the
+division examples in `FirstCaseProof/DivisorRead.lean`. Part L3 covers the
 types of chapter 6, the type property table, layout ceilings, value equality
 and const items, with its shared proof interface and the proofs of its
 statements under `TypeProof/`;
@@ -408,6 +420,9 @@ at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`. For the same codes
 `SourceRowsProof.lean` proves that starts pass only values and that sites
 list no cells, settling both premises about accumulated cells.
+`OverlapStall.lean` compares executions when the first member loops.
+`WalkClosure.lean` covers every prefix using the step lemma of
+`ForgetProof.lean` to set aside internal events and strand step counts.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
