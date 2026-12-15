@@ -89,12 +89,14 @@ def overlapCaseWalkSteps : Nat := 20
 theorem rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = true) :
     RightBeforeLeft m := by
   unfold rightBeforeLeftTest at h
-  exact of_decide_eq_true h
+  have hp := of_decide_eq_true h
+  exact hp
 
 theorem not_rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = false) :
     ¬ RightBeforeLeft m := by
   unfold rightBeforeLeftTest at h
-  exact of_decide_eq_false h
+  have hp := of_decide_eq_false h
+  exact hp
 
 /-- What the test at each machine of the case's code gives `walk_safe_choice`. -/
 theorem overlapCaseNode_parts {e : Env} : ∀ x, overlapCaseNode e x = true →
