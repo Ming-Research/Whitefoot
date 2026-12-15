@@ -1773,14 +1773,20 @@ the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
 exchange lemma is in section 6 ("The exchange"). The items of part L1 may
 then take these statements as premises instead of proving their own.
 
-**What part L2 does not give yet.** Part L2 merged on 2026-12-07 (PR684) with
-the construct table's rows running on the machine. No row gives an overlap
-site, a start or an atomic statement (`proof/Whitefoot/Rows.lean`: "an atomic
-statement waits for part L12"; `LEAN-L2.md`, the rows waited for), so
-`SitesFaithfulIn`, `CellsAccumulate` and `StartArgsAreValues` are met by the
-fixture scripts alone, and the accurate scripts of
-`proof/Fixtures/Concurrency.lean` are the evidence block A has that a
-corrected premise is not too strong.
+**What the source rows give.** The construct table's rows include starts
+and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).
+A start moves or copies each argument into the call [WAIT-3]. If an argument
+evaluates to a reference, the row has no step. Proving that a well-typed
+call always passes this check still needs the argument types. Ordinary
+calls and the members of a site can take references.
+
+For every `SiteCode`, [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean)
+proves `StartArgsAreValues` on the rows for every point and store. Only
+`siteMembers` in `SourceSites.lean` produces an overlap control, and it lists
+no cells. This proves `CellsAccumulate` and `CellsLawfulIn` for these codes.
+It leaves `SitesFaithfulIn` to the correspondence between sites and views.
+The scripts in `proof/Fixtures/Concurrency.lean` also exercise sites with
+listed cells.
 
 ### Can the induction recover a child's launch? (#1035)
 
