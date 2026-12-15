@@ -445,21 +445,34 @@ The fourth part is this item's, and nothing it reads is still to merge:
   the start and the join. `FirstCaseFacts` holds of states with no facts as
   well, so this is what shows the states are not empty, from an oracle the
   code did not write;
-- the division as judged: the typing stand-ins of `FirstCaseState.lean`,
-  which now read `firstCaseSource` by name, become functions of a source
-  and its parameters, so that the two division variants get their symbolic
-  code by the same rules; then the guarded judgment, one more walk, and the
-  unguarded refusal, one path;
+- the division as judged: the two variants' bytes derive their trees by
+  the refused case's route (`FirstCaseProof/Refused.lean`), so the
+  judgments are of a source and not of a literal tree; the typing
+  stand-ins of `FirstCaseState.lean`, which now read `firstCaseSource` by
+  name, become functions of a source and its parameters, so that the two
+  variants get their symbolic code by the same rules; then the guarded
+  judgment, one more walk, and the unguarded refusal, one path. Both read
+  the division's obligation on the machine the same way: the ready
+  strand's step is not stopped because the row's Domain fails. The guarded
+  half needs a lemma that the step's divisor is what cover gives the
+  state's divisor term: the row reads `value^` where the reference in
+  `value` points, which is where `placesAt` places that root;
 - the composition, `FirstCaseWhole`.
 
 Before the whole walk, the cover checks along one path are timed, as
 measurement 4 of this record, whose question and criterion are written here
-before it runs.
+before it runs. The criterion is the proof stages' budgets, not a line of
+its own: the cost per machine times the machines of both walks, added to
+the proof-build and proof-build-cached times of the latest run on main,
+stays within each class's row of `.github/time-budgets.txt`, and the stage
+within its memory limit; otherwise the check is made at arrivals only and
+carried to later machines by the frame lemma.
 
 ## What the facts wait for
 
 Nothing that is not on main. What is still unknown is the kernel's cost of
-the cover check at each machine, and how the occurrence of
-`/` that OP-17 judges is read from the division variant's state: part L5
-judges an occurrence (`Occurrence`, with `derive` and `hasFact`), and no
-function yet reads one from a state of part L8.
+the cover check at each machine; how the occurrence of
+`/` that OP-17 judges is read from the division variant's state, since part
+L5 judges an occurrence (`Occurrence`, with `derive` and `hasFact`) and no
+function yet reads one from a state of part L8; and the size of the lemma
+that ties the row's divisor to the state's term.
