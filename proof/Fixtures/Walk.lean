@@ -1,5 +1,5 @@
 import Fixtures.BoundContextSchedules
-import Whitefoot.Walk
+import Whitefoot.WalkSafe
 
 /-!
 # The walk of every interleaving of the first concurrent program's script
@@ -7,9 +7,10 @@ import Whitefoot.Walk
 The kernel evaluates one walk (`Walk.lean`) of `blockEnd`, the script of
 `tests/programs/bound_context_block_end.wf` in `BoundContextSchedules.lean`,
 under the empty environment with every order open. The theorems of
-`Walk.lean` turn it into statements over every environment, as the proofs of
-the first case's safety and progress will: every machine an execution
-reaches has no strand whose next step reads the environment or is stuck;
+`Walk.lean`, and `walk_safe` of `WalkSafe.lean` that gathers them, turn it
+into statements over every environment, as the proofs of the first case's
+safety and progress will: every machine an execution reaches has no strand
+whose next step reads the environment or is stuck;
 every execution that ends where no strand has a step ends with status 0,
 its shared state having held 1 and later 2; no execution takes 40 steps;
 and from every machine an execution reaches, some execution ends.
@@ -61,7 +62,7 @@ theorem blockEnd_walk :
 theorem blockEnd_walk_every (env : Env) :
     walk blockEnd env.unordered (checked blockEnd) phase endsAfterBoth 40 0
       (Machine.start blockEnd) = true := by
-  rw [walk_unordered_envFree (env₂ := ({} : Env)) checked_envFree]
+  rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (checked_parts x hx).1]
   exact blockEnd_walk
 
 /-- Every machine an execution reaches passes `checked`. -/
@@ -90,9 +91,25 @@ theorem blockEnd_ends (env : Env) (m : Machine Pt)
     ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
   walk_ends (blockEnd_walk_every env) h
 
+/-- `walk_safe` (`WalkSafe.lean`) of the walk, as the guarded division
+variant's safety is (`FirstCaseDivisionWalk.lean`): under every environment
+with every order open, no machine an execution reaches has a strand whose
+next step is stuck; every execution that ends where no strand has a step
+ends with status 0, its shared state having held 1 and later 2; and from
+every machine an execution reaches, some execution ends. -/
+theorem blockEnd_safe (env : Env) :
+    (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
+        ∀ s why, stepStrand blockEnd env.unordered m s ≠ .stop (.stuck why)) ∧
+      (∀ w m, Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m →
+        Final blockEnd env.unordered m →
+          endsAfterBoth (carryAlong blockEnd env.unordered phase 0 (Machine.start blockEnd) w) m = true) ∧
+      (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
+        ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m') :=
+  walk_safe blockEnd_walk checked_parts env
+
 #standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_walk_every
   Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded
-  Probe.Walk.blockEnd_ends
+  Probe.Walk.blockEnd_ends Probe.Walk.blockEnd_safe
 
 /-! ## Walks that are false -/
 

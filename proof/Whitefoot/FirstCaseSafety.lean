@@ -5,19 +5,19 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 # The first case's safety, its ends and the absence of a stop where all wait
 
 The walk of every interleaving of the first concurrent case
-(`FirstCaseWalk.lean`) proves three statements of `FirstCase.lean` for every
-environment with every order open:
+(`FirstCaseWalk.lean`), carried to every environment with every order open
+by `walk_safe` (`WalkSafe.lean`), proves three statements of
+`FirstCase.lean`:
 
 - `FirstCaseEnds`: a machine an execution reaches at which no strand has a
-  step passes the walk's test of an end (`walk_final`), so the execution has
-  ended there with status 0 and the shared object's end of life after the
-  ends of its handles and before the end;
+  step passes the walk's test of an end, so the execution has ended there
+  with status 0 and the shared object's end of life after the ends of its
+  handles and before the end;
 - `FirstCaseNoStall`: a machine where every strand that has not completed
   waits has no step and has not ended, which `FirstCaseEnds` excludes;
-- `FirstCaseSafe`: every machine an execution reaches passes `checked`
-  (`walk_reaches`), so no strand is stuck there (`checked_not_stuck`); from
-  it some execution goes on to a machine at which no strand has a step
-  (`walk_ends`), whose trace has no race by `racesE`, so none by `races`
+- `FirstCaseSafe`: no machine an execution reaches has a stuck strand; from
+  it some execution goes on to a machine at which no strand has a step,
+  whose trace has no race by `racesE`, so none by `races`
   (`racesE_of_races`), and the trace of the machine before it is a prefix of
   that trace (`prefix_of_reaches`), so it has no race either
   (`race_of_prefix`).
@@ -27,8 +27,9 @@ namespace Kernel
 
 theorem firstCaseEnds : FirstCaseEnds := by
   intro env m hr hf
+  obtain ⟨_, hleaf, _⟩ := walk_safe firstCase_walk checked_parts env
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr
-  have h := walk_final (firstCase_walk_every env) hp hf
+  have h := hleaf w m hp hf
   simp only [endsSafely, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1, h.1.2⟩
 
@@ -41,12 +42,13 @@ theorem firstCaseNoStall : FirstCaseNoStall := by
 
 theorem firstCaseSafe : FirstCaseSafe := by
   intro env m hr
-  refine ⟨fun s why => checked_not_stuck (walk_reaches (firstCase_walk_every env) hr) env s why, ?_⟩
+  obtain ⟨hstuck, hleaf, hends⟩ := walk_safe firstCase_walk checked_parts env
+  refine ⟨hstuck m hr, ?_⟩
   intro hrace
-  obtain ⟨n, hmn, hfn⟩ := walk_ends (firstCase_walk_every env) hr
+  obtain ⟨n, hmn, hfn⟩ := hends m hr
   obtain ⟨u, hu⟩ := reaches_iff_path.mp hr
   obtain ⟨v, hv⟩ := reaches_iff_path.mp hmn
-  have h := walk_final (firstCase_walk_every env) (Confluence.Path.append hu hv) hfn
+  have h := hleaf (u ++ v) n (Confluence.Path.append hu hv) hfn
   have hclean : racesE n.trace.toList = false := by
     cases hn : racesE n.trace.toList with
     | false => rfl

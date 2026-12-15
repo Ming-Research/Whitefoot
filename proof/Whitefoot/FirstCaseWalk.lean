@@ -1,5 +1,5 @@
 import Whitefoot.FirstCase
-import Whitefoot.Walk
+import Whitefoot.WalkSafe
 import Whitefoot.RaceByEvents
 
 /-!
@@ -8,17 +8,16 @@ import Whitefoot.RaceByEvents
 The kernel follows every interleaving of `firstCaseCode` from its start under
 the empty environment with every order open (`walk`, `Walk.lean`), by
 `decide +kernel`. At each machine it tests that no strand's next step reads
-the environment and no strand is stuck (`checked`); at each machine where no
-strand has a step, that the execution ended with status 0, that its trace
-ends each handle of the shared object before the object's end of life and
-that before the end (`lifeEndsBeforeEnd`), and that its trace has no race by
-the check by events (`racesE`, `RaceByEvents.lean`). The checks of each
-machine hold `envFree`, so the walk is true under every environment with
-every order open (`firstCase_walk_every`). `FirstCaseSafety.lean` turns it
-into the first case's statements.
+the environment and no strand is stuck (`checked`, `WalkSafe.lean`); at each
+machine where no strand has a step, that the execution ended with status 0,
+that its trace ends each handle of the shared object before the object's end
+of life and that before the end (`lifeEndsBeforeEnd`), and that its trace
+has no race by the check by events (`racesE`, `RaceByEvents.lean`).
+`FirstCaseSafety.lean` carries it to every environment with `walk_safe` and
+turns it into the first case's statements.
 
-The walk alone is in this file, which costs the kernel about a minute: the
-measurement of the walk with these checks split apart is in
+The walk alone is in this file, since it is the costliest step of the
+proofs; what it costs is in
 `research/investigations/places-and-progress/FIRST-CASE.md`.
 -/
 
@@ -38,12 +37,5 @@ theorem firstCase_walk :
     walk firstCaseCode ({} : Env).unordered (checked firstCaseCode) (fun _ _ => ()) endsSafely 40 ()
       (Machine.start firstCaseCode) = true := by
   decide +kernel
-
-/-- The walk is true under every environment with every order open. -/
-theorem firstCase_walk_every (env : Env) :
-    walk firstCaseCode env.unordered (checked firstCaseCode) (fun _ _ => ()) endsSafely 40 ()
-      (Machine.start firstCaseCode) = true := by
-  rw [walk_unordered_envFree (env₂ := ({} : Env)) checked_envFree]
-  exact firstCase_walk
 
 end Kernel
