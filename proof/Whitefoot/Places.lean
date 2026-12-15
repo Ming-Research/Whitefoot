@@ -13,10 +13,6 @@ machine's overlap (`Place.overlaps`).
 
 namespace Kernel
 
-/-- A captured value: an index offset, a range endpoint or a page index, fixed
-at the formation that captured it [REF-1]. -/
-abbrev Sym := Nat
-
 /-- The four named parts of a window [WIN-2]. -/
 inductive WinPart where
   | next
@@ -24,6 +20,57 @@ inductive WinPart where
   | filled
   | free
   deriving DecidableEq, Repr
+
+-- spec OWN-7 b6799f31406b5c15
+/-- The root of a place: a binding of the body, a reference parameter's
+target as the callee sees it, a named constant, or the state of the object the
+handle in a binding names. A resolved place has each referent step through a
+local reference variable replaced by the path the variable names [REF-1], so
+its root is never a local reference variable. -/
+inductive SRoot where
+  | binding (name : String)
+  | refParam (name : String)
+  | constant (name : String)
+  | state (handle : String)
+  deriving DecidableEq, Repr
+
+/-- The kind of a step with its captured values left out: what a static path
+shape keeps of the step [REF-1]. -/
+inductive StepTag where
+  | deref
+  | field (i : Nat)
+  | payload (variant i : Nat)
+  | index
+  | segment
+  | range
+  | segAll
+  | page
+  | part (w : WinPart)
+  | measure (m : Nat)
+  deriving DecidableEq, Repr
+
+/-- A captured value: an index offset, a range endpoint or a page index, fixed
+at the formation that captured it [REF-1]. `at n` is the value the source's
+occurrence `n` captured. `header` is the opaque identity a loop header gives a
+captured value of a reference variable its body may rebind, distinguished by
+the loop's head, the variable, the path of the step that holds the value (its
+root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+inductive Sym where
+  | at (n : Nat)
+  | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
+  deriving DecidableEq, Repr
+
+instance {n : Nat} : OfNat Sym n := ⟨.at n⟩
+
+/-- The number of a source occurrence; a header's identity has none. -/
+def Sym.own : Sym → Nat
+  | .at n => n
+  | .header .. => 0
+
+instance : ToString Sym where
+  toString
+    | .at n => toString n
+    | .header l h _ p e => s!"header({l}, {h}, {p.length}, {e})"
 
 -- spec OWN-7 8f6de7c35169de31
 /-- A step of a path. A written place may hold the referent step `deref`
@@ -45,19 +92,6 @@ inductive StepR (Ty : Type) where
   | page (base : Ty) (k : Sym)
   | part (base : Ty) (w : WinPart)
   | measure (m : Nat)
-  deriving DecidableEq, Repr
-
--- spec OWN-7 b6799f31406b5c15
-/-- The root of a place: a binding of the body, a reference parameter's
-target as the callee sees it, a named constant, or the state of the object the
-handle in a binding names. A resolved place has each referent step through a
-local reference variable replaced by the path the variable names [REF-1], so
-its root is never a local reference variable. -/
-inductive SRoot where
-  | binding (name : String)
-  | refParam (name : String)
-  | constant (name : String)
-  | state (handle : String)
   deriving DecidableEq, Repr
 
 /-- A place: a root and its steps. -/

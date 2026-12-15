@@ -499,7 +499,7 @@ def ringFrame (slots : Owned) (facts : List (Query T)) : Lowered :=
 
 /-- The values of the captured symbols at node 2. -/
 def ringVal (s : Sym) : Nat :=
-  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s
+  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s.own
 
 /-- Whether, at the frame at node 2, the judgment says `p` and `q` are
 disjoint, every fact the derivation states holds, and some machine place `p`
@@ -2398,7 +2398,7 @@ def heldIndex : Lowered :=
 
 /-- The valuation that gives the captured symbol `1` the value 0 and every
 other symbol its own number. -/
-def driftVal (s : Sym) : Nat := if s == 1 then 0 else s
+def driftVal (s : Sym) : Nat := if s == 1 then 0 else s.own
 
 /-- The captured symbols the references valid on entry to a point's node name
 (`AState.heldSyms`), each once. -/
@@ -2427,7 +2427,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
 #guard premisesHold heldIndex
 #eval expectEq "heldIndex's run" ((checkRun heldIndex).findings, (checkRun heldIndex).exit) ([], some 0)
 #eval expectEq "heldIndex's step and frame at node 2, each symbol its own number"
-  (underVal heldIndex (0, 2) fun s => s) (some (true, true))
+  (underVal heldIndex (0, 2) Sym.own) (some (true, true))
 #eval expectEq "heldIndex's step and frame at node 2, the symbol `1` given 0"
   (underVal heldIndex (0, 2) driftVal) (some (true, false))
 #eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
