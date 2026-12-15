@@ -98,6 +98,11 @@ Part L4's block H joins four parts by their statements, one each for trace balan
 - replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
 - rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
 
+### decision l4-realization-for-several-strands-is-built-in-three-items
+Part L4's realization for several strands is built in three items, each merged on its own: starts and joins; atomic statements and further handles; the transcribed first case's instance theorem.
+- rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.
+- rejected: an agent proposed one item for all three parts; the architect rejected it for the owner, because one large change would stall whole wherever a part stalls, the instance theorem's kernel check time being unmeasured, and the ownership proofs waiting for it would wait too.
+
 ### decision l4-checks-re-slice-bounds-at-formation
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
@@ -156,6 +161,20 @@ The ordinary and join statements keep the member's launch through steps and nest
 The finite-prefix proof has five parts, the interfaces and projections, restriction to earlier machines, member births, preservation by other strands and the induction.
 - replaced: one item for the entire prefix proof was on main; the architect changed it for the owner, because the interfaces would wait for all three independent machine proofs and their review would fall on one change.
 
+### decision first-overlap-case-is-a-program-of-two-calls
+The Lean model's first case of automatic overlap is `par1-pos-two-calls-write-two-bindings`, two adjacent calls each writing a local binding through a reference.
+- rejected: an agent proposed the corpus's PAR-1 case whose two calls write ranges of an array; the architect rejected it for the owner, because the model cannot yet form a range from a source, two library calls and a requirement would be stand-ins, and the work would wait for other parts.
+
+### decision first-overlap-case-proof-has-five-parts
+The first overlap case's proof has five parts: statements with derived sites, acceptance and permission, the walks, a member that never returns, and the general statements on the case.
+- rejected: an agent proposed four parts, acceptance and permission together with the walks; the architect rejected it for the owner, because the mostly mechanical acceptance proof would wait for the walks and one review would check both.
+- rejected: an agent proposed one item doing the five parts in order; the architect rejected it for the owner, because it is the slowest way and the shared statements would reach main only with every proof.
+
+### decision first-overlap-case-speaks-of-its-call-site
+The first overlap case's statements speak of the choice at the site of its two calls; sites derived from a source hold only calls, so PAR-1's overlaps of its `let` statements are outside them.
+- rejected: an agent proposed making the second `let` read the first binding, so that the compiler permits only the pair of calls; the architect rejected it for the owner, because the probes' results would no longer hold and the work would wait for another round of CI.
+- rejected: an agent proposed first letting a declaration or an assignment be a member of a site; the architect rejected it for the owner, because it is a new mechanism of unknown size that the two trees' proofs might follow, and the case and its later parts would wait for it.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
@@ -208,7 +227,7 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 - rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer is its node's only event, and rows name reference parameters only.
+Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer or a join is its node's only event, and rows name reference parameters only.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
@@ -245,6 +264,10 @@ Part L8's statements read an execution's arrivals from its start, keep entry sto
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
 - rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
 
+### decision lean-segments-keep-count-total-and-boundaries-apart
+The Lean model's run of segments stores its segment count as `len`, its element total as `cap` and its boundaries after the slots; `all`, extents, shape, fit and release read the total.
+- rejected: an agent proposed making a run of segments' `len` its element total and changing only the shared statement; the architect rejected it for the owner, because the model would disagree with the specification, where `len` counts segments, and facts about `s.len` would be read wrongly.
+
 ### decision l4-part-five-proves-an-access-keeps-what-selections-read
 Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding nor a place its selection is read at; block D's part 5 proves it, and part 6 speaks of stores alone.
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
@@ -258,3 +281,7 @@ Part L4's model gives a storage's descriptor words no typed position, and its pr
 Each arrival of the Lean model's symbolic code lists the values of its own its edge makes, a loop header's included, each with the root the machine's store holds it at (`Arrive.owns`).
 - replaced: the run fixture reading a loop header's values of its own from the header itself was on main; the architect changed it for the owner, because the symbolic code then gives them in one place, which the fixtures and part 4's proof read alike.
 - rejected: an agent proposed leaving arrivals unchanged, the fixtures and part 4 each finding from the state the binding each such value is in; the architect rejected it for the owner, because the inference would be written twice and could disagree, and part 4 would compute it in the kernel too.
+
+### decision lean-state-monitor-totals-are-recorded
+`lake exe runs` requires the state monitor's totals over the fragment's cases to equal a recorded list, and the arrivals it decides to equal the machine's.
+- rejected: an agent proposed keeping only the arrival check and showing the totals once in the pull request; the architect rejected it for the owner, because a change in what the monitor decides would go unnoticed, though later changes must copy new totals into the list.

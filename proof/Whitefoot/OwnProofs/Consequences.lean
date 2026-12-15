@@ -246,7 +246,7 @@ theorem slot_base_typed {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty}
     refine ⟨t, rfl, ?_⟩
     cases s <;> simp [StepR.baseTy?] at hu <;> subst u <;>
       simp only [slotStepTyped, hs, h, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ht <;>
-      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩
+      first | exact ht | exact ⟨ht.1.1, Or.inr ht.1.2⟩ | exact ⟨ht.1, ht.2.imp_right And.left⟩
 
 omit [DecidableEq Ty] in
 /-- At a local holder or a parameter entry, a fitting selection of a

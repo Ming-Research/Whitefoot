@@ -1,4 +1,5 @@
 import Fixtures.FirstCase
+import Whitefoot.RootPlaces
 
 /-!
 # The first concurrent case's states at its arrivals
@@ -95,10 +96,12 @@ def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Opti
 
 /-- STATE-1 decided at every arrival of an execution under the witness its
 run gives: each problem, with the point where it arose. The machines `ms`
-are the execution's from its start. -/
-def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
+are the execution's from its start, and `referent` names the binding that holds
+the reference a root stands for (`placesAt`), the library's by default. -/
+def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List String :=
   let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referentBinding ms)
+  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
   (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
     let (wits, problems) := acc
     let act := sa.frame.act
@@ -115,13 +118,12 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
           | [x] => (witnessOver st w x a.place a.store, [])
           | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
           | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let params := ((firstCaseSource.fn? dst.fn).map fun (f : SourceFn) => f.params).getD []
+      let fn := firstCaseSource.fn? dst.fn
+      let params := (fn.map fun (f : SourceFn) => f.params).getD []
+      let refParams := (fn.map fun (f : SourceFn) => f.refParams).getD []
       let base : String → Option Owned := fun x =>
-        match params.find? (entryVerName · == x) with
-        | some q =>
-          match a.entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
+        match entryBaseOf a.entry act params refParams x with
+        | some o => some o
         | none => w.base.lookup x
       let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
       let r := checkCovers σ1 st a v fun _ => ""

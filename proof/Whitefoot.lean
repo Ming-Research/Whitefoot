@@ -117,6 +117,8 @@ import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
+import Whitefoot.WalkChoice
+import Whitefoot.WalkTests
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -127,6 +129,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
+import Whitefoot.RootPlaces
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
@@ -205,6 +208,14 @@ import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
+import Whitefoot.SourceSites
+import Whitefoot.OverlapCase
+import Whitefoot.OverlapCaseWalk
+import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapCaseProof.Judged
+import Whitefoot.OverlapCaseProof.Parses
+import Whitefoot.SourceSitesProof
+import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -229,6 +240,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
@@ -312,6 +324,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
+import Whitefoot.TypeProof.Segments
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -321,7 +334,7 @@ the lexical structure, the grammar and the construct table of chapters 3
 and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
 types of chapter 6, the type property table, layout ceilings, value equality
 and const items, with its shared proof interface and the proofs of its
-statements, one file per piece, under `TypeProof/`;
+statements under `TypeProof/`;
 part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
@@ -373,7 +386,18 @@ stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`.
+`FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
+`tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
+(`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
+its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
+`walk_safe_choice` carries a walk under one choice at a site to every
+environment that chooses alike there, the walks of every interleaving of the
+case under both choices and of its source in order in
+`OverlapCaseWalk.lean`, with the tests of machines of `WalkTests.lean`, and
+what its executions do proved from them in `OverlapCaseResults.lean`; its
+acceptance, its site, its two controls' refusal and two premises of part L12
+at its code are proved under `OverlapCaseProof/`, those premises for every
+code with sites from a source in `SourceSitesProof.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
