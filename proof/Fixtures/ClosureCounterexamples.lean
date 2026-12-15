@@ -29,15 +29,17 @@ def reportsHeap (v : Verdict) (fn : String) : Bool :=
 
 def deep : TyRef := optionOf (optionOf (optionOf (optionOf (boxOf (prim "u8")))))
 
+private def layoutWith (types : List TyRef) (calls : List CallView) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "wipe" rootMain 93 123 calls types),
+        .decl (mainDef rootMain 326 364 [fnCall "wipe" rootMain 378 384, exitCall rootMain 395 419])] }),
+     (rootIface, rootInterface rootIface)]
+
 /-- `stor8-neg-entry-closure-holds-heap-layout` with `wipe`'s value four
 `Option`s deep. -/
 def deepLayout : Program :=
-  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
-    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (fnDef "wipe" rootMain 93 123 [call rootMain (.op .construction (optionOf [.param 0])) 291 307]
-          [deep, prim "u8"]),
-        .decl (mainDef rootMain 326 364 [fnCall "wipe" rootMain 378 384, exitCall rootMain 395 419])] }),
-     (rootIface, rootInterface rootIface)]
+  layoutWith [deep, prim "u8"] [call rootMain (.op .construction (optionOf [.param 0])) 291 307]
 
 -- The closure has ended at three. The fifth part is the first on the heap.
 #guard closureEnds fixtureParams 3 (deepLayout.typed fixtureParams l3Fixture) (.decl rootMod "main")
@@ -53,6 +55,18 @@ def deepLayout : Program :=
 -- A heap part suffices even with another argument still on the queue.
 #guard holdsHeap fixtureParams 2 (.head "Result" 2 :: (boxOf (prim "u8") ++ deep)) == some true
 #guard holdsHeap fixtureParams 1 (prim "u8") == some false
+
+-- A separate heap root or an allocating call decides heap use even
+-- when the walk of the deep root has yet to reach its box.
+#guard
+  let box := boxOf (prim "u8")
+  let answer := fun ts cs => usesHeapOnOwn fixtureParams 3 (layoutWith ts cs)
+    ⟨.decl rootMod "wipe", [], []⟩
+  answer [deep, box] [] == some true &&
+    answer [box, deep] [] == some true &&
+    answer [deep] [boxNew rootMain 138 165] == some true &&
+    answer [deep, prim "u8"] [] == none
+
 #guard runProbeAt 0 (withEntries closureAllocates []) == .accept
 #guard runProbeAt 64 noHeapProgram == .accept
 
@@ -68,13 +82,34 @@ def deepLayout : Program :=
   check fixtureParams 64 (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
     checks fixtureSupplied (p.typed fixtureParams l3Fixture) == .unfinished
 
--- Single-entry composition must wait for the same walks as the program
--- check, even when the inspections already have a report.
 private def ordinaryEntry : Program :=
   withEntries closureAllocates [entryOf "small" ["main"] false]
 
 private def fault : Rejection := rej "CONST-1" default []
 
+-- Only the scheduled nominal visit reports a fault. Its presence in a
+-- partial schedule does not authorize selection of that report.
+private def taskVerdict (p : Program) (done : Bool) : Verdict :=
+  let checks : InstanceChecks Unit := {
+    schedule := fun _ _ _ => (#[[()]], done)
+    inspect := fun _ _ _ _ task => if task.isSome then [fault] else [] }
+  check fixtureParams 3 (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
+    checks fixtureSupplied (p.typed fixtureParams l3Fixture)
+
+#guard taskVerdict ordinaryEntry false == .unfinished
+#guard taskVerdict ordinaryEntry true == .reject fault
+
+-- The tool alone reports the fault. Adding a no-heap entry whose heap
+-- walk is unfinished defers the verdict in either entry order.
+#guard
+  let tool := entryOf "tool" ["main"] false
+  let es := [tool, entryOf "small" ["main"] true]
+  taskVerdict (withEntries deepLayout [tool]) true == .reject fault &&
+    [es, es.reverse].all fun entries =>
+      taskVerdict (withEntries deepLayout entries) true == .unfinished
+
+-- Single-entry composition must wait for the same walks as the program
+-- check, even when the inspections already have a report.
 private def composeAt (fuel : Nat) (p : Program) (scheduled : Bool)
     (reports : List Rejection) : Verdict :=
   let typed := p.typed fixtureParams l3Fixture
