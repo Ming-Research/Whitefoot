@@ -96,10 +96,12 @@ def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Opti
 
 /-- STATE-1 decided at every arrival of an execution under the witness its
 run gives: each problem, with the point where it arose. The machines `ms`
-are the execution's from its start. -/
-def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
+are the execution's from its start, and `referent` names the binding that holds
+the reference a root stands for (`placesAt`), the library's by default. -/
+def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List String :=
   let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referentBinding ms)
+  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
   (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
     let (wits, problems) := acc
     let act := sa.frame.act

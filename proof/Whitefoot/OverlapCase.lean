@@ -31,13 +31,15 @@ other, and its second `let` statement to overlap the first call; the
 machine holds in a site only calls, so no site here holds a statement that
 is no call, and those overlaps are outside these statements.
 
-The statements of acceptance, of the sites and of the permission are proved
-under `OverlapCaseProof/`: `Parses.lean` proves the case's parse and
-acceptance, its site, its permission and both controls' refusal, and
-`Choice.lean` the two premises of part L12 at its code, from their forms for
-every code with sites from a source (`SourceSitesProof.lean`). The
-statements about its executions are open here, each with a run of its own
-(`Fixtures/OverlapCase.lean`), until item #1228 proves them.
+Every statement here is proved. `OverlapCaseProof/Parses.lean` proves the
+case's parse and acceptance, its site, its permission and both controls'
+refusal, and `OverlapCaseProof/Choice.lean` the two premises of part L12 at
+its code, from their forms for every code with sites from a source
+(`SourceSitesProof.lean`) (item #1227). The statements about the
+executions, from `OverlapCaseSafe` on, are proved in
+`OverlapCaseResults.lean` from the kernel's walks of `OverlapCaseWalk.lean`
+(item #1228). `Fixtures/OverlapCase.lean` keeps the runs that check more
+than the statements say.
 `research/investigations/places-and-progress/OVERLAP-CASE.md` lists each
 statement with the item that proves it and its evidence. The program's
 tree, and the controls', are literals, computed once from the bytes by the
