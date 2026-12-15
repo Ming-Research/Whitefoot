@@ -559,6 +559,42 @@ type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
 
+### Reports for rejected binding uses
+
+#505 merges the shared statements with the model its review read at
+`26b6983e4`. Two answers of that model, both on programs FN-3 already
+rejects, belong to #1210, which depends on #505.
+
+1. A binding whose own list disagrees with its interface header still
+   supplies that list to later declarations. Take a one-parameter
+   interface `I` with `A : I<u8>`, `B : I<A, A>`, `C : I<B, B>` and
+   `D : I<C, C>`. B alone owes FN-3 condition 3. The guard requiring
+   that uses of `B`, `C` and `D` do not elaborate failed. The review
+   read `bindingItems` as copying a list of twice the length at each
+   level. No run measured that length.
+2. An applied binding name inside another argument, as in
+   `f::<Tag<A<2>>>()`, owes FN-3 condition 3 at `A<2>`. The guards
+   requiring that report alone failed for the enclosing call and the
+   enclosing binding. The review read the extra report as FN-2
+   condition 1 at `f`, formed from the empty list left by the failed
+   child. DIAG-4 excludes a parent rejection inferred from an
+   unfinished child.
+
+The guards of `fc3aef4c3`, `802c34e4c` and `e6b3a6f57` state the
+required answers. The proof check of `e6b3a6f57` failed at lines 733,
+736, 777 and 779 of `Fixtures/TypeInterface.lean`, among others
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018945835)).
+`5e325b765` passed `proof` and `static`
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018948251)).
+It checks a binding against its header before caching its positions and
+has `expandArgs` give no list for an unfinished child. It also restates
+`Expands.binding` and `EncodingFaithful` in `TypeProof/Expansion.lean`:
+under the relation #505 merges, a binding with a wrong list still has
+a derivation, so the encoder must expand it. No review has read that
+repair. The four commits are left out of what #505 merges and stay in
+its branch history for #1210. #1050 proves `EncodingFaithful` against
+the relation #1210 leaves.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
