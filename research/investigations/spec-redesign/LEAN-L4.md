@@ -4584,8 +4584,9 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
 
 - `Sym` is a source occurrence or a header identity keyed by loop, holder,
   root, the kinds of the steps down to the selector, and endpoint
-  (`proof/Whitefoot/Places.lean`), the plan's reading of the key while the
-  owner's answer to `identity_reading` is open.
+  (`proof/Whitefoot/Places.lean`), the reading of the key the owner took
+  (`identity_reading`); the compiler's key differs where a variable has
+  several alternatives.
 - `passInput` and `nextSummaries` convert, before the join, the entering
   holders and each backedge's state of every variable `reboundAt` names
   (`Holder.atHeader`, `AState.atHeader`); the join's functions and their
