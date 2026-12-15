@@ -38,27 +38,11 @@ namespace Kernel
 section
 variable {P : Type}
 
-/-- Appending events to the trace changes no store. -/
-theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).store = m.store := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- Appending events to the trace keeps whether the machine records them. -/
 theorem Machine.emit_record (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).record = m.record := by
   unfold Machine.emit
   split <;> rfl
-
-/-- Counting the claims of one-word cells changes no store. -/
-theorem Machine.noteClaims_store : ∀ (accs : List Access) (m : Machine P),
-    (m.noteClaims accs).store = m.store
-  | [], _ => rfl
-  | a :: as, m => by
-    have ih := Machine.noteClaims_store as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
 
 /-- Counting the claims of one-word cells keeps whether the machine records
 its events. -/
@@ -458,7 +442,11 @@ theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m ∧ RootsExist m.store := by
   refine reaches_invariant (fun u => NoRedirect u ∧ RootsExist u.store) ?_ ?_ hr
-  · refine ⟨?_, by simp [RootsExist, Machine.start]⟩
+  · refine ⟨?_, by
+      unfold RootsExist
+      intro r h hm
+      obtain ⟨_, _, _, rfl, _⟩ := Machine.start_root_mem hm
+      rfl⟩
     intro x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
