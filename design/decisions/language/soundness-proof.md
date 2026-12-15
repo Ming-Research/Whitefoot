@@ -131,6 +131,10 @@ Part L4's realization for several strands is built in three items, each merged o
 - rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.
 - rejected: an agent proposed one item for all three parts; the architect rejected it for the owner, because one large change would stall whole wherever a part stalls, the instance theorem's kernel check time being unmeasured, and the ownership proofs waiting for it would wait too.
 
+### decision l4-first-concurrent-instance-is-a-hand-transcription
+Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
+- rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
+
 ### decision l4-checks-re-slice-bounds-at-formation
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
@@ -257,7 +261,7 @@ Part L4's frame invariant says a frame holds a value whose release does work onl
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
-Part L4's frame invariant holds, beside `heldFits`, that each place a frame's reference selects is the part of the reference's type in the binding it is rooted at, or is rooted at a named constant.
+Part L4's frame invariant holds, beside `heldFits`, that a place a frame's reference selects has the type its root's binding gives, a statement's binding for a state, or is rooted at a constant.
 - rejected: an agent proposed that conjunct in place of `heldFits` and of the fit of reached parameters' entry targets, which follow from it; the owner rejected it, because `heldFits`'s merged definition and proofs would be redone, and the derivation is unverified once part of the root is moved out.
 
 ### decision l4-creation-keeps-waiting-frames-by-a-statement-of-its-own
@@ -270,7 +274,7 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 - rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer or a join is its node's only event, and rows name reference parameters only.
+Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer, join, atomic begin or end stands alone, rows name only reference parameters.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
