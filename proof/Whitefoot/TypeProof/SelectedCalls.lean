@@ -75,9 +75,6 @@ private theorem argument (v : InUnit u sc) (h : ArgumentUse sc s a) : Covered u 
 private theorem pure_result (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
-private theorem missing (x : TM Unit) :
-    (Id.run ((do x; pure none : TM (Option CalleeIs)).run {})).1 = none := rfl
-
 /-- Only lookup of a lexical name can return a source function. -/
 private theorem callee {cx : TCtx} {c : CallW} {m f d}
     (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
@@ -89,14 +86,14 @@ private theorem callee {cx : TCtx} {c : CallW} {m f d}
     · split at h <;> simp only [pure_result] at h <;> cases h
     · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
-    · simp only [missing] at h; cases h
+    · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
   · split at h
     · split at h
       · simp only [pure_result] at h; cases h
       · split at h <;> simp only [pure_result] at h <;> cases h
       · simp only [pure_result] at h; cases h
       · simp only [pure_result] at h; cases h
-      · simp only [missing] at h; cases h
+      · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
     · split at h
       · split at h <;> simp only [pure_result] at h <;> cases h
       next r b cls hl =>
@@ -110,7 +107,7 @@ private theorem callee {cx : TCtx} {c : CallW} {m f d}
       · simp only [pure_result] at h; cases h
       · split at h
         · simp only [pure_result] at h; cases h
-        · simp only [missing] at h; cases h
+        · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
 
 private theorem call (v : InUnit u sc) (h : Call sc s a) : Covered u a := by
   obtain ⟨i, c, hc, _, ht⟩ := h
