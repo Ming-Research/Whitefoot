@@ -4485,7 +4485,11 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
    `rangeOutsideCover`, `coveredElement`, `staleTarget`,
    `sliceAfterShortening`, `coveredWrites`, `sliceArgument`, `rangeCall`,
    `changedRanges`, `capturedRangeArg`). A fixture that is to exercise a cover
-   must make the shapes differ.
+   must make the shapes differ: the plan changes one formation of each such
+   program (a rebinding through the variable itself, `cur = &cur^[1..3]` for
+   `cur = &values[1..3]`, which leaves the run's values as they are) and keeps
+   every guard's text and expected value, so that no expectation is taken from
+   the changed model's output.
 3. A re-slice through a head's path asks its bound of a place that names the
    identities (`leLen hi a[ι0..ι1]`), which the fixture's `facts`, written
    over the entering symbols, do not answer (`resliced`, and part of cause 2):
@@ -4503,6 +4507,22 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   makes the conversion commute with taking a prefix, which the cover of a
   common prefix needs, and makes it idempotent. A number encoding was set
   aside: the type states the key, and the library builds unchanged with it.
+- Two readings of the key. REF-1 says an identity is "distinguished by loop,
+  holder, path and endpoint". The plan reads "path" as the path from the root
+  down to the selector, so one position has one identity across a holder's
+  alternatives and two indices of one path have two. The compiler keys an
+  identity by the ordinal of the alternative in the holder's list of paths
+  and a count of the captured values along it (`ResolvedPlace::loop_carried`,
+  `compiler/src/semantic/places.rs`; its callers in
+  `compiler/src/semantic/check/references.rs` pass `enumerate`'s index), and
+  its join compares prefix steps by equality. The two agree while a holder
+  has one alternative. With several, the compiler's identities of
+  `x[i].a` and `x[j].b` differ when their ordinals do, and their cover is
+  `x.**` where the plan's is `x[ι].**`. Both are sound; they can differ on a
+  program, none of which was constructed, and no transcribed conformance case
+  tells them apart (run 49545682950). The sentence does not say which is
+  meant, and under the compiler's reading it lacks the count along the path:
+  the plan asks the owner (`identity_reading`).
 - Rebound holders: `reboundAt b h` is the reference variables bound by an
   event (`formRef`, `formRange`, `selectRef`) of a node from which a backedge
   of `h` is reached inside the loop, the model's reading of "a structurally
