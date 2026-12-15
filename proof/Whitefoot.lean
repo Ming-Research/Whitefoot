@@ -328,6 +328,7 @@ import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.WrittenCycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
