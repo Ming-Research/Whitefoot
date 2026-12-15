@@ -10,8 +10,9 @@
 #
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
-# ends, the key without the pinned LLVM major, no trim), and the run must fail:
-# a check that stopped detecting its condition is seen at the end of this file.
+# ends, the key without the pinned LLVM major, the key without the host's
+# clang, no trim), and the run must fail: a check that stopped detecting its
+# condition is seen at the end of this file.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -55,6 +56,15 @@ counter=$work/builds
 : > "$counter"
 export MEASURE_REPO=$repo
 export MEASURE_CACHE_ROOT=$work/cache
+# The host's clang is in the key. A first read of the real one costs seconds on
+# a machine that has not read it yet, so the checks read a stand-in whose
+# version they set.
+cat > "$work/clang" <<'CLANG'
+#!/bin/sh
+echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
+CLANG
+chmod +x "$work/clang"
+export MEASURE_CLANG=$work/clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
 export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
@@ -104,6 +114,12 @@ printf '23\n' > "$repo/.github/llvm-major"
 git -C "$repo" commit -q -am llvm
 llvm=$(git -C "$repo" rev-parse HEAD)
 [ "$(measure_tree_key "$llvm")" != "$key_one" ] || die "the key ignores the pinned LLVM major"
+ok
+
+# 4b. The key moves with the host's clang: the same commit under another version
+# is another key, and under the same version the same one.
+[ "$(export STAND_IN_CLANG_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the host's clang"
+[ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same clang gave two keys"
 ok
 
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
@@ -164,18 +180,21 @@ ok
 
 echo "measure build cache: $passed checks passed"
 
-# The mutants: each copy of the script must fail this file's checks.
+# Each mutant must fail this file's checks. A named diagnostic pins the failure
+# to the assertion the mutant exercises.
 if [ -z "${TEST_HELPER:-}" ]; then
     mutant() {
-        name=$1
-        expression=$2
-        copy=$work/mutant-$name.sh
+        local name=$1 expression=$2 diagnostic=${3:-}
+        local copy=$work/mutant-$name.sh output=$work/mutant-$name.txt
         sed -e "$expression" "$here/measure-build-cache.sh" > "$copy"
         if cmp -s "$copy" "$here/measure-build-cache.sh"; then
             die "mutant $name: the expression changed nothing"
         fi
-        if TEST_HELPER=$copy bash "$0" > /dev/null 2>&1; then
+        if TEST_HELPER=$copy bash "$0" > "$output" 2>&1; then
             die "mutant $name: its checks passed, so they do not detect $name"
+        fi
+        if [ -n "$diagnostic" ] && ! grep -Fxq "test-measure-build-cache: $diagnostic" "$output"; then
+            die "mutant $name: expected '$diagnostic', got: $(cat "$output")"
         fi
     }
     # The key without the overlay.
@@ -184,11 +203,13 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|'
     # The key without the pinned LLVM major.
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
+    # The key without the host's clang.
+    mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 6 mutants were detected"
+    echo "measure build cache: 7 mutants were detected"
 fi
