@@ -26,7 +26,7 @@ StepsIgnoreTraceAndCounts L1 proved stepsIgnoreTraceAndCounts
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
-OpenOrdersAllowEveryStep L1 open
+OpenOrdersAllowEveryStep L1 proved openOrdersAllowEveryStep
 StepsCommute L1 open
 EndIsKept L1 open
 
@@ -644,6 +644,21 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1259 OverlapCasePremises.lean: part L12's per-machine premises on the
+# first case of automatic overlap, from the walks of
+# OverlapCasePremisesWalk.lean with the forms of PremiseForms.lean, sound by
+# PremiseFormsProof.lean and carried to every environment by
+# PremiseWalk.lean; OverlapCaseTrees.lean applies the statements that take
+# them to the case.
+OverlapCaseStepsFaithful L14 proved overlapCaseStepsFaithful
+OverlapCaseCellsLawful L14 proved overlapCaseCellsLawful
+OverlapCaseObligationsSound L14 proved overlapCaseObligationsSound
+OverlapCaseInOrderFinals L14 proved overlapCaseInOrderFinals
+OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
+OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
+OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
+OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 
 # #1229 OverlapStall.lean, the first member loops.
 OverlapStallSites L14 proved overlapStallSites_derived
