@@ -353,6 +353,34 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
 #guard exitStatusOwn firstCaseSym
 #guard !exitStatusOwn (srcCode firstCaseParams { firstCaseStateParams with declared := fun _ => none } firstCaseSource)
 
+/-- The first case's text with the started context's guard a call of
+`std::process::exit_status`, a function a declaration names that the rows
+carry out where the call stands. The symbolic code reads the tree, not the
+guard's type. -/
+def declaredGuardText : String :=
+  String.join ((firstCaseLines.map fun l =>
+    if l == firstCaseGuardLine then "  atomic value = &cell when std::process::exit_status(code: 0_u8) {" else l).map
+      (· ++ "\n"))
+
+/-- The edges of `wait_until_set`'s atomic statement in a source. -/
+def childAtomicEdges (src : Source) : List (SymEdge σ1) :=
+  match src.fn? "wait_until_set" with
+  | some f => symEdgesOf firstCaseParams firstCaseStateParams src f (sp "wait_until_set" [0])
+  | none => []
+
+-- The first case's atomic statement has its edge into the block. With a
+-- declared call as its guard it has none: the call is a call [CALL-6], whose
+-- result no row's value gives, and an atomic statement's edge carries no
+-- call, as no other form has an edge for a construct it does not give.
+/-- The source of `declaredGuardText`. -/
+def declaredGuardSource : Option Source := sourceOf declaredGuardText
+
+#guard !(childAtomicEdges firstCaseSource).isEmpty
+#guard (declaredGuardSource.bind (·.fn? "wait_until_set")).isSome
+#guard match declaredGuardSource with
+  | some src => (childAtomicEdges src).isEmpty
+  | none => false
+
 /-! ## A state in the kernel -/
 
 /-- The first case's source with its started function alone. -/
