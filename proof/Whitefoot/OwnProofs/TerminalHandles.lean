@@ -94,8 +94,9 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
 /-! ## Roots and work still owed
 
 All frames run at the root origin. A state can hold handles of smaller
-numbers only. Its own handle count can reach zero while its end of life
-or the ensuing release of the entire state is still in the queue. -/
+numbers only, and a named constant holds none (`Code.consts_static`). Its
+own handle count can reach zero while its end of life or the ensuing release
+of the entire state is still in the queue. -/
 
 private def Owed (ps : List Pending) (o : ObjId) : Prop :=
   .endOfLife o none ∈ ps ∨ ∃ w, Pending.release ⟨.state o, []⟩ w ∈ ps
@@ -107,6 +108,7 @@ private def AtRoot (live : ObjId → Prop) (fs : List (Frame P)) (r : Root) (v :
   match r with
   | .binding a _ => a ∈ fs.map Frame.act
   | .state q => live q ∧ Below q.2 v.handleList
+  | .constant _ => Below 0 v.handleList
   | _ => False
 
 private structure Roots (live : ObjId → Prop) (fs : List (Frame P)) (s : Store) : Prop where
@@ -586,7 +588,9 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
       intro x hx
       cases hx
       cases r <;> try exact old
-      exact ⟨old.1, set_at _ old.2 (by simp) hu⟩
+      all_goals first
+        | exact ⟨old.1, set_at _ old.2 (by simp) hu⟩
+        | exact set_at _ old (by simp) hu
 
 private theorem Safe.release {p : Place} {walk : Owned → List ObjId}
     (h : Safe m fs (.release p walk :: ps)) (he : release walk m [] p = .ok (m', more)) :
@@ -688,6 +692,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
       | state q =>
         refine ⟨q, hr.2 o hm, ?_⟩
         exact hr.1.resolve_right (by simp [Owed])
+      | constant _ => exact False.elim (Nat.not_lt_zero _ (hr o hm))
       | _ => exact False.elim hr
   intro o
   change t.outstanding o = 0
@@ -960,7 +965,14 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
   · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
     have hc : Clean st := ⟨rfl, rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
-    all_goals simp [Machine.start, Machine.obj?, st, Unreceived, Below, storeHandles]
+    all_goals try simp only [storeHandles_start]
+    all_goals first
+      | (intro r v hv
+         obtain ⟨x, w, hx, rfl, rfl⟩ := Machine.start_root_mem hv
+         show Below 0 (Held.owned w).handleList
+         intro o ho
+         simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
+      | simp [Machine.start, Machine.obj?, st, Unreceived, Below, storeHandles]
   · intro x y s pathx inv step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
     have eq : y = commit z eff := by

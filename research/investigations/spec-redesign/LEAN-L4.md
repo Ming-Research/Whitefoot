@@ -593,12 +593,13 @@ conjuncts 1 and 4.
   another valid holder's selection (this conjunct). The step obligations read
   `constantsHeld` through `Reached`, which states it of the store the
   execution starts with, as `RunPremises` does, and `constantsHeld_reached`
-  (`OwnProofs/Common.lean`) gives it at every machine the run reaches (the
-  owner's answer to item 819's question `constants-premise`, option 1). The
-  machine's start binds no constant yet, so the premise holds only of a
-  program that declares none, and the lemma's proof is that; a work that has
-  the start bind the constants proves the lemma again and changes no other
-  proof.
+  (`OwnProofs/ConstantsKept.lean`) gives it at every machine the run reaches
+  (the owner's answer to item 819's question `constants-premise`, option 1).
+  Since item 1116 the machine's start binds each constant to the value the
+  code gives it (`Code.consts`), the premise holds of the start exactly when
+  those values fit the declared types (`constantsHeld_start`), and the lemma
+  is proved by one walk over every kind of step, which writes no constant's
+  root.
 - At a call's entry, for each reference parameter's own holder, reached by the
   row or not, it is established from the caller's argument (`callArgsMatch`,
   `callsTyped`) and the caller's fit at the argument's location (F's
@@ -861,10 +862,10 @@ row and in an exit walk respectively.
 declares, with a value of its declared type's shape (`constantsHeld`): a path
 may be rooted at a named constant [REF-1], and `NoHoleObserved`'s proof reads
 the fit of a constant's slots, which no invariant conjunct gives. The
-machine's start (`Machine.start`) holds no constant, so the premise holds of a
-run of a program whose bodies declare none; it is discharged for the others
-by part L1's machine once its start holds the program's constants, the owner's
-answer to item 820's question `constant-fit`.
+machine's start (`Machine.start`) binds each constant to the value the code
+gives it (item 1116), so the premise holds of the start exactly when those
+values fit the declared types (`constantsHeld_start`), the owner's answer to
+item 820's question `constant-fit`.
 
 ## Corrections before the proofs
 

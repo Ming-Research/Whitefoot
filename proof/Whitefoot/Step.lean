@@ -137,11 +137,21 @@ inductive Row (P : Type) where
   | outside (why : String)
   | finish (c : Control P)
 
-/-- A program's code: its entry point, and the row at each point for an
-activation. The row does not see the store. -/
+/-- A program's code: its entry point, the row at each point for an
+activation, and the value of each named constant, which the store holds from
+the start (`Machine.start`). The row does not see the store. A const item is
+an immutable, program-lifetime, read-only static value that no release frees,
+and no type whose Placement cell excludes a const item, a handle's type among
+them, is a const's type [CONST-2], so a constant's value does no work when
+released: it holds no handle and owns no allocation (`consts_static`). No two
+visible consts share a spelling [TYPE-6], so each name is given once
+(`consts_names`). A code with no constant gives none. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
+  consts : C → List (String × Owned) := fun _ => []
+  consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
+  consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
 
 -- spec EXEC-5 c0d4d0b2f34d338c
 /-- Whether an access is defined in a store: its place exists, holds a value

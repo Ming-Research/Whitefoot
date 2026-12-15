@@ -173,13 +173,18 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
-/-- A program with the derivation's answers, which the lowering reads, and the
+/-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
-counterexample, which departs from the lowering there. -/
+counterexample, which departs from the lowering there, and the value the code
+gives each named constant, whose release does no work and whose names are
+distinct (`Code.consts`). -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
+  consts : List (String × Owned) := []
+  consts_static : consts.all (fun x => !x.2.releaseWork) = true := by decide
+  consts_names : (consts.map (·.1)).Nodup := by decide
 
 /-- A row with each value it writes changed by `f`, given the place it
 writes, and the control it ends with changed by `g`. -/
@@ -460,6 +465,9 @@ def Lowered.rowAt (L : Lowered) (pt : Pt) (act : ActId) : Row Pt :=
 instance : Code Lowered Pt where
   entry _ := (0, 0)
   rowAt L pt act := L.rowAt pt act
+  consts L := L.consts
+  consts_static L := L.consts_static
+  consts_names L := L.consts_names
 
 /-! ## Runs and their checks -/
 

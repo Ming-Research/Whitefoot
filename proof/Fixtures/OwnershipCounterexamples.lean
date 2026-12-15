@@ -4870,14 +4870,15 @@ def updateWhole : Lowered :=
 /-! ### A reference to a named constant
 
 `f(&C)` passes a reference to the named constant `C` [REF-1], and `f`'s row
-reads `p^`. The machine's start binds no constant (`Machine.start`), so the
-place `p` was passed holds no value: `f`'s frame does not agree at its entry
-(`fitsIn`), and its read is not defined, which realizes its node. The
-statements now take the store the execution starts with to hold every named
-constant, of its type (`constantsHeld`, through `Reached`), which this start
-does not; the program meets every other premise. In a store that holds a
-`Pair` at `C`, the frame agrees: the clause on selected places' types asks
-nothing of a constant's place. -/
+reads `p^`. This code gives `C` no value (`Code.consts`), so the machine's
+start binds none there (`Machine.start`) and the place `p` was passed holds no
+value: `f`'s frame does not agree at its entry (`fitsIn`), and its read is not
+defined, which realizes its node. The statements take the store the execution
+starts with to hold every named constant, of its type (`constantsHeld`,
+through `Reached`), which this start does not; the program meets every other
+premise. In a store that holds a `Pair` at `C`, the frame agrees: the clause
+on selected places' types asks nothing of a constant's place. Code that gives
+`C` a `Pair` meets every premise (`constRefHeld`, below). -/
 
 /-- `main` calls `f(&C)`; `f` reads `p^.0`. -/
 def constRef : Lowered :=
@@ -4904,10 +4905,10 @@ def withC (_ : ActId) (s : Store) : Store := s.setRoot (.constant "C") (some (.o
 #guard agreesIn constRef (1, 0) withC
 
 /-- `main` binds `r = &C` and reads `r^.0`. The formation is typed
-(`callsTyped`) and its step realizes its node; the place `r` selects holds no
-value, so `main`'s frame does not agree after it (`heldFits`). The constants
-premise is false of the program, as of `constRef`, and in a store that holds
-a `Pair` at `C` the frame agrees. -/
+(`callsTyped`) and its step realizes its node; this code gives `C` no value,
+so the place `r` selects holds none and `main`'s frame does not agree after
+it (`heldFits`). The constants premise is false of the code, as of
+`constRef`'s, and in a store that holds a `Pair` at `C` the frame agrees. -/
 def constLocal : Lowered :=
   { prog := [{
       consts := [("C", "Pair")],
@@ -4925,6 +4926,32 @@ def constLocal : Lowered :=
   ["function 0 node 1"]
 #guard !agreesIn constLocal (0, 1) fun _ s => s
 #guard agreesIn constLocal (0, 1) withC
+
+/-! ### Named constants the code gives (#1116)
+
+The code of `constRef` and of `constLocal` with `C` given a `Pair`, which the
+machine's start binds to `C`'s root [CONST-2]: each program meets every
+premise, the constants premise among them (`constantsHeld`), every step
+realizes its node, no statement the run checks fails, every frame agrees and
+the run ends with status 0. -/
+
+/-- `constRef`'s program, its code giving `C` a `Pair`. -/
+def constRefHeld : Lowered := { prog := constRef.prog, consts := [("C", strct [u 1, u 2])] }
+
+#guard missesOnly constRefHeld []
+#guard realizedThroughout (checkRun constRefHeld)
+#guard !(checkRun constRefHeld).stuck constRefHeld
+#guard (checkRun constRefHeld).exit == some 0
+#eval expectEq "constRefHeld's findings" ((checkRun constRefHeld).findings.map (·.1)) []
+
+/-- `constLocal`'s program, its code giving `C` a `Pair`. -/
+def constLocalHeld : Lowered := { prog := constLocal.prog, consts := [("C", strct [u 1, u 2])] }
+
+#guard missesOnly constLocalHeld []
+#guard realizedThroughout (checkRun constLocalHeld)
+#guard !(checkRun constLocalHeld).stuck constLocalHeld
+#guard (checkRun constLocalHeld).exit == some 0
+#eval expectEq "constLocalHeld's findings" ((checkRun constLocalHeld).findings.map (·.1)) []
 
 /-! ### A write through a binding with no holder (#929)
 
