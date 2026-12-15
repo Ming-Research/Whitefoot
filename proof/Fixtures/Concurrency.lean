@@ -9,12 +9,16 @@ choice that takes its sites, through every interleaving of its strands
 judgment of `Permission.lean` gives another outcome. The judgments read
 views over constant paths (`Path'`), with a derivation that proves two
 paths disjoint exactly when neither is a prefix of the other (`pathJudges`),
-which is sound for such paths.
+which is sound for such paths. `explore` and the tests of its results read
+any code whose points have an equality; `Fixtures/OverlapCaseTrees.lean` runs
+them on the first case of automatic overlap too.
 -/
 
 namespace Probe.Concurrency
 
 open Kernel Probe
+
+variable {C P : Type} [Code C P] [BEq P]
 
 /-! ## The explorer -/
 
@@ -49,7 +53,7 @@ structure Seen where
   deriving BEq, Repr
 
 /-- What a machine shows. -/
-def seen (m : Machine Pt) : Seen :=
+def seen (m : Machine P) : Seen :=
   { ended := m.ended.map renderHeld,
     store := ((m.store.roots.map fun (r, h) => s!"{reprStr r}={renderHeld h}").toArray.qsort
       (fun a b => decide (a < b))).toList,
@@ -58,7 +62,7 @@ def seen (m : Machine Pt) : Seen :=
 /-- The final machines of every interleaving from `m`: each strand's step the
 inputs allow is tried, and a machine where none is allowed is final. `none`
 when some interleaving is longer than `fuel` steps. -/
-def explore (c : Script) (env : Env) : Nat → Machine Pt → Option (List (Machine Pt))
+def explore (c : C) (env : Env) : Nat → Machine P → Option (List (Machine P))
   | 0, _ => none
   | fuel + 1, m =>
     let next := m.strands.filterMap fun st => stepBy c env m st.id
@@ -73,7 +77,7 @@ def explore (c : Script) (env : Env) : Nat → Machine Pt → Option (List (Mach
 
 /-- What the finals of every interleaving show, each once; `[]` when the
 search ran out of fuel. -/
-def finals (c : Script) (env : Env) (fuel : Nat := 80) : List Seen :=
+def finals (c : C) (env : Env) (fuel : Nat := 80) : List Seen :=
   match explore c env fuel (Machine.start c) with
   | some ms => (ms.map seen).eraseDups
   | none => []
@@ -83,12 +87,12 @@ interleaving is enough for the instances below: their members make no shared
 effect and start no strand of each other, so no order of [EXEC-4] relates two
 members' accesses in any interleaving, and a conflict between them shows in
 every trace. -/
-def raceFree (c : Script) (env : Env) : Bool :=
+def raceFree (c : C) (env : Env) : Bool :=
   !races (traceOf (run c env))
 
 /-- Every interleaving of both choices ends alike, with one final, and the
 choice that takes the sites has no race. -/
-def sameUnderBoth (c : Script) (taken : Env) (base : Env := {}) : Bool :=
+def sameUnderBoth (c : C) (taken : Env) (base : Env := {}) : Bool :=
   let a := finals c base
   a.length == 1 && a == finals c taken && raceFree c taken
 
@@ -96,7 +100,7 @@ def sameUnderBoth (c : Script) (taken : Env) (base : Env := {}) : Bool :=
 def takeAll : Env := { overlap := fun _ _ => true }
 
 /-- The final machine of one run. -/
-def machineOf : Outcome Pt → Machine Pt
+def machineOf : Outcome P → Machine P
   | .ended _ m => m
   | .stopped _ m => m
   | .outOfFuel m => m
@@ -418,14 +422,14 @@ Each instance below is one the statements of `Concurrency.lean` leave out by
 a premise or a condition, with the machine's behavior that makes it needed. -/
 
 /-- Whether every member a machine reached has returned (`MembersReturned`). -/
-def membersReturnedB (m : Machine Pt) : Bool :=
+def membersReturnedB (m : Machine P) : Bool :=
   m.strands.all fun st => st.frames.all fun f => m.members.all fun (y, _) => !y.isPrefixOf f.origin
 
 /-- `PermissionKeepsInOrder` (a) decided over one instance's interleavings:
 every final that overlaps nothing and in which every member returned is a
 final of the choice `env` makes, with the same store, end and history, and
 some final is. -/
-def inOrderFinalsMatched (c : Script) (env : Env) : Bool :=
+def inOrderFinalsMatched (c : C) (env : Env) : Bool :=
   match explore c env.inOrder 80 (Machine.start c) with
   | some ms =>
     let a := (ms.filter membersReturnedB).map seen
@@ -435,7 +439,7 @@ def inOrderFinalsMatched (c : Script) (env : Env) : Bool :=
 
 /-- The observables of each final [EXEC-7]: the way it ends and its
 history. -/
-def observablesOf (c : Script) (env : Env) : List (Option String × List String) :=
+def observablesOf (c : C) (env : Env) : List (Option String × List String) :=
   ((finals c env).map fun s => (s.ended, s.history)).eraseDups
 
 #guard inOrderFinalsMatched localWrite takeAll
@@ -613,19 +617,19 @@ def secondFirst : Env := { inputs := { hostOutcome := outcomes, hostOrder := [[1
 
 /-- Whether origins `x` and `y` execute for different members of one site
 `m` took (`Apart`). -/
-def apartB (m : Machine Pt) (x y : StrandId) : Bool :=
+def apartB (m : Machine P) (x y : StrandId) : Bool :=
   let keys := fun z => m.members.filterMap fun (o, k) => if o.isPrefixOf z then some k else none
   (keys x).any fun k => (keys y).any fun k' =>
     k.taken && k'.taken && k.origin == k'.origin && k.site == k'.site && k.index != k'.index
 
 /-- Whether origin `x` executes for a member of a site `m` took and origin
 `y` outside it (`OutsideMember`). -/
-def outsideB (m : Machine Pt) (x y : StrandId) : Bool :=
+def outsideB (m : Machine P) (x y : StrandId) : Bool :=
   m.members.any fun (z, k) => k.taken && z.isPrefixOf x && !z.isPrefixOf y && y != k.origin
 
 /-- Whether the places of origins `x` and `y` in an order may be exchanged
 (`Exchangeable`). -/
-def exchangeableB (m : Machine Pt) (x y : StrandId) : Bool :=
+def exchangeableB (m : Machine P) (x y : StrandId) : Bool :=
   outsideB m x y || outsideB m y x
 
 /-- Whether two host events' accesses overlap with a write (`HostConflict`). -/
@@ -634,7 +638,7 @@ def hostConflictB (a b : EvKind) : Bool :=
 
 /-- Whether the events `h`, by at most `fuel` exchanges of adjacent events
 that `HostOrderAdmits` allows, come to the history `target` as it shows. -/
-def admitsB (m : Machine Pt) : Nat → List Event → List (StrandId × EvKind) → Bool
+def admitsB (m : Machine P) : Nat → List Event → List (StrandId × EvKind) → Bool
   | 0, h, target => h.map Event.proj == target
   | fuel + 1, h, target =>
     h.map Event.proj == target ||
@@ -646,7 +650,7 @@ def admitsB (m : Machine Pt) : Nat → List Event → List (StrandId × EvKind) 
         | _, _ => false
 
 /-- `HostOrderAdmits` decided for the fixtures' short histories. -/
-def admits (m : Machine Pt) (h₀ h : List Event) : Bool :=
+def admits (m : Machine P) (h₀ h : List Event) : Bool :=
   admitsB m (h.length * h.length) h (h₀.map Event.proj)
 
 /-- The run of the taken choice with member 2's host effect first. -/
