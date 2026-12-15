@@ -94,6 +94,21 @@ inductive StepR (Ty : Type) where
   | measure (m : Nat)
   deriving DecidableEq, Repr
 
+/-- The kind of a step: the step with its base type and its captured values
+left out. Two resolved places of one root whose steps have the same kinds, in
+order, have one static path shape [REF-1]. -/
+def StepR.tag {Ty : Type} : StepR Ty → StepTag
+  | .deref => .deref
+  | .field i => .field i
+  | .payload v i => .payload v i
+  | .index .. => .index
+  | .segment .. => .segment
+  | .range .. => .range
+  | .segAll _ => .segAll
+  | .page .. => .page
+  | .part _ w => .part w
+  | .measure m => .measure m
+
 /-- A place: a root and its steps. -/
 structure RPlace (Ty : Type) where
   root : SRoot

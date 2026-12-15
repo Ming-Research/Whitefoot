@@ -4220,7 +4220,7 @@ def coveredSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   guard (heldTargets m.store root == [q] && heldTargets mid root == [q] && heldTargets finalStore root == [q])
   guard (mid.placeExists q && refValid (m.afterRow st.id mid prefixEvents).trace root &&
     finalStore.placeExists q && refValid (m.afterRow st.id finalStore es).trace root)
-  let selected := fun store => locHolds cells id store f.act l [q] none
+  let selected := fun store => locHolds cells Sym.own store f.act l [q] none
   return (selected m.store, selected mid, selected finalStore)
 
 #guard coveredAt (coveredElement false false) 0 7 "r"

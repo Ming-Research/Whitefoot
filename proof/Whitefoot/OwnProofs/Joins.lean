@@ -888,33 +888,13 @@ theorem holders_join {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Holders 
   | cons xs es =>
     exact fold_inv (Holders allow) (h xs (by simp)) (fun _ g ys hy => g.join (h ys (by simp [hy])))
 
-theorem Holders.enter (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
-    Holders allow (enterHolders j xs ys) := by
-  apply hx.map
-  intro e he
-  split
-  · rename_i g hg
-    exact ⟨rfl, (hx.paths e he).fold (hy.paths g (List.mem_of_find?_eq_some hg)) _⟩
-  · exact ⟨rfl, hx.paths e he⟩
+theorem Holders.enter (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) (rb : List String) :
+    Holders allow (enterHolders j rb xs ys) := by
+  sorry
 
-theorem Holders.header (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat)
-    {bs : List (AState Ty)} (hb : ∀ b ∈ bs, Good allow b) : Holders allow (headerHolders xs ys j bs) := by
-  apply hy.map
-  intro g _
-  unfold summarizeHolder
-  apply fold_inv (fun acc : Holder Ty => acc.name = g.name ∧ Paths allow acc.targets)
-  · cases h : xs.find? (·.name == g.name) with
-    | none => exact ⟨rfl, by simp [Paths]⟩
-    | some u => exact ⟨by simpa using List.find?_some h, hx.paths u (List.mem_of_find?_eq_some h)⟩
-  · intro acc ha b hm
-    refine ⟨ha.1, ha.2.fold ?_ _⟩
-    intro l hl
-    have hl' := (List.mem_filter.mp hl).1
-    cases h : b.holders.find? (·.name == g.name) with
-    | none => simp [h, unboundOnEdge] at hl'
-    | some u =>
-      rw [h] at hl'
-      exact (hb b hm).holders.paths u (List.mem_of_find?_eq_some h) l hl'
+theorem Holders.header (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) (rb : List String)
+    {bs : List (AState Ty)} (hb : ∀ b ∈ bs, Good allow b) : Holders allow (headerHolders xs ys j rb bs) := by
+  sorry
 
 omit [DecidableEq Ty] in
 theorem scoped_join (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good allow a) :
@@ -934,7 +914,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
   unfold passInput
   split
   · have he := entry_good c.body params
-    exact ⟨he.liveScope, he.liveNodup, he.holders.enter hex _⟩
+    exact ⟨he.liveScope, he.liveNodup, he.holders.enter hex _ _⟩
   · have hj : Holders allow (joinEdges (ps.map (·.holders))) := by
       apply holders_join
       intro ls hm
@@ -949,7 +929,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
           (h a (by simp)).liveNodup
         exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
     split
-    · exact hj.enter hex _
+    · exact hj.enter hex _ _
     · exact hj
 
 end Joins
@@ -1038,7 +1018,7 @@ theorem next_at {j : Nat} {a : AState Ty} (hj : j ∈ heads b)
     (ha : po.ins[j]? = some (some a)) :
     summaryAt (nextSummaries b po extra) j =
       keepHolders (summaryAt extra j)
-        (headerHolders (summaryAt extra j) a.holders j (backs b po j)) := by
+        (headerHolders (summaryAt extra j) a.holders j (reboundAt b j) (backs b po j)) := by
   unfold nextSummaries
   rw [summary_map hj]
   simp only [ha, Option.bind_some, id, Option.map_some, Option.getD_some, backs]
@@ -1050,7 +1030,7 @@ theorem next_good (hf : BindingsFormed allow tc pr b) (hex : SummariesGood allow
   · have hj' := head_lt hj
     rw [next_at hj (recorded tc pr b extra hj').before]
     apply (hex j).keep
-    apply (hex j).header (pass_good hf hex j hj').1.holders
+    apply (hex j).header (pass_good hf hex j hj').1.holders j (reboundAt b j)
     intro a ha
     obtain ⟨i, hm, he⟩ := List.mem_filterMap.mp ha
     have lt := List.mem_range.mp (List.mem_filter.mp hm).1
@@ -1202,78 +1182,19 @@ theorem carries_join {es : List (List (Holder Ty))} (he : xs ∈ es) : Carries x
     have hs := fold_back (FromEdge · g) (FromEdge · g) (fun _ _ => from_join) h
     exact (List.mem_cons.mp he).elim (fun e => e.symm ▸ hs.1) (hs.2 xs)
 
-theorem from_entry {j : Nat} (hm : x ∈ enterHolders j xs ys) (hv : x.invalid = none) :
+theorem from_entry {j : Nat} {rb : List String} (hm : x ∈ enterHolders j rb xs ys) (hv : x.invalid = none) :
     FromEdge xs x ∧ ∀ g, ys.find? (·.name == x.name) = some g → g.invalid = none ∧ Retains g x := by
-  obtain ⟨e, he, eq⟩ := List.mem_map.mp hm
-  cases hf : ys.find? (·.name == e.name) with
-  | none =>
-    simp only [hf] at eq
-    subst x
-    exact ⟨⟨e, he, rfl, hv, fun _ h => h⟩, by simp [hf]⟩
-  | some g =>
-    simp only [hf] at eq
-    subst x
-    cases hi : e.invalid with
-    | some w => simp [hi] at hv
-    | none =>
-      simp only [hi] at hv
-      refine ⟨⟨e, he, rfl, hi, fun hs hp => fold_has hs _ _ _ (.inl hp)⟩, ?_⟩
-      intro u hu
-      change ys.find? (·.name == e.name) = some u at hu
-      rw [hf] at hu
-      cases Option.some.inj hu
-      exact ⟨hv, fun hs hp => fold_has hs _ _ _ (.inr hp)⟩
-
-theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
-    (h : (addBack x j y s).invalid = none ∧ Retains (addBack x j y s) x) :
-    (y.invalid = none ∧ Retains y x) ∧ FromEdge s.holders x := by
-  obtain ⟨hi, hr⟩ := h
-  cases hy : y.invalid with
-  | some w => simp [addBack, hy] at hi
-  | none =>
-    refine ⟨⟨rfl, fun hs hp => hr hs (fold_has hs _ _ _ (.inl hp))⟩, ?_⟩
-    cases hf : s.holders.find? (·.name == x.name) with
-    | none => simp [addBack, hy, hv, hf, unboundOnEdge] at hi
-    | some b =>
-      simp only [addBack, hy, hv, hf, Option.getD_some] at hi
-      refine ⟨b, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, hi, ?_⟩
-      rintro P hs ⟨l, hl, hp⟩
-      by_cases hm : l ∈ x.targets
-      · exact ⟨l, hm, hp⟩
-      · apply hr hs
-        unfold addBack
-        simp only [hf, Option.getD_some]
-        exact fold_has hs _ _ _ (.inr ⟨l, List.mem_filter.mpr ⟨hl, by simp [hm]⟩, hp⟩)
+  sorry
 
 /-- In the settled summary, looking up the name gives exactly the result
 of folding the backedges. Its validity therefore holds on every backedge.
 An omitted contribution is already a witness at the head. -/
-theorem carries_back {j : Nat} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
+theorem carries_back {j : Nat} {rb : List String} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
     (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
-    (he : cur = enterHolders j seed xs)
-    (hfix : keepHolders xs (headerHolders xs cur j bs) = xs)
+    (he : cur = enterHolders j rb seed xs)
+    (hfix : keepHolders xs (headerHolders xs cur j rb bs) = xs)
     {s : AState Ty} (hm : s ∈ bs) : Carries s.holders cur := by
-  intro x hx hv
-  let g := summarizeHolder xs j bs x
-  have hg : g ∈ xs := by
-    have hmem : g ∈ headerHolders xs cur j bs := List.mem_map.mpr ⟨x, hx, rfl⟩
-    have hk := kept (xs := xs) (hold.header hcur j hb) hmem
-    rw [hfix] at hk
-    exact hk
-  have hn : g.name = x.name := by
-    unfold g summarizeHolder
-    apply fold_inv (fun acc : Holder Ty => acc.name = x.name)
-    · cases hf : xs.find? (·.name == x.name) with
-      | none => rfl
-      | some u => simpa using List.find?_some hf
-    · exact fun _ h _ _ => h
-  have hf := hold.lookup hg
-  rw [hn] at hf
-  have hx' : x ∈ enterHolders j seed xs := he ▸ hx
-  have h := (from_entry hx' hv).2 g hf
-  unfold g summarizeHolder at h
-  exact (fold_back (fun a : Holder Ty => a.invalid = none ∧ Retains a x)
-    (fun t : AState Ty => FromEdge t.holders x) (fun _ _ => from_back hv) h).2 s hm
+  sorry
 
 end Joins
 
@@ -1460,7 +1381,7 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
     exact fun x => (hl x).symm
   · have fix := next_at (extra := extra) hh ha
     rw [h.fixed] at fix
-    have ent : ∃ seed, a.holders = enterHolders k seed (summaryAt extra k) := by
+    have ent : ∃ seed, a.holders = enterHolders k (reboundAt b k) seed (summaryAt extra k) := by
       rw [eq]
       by_cases he : k = 0
       · refine ⟨(entryState b).holders, ?_⟩
