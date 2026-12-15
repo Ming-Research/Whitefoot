@@ -12,11 +12,11 @@ namespace Kernel
 
 open Modules (indexed StmtW ArmW LocalName FieldView)
 
+variable {α β : Type}
+
 namespace TypingState
 
 /-! ## Typing preserves the prefix of rejections already emitted -/
-
-variable {α β : Type}
 
 private structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
@@ -173,9 +173,8 @@ private theorem growsDestr {cx i scope site q bare binds rest src} :
     | with_reducible exact growsWritten
     | grow_step
 
-private theorem growsDiscard {m : TM α} (h : Grows m) : Grows (discard m) := by
-  unfold discard
-  repeat' first | exact h | grow_step
+private theorem growsDiscard {m : TM α} (h : Grows m) : Grows (discard m) :=
+  growsMap (fun _ => PUnit.unit) h
 
 set_option maxHeartbeats 1000000 in
 private theorem growsBody {cx} : Grows (bodyTy cx) := by
@@ -255,7 +254,7 @@ private theorem cleanLoop {xs : List α} {b : β} {f : α → β → TM (ForInSt
         | .yield z => forIn xs z f
       have rest : ((next ((f a b).run s).1).run ((f a b).run s).2).2.staged = [] := empty
       rw [hy] at rest
-      exact (ih y).run _ rest x hx
+      exact (ih (b := y)).run _ rest x hx
 
 private theorem cleanEmitLoop {xs : List α} {b : β} {f : α → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
@@ -299,7 +298,6 @@ set_option maxHeartbeats 800000 in
 private theorem cleanHeader (cx : TCtx) :
     Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldOK cx fl) := by
   unfold headerFaults
-  try simp only [map_eq_pure_bind]
   refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
   · refine cleanLoop (P := FieldOK cx) ?_ ?_ ?_
     · intro fl b
@@ -552,8 +550,9 @@ multiplicity, so it transfers the uniqueness proved above.
 -/
 
 private theorem listKeys (i : Nat) (scope : List Nat) (xs : List String) (ms : List MT) :
-    (((xs.zip ms).map fun (x, mt) => (blockKey i scope x, ({ mt } : LocalTy))).map Prod.fst)
-      <+ xs.map (blockKey i scope) := by
+    List.Sublist
+      (((xs.zip ms).map fun (x, mt) => (blockKey i scope x, ({ mt } : LocalTy))).map Prod.fst)
+      (xs.map (blockKey i scope)) := by
   induction xs generalizing ms with
   | nil => simp
   | cons x xs ih =>
@@ -564,7 +563,7 @@ private theorem listKeys (i : Nat) (scope : List Nat) (xs : List String) (ms : L
 private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
     {f : String × String → Option (Key × LocalTy)}
     (h : ∀ fld b v, f (fld, b) = some v → v.1 = blockKey i scope b) :
-    (bs.filterMap f).map Prod.fst <+ fieldKeys i scope bs := by
+    List.Sublist ((bs.filterMap f).map Prod.fst) (fieldKeys i scope bs) := by
   unfold fieldKeys
   induction bs with
   | nil => simp
@@ -580,9 +579,8 @@ private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
 set_option maxHeartbeats 500000 in
 private theorem destrKeys {cx i scope site q bare bs rest src} :
     Returns (destrTy cx i scope site q bare bs rest src)
-      (fun ls => ls.map Prod.fst <+ fieldKeys i scope bs) := by
+      (fun ls => List.Sublist (ls.map Prod.fst) (fieldKeys i scope bs)) := by
   unfold destrTy
-  try simp only [map_eq_pure_bind]
   repeat' first
     | with_reducible refine returnsAfter (fun _ => ?_)
     | with_reducible refine returnsPure ?_
@@ -605,7 +603,7 @@ private theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
 /-- The inner pass over fields and the outer pass over arms both append
 a subsequence to the keys their accumulator already holds. -/
 private def Adds (before : Locals) (ks : List Key) (after : Locals) : Prop :=
-  ∃ more, more <+ ks ∧ after.map Prod.fst = before.map Prod.fst ++ more
+  ∃ more, List.Sublist more ks ∧ after.map Prod.fst = before.map Prod.fst ++ more
 
 private theorem addsNone {before ks} : Adds before ks before :=
   ⟨[], List.nil_sublist _, (List.append_nil _).symm⟩
@@ -628,12 +626,12 @@ private theorem addsLoop {xs : List α} {start : Locals} {ks : α → List Key}
       obtain ⟨firstKeys, firstSub, firstEq⟩ := hr
       constructor
       intro s
-      obtain ⟨rest, restSub, restEq⟩ := (ih mid).run s
+      obtain ⟨rest, restSub, restEq⟩ := (ih (start := mid)).run s
       refine ⟨firstKeys ++ rest, firstSub.append restSub, ?_⟩
       rw [← List.append_assoc, ← firstEq]
       exact restEq
 
-private theorem addsFields {i scope bs start}
+private theorem addsFields {i scope} {bs : Binds} {start : Locals}
     {f : String × String → Locals → TM (ForInStep Locals)}
     (step : ∀ fld b acc, Returns (f (fld, b) acc) (Next (Adds acc [blockKey i scope b]))) :
     Returns (forIn bs start f) (Adds start (fieldKeys i scope bs)) := by
@@ -647,7 +645,7 @@ private theorem addsFields {i scope bs start}
   rintro ⟨fld, b⟩ acc
   exact step fld b acc
 
-private theorem addsArms {i scope arms start}
+private theorem addsArms {i scope} {arms : List ArmW} {start : Locals}
     {f : ArmW → Locals → TM (ForInStep Locals)}
     (step : ∀ a acc, Returns (f a acc) (Next (Adds acc (armKeys i scope a)))) :
     Returns (forIn arms start f) (Adds start (arms.flatMap (armKeys i scope))) :=
@@ -666,7 +664,7 @@ local macro_rules
 set_option maxHeartbeats 1000000 in
 private theorem matchKeys {cx i scope e arms} :
     Returns (matchTy cx i scope e arms)
-      (fun ls => ls.map Prod.fst <+ arms.flatMap (armKeys i scope)) := by
+      (fun ls => List.Sublist (ls.map Prod.fst) (arms.flatMap (armKeys i scope))) := by
   suffices h : Returns (matchTy cx i scope e arms) (Adds [] (arms.flatMap (armKeys i scope))) by
     constructor
     intro s
@@ -674,7 +672,7 @@ private theorem matchKeys {cx i scope e arms} :
     rw [eq]
     exact sub
   unfold matchTy
-  try simp only [map_eq_pure_bind, bind_pure, pure_bind]
+  try simp only [bind_pure]
   repeat' first | with_reducible apply addsArms | add_step
   intro a acc
   unfold armKeys
@@ -718,13 +716,15 @@ private theorem absentKey {k : Key} {xs : Locals} (h : (xs.lookup k).isNone = tr
     by_cases same : k = key
     · subst key
       simp at h
-    · simp [same, Ne.symm same] at h
-      simp [same, ih h]
+    · have ne : (k == key) = false := by simp [same]
+      rw [ne] at h
+      intro mem
+      exact (List.mem_cons.mp mem).elim same (ih h)
 
 private theorem groupPoint (i : Nat) (s : StmtW) :
     ∀ k ∈ groupKeys i s, k.2.1 = some i := by
   unfold groupKeys
-  cases s.kind <;> intro k mem <;> try exact nomatch mem
+  cases s.kind <;> intro k mem <;> try solve | cases mem
   case letList =>
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     rfl
@@ -734,7 +734,7 @@ private theorem groupPoint (i : Nat) (s : StmtW) :
   case matchS =>
     obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp mem
     unfold armKeys at ha
-    cases eq : a.head <;> rw [eq] at ha <;> try exact nomatch ha
+    cases eq : a.head <;> rw [eq] at ha <;> try solve | cases ha
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
     rfl
 
@@ -771,7 +771,7 @@ private theorem append (h : Good i cx p) {ls : Locals}
 
 private theorem current (h : Good i cx p) {ls : Locals} {ks : List Key}
     (nd : ks.Nodup) (point : ∀ k ∈ ks, k.2.1 = some i)
-    (sub : ls.map Prod.fst <+ ks) :
+    (sub : List.Sublist (ls.map Prod.fst) ks) :
     Good (i + 1) { cx with locals := cx.locals ++ ls } p := by
   apply h.append (List.Pairwise.sublist sub nd)
   · intro k hk prev
@@ -853,7 +853,6 @@ set_option maxHeartbeats 1800000 in
 private theorem uniqueBody {sc inv} (checked : L3.CheckedScope sc inv) :
     Returns (bodyTy (TCtx.of sc inv)) (fun cx => (cx.locals.map Prod.fst).Nodup) := by
   unfold bodyTy
-  try simp only [map_eq_pure_bind, bind_pure, pure_bind]
   refine returnsBind (bodyLoop checked ?_) ?_
   · intro i s mem cx p good
     have nd := uniqueGroup checked mem
@@ -884,13 +883,13 @@ private theorem functional {xs : Locals} {k : Key} {a b : LocalTy}
   | nil => cases ha
   | cons kv xs ih =>
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp ha with ha | ha <;> rcases List.mem_cons.mp hb with hb | hb
-    · exact congrArg Prod.snd (ha.trans hb.symm)
+    rcases List.mem_cons.mp ha with ea | ma <;> rcases List.mem_cons.mp hb with eb | mb
+    · exact congrArg Prod.snd (ea.trans eb.symm)
     · subst kv
-      exact (nd.1 (List.mem_map_of_mem hb)).elim
+      exact (nd.1 (List.mem_map.mpr ⟨_, mb, rfl⟩)).elim
     · subst kv
-      exact (nd.1 (List.mem_map_of_mem ha)).elim
-    · exact ih nd.2 ha hb
+      exact (nd.1 (List.mem_map.mpr ⟨_, ma, rfl⟩)).elim
+    · exact ih nd.2 ma mb
 
 end TypingState
 
