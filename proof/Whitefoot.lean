@@ -208,6 +208,7 @@ import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
+import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
