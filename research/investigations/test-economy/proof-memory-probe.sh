@@ -158,7 +158,7 @@ grep -qw memory /sys/fs/cgroup/cgroup.subtree_control \
     || echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null \
     || say "could not enable the memory controller for the root's children"
 
-case $mode in
+case $mode_name in
 normal)
     rm -rf proof/.lake
     phase coverage lake exe coverage
