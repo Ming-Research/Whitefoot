@@ -14,8 +14,13 @@ and joins the context's unused result at the end of the loop body [WAIT-3].
 This file states, of that one program, that its bytes derive one tree, that
 the judgments of chapter 12 accept it, that two schedules are reachable and
 no execution passes both (proved in `FirstCaseSchedules.lean`), that no
-execution has a stuck strand or a race, and that every fair execution
-ends with status 0 after the events in their order. Acceptance and execution
+execution has a stuck strand or a race, that no execution stops with every
+strand that has not completed waiting, that every execution that stops has
+ended with status 0 after each handle of the shared object and that object's
+end of life, and that every fair execution ends with status 0 after the
+events in their order. The three middle statements are proved in
+`FirstCaseSafety.lean`, from one walk of every interleaving
+(`FirstCaseWalk.lean`). Acceptance and execution
 start from the same parsed program: `firstCaseSource` is `readSource` of the
 tree `FirstCaseParses` names, the views of `sourceRejections` read it and the
 rows of `firstCaseCode` run it, one start state, one step relation (`stepBy`)
@@ -313,6 +318,63 @@ value and overlap choice `env` gives. -/
 def FirstCaseSafe : Prop :=
   ∀ env, SafeRuns firstCaseCode env
 
+/-- The stop of an execution that [EXEC-8] names, with no further step and no
+end: no strand steps, the execution has not ended, and every strand that has
+not completed waits, at least one of them, for an atomic statement or for
+another strand, none for a host outcome. -/
+def AllWait {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  Final c env m ∧ m.ended = none ∧
+    (∃ s w, w ≠ Wait.host ∧ stepStrand c env m s = .stop (.waits w)) ∧
+    ∀ st ∈ m.strands, st.completed = true ∨
+      ∃ w, w ≠ Wait.host ∧ stepStrand c env m st.id = .stop (.waits w)
+
+/-- No execution of the first case, in any order of its inputs, reaches the
+stop in which every strand that has not completed waits (`AllWait`). This
+says nothing of strands that wait on one another while another strand still
+steps, nor of any other program, of which the language promises no freedom
+from deadlock. It follows from `FirstCaseEnds`. -/
+def FirstCaseNoStall : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
+      ¬ AllWait firstCaseCode env.unordered m
+
+/-- Whether an event is the end of life of object `o`. -/
+def isEndOfLifeOf (o : ObjId) (e : Event) : Bool :=
+  match e.kind with
+  | .endOfLife o' _ => o' == o
+  | _ => false
+
+/-- Whether an event is the end of a handle of object `o`. -/
+def isHandleEndOf (o : ObjId) (e : Event) : Bool :=
+  match e.kind with
+  | .handleEnd o' => o' == o
+  | _ => false
+
+/-- Whether a trace ends the execution, and each object it creates has an end
+of life after every end of a handle of it and before the end of the
+execution [EXEC-2]. -/
+def lifeEndsBeforeEnd (t : List Event) : Bool :=
+  match t.findIdx? (fun e => e.kind == .ended) with
+  | none => false
+  | some k =>
+    t.all fun x =>
+      match x.kind with
+      | .create o =>
+        match t.findIdx? (isEndOfLifeOf o) with
+        | some l => l < k && (t.drop l).all fun y => !isHandleEndOf o y
+        | none => false
+      | _ => true
+
+/-- Every execution of the first case, in any order of its inputs, that
+reaches a machine at which no strand steps has ended there with status 0,
+and its trace has the shared object's end of life after every end of a
+handle of it and before the end of the execution [EXEC-2, EXEC-8]. -/
+def FirstCaseEnds : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
+      Final firstCaseCode env.unordered m →
+        m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true
+
 /-- Every fair execution of the first case with every order of its inputs
 open and no exhaustion (`env.unordered`) passes a machine whose shared
 object's state holds 1 and a later one whose state holds 2, then ends with
@@ -328,6 +390,57 @@ def FirstCaseProgress : Prop :=
       StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
       (ms n).ended = some (.owned (exitStatusValue 0)) ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
+
+/-- The value of the guard of strand `s`'s begun atomic statement at `m`: its
+test on the state then and on the words it has read, as `atomicStep` takes
+it; `none` where the strand is at no atomic statement or the test is not
+defined. -/
+def guardValue {P : Type} (m : Machine P) (s : StrandId) : Option Bool :=
+  match m.strand? s with
+  | some st =>
+    match st.mode with
+    | .atomic o h seen _ =>
+      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      | .ok (b, _) => some b
+      | .error _ => none
+    | _ => none
+  | none => none
+
+/-- Across every step of the root context `[]` of an execution of `c`, in any
+order of its inputs, a started context `[0]` that waits at its atomic
+statement on `o` keeps its record, and every binding of each of its frames'
+activations keeps its value; where the step writes or consumes the state of
+`o`, the guard of that statement goes from false to true. -/
+def WaitingChildKept {C P : Type} [Code C P] (c : C) : Prop :=
+  ∀ (env : Env) (m m' : Machine P) (o : ObjId),
+    Reaches c env.unordered (Machine.start c) m → AtAtomic m [0] o →
+    stepBy c env.unordered m [] = some m' →
+    m'.strand? [0] = m.strand? [0] ∧
+    (∀ ch, m.strand? [0] = some ch → ∀ f ∈ ch.frames, ∀ name,
+      m'.store.root? (.binding f.act name) = m.store.root? (.binding f.act name)) ∧
+    ((∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.root = .state o) →
+      guardValue m [0] = some false ∧ guardValue m' [0] = some true)
+
+/-- An execution of `c` under `env` reaches such a step: the started context
+`[0]`, with `k` frames, waits at its atomic statement on `o` with its guard
+false, and the root context's step writes the state of `o` and makes the
+guard true. -/
+def WaitingChildMet {C P : Type} [Code C P] (c : C) (env : Env) (k : Nat) : Prop :=
+  ∃ (m m' : Machine P) (o : ObjId),
+    Reaches c env (Machine.start c) m ∧ AtAtomic m [0] o ∧ stepBy c env m [] = some m' ∧
+    (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.root = .state o) ∧
+    guardValue m [0] = some false ∧ guardValue m' [0] = some true ∧
+    ∃ ch, m.strand? [0] = some ch ∧ ch.frames.length = k
+
+/-- `WaitingChildKept` of the first case: its root context's steps keep the
+context it started, waiting at its guard, and its write of the shared state
+makes that guard true. -/
+def FirstCaseWaitingChildKept : Prop := WaitingChildKept firstCaseCode
+
+/-- `WaitingChildMet` of the first case: one execution reaches the root
+context's write while the started context, in its one frame, waits at its
+guard. -/
+def FirstCaseWaitingChildMet : Prop := WaitingChildMet firstCaseCode firstCaseEnv 1
 
 /-- The facts the first case's states owe at each arrival, for a symbolic
 code `sym` of its source with points `SourcePt`, its history read `hist`, its

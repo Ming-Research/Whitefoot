@@ -495,7 +495,7 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCov
   exact ⟨l, hl, locHolds_concretizesB hlh q hq⟩
 
 /-- REF-3: every reference a realized step writes into a root is a binding of
-the step's own activation (`refBindMatches`). -/
+the step's own activation (`refBindsMatch`). -/
 theorem noReferenceInValues : NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
   obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
@@ -505,13 +505,14 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  obtain ⟨_, hx⟩ := refBindsMatch_record (stepLeaves_parts hleaves).1 hmem
-  cases r with
-  | binding a x =>
-    unfold refBindMatches at hx
-    simp only [Bool.and_eq_true, beq_iff_eq] at hx
-    exact ⟨x, by rw [hx.1]⟩
-  | _ => simp [refBindMatches] at hx
+  have hrb := (stepLeaves_parts hleaves).1
+  unfold refBindsMatch at hrb
+  rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
+  · exact ⟨b.name, he⟩
+  · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hx
+    rename_i a x
+    have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hx).1
+    exact ⟨x, by rw [he]⟩
 
 end
 

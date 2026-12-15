@@ -12,7 +12,10 @@ can compute: the first case's give no rejection and hold one starting call,
 and the refused case's starting call is refused by WAIT-3
 (`tests/conformance/cases/wait3-neg-callee-does-not-wait.wf`); and that the
 row at the starting call and the machine's first steps from the start are
-too. `Fixtures/FirstCase.lean` checks the same facts natively.
+too. `FirstCaseProof/` proves from these and from the kernel's checks of the
+literal records that both programs derive their trees and that the first
+case is accepted (`FirstCaseProof/Parses.lean`), and where the first case's
+join is (`FirstCaseProof/Joins.lean`).
 -/
 
 namespace Kernel
