@@ -81,10 +81,8 @@ import Whitefoot.SyntaxProof.WorkedRender
 import Whitefoot.SyntaxProof.WorkedGive
 import Whitefoot.SyntaxProof.WorkedSound
 import Whitefoot.SyntaxProof.WorkedToks
-import Whitefoot.SyntaxProof.WorkedStarts
-import Whitefoot.SyntaxProof.WorkedSplit
 import Whitefoot.SyntaxProof.WorkedCanon
-import Whitefoot.SyntaxProof.WorkedDerive
+import Whitefoot.SyntaxProof.LiteralRecord
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.SyntaxProof.Compose
 import Whitefoot.RelSetting
@@ -126,6 +124,14 @@ import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseProbe
+import Whitefoot.FirstCaseProof.Tokens
+import Whitefoot.FirstCaseProof.Items
+import Whitefoot.FirstCaseProof.Segments
+import Whitefoot.FirstCaseProof.Give
+import Whitefoot.FirstCaseProof.Refused
+import Whitefoot.FirstCaseProof.Parses
+import Whitefoot.FirstCaseProof.Joins
+import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -311,12 +317,14 @@ concurrency and overlap permission, with the statements its proofs share in
 packages, module verdicts and composition; part L14 chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
-whose arrivals are those of `Arrivals.lean`, with the proof of its two
-schedules in `FirstCaseSchedules.lean`, `FairEnd.lean`'s facts of where a
-fair execution ends, which its progress reads in `FirstCaseProgress.lean`, and
-the walk of every interleaving in `Walk.lean`, which, when the kernel finds it
-true, proves its tests of every execution under its environment, and, with
-every order open and `envFree` among its tests, under every environment.
+whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
+that program in `FirstCaseProbe.lean`, the proof of its two schedules in
+`FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`,
+`FairEnd.lean`'s facts of where a fair execution ends, which its progress
+reads in `FirstCaseProgress.lean`, and the walk of every interleaving in
+`Walk.lean`, which, when the kernel finds it true, proves its tests of every
+execution under its environment, and, with every order open and `envFree`
+among its tests, under every environment.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
