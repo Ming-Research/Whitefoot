@@ -8,6 +8,7 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
+import Whitefoot.RaceByEvents
 import Whitefoot.Grammar
 import Whitefoot.Lexer
 import Whitefoot.Literals
@@ -314,4 +315,7 @@ schedules in `FirstCaseSchedules.lean`, and `FairEnd.lean`'s facts of where a
 fair execution ends, which its progress reads in `FirstCaseProgress.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
+`RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
+sentence, serves part L14's first case: a check of races by events that
+misses none `races` finds, and the race of a prefix of a trace.
 -/
