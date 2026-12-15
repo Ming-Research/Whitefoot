@@ -44,8 +44,14 @@ theorem waits_of_waitsNotHost {P : Type} {x : StrandStep P} (h : waitsNotHost x 
     | waits w =>
       cases w with
       | host => simp [waitsNotHost] at h
-      | atomic o => exact ⟨.atomic o, by intro e; cases e, rfl⟩
-      | join i => exact ⟨.join i, by intro e; cases e, rfl⟩
+      | atomic o =>
+        refine ⟨.atomic o, ?_, rfl⟩
+        intro e
+        cases e
+      | join i =>
+        refine ⟨.join i, ?_, rfl⟩
+        intro e
+        cases e
     | exhausted => simp [waitsNotHost] at h
     | ended => simp [waitsNotHost] at h
     | stuck _ => simp [waitsNotHost] at h

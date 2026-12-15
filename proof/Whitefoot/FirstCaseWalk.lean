@@ -31,9 +31,6 @@ def endsSafely {P : Type} (_ : Unit) (m : Machine P) : Bool :=
   m.ended == some (.owned (exitStatusValue 0)) && lifeEndsBeforeEnd m.trace.toList &&
     !racesE m.trace.toList
 
-#guard walk firstCaseCode ({} : Env).unordered (checked firstCaseCode) (fun _ _ => ()) endsSafely 40 ()
-  (Machine.start firstCaseCode)
-
 /-- Every interleaving of the first case, under the empty environment with
 every order open, passes `checked` at each machine and `endsSafely` where no
 strand has a step, and none takes 40 steps. -/
