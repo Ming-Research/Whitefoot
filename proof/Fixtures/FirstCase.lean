@@ -12,7 +12,9 @@ starting call's row starts a context whose result goes to `pending`; the
 join WAIT-3 places sits after the root context's atomic statement and
 before the counted loop's update; the execution ends with status 0 after the
 events in their order, its stores holding 1 and later 2 in the shared state;
-both schedules of `FirstCaseReachable` are reached;
+that execution is the first schedule of `FirstCaseReachable`, the started
+context beginning its atomic statement while the state is 0, and not the
+second;
 a code that differs only in joining before the root context's atomic
 statement stops with both contexts waiting; the views pass the first case
 and refuse the case whose callee does not wait; the arrivals `arrivalsOf`
@@ -130,35 +132,14 @@ def joins : Row SourcePt → Bool
   | .ended h m => h == .owned (exitStatusValue 0) && eventsInOrder m.trace.toList firstCaseOrder
   | _ => false
 
-/-- The object strand `s` is at an atomic statement on, if any. -/
-def atAtomic (m : Machine SourcePt) (s : StrandId) : Option ObjId :=
-  match m.strand? s with
-  | some st =>
-    match st.mode with
-    | .atomic o _ _ _ => some o
-    | _ => none
-  | none => none
-
-/-- Whether the state of `o` holds the `u64` `n`. -/
-def stateIs (m : Machine SourcePt) (o : ObjId) (n : Int) : Bool :=
-  match m.store.get? ⟨.state o, []⟩ with
-  | some (.owned (.int 64 false k)) => k == n
-  | _ => false
-
--- Both schedules of `FirstCaseReachable` are machines of the execution: the
--- started context at its atomic statement while the state is 0 and the root
--- context is live, and while the state is 1 before its statement takes
--- effect.
-#guard firstMachines.any fun m =>
-  match atAtomic m [0] with
-  | some o => stateIs m o 0 && (match m.strand? [] with
-    | some st => !st.completed
-    | none => false)
-  | none => false
-#guard firstMachines.any fun m =>
-  match atAtomic m [0] with
-  | some o => stateIs m o 1 && !(m.trace.toList.any (isAtomicEffectOf [0]))
-  | none => false
+-- The interpreter's own execution is the first schedule of
+-- `FirstCaseReachable` and not the second: the root context begins its
+-- atomic statement, the started context then begins its own while the state
+-- holds 0 and waits there, and only then does the root context's statement
+-- take effect. The two schedules themselves, and that each fails the other's
+-- check, are kernel theorems of `Whitefoot/FirstCaseSchedules.lean`.
+#guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
+#guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
 
 /-- Whether some machine of an execution has the state of the object the
 started context's atomic statement names holding 1, a later one 2, and a
