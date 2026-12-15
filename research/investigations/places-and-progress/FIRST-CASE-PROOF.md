@@ -377,6 +377,52 @@ says of that division stays with the facts.
   program of measurement 1, whose waiting child has two frames and two
   objects.
 
+## Fourth batch: the facts
+
+The owner chose the proposition that speaks of each machine: at every
+machine of every execution, the state the rules give the point of each
+strand about to execute a row covers the store there, read through that
+strand's own bindings and, inside an atomic statement, its object's state.
+Main at `69735dfaa` has the walk (`Walk.lean`), the first case's one walk
+(`FirstCaseWalk.lean`), its safety, ends and progress, its acceptance, and
+the division variant on the machine. What the facts still need is in three
+parts that read main only, and a fourth that joins them.
+
+- **Arrivals and the proposition, for any code.** `Ready`: a strand that has
+  not completed, owes no pending step, is in mode `run` and has a running
+  frame, in a machine that has not ended. It does not mention
+  `stepArrivals`. The arrival read for a ready strand of a machine of an
+  execution: the machine's store; the entry store and the join edges
+  `arrivalsOf` gives the activation's latest arrival, from the list read from
+  its start; and places that give a root that is a reference's referent the
+  place the reference in its binding names, and every other root its
+  binding. The proposition that every such arrival of every execution is
+  covered by its point's state. Two theorems: each arrival `arrivalSteps`
+  reads from the start is a ready strand of its machine, and each ready
+  strand arrived at its point at a step since which its record is
+  unchanged. Guards on the list as `Execution` gives it, with measurement
+  3's readings.
+- **The cover check is sound, for any setting.** `checkCovers` reporting no
+  problem under a valuation whose places and edges are the arrival's gives
+  `CoversUnder`.
+- **The rules for the first case's constructs.** A symbolic code over
+  `Source` in the library, extended from the fixture's
+  (`Fixtures/SourceStates.lean`, whose module doc says the library's code
+  replaces it) to the counted loop, the atomic statement, the starting call,
+  the join and the calls of the prelude the first case makes; with it, for
+  each edge of the machine, how an arrival over it sets the witness (the
+  join input, the header's own values, a call's result), as the fixture's
+  `Arrive` does; and a setting whose theory step finds nothing
+  contradictory, which is sound and gives weaker states.
+- **The first case's facts and the division as judged** (this item, after
+  the three): the witness of `Runs.lean`'s state monitor, which follows one
+  strand, carried along the walk for each activation; one kernel walk; then
+  the closed propositions and the two judgments of the division. The
+  kernel's cost of the cover check at each machine is not known: the
+  smallest sample, one path, is timed first, and if the whole walk is too
+  dear the check is made at each arrival and carried to the later machines
+  by the frame lemma (#1197).
+
 ## What the facts wait for
 
 | Part | Waits for |
