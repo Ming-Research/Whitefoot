@@ -713,6 +713,120 @@ of 2 elements, a fitting run and a release walk of 5 handles; on
 separation, the guards of `all`, segments 1 and 0, the fit and the walk
 failed ([run 49617436982](https://github.com/Ming-Research/Whitefoot/actions/runs/49617436982)).
 
+### Typing's statements (#1059)
+
+#1059's research read piece 11's five statements against the model of
+`fc23c95bf` and ran probes and trial repairs in `proof/Fixtures/`. The probe
+file was `b345525d4`; the trial repairs were `6be18422d`, `0fd71bf12`
+and `682509431`. All are reverted in `97501708b`.
+
+Three of the statements are false of the model as it stands.
+
+- `BinderTypeFunctional`: two arms of one match may bind one spelling.
+  The draft lets an arm's field binder be seen only in its arm's body
+  (TYPE-6, `spec/next/kernel-spec.md` lines 1010 and 1046). The view puts
+  each arm's binders in a scope of their own (`Names.lean`,
+  `LocalName.decl`). Condition 4 compares only declarations of one scope,
+  and condition 5 skips a declaration at the same point, so TYPE-6 admits
+  both binders. Typing keys a local by its spelling and point alone, and
+  both arms' binders sit at the match's point. Take
+  `enum E { A(a: u8); B(b: u16); }` and a match whose arms bind `a` and
+  `b` both as `v`. Then `main`'s locals hold `("v", some 1)` twice, once
+  as `u8` and once as `u16`, though every premise of the statement holds.
+  Arm B's `v` also reads arm A's `u8`: a call that passes it to a `u16`
+  parameter is refused, and one that passes it to a `u8` parameter is
+  accepted, the opposite of TYPE-5's verdicts. All three guards passed on
+  the model ([run 49636523715](https://github.com/Ming-Research/Whitefoot/actions/runs/49636523715),
+  probe lines 53 to 62). With a binder of another spelling the model gave
+  the draft's verdicts (lines 48 and 49).
+- `TypingFillsView`: `typedDecl` returns a function whose body has no
+  statements with its view unchanged. A call written into that view stays
+  there, though the body writes none. The probe `leftover` passed on the
+  model (same run, line 75). `Fixtures/Modules.lean` relies on this:
+  `fnDef` and `mainDef` write the calls and types of conformance cases into
+  views with no statements.
+- `ViewOf`'s last conjunct: `typesOf` reads the typed view's `types`.
+  `typedDecl` fills that list from results, bound locals and literal
+  suffixes. `ValueType`, through `TypeRoot`, also holds an owned result
+  the body evaluates without binding it. For `one();`, `one`'s `u64` was
+  missing from `main`'s typed view, and present when the statement bound
+  the result (same run, lines 99 and 103). The view of a function with no
+  statements also leaves out its parameters' types, by the same branch as
+  `TypingFillsView`. The probe of that case did not compile in any of the
+  runs, so it rests on reading.
+
+The trial repairs were these.
+
+- Typing keys a local by its spelling, point and scope (`ScopeKey`),
+  as `LocalDecl` carries them. `fnPlaces` and the `valueBlock` guard of
+  `Fixtures/Chapter6.lean` read the wider key. With that alone, the match
+  probe gave the draft's verdicts, the two locals had the keys of their
+  arms' blocks, and every other fixture, the coverage and the runs passed
+  ([run 49639530951](https://github.com/Ming-Research/Whitefoot/actions/runs/49639530951);
+  its one failure was the probe file's own syntax at line 81).
+- Typing fills the view of every function, with or without statements.
+  This changed the verdicts of six part-L13 probes in `Fixtures/Modules.lean`:
+  `callsRow`, `closureAllocates`, `holdsHeapLayout`, `recursiveComponent`,
+  `calledActual` and `typeArgument`. Each writes by hand the calls through
+  which its case uses the heap
+  ([run 49636517466](https://github.com/Ming-Research/Whitefoot/actions/runs/49636517466)).
+  With those six guards evaluated without failing the build, nothing else
+  failed except the list `recordProbes`, which holds the same six
+  ([run 49639535001](https://github.com/Ming-Research/Whitefoot/actions/runs/49639535001)).
+  The repair therefore needs those probes' functions written as
+  statements, as `namesBox`, `noHeapProgram` and `forwardVisibility`
+  already are.
+
+Two statements hold as written.
+
+- `AssignStoresOnce`: `assignSteps` adds only `offset` and `referent`
+  steps between `[.rhs, .base]` and `[.store]`, so a list computation
+  proves it.
+- `NoReferenceStored`: `noPlaceForms` lists every `.run` form whatever the
+  row table says (`Declarations.lean`). A field type with no TYPE-8
+  rejection therefore holds no reference kind at any depth, and the proof
+  needs no statement of piece 3. It needs two more facts. Typing's state
+  only grows: in `Typing.lean`, `emit`, `note` and the two `constWrites`
+  updates append to it, and nothing else writes it. And the header faults
+  are emitted before the body is walked.
+
+`TypedViewSources` needs more than pieces 2, 5, 9 and 10 give.
+`ScopeTypes` asks that each placement question typing asks holds
+(`PlacementHolds`). `ModulesPass` gives only that `judgeType9` refuses none.
+Joining the two takes piece 6's `PlacementDecides`.
+
+`SuccessfulRoots` asks each type root of a successful entry to be `Stored`
+and not `CyclicBelow`, which takes piece 6's placement decision and
+piece 16's layout cycle statements. Piece 16 takes premises from 13, and
+13 from 11. Taking 16 as a premise of 11 would leave the composition to
+check that no statement of 11 that 13 uses needs 16 (inferred from the
+table; not checked statement by statement). Proved after 16, beside
+`ViewOf`, the question does not arise.
+
+`TypedViewSources` follows from five statements, each of one part:
+- entry independence;
+- what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
+  the entry facts);
+- `ScopeTypes`;
+- `ViewOf` with its encoder;
+- `SuccessfulRoots` given `ViewOf`.
+
+An implication proves it from the five, with the same encoder, so its
+meaning need not change.
+
+Estimated sizes, in lines of Lean, guessed from the model functions each
+proof must follow and not measured:
+
+| Part | Estimate |
+| --- | --- |
+| the repairs, the fixture transcriptions, `AssignStoresOnce`, `TypingFillsView` and the implication | 600 to 900 |
+| `NoReferenceStored` and `BinderTypeFunctional` | 1,000 to 1,500 |
+| entry independence | 800 to 2,000 |
+| what the module verdicts give | 800 to 1,500 |
+| `ScopeTypes` | 1,500 to 2,500 |
+| `ViewOf` | 2,000 to 4,000 |
+| `SuccessfulRoots` | 800 to 1,500 |
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
