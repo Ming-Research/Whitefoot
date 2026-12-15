@@ -1191,19 +1191,25 @@ def TargetIdentitiesOwn : Prop :=
       t.1 ≤ j ∧ (R.stateAt fn j = some a → t.1 = j → t.2 = h.name ∧ suf = [])
 
 /-- Part 5c2: an edge keeps the second invariant, as `EdgeKeepsAgreement`
-keeps the first, in the same store: the map the frame arrives with, its
-entries for the identities of a head it arrives at taken anew from what their
-reference variables hold, is one under which the state on entry to the node
-the edge reaches reads below its target identities. -/
+keeps the first, in the same store and under the same two valuations: the
+frame's before the step, under which it agrees with the state after its node
+and reads below its identities, and the one the step carries it to
+(`CapturesCarried`), which gives the opaque identities a head names in place
+of the captured symbols of a variable its loop may rebind values under which
+a location selects what the variable holds. The map the frame arrives with,
+its entries for the identities of a head it arrives at taken anew from what
+their reference variables hold, is one under which the state on entry to the
+node the edge reaches reads below its target identities. -/
 def EdgeKeepsSharing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
-    (node : Node Ty) (o a : AState Ty) (val : Valuation) (store : Store) (trace : History)
+    (node : Node Ty) (o a : AState Ty) (val val' : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (act : ActId) (holes releasing : List Place) (G : TargetMap),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
-    R.stateAt fn k = some a → frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
+    R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
+    frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
     targetsShared R.tc val store act G o = true →
-    ∃ G', targetsShared R.tc val store act G' a = true
+    ∃ G', targetsShared R.tc val' store act G' a = true
 
 /-- Part 5c3: the comparison of two covers of one target identity by their
 suffixes is sound. Where the judgment answers that the first's suffix `s` may
@@ -1609,7 +1615,8 @@ def OwedStepShares : Prop :=
 
 /-- Part 5c5: a realized row step that goes on at a node of its function,
 a self transfer's included, keeps the second invariant (`RowKeepsSharing`,
-`EdgeKeepsSharing`). -/
+and `EdgeKeepsSharing` under the frame's valuations before and after the
+step, which `CapturesKept` relates by `CapturesCarried`). -/
 def GotoStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (n : P),

@@ -168,10 +168,11 @@ def framesWithHoles (st : Strand Pt) : List (Frame Pt × List Place × List Plac
 /-- `EdgeKeepsSharing` at the edges a step takes: for the frame of each strand
 that takes a row step at `m` and is at machine `m'` at a node an edge of its
 node reaches, where it agrees with the state after its node in `m'`'s store
-and reads below its identities under the map before it arrived (`G`), it
-reads below them under the map after (`G'`) with the state on entry to the
-node reached. -/
-def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m m' : Machine Pt) :
+and reads below its identities under the map before it arrived (`G`), both
+under the frame's valuation for the step (`vals`), it reads below them under
+the map after (`G'`) and the valuation at `m'` (`vals'`) with the state on
+entry to the node reached. -/
+def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgts) (m m' : Machine Pt) :
     List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
@@ -193,10 +194,11 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m 
               match (an.pass.outs[j]?).bind id, (an.pass.ins[k]?).bind id with
               | some o, some a =>
                 let val := valOf vals g.act
+                let val' := valOf vals' g.act
                 let rt := stackRootTy L.prog (fun p => some p) st'.frames
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store g.act (mapOf G g.act) o &&
-                    !targetsShared tc val m'.store g.act (mapOf G' g.act) a then
+                    !targetsShared tc val' m'.store g.act (mapOf G' g.act) a then
                   some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
                 else none
               | _, _ => none
@@ -297,7 +299,7 @@ def targetsFrom (tc : TypeCells T) (L : Lowered) (renew : Bool) :
       let old : List ActId := m.strands.flatMap fun st => st.frames.map fun f => f.act
       let G' := m'.strands.foldl (fun acc st => st.frames.foldl (fun acc g =>
         if moved.contains g.act || !old.contains g.act then arriveAt tc L m'.store acc g renew else acc) acc) G
-      let edges := if m'.ended.isSome then [] else edgeSharing tc L (stepVals L m' now) G G' m m'
+      let edges := if m'.ended.isSome then [] else edgeSharing tc L now (stepVals L m' now) G G' m m'
       targetsFrom tc L renew n m' now G' (acc ++ edges)
 
 /-- The identities at a run's start. -/
