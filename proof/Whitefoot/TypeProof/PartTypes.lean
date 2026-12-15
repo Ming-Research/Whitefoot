@@ -551,8 +551,7 @@ private theorem formal_parts (ea : ExpandedArguments) (ks : List Kind) :
       unfold constants at consts ⊢
       rw [List.filterMap_append, consts]
       generalize ks[i] = k
-      cases k <;> simp [Argument.formal, Argument.kind, typeParts, typePart, List.range_succ,
-        List.count_cons]
+      cases k <;> simp [Argument.formal, Argument.kind, typeParts, typePart, List.range_succ]
   have len : (formals ks).length = ks.length := by simp [formals, num.1]
   simpa only [List.take_length, List.take_of_length_le (Nat.le_of_eq len)] using
     first ks.length (Nat.le_refl _)
@@ -926,16 +925,11 @@ private theorem candidate_mem (x : Found) (xs acc : List Found)
         · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp last)))
     · exact .inr (List.mem_cons_of_mem _ rest)
 
-private def NominalSource (sc : NameScope) : Prop :=
-  ∀ n dst c, Found.target dst c ∈ moduleCandidates sc .nominal n →
+private theorem nominal_candidate {sc : NameScope} {n : String} {dst : Modules.Target} {c : DeclClass}
+    (mem : Found.target dst c ∈ moduleCandidates sc .nominal n) :
     Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some dst ∧
-      c ∈ targetClasses sc.pr sc.l3 dst
-
-private theorem nominal_source_of (sc : NameScope)
-    (extra : ∀ n, (sc.l3.prelExtra.filter fun x => x.1 == n && x.2.domain == .nominal) = []) :
-    NominalSource sc := by
-  intro n dst c mem
-  simp only [moduleCandidates, NameDomain.moduleDomains, extra, List.map_nil, List.append_nil] at mem
+      c ∈ targetClasses sc.pr sc.l3 dst := by
+  simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at mem
   have orig := (candidate_mem _ _ [] mem).resolve_left (by simp)
   obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp orig
   obtain ⟨cl, hcl, he⟩ := List.mem_map.mp hc
@@ -949,7 +943,7 @@ private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
   | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
 
-private theorem target_source {sc : NameScope} (source : NominalSource sc) {u : NameUse}
+private theorem target_source {sc : NameScope} {u : NameUse}
     (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}
     (get : lookup sc u = .ok (.target dst c)) :
     resolved sc u.path = some dst ∧ c ∈ targetClasses sc.pr sc.l3 dst ∧ c ∈ u.admits := by
@@ -983,14 +977,16 @@ private theorem target_source {sc : NameScope} (source : NominalSource sc) {u : 
     rcases List.mem_append.mp cand with loc | moduleCand
     · obtain ⟨l, _, he⟩ := List.mem_map.mp loc
       cases he
-    · have valid := source n dst c moduleCand
+    · have valid := nominal_candidate moduleCand
       exact ⟨valid.1, valid.2, by simpa [Found.cls] using adm⟩
 
-private theorem ordinary_target {sc : NameScope} (source : NominalSource sc)
+/-- A type and a group read the same nominal target. A declaration
+cannot have both an ordinary type class and a group class. -/
+private theorem ordinary_target {sc : NameScope}
     {q : Modules.Path} {s : Site} {dst : Modules.Target} {c : DeclClass}
     (get : lookup sc (typeNameUse q none s) = .ok (.target dst c)) :
     groupTarget sc none s q = none := by
-  have type := target_source source rfl get
+  have type := target_source rfl get
   unfold groupTarget
   cases h : lookup sc (groupUse q none s) with
   | error => rfl
@@ -998,7 +994,7 @@ private theorem ordinary_target {sc : NameScope} (source : NominalSource sc)
     cases found with
     | «local» => rfl
     | target t cls =>
-      have group := target_source source rfl h
+      have group := target_source rfl h
       have same : dst = t := Option.some.inj (type.1.symm.trans group.1)
       subst dst
       cases t with
@@ -1012,7 +1008,7 @@ private theorem ordinary_target {sc : NameScope} (source : NominalSource sc)
       | _ => rfl
 
 private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
-    {sc : NameScope} (source : NominalSource sc) {s : Site} {w : TyW} {ys : List Argument}
+    {sc : NameScope} {s : Site} {w : TyW} {ys : List Argument}
     (exp : Expands sc none s [referentBody sc none s w] ys) :
     (∀ us ds, ownedStepTys inv ((elabTy! sc none w).subst us ds) = []) ∨
     (∃ j, elabTy! sc none w = .param j) ∨ ∃ a ∈ ys, typePart a = some (elabTy! sc none w) := by
@@ -1030,7 +1026,7 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
         rfl
       obtain ⟨q, k, rest, dst, cls, rfl, get, body⟩ := named_head read
       rw [body] at exp
-      exact .inr (.inr (ordinary_name ea exp (ordinary_target source get) read))
+      exact .inr (.inr (ordinary_name ea exp (ordinary_target get) read))
     | _ => exact .inl (fun _ _ => rfl)
 
 /-! ## Written fields -/
@@ -1052,7 +1048,7 @@ private theorem written_field {sc : NameScope} {f : Field}
   simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, mem, or_true, true_or]
 
 private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
-    (sources : ∀ sc, NominalSource sc) (formed : Formed pr l3 p)
+    (formed : Formed pr l3 p)
     {d : Decl} (h : Projected pr l3 p (.named (.program m name) ts cs))
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d)
     {f : Field} (hf : f ∈ d.allFields) :
@@ -1068,7 +1064,7 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   have full := checks.1 (by rw [prEq, l3Eq, pEq]; exact formed.2)
   obtain ⟨ys, hy⟩ := full.1 none x.site x.ty item
   rw [eq]
-  rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr (sources sc) hy with
+  rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr hy with
     leaf | ⟨j, param⟩ | ⟨a, ha, part⟩
   · exact .inr (leaf _ _)
   · rw [param, Ty.subst]
@@ -1085,16 +1081,23 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩
   rw [(ea.2.2.2.1 xs a b hb).2, part, Option.map_some]
 
-private theorem from_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
-    (sources : ∀ sc, NominalSource sc) : PartTypesFromFields := by
+end PartTypes
+end Kernel.L3
+
+namespace Kernel
+open L3.PartTypes
+
+/-- Part 13e. Finite field generation covers the parts of a formal
+instance. Substitution adds only paths inside the actual arguments. -/
+theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
+    PartTypesFromFields := by
   intro pr l3 p formed finite t concrete
-  apply Cover.finiteSet
+  apply L3.Cover.finiteSet
   refine all_parts formed.1 ?_ concrete.1
   intro m name us ds arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
   refine ⟨root, ok, projected_cover formed.1.1 (projected_finite finite) ?_ ?_ gen, eq⟩
   · exact fun _ _ _ h _ mem => projected_args h mem
-  · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr sources formed h hd hf
+  · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr formed h hd hf
 
-end PartTypes
-end Kernel.L3
+end Kernel
