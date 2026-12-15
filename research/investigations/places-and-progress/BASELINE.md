@@ -198,3 +198,56 @@ member. State that relation in the draft and use it as the proof target.
 As a small test, compare which events a later independent, nonwaiting clock
 read can produce with and without overlap. A waiting stdout write cannot
 serve as that test.
+
+## When a caller should use spawn
+
+A direct call to a function declared `waits` stays in the caller's context.
+It cannot overlap its neighbor through PAR-1. A legal `spawn` of that call
+lets the caller continue to the join even if the callee is still waiting.
+A call without that declaration can qualify for automatic overlap, and
+[spawning it fails](../../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf).
+These tests use the signature. The [tick example](../../../tests/programs/context_starts.wf)
+declares `waits` and simply returns its argument. Declaring a function this
+way adds no suspension point to an infinite compute loop.
+
+### Can an optimization change which call succeeds?
+
+For this proposed test assume a process with no active stop listener, enough
+handle credits, no other callers and a host that accepts the first request.
+In abbreviated source, create the second factory before the two calls.
+Keep the first result live through the second call and close every successful
+listener afterwards.
+
+```text
+other = factory_share(&factory)
+a = stop_listen(&factory, &stops)
+b = stop_listen(&other, &stops)
+```
+
+The [host interfaces](../../../spec/next/kernel-appendix.md) give each
+`stop_listen` a write to its factory and a read of the same stop source.
+Neither call declares `waits`. The shared read does not conflict and the
+two factory places differ. Yet [the runtime](../../../compiler/src/backend/completion/stop_signals.c)
+admits only one listener in `wf__stop_listen_begin`. In order, a succeeds
+and b gets `ResourceBusy`. If b takes effect first, the winner changes.
+The [existing lifecycle case](../../../tests/conformance/cases/sysstop-run-lifecycle.wf)
+uses one factory and exercises the busy outcome. The two-factory variant
+is a source-level question. No build or run established that a backend
+actually reordered these calls. EFF-3 also requires justification for
+reordering an observable write.
+
+The [proof plan](../spec-redesign/LEAN-L12.md#two-readings) describes the
+model's interpretation. In [Concurrency.lean](../../../proof/Whitefoot/Concurrency.lean),
+`MemberReordering` preserves the outcomes attached to origins while it
+allows changes to event order. After putting a first again, retaining
+`a = ResourceBusy` and `b = Ok` cannot describe this host under the stated
+conditions. A proof comparing abstract inputs must also show that the
+matching history is legal for the host in question.
+
+**Proposed criterion.** Keep every explicit start and join. Turn off only
+automatic overlap in the reference semantics. Each finite observable prefix
+of an optimized run must be possible there under the same external conditions.
+Check termination and progress separately. For this example, making listener
+registration a write to the common stop source would rule out the overlap
+using ordinary path checks. A separate test must still exclude moving an
+observable operation before an unrelated call that never returns.
