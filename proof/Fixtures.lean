@@ -10,6 +10,7 @@ import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
+import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
@@ -58,6 +59,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.LoweringWalks
+import Fixtures.OwnershipStrands
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples

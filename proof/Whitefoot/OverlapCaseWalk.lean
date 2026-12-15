@@ -1,0 +1,217 @@
+import Whitefoot.OverlapCase
+import Whitefoot.WalkChoice
+import Whitefoot.WalkTests
+import Whitefoot.RaceByEvents
+
+/-!
+# The walks of every interleaving of the first case of automatic overlap
+
+The kernel follows every interleaving of the case's code
+(`OverlapCase.lean`) from its start, by `decide +kernel`, under the choice
+that overlaps nothing (`overlapCase_walk_inOrder`) and under the one that
+takes its site (`overlapCase_walk_taken`), and every interleaving of its
+source executed in order (`overlapCase_walk_plain`). `walk_safe_choice`
+carries the first two to every environment, since every environment chooses
+one of the two at the case's one site; `walk_safe` carries the third.
+`OverlapCaseResults.lean` turns the walks into the case's statements.
+
+- At each machine of the code with its site (`overlapCaseNode`) the walk
+  tests that no strand reads an input or is stuck and that every strand that
+  reads the choice reads it at the site's key (`checkedAt`), and that the
+  machine's end and external history are those of a machine the source in
+  order reaches: nothing before the end, the in-order end's after it
+  (`overlapCaseHistoryAlike`).
+- At each machine of it where no strand has a step (`overlapCaseLeaf`) it
+  tests that the execution ended with status 0, that its trace has no race by
+  the check by events (`racesE`), that its store, end and external history
+  are those of the machine the source in order ends at (`endsAlike`), and
+  that every taken member has completed (`membersCompleteTest`).
+- At each machine of the source in order (`overlapCasePlainNode`) it tests
+  `checked` and that `left` and `right` do not hold 0 and 5
+  (`rightBeforeLeftTest`); where no strand has a step
+  (`overlapCasePlainLeaf`), that the execution ended with status 0 alike the
+  in-order end.
+- No sequence of steps takes `overlapCaseWalkSteps` steps.
+
+The machine the source in order ends at, `overlapCaseInOrderEnd`, is the end
+of one run of its code; the walk of the source in order shows that every
+execution of it ends alike that one. The kernel also finds, under the choice
+that takes the site, a machine that holds 5 in `right` while `left` still
+holds 0 (`overlapCase_reaches_rightBeforeLeft`).
+-/
+
+namespace Kernel
+
+/-- The machine one run of the case's source executed in order ends at. -/
+def overlapCaseInOrderEnd : Option (Machine SourcePt) :=
+  match runFrom overlapCasePlainCode ({} : Env) 40 (Machine.start overlapCasePlainCode) with
+  | .ended _ m => some m
+  | _ => none
+
+/-- Whether a machine's end and external history are those of a machine the
+source in order reaches: where it has not ended, no host event; where it has,
+the in-order end's end and history. -/
+def overlapCaseHistoryAlike (m : Machine SourcePt) : Bool :=
+  match overlapCaseInOrderEnd, m.ended with
+  | some r, some v =>
+    decide (some v = r.ended) &&
+      decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj)
+  | some _, none => (history m.trace).isEmpty
+  | none, _ => false
+
+/-- Whether a machine holds 5 in `right` while `left` still holds 0
+(`RightBeforeLeft`). -/
+def rightBeforeLeftTest (m : Machine SourcePt) : Bool :=
+  decide (m.store.get? overlapCaseLeft = some (.owned (.int 64 false 0)) ∧
+    m.store.get? overlapCaseRight = some (.owned (.int 64 false 5)))
+
+/-- The test at each machine of the case's code under the choice `e`. -/
+def overlapCaseNode (e : Env) (m : Machine SourcePt) : Bool :=
+  checkedAt overlapCaseCode e ([], 0) m && overlapCaseHistoryAlike m
+
+/-- The test where no strand of the case's code has a step. -/
+def overlapCaseLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
+  decide (m.ended = some (.owned (exitStatusValue 0))) && !racesE m.trace.toList &&
+    endsAlike overlapCaseInOrderEnd m && membersCompleteTest m
+
+/-- The test at each machine of the source executed in order. -/
+def overlapCasePlainNode (m : Machine SourcePt) : Bool :=
+  checked overlapCasePlainCode m && !rightBeforeLeftTest m
+
+/-- The test where no strand of the source executed in order has a step. -/
+def overlapCasePlainLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
+  decide (m.ended = some (.owned (exitStatusValue 0))) && endsAlike overlapCaseInOrderEnd m
+
+/-- The number of steps the walks are given. The longest execution takes 11
+(`research/investigations/places-and-progress/OVERLAP-CASE.md`). -/
+def overlapCaseWalkSteps : Nat := 20
+
+theorem rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = true) :
+    RightBeforeLeft m := by
+  unfold rightBeforeLeftTest at h
+  have hp := of_decide_eq_true h
+  exact hp
+
+theorem not_rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = false) :
+    ¬ RightBeforeLeft m := by
+  unfold rightBeforeLeftTest at h
+  have hp := of_decide_eq_false h
+  exact hp
+
+/-- What the test at each machine of the case's code gives `walk_safe_choice`. -/
+theorem overlapCaseNode_parts {e : Env} : ∀ x, overlapCaseNode e x = true →
+    inputFree overlapCaseCode x = true ∧ noneStuck overlapCaseCode e.unordered x = true ∧
+      choiceAt overlapCaseCode ([], 0) x = true := by
+  intro x hx
+  simp only [overlapCaseNode, Bool.and_eq_true] at hx
+  exact checkedAt_parts x hx.1
+
+/-- What the test at each machine of the case's code says of its history. -/
+theorem overlapCaseNode_history {e : Env} {m : Machine SourcePt} (h : overlapCaseNode e m = true) :
+    overlapCaseHistoryAlike m = true := by
+  simp only [overlapCaseNode, Bool.and_eq_true] at h
+  exact h.2
+
+/-- What `overlapCaseHistoryAlike` says: the in-order end is a machine `r`,
+and the machine has not ended and has no host event, or has `r`'s end and
+external history. -/
+theorem overlapCaseHistoryAlike_parts {m : Machine SourcePt} (h : overlapCaseHistoryAlike m = true) :
+    ∃ r, overlapCaseInOrderEnd = some r ∧
+      ((m.ended = none ∧ history m.trace = []) ∨
+        (m.ended = r.ended ∧ (history m.trace).map Event.proj = (history r.trace).map Event.proj)) := by
+  unfold overlapCaseHistoryAlike at h
+  cases hr : overlapCaseInOrderEnd with
+  | none =>
+    rw [hr] at h
+    simp at h
+  | some r =>
+    rw [hr] at h
+    refine ⟨r, rfl, ?_⟩
+    cases he : m.ended with
+    | none =>
+      rw [he] at h
+      refine Or.inl ⟨rfl, ?_⟩
+      cases hl : history m.trace with
+      | nil => rfl
+      | cons e es =>
+        rw [hl] at h
+        simp at h
+    | some v =>
+      rw [he] at h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact Or.inr h
+
+/-- What the test where no strand of the case's code has a step gives. -/
+theorem overlapCaseLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCaseLeaf a m = true) :
+    m.ended = some (.owned (exitStatusValue 0)) ∧ racesE m.trace.toList = false ∧
+      endsAlike overlapCaseInOrderEnd m = true ∧ membersCompleteTest m = true := by
+  simp only [overlapCaseLeaf, Bool.and_eq_true, decide_eq_true_eq] at h
+  refine ⟨h.1.1.1, ?_, h.1.2, h.2⟩
+  have hr := h.1.1.2
+  cases hn : racesE m.trace.toList with
+  | false => rfl
+  | true =>
+    rw [hn] at hr
+    simp at hr
+
+/-- What the test at each machine of the source in order gives `walk_safe`. -/
+theorem overlapCasePlainNode_parts : ∀ x, overlapCasePlainNode x = true →
+    envFree overlapCasePlainCode x = true ∧ noneStuck overlapCasePlainCode ({} : Env).unordered x = true := by
+  intro x hx
+  simp only [overlapCasePlainNode, Bool.and_eq_true] at hx
+  exact checked_parts x hx.1
+
+/-- What the test at each machine of the source in order says of `left` and
+`right`. -/
+theorem overlapCasePlainNode_not_rightBeforeLeft {m : Machine SourcePt}
+    (h : overlapCasePlainNode m = true) : ¬ RightBeforeLeft m := by
+  simp only [overlapCasePlainNode, Bool.and_eq_true] at h
+  have hn := h.2
+  apply not_rightBeforeLeft_of_test
+  cases hb : rightBeforeLeftTest m with
+  | false => rfl
+  | true =>
+    rw [hb] at hn
+    simp at hn
+
+/-- What the test where no strand of the source in order has a step gives. -/
+theorem overlapCasePlainLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCasePlainLeaf a m = true) :
+    m.ended = some (.owned (exitStatusValue 0)) ∧ endsAlike overlapCaseInOrderEnd m = true := by
+  simp only [overlapCasePlainLeaf, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h
+
+/-- Every interleaving of the case's code under the choice that overlaps
+nothing, with every order open, passes `overlapCaseNode` at each machine and
+`overlapCaseLeaf` where no strand has a step, within `overlapCaseWalkSteps`
+steps. -/
+theorem overlapCase_walk_inOrder :
+    walk overlapCaseCode ({} : Env).unordered (overlapCaseNode {}) (fun _ _ => ()) overlapCaseLeaf
+      overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
+/-- Every interleaving of the case's code under the choice that takes its
+site, with every order open, passes the same tests within the same number of
+steps. -/
+theorem overlapCase_walk_taken :
+    walk overlapCaseCode overlapTaken.unordered (overlapCaseNode overlapTaken) (fun _ _ => ())
+      overlapCaseLeaf overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
+/-- Every interleaving of the case's source executed in order, under the
+empty environment with every order open, passes `overlapCasePlainNode` at
+each machine and `overlapCasePlainLeaf` where no strand has a step, within
+`overlapCaseWalkSteps` steps. -/
+theorem overlapCase_walk_plain :
+    walk overlapCasePlainCode ({} : Env).unordered overlapCasePlainNode (fun _ _ => ())
+      overlapCasePlainLeaf overlapCaseWalkSteps () (Machine.start overlapCasePlainCode) = true := by
+  decide +kernel
+
+/-- Under the choice that takes the site, some machine within
+`overlapCaseWalkSteps` steps of the start holds 5 in `right` while `left`
+still holds 0. -/
+theorem overlapCase_reaches_rightBeforeLeft :
+    anyWithin overlapCaseCode overlapTaken.unordered rightBeforeLeftTest overlapCaseWalkSteps
+      (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
+end Kernel
