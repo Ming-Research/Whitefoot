@@ -108,7 +108,7 @@ def tableOperation (n : NanRule) (spelling : String) (targs : List String) (vs :
     | some ts =>
       match o.apply n ts vs, o.domainAt ts vs with
       | some v, _ => .ok v
-      | none, some false => .error s!"the domain of {spelling}'s row does not hold at its operands"
+      | none, some false => .error (domainFailureText spelling)
       | none, _ => .error s!"no row of {spelling} takes these operands"
   | some (.win _) => .error s!"{spelling} is called through its record"
   | none => .error s!"{spelling} names no row of the operation table"

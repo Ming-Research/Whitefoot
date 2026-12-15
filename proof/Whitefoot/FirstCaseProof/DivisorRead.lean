@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseDivisionStuck
-import Whitefoot.ReferentOperand
+import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # The divisor read by the started context's assignment
@@ -49,7 +49,7 @@ private theorem divisor_measured :
   decide +kernel
 
 /-- Deduce the divisor from the stop with only its type known. -/
-private theorem divisor_from_stop (bridge : DivisionStuckOnlyAtZero) (m : Machine SourcePt)
+private theorem divisor_from_stop (m : Machine SourcePt)
     (b : Int) (read : readDivisor m = some b)
     (stop : stepStrand unguardedDivisionCode firstCaseEnv.unordered m [0] =
       .stop (.stuck divisionDomainFails)) :
@@ -69,13 +69,13 @@ private theorem divisor_from_stop (bridge : DivisionStuckOnlyAtZero) (m : Machin
   have site : referentOperandSite? firstCaseParams unguardedDivisionCode.source posInfo f.point =
       some ("/", valueBinding) := by rw [point]; decide +kernel
   rw [divisionDomainFails_eq] at stop
-  obtain ⟨t, a, d, value, _, zero⟩ := bridge unguardedDivisionCode .canonical valueBinding
+  obtain ⟨t, a, d, value, _, zero⟩ := divisionStuckOnlyAtZero unguardedDivisionCode .canonical valueBinding
     firstCaseEnv.unordered m [0] f st firstCaseParams_div ready hs hr site stop
   rw [held] at value
   simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at value
   exact ⟨f, ready, held, value.2.2.trans (zero value.2.1.symm)⟩
 
-theorem unguardedDivision_divisorZero (bridge : DivisionStuckOnlyAtZero) :
+theorem unguardedDivision_divisorZero :
     ∃ m f, divisionAfter unguardedDivisionCode divisionStuckSchedule = some m ∧ Ready m [0] f ∧
       rootHeld m.store f.act (referentName valueBinding) = some (.owned (.int 64 false 0)) := by
   have read := divisor_measured
@@ -90,7 +90,7 @@ theorem unguardedDivision_divisorZero (bridge : DivisionStuckOnlyAtZero) :
     obtain ⟨_, rest⟩ := stuck
     split at rest <;> try contradiction
     obtain ⟨_, stop⟩ := Bool.and_eq_true_iff.mp rest
-    obtain ⟨f, ready, held, zero⟩ := divisor_from_stop bridge m b hb (stuckFor_stop stop)
+    obtain ⟨f, ready, held, zero⟩ := divisor_from_stop m b hb (stuckFor_stop stop)
     exact ⟨m, f, rfl, ready, zero ▸ held⟩
 
 end Kernel

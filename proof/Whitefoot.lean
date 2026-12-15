@@ -208,6 +208,7 @@ import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.ReferentOperand
+import Whitefoot.SyntaxProof.ReferentOperand
 import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
@@ -333,7 +334,10 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
-and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
+and 4, with the proofs of its statements under `SyntaxProof/`. Its
+`ReferentOperand.lean` connects an infix row's second operand to the state
+root read at a Domain failure (`OpProof/DomainFailure.lean`), with the
+division examples in `FirstCaseProof/DivisorRead.lean`. Part L3 covers the
 types of chapter 6, the type property table, layout ceilings, value equality
 and const items, with its shared proof interface and the proofs of its
 statements under `TypeProof/`;
