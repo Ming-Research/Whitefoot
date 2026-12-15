@@ -73,6 +73,95 @@ annotations.
 The kernel's OOM log and the state of `systemd-oomd` are recorded as well. They are for the record only and decide
 nothing.
 
-## Results
+## Results (2026-12-15)
 
-Not yet measured.
+Three runs of the fast workflow's check `proof`, one for each mode, on commits of item 1206's branch that were reverted
+after the runs:
+
+| Mode | Commit | Run, job | Runner |
+|---|---|---|---|
+| `normal` (main's `proof/` at `f4f438101`) | `1777c2b27` | 49531800804, 152497766635 | AMD EPYC 9V45, 4 processors, MemTotal 15,983 MiB, 3 GiB swap file |
+| `probe` (`proof/` of `b09f9b1f4`) | `d3094e373` | 49531797665, 152497755502 | Xeon 6975P-C, 4 processors, MemTotal 15,701 MiB, 3 GiB zram |
+| `lean-memory` (the same, with `--memory=4096`) | `75aaf4b0b` | 49531805080, 152497780499 | Xeon 6975P-C, 4 processors, MemTotal 15,701 MiB, 3 GiB zram |
+
+The numbers below are from each job's first annotation (`GET /repos/Ming-Research/Whitefoot/check-runs/<job>/annotations`)
+and from the end of the step's output as the engine returned it. GitHub kept only the first of the report's
+annotations, and the middle of the report is in neither. The lines lost are the output lines of the RLIMIT_DATA phase
+and the per-file peaks below the tenth or twelfth largest. On all three runners `sudo` worked, `/sys/fs/cgroup` was
+cgroup v2 with the memory controller enabled for the root's children, the job ran in
+`/system.slice/hosted-compute-agent.service`, and `systemd-oomd` was inactive.
+
+### 1. The stop is memory
+
+In mode `probe`, `lake build` ended by itself after 123 s with exit 1. Its cgroup recorded `oom_kill 1`, and
+`memory.peak` reached the limit, 13,653 MiB. The kernel log names the process: "Memory cgroup out of memory: Killed
+process 4577 (lean) total-vm:25059236kB, anon-rss:13791220kB, file-rss:1133380kB", in the cgroup `whitefoot-pm-build`.
+The sampler's peak for `Fixtures/ArrivalOrderProbe.lean` was 14,575 MiB of RSS, which counts file pages that the
+cgroup also counts. That is more than 90% of the limit. The file's RSS grew from 3,284 MiB to 14,555 MiB between 105 s
+and 123 s of the build, about 0.6 GiB/s. Lake reported the file and went on:
+
+```
+✖ [974/975] Building Fixtures.ArrivalOrderProbe (21s)
+trace: .> LEAN_PATH=… lean …/proof/Fixtures/ArrivalOrderProbe.lean -o …
+error: Lean exited with code 137
+- Fixtures.ArrivalOrderProbe
+error: build failed
+```
+
+The step then ran its later phases and its report, and the job completed. By the criterion, the stop of runs
+49491059251 and 49491378236 was memory: the same tree needs more memory than the runner has. The run in mode
+`lean-memory` shows the same thing, with the same anon-rss at the kill. What sent the runner its TERM in the two
+stopped runs is not shown by these runs. It was not `systemd-oomd`, which was inactive. The kernel's own OOM killer
+sends KILL, not TERM. It may have been the runner's hosted agent: a guess.
+
+### 2. Which limit makes the file a failed stage that names it
+
+- (a) The cgroup around the whole build: **passes**, in both runs that reached it. The stop came quickly in mode
+  `probe` (`memory.events` `max 313`), but in mode `lean-memory` the process stayed at the limit for about 72 s
+  (`max 97300`; RSS flat at 14,582 to 14,601 MiB from 348 s to 420 s, MemAvailable 1,260 to 1,304 MiB) before the
+  kill. That the kernel spent this time reclaiming file pages the process then read back is a guess. The runner went
+  on in both. The least
+  MemAvailable seen, 1,254 MiB and 1,279 MiB, is what the 2 GiB left outside the cgroup gave the rest of the machine.
+- (b) RLIMIT_DATA of 4 GiB on `lake build Fixtures.ArrivalOrderProbe`: **fails**. The phase ended with exit 134
+  (SIGABRT) after 7 s, with the cgroup's peak at 513 MiB. It stopped a process that was using an eighth of the limit,
+  so the limit was reached by address space the process reserved, not by memory it used: a guess, consistent with the
+  killed `lean`'s total-vm of about 24 GiB against about 14 GiB resident. Its output lines are among those lost, so whether it named
+  the file is not known.
+- (c) Lean's own `--memory=4096`, which Lake passed (the trace line shows `lean --memory=4096 …`): **fails**. The file
+  grew to 14,614 MiB, three and a half times the limit Lean was given. The cgroup's OOM kill stopped it after 95 s,
+  and Lake reported "Lean exited with code 137". This is consistent with the source, where the runtime checks the
+  limit only in C++ `check_system`. Where this file's memory was allocated was not measured.
+
+### 3. How much memory the model needs
+
+In mode `normal`, every stage passed. The cgroup peaks were: coverage 212 MiB, build 11,392 MiB, theorems 263 MiB,
+conformance 128 MiB, runs 176 MiB and syntax 167 MiB. The build took 400 s with the sampler running, which is not a
+timing measurement. The least MemAvailable was 4,378 MiB, and at most 4 `lean` processes ran at once. The largest
+peaks of one process were:
+
+| File | Peak RSS (MiB) |
+|---|---|
+| `Whitefoot/FirstCaseWalk.lean` | 11,403 |
+| `Whitefoot/SyntaxProof/Select.lean` | 8,959 |
+| `Whitefoot/SyntaxProof/WorkedRender.lean` | 4,698 |
+| `Whitefoot/FirstCaseDivisionWalk.lean` | 3,759 |
+| `Whitefoot/SyntaxProof/TablesModel.lean` | 3,005 |
+| `Whitefoot/SyntaxProof/GrammarDataKernel.lean` | 2,924 |
+| every other file seen | at most 2,730 |
+
+Neither limit meets the criterion of question 3. The build's peak is 82% of the whole-check limit of 13,935 MiB, not
+at most half. A limit on each process would have to be at least 22.8 GB, twice `FirstCaseWalk.lean`, which is more
+than the runner has. The criterion fails because the runner itself is nearly full, not because of the limit's value.
+Main's build already uses 11.4 GB of a 16 GB machine in one file. Select.lean and FirstCaseWalk.lean overlapped from
+231 s to 243 s of this build, while each was below its own peak. Had their peaks met, they would have needed about
+20 GiB.
+
+### What follows
+
+Only a limit on the stage's processes together (a) keeps the runner running and still names the file, through Lake's
+own report of the module it stopped. A per-process limit cannot do both. Lean's own option misses this file, and
+RLIMIT_DATA stops at reserved address space and cannot bound four processes together. A whole-check limit of
+MemTotal less 2 GiB, with no swap, changes the outcome only for a build that needs more memory than that. On these
+runners such a build would otherwise use all but the last 2 GiB of the machine, and the same tree with no limit
+stopped the runner twice. The headroom that question 3 asked for does not exist on a 16 GB runner, with or without a limit. That is
+a matter for the model's proofs or for the runner, apart from this item.
