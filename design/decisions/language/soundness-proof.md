@@ -21,6 +21,10 @@ The draft's Lean model leaves out which rule, place, expected terminals and firs
 The construct table's rows run on the draft model's machine, with operation values, callee resolution, releases and field steps as parameters that later parts of the model give.
 - rejected: an agent proposed describing each row as data alone (accesses, control, obligations) until the parts that give operation values and releases exist; the owner rejected it, because the rows would have no evidence from running, and the older parser's provisional rows would stay longer.
 
+### decision source-starts-pass-only-values
+The Lean proof that starts pass only values covers all code with overlap sites from a source, since the starting row is undefined if an argument evaluates to a reference.
+- rejected: an agent proposed proving the premise only for programs without `spawn`; the architect rejected it for the owner, because programs with both starts and overlap sites would need an extra premise until the model checks argument types.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -64,6 +68,18 @@ Part L2's proofs are split into fourteen pieces and a composition, each an item 
 ### decision l3-proofs-share-statements-before-composition
 Part L3 has one shared interface, twenty proof pieces under `proof/Whitefoot/TypeProof/` that take one another's statements only as premises, and one composition.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
+
+### decision l3-instance-finiteness-is-proved-in-parts
+L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
+- rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.
+
+### decision lean-model-forms-the-standard-librarys-graph
+The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
+- rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
+
+### decision instances-finite-takes-selected-call-targets
+L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
+- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
