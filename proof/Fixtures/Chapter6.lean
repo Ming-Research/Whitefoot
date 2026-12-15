@@ -1498,7 +1498,8 @@ private def groupFieldScope : NameScope :=
   | (some [.ty (.param 0)], []) => true
   | _ => false
 #guard match elabTy groupFieldScope none default (tyN "Box" [tyN "T"]) with
-  | .error (some r) => r.rule == "TYPE-6"
+  | .error (some r) => r.rule == "TYPE-5" &&
+      r.payload == ["condition 1", "Box", "type name", "generic type", "nominal type", "interface"]
   | _ => false
 
 /-- An unlabeled loop, then `loop @outer { loop { break @label; } }`, before
