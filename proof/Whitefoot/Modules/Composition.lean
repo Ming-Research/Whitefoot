@@ -420,16 +420,42 @@ def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List 
     if (definitionOf p (.decl m d.name)).isSome || supplied (.decl m d.name) then none
     else some (rej "MOD-8" d.site [m.text])
 
+/-- L3 assigns each nominal visit to one requesting function in the
+closure. At each index check the function itself (none) and then each
+of its assigned instances. L13 need not know the representation of a
+nominal request. -/
+structure InstanceChecks (α : Type) where
+  schedule : Program → List (Inst × Option Nat) → Array (List α)
+  inspect : Program → List (Inst × Option Nat) → Nat → Inst → Option α → List Rejection
+
+/-- Keep the result of each inspection, including successful ones.
+The rows follow the same order as the functions. -/
+structure EntryRun (α : Type) where
+  functions : List (Inst × Option Nat)
+  checked : List (List Rejection × List (α × List Rejection))
+
+def runEntry {α : Type} (pr : Params) (checks : InstanceChecks α) (p : Program)
+    (fn : DeclRef) : EntryRun α :=
+  let vs := closure pr p fn
+  let visits := checks.schedule p vs
+  let rows := (indexed vs).map fun (k, pair) =>
+    let inspect := checks.inspect p vs k pair.1
+    (inspect none, ((visits[k]?).getD []).map fun a => (a, inspect (some a)))
+  ⟨vs, rows⟩
+
+def EntryRun.reports {α : Type} (run : EntryRun α) : List Rejection :=
+  run.checked.flatMap fun (fn, visits) => fn ++ visits.flatMap Prod.snd
+
 /-- An entry's own conditions, each judged in the semantic stage: every
 declared function has its definition, every required concrete instance
 checks (`instanceCheck`, FN-2 and FN-6, part L3, which reports at the
 template's source and names a call that requested the instance), and the
 entry's no-heap requirement over its own closure. -/
-def entryConditions (pr : Params) (instanceCheck : Program → Inst → List Rejection)
+def entryConditions {α : Type} (pr : Params) (instanceCheck : InstanceChecks α)
     (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (e : EntryDecl) : List (Stage × Rejection) :=
   let fn := entryFunction p.ownRoot e
-  let insts := (closure pr p fn).map (·.1)
-  (u.modules.flatMap (pendingDecls p supplied) ++ insts.flatMap (instanceCheck p) ++
+  let run := runEntry pr instanceCheck p fn
+  (u.modules.flatMap (pendingDecls p supplied) ++ run.reports ++
     (if e.noHeap then (noHeapReport pr p fn).toList else [])).map fun r => (Stage.semantic, r)
 
 /-- The verdicts of modules listed in the bound unit's module order, as
@@ -456,8 +482,8 @@ stages over every module and then the semantic stage in the bound unit's
 module order (`unitVerdicts`), before the entry's own conditions
 (`entryConditions`), whose no-heap requirement imposes nothing on another
 entry. A standard library module's verdict reads only the library. -/
-def composes (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+def composes {α : Type} (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
   match unitVerdicts pr sel others p u.modules [] with
   | some r => some r
@@ -480,8 +506,8 @@ modules' verdicts are the same in every entry's composition, so they are
 judged once, a standard library module's with the library; the choice among
 the entries' own conditions, rejections of the semantic stage at distinct
 nodes, is DIAG-4's. -/
-def check (pr : Params) (sel : Select) (others : List ModuleJudgment)
-    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
+def check {α : Type} (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
   match boundUnit p with
   | .input why => .input why
   | .reject r => .reject r
