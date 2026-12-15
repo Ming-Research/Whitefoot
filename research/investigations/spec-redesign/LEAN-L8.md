@@ -1962,7 +1962,11 @@ it (`SymCode.formedAt` checks acts on the next-header edges and
 `Into.formedIn` checks each act in the state the acts before it leave,
 `joinFormed` at each join, `HeaderInfo.formedIn` at each header and
 `CallInfo.formedIn` at each continuation), and `State.WellFormed` of each
-point's state. The edge retains the predecessor and acts for each local
+point's state. It decides the same premises at every point of the first
+concurrent case's symbolic code, which both schedules run
+(`firstCasePremises`), the only source the monitor runs that has an atomic
+statement, so `Act.formedIn` of `.atomic` and `.leave` is decided on a
+real source there. The edge retains the predecessor and acts for each local
 invariant, and for the batch at each header input. The monitor decides
 `heldAt` for the names and `frameReads` for `readsFor` in the incoming
 point frame, after installing a call result and before replacing the
