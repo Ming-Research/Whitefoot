@@ -60,7 +60,6 @@ import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
-import Fixtures.StateRootProbe
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
