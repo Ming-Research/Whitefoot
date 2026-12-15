@@ -942,8 +942,9 @@ rule already says.
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
 `boundsHold` excludes a place with a segment step. `LawfulCells` bounds
-each successful `TypeCells.segmentExtent` on a shaped run by its stored
-`len`. Disjointness of distinct segments does not follow from that bound
+each successful `TypeCells.segmentExtent` on a shaped run by its element
+total (`storedTotal`, the `cap` word; the `len` word counts segments since
+#1068). Disjointness of distinct segments does not follow from that bound
 or from stability under element edits. `OverlapSound` therefore excludes
 such paths. The bounds used by `locHolds` and `accessesMatch` apply to a
 location's known prefix. A cover can have a segment in its suffix, as in
@@ -2181,8 +2182,8 @@ injectivity where declared. A type with a range kind has an
 injective slot map (the rows `arrayConst`, `arrayRuntime`, `slotsConst`,
 `slotsRuntime` and `runSlice`, origin `range`, and `paged` and `runPaged`,
 origin `run`). So do a type with a positive page size (`paged`) and a run of
-segments (`segments`), whose segment extents lie within its `len` on a
-shaped run and stay fixed across slot edits (see "A segment selected
+segments (`segments`), whose segment extents lie within its element total
+on a shaped run and stay fixed across slot edits (see "A segment selected
 after a loop summary" below).
 The final clause separates primitive and handle types (item 942): no primitive type
 is a handle [TYPE-1], since a primitive type is one of the eleven keyword
@@ -2201,8 +2202,8 @@ judgment that admits it and a clause of `LawfulCells`, with `windowShaped`'s
 | --- | --- | --- | --- |
 | range `&x[lo..hi]` | `rangeRejection`: `lo <= hi <= len` proved | a range kind: injective | `lo` to `hi`, below `len` |
 | page `&x.pages[k]` | `selectorRejection`: `pageSize` positive | paged: injective | `k * b` to `min((k + 1) * b, len)` |
-| `all` | `selectorRejection`: `segmented` | segmented: injective | `0` to `len` |
-| segment `&s[i]` | `selectorRejection`: `segmented` | segmented: injective, extent within `len` | the extent |
+| `all` | `selectorRejection`: `segmented` | segmented: injective | `0` to `cap`, the element total, every slot of a shaped run (#1068) |
+| segment `&s[i]` | `selectorRejection`: `segmented` | segmented: injective, extent within the element total | the extent |
 | a range of a held range `&r^[lo..hi]` | `rangeRejection` | none | a run of the held range's elements, distinct slots by conjunct 9 |
 
 Conjunct 9 is kept, as the owner's answer says, by the blocks of the

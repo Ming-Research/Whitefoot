@@ -167,10 +167,12 @@ PartTypesFinite L3 open
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
 ExtentBounds L3 open
-SegmentReadback L3 open
 RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
+
+# #1068 TypeProof/Segments.lean
+SegmentReadback L3 proved segmentReadback
 
 # #815 OwnProofs/Overlap.lean
 OverlapSound L4 proved overlapSound

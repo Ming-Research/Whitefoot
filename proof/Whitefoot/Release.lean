@@ -59,8 +59,8 @@ def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) 
 it ends the handles the value holds: one walk over the value's owned parts,
 the fields of a struct in declaration order, the payload fields of an enum's
 active variant selected by its discriminant, and a storage's initialized
-slots, or every slot of a type with no window, in ascending logical index
-order, each part released before the value that holds it. The walk never
+slots, or every slot of a type with no window or of a run of segments
+(`filledEnd`), in ascending logical index order, each part released before the value that holds it. The walk never
 enters the object a handle names: a handle's release is its own row's action,
 the end of that handle. A full storage needs no emptiness premise. The fuel
 is the value's size, which every step down consumes. -/
@@ -73,9 +73,9 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
       match tc.elem t with
       | some e =>
         match ps with
-        | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) .nil))) =>
+        | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) _))) =>
           let sub := tc.subscript t
-          (offsets 0 len.toNat).flatMap fun i =>
+          (offsets 0 (filledEnd tc t len.toNat cap.toNat)).flatMap fun i =>
             match slots.get? (sub.slot head.toNat cap.toNat i) with
             | some (some w) => walkF tc n e w
             | _ => []

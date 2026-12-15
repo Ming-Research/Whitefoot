@@ -142,6 +142,14 @@ def status (n : Nat) : Owned := .agg false 0 (.full (.int 8 false n) .nil)
 def storage (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
   .agg false 0 (.full (u len) (.full (u cap) (.full (u head) (.full (.agg false 0 (Parts.ofList slots)) .nil))))
 
+/-- A run of segments in the model's layout: its segment count as `len`, its
+element total as `cap`, `head` 0, its elements as the slots and its boundaries
+after them [OP-13]. -/
+def segmentRunOf (count : Nat) (bounds : List Nat) (elems : List Owned) : Owned :=
+  .agg false 0 (.full (u count) (.full (u elems.length) (.full (u 0)
+    (.full (.agg false 0 (Parts.ofList (elems.map some)))
+      (.full (.agg false 0 (Parts.ofList (bounds.map fun b => some (u b)))) .nil)))))
+
 /-- A struct of parts. -/
 def strct (ps : List Owned) : Owned := .agg false 0 (Parts.ofList (ps.map some))
 

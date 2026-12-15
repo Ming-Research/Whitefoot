@@ -33,8 +33,9 @@ private def groupKinds : List Kind :=
 #guard !admitted groupKinds groupKinds 0 (.nominal (.prelude "Array") [.unit, .constant (.param 0)])
 #guard !admitted groupKinds groupKinds 1 (.function (.prel "f") [.function (.prel "g") [.formal .ty 0]])
 
--- OP-13 fixes the lengths. The word in part zero is the total element count.
-private def totalWord (n : Nat) : Owned := .agg false 0 (.full (.int 64 false n) .nil)
+-- OP-13 fixes the lengths. The word in part one is the total element count.
+private def totalWord (n : Nat) : Owned :=
+  .agg false 0 (.full (.int 64 false 0) (.full (.int 64 false n) .nil))
 
 #guard (List.range 4).map (checkedExtent (fun _ => some [2, 0, 3]) (totalWord 5)) ==
   [some (0, 2), some (2, 2), some (2, 5), none]

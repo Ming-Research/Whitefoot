@@ -618,7 +618,9 @@ def measureStepTyped (tc : TypeCells Ty) (t : Ty) (m : Nat) (last : Bool) : Bool
 /-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
 A page, segment or window part needs its own storage descriptor
 [REF-4, TYPE-10]. Within elements already selected an index or a new
-range uses offsets alone [TYPE-8]. -/
+range uses offsets alone [TYPE-8]. At a run of segments itself a subscript
+selects a segment and `all` every element, so no element index, range or
+page steps from it [TYPE-12, REF-4]. -/
 def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : Bool :=
   let base := p.take n
   match b.placeTy tc base, p.steps[n]? with
@@ -629,8 +631,8 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
     | .field _ | .payload .. => fieldStepTyped tc t s
     | .measure m => measureStepTyped tc t m (n + 1 == p.steps.length)
-    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || t == u)
-    | .page u _ => descriptor u (decide (0 < tc.pageSize t))
+    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || (t == u && !tc.segmented t))
+    | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
     | .segAll u | .segment u _ => descriptor u (tc.segmented t)
     | .part u _ => descriptor u (tc.window t)
   | _, _ => false
@@ -2112,7 +2114,8 @@ that promises no injectivity (`LawfulSubscripts` governs injectivity).
 A type whose row gives a range kind, is paged or is a run of segments
 has an injective slot map, so that the elements a range, a page, a
 segment or `all` selects are distinct slots. A segment's extent in a
-run of segments of [WIN-1]'s shape lies within its `len` [OP-4].
+run of segments of [WIN-1]'s shape lies within its element total
+(`storedTotal`) [OP-4, OP-13].
 Construction fixes the boundaries [OP-13, REF-4]. Editing an element or
 any part of it preserves every extent, even while a take leaves a hole.
 Replacing the entire run may give it different boundaries.
@@ -2126,7 +2129,7 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
   (∀ t, 0 < tc.pageSize t → (tc.subscript t).injective = true) ∧
   (∀ t, tc.segmented t = true → (tc.subscript t).injective = true ∧
     (∀ (v : Owned) (i a b : Nat), windowShaped tc t v = true → tc.segmentExtent t v i = some (a, b) →
-      ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n) ∧
+      ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n) ∧
     ∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false)
