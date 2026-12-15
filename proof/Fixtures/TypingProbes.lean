@@ -78,9 +78,9 @@ def leftover : Program :=
 
 /-- `fn keep(x: u64) -> r: unit pure`, its body `body`. -/
 def keep (body : List StmtW) : Program :=
-  constructed [.decl (fnView "keep" { params := [{ name := "x", ty := tyP "u64" }],
-                 results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } body (cat 100 101)),
-               mainWith []]
+  let sig : Sig := { params := [{ name := "x", ty := tyP "u64" }], results := [{ name := "r", ty := tyP "unit" }],
+                    row := [.lit "pure"] }
+  constructed [.decl (fnView "keep" sig body (cat 100 101)), mainWith []]
 
 def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
 
