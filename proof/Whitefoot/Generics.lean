@@ -480,8 +480,11 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
       d.header.generics.filterMap fun g =>
         if g.kind == "interface" || g.kind == "fn" then some (Modules.Stage.semantic, condRej "FN-3" 8 d.site [d.name, g.name])
         else none
+    else if d.kind == .struct then
+      d.header.generics.filterMap fun g =>
+        if g.kind == "fn" then some (Modules.Stage.semantic, condRej "FN-3" 8 d.site [d.name, g.name]) else none
     else []
-  gens ++ members ++ header
+  gens ++ members ++ header ++ (if d.kind == .interface then header else [])
 
 -- spec FN-3 cd77466572724049
 -- spec FN-3 3974609e4cd6b4db
@@ -540,7 +543,8 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
         | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
-  ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++ d.entries.flatMap fun e => e.targs.flatMap (named e.site)
+  ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
+    (d.entries.flatMap fun e => e.targs.flatMap (named e.site)).filter (· == DeclRef.decl sc.m d.name)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
