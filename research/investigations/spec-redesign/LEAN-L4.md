@@ -116,7 +116,7 @@ it only through its statement as a premise.
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
-| 5c2, heads and edges | `OwnProofs/TargetIdentities.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing`, over the frame's valuations before and after the edge related by `CapturesCarried` as `EdgeKeepsAgreement` is (#1149), and `StartShares` | E's lemmas (`OwnProofs/Joins.lean`), with #1149's lemmas of the header identities (`locHolds_atHeader`, `Retains.atHeader`) |
+| 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` over the two valuations related by `CapturesCarried` as in `EdgeKeepsAgreement` (#1149), and `StartShares` | E's lemmas, including #1149's `locHolds_atHeader` and `Retains.atHeader` |
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4, a node's row | `OwnProofs/RowShares.lean` | `SharedTargetsApart`, `RowKeepsSharing` and `RowCoversApart`, the premise part 5b takes | part 5c3's `SuffixJudgmentSound`; part 5b's lemmas for two paths and for a path against a cover |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
@@ -2208,7 +2208,7 @@ gained the obligations of a step that starts or joins a strand while this
 work was written (#1221), and the second invariant has one of each
 (`StartStepShares`, `JoinStepShares`).
 
-Part 5c1 put these statements in `theorems.txt` under their respective parts:
+The statements part 5c1 left open in `theorems.txt` under each part were
 `TargetIdentitiesOwn`, `EdgeKeepsSharing` and `StartShares` (5c2),
 `SuffixJudgmentSound` (5c3), `SharedTargetsApart`, `RowKeepsSharing` and
 `RowCoversApart` (5c4), and `OwedStepShares` to `JoinStepShares` (5c5).
@@ -2250,6 +2250,34 @@ x`, and the check of an edge at `function 0 node 14 to 8`, the backedge after
 `RowCoversApart` (beside `RowInvalidationSound`'s check in `rowFindings`)
 had no check of their own in part 5c1.
 
+#### What part 5c2 proved
+
+In `OwnProofs/TargetIdentities.lean`, `targetIdentitiesOwn` follows from
+`TargetIdentities.pass_ids` for any summary table. Forward predecessors
+carry only earlier identities. For a variable the loop may rebind,
+`Holder.atHeader` gives every entering cover this head's number, the
+holder's name and an empty suffix. When `enterHolders` adds a cover from a
+summary, `contribute` does the same, even for a new root. Events may extend
+the suffix or copy the identity but keep the bound on its number.
+
+Block E's `Joins.Retains k y x` now needs a predicate stable under shortening
+at just `(k, x.name)` (`StableAt`). In `edgeKeepsSharing`,
+`Joins.Transfer.shares` takes this head's selections anew. For a variable
+the loop may rebind, any witness from `Transfer.agrees` at the arrival
+valuation works. A path needs no map and every cover reads the variable's
+selection in zero steps. For other variables the transfer retains the
+particular witness that read below the old map, up to shortening.
+`CapturesCarried` preserves both its anchor's symbols (`locHolds_congr`)
+and its suffix's (`TargetIdentities.stepsFrom_congr`), including the
+values used in the bounds checks.
+`startShares` uses the empty entry state of the parameterless start.
+
+For part 5c5's self transfer, `Joins.entry_transfer` gives
+`Transfer 0 ((entryState b).atHeader 0 (reboundAt b 0)) a`.
+`Transfer.shares` takes `Joins.entry_good`, the second conclusion of
+`TargetIdentities.analysis_input` at node zero, `CapturesCarried` and
+agreement and sharing for the parameter bindings in the new store.
+
 #### What part 5c3 found
 
 Item 1237 tested the three conclusions of `SuffixJudgmentSound` in
@@ -2275,6 +2303,11 @@ removing one length from the common list and shifting both extents by that
 length. `checkedExtent_ordered` gives the new clause for `rowCells` and
 `actualCells` in `TypeProof/Subscripts.lean`. Their full lawfulness
 statements belong to L3.
+
+At a loop head, `TargetIdentities.reads_renewed` gets the well-formedness
+of a newly captured range from `heldWellFormed` in the frame before the
+edge. An older identity keeps the same selection and its proof through
+`ReadsAway.carried`. The statement of `EdgeKeepsSharing` stays the same.
 
 Observation O4327 also asked about `partIndex` and `partRange`. A length
 query can concern the anchor or even the binding named `""`. In
@@ -2302,6 +2335,8 @@ the four guards asking for possible ancestry failed, including the re-slice.
 The controls also check a field below the slot, the reverse comparison,
 equal depth after re-slicing and a disjoint empty subrange that keeps its
 base.
+On `6b0f7ac9b` ([run 49656156783](https://github.com/Ming-Research/Whitefoot/actions/runs/49656156783))
+the four guards, the controls and the proof of all three conclusions passed.
 
 For covers of one identity, both prefix tests retain every positive
 answer (`ov_suffix_preserves`). If logical levels would rule out the
@@ -4948,7 +4983,7 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   location that selects the reference and reads below no target only if one
   does. Every guard of the file keeps its expected value, the counts of the
   table in "Block D's part 5c" among them.
-- `EdgeKeepsSharing`, open for part 5c2, had one valuation on both sides of
+- `EdgeKeepsSharing`, then open for part 5c2, had one valuation on both sides of
   the edge, for every valuation, and so was false at a head under the
   identities: on `recaptured`'s backedge, the state leaving the node holds
   `r` at `x[10]` with the valuation giving 10 the value 1, both premises hold,
