@@ -95,8 +95,23 @@ does not read the trace and a way to tell two machines apart without
 comparing the functions they hold. Under 120 s the method is taken, and the
 walks are split over modules that build at once.
 
-**Result.** Not in yet: the run of commit `43deeae00` was asked for and its
-result is not recorded here.
+**Result.** The method is taken: the three walks took 72.7 s together and
+each reduced. The run is of commit `43deeae00` (fast workflow run
+49480163430; the whole `proof` job took 147 s, against 85 s in measurement
+1). The longest trace at an end has 56 events.
+
+| Walk | Kernel time |
+| --- | --- |
+| plain, 2595 nodes | 9.0 s |
+| with the stuck, environment, status and order checks | 20.5 s |
+| with the race check at each of the 189 ends | 43.2 s |
+
+The native guards held: all three walks are true, and `races` finds no race
+at any end either. The cheaper race check was therefore compared with
+`races` only on traces without a race; that it agrees on a trace with one is
+for its proof to show. The second and third walks repeat the first's steps,
+so one walk with every check would cost less than their sum; the race check
+is the largest part, about 180 ms for each end.
 
 ## Parts that can start on main's definitions
 
