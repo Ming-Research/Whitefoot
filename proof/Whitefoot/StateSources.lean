@@ -910,6 +910,16 @@ def binderEdge (st : State σ) (x upper : String) (inside : Bool) (site : String
     st.addFact site [] (.rel (if inside then .cmp .lt (st.termOf b) (st.termOf u) else .cmp .ge (st.termOf b) (st.termOf u))) .header
   | _, _ => st
 
+/-- An atomic invariant is formed in its binder's type with the named
+constants the setting resolves. Only the binder maps to the fresh read.
+Check the original occurrences and the stability of the rewritten body
+before either admitting the act or publishing its facts. -/
+def atomicInvariant? (σ : StateSetting) (ty : σ.Ty) (value : String)
+    (c : σ.Carried) : Option Stated := do
+  let (binder, s) := σ.carriedClause c
+  guard (carriedFormed σ { consts := s.names } ty c)
+  s.checkedValues σ { name := fun y => if y == binder then some value else none }
+
 -- spec STATE-2 5ee7726ee894be6a
 -- spec STATE-3 9ef9f2b965b23e35
 /-- The entry of an atomic statement's block, the statement's object's state
@@ -930,9 +940,9 @@ def atomicEntry (st : State σ) (root ver : String) (ty : σ.Ty) (site : String)
   let st := st.readInto vName root []
   let value := st.canon vName
   (σ.carries ty).zipIdx.foldl (fun st (c, i) =>
-    let (binder, s) := σ.carriedClause c
-    st.addFact s!"{site} invariant {i}" []
-      (s.toValues { name := fun y => if y == binder then some value else none }) .atomic) st
+    match atomicInvariant? σ ty value c with
+    | some body => st.addRead s!"{site} invariant {i}" [] body .atomic
+    | none => st) st
 
 -- spec STATE-3 c439e6559372cdb0
 /-- A root that leaves scope [REF-2]: from then on the state gives it no
@@ -1185,9 +1195,11 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       match p with
       | .literal t => st.termReadsValues t
       | _ => true
-  | .atomic root ver _ _ =>
+  | .atomic root ver ty _ =>
+    let read := versionReadName ver []
     st.fresh ver && st.placementFresh root &&
-      !st.has (versionReadName ver []) && (st.aliases.lookup (versionReadName ver [])).isNone
+      !st.has read && (st.aliases.lookup read).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty read c).isSome
   | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome
   | .leave root => (st.rootVer root).isSome
 

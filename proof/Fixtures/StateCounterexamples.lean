@@ -5173,8 +5173,19 @@ def control : Act cx := .atomic "obj" "obj1" T.pair "site"
 
 #guard control.formedIn ({} : Cx) && (({} : Cx).perform control).WellFormed
 #guard (({} : Cx).perform control).facts.any (·.source == .atomic)
-#guard act.formedIn ({} : State bad)
+#guard !act.formedIn ({} : State bad)
 #guard !act.formedIn ({} : State bad) || (({} : State bad).perform act).WellFormed
+#guard !(({} : State bad).perform act).facts.any (·.source == .atomic)
+-- A node with the free name cannot supply a missing declaration.
+#guard !act.formedIn (({} : State bad).addValue "free" (.lit (u 0)) u64)
+
+def withConst : StateSetting :=
+  { cx with carriedClause := fun _ => ("w", .rel (.cmp .le (.field (n "w") "lo") (n "N"))) }
+def bounded : Act withConst := .atomic "obj" "obj1" T.pair "site"
+#guard bounded.formedIn ({} : State withConst)
+#guard (({} : State withConst).perform bounded).WellFormed
+#guard (({} : State withConst).perform bounded).facts.any fun f =>
+  f.source == .atomic && f.stated.names.contains "v obj1" && f.stated.names.contains "N"
 
 end AtomicInvariant
 
