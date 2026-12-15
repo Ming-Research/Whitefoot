@@ -109,10 +109,10 @@ theorem ordinaryRootProblems_nil {σ : StateSetting} {st : State σ} {a : Arriva
       (st.has (entryVerName root) = true → a.entry.get? p = contentIn memo (entryVerName root) ∧
         ∀ x ty, a.entry.get? p = some x → st.tyOf (entryVerName root) = some ty → typedHeld σ x ty = true) := by
   unfold ordinaryRootProblems at h
-  obtain ⟨h1, h23⟩ := List.append_eq_nil_iff.1 h
-  obtain ⟨h2, h3⟩ := List.append_eq_nil_iff.1 h23
+  obtain ⟨h12, h3⟩ := List.append_eq_nil_iff.1 h
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h12
   refine ⟨sameHeld_eq (problemUnless_nil h1), typedProblem_nil h2, fun he => ?_⟩
-  rw [if_pos he] at h3
+  rw [ite_eq_left he] at h3
   obtain ⟨h4, h5⟩ := List.append_eq_nil_iff.1 h3
   exact ⟨sameHeld_eq (problemUnless_nil h4), typedProblem_nil h5⟩
 
@@ -146,7 +146,7 @@ theorem factProblems_nil {σ : StateSetting} {st : State σ} {v : SValuation}
       (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
         (contentIn memo x).isSome = true) := by
   unfold factProblems at h
-  rw [if_pos hc] at h
+  rw [ite_eq_left hc] at h
   obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
   have c1 := problemUnless_nil h1
   have c2 := problemUnless_nil h2
