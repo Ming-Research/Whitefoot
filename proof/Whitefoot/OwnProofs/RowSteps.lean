@@ -441,18 +441,20 @@ end
 
 /-- The complete row conclusion, conditional on the twelve statements of
 block D still to prove. In particular, no invariant of all reached machines
-is assumed. The typed position of each valid holder at the row's end is
-`RowSelected`'s, and the shape of what it selects `RowHeldFit`'s. -/
+is assumed: the running frame's map of its target identities is a
+hypothesis of the statement, which `Realized.StepFrom` supplies. The typed
+position of each valid holder at the row's end is `RowSelected`'s, and the
+shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
     (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (kept : RowSelectionKept) (heldFit : RowHeldFit) :
-    RowEventsAgree := by
+    RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hok
+    hr hrun hp hb hn ht ha ho hag hsh hok
   let d : RowContext C P Ty :=
-    ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hok⟩
+    ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hsh, hok⟩
   have fit : fitsIn R.tc store b f.act ctl.pendingDest.toList o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
