@@ -28,12 +28,15 @@ for a later part, ends in `outside` with the reason.
 namespace Kernel
 
 /-- A function of a source: its name, its parameters' names in order, its
-results' names and the statements of its body. -/
+results' names and the statements of its body; whether it declares `waits`
+[WAIT-1], and its reference parameters, those written with `&`. -/
 structure SourceFn where
   name : String
   params : List String
   results : List String
   body : List Tree
+  waits : Bool := false
+  refParams : List String := []
   deriving Inhabited
 
 /-- A source read from its derivation tree: its aliases, each a name and the
@@ -60,12 +63,16 @@ def readFn (n : Tree) : SourceFn :=
   let name : String := match kids with
     | _ :: .leaf t :: _ => t.text
     | _ => ""
-  let params : List String := match kids.find? (·.prod == "param_list") with
-    | some pl => (pl.kids.filter (·.prod == "param")).filterMap fun p => (firstLeaf? p.kids).map (·.text)
+  let paramNodes : List Tree := match kids.find? (·.prod == "param_list") with
+    | some pl => pl.kids.filter (·.prod == "param")
     | none => []
+  let params : List String := paramNodes.filterMap fun p => (firstLeaf? p.kids).map (·.text)
+  let refParams : List String := paramNodes.filterMap fun p =>
+    if hasLeaf p.kids "&" then (firstLeaf? p.kids).map (·.text) else none
   let results := (kids.filter (·.prod == "result_binding")).filterMap fun r =>
     (firstLeaf? r.kids).map (·.text)
-  { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt") }
+  { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
+    waits := hasLeaf kids "waits", refParams }
 
 /-- The name a field or payload field node declares: the IDENT before its
 `:`. -/
@@ -111,14 +118,25 @@ def Source.expand (src : Source) : List String → List String
     | some (_, target) => target ++ rest
     | none => first :: rest
 
+/-- What a prelude function that makes an object or a handle does on the
+machine [EXEC-2]: create an object of a kind holding its one argument's
+value, with the walk of that value's type, the order in which the release of
+the value ends the handles it holds [STOR-3]; or make a further handle to the
+object its one argument's referent names. -/
+inductive ObjectOp where
+  | create (kind : ObjKind) (walk : Owned → List ObjId)
+  | share
+
 /-- What a callee resolves to: a function of the source, a row of the
 operation table, a struct or variant with its tag (0 for a struct) and its
-declared fields in order, or the exchange; or why it resolves to none. -/
+declared fields in order, the exchange, or a prelude function that makes an
+object or a handle; or why it resolves to none. -/
 inductive Callee where
   | function (name : String)
   | operation (row : String)
   | construction (tag : Nat) (fields : List String)
   | exchange
+  | object (op : ObjectOp)
   | unresolved (why : String)
 
 /-- A selection step of a place whose path step a type gives: a field, or a
@@ -161,6 +179,10 @@ structure Params where
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return. -/
   outcome : Source → Owned → Except String (Bool × Owned)
+  /-- Part L3, typing: whether target `k` of the atomic statement at a point
+  names a read-only handle, a `SharedRead` [SHARE-1, SHARE-2]; none, which
+  the row reports, until that part gives it. -/
+  readOnlyTarget : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
 
 /-- What a transfer passes on its way to the point it reaches, neither of
 which makes a step of its own: the header of an ordinary loop whose body it
@@ -349,14 +371,61 @@ def armsOf (s : Tree) : List Tree :=
   let m := (valueForm? s).getD s
   m.kids.filter (·.prod == "arm")
 
+/-- The targets an atomic statement names, each its binding's name and the
+place its handle is read from: `name = &place` [GRAM-4, SHARE-2]. -/
+def atomicTargets (s : Tree) : List (String × Tree) :=
+  let ks := s.stmt.kids
+  (List.range ks.length).filterMap fun i =>
+    match ks.drop i with
+    | .leaf x :: .leaf eq :: .leaf amp :: p :: _ =>
+      if eq.text == "=" && amp.text == "&" && p.prod == "place" then some (x.text, p) else none
+    | _ => none
+
+/-- An atomic statement's guard, the expression after `when`. -/
+def atomicGuard? (s : Tree) : Option Tree :=
+  match s.stmt.kids.dropWhile fun k => !k.isLeafOf "when" with
+  | _ :: g :: _ => some g
+  | _ => none
+
+/-- The call node's children of an expression that is a starting call, a
+call marked `spawn` [GRAM-5, WAIT-3]. -/
+def spawnCall? (e : Tree) : Option (List Tree) :=
+  match e.kids with
+  | [.node "call" ck] => if hasLeaf ck "spawn" then some ck else none
+  | _ => none
+
+/-- The name a binding statement binds to a starting call's result, `let x =
+spawn f(…);`, and the call node's children. -/
+def spawnBinding? (s : Tree) : Option (String × List Tree) :=
+  let s := s.stmt
+  if s.prod != "let_stmt" then none
+  else
+    match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids with
+    | some rhs, _ :: .leaf x :: _ =>
+      match rhs.kids.find? (·.prod == "expr") with
+      | some e => (spawnCall? e).map fun ck => (x.text, ck)
+      | none => none
+    | _, _ => none
+
+/-- The call node's children of a starting call that stands as a whole
+statement, `spawn f(…);`. -/
+def spawnStatement? (s : Tree) : Option (List Tree) :=
+  let s := s.stmt
+  if s.prod != "expr_stmt" then none
+  else
+    match s.kids with
+    | .node "call" ck :: _ => if hasLeaf ck "spawn" then some ck else none
+    | _ => none
+
 /-- The names a statement binds inside its block `k`: a counted loop's
-binder, or the binders of arm `k`. -/
+binder, an atomic statement's bindings, or the binders of arm `k`. -/
 def bindsIn (s : Tree) (k : Nat) : List String :=
   let s := s.stmt
   if s.prod == "for_stmt" then
     match s.kids.find? (·.prod == "for_binding") with
     | some b => ((firstLeaf? b.kids).map (·.text)).toList
     | none => []
+  else if s.prod == "atomic_stmt" then (atomicTargets s).map (·.1)
   else ((armsOf s)[k]?.map fun a => (armBinders a).map (·.2)).getD []
 
 /-- The bindings the statements before index `i` of a block bind, newest
@@ -400,6 +469,134 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
     | none => []
   (scopeAt f pos).map (·.2) ++ own
 
+/-- Every statement position of a block at `b`, each before the positions in
+its own blocks. `fuel` bounds the nesting. -/
+def positionsIn : Nat → List Tree → SPos → List SPos
+  | 0, _, _ => []
+  | fuel + 1, ss, b =>
+    ((List.range ss.length).zip ss).flatMap fun (i, s) =>
+      let p := b ++ [i]
+      let blocks := blocksOf s
+      p :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (p ++ [k])
+
+/-- The nodes of a statement that no statement it nests holds: its own
+expressions, places and calls, without the statements of its blocks or the
+else-position conditional of a chain, which is a block of its own.
+`fuel` bounds the nesting. -/
+def ownNodes : Nat → Tree → List Tree
+  | 0, _ => []
+  | _ + 1, .leaf t => [.leaf t]
+  | fuel + 1, .node p kids =>
+    let nested := fun (k : Tree) => k.prod == "stmt" ||
+      ((p == "if_stmt" || p == "value_if") && (k.prod == "if_stmt" || k.prod == "value_if"))
+    .node p kids :: kids.flatMap fun k => if nested k then [] else ownNodes fuel k
+
+/-- The nodes of a statement of its own, `ownNodes` with fuel enough for its
+tokens. -/
+def Tree.own (s : Tree) : List Tree := ownNodes ((s.tokens.length + 1) * 128) s
+
+/-- The base names a statement's own places write: the IDENT of each
+`pbase` [GRAM-5]. -/
+def ownBases (s : Tree) : List String :=
+  s.own.filterMap fun n =>
+    if n.prod != "pbase" then none
+    else
+      match n.kids with
+      | [.leaf x] => some x.text
+      | _ :: _ :: .leaf x :: _ => some x.text
+      | _ => none
+
+/-- The statement position `q` and every statement position inside it. -/
+def positionsUnder (body : List Tree) (q : SPos) : List SPos :=
+  match stmtAt body q with
+  | none => []
+  | some s =>
+    let blocks := blocksOf s
+    let fuel := s.tokens.length + 1
+    q :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (q ++ [k])
+
+/-- Whether position `t` lies inside the block at `b`. -/
+def inBlock (b t : SPos) : Bool := b.length < t.length && t.take b.length == b
+
+/-- Whether the statement at `q`, or a statement inside it, names the binding
+`binder` that the source name `x` stands for there: one of its own places
+has `x` as its base, and `x` resolves to `binder` at that statement. -/
+def namesBinding (body : List Tree) (q : SPos) (x binder : String) : Bool :=
+  (positionsUnder body q).any fun p =>
+    match stmtAt body p with
+    | some s => (ownBases s.stmt).contains x && List.lookup x (scopeIn body [] p []) == some binder
+    | none => false
+
+-- spec WAIT-3 0bbc53866d785c04
+/-- Whether the statement at `q`, or a statement inside it, has an edge that
+leaves the block at `b`: a return; a propagation, whose failure returns
+[ERR-3]; a break or continue of a loop the block lies in, as the rows
+resolve it (`enclosingLoop`); or a delivery to a value initializer the block
+lies in (`enclosingInit`) [WAIT-3, GRAM-13, GIVE-1]. -/
+def leavesBlock (body : List Tree) (b q : SPos) : Bool :=
+  (positionsUnder body q).any fun p =>
+    match stmtAt body p with
+    | none => false
+    | some s0 =>
+      let s := s0.stmt
+      if s.prod == "return_stmt" then true
+      else if s.prod == "let_stmt" then hasNode s.kids "propagate_let_rhs"
+      else if s.prod == "break_stmt" || s.prod == "continue_stmt" then
+        match enclosingLoop body p (labelOf s.kids) with
+        | some l => !inBlock b l
+        | none => true
+      else if s.prod == "give_stmt" then
+        match enclosingInit body p with
+        | some (q', _) => !inBlock b q'
+        | none => true
+      else false
+
+/-- Where the join of a binding statement's starting call stands in its
+block: at the beginning of a later statement, or at the block's end. -/
+inductive JoinSite where
+  | before (j : Nat)
+  | blockEnd
+  deriving DecidableEq, Repr
+
+-- spec WAIT-3 0bbc53866d785c04
+/-- The join site of the starting call bound to `x` by statement `s` of the
+block `ss` at `b`: the beginning of the first later statement of the block
+that names the binding or has an edge leaving the block, and otherwise the
+block's end [WAIT-3]. -/
+def joinSiteOf (body : List Tree) (b : SPos) (ss : List Tree) (s : Nat) (x : String) : JoinSite :=
+  let binder := binderName x (b ++ [s])
+  match ((List.range ss.length).filter (· > s)).find? fun j =>
+      namesBinding body (b ++ [j]) x binder || leavesBlock body b (b ++ [j]) with
+  | some j => .before j
+  | none => .blockEnd
+
+/-- The index at which control arrives at a join site: the first statement
+from `j` on that is not erased, none at the block's end. -/
+def siteKey (ss : List Tree) : JoinSite → Option Nat
+  | .before j => firstRunnable (ss.drop j) j
+  | .blockEnd => none
+
+/-- The starting calls of the block `ss` at `b`, in order, bound by a
+binding statement, whose joins control reaches on arriving at index `key`
+of the block, none at its end. -/
+def joinsAt (body : List Tree) (b : SPos) (ss : List Tree) (key : Option Nat) : List Nat :=
+  (List.range ss.length).filter fun s =>
+    match (ss.drop s).head? with
+    | some t =>
+      match spawnBinding? t with
+      | some (x, _) => siteKey ss (joinSiteOf body b ss s x) == key
+      | none => false
+    | none => false
+
+/-- Whether a function body holds a starting call that stands as a whole
+statement, whose join comes when the activation leaves by any edge
+[WAIT-3]. -/
+def startsWhole (body : List Tree) : Bool :=
+  (positionsIn ((body.map (·.tokens.length)).sum + 1) body []).any fun p =>
+    match stmtAt body p with
+    | some s => (spawnStatement? s).isSome
+    | none => false
+
 /-- What the rows at a statement position use that no activation changes:
 its statement, the bindings in scope there by source name, the bindings in
 scope at its points (at a counted loop's header and update, and at its other
@@ -418,16 +615,6 @@ def posInfo (f : SourceFn) (pos : SPos) : Option PosInfo :=
     let s := s0.stmt
     ({ stmt := s, scope := scopeAt f pos, here := scopeOfPoint f pos 0, header := scopeOfPoint f pos 2,
        fuel := s.tokens.length * 4 + 8, next := followingWith f.body pos } : PosInfo)
-
-/-- Every statement position of a block at `b`, each before the positions in
-its own blocks. `fuel` bounds the nesting. -/
-def positionsIn : Nat → List Tree → SPos → List SPos
-  | 0, _, _ => []
-  | fuel + 1, ss, b =>
-    ((List.range ss.length).zip ss).flatMap fun (i, s) =>
-      let p := b ++ [i]
-      let blocks := blocksOf s
-      p :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (p ++ [k])
 
 /-- The position data of every statement position of a source's functions,
 computed once for its code, so that a step looks it up instead of reading it
@@ -449,12 +636,23 @@ def Memo.info (memo : Memo) (f : SourceFn) (pos : SPos) : Option PosInfo :=
   | some i => some i
   | none => posInfo f pos
 
+/-- How the rows look a statement position's data up: the memo's lookup
+(`Memo.info`) for the runner, or `posInfo` itself, which reads it off the
+derivation tree, for the code a statement names, so that the kernel never
+reduces a hash map's lookup. -/
+abbrev PosLookup := SourceFn → SPos → Option PosInfo
+
+/-- The bindings in scope at a point, as `scopeOfPoint` gives them, by a
+lookup. -/
+def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
+  match info f pos with
+  | some i => if phase ≥ 2 then i.header else i.here
+  | none => scopeOfPoint f pos phase
+
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
 def Memo.pointScope (memo : Memo) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
-  match memo.info f pos with
-  | some i => if phase ≥ 2 then i.header else i.here
-  | none => scopeOfPoint f pos phase
+  pointScopeBy memo.info f pos phase
 
 -- spec TABLE.construct c51b75732f0b7220
 -- spec FORM-6 3db11b3e5a2c6bf7
@@ -690,6 +888,7 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
         | [.ref a, .ref b] => .consume a fun va => .consume b fun vb => .write a vb (.write b va (k (.owned .unit)))
         | _ => .outside "the exchange takes two references"
     | .function _ => .outside "a function call outside a call position"
+    | .object _ => .outside "an object's creation or share outside a binding's right side"
     | .unresolved why => .outside why
   | _ => .outside "an expression of no form"
 
@@ -714,6 +913,32 @@ def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (
       | _ => none
   | _ => none
 
+/-- The function a starting call calls, with its named arguments: an
+expression that is a call marked `spawn` whose callee resolves to a function
+of the source [WAIT-3]. -/
+def spawnOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
+  match spawnCall? e with
+  | some ck =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name =>
+      (src.fn? name).map fun g =>
+        let args := callArgs ck
+        (g, (args.zip g.params).map fun ((n, a), p) => (n.getD p, a))
+    | _ => none
+  | none => none
+
+/-- What an expression that is an unmarked call of a prelude function making
+an object or a handle does, with its argument atoms [EXEC-2]. -/
+def objectOf (prm : Params) (src : Source) (e : Tree) : Option (ObjectOp × List Tree) :=
+  match e.kids with
+  | [.node "call" ck] =>
+    if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
+    else
+      match resolveCall prm src (.node "call" ck) with
+      | .object op => some (op, (callArgs ck).map (·.2))
+      | _ => none
+  | _ => none
+
 /-- Go on from named argument values. -/
 def withArgs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Tree)) (k : List (String × Held) → Row Q) : Row Q :=
   withAtoms prm src act scope fuel (as.map (·.2)) fun hs => k ((as.map (·.1)).zip hs)
@@ -733,13 +958,13 @@ def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 scope it leaves, which leave scope there [REF-2], and the releases of their
 values, which part L4 gives, then the point, which `mk` makes from the point
 and what the walk to it passes [STOR-3, GRAM-13]. -/
-def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (memo : Memo) (f : SourceFn) (act : ActId)
+def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
   match target with
   | none => .outside "a function body falls through"
   | some ((q, ph), passed) =>
-    let there := memo.pointScope f q ph
-    let gone := (memo.pointScope f fromPos fromPhase).filter fun b => !there.contains b
+    let there := pointScopeBy info f q ph
+    let gone := (pointScopeBy info f fromPos fromPhase).filter fun b => !there.contains b
     let next := mk { fn := f.name, pos := q, phase := ph } passed
     let ends := gone.map (Root.binding act)
     match ends, prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
@@ -812,21 +1037,21 @@ conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. An atomic
 statement waits for part L12, a marked call for the machine's tail transfer
 and its strand start. -/
-def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (memo : Memo)
+def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
   match src.fn? pt.fn with
   | none => .outside s!"no function {pt.fn}"
   | some f =>
-    match memo.info f pt.pos with
+    match info f pt.pos with
     | none => .outside "a function body falls through"
-    | some info =>
-      let s := info.stmt
-      let scope := info.scope
-      let fuel := info.fuel
+    | some pi =>
+      let s := pi.stmt
+      let scope := pi.scope
+      let fuel := pi.fuel
       let tmp := Place.binding act "%result"
       let point := fun (q : Arrival) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
-      let jump := edge mk prm memo f act pt.pos pt.phase
-      let next := info.next
+      let jump := edge mk prm info f act pt.pos pt.phase
+      let next := pi.next
       let again : Q := mk { pt with phase := 1 } []
       let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
       let callTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
@@ -870,7 +1095,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       -- A return releases the values of the bindings in scope; they leave
       -- scope at the return itself, which records it [REF-2].
       let returnWith : Held → Row Q := fun h =>
-        match prm.release pt act (memo.pointScope f pt.pos pt.phase) with
+        match prm.release pt act (pointScopeBy info f pt.pos pt.phase) with
         | [] =>
           (match h with
            | .owned v => .finish (.ret (some v))
@@ -1065,8 +1290,14 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
 
 /-- The row at a point of a source's code, for an activation, with plain
 points. -/
-def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
-  sourceRowWith (fun q _ => q) prm src memo pt act
+def sourceRowOf (prm : Params) (src : Source) (info : PosLookup) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  sourceRowWith (fun q _ => q) prm src info pt act
+
+/-- The first point of a source's code: its entry's. -/
+def Source.entryPt (src : Source) : SourcePt :=
+  match src.fn? "main" with
+  | some f => entryOf f
+  | none => { fn := "main", pos := [] }
 
 /-- A source's code under the parameters the later parts give, with the
 position data its steps look up. -/
@@ -1076,10 +1307,18 @@ structure SourceCode where
   memo : Memo := Memo.of source
 
 instance : Code SourceCode SourcePt where
-  entry c :=
-    match c.source.fn? "main" with
-    | some f => entryOf f
-    | none => { fn := "main", pos := [] }
-  rowAt c pt act := sourceRowOf c.params c.source c.memo pt act
+  entry c := c.source.entryPt
+  rowAt c pt act := sourceRowOf c.params c.source c.memo.info pt act
+
+/-- A source's code that reads each statement position's data off the
+derivation tree (`posInfo`), with no memo: the same rows as `SourceCode`'s,
+in a form the kernel evaluates, which a statement about one program names. -/
+structure SourceCodeK where
+  source : Source
+  params : Params
+
+instance : Code SourceCodeK SourcePt where
+  entry c := c.source.entryPt
+  rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
 
 end Kernel

@@ -466,7 +466,7 @@ instance : Code Watched WPt where
     match c.code.source.fn? "main" with
     | some f => entryWith f
     | none => ({ fn := "main", pos := [] }, [])
-  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo pt.1 act
+  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act
 
 /-- One activation's witness valuation of STATE-1, as its run gives it: the
 point it last arrived at, the value of each value of its own (each call
@@ -723,7 +723,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
+  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
       store [] with
   | .ok atExit _ (.ret (some h)) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
@@ -735,7 +735,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
 
 /-- The value a returning frame's row returns. -/
 def returnValue (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo f.point.1 f.act)
+  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
       store [] with
   | .ok _ _ (.ret h) => h.map .owned
   | _ => none
@@ -751,42 +751,43 @@ runs one strand, and its rows make only transfers, calls and returns: a
 transfer, with the bindings whose scope it leaves recorded and no release
 under the provisional parameters, moves the running frame to a point, a call pushes the callee's
 frame at its first point, and a return pops the running frame, or ends the
-execution where it is the entry's. Each point the step reaches carries what
-the walk to it passed, owed in the state the step leaves; a call also owes the
-callee's requirements, and a return the returning function's
-postconditions. Each step that reaches a point is an arrival there, at which
-the state monitor decides STATE-1 (`arriveAt`): a transfer's, over the edge
-it takes; a call's, at the callee's entry; and a return's, at the caller's
-continuation, the call's result being the value returned. -/
+execution where it is the entry's. A return owes the returning function's
+postconditions. The step's arrivals are those `stepArrivals` gives, from
+which `arrivalsOf` reads the arrivals a statement of part L14 quantifies
+over; each point an arrival reaches carries what the walk to it passed, owed
+in the state the step leaves, a call's arrival also owes the callee's
+requirements, and at each arrival the state monitor decides STATE-1
+(`arriveAt`): a transfer's, over the edge it takes; a call's, at the
+callee's entry; and a return's, at the caller's continuation, the call's
+result being the value returned. -/
 def observe (c : Case) (m m' : Machine WPt) (w : Watch) : Watch :=
   match m.strands, m'.strands with
   | [st], [st'] =>
-    match st.pending, st.mode, st.frames, st'.frames with
-    | [], .run, f :: callers, frames' =>
-      if m'.ended.isSome || decide (frames'.length ≤ callers.length) then
-        let result := returnValue c st f m.store
-        let w := returned c st f m.store w
-        let w := { w with cover := { w.cover with acts := w.cover.acts.filter (·.1 != f.act) } }
-        match frames', m'.ended with
-        | g :: _, none =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: callers =>
+      let returns := m'.ended.isSome || decide (st'.frames.length ≤ callers.length)
+      let result := if returns then returnValue c st f m.store else none
+      let w := if returns then
+          let w := returned c st f m.store w
+          { w with cover := { w.cover with acts := w.cover.acts.filter (·.1 != f.act) } }
+        else w
+      (stepArrivals m m').foldl (init := w) fun w a =>
+        let g := a.frame
+        match a.how with
+        | .back =>
           let w := passes c g.act g.point.1.fn g.point.2 m'.store w
           let src := (w.cover.acts.lookup g.act).map (·.last)
           w.arrive c g.act src g.point.1 (fun _ => none) result m'.store
-        | _, _ => w
-      else
-        match frames' with
-        | g :: _ =>
-          if frames'.length == callers.length + 1 then
-            let w := passes c g.act g.point.1.fn g.point.2 m'.store w
-            w.arrive c g.act (some f.point.1) g.point.1
-              (fun _ => branchTruth c st.reach f.act f.point.1 m.store) none m'.store
-          else
-            let w := { w with entries := (g.act, m'.store) :: w.entries }
-            let w := judgeAll c w g.point.1.fn .requirement [] g.act m'.store m'.store
-            let w := passes c g.act g.point.1.fn g.point.2 m'.store w
-            w.arrive c g.act none g.point.1 (fun _ => none) none m'.store
-        | [] => w
-    | _, _, _, _ => w
+        | .transfer =>
+          let w := passes c g.act g.point.1.fn g.point.2 m'.store w
+          w.arrive c g.act (some f.point.1) g.point.1
+            (fun _ => branchTruth c st.reach f.act f.point.1 m.store) none m'.store
+        | .enter =>
+          let w := { w with entries := (g.act, m'.store) :: w.entries }
+          let w := judgeAll c w g.point.1.fn .requirement [] g.act m'.store m'.store
+          let w := passes c g.act g.point.1.fn g.point.2 m'.store w
+          w.arrive c g.act none g.point.1 (fun _ => none) none m'.store
+    | _, _, _ => w
   | _, _ => w
 
 /-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
@@ -1009,6 +1010,24 @@ def main : IO UInt32 := do
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
+  -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
+  -- are the statement's literal bytes, the tree the syntactic stages derive
+  -- from them its literal tree, and its code ends with status 0.
+  let firstFile := "../tests/programs/bound_context_block_end.wf"
+  let firstBytes := (← IO.FS.readBinFile firstFile).toList.map (·.toNat)
+  if firstBytes != firstCaseBytes then
+    problems := problems.push s!"{firstFile}: its bytes are not those of firstCaseLines (Whitefoot/FirstCase.lean)"
+  match judgeRecord .source firstBytes with
+  | .derived tree _ =>
+    unless Tree.same tree firstCaseTree do
+      problems := problems.push s!"{firstFile}: its derivation tree is not firstCaseTree (Whitefoot/FirstCase.lean)"
+  | _ => problems := problems.push s!"{firstFile}: the syntactic stages reject it"
+  match Kernel.run firstCaseCode firstCaseEnv with
+  | .ended (.owned v) _ =>
+    if v == exitStatusValue 0 then
+      IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
+    else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
+  | _ => problems := problems.push s!"{firstFile}: firstCaseCode does not end with a status"
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing

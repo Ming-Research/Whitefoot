@@ -1,0 +1,302 @@
+import Whitefoot.SyntaxProof.WorkedData
+import Whitefoot.SourceViews
+import Whitefoot.Arrivals
+import Whitefoot.Concurrency
+import Whitefoot.StateCode
+
+/-!
+# The first concurrent case: its statement
+
+The program `tests/programs/bound_context_block_end.wf` starts a context that
+waits at an atomic statement's guard until its starter sets the shared cell,
+and joins the context's unused result at the end of the loop body [WAIT-3].
+This file states, of that one program, that its bytes derive one tree, that
+the judgments of chapter 12 accept it, that two schedules are reachable, that
+no execution has a stuck strand or a race, and that every fair execution
+ends with status 0 after the events in their order. Acceptance and execution
+start from the same parsed program: `firstCaseSource` is `readSource` of the
+tree `FirstCaseParses` names, the views of `sourceRejections` read it and the
+rows of `firstCaseCode` run it, one start state, one step relation (`stepBy`)
+and one set of events. Where a judgment or a parameter waits for a later
+part, the value that stands in for it is here with its rule and owner, and
+`research/investigations/places-and-progress/FIRST-CASE.md` lists each with
+the premises each statement rests on.
+
+The tree is a literal, computed once from the bytes by the model's own
+judgment when this file is elaborated (`lit%`): the kernel checks facts of a
+literal and cannot run the judgment itself (`SyntaxProof/WorkedData.lean`).
+`lake exe runs` compares the literal bytes with the file and the literal tree
+with the judgment's tree.
+-/
+
+namespace Kernel
+
+/-- The lines of `tests/programs/bound_context_block_end.wf`, without their
+line ends. -/
+def firstCaseLines : List String := [
+  "fn wait_until_set(cell: Shared<u64>) -> result: unit pure waits {",
+  "  doc \"Waits for the starter to set the cell before completing.\";",
+  "  atomic value = &cell when value^ != 0_u64 {",
+  "    set value^ = 2_u64;",
+  "  }",
+  "  return unit;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  doc \"Enables a spawned context's guard before joining its unused result at the loop body's end [WAIT-3].\";",
+  "  let cell = shared_new::<u64>(value: 0_u64);",
+  "  for @once (index in 0_u64..1_u64) {",
+  "    let handle = shared_share::<u64>(shared: &cell);",
+  "    let pending = spawn wait_until_set(cell: move handle);",
+  "    atomic value = &cell {",
+  "      set value^ = 1_u64;",
+  "    }",
+  "  }",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- The lines of `tests/conformance/cases/wait3-neg-callee-does-not-wait.wf`,
+the case WAIT-3 refuses, without their line ends. -/
+def refusedCaseLines : List String := [
+  "fn weigh(weight: u8) -> result: u8 pure {",
+  "  return weight;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let weight = spawn weigh(weight: 7_u8);",
+  "  return std::process::exit_status(code: weight);",
+  "}"
+]
+
+/-- The bytes of a program's lines: each line followed by its LF. -/
+def linesBytes (lines : List String) : Bytes := bytesOf (String.join (lines.map (· ++ "\n")))
+
+/-- The items of the derivation tree the model's judgment gives a program's
+bytes, evaluated only natively, to compute the literals below. -/
+def judgedItems (bs : Bytes) : List Tree :=
+  match judgeRecord .source bs with
+  | .derived t _ => t.kids
+  | _ => []
+
+/-- The first case's bytes, as a literal. -/
+def firstCaseBytes : Bytes := nats% linesBytes firstCaseLines
+
+/-- The items of the first case's derivation tree, as a literal. -/
+def firstCaseItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes firstCaseLines))
+
+/-- The first case's derivation tree. -/
+def firstCaseTree : Tree := .node "program" (CTree.toTreeList firstCaseItems)
+
+/-- The refused case's bytes, as a literal. -/
+def refusedCaseBytes : Bytes := nats% linesBytes refusedCaseLines
+
+/-- The items of the refused case's derivation tree, as a literal. -/
+def refusedCaseItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes refusedCaseLines))
+
+/-- The refused case's derivation tree. -/
+def refusedCaseTree : Tree := .node "program" (CTree.toTreeList refusedCaseItems)
+
+mutual
+/-- Whether two derivation trees are one: the same productions, and tokens
+of the same shape, bytes and span. -/
+def Tree.same : Tree → Tree → Bool
+  | .leaf a, .leaf b => a.shape == b.shape && a.text == b.text && a.start == b.start && a.stop == b.stop
+  | .node p ks, .node q ls => p == q && Tree.sameList ks ls
+  | _, _ => false
+
+/-- `Tree.same` of two lists of trees, tree by tree. -/
+def Tree.sameList : List Tree → List Tree → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Tree.same a b && Tree.sameList as bs
+  | _, _ => false
+end
+
+/-- The first case as the views and the rows read it. -/
+def firstCaseSource : Source := readSource firstCaseTree
+
+/-- The refused case as the views read it. -/
+def refusedCaseSource : Source := readSource refusedCaseTree
+
+/-- The value of `std::process::ExitStatus` reporting a code. -/
+def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .nil)
+
+/-- The parameters the rows of the first case run with, each standing in for
+the part that will give it. -/
+def firstCaseParams : Params where
+  -- Part L5's operation table (`tableOperation`, the canonical NaN rule),
+  -- and the row of the host function `std::process::exit_status`, which
+  -- appendix B declares [HOST-1]: an exit status reporting its `u8` code.
+  operation := fun row targs xs =>
+    match row, targs, xs with
+    | "std::process::exit_status", [], [.int 8 false c] => .ok (exitStatusValue c)
+    | _, _, _ => tableOperation NanRule.canonical row targs xs
+  -- Part L13's resolution (#766): a function of the source by its name;
+  -- the prelude's `shared_new`, which creates a shared object holding its
+  -- argument, whose release ends the handles its state holds (`Owned.handles`),
+  -- and `shared_share`, a further handle to the object its argument's referent
+  -- names [EXEC-2]; and `std::process::exit_status`. No other name resolves.
+  callee := fun src path =>
+    match path with
+    | [n] =>
+      if (src.fn? n).isSome then .function n
+      else if n == "shared_new" then .object (.create .shared Owned.handles)
+      else if n == "shared_share" then .object .share
+      else .unresolved s!"the callee {n} is outside the first case's resolution"
+    | ["std", "process", "exit_status"] => .operation "std::process::exit_status"
+    | p => .unresolved s!"the callee {"::".intercalate p} is outside the first case's resolution"
+  -- Part L4's releases [STOR-3] (`releaseParam`,
+  -- `Interface/Constructs.lean`), on the two edges of the first case that
+  -- release a value: the return of `wait_until_set` releases its parameter
+  -- `cell`, and the return of `main` releases `cell`, both handles of
+  -- `Shared<u64>`, whose walk is `Owned.handles`. No other edge releases a
+  -- value: `handle` is moved into the started call, `pending` holds `unit`,
+  -- each `value` a reference, and the loop's binder and endpoints `u64`s.
+  release := fun pt act gone =>
+    (gone.filter fun b =>
+      (pt.fn == "wait_until_set" && b == "cell") || (pt.fn == "main" && b == binderName "cell" [0])).map
+      fun b => (Place.binding act b, Owned.handles)
+  -- Part L4's path steps: the first case selects no field.
+  step := fun _ _ => none
+  -- Part L6's `propagate` [ERR-3]: the first case propagates nothing.
+  outcome := fun _ _ => .error "the first case propagates nothing"
+  -- Part L3's typing [SHARE-1, SHARE-2]: both atomic statements of the
+  -- first case name a `Shared<u64>` handle, which is not read-only.
+  readOnlyTarget := fun _ _ _ => some false
+
+/-- The first case's types, as part L3's property table and part L4's owned
+parts give them [TYPE-12, OWN-15]: `u64` (0), `Shared<u64>` (1), a handle to
+a `u64` state whose owned parts are its own and the state's; and any other
+type (2), which the first case does not write. -/
+def firstCaseTypes : TypeTable where
+  facts := fun t =>
+    match t with
+    | 0 => { name := "u64" }
+    | 1 => { name := "Shared<u64>", sharedAccess := true, handleTo := some 0 }
+    | _ => { name := "a type outside the first case", placesAsState := false }
+  parts := fun t =>
+    match t with
+    | 0 => [0]
+    | 1 => [1, 0]
+    | _ => [t]
+
+/-- What the views of the first case read of typing, parts L3 and L4 (#762):
+its type table; `u64` as the one type argument it writes; a `Shared` handle
+at both atomic statements; a guard that reaches the `u64` state; and a
+result type with the drop property, `unit`. -/
+def firstCaseTyping : SourceTyping where
+  table := firstCaseTypes
+  typeOf := fun t => if t == "u64" then 0 else 2
+  handle := fun _ _ => .shared
+  guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
+  resultDrops := fun _ => true
+
+/-- The first case's code: the construct table's rows over its source, each
+statement position's data read off the derivation tree (`posInfo`). -/
+def firstCaseCode : SourceCodeK := { source := firstCaseSource, params := firstCaseParams }
+
+/-- The environment of an execution of the first case: every order of its
+inputs open and a trusted base that reports no exhaustion. -/
+def firstCaseEnv : Env := {}
+
+/-- Every order of an environment's inputs is open: the inputs leave every
+interleaving of ordered effects to the execution [EXEC-7]. -/
+def OpenOrders (env : Env) : Prop :=
+  env.inputs.hostOrder = [] ∧ env.inputs.sharedOrder = [] ∧
+    (∀ o, env.inputs.handleEndOrder o = []) ∧ env.inputs.firstEnd = []
+
+/-- Strand `s` is at the atomic statement on `o`: it has begun the statement,
+which has not taken effect. -/
+def AtAtomic {P : Type} (m : Machine P) (s : StrandId) (o : ObjId) : Prop :=
+  ∃ (st : Strand P) (h : Atomic) (seen : List (Held × Nat)) (next : P),
+    m.strand? s = some st ∧ st.mode = .atomic o h seen next
+
+/-- The state of the shared object `o` holds the `u64` `n`. -/
+def StateHolds {P : Type} (m : Machine P) (o : ObjId) (n : Int) : Prop :=
+  m.store.get? ⟨.state o, []⟩ = some (.owned (.int 64 false n))
+
+/-- Whether events of a trace satisfy the tests in order, each a later event
+than the one before. -/
+def eventsInOrder (t : List Event) : List (Event → Bool) → Bool
+  | [] => true
+  | p :: ps =>
+    match t.dropWhile (!p ·) with
+    | _ :: rest => eventsInOrder rest ps
+    | [] => false
+
+/-- Whether an event is the root context's or the started context's atomic
+effect. -/
+def isAtomicEffectOf (s : StrandId) (e : Event) : Bool :=
+  e.strand == s && (match e.kind with
+    | .atomicEffect _ => true
+    | _ => false)
+
+/-- The events of an execution of the first case in their order: the start
+of the context; the root context's atomic effect, which sets the state to
+1; the started context's, which sets it to 2; the end of one of the started
+context's handles; the join; the end of life of the shared object, when the
+root context's return releases its last handle; and the end. -/
+def firstCaseOrder : List (Event → Bool) :=
+  [ fun e => e.strand == [] && e.kind == .start [0],
+    isAtomicEffectOf [],
+    isAtomicEffectOf [0],
+    fun e => e.strand == [0] && (match e.kind with | .handleEnd _ => true | _ => false),
+    fun e => e.strand == [] && e.kind == .join [0],
+    fun e => e.strand == [] && (match e.kind with | .endOfLife _ _ => true | _ => false),
+    fun e => e.kind == .ended ]
+
+/-- The first case's bytes derive one tree, `firstCaseTree`, by the
+syntactic stages of chapter 3 [GRAM-1, GRAM-2]. -/
+def FirstCaseParses : Prop :=
+  ∃ toks, judgeRecord .source firstCaseBytes = .derived firstCaseTree toks
+
+/-- The first case is accepted as far as the model judges it: its bytes
+derive its tree, and chapter 12's judgments of its starting call [WAIT-3],
+its atomic statements [SHARE-2] and its shared object's type argument
+[SHARE-1], read from that tree, give no rejection. The judgments of parts
+L3, L4 and L6 that the model does not yet run on a source are premises the
+record lists (`FIRST-CASE.md`). -/
+def FirstCaseAccepted : Prop :=
+  FirstCaseParses ∧ sourceRejections firstCaseParams firstCaseSource firstCaseTyping = []
+
+/-- Two schedules of the first case are reachable with every order open:
+(a) the started context waits at its atomic statement's guard while the
+state is 0 and the root context has not completed; (b) the root context has
+set the state to 1 while the started context waits at its atomic statement,
+before that statement has taken effect. -/
+def FirstCaseReachable : Prop :=
+  (∃ (m : Machine SourcePt) (o : ObjId), Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
+      AtAtomic m [0] o ∧ StateHolds m o 0 ∧
+      ∃ st : Strand SourcePt, m.strand? [] = some st ∧ st.completed = false) ∧
+    ∃ (m : Machine SourcePt) (o : ObjId), Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
+      AtAtomic m [0] o ∧ StateHolds m o 1 ∧ (m.trace.toList.any (isAtomicEffectOf [0])) = false
+
+/-- No execution of the first case, in any order of its inputs, has a stuck
+strand or a race, under a trusted base that reports no exhaustion: what
+SAFE-1 and SAFE-3 state of an accepted program, of this one. -/
+def FirstCaseSafe : Prop :=
+  ∀ env, NoExhaustion env → SafeRuns firstCaseCode env
+
+/-- Every fair execution of the first case with every order open and no
+exhaustion ends with status 0, and its trace holds the events of
+`firstCaseOrder` in that order [WAIT-2, WAIT-3, SHARE-3, EXEC-2]. -/
+def FirstCaseProgress : Prop :=
+  ∀ (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StrandId),
+    NoExhaustion env → OpenOrders env → ms 0 = Machine.start firstCaseCode →
+    Fair firstCaseCode env ms sched →
+    ∃ n, (ms n).ended = some (.owned (exitStatusValue 0)) ∧
+      eventsInOrder (ms n).trace.toList firstCaseOrder = true
+
+/-- The facts the first case's states owe at each arrival, for a symbolic
+code `sym` of its source with points `SourcePt`, its history read `hist`, its
+join points and their predecessors: every arrival of every execution meets
+the state part L8 derives for its point [STATE-1]. It becomes the closed
+`FirstCaseFacts` once part L8 gives the symbolic code of a `Source` (#762),
+which fixes `sym`, `hist`, `joinOf` and `preds`. -/
+def FirstCaseFactsWith (σ : StateSetting) {C : Type} [SymCode C SourcePt σ] (sym : C)
+    (hist : Array Event → σ.History) (derives : State σ → Obligation → Bool)
+    (joinOf : SourcePt → Option String) (preds : SourcePt → List SourcePt) : Prop :=
+  ∀ env, NoExhaustion env →
+    Describes σ sym firstCaseCode env derives (arrivalsOf σ hist joinOf preds)
+
+end Kernel

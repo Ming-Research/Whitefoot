@@ -1,0 +1,162 @@
+import Whitefoot.Rows
+import Whitefoot.Sharing
+
+/-!
+# The views of chapter 12's judgments, read from a source
+
+The judgments of `Sharing.lean` read views of a program: a starting call, an
+atomic statement, a shared object's type argument. This file reads those
+views from the same `Source` the rows run (`Rows.lean`), so that a statement
+about one program judges and executes one reading of it. What a view needs of
+a part not built yet, a type's cells and its drop property (part L3), the
+kind of a handle and the types a guard reaches (parts L3 and L4), comes from
+a `SourceTyping`; what a name resolves to comes from the rows' own
+parameters (`Params.callee`).
+-/
+
+namespace Kernel
+
+/-- What the views read of typing, parts L3 and L4 [TYPE-12, OWN-15]: the
+type table; the index of a type a type argument spells; the kind of the
+handle the atomic statement at a position of a function names; the types of
+the paths its guard reaches; and whether a function's result type has the
+drop property. -/
+structure SourceTyping where
+  table : TypeTable
+  typeOf : String → Nat
+  handle : String → SPos → HandleKind
+  guardReaches : String → SPos → List Nat
+  resultDrops : String → Bool
+
+/-- Every statement position of a function's body. -/
+def SourceFn.positions (f : SourceFn) : List SPos :=
+  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+
+/-- The written path of a call node's callee. -/
+def callPath (call : Tree) : List String :=
+  match call.kids.find? (·.prod == "callee") with
+  | some c => calleePath (c.tokens.length * 4 + 8) c
+  | none => []
+
+-- spec WAIT-3 b831ecc6b88c2509
+/-- The starting calls of a source, each as `startingCall` reads it: every
+call marked `spawn` that a statement holds of its own, standing as the whole
+right side of a binding statement, as a whole statement, or elsewhere; its
+callee's `waits` [WAIT-1] and reference parameters, as the function the
+callee resolves to declares them, and whether its result type has the drop
+property. A callee that resolves to no function of the source does not
+wait. -/
+def startingCallsOf (prm : Params) (src : Source) (ty : SourceTyping) : List StartingCall :=
+  src.fns.flatMap fun f =>
+    f.positions.flatMap fun p =>
+      match stmtAt f.body p with
+      | none => []
+      | some s0 =>
+        let s := s0.stmt
+        let place : StartPlace :=
+          if (spawnBinding? s0).isSome then .bindingRhs
+          else if (spawnStatement? s0).isSome then .statement
+          else .other s!"an operand of a {s.prod}"
+        s.own.filterMap fun n =>
+          if n.prod == "call" && hasLeaf n.kids "spawn" then
+            let path := callPath n
+            let location := s!"{f.name} {p}: spawn {"::".intercalate path}"
+            some (match prm.callee src path with
+              | .function g =>
+                match src.fn? g with
+                | some gf =>
+                  { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams,
+                    resultDrops := ty.resultDrops g }
+                | none => { location, place, calleeWaits := false }
+              | _ => { location, place, calleeWaits := false })
+          else none
+
+/-- The own nodes of the statements inside the block of the statement at
+`q`. -/
+def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
+  ((positionsUnder f.body q).drop 1).flatMap fun p =>
+    match stmtAt f.body p with
+    | some s => s.stmt.own
+    | none => []
+
+-- spec SHARE-2 5b0fd8b0eb1f6b0d
+/-- The atomic statements of a source, each as `atomicStatement` reads it:
+the handles it names; the kind of its first, from typing; the calls in its
+guard and block whose callee is a function of the source that declares
+`waits`; whether its block holds another atomic statement; the places its
+guard writes, through the exchange or a function with a reference
+parameter; the types its guard reaches, from typing; and whether its guard
+or a statement of its block names its binding. A statement on a read-only
+handle writes nothing here: the paths a call writes through its reference
+parameters [EFF-5] wait for part L6. -/
+def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
+  src.fns.flatMap fun f =>
+    f.positions.filterMap fun p =>
+      match stmtAt f.body p with
+      | none => none
+      | some s0 =>
+        let s := s0.stmt
+        if s.prod != "atomic_stmt" then none
+        else
+          match atomicTargets s with
+          | [] => none
+          | targets@((x, _) :: _) =>
+            let guard := match atomicGuard? s with
+              | some g => g.own
+              | none => []
+            let inner := innerNodes f p
+            let calls := (guard ++ inner).filter (·.prod == "call")
+            let waiting := calls.filterMap fun c =>
+              match prm.callee src (callPath c) with
+              | .function g => if (src.fn? g).any (·.waits) then some g else none
+              | _ => none
+            let guardWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
+              match prm.callee src (callPath c) with
+              | .exchange => some "the exchange's places"
+              | .function g =>
+                if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
+              | _ => none
+            let binder := binderName x (p ++ [0])
+            let named := (guard.any fun n =>
+                n.prod == "pbase" && (match n.kids with
+                  | [.leaf t] => t.text == x
+                  | _ => false)) ||
+              ((positionsUnder f.body p).drop 1).any fun q =>
+                namesBinding f.body q x binder
+            some { location := s!"{f.name} {p}: atomic {x}", handles := targets.length,
+                   handle := ty.handle f.name p, waitingCalls := waiting,
+                   nested := ((positionsUnder f.body p).drop 1).any fun q =>
+                     (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
+                   guardWrites, guardReaches := ty.guardReaches f.name p, namesBinding := named }
+
+-- spec SHARE-1 8ebec56cdf30b927
+/-- The type arguments of shared objects a source writes, each as
+`shareTypes` reads it: the type arguments of each call whose callee makes a
+shared object or a further handle to one, as a state, and of each that makes
+a frozen object, as a value. -/
+def shareCasesOf (prm : Params) (src : Source) (ty : SourceTyping) : List ShareCase :=
+  src.fns.flatMap fun f =>
+    f.positions.flatMap fun p =>
+      match stmtAt f.body p with
+      | none => []
+      | some s0 =>
+        s0.stmt.own.filterMap fun n =>
+          if n.prod != "call" then none
+          else
+            let location := s!"{f.name} {p}: {"::".intercalate (callPath n)}"
+            let instances := (callTargs n.kids).map ty.typeOf
+            match prm.callee src (callPath n) with
+            | .object (.create .shared _) => some (.typeArg location .state instances)
+            | .object (.create .frozen _) => some (.typeArg location .frozen instances)
+            | .object .share => some (.typeArg location .state instances)
+            | _ => none
+
+/-- The rejections chapter 12's judgments give a source: each starting
+call's [WAIT-3], each atomic statement's [SHARE-2] and each shared object's
+type argument's [SHARE-1], in that order. -/
+def sourceRejections (prm : Params) (src : Source) (ty : SourceTyping) : List Rejection :=
+  (startingCallsOf prm src ty).filterMap startingCall ++
+    (atomicStmtsOf prm src ty).filterMap (atomicStatement ty.table) ++
+    (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
+
+end Kernel

@@ -1,0 +1,286 @@
+import Fixtures.Provisional
+
+/-!
+# Probes of the first concurrent case
+
+`Whitefoot/FirstCase.lean` states the first concurrent case,
+`tests/programs/bound_context_block_end.wf`, of one code, `firstCaseCode`.
+These guards run that code on the machine and check what the statements
+claim of it in one execution each: the literal tree is the judgment's; the
+starting call's row starts a context whose result goes to `pending`; the
+join WAIT-3 places sits after the root context's atomic statement and
+before the counted loop's update; the execution ends with status 0 after the
+events in their order; both schedules of `FirstCaseReachable` are reached;
+a code that differs only in joining before the root context's atomic
+statement stops with both contexts waiting; the views pass the first case
+and refuse the case whose callee does not wait; the arrivals `arrivalsOf`
+reads are the points each context passes through, as the construct table's
+rows give them; and the code that reads each position off the tree has the
+rows of the runner's memo-backed code. Two more programs show joins WAIT-3
+places elsewhere: two bound starting calls joined at the statement that
+names both, and a starting call in a value initializer's arm joined before
+the arm's delivery.
+-/
+
+namespace FirstCaseProbe
+
+open Kernel
+
+/-- The machines an execution passes through as `run` picks its steps, from
+`m`, at most `fuel` steps. -/
+def picked {C P : Type} [Code C P] (c : C) (env : Env) : Nat → Machine P → List (Machine P)
+  | 0, m => [m]
+  | n + 1, m =>
+    match m.ended with
+    | some _ => [m]
+    | none =>
+      match pick c env m with
+      | some m' => m :: picked c env n m'
+      | none => [m]
+
+/-- A point of a function. -/
+def sp (fn : String) (pos : List Nat) (phase : Nat := 0) : SourcePt := { fn, pos, phase }
+
+/-- The machines of the first case's execution. -/
+def firstMachines : List (Machine SourcePt) :=
+  picked firstCaseCode firstCaseEnv 2000 (Machine.start firstCaseCode)
+
+/-- The points at which a strand arrives in an execution, in order. -/
+def arrivedPoints (ms : List (Machine SourcePt)) (s : StrandId) : List SourcePt :=
+  ((arrivalSteps ms).filter (·.1.strand == s)).map (·.1.frame.point)
+
+/-- Whether `want` occurs in `xs` in order. -/
+def inOrder (xs want : List SourcePt) : Bool :=
+  match want with
+  | [] => true
+  | w :: ws =>
+    match xs.dropWhile (· != w) with
+    | _ :: rest => inOrder rest ws
+    | [] => false
+
+/-- The binding of the root context's starting call, in its first
+activation. -/
+def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1])
+
+-- The literal bytes are the lines', and the literal tree is the tree the
+-- model's judgment derives from them.
+#guard firstCaseBytes == linesBytes firstCaseLines
+#guard match judgeRecord .source firstCaseBytes with
+  | .derived t _ => Tree.same t firstCaseTree
+  | _ => false
+#guard match judgeRecord .source refusedCaseBytes with
+  | .derived t _ => Tree.same t refusedCaseTree
+  | _ => false
+
+-- The row of the starting call reads the moved handle, then starts a
+-- context at `wait_until_set`'s entry whose result goes to `pending`.
+#guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1]) ([], 0) with
+  | .consume _ k _ =>
+    match k (.owned (.handle ([], 0))) with
+    | .finish (.start entry args dest next) =>
+      entry == sp "wait_until_set" [0] && args.map (·.1) == ["cell"] && dest == some pendingPlace &&
+        next == sp "main" [1, 0, 2]
+    | _ => false
+  | _ => false
+
+-- The join WAIT-3 places for `pending` is the only join of the code: the
+-- end of the loop body, which the root context's atomic statement reaches
+-- when it completes, goes to the join point, and the join goes on to the
+-- loop's update.
+#guard (posInfo (firstCaseSource.fn? "main").get! [1, 0, 2]).map (·.next) ==
+  some (some (([1, 0, 1], 5), []))
+#guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1] 5) ([], 0) with
+  | .finish (.joinOne dest next) => dest == pendingPlace && next == sp "main" [1, 0, 1] 6
+  | _ => false
+#guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1] 6) ([], 0) with
+  | .finish (.scopeExit ends [] next) =>
+    ends == [Root.binding ([], 0) (binderName "pending" [1, 0, 1]), Root.binding ([], 0) (binderName "handle" [1, 0, 0])] &&
+      next == sp "main" [1] 3
+  | _ => false
+#guard inOrder (arrivedPoints firstMachines []) [sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
+  sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3]
+
+/-- Whether a row joins: its first step is a join. -/
+def joins : Row SourcePt → Bool
+  | .finish (.joinOne _ _) | .finish (.join _) => true
+  | _ => false
+
+#guard (firstCaseSource.fns.flatMap fun f => f.positions.flatMap fun p =>
+    (List.range 10).filterMap fun ph =>
+      if joins (Code.rowAt firstCaseCode (sp f.name p ph) ([], 0)) then some (sp f.name p ph) else none) ==
+  [sp "main" [1, 0, 1] 5]
+
+-- The execution ends with status 0, and its trace holds the start, the root
+-- context's atomic effect, the started context's, the end of one of its
+-- handles, the join, the shared object's end of life and the end, in order.
+#guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
+  | .ended h m => h == .owned (exitStatusValue 0) && eventsInOrder m.trace.toList firstCaseOrder
+  | _ => false
+
+/-- The object strand `s` is at an atomic statement on, if any. -/
+def atAtomic (m : Machine SourcePt) (s : StrandId) : Option ObjId :=
+  match m.strand? s with
+  | some st =>
+    match st.mode with
+    | .atomic o _ _ _ => some o
+    | _ => none
+  | none => none
+
+/-- Whether the state of `o` holds the `u64` `n`. -/
+def stateIs (m : Machine SourcePt) (o : ObjId) (n : Int) : Bool :=
+  match m.store.get? ⟨.state o, []⟩ with
+  | some (.owned (.int 64 false k)) => k == n
+  | _ => false
+
+-- Both schedules of `FirstCaseReachable` are machines of the execution: the
+-- started context at its atomic statement while the state is 0 and the root
+-- context is live, and while the state is 1 before its statement takes
+-- effect.
+#guard firstMachines.any fun m =>
+  match atAtomic m [0] with
+  | some o => stateIs m o 0 && (match m.strand? [] with
+    | some st => !st.completed
+    | none => false)
+  | none => false
+#guard firstMachines.any fun m =>
+  match atAtomic m [0] with
+  | some o => stateIs m o 1 && !(m.trace.toList.any (isAtomicEffectOf [0]))
+  | none => false
+
+/-- The first case's code with its join moved before the root context's
+atomic statement: the statement's point joins `pending` and then goes on to
+the statement's row, and the join point WAIT-3 places only goes on. -/
+structure EarlyJoin where
+
+instance : Code EarlyJoin SourcePt where
+  entry _ := Code.entry firstCaseCode
+  rowAt _ q act :=
+    if q == sp "main" [1, 0, 2] then
+      .finish (.joinOne (Place.binding act (binderName "pending" [1, 0, 1])) (sp "main" [1, 0, 2] 10))
+    else if q == sp "main" [1, 0, 2] 10 then Code.rowAt firstCaseCode (sp "main" [1, 0, 2]) act
+    else if q == sp "main" [1, 0, 1] 5 then .finish (.goto (sp "main" [1, 0, 1] 6))
+    else Code.rowAt firstCaseCode q act
+
+-- Joined before its write, the root context waits for the started context,
+-- which waits at its guard: the execution does not end.
+#guard match Kernel.run EarlyJoin.mk firstCaseEnv 2000 with
+  | .stopped stops m =>
+    m.ended.isNone && stops.any (fun (s, x) => s == [] && x == .waits (.join [0])) &&
+      stops.any fun (s, x) => s == [0] && (match x with
+        | .waits (.atomic _) => true
+        | _ => false)
+  | _ => false
+
+-- The views pass the first case and refuse the case whose callee does not
+-- wait by WAIT-3.
+#guard sourceRejections firstCaseParams firstCaseSource firstCaseTyping == []
+#guard (sourceRejections firstCaseParams refusedCaseSource firstCaseTyping).map (·.rule) == ["WAIT-3"]
+
+/-- The points the root context of the first case passes through, from the
+construct table's rows: its entry; the counted loop's preheader, header and
+body; the atomic statement's begin, its block, its end and its edge; the
+join and its edge; the update; the header's exit; the return and the point
+after the release of `cell`. -/
+def mainPoints : List SourcePt :=
+  [sp "main" [0], sp "main" [1], sp "main" [1] 2, sp "main" [1, 0, 0], sp "main" [1, 0, 1],
+   sp "main" [1, 0, 2], sp "main" [1, 0, 2, 0, 0], sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
+   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2, sp "main" [2],
+   sp "main" [2] 4]
+
+/-- The points the started context passes through: its entry, the atomic
+statement, its block, its end and its edge, the return and the point after
+the release of `cell`. -/
+def childPoints : List SourcePt :=
+  [sp "wait_until_set" [0], sp "wait_until_set" [0, 0, 0], sp "wait_until_set" [0] 7,
+   sp "wait_until_set" [0] 8, sp "wait_until_set" [1], sp "wait_until_set" [1] 4]
+
+-- The arrivals of the execution, from which `arrivalsOf` reads each
+-- arrival's point and store, are the points each context passes through,
+-- and a list with one of them dropped is not.
+#guard arrivedPoints firstMachines [] == mainPoints
+#guard arrivedPoints firstMachines [0] == childPoints
+#guard arrivedPoints firstMachines [] != mainPoints.eraseIdx 3
+
+/-- The control a row ends with, by its constructor, and the point it goes
+to. -/
+def controlText : Control SourcePt → String
+  | .goto n => s!"goto {reprStr n}"
+  | .call e _ _ r => s!"call {reprStr e} {reprStr r}"
+  | .ret _ => "ret"
+  | .start e _ _ n => s!"start {reprStr e} {reprStr n}"
+  | .join n => s!"join {reprStr n}"
+  | .joinOne _ n => s!"joinOne {reprStr n}"
+  | .overlap _ _ n => s!"overlap {reprStr n}"
+  | .create _ _ _ _ n => s!"create {reprStr n}"
+  | .share _ _ n => s!"share {reprStr n}"
+  | .close _ _ n => s!"close {reprStr n}"
+  | .scopeExit ends _ n => s!"scopeExit {reprStr ends} {reprStr n}"
+  | .atomicBegin _ _ n => s!"atomicBegin {reprStr n}"
+  | .atomicEnd n => s!"atomicEnd {reprStr n}"
+  | .host _ n => s!"host {reprStr n}"
+  | .hostNow _ n => s!"hostNow {reprStr n}"
+  | .input _ n => s!"input {reprStr n}"
+  | .endExecution _ => "endExecution"
+
+/-- Whether two rows begin alike: the same first step on the same place, or
+the same control to the same point. -/
+def sameShape : Row SourcePt → Row SourcePt → Bool
+  | .read p _, .read q _ => p == q
+  | .consume p _ u, .consume q _ v => p == q && u == v
+  | .write p _ _, .write q _ _ => p == q
+  | .claim p _ _, .claim q _ _ => p == q
+  | .outside a, .outside b => a == b
+  | .finish c, .finish d => controlText c == controlText d
+  | _, _ => false
+
+-- The code that reads each position off the tree has the rows of the
+-- runner's memo-backed code at every point of the first case.
+#guard firstCaseSource.fns.all fun f => f.positions.all fun p => (List.range 10).all fun ph =>
+  sameShape (Code.rowAt ({ source := firstCaseSource, params := firstCaseParams } : SourceCode) (sp f.name p ph) ([], 0))
+    (Code.rowAt firstCaseCode (sp f.name p ph) ([], 0))
+
+/-- The derivation tree of a program's text, read as a source. -/
+def sourceOf (text : String) : Option Source :=
+  match judgeRecord .source (bytesOf text) with
+  | .derived t _ => some (readSource t)
+  | _ => none
+
+/-- Two starting calls bound in one block, both named by the statement after
+them. -/
+def twoStarts : String :=
+  "fn give_back(x: u8) -> result: u8 pure waits {\n  return x;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "  let a = spawn give_back(x: 1_u8);\n  let b = spawn give_back(x: 2_u8);\n" ++
+  "  let c = a +wrap b;\n  return std::process::exit_status(code: c);\n}\n"
+
+-- Both start before the first join, both are joined at the statement that
+-- names them, and each writes its binding: the status is 1 + 2.
+#guard match sourceOf twoStarts with
+  | some src =>
+    match Kernel.run (Fixture.codeOf src) {} 2000 with
+    | .ended h m =>
+      Fixture.statusOf h == some 3 &&
+        eventsInOrder m.trace.toList [fun e => e.kind == .start [0], fun e => e.kind == .start [1],
+          fun e => e.kind == .join [0], fun e => e.kind == .join [1]]
+    | _ => false
+  | none => false
+
+/-- A starting call bound in a value initializer's arm, whose next statement
+delivers. -/
+def startInArm : String :=
+  "fn give_back(x: u8) -> result: u8 pure waits {\n  return x;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "  let r = if 1_u8 == 1_u8 {\n    let a = spawn give_back(x: 4_u8);\n    give 5_u8;\n" ++
+  "  } else {\n    give 6_u8;\n  }\n  return std::process::exit_status(code: r);\n}\n"
+
+-- The delivery leaves the arm, so the join comes before it.
+#guard match sourceOf startInArm with
+  | some src =>
+    let ms := picked (Fixture.codeOf src) {} 2000 (Machine.start (Fixture.codeOf src))
+    (match ms.getLast? with
+      | some m => m.ended.bind Fixture.statusOf == some 5
+      | none => false) &&
+      inOrder (arrivedPoints ms []) [sp "main" [0, 0, 0] 5, sp "main" [0, 0, 0] 6, sp "main" [0, 0, 1]]
+  | none => false
+
+end FirstCaseProbe
