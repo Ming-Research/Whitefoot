@@ -859,10 +859,24 @@ private theorem fixedLawful : LawfulCells (table false) := by
   · intro _ _
     rfl
   · intro t ht
-    refine ⟨rfl, extentBound false t ht, ?_⟩
-    intro v v' j s w h i
-    change extent false v i = extent false v' i
-    simp [extent, boundary, totalKept h]
+    refine ⟨rfl, extentBound false t ht, ?_, ?_⟩
+    · intro v v' j s w h i
+      change extent false v i = extent false v' i
+      simp [extent, boundary, totalKept h]
+    · intro v i j a b a' b' lt hi hj
+      change extent false v i = some (a, b) at hi
+      change extent false v j = some (a', b') at hj
+      by_cases hn : storedTotal v = some 2
+      · cases j with
+        | zero => omega
+        | succ j =>
+          cases j with
+          | zero =>
+            have : i = 0 := by omega
+            simp [extent, hn, this] at hi hj
+            omega
+          | succ => simp [extent, hn] at hj
+      · simp [extent, hn] at hi
   · intro _ _
     rfl
 

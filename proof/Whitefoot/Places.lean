@@ -484,6 +484,28 @@ def depthsUnknown : SRoot → SRoot → Bool
   | .refParam _, _ | _, .refParam _ => true
   | _, _ => false
 
+/-- Extra machine path components below a captured target. A slot is under
+the slots part. Within already selected elements only an index or a range
+can step, and neither descends. A referent can change roots. -/
+def suffixDepth : Bool → List (StepR Ty) → Option Nat
+  | _, [] => some 0
+  | _, .deref :: _ => none
+  | true, .index _ _ :: ss => suffixDepth false ss
+  | true, .range _ _ _ :: ss => suffixDepth true ss
+  | true, _ :: _ => none
+  | false, s :: ss => (suffixDepth s.selectsElems ss).map ((if s.isSlot then 2 else 1) + ·)
+
+/-- The target of two covers may be one place or captured elements.
+Exclude ancestry by depth only if the logical levels and both possible
+machine depths exclude it. A remaining referent step leaves depth unknown. -/
+def suffixMayReach (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) : Bool :=
+  let atStart (elems : Bool) :=
+    match suffixDepth elems s, suffixDepth elems t with
+    | some m, some n => cmp m n
+    | _, _ => false
+  cmp (levelsOf s) (levelsOf t) || s.contains .deref || t.contains .deref ||
+    atStart false || atStart true
+
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
 [REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
 is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
@@ -499,7 +521,7 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (levelsOf s < levelsOf s') &&
+      suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | w, t => judgeLoc tc pr w t != .disjoint
@@ -514,7 +536,7 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
         judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (levelsOf s ≤ levelsOf s') &&
+      suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | c, t => judgeLoc tc pr c t != .disjoint

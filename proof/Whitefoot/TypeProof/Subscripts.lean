@@ -101,4 +101,49 @@ theorem extentBounds : ExtentBounds := by
         exact ⟨n, rfl, h1, by omega⟩
       · cases h'
 
+/-- Removing the first length shifts all later boundaries by the same
+amount, including the boundaries of empty segments. -/
+theorem L3.extent_ordered :
+    ∀ (ns : List Nat) (i j a b a' b' : Nat), i < j →
+      L3.extent ns i = some (a, b) → L3.extent ns j = some (a', b') → b ≤ a'
+  | [], _, _, _, _, _, _, _, hi, _ => by cases hi
+  | _ :: _, _, 0, _, _, _, _, lt, _, _ => by omega
+  | n :: ns, i, j + 1, a, b, a', b', lt, hi, hj => by
+    rw [L3.extent] at hj
+    obtain ⟨⟨c, d⟩, hj, eq⟩ := Option.map_eq_some_iff.mp hj
+    simp only [Prod.mk.injEq] at eq
+    cases i with
+    | zero =>
+      simp only [L3.extent, Option.some.injEq, Prod.mk.injEq] at hi
+      omega
+    | succ i =>
+      rw [L3.extent] at hi
+      obtain ⟨⟨u, v⟩, hi, eq'⟩ := Option.map_eq_some_iff.mp hi
+      simp only [Prod.mk.injEq] at eq'
+      have := L3.extent_ordered ns i j u v c d (by omega) hi hj
+      omega
+
+/-- Both indices read the same metadata and the same element total. -/
+theorem L3.checkedExtent_ordered (lengths : Owned → Option (List Nat)) :
+    OrderedExtents (L3.checkedExtent lengths) := by
+  intro v i j a b a' b' lt hi hj
+  cases hs : lengths (L3.segmentMetadata v) with
+  | none => simp [L3.checkedExtent, hs] at hi
+  | some ns =>
+    cases ht : storedTotal v with
+    | none => simp [L3.checkedExtent, hs, ht] at hi
+    | some n =>
+      by_cases eq : ns.sum = n
+      · simp [L3.checkedExtent, hs, ht, eq] at hi hj
+        exact L3.extent_ordered ns i j a b a' b' lt hi hj
+      · simp [L3.checkedExtent, hs, ht, eq] at hi
+
+theorem L3.rowCells_ordered (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
+    (rest : TypeCells Ty) (t : Ty) : OrderedExtents ((L3.rowCells inv page lengths rest).segmentExtent t) :=
+  L3.checkedExtent_ordered lengths
+
+theorem L3.actualCells_ordered (inv : Inventory) (lengths : Owned → Option (List Nat)) (t : Ty) :
+    OrderedExtents ((L3.actualCells inv lengths).segmentExtent t) :=
+  L3.checkedExtent_ordered lengths
+
 end Kernel
