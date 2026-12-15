@@ -13,7 +13,7 @@ admits; the parts of a realized step (`stepRealizes_ok`); the step clause
 `RealizesProgram` gives at a running frame (`realizes_at`, `joins_at`); and
 the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
-run of a program that starts and joins no strand reaches has one strand, in
+run of a sequential program reaches has one strand, in
 the mode that runs rows, each of whose frames is at a point of a node
 (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
 every strand of any realized run, `reached_strands`). The start's store holds only
@@ -96,11 +96,15 @@ def Control.realizable : Control P → Bool
   | .create .shared .. => true
   | _ => false
 
-/-- Whether a control starts or joins a strand [WAIT-3]. -/
+/-- Whether a control starts or joins a strand [WAIT-3], shares an object's
+handle [EXEC-2], or begins or completes an atomic statement [SHARE-3]. -/
 def Control.concurrent : Control P → Bool
   | .start .. => true
   | .join _ => true
   | .joinOne .. => true
+  | .share .. => true
+  | .atomicBegin .. => true
+  | .atomicEnd _ => true
   | _ => false
 
 end
@@ -141,7 +145,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     exact ⟨c, st0, node, rfl, h.1, h.2⟩
 
 /-- A defined step that realizes its node ends with a control a realized step
-ends with, or one that starts or joins a strand. -/
+ends with, or a concurrent one (`Control.concurrent`). -/
 theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
@@ -164,7 +168,7 @@ theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = 
       simp [h]
     | cons y ys => exact List.mem_cons_of_mem x (ih h)
 
-/-- No node of a program that starts and joins no strand holds an event that
+/-- No node of a sequential program holds an event that
 does. -/
 theorem Program.sequential_node {prog : Program Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
     (hseq : prog.sequential = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
@@ -180,8 +184,22 @@ theorem Program.sequential_node {prog : Program Ty} {fn j : Nat} {b : Body Ty} {
     rw [hany] at h2
     cases h2
 
-/-- A control `controlMatches` admits that starts or joins a strand ends a
-node whose last event does. -/
+/-- No event of a program that runs no concurrent event is one. -/
+theorem Program.sequential_mem {prog : Program Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+    (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
+    e.concurrent = false := by
+  unfold Program.sequential at hseq
+  have h1 := List.all_eq_true.mp hseq b hb
+  have h2 := List.all_eq_true.mp h1 node hn
+  cases hc : e.concurrent with
+  | false => rfl
+  | true =>
+    have hany : node.evs.any Ev.concurrent = true := List.any_eq_true.mpr ⟨e, he, hc⟩
+    rw [hany] at h2
+    cases h2
+
+/-- A concurrent control `controlMatches` admits ends a node whose last
+event is concurrent. -/
 theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
@@ -485,6 +503,21 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+
+/-- A record an atomic statement's begin accounts for writes the statement's
+binding of the step's activation, at a node whose last event begins it. -/
+theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
+    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
+    ∃ x q g, evs.getLast? = some (.atomicBegin x q g) ∧ r = .binding act x := by
+  unfold atomicBindMatches at h
+  cases hl : evs.getLast? with
+  | none => simp [hl] at h
+  | some e =>
+    cases e
+    case atomicBegin x q g =>
+      simp only [hl, Bool.and_eq_true, beq_iff_eq] at h
+      exact ⟨x, q, g, rfl, h.1.1⟩
+    all_goals simp [hl] at h
 
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/

@@ -49,13 +49,16 @@ variable {Ty : Type} [DecidableEq Ty]
 -- spec REF-2 cea591d5ef173726
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
-distinct, and an unknown tail proves no absence of a destructive prefix. -/
+distinct, and an unknown tail proves no absence of a destructive prefix. A
+location rooted at an object's state is rooted at the atomic statement's
+binding that names the state, whose root leaves scope with it [SHARE-2]. -/
 def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
   properPrefix := mayProperPrefix c.tc c.proves
   prefixOrSelf := mayPrefixOrSelf c.tc c.proves
   rootIs l x :=
     match l.root with
     | .binding y => y == x
+    | .state y => y == x
     | _ => false
 
 -- spec REF-1 f7daa95bdb8910ec
@@ -495,7 +498,15 @@ argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
 starting call's arguments are moved or copied into the call, as a call's
 owned arguments are, and its binding stays dead until its join, which writes
-it whole: the binding holds the call's result from the join on [WAIT-3]. -/
+it whole: the binding holds the call's result from the join on [WAIT-3]. A
+further handle reads the handle it shares and writes its binding whole
+[EXEC-2]. An atomic statement reads its handle once, as it begins, and binds
+its binding to a reference to the whole state, a root of its own that the
+handle forms no path to, so nothing the block does with the handle's place
+reaches it; its guard reads through that binding [SHARE-2]. Its completion
+ends every reference rooted at the state, the binding's included: the
+statement's exclusive access ends there [SHARE-3], and the object may end its
+life with it, where the statement was the last of its handles [EXEC-2]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -556,6 +567,12 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
   | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
+  | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .atomicBegin x h g =>
+    let st' := st.bindRef x [.path ⟨.state x, []⟩]
+    (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
+  | .atomicEnd x =>
+    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
 
 /-! ## The pass over a body -/
 
@@ -780,7 +797,9 @@ def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bod
 def Src.places (s : Src Ty) : List (RPlace Ty) :=
   s.leaves.filterMap fun | .use p _ => some p | .lit _ => none
 
-/-- The places an event names, including those used to compute its values. -/
+/-- The places an event names, including those used to compute its values,
+each judged in the state before the event: an atomic statement's handle, and
+not its guard's places, which read through the binding it makes. -/
 def Ev.places : Ev Ty → List (RPlace Ty)
   | .init _ s | .share _ s _ => s.places
   | .assign p s => p :: s.places
@@ -798,16 +817,19 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
+  | .handle _ h | .atomicBegin _ h _ => [h]
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can
 have besides those of the variables it reads through, and the most steps by
 which a location it binds is longer than the longest the state held. Only a
-formation, a range formation and an arm through a reference bind one. -/
+formation, a range formation, an arm through a reference and an atomic
+statement's begin, which binds its binding to the state's root, bind one. -/
 def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRef r p => ([r], [p.root], p.steps.length)
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
+  | .atomicBegin x _ _ => ([x], [.state x], 0)
   | _ => ([], [], 0)
 
 -- spec REF-1 5a0bc9d191aa9ec4

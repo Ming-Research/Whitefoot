@@ -48,7 +48,10 @@ word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
-selection goes over it, where its `pageSize` is positive. -/
+selection goes over it, where its `pageSize` is positive. `state` is the
+state type of a shared object a handle of the type names, and `none` for a
+type that names no shared object [SHARE-1]: the type of the place an atomic
+statement's binding names [SHARE-2]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   drop : Ty → Bool
@@ -65,6 +68,7 @@ structure TypeCells (Ty : Type) where
   primitive : Ty → Bool
   releaseAction : Ty → Bool
   word : Ty
+  state : Ty → Option Ty := fun _ => none
 
 -- spec WIN-1 a625e3ddc04d3723
 /-- The model's layout of a storage value: `len` is a runtime number stored

@@ -1049,7 +1049,7 @@ def argumentAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) :=
   let inspect := fun (s : Store) =>
     [heldTargets s (.binding g.act (tempName "arg" 2)) == [slot],
      holdsFitExcept cells s "u64" slot [], temporariesFit cells s b g.act [],
-     typedAt cells s types "u64" slot, entriesTyped cells s types b g.act]
+     typedAt cells s (types s) "u64" slot, entriesTyped cells s (types s) b g.act]
   return (inspect m.store, inspect store)
 
 def handedOff := waitingArgument .afterTransfer (empty 1)
@@ -1625,7 +1625,7 @@ def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
 
 The terminal proof must fit the composition using just the frame, row,
 scope and counting obligations, with no extra assumption about the final store,
-for a program that starts and joins no strand (`Program.sequential`). -/
+for a sequential program (`Program.sequential`). -/
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
