@@ -258,7 +258,9 @@ def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=
 /-- Every handle to a member of this set is local to `y` or stored in
 another object in the set [EXEC-2, OWN-1, WAIT-3]. Check closure itself
 so that a proof using this fact need not reason about the traversal.
-An atomic statement counts from its beginning, including the guard. -/
+An atomic statement counts from its beginning, including the guard. The
+status of an execution the host terminated is the host's [HOST-2] and holds
+no handle of the program, as `handlesHeld` counts it. -/
 def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List ObjId) : Bool :=
   os.all fun o =>
     y.isPrefixOf o.1 &&
@@ -269,7 +271,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    !(m.ended.any fun h => h.handleList.contains o)
+    (m.endedByHost || !(m.ended.any fun h => h.handleList.contains o))
 
 /-- A callee can decide a fresh cell without a cell in its signature.
 The creating origin alone does not confine a handle in shared state:
