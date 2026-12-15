@@ -467,6 +467,9 @@ def Lowered.rowAt (L : Lowered) (pt : Pt) (act : ActId) : Row Pt :=
 instance : Code Lowered Pt where
   entry _ := (0, 0)
   rowAt L pt act := L.rowAt pt act
+  consts L := L.consts
+  consts_static L := L.consts_static
+  consts_names L := L.consts_names
 
 /-! ## Runs and their checks -/
 
