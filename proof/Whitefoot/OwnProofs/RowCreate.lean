@@ -414,7 +414,7 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P}
     (top : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames) b f.act [] [] out = true)
     (rest : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) : R.AllAgree m' := by
   obtain ⟨_, record, here, only⟩ := create_after fromStep hp hm hfr res
-  obtain ⟨reached, agree, hs, step⟩ := fromStep
+  obtain ⟨reached, agree, hs, step, _⟩ := fromStep
   obtain ⟨real, _, reach, _⟩ := reached
   refine ⟨record.trans agree.1, ?_⟩
   intro ended t y hy
@@ -2021,11 +2021,11 @@ open Creation in
 /-- A shared creation keeps the running frame after both writes. The row
 and the waiting frames enter through their own obligations, and the bound
 on object identities through the reachable machine's well-formedness. -/
-theorem createStepAgrees_of_obligations (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
+theorem createStepAgrees_of_obligations (row : RowEventsAgreeShared) (suspended : SuspendedFramesAgree)
     (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed) : CreateStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store es w x d n hf hp hm hfr res
   have real := hf.1.1
-  obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2
+  obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2.1
   have hend := (stepStrand_next_shape hss).1
   have run : RunningFrame R.code R.env m s st f :=
     ⟨hf.1.2.2.1, hend, hf.2.2.1, hp, hm, callers, hfr⟩
@@ -2058,7 +2058,7 @@ theorem createStepAgrees_of_obligations (row : RowEventsAgree) (suspended : Susp
   subst b'
   subst a'
   have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
-    (ordinary form last) state out hag res
+    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2 run point state) res
   obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) real point hb hn form last state out
   rw [← hfr] at dest
   have outside : passedRefsOutside store f.act = true := by

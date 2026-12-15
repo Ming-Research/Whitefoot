@@ -3,30 +3,33 @@ import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
 
 /-!
-# What a target identity stands for in a frame (part L4, block D's part 5c, #1140)
+# What a target identity stands for in a frame (part L4, block D's part 5c)
 
 A loop head describes a rebound reference variable by a cover with a target
 identity of the head and the variable [REF-1], and two locations of one
 identity are compared by their suffixes alone (`mayProperPrefix`, `judgeLoc`).
 The frame invariant says of a cover only that the reference lies under its
-anchor (`locSelects`), so it relates no two reference variables. This file
-runs the candidate fact that does over the fixtures, before any proof: each
-activation has, for each target identity, the selection the identity's
-reference variable held when the activation last arrived at the identity's
-head (`Tgts`, kept beside the run as the proof would keep it), and every
-reference variable the analysis holds valid has a location that selects its
-reference (`locHolds`) and, where the location is a cover, whose suffix steps
-from that selection give exactly the reference (`readsBelow`).
+anchor (`locSelects`). The model's second invariant says what the suffixes
+are read from (`targetsShared`, `Realized.AllShare` in
+`Whitefoot/OwnProofs/Interface.lean`): each activation has, for each target
+identity, the selection the identity's reference variable held when the
+activation last arrived at the identity's head (`Tgts`, kept beside the run as
+the proof keeps it, `arriveAt`), and every reference variable the analysis
+holds valid has a location that selects its reference (`locHolds`) and, where
+the location is a cover, whose suffix steps from that selection, each bounded,
+give exactly the reference (`Loc.readsBelow`).
 
-It checks three things. The static fact the head's case rests on: a state at
-node `j` holds only identities of heads at or before `j`, and on entry to a
-head the head's own identities are held by their own variables with no suffix
-(`identityFaults`). The candidate fact at every frame of every machine of the
-accepted runs and of programs that carry a reference around a loop
-(`targetFindings`). And an instance of `RowInvalidationSound` the fact does
-not exclude: a subscript past the length of a ring, written or formed through
-a cover (`ringPastLen`, `ringFormedPastLen`), whose bound `Loc.boundedAt` does
-not read because it lies in the cover's suffix.
+This file checks, over the accepted runs and programs that carry a reference
+around a loop: the static fact the head's case rests on (`identityFaults`,
+`TargetIdentitiesOwn`); the invariant at every frame of every machine
+(`targetFindings`); and three of the statements part 5c's later parts prove,
+at the steps a run takes: an edge keeps the invariant (`EdgeKeepsSharing`), a
+row keeps the running frame's map (`RowKeepsSharing`), and where the judgment
+keeps a valid reference variable from a written place's locations, the place
+is no proper prefix of what the variable selects (`SharedTargetsApart`). It
+also checks that the realization asks the bound of every written step of an
+access and a formation (`ringPastLen`, `ringFormedPastLen`), and that the
+check of the invariant fails where the map is not taken anew at a head.
 `research/investigations/spec-redesign/LEAN-L4.md` records what the runs gave.
 -/
 
@@ -34,7 +37,7 @@ namespace OwnTargets
 
 open Kernel OwnFixture OwnCounter
 
-/-! ## The candidate fact -/
+/-! ## The invariant -/
 
 /-- What each target identity of each activation stands for: the selection
 its reference variable held when the activation last arrived at its head. -/
@@ -45,59 +48,12 @@ has arrived at its head. -/
 def tgtOf (G : Tgts) (act : ActId) (t : Nat × String) : Option Sel :=
   (G.find? fun e => e.1 == (act, t)).map fun e => e.2
 
-/-- What steps select from a selection, in a store. -/
-def stepsBelow (tc : TypeCells T) (val : Valuation) (st : Store) (sel : Sel) (s : List (StepR T)) : Option Sel :=
-  s.foldl (fun acc x => acc.bind fun y => selStep tc val st y x) (some sel)
-
-/-- The `len` of the storage or the range a selection is. -/
-def selLen (st : Store) : Sel → Option Nat
-  | .one q => wordAt st q Layout.len
-  | .elems _ es => some es.length
-
-/-- Whether a subscript is below, and a range's end at most, the `len` of the
-selection it steps from. -/
-def stepBounded (val : Valuation) (st : Store) (sel : Sel) : StepR T → Bool
-  | .index _ i => (selLen st sel).any fun n => decide (val i < n)
-  | .range _ _ hi => (selLen st sel).any fun n => decide (val hi ≤ n)
-  | _ => true
-
-/-- Whether each step from a selection is bounded (`stepBounded`) and selects
-something. -/
-def boundedFrom (tc : TypeCells T) (val : Valuation) (st : Store) : Sel → List (StepR T) → Bool
-  | _, [] => true
-  | sel, x :: rest =>
-    stepBounded val st sel x &&
-      match selStep tc val st sel x with
-      | some y => boundedFrom tc val st y rest
-      | none => false
-
-/-- Whether a location of a reference `held` reads below its target: a path
-does, and a cover does where its suffix steps from what its target identity
-stands for give exactly the reference. -/
-def readsBelow (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G : Tgts) (l : Loc T)
-    (held : Held) : Bool :=
-  match l with
-  | .path _ => true
-  | .cover _ t suf =>
-    match tgtOf G act t with
-    | some sel =>
-      match stepsBelow tc val st sel suf with
-      | some s => held.selects s
-      | none => false
-    | none => false
-
-/-- Whether a cover's suffix steps from its target are bounded (`boundedFrom`). -/
-def suffixBounded (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G : Tgts) (l : Loc T) : Bool :=
-  match l with
-  | .path _ => true
-  | .cover _ t suf =>
-    match tgtOf G act t with
-    | some sel => boundedFrom tc val st sel suf
-    | none => false
+/-- The map of an activation's target identities (`TargetMap`). -/
+def mapOf (G : Tgts) (act : ActId) : TargetMap := tgtOf G act
 
 /-- A reference variable a state holds valid, at a frame: the reference it
 holds, the places it selects, its locations that select it (`locHolds`), and
-those among them that read below their target (`readsBelow`). -/
+those among them that read below their target (`Loc.readsBelow`). -/
 structure HolderAt where
   name : String
   held : Held
@@ -106,7 +62,7 @@ structure HolderAt where
   strong : List (Loc T)
 
 /-- The reference variables state `a` holds valid, at a frame. -/
-def holdersAt (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G : Tgts) (a : AState T) :
+def holdersAt (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G : TargetMap) (a : AState T) :
     List HolderAt :=
   a.holders.filterMap fun h =>
     if h.invalid.isSome then none else
@@ -115,7 +71,7 @@ def holdersAt (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (G
       match held.targets with
       | some ts =>
         let weak := h.targets.filter fun l => locHolds tc val st act l ts held.base
-        some ⟨h.name, held, ts, weak, weak.filter fun l => readsBelow tc val st act G l held⟩
+        some ⟨h.name, held, ts, weak, weak.filter fun l => l.readsBelow tc val st G held⟩
       | none => none
     | none => none
 
@@ -145,46 +101,49 @@ def pairAt (tc : TypeCells T) (pr : Query T → Bool) (g h : HolderAt) : Bool ×
     | _, _ => false
   (same, bad)
 
-/-- What the candidate fact gives at a frame, each a finding of a kind:
-`TargetsShared`, a valid reference variable with a location that selects its
-reference and none that reads below its target; `pointwise`, one with a
-location that selects its reference and does not read below its target,
-beside one that does; `suffixBounds`, one whose locations that read below a
-target all have a suffix step past a length; `SuffixPrefix`, two of one
-target identity the judgment keeps apart whose places are not; and two
-counts, `cover` for a variable that reads below a target identity and `pair`
-for two of one identity. -/
+/-- What the invariant gives at a frame, each a finding of a kind:
+`TargetsShared`, a valid reference variable the model's `targetsShared` does
+not hold of under the frame's map; `pointwise`, one with a location that
+selects its reference and does not read below its target, beside one that
+does; `SuffixPrefix`, two of one target identity the judgment keeps apart
+whose places are not; and two counts, `cover` for a variable that reads below
+a target identity and `pair` for two of one identity. -/
 def frameTargets (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt) (g : Frame Pt) :
     List Finding :=
   match stateIn tc L g.point with
   | none => []
   | some a =>
     let val := valOf vals g.act
+    let gm := mapOf G g.act
     let here := s!"function {g.point.1} node {g.point.2}"
-    let hs := holdersAt tc val m.store g.act G a
+    let hs := holdersAt tc val m.store g.act gm a
     let pr := L.pr g.point.1 g.point.2
+    let shared : List Finding := a.holders.filterMap fun h =>
+      if targetsShared tc val m.store g.act gm { a with holders := [h] } then none
+      else some ("TargetsShared", s!"{here}: {h.name}")
     let single : List Finding := hs.flatMap fun h =>
-      (if !h.weak.isEmpty && h.strong.isEmpty then [("TargetsShared", s!"{here}: {h.name}")] else []) ++
       (if !h.strong.isEmpty && h.strong.length != h.weak.length then [("pointwise", s!"{here}: {h.name}")]
         else []) ++
-      (if !h.strong.isEmpty && !(h.strong.any fun l => suffixBounded tc val m.store g.act G l) then
-        [("suffixBounds", s!"{here}: {h.name}")] else []) ++
       (if h.strong.any isCover then [("cover", s!"{here}: {h.name}")] else [])
     let pairs : List Finding := hs.flatMap fun g1 => hs.flatMap fun g2 =>
       if g1.name == g2.name then [] else
       let (same, bad) := pairAt tc pr g1 g2
       (if same then [("pair", s!"{here}: {g1.name}, {g2.name}")] else []) ++
       (if bad then [("SuffixPrefix", s!"{here}: {g1.name} above {g2.name}")] else [])
-    single ++ pairs
+    shared ++ single ++ pairs
 
 /-- The identities of a frame that arrives at a loop head take what their
-reference variables hold in the store it arrives with. -/
-def arriveAt (tc : TypeCells T) (L : Lowered) (st : Store) (G : Tgts) (g : Frame Pt) : Tgts :=
+reference variables hold in the store it arrives with. With `renew` false an
+identity the map already has keeps what it stood for: the check of the
+invariant must then fail where a variable is rebound around a loop. -/
+def arriveAt (tc : TypeCells T) (L : Lowered) (st : Store) (G : Tgts) (g : Frame Pt) (renew : Bool := true) :
+    Tgts :=
   match L.prog[g.point.1]?, stateIn tc L g.point with
   | some b, some a =>
     if (heads b).contains g.point.2 then
       a.holders.foldl (fun acc h =>
         let key : ActId × (Nat × String) := (g.act, (g.point.2, h.name))
+        if !renew && acc.any (fun e => e.1 == key) then acc else
         let rest := acc.filter fun e => e.1 != key
         match (st.root? (.binding g.act h.name)).bind Held.sel? with
         | some sel => (key, sel) :: rest
@@ -192,17 +151,137 @@ def arriveAt (tc : TypeCells T) (L : Lowered) (st : Store) (G : Tgts) (g : Frame
     else G
   | _, _ => G
 
+/-! ## The statements at the steps a run takes -/
+
+/-- Each frame of a strand with the places its agreement leaves out: the
+running frame those whose releases the strand owes, and each frame waiting on
+a call those the frames above it write on their return. -/
+def framesWithHoles (st : Strand Pt) : List (Frame Pt × List Place × List Place) :=
+  match st.frames with
+  | [] => []
+  | f :: rest =>
+    (f, [], pendingPlaces st.pending) ::
+      (rest.foldl (fun (acc : List (Frame Pt × List Place × List Place) × List Place × Frame Pt) g =>
+        let holes := acc.2.1 ++ acc.2.2.dest.toList
+        (acc.1 ++ [(g, holes, [])], holes, g)) ([], [], f)).1
+
+/-- `EdgeKeepsSharing` at the edges a step takes: for the frame of each strand
+that takes a row step at `m` and is at machine `m'` at a node an edge of its
+node reaches, where it agrees with the state after its node in `m'`'s store
+and reads below its identities under the map before it arrived (`G`), it
+reads below them under the map after (`G'`) with the state on entry to the
+node reached. -/
+def edgeSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G G' : Tgts) (m m' : Machine Pt) :
+    List Finding :=
+  m.strands.flatMap fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      if st.completed then [] else
+      m'.strands.flatMap fun st' =>
+        (framesWithHoles st').filterMap fun (g, holes, releasing) =>
+          if g.act != f.act || g.point.1 != f.point.1 then none else
+          let (fn, j) := f.point
+          let k := g.point.2
+          match L.prog[fn]? with
+          | none => none
+          | some b =>
+            match b.nodes[j]? with
+            | none => none
+            | some node =>
+              if !(node.succ.contains k || node.back == some k) then none else
+              let an := analyzeBody tc (L.pr fn) b
+              match (an.pass.outs[j]?).bind id, (an.pass.ins[k]?).bind id with
+              | some o, some a =>
+                let val := valOf vals g.act
+                let rt := stackRootTy L.prog (fun p => some p) st'.frames
+                if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
+                    targetsShared tc val m'.store g.act (mapOf G g.act) o &&
+                    !targetsShared tc val m'.store g.act (mapOf G' g.act) a then
+                  some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
+                else none
+              | _, _ => none
+    | _, _, _ => []
+
+/-- The locations of each place a node's events write or read through a
+reference variable (`holderOf`), and of each reference argument of a call or
+an update, each judged in the state its predecessors leave. -/
+def writtenGroups (c : Ctx T) (a : AState T) (evs : List (Ev T)) : List (List (Loc T)) :=
+  (evs.foldl (fun (acc : AState T × Nat × List (List (Loc T))) e =>
+    let (st, k, out) := acc
+    let through : List (List (Loc T)) := (evAccesses c st k e).filterMap fun sa =>
+      match sa.place with
+      | some p => if (holderOf c p).isSome then some sa.locs else none
+      | none => none
+    let args : List (List (Loc T)) :=
+      match e with
+      | .call _ args .. | .update _ _ args _ =>
+        args.filterMap (fun
+          | .ref q => some (resolve st q)
+          | .own _ => none)
+      | _ => []
+    ((evStep c st e).1, k + 1, out ++ through ++ args)) (a, 0, [])).2.2
+
+/-- The checks of a row step of frame `f` of strand `st` at machine `m` that
+realizes its node and agrees with the state on entry, under the map `G`:
+`RowKeepsSharing`, where the frame reads below its identities on entry and
+the state after its node does not in the store the row leaves; and
+`SharedTargetsApart`, at each place the node writes or reads through a
+reference variable and each reference argument it passes (`writtenGroups`),
+where the judgment keeps a valid reference variable from every location of
+the place and the place, as a location of it reads to it (`Loc.readsTo`), is
+a proper prefix of a place the variable selects or covers its range base. -/
+def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) : List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]?, nodeAt? tc L.prog L.pr fn j with
+  | some b, some (c, a, node) =>
+    let val := valOf vals f.act
+    let gm := mapOf G f.act
+    let here := s!"function {fn} node {j}"
+    let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
+    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) res
+    let rt := stackRootTy L.prog (fun p => some p) st.frames
+    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store f.act gm a)
+    then [] else
+    let kept : List Finding :=
+      match res, ((analyzeBody tc (L.pr fn) b).pass.outs[j]?).bind id with
+      | .ok store _ _, some o =>
+        if node.transfers || targetsShared tc val store f.act gm o then [] else [("RowKeepsSharing", here)]
+      | _, _ => []
+    let pr := L.pr fn j
+    let apart : List Finding := (writtenGroups c a node.evs).flatMap fun ws =>
+      (ws.filterMap fun lw => lw.readsTo tc val m.store f.act gm).flatMap fun sel =>
+        a.holders.filterMap fun h =>
+          if h.invalid.isSome then none else
+          match m.store.root? (.binding f.act h.name) with
+          | some held =>
+            match held.targets with
+            | some ts =>
+              if (ws.all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
+                  !(sel.places.all fun w =>
+                    (ts.all fun q => !machineRel.properPrefix w q) && held.base.all fun cb => !w.covers cb)
+              then some ("SharedTargetsApart", s!"{here}: {h.name}") else none
+            | none => none
+          | none => none
+    kept ++ apart
+  | _, _ => []
+
 /-- The findings of `frameTargets` at every frame of every machine of a run,
-the identities kept beside it: a frame arrives at a node when its strand
-takes a row step, at the node the step leaves it at, and when its activation
-begins. -/
-def targetsFrom (tc : TypeCells T) (L : Lowered) :
+the identities kept beside it, and of the statements at the steps it takes
+(`rowSharing` at each row step, `edgeSharing` at each edge): a frame arrives
+at a node when its strand takes a row step, at the node the step leaves it
+at, and when its activation begins. -/
+def targetsFrom (tc : TypeCells T) (L : Lowered) (renew : Bool) :
     Nat → Machine Pt → Vals → Tgts → List Finding → List Finding
   | 0, _, _, _, acc => acc
   | n + 1, m, vals, G, acc =>
     if m.ended.isSome then acc else
     let now := stepVals L m vals
-    let acc := acc ++ m.strands.flatMap fun st => st.frames.flatMap fun g => frameTargets tc L now G m g
+    let rows : List Finding := m.strands.flatMap fun st =>
+      match st.mode, st.pending, st.frames with
+      | .run, [], f :: _ => if st.completed then [] else rowSharing tc L now G m st f
+      | _, _, _ => []
+    let acc := acc ++ m.strands.flatMap (fun st => st.frames.flatMap fun g => frameTargets tc L now G m g) ++ rows
     match pick L {} m with
     | none => acc
     | some m' =>
@@ -212,28 +291,35 @@ def targetsFrom (tc : TypeCells T) (L : Lowered) :
         | _, _, _ => none
       let old : List ActId := m.strands.flatMap fun st => st.frames.map fun f => f.act
       let G' := m'.strands.foldl (fun acc st => st.frames.foldl (fun acc g =>
-        if moved.contains g.act || !old.contains g.act then arriveAt tc L m'.store acc g else acc) acc) G
-      targetsFrom tc L n m' now G' acc
+        if moved.contains g.act || !old.contains g.act then arriveAt tc L m'.store acc g renew else acc) acc) G
+      let edges := if m'.ended.isSome then [] else edgeSharing tc L (stepVals L m' now) G G' m m'
+      targetsFrom tc L renew n m' now G' (acc ++ edges)
 
 /-- The identities at a run's start. -/
 def startTgts (tc : TypeCells T) (L : Lowered) : Tgts :=
   let m : Machine Pt := Machine.start L
   m.strands.foldl (fun acc st => st.frames.foldl (fun acc g => arriveAt tc L m.store acc g) acc) []
 
-/-- The findings of the candidate fact over a run. -/
-def targetFindings (L : Lowered) (tc : TypeCells T := cells) (fuel : Nat := 400) : List Finding :=
-  targetsFrom tc L fuel (Machine.start L) [] (startTgts tc L) []
+/-- The findings of the invariant and of the statements at the steps of a
+run; with `renew` false, a frame arriving at a head keeps what its map has. -/
+def targetFindings (L : Lowered) (tc : TypeCells T := cells) (fuel : Nat := 400) (renew : Bool := true) :
+    List Finding :=
+  targetsFrom tc L renew fuel (Machine.start L) [] (startTgts tc L) []
 
 /-- The findings of one kind. -/
 def findingsOfKind (fs : List Finding) (kind : String) : List String :=
   (fs.filter fun f => f.1 == kind).map fun f => f.2
 
+/-- The kinds of finding that say a statement fails. -/
+def failingKinds : List String :=
+  ["TargetsShared", "SuffixPrefix", "EdgeKeepsSharing", "RowKeepsSharing", "SharedTargetsApart"]
+
 /-- The numbers of findings of each kind over a run: `TargetsShared`,
-`suffixBounds`, `SuffixPrefix`, `pointwise`, `cover` and `pair`. -/
+`SuffixPrefix`, `EdgeKeepsSharing`, `RowKeepsSharing`, `SharedTargetsApart`,
+`pointwise`, `cover` and `pair`. -/
 def kindCounts (L : Lowered) : List Nat :=
   let fs := targetFindings L
-  ["TargetsShared", "suffixBounds", "SuffixPrefix", "pointwise", "cover", "pair"].map fun k =>
-    (findingsOfKind fs k).length
+  (failingKinds ++ ["pointwise", "cover", "pair"]).map fun k => (findingsOfKind fs k).length
 
 /-! ## The identities a state holds -/
 
@@ -279,57 +365,6 @@ def coversIn (tc : TypeCells T) (L : Lowered) : Nat × Nat :=
       (List.range b.nodes.length).flatMap fun j =>
         (((an.pass.ins[j]?).bind id).map fun a => a.holders.flatMap fun h => coverIds h.targets).getD []
   (all.length, (all.filter fun e => !e.2.isEmpty).length)
-
-/-! ## A bound on the written steps of an access -/
-
-/-- Whether the steps a static access writes below a reference variable are
-bounded from what the variable holds when the access is made (`boundedFrom`):
-the selection a record of the row bound it to, or the one it held on entry
-(`boundSoFar`), as `accessHeld` reads it. With `every`, also whether the steps
-of a written place rooted elsewhere are bounded from its root's selection
-(`rootSel`). -/
-def accessBounded (c : Ctx T) (val : Valuation) (st : Store) (act : ActId) (prior : List RowEvent)
-    (s : SAccess T) (every : Bool) : Bool :=
-  match s.place with
-  | none => true
-  | some p =>
-    let direct : Bool :=
-      !every || ((rootSel st act p.root).map fun sel => boundedFrom c.tc val st sel p.steps).getD false
-    match p.root, p.steps with
-    | .binding r, .deref :: rest =>
-      if !c.body.isRef r then direct else
-      let start : Option Sel :=
-        match (boundSoFar act prior).lookup r with
-        | some sel => sel
-        | none => (st.root? (.binding act r)).bind Held.sel?
-      (start.map fun sel => boundedFrom c.tc val st sel rest).getD false
-    | _, _ => direct
-
-/-- `accessBounded` of each access among a row's records, each with the
-records before it, against the static accesses in order. -/
-def accessesBoundedFrom (c : Ctx T) (val : Valuation) (st : Store) (act : ActId) (every : Bool) :
-    List RowEvent → List RowEvent → List (SAccess T) → Bool
-  | _, [], _ => true
-  | prior, .refBind r ts base :: es, ss =>
-    accessesBoundedFrom c val st act every (prior ++ [.refBind r ts base]) es ss
-  | prior, .access a v :: es, s :: ss =>
-    accessBounded c val st act prior s every && accessesBoundedFrom c val st act every (prior ++ [.access a v]) es ss
-  | _, .access _ _ :: _, [] => true
-
-/-- The steps of a run that make an access through a reference variable with
-a subscript or a range's end past the length of what it steps from; with
-`every`, an access at any written place. -/
-def unboundedSteps (L : Lowered) (every : Bool := false) : List String :=
-  (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
-    match rootFrame m with
-    | none => none
-    | some (st, f) =>
-      if !st.pending.isEmpty then none else
-      match nodeAt? cells L.prog L.pr f.point.1 f.point.2, execRow st.reach (L.rowAt f.point f.act) m.store [] with
-      | some (c, st0, node), .ok _ evs _ =>
-        if accessesBoundedFrom c (valOf vals f.act) m.store f.act every [] evs (nodeAccesses c st0 node.evs) then none
-        else some s!"function {f.point.1} node {f.point.2}"
-      | _, _ => none
 
 /-! ## Programs -/
 
@@ -466,6 +501,36 @@ def ringCall : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .ne 0 1)] }
 
+/-- `ringCall` with the call passing `&x^[1]`, which the callee assigns, while
+the caller's frame waits at node 9 holding `x` and `y = &x^[0].0`, two covers
+of one target identity: the callee writes beside the place `y`'s suffix
+keeps. -/
+def ringArgument : Lowered :=
+  { prog := [{
+      locals := [("top", "Rings", .own), ("spare", "Inner", .own), ("again", "bool", .own), ("flag", "bool", .own),
+        ("x", "Ring<Outer>", .ref), ("y", "Inner", .ref)],
+      nodes := [
+        nd [.init "top" (.leaf (lit (strct [outerRing, outerRing])))] [1],
+        nd [.init "spare" (.leaf (lit (strct [u 0])))] [2],
+        nd [.init "again" (.leaf (lit (bool true)))] [3],
+        nd [.init "flag" (.leaf (lit (bool true)))] [4],
+        nd [.formRef "x" (at_ "top" [.field 0])] [5],
+        nd [.formRef "y" (B "spare")] [6],
+        nd [.branch (B "again")] [7, 13],
+        nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
+        nd [.call 1 [.ref (via "x" [.index "Ring<Outer>" 1])] [via "x" [.index "Ring<Outer>" 1]] none false] [9],
+        nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
+        nd [.read (via "y")] [11],
+        nd [.formRef "x" (at_ "top" [.field 1])] [12],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 6),
+        nd [.scopeExit [["top", "spare", "again", "flag", "x", "y"]]] [14],
+        nd [retStatus 0] []] },
+    { params := [("p", "Outer", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (outerOf 9))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := [(0, .ne 0 1)] }
+
 /-- A run's rejections, the premises it misses, its first step that realizes
 no node, and its exit. -/
 def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat :=
@@ -482,6 +547,7 @@ def cursorPrograms : List (String × TypeCells T × Lowered) :=
    ("freshTarget", cells, freshTarget), ("joinedTarget", cells, joinedTarget),
    ("ringWithin", cells, ringWithin), ("ringPastLen", cells, ringPastLen),
    ("ringFormedPastLen", cells, ringFormedPastLen), ("ringCall", cells, ringCall),
+   ("ringArgument", cells, ringArgument),
    ("insideLoop", cells, insideLoop), ("afterLoop", cells, afterLoop), ("entryLoop", cells, entryLoop),
    ("resliced", cells, resliced), ("rangeThroughCover", cells, rangeThroughCover),
    ("probeDescent", OwnProbe.pcells, OwnProbe.probeDescent),
@@ -498,7 +564,8 @@ are accepted and whose every step realizes its node, and programs with calls,
 whose frames wait. -/
 def runPrograms : List (String × Lowered) :=
   [("writeThroughCover", writeThroughCover), ("freshTarget", freshTarget), ("joinedTarget", joinedTarget),
-   ("ringWithin", ringWithin), ("ringCall", ringCall), ("insideLoop", insideLoop), ("entryLoop", entryLoop),
+   ("ringWithin", ringWithin), ("ringCall", ringCall), ("ringArgument", ringArgument), ("insideLoop", insideLoop),
+   ("entryLoop", entryLoop),
    ("resliced", resliced), ("emptyBeside", emptyBeside), ("regainLoop", OwnHeaderTesting.regainLoop),
    ("deepDelegate", OwnTesting.deepDelegate), ("rebindToOther", OwnTesting.rebindToOther),
    ("callOnBackedge", OwnTesting.callOnBackedge), ("joinedCall", OwnTesting.joinedCall),
@@ -521,23 +588,18 @@ def coversOf (name : String) : Nat × Nat :=
   (["writeThroughCover", "staleTarget"].map coversOf) [(4, 0), (20, 7)]
 
 #eval expectNone "programs written to hold a cover with a suffix that hold none"
-  (["staleTarget", "freshTarget", "joinedTarget", "ringWithin", "ringPastLen", "ringFormedPastLen"].filter
+  (["staleTarget", "freshTarget", "joinedTarget", "ringWithin", "ringPastLen", "ringFormedPastLen", "ringArgument"].filter
     fun n => (coversOf n).2 == 0)
 
-#eval expectNone "accepted cases with a valid reference that reads below no target, past a length or not apart"
+#eval expectNone "accepted cases where the invariant or a statement at a step fails"
   (acceptedRuns.filterMap fun e =>
-    let bad := (targetFindings e.2.1.low).filter fun f => ["TargetsShared", "suffixBounds", "SuffixPrefix"].contains f.1
+    let bad := (targetFindings e.2.1.low).filter fun f => failingKinds.contains f.1
     if bad.isEmpty then none else some s!"{e.1}: {bad.take 4}")
 
 #eval expectEq "accepted cases: the counts of pointwise, cover and pair findings, where there are any"
   (acceptedRuns.filterMap fun e =>
-    let k := (kindCounts e.2.1.low).drop 3
+    let k := (kindCounts e.2.1.low).drop 5
     if k == [0, 0, 0] then none else some (e.1, k)) []
-
-#eval expectNone "accepted cases with an access through a reference variable past a length"
-  (acceptedRuns.filterMap fun e =>
-    let bad := unboundedSteps e.2.1.low
-    if bad.isEmpty then none else some s!"{e.1}: {bad}")
 
 #eval expectNone "run programs that are not accepted, realized throughout and ended with status 0"
   (runPrograms.filterMap fun e => if runVerdict e.2 == ([], [], none, some 0) then none else some e.1)
@@ -547,67 +609,71 @@ def coversOf (name : String) : Nat × Nat :=
     let fs := findingsOf e.2 2
     if fs.isEmpty then none else some s!"{e.1}: {fs}")
 
-#eval expectNone "run programs with a valid reference that reads below no target, past a length or not apart"
+#eval expectNone "run programs where the invariant or a statement at a step fails"
   (runPrograms.filterMap fun e =>
-    let k := (kindCounts e.2).take 3
-    if k == [0, 0, 0] then none else some s!"{e.1}: {k}")
-
-#eval expectNone "run programs with an access through a reference variable past a length"
-  (runPrograms.filterMap fun e =>
-    let bad := unboundedSteps e.2
-    if bad.isEmpty then none else some s!"{e.1}: {bad}")
-
-#eval expectNone "accepted cases with an access whose written step is past a length"
-  (acceptedRuns.filterMap fun e =>
-    let bad := unboundedSteps e.2.1.low true
-    if bad.isEmpty then none else some s!"{e.1}: {bad}")
-
-#eval expectNone "run programs with an access whose written step is past a length"
-  (runPrograms.filterMap fun e =>
-    let bad := unboundedSteps e.2 true
-    if bad.isEmpty then none else some s!"{e.1}: {bad}")
+    let k := (kindCounts e.2).take 5
+    if k == [0, 0, 0, 0, 0] then none else some s!"{e.1}: {k}")
 
 /-- The number of findings of a kind over a run. -/
 def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindings L) kind).length
 
 #eval expectNone "programs written to reach two reference variables of one target identity that reach none"
-  ([("freshTarget", freshTarget), ("ringWithin", ringWithin)].filterMap fun e =>
+  ([("freshTarget", freshTarget), ("ringWithin", ringWithin), ("ringArgument", ringArgument)].filterMap fun e =>
     if countOf e.2 "pair" == 0 then some e.1 else none)
 
-#eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 7, 0]
+#eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 0, 0, 7, 0]
 
 #eval expectEq "ringCall: verdict" (runVerdict ringCall) ([], [], none, some 0)
 #eval expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
   (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
 
-#eval expectEq "run programs 1 to 8: cover and pair counts"
-  ((runPrograms.take 8).map fun e => (kindCounts e.2).drop 4)
-  [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [0, 0], [0, 0], [5, 0]]
-#eval expectNone "run programs 9 to 16 that reach a reference variable reading below a target identity"
-  ((runPrograms.drop 8).filterMap fun e => if (kindCounts e.2).drop 4 == [0, 0] then none else some e.1)
+#eval expectEq "ringArgument: verdict" (runVerdict ringArgument) ([], [], none, some 0)
+#eval expectEq "ringArgument: pairs of one identity while its frame is at the call's resume node"
+  (((findingsOfKind (targetFindings ringArgument) "pair").filter fun w => w.startsWith "function 0 node 9:").length)
+  8
+
+#eval expectEq "run programs 1 to 9: cover and pair counts"
+  ((runPrograms.take 9).map fun e => (kindCounts e.2).drop 6)
+  [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [25, 16], [0, 0], [0, 0], [5, 0]]
+#eval expectNone "run programs 10 to 17 that reach a reference variable reading below a target identity"
+  ((runPrograms.drop 9).filterMap fun e => if (kindCounts e.2).drop 6 == [0, 0] then none else some e.1)
 
 #eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
   (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)
   ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
 
-#eval expectEq "ringPastLen: verdict" (runVerdict ringPastLen) ([], [], none, some 0)
-#eval expectEq "ringPastLen: its first findings" (findingsOf ringPastLen 2)
-  ["RowEventsAgree at function 0 node 7", "RowInvalidationSound at function 0 node 7: y"]
-#eval expectEq "ringPastLen: the row statement at the assignment"
-  ((checkRun ringPastLen).of "RowInvalidationSound") ["function 0 node 7: y"]
+/-! ## A map not taken anew at a head
+
+The check of the invariant, and of an edge's statement, fails in
+`freshTarget` when a frame that arrives at the loop head keeps what its map
+had: `x` is rebound around the loop, so from the second arrival its cover of
+the head's identity reads below a selection it no longer holds. -/
+
+#eval expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
+  ((findingsOfKind (targetFindings freshTarget (renew := false)) "TargetsShared").head?)
+  (some "function 0 node 8: x")
+#eval expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
+  ((findingsOfKind (targetFindings freshTarget (renew := false)) "EdgeKeepsSharing").head?)
+  (some "function 0 node 14 to 8")
+
+/-! ## A subscript past a ring's length below a cover
+
+Each program is accepted and meets every premise part L6 discharges, and the
+analysis keeps `y` across the assignment by the suffixes. The realization
+asks every written step of an access and of a formation to be within the
+`len` it steps from (`formationStep`), so the step that writes or forms past
+the ring's length realizes no node. -/
+
+#eval expectEq "ringPastLen: verdict, the assignment past the ring's length realizing no node"
+  (runVerdict ringPastLen) ([], [], some "function 0 node 7", some 0)
 #eval expectEq "ringPastLen: y after the assignment, by the analysis and by the trace"
   (validAfter ringPastLen (0, 7) "y") (some (true, false))
-#eval expectEq "ringPastLen: steps with an access past a length" (unboundedSteps ringPastLen) ["function 0 node 7"]
-#eval expectEq "ringPastLen: the counts of each kind" (kindCounts ringPastLen) [0, 0, 0, 0, 17, 8]
+#eval expectEq "ringPastLen: the counts of each kind" (kindCounts ringPastLen) [0, 0, 0, 0, 0, 0, 17, 8]
 
-#eval expectEq "ringFormedPastLen: verdict" (runVerdict ringFormedPastLen) ([], [], none, some 0)
-#eval expectEq "ringFormedPastLen: its first findings" (findingsOf ringFormedPastLen 2)
-  ["RowEventsAgree at function 0 node 7", "RowInvalidationSound at function 0 node 7: y"]
-#eval expectEq "ringFormedPastLen: the row statement at the assignment"
-  ((checkRun ringFormedPastLen).of "RowInvalidationSound") ["function 0 node 7: y"]
-#eval expectEq "ringFormedPastLen: steps with an access past a length" (unboundedSteps ringFormedPastLen) []
-#eval expectEq "ringFormedPastLen: where a suffix step is past a length"
-  ((findingsOfKind (targetFindings ringFormedPastLen) "suffixBounds").eraseDups)
+#eval expectEq "ringFormedPastLen: verdict, the formation past the ring's length realizing no node"
+  (runVerdict ringFormedPastLen) ([], [], some "function 0 node 6: what it leaves", some 0)
+#eval expectEq "ringFormedPastLen: where y reads below no target, its suffix step past the ring's length"
+  ((findingsOfKind (targetFindings ringFormedPastLen) "TargetsShared").eraseDups)
   ["function 0 node 7: y", "function 0 node 8: y", "function 0 node 9: y", "function 0 node 10: y"]
 
 end OwnTargets

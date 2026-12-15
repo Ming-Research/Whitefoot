@@ -35,7 +35,7 @@ step is its row step (`stepStrand_row`), which gives no machine for a strand
 with no frame or a row that is not defined. -/
 theorem otherStepsAgree : OtherStepsAgree := by
   intro C P Ty _ _ R m m' s st hfrom hpend hrow
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep⟩ := hfrom
+  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep, _⟩ := hfrom
   obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hreach
   have hstx := RunShape.strand_eq hsts hst
   subst hstx
