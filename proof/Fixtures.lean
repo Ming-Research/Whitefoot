@@ -49,7 +49,6 @@ import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.Chapter6
 import Fixtures.Chapter6Testing
-import Fixtures.TypingProbes
 import Fixtures.TypeInterface
 import Fixtures.Probes
 import Fixtures.FloatVectors

@@ -157,7 +157,7 @@ def fnPlaces (cx : TCtx) : FnPlaces :=
     match paramMT cx.sc x with
     | .owned t => some (t, ValuePlace.result)
     | _ => none) ++
-  cx.locals.filterMap fun ((_, pt, _), lt) =>
+  cx.locals.filterMap fun ((_, pt), lt) =>
     match lt.mt, pt with
     | .owned t, none => some (t, ValuePlace.valueParam)
     | .owned t, some _ => some (t, ValuePlace.binding)
@@ -600,10 +600,10 @@ def isWrittenType (t : TyW) : Bool :=
 -- spec TYPE-5 60482e857a13aa07
 /-- A declaration with the view fields typing gives filled in, and the uses
 whose owner typing gives: every type it writes, each type argument
-included; for a function, whether or not its body has statements, the calls
-its body writes, each callee with its written arguments, and the types of its
-parameters, results and every binding of its body; and the field selections,
-constructions and destructurings its body writes. -/
+included; for a function with a body, the calls its body writes, each callee
+with its written arguments, and the types of its parameters, results and
+every binding of its body; and the field selections, constructions and
+destructurings its body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
     (d : DeclView) : DeclView × List Modules.Use :=
   let sc := NameScope.of pr l3 p m f d
@@ -613,7 +613,7 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     else match elabTy sc pt site t with
       | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
       | .error _ => [])
-  if d.kind != .func then ({ d with written }, [])
+  if d.kind != .func || d.stmts.isEmpty then ({ d with written }, [])
   else
     let (st, cx) := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>

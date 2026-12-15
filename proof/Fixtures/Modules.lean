@@ -680,7 +680,7 @@ def callsRow : Program :=
 def callsRowProbe : Probe :=
   { id := "stor8-neg-no-heap-calls-allocating-row", kind := .reject, rule := some "PROG-5", program := some callsRow }
 
-#eval callsRowProbe.agrees
+#guard callsRowProbe.agrees
 
 -- tests/conformance/cases/stor8-neg-entry-closure-allocates
 def closureAllocates : Program :=
@@ -694,7 +694,7 @@ def closureAllocatesProbe : Probe :=
   { id := "stor8-neg-entry-closure-allocates", kind := .reject, rule := some "MOD-17",
     payload := some ["main", "boxed"], program := some closureAllocates }
 
-#eval closureAllocatesProbe.agrees
+#guard closureAllocatesProbe.agrees
 
 -- tests/conformance/cases/stor8-neg-entry-closure-holds-heap-layout
 def holdsHeapLayout : Program :=
@@ -709,7 +709,7 @@ def holdsHeapLayoutProbe : Probe :=
   { id := "stor8-neg-entry-closure-holds-heap-layout", kind := .reject, rule := some "MOD-17",
     payload := some ["main", "wipe"], program := some holdsHeapLayout }
 
-#eval holdsHeapLayoutProbe.agrees
+#guard holdsHeapLayoutProbe.agrees
 
 def nSig : Sig :=
   { params := [{ name := "n", ty := [.prim "u8"] }], results := [{ name := "result", ty := [.prim "u8"] }],
@@ -729,7 +729,7 @@ def recursiveComponentProbe : Probe :=
   { id := "stor8-neg-recursive-allocating-component", kind := .reject, rule := some "MOD-17",
     payload := some ["main", "ping"], program := some recursiveComponent }
 
-#eval recursiveComponentProbe.agrees
+#guard recursiveComponentProbe.agrees
 
 /-- `fn run<fn work() -> result: u8 pure>() -> result: u8 pure`, which calls
 its function-kind formal, or `keep`, which does not. -/
@@ -752,7 +752,7 @@ def calledActualProbe : Probe :=
   { id := "stor8-neg-called-allocating-actual", kind := .reject, rule := some "MOD-17",
     payload := some ["main", "run", "allocate"], program := some calledActual }
 
-#eval calledActualProbe.agrees
+#guard calledActualProbe.agrees
 
 /-! ## Accepted and run cases -/
 
@@ -969,7 +969,7 @@ def typeArgumentProbe : Probe :=
   { id := "constructed: a no-heap entry's heap use through a type argument", kind := .reject,
     rule := some "MOD-17", payload := some ["main", "hold"], program := some typeArgument, inManifest := false }
 
-#eval typeArgumentProbe.agrees
+#guard typeArgumentProbe.agrees
 
 -- The probes whose entries state the no-heap requirement: each closure walk
 -- ends within the fuel.
