@@ -35,7 +35,6 @@ import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.OwnershipProbes
-import Fixtures.HeaderProbe
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.DerivationStatementChecks

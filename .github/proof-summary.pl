@@ -35,8 +35,8 @@ use constant LIMIT => 3500;
 # The most bytes of a stage's output shown where no Lean error was found.
 use constant TAIL => 1500;
 # The most bytes of one line shown, and the most lines of one message.
-use constant LINE => 200;
-use constant LINES => 3;
+use constant LINE => 150;
+use constant LINES => 1;
 
 sub bytes { return length Encode::encode('UTF-8', $_[0]); }
 
