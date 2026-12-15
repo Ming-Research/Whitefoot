@@ -672,7 +672,7 @@ private def bindingChain (arg : TyW) : NameScope :=
 private def chainChecks (arg : TyW) (expected : Ty) : Bool :=
   let sc := bindingChain arg
   let (xs, errors) := expandArgs sc none sc.d.site [tyN "B"]
-  errors.isEmpty && XArg.types xs == [expected] && shapeReports sc.p sc.d []
+  errors.isEmpty && xs.map XArg.types == some [expected] && shapeReports sc.p sc.d []
 
 #guard chainChecks (tyN "Option" [tyP "u8"]) (Ty.option Ty.u8)
 #guard chainChecks (tyP "u8") Ty.u8
