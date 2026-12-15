@@ -1,9 +1,11 @@
-# Can Whitefoot run Firn with ordinary bindings and a choice of ready work?
+# Proving Whitefoot's concurrency rules and exploring alternatives
 
 **Start with [the existing execution model](BASELINE.md).** It explains
 why some finite programs need interleaving, what Firn relies on and which
-claims still need checking. First [try the proof on existing programs](PROOF.md#first-prove-a-concurrent-fragment-of-todays-language).
-The proposals below remain alternatives.
+claims still need checking. The [proof plan](PROOF.md#how-to-run-the-first-experiment)
+keeps the existing language features and tries the draft's single-object
+atomic rule. Use failed proofs and counterexamples to improve the draft.
+The other designs below remain alternatives.
 
 **Alternative experiment.** Keep ordinary code
 sequential, let a service choose one ready occurrence at a time, and prove
@@ -42,7 +44,7 @@ individually. They do not grant permission to switch the language.
 - Protect a currently valid typed storage position. Preserve an object's
   business identity when its protocol requires it. An index into a live slot
   alone promises no such identity.
-- A function binds caller places, including outputs. The callee can create
+- In the binding alternative a function binds caller places, including outputs. The callee can create
   locals and explicitly copy values. Keep writable parts of each binding
   apart from every other binding. Allow read sharing. Infer reads and writes.
   The need for independently authored interface bounds remains empirical.
@@ -53,9 +55,10 @@ individually. They do not grant permission to switch the language.
   Extra freedom over visible order must be expressible by the writer. Missing
   a possible optimization can be an acceptable price for a tractable proof.
   A domain obligation still has to be proved.
-- Deliberate nontermination is legal. The deadlock target excludes a closed
-  internally waiting subset even if other work continues. Memory exhaustion,
-  OS quotas and the exact boundary of this guarantee are still open.
+- Deliberate nontermination is legal. A stronger proposed guarantee would
+  exclude a closed internally waiting subset even if other work continues.
+  The current draft allows such waits. Resource exhaustion and OS quotas
+  need an explicit scope in any stronger claim.
 - Begin the Lean effort with the concrete end claims and their connecting
   statements. A local theorem, a coverage entry, an execution probe and a
   proof about every accepted program answer different questions.

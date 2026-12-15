@@ -43,7 +43,7 @@ supplies start and join instructions by hand. Use the source rules to
 derive both instructions and their positions. A test that supplies them
 cannot detect a misplaced join in the translation.
 
-### What the first proof must distinguish
+### The first proof and two separate checks
 
 1. Start with [the block-end case](../../../tests/programs/bound_context_block_end.wf).
    Prove acceptance and exhibit a reachable state with both strands live
@@ -60,7 +60,7 @@ cannot detect a misplaced join in the translation.
    for all accepted programs requires changing what the language accepts
    or how it runs this case. A stronger fairness assumption cannot free a
    full queue when the only consumer has yet to start.
-3. For automatic overlap, exhibit an accepted pair of disjoint writes that
+3. Later, for automatic overlap, exhibit disjoint writes that
    actually overlap in a reachable execution. Compare every permitted run
    with one that keeps explicit starts and turns off only automatic overlap.
    Require the same final values on completion. Check the [external histories](BASELINE.md#fix-the-comparison-before-proving-it)
@@ -87,44 +87,95 @@ Vary the schedule. Record three separate results.
 | This source program has the stated behavior | Derive acceptance and execution from the same file. Prove safety over every reachable state and progress on fair executions. | Another program using the same constructs may behave differently. |
 | A rule works for a class of programs | Replace the fixed input by all accepted blocks of a stated form. Prove the reusable claim and apply it to the file. | Other constructs and their combinations still need proofs. |
 
-Run the following investigations in parallel. They share the file, the
-[interpreter](../../../proof/Whitefoot/Interpreter.lean) and the expected
-observations. Keep a single definition of each judgment.
+### What must agree before proofs split
 
-- **Execution.** Start with the [existing scripts and search](../../../proof/Fixtures/Concurrency.lean).
-  Check that a child can wait on zero. It can also start after the parent
-  writes one. Check the two writes before release and the completed join.
-  Change only the join position in the script. Exhibit a reachable state
-  where the parent waits for its child, the child waits on zero and no
-  step can change either wait. A constant continuation then satisfies
-  `Fair` without completing. Search exhaustion proves nothing. A proof by
-  enumeration must cover every successor and every reachable prefix.
-- **Source.** Derive the join position from WAIT-3. Check exactly one join
-  after the parent's atomic block and before the loop back edge. Compare
-  with the [compiler test](../../../compiler/src/lowering/tests/contexts.rs).
-  A join at function exit could give the same status. List every missing
-  source rule, including the `atomic_stmt` case in
-  [Rows.lean](../../../proof/Whitefoot/Rows.lean). Retire each manual input
-  as the corresponding rule becomes available.
-- **Proof.** Use [SafeRuns](../../../proof/Whitefoot/Statements.lean) for
-  the absence of stuck steps and races with effect orders open and
-  resources available. Separately establish the truth of the recorded
-  facts at every actual arrival and completion under the stated progress
-  conditions. Prove the acceptance and correspondence premises for this
-  file. A conditional lemma with an uninhabited premise cannot count.
-- **Independent check.** Derive the expected behavior from the draft.
-  Compare it with the model and the compiler. Report the first disagreement
-  with a short trace, the rule involved and the smallest change that
-  distinguishes the readings. Preserve any failing case as a check.
+Start with one Lean statement about this file. Use the draft at the
+recorded revision and identify any change needed to interpret the file.
+Give the acceptance judgment and execution the same parsed program. Name
+each missing definition or lemma at the point where the statement needs
+it. A statement with explicit premises is useful for planning. The result
+for the file must discharge the internal premises.
 
-At the first review, distinguish a missing proof from a missing model
-definition, a false claim and a disagreement over the intended behavior.
-For the last two, state which programs or executions each repair would
-allow or exclude. Decide the intended behavior before changing the shared
-statement. Recheck its uses and both examples after a change. Keep working
-on independent claims. A first reusable result could locate the join for
-any block whose bound result is unused and whose suffix has no early exit.
-Keep the general deadlock and automatic overlap questions separate.
+One group owns that statement and the correspondence to the machine. In
+parallel another can explore executions on the existing interpreter and
+a third can derive expected behavior independently from the draft. Compare
+their predictions before dividing work on ownership, facts and progress.
+All groups use the same start state, step relation and event meanings.
+
+| Claim for the file | Evidence to require |
+| --- | --- |
+| Acceptance | Derive the verdict, the value argument, the waiting call, the single shared target and the unique join from the file. Account for the generic helpers, the one-iteration loop, cleanup and exit. Use a [refused start](../../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf) to check that the verdict can change. |
+| Reachability | Exhibit both schedules. The child can wait while the cell holds zero. The parent can also write one before the child tests the guard. |
+| Defined steps and no race | Prove [SafeRuns](../../../proof/Whitefoot/Statements.lean) over every state reached in `env.unordered`. This opens the effect orders and excludes exhaustion. Check each prefix, including those where the child waits. |
+| Truth of recorded facts | Derive [arrivals](../../../proof/Whitefoot/StateCode.lean) from the execution and prove that they cover each actual visit. One valuation must satisfy all applicable facts together. Identify a fact actually used and check that omitting its arrival fails the coverage test. |
+| Completion | State the progress claim separately. With resources available, no external stop, open orders and a fair schedule, every run must reach the completed join and a normal exit. Show the writes in the successive stores before release. [Atomic events](../../../proof/Whitefoot/Execution.lean) identify the object and the acting strand. The event alone carries no new value. |
+
+The [source rows](../../../proof/Whitefoot/Rows.lean) currently leave
+`atomic_stmt` outside the model. Derive the join after the parent's atomic
+block and before the loop back edge. Compare the result with the
+[compiler test](../../../compiler/src/lowering/tests/contexts.rs). Retire
+each manual input as its source rule becomes available. As a first test of
+ownership, show that the parent's write preserves the waiting child's
+frame and handle, while the guard can change.
+
+### Ways to make the experiment fail
+
+- **Join too early.** In the script move only the join before the parent's
+  write. Check safety again. Show the parent waiting on the child and the
+  child waiting on zero, with no step that changes either wait. Repeating
+  this state satisfies [Fair](../../../proof/Whitefoot/Interpreter.lean)
+  without completion. This distinguishes legal waiting from progress.
+- **Join too late.** The original file exits with zero. As a separate
+  variant, read the cell atomically after the loop and encode the result
+  in the exit status. The correct join forces two. Delaying the join until
+  function exit should also permit one. Check the exact join location in
+  the original even if both implementations give the same exit status.
+- **Input order.** At the handoff, ask for the child's shared effect next
+  while its guard is false. Check whether `stepInTurn` can bar the parent's
+  otherwise enabled step. Separate an impossible requested order from a
+  program deadlock. Decide how EXEC-7 admits histories before generalizing
+  to prescribed inputs. `OrdersCover` checks the lengths of the lists.
+  It cannot by itself establish that a requested order can occur.
+- **Repeated contention.** Use a separate case where one contender can
+  release and immediately reacquire an object. The file has no such loop.
+  Its completion would leave the general WAIT-2 acquisition question open.
+
+[The existing search](../../../proof/Fixtures/Concurrency.lean) returns
+final states and has a step limit. A proof by enumeration needs a set
+containing the initial state and closed under every allowed step. Prove
+the checks on all its members and show that the set covers every reachable
+state. A final state can be a deadlock. Search exhaustion proves nothing.
+A finite search of successful steps alone cannot rule out infinite delay.
+Check the resulting theorem against the [allowed axioms](../../../proof/Whitefoot/theorems.txt).
+
+### How a failed proof changes the draft
+
+Review the first evidence after roughly four hours of work, sooner on a
+counterexample. This is a planning estimate. Bring the exact statement
+and its remaining premises, the two schedules or the first missing step,
+the control cases and the proposed progress condition. Mark each result
+as a source reading, a run, a checked proposition or an open obligation.
+Decide the next work from that evidence.
+
+| Finding | Next action |
+| --- | --- |
+| A definition is missing | Identify the rule and the smallest shared definition needed to express it. |
+| A lemma is missing | Name the premise, the part that supplies it and where the top proof uses it. |
+| A claim is false | Preserve the counterexample. Check the source, the model and the proof statement separately to locate the discrepancy. |
+| Two readings of a rule differ | Show a program or trace on which they disagree. Compare repairs by the programs and behaviors each admits, the cost of implementation and the promised guarantees. |
+
+Resolve changes to accepted programs or observable behavior through the
+specification process. Keep the distinguishing example and revisit every
+dependent statement, case and implementation affected by the choice.
+Do not weaken a claim or assume a premise just to finish its proof.
+Continue independent work while only the affected claims wait.
+
+Before expanding, use a general lemma in the fixed proof. For example,
+locate the join for blocks with an unused bound result and no early exit
+in the suffix. Test the same interface on a [block that uses its result](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf).
+Then extend it to early exits and repeated iterations. Keep an explicit
+list of remaining assumptions until each has a proof or a named place
+in the trusted base. The fixed file alone cannot justify the general rule.
 
 ## Start from actual executions
 
@@ -299,21 +350,17 @@ until explicitly changed.
    call may use a contract under this induction. No hypothesis may assume
    all returns already satisfy it. For loops prove the base and every back
    edge before assuming the header summary. This argument establishes
-   partial correctness. The [dispatch contract](SERVICE.md) separately
-   requires finite return and independence from other turns.
-3. Prove one small end-to-end instance before widening each part. Include
-   an input, both arms of a join, an array domain, a call with output,
-   a loop back edge, a recursive return and one external failure. Show
-   the accepted example can really start and both relevant outcomes are
-   reachable on some allowed inputs. Include a false guarded bound and an
-   omitted arrival as negative controls.
-4. For the concurrent instance add two eligible operations, one overlapping
-   pair and one disjoint pair, one outstanding receive, withdrawal and a
-   finite capacity. Connect actual service obligations to the abstract wait
-   relation. Show how a worker trace maps to a permitted sequential choice.
-   Test a stale read, duplicate publication, lost wake, closed subset and
-   a scheduler that never drains one client. Race freedom alone cannot
-   establish these results.
+   partial correctness.
+3. After the block-end proof, extend coverage one case at a time. Exercise
+   inputs, both arms of a branch join, an array bound, a call with output,
+   a repeated loop, a recursive return and an external failure. Require
+   witnesses for each outcome. Include a false guarded bound and an omitted
+   arrival as negative controls.
+4. If the [alternative dispatch design](SERVICE.md) is tried later, check
+   an outstanding receive, withdrawal and finite capacity. Relate service
+   obligations to actual waits. Compare overlapping and disjoint decisions
+   with permitted sequential choices. Check lost wakes and closed waits.
+   These are experiments for that proposal alone.
 5. Grow only across interfaces that the concrete statement uses. Track
    theorem dependencies, open premises, the allowed axiom set and the
    executable correspondence independently. A use of an abstract solver
