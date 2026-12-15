@@ -8,7 +8,9 @@
 # needs FAKE_LAKE_HOG MiB in the build. The build stage's
 # label and budget row follow how much of the model a restored directory
 # rebuilds. Small models with a budget table of their own check this with and
-# without prior module timings.
+# without prior module timings. The memory limit of each stage, which costs
+# five sudo calls a stage on a host that gives it, is checked in its own
+# section at the end; the cases before it run with no limit.
 set -euo pipefail
 script=$(cd -- "$(dirname -- "$0")" && pwd)/proof-check.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-check.XXXXXX")
@@ -63,6 +65,18 @@ fail() {
     echo "test-proof-check: $*" >&2
     exit 1
 }
+
+# The cases up to the memory section check the stage order, the labels, the
+# budget rows, the rebuild classification and the summary, none of which depends
+# on the memory limit. They run with a sudo that asks for a password, so no stage
+# makes a cgroup, as on any host that cannot give the limit; with the limit each
+# stage costs five sudo calls, about a third of this test's time on a hosted
+# runner. The memory section restores the real sudo.
+mkdir -p "$work/nosudo"
+printf '#!/bin/sh\nexit 1\n' > "$work/nosudo/sudo"
+chmod +x "$work/nosudo/sudo"
+with_sudo=$PATH
+PATH=$work/nosudo:$PATH
 
 # Every stage passes: six stages in order, no summary, status 0.
 : > "$FAKE_LAKE_LOG"
@@ -588,6 +602,7 @@ tail -c 4000 "$work/bad.txt" | grep -q 'WhitefootProof/Sealing.lean:12:3: unsolv
 # the limit was reached, and the other stages still run and say how much they
 # used. The same holds on a hosted runner, which this section requires to give
 # the limit; elsewhere it is skipped with its reason.
+PATH=$with_sudo
 cgroup_reason=
 if [ "$(uname -s)" != Linux ]; then
     cgroup_reason="not Linux"
@@ -598,9 +613,6 @@ elif ! grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
 elif ! sudo -n true 2>/dev/null; then
     cgroup_reason="sudo asks for a password"
 fi
-mkdir -p "$work/nosudo"
-printf '#!/bin/sh\nexit 1\n' > "$work/nosudo/sudo"
-chmod +x "$work/nosudo/sudo"
 if [ -n "$cgroup_reason" ]; then
     [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
     echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
@@ -632,6 +644,36 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
         || fail "the build that fits did not say how much it used"
     ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed a summary"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a passing check: $(leftover)"
+
+    # The budget row and a failure of a stage that is not the build also hold
+    # under the limit: a restored directory with no record of its sources runs
+    # the build as the wide one, held to the row of a build from nothing, and a
+    # failing theorem table is the one failed stage. The cases above that check
+    # these run with no limit.
+    rm -rf proof/.lake
+    mkdir -p proof/.lake
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
+        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a failed theorem table under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
+    grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-cached-wide, held to proof-build$' "$work/limit-row.txt" \
+        || fail "the restored directory under the memory limit was not the wide build: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
+    [ "$(cat "$work/logs-limit-row/stages")" = "proof-coverage 0
+proof-build-cached-wide 0
+proof-theorems 1
+proof-conformance 0
+proof-runs 0
+proof-syntax 0" ] || fail "the stages file of a failed theorem table under the memory limit is wrong: $(tr '\n' ',' < "$work/logs-limit-row/stages")"
+    grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/limit-row.txt" \
+        || fail "the build under the memory limit was not held to the row of proof-build"
+    for label in proof-coverage proof-build-cached-wide proof-theorems proof-conformance proof-runs proof-syntax; do
+        grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
+            || fail "the stage $label under the memory limit did not say how much it used"
+    done
+    tail -n 12 "$work/limit-row.txt" | grep -q '^proof check failed in: proof-theorems (exit 1)' || fail "the summary after a failed theorem table under the memory limit does not name it"
+    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
+    rm -rf proof/.lake
 
     # A setting that is no positive integer stops the check before any stage.
     : > "$FAKE_LAKE_LOG"
