@@ -276,6 +276,3 @@ A restore uses the cold budget without a source record or above a third by count
 - rejected: an agent proposed raising the one cached row to fit a change that rebuilds most modules; the owner rejected it, because a usual change would then trip it only past 150 s more (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a build from nothing in each push to main; the owner rejected it, because a push needs 2 to 3 minutes more, merge checks still list base-module overruns and a usual change trips only 20 to 70 s later (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed 15 more hosted replay jobs so more classes had 20 runs first; the owner rejected it, because they cost 3 to 4 hours of shared runner time, while main's runs, now naming the CPU, bring each class to 20 (data: `research/investigations/test-economy/proof-build-cache.md`).
-
-### decision proof-stages-run-under-a-memory-limit
-On a Linux host with cgroup v2 and sudo without a password, each stage of the proof check runs in a cgroup whose memory limit is the machine's memory less 2 GiB, with no swap, so that a Lean file over it fails its stage and is named.
