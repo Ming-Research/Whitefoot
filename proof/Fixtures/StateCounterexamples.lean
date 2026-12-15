@@ -4805,7 +4805,8 @@ def loop : HeaderInfo := { name := "L", writes := [("r", [])] }
 def before := arrive []
 def after : ArrivalAt stSetting := { before with store := storeOf [("r", o 1)] }
 
-#guard missing.WellFormed && covered missing before (witness before [])
+#guard !missing.WellFormed && covered missing before (witness before [])
+#guard !wrong.WellFormed && good.WellFormed
 #guard placeUnder stSetting missing (witness before []) "r" [] == some (pl "r")
 #guard !covered (missing.perform write) after (witness before [] [("w", o 1)])
 #guard write.formedIn good && load.formedIn good && loop.formedIn good []
@@ -5118,8 +5119,13 @@ open MissingVersion
 def literal : Act stSetting := .lit "old" (u 7) u64
 def other : Act stSetting := .lit "other" (u 7) u64
 
+def empty : St := {}
+#guard empty.WellFormed && literal.formedIn empty &&
+  covered (empty.perform literal) before (witness before [])
 #guard literal.formedIn missing && other.formedIn missing
 #guard covered (missing.perform other) before (witness before [])
+#guard !covered (missing.perform literal) before (witness before [])
+#guard !missing.nodeKinds && !missing.WellFormed
 #guard !missing.WellFormed || !literal.formedIn missing ||
   covered (missing.perform literal) before (witness before [])
 
@@ -5132,9 +5138,10 @@ def readCovered (st : St) : Bool :=
   covered (st.valuesFor ["r"] (requests := some [])).1 here input
 
 #guard source.WellFormed && covered source here input && readCovered source
-#guard dangling.WellFormed && covered dangling here input
+#guard !dangling.nodeKinds && !dangling.WellFormed && covered dangling here input
 #guard heldAt stSetting dangling here ["r"] && dangling.bindingsApart ["r"]
 #guard (dangling.valuesFor ["r"] (requests := some [])).2.inputs.isEmpty
+#guard !readCovered dangling
 #guard !dangling.WellFormed || readCovered dangling
 
 end MissingAllocation
@@ -5150,7 +5157,8 @@ def good := comparison (base.readVer "v old" "old" []) "v old"
 def edge : Act cx := .branch "cmp" false "edge"
 
 #guard good.WellFormed && edge.formedIn good && (good.perform edge).WellFormed
-#guard bad.WellFormed && edge.formedIn bad
+#guard readsOlder bad.nodes && !bad.nodeKinds && !bad.WellFormed && edge.formedIn bad
+#guard (bad.perform edge).facts.any fun f => !bad.readsValues f.stated
 #guard !bad.WellFormed || !edge.formedIn bad || (bad.perform edge).WellFormed
 
 end BranchOperands

@@ -1225,9 +1225,20 @@ namespace State
 
 variable {σ : StateSetting}
 
+/-- A current version must already exist, since a later allocation of
+its name would change the root's content. A branch can expand an old
+row into a fact, so its operands must be values. `readsOlder` checks
+their age independently. -/
+def nodeKinds (st : State σ) : Bool :=
+  st.roots.all (fun rv => st.isVer rv.2) &&
+    st.nodes.all fun n => match n.kind with
+      | .val (.row _ args) => args.all st.isVal
+      | _ => true
+
 -- spec STATE-1 6b86ef172e8ca499
 /-- A state is well formed when its nodes' names are distinct, each node
-reads only older nodes, no node has the name of a named const, each fact
+reads only older nodes, roots name versions and rows take values
+(`nodeKinds`), no node has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it
 (`Stated.scoped`), and a node whose name has the form `valuesFor` gives a
@@ -1239,7 +1250,7 @@ def WellFormed (st : State σ) : Bool :=
   noRepeat (st.nodes.map (·.name)) && readsOlder st.nodes &&
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
-    ((st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
+    ((st.nodeKinds && st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
       (f.stated.stable && (f.route.isNone || f.source == .call)))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
