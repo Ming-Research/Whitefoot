@@ -113,7 +113,7 @@ section
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- `controlMatches` admits only the controls a realized step ends with, and
-those that start or join a strand. -/
+the concurrent ones (`Control.concurrent`). -/
 theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
