@@ -50,16 +50,20 @@ where
     | .outside why => .outside why
     | .finish c => .finish c
 
-/-- `accessesHeld` and `accessesMatch` of the step at node `j`, with every
-access read in the store the step starts from, as the relation read them
-before #1142. -/
-def entryPieces (L : Lowered) (j : Nat) : Option (Bool × Bool) := do
+/-- Check the written places and the locations separately. The final
+window shape alone can also rule out a pop of the wrong slot [WIN-1]. -/
+def accessPieces (L : Lowered) (j : Nat) (stores : Lowered → Machine Pt → Nat → Option Store := fun _ m _ => some m.store) :
+    Option (Bool × Bool) := do
   let (m, f, .ok _ rows ctl) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   let ss := nodeAccesses c a node.evs
-  let entry := fun (_ : Nat) => some m.store
-  return (accessesHeld c id m.store entry f.act rows ss,
-    accessesMatch c.tc id m.store entry f.act ctl.pendingDest (RowEvent.accesses rows) ss)
+  let before := stores L m
+  return (accessesHeld c id m.store before f.act rows ss,
+    accessesMatch c.tc id m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss)
+
+/-- Read every access in the store the step starts from, as before #1142. -/
+def entryPieces (L : Lowered) (j : Nat) : Option (Bool × Bool) :=
+  accessPieces L j fun _ m _ => some m.store
 
 #guard OwnCounter.premisesHold twoPops && OwnCounter.premisesHold initThenPop
 #eval expectEq "two pops in one node" (OwnTesting.realizesAt twoPops 1) (some true)
@@ -67,6 +71,27 @@ def entryPieces (L : Lowered) (j : Nat) : Option (Bool × Bool) := do
 #eval expectEq "init then pop in one node" (OwnTesting.realizesAt initThenPop 0) (some true)
 #eval expectEq "init then pop, entry store" (entryPieces initThenPop 0) (some (false, false))
 #eval expectEq "init then pop of the first slot" (OwnTesting.realizesAt popFirstSlot 0) (some false)
+#eval expectEq "last slot, both access checks" (accessPieces initThenPop 0) (some (true, true))
+#eval expectEq "first slot, both access checks" (accessPieces popFirstSlot 0) (some (false, false))
+
+/-- A direct check of the two stores, independent of whether a row reaches
+them. Only the entry store binds the parameter root to W. At entry W has
+one element at slot 1. Before the access it has two starting at slot 0.
+The subscript in `entryIndex` has value `i` [REF-1, OP-4, WIN-1]. -/
+def ringAccess (i slot : Nat) : Bool × Bool :=
+  let c := ctxAt cells (fun _ _ => false) (entryRingBody "other") 0
+  let now := entryRingStore
+  let p := entryIndex "Ring<u64>"
+  let s : SAccess T := ⟨.read, [.path p], false, some p⟩
+  let a : Access := { kind := .read, place := ⟨.constant "W", [Layout.slots, slot]⟩ }
+  let val : Valuation := fun _ => i
+  (accessHeld c val entryRingStore now oneAct [] a s,
+    accessMatches cells val entryRingStore now oneAct none a s)
+
+#eval expectEq "entry target, current head" (ringAccess 0 0) (true, true)
+#eval expectEq "entry target, stale head" (ringAccess 0 1) (false, false)
+#eval expectEq "second element within the current length" (ringAccess 1 1) (true, true)
+#eval expectEq "index at the current length wraps to slot zero" (ringAccess 2 0) (false, false)
 
 /-! ## A `goto` after an event with a control of its own -/
 
@@ -101,6 +126,7 @@ actions and control (`stepActs`), not only by what it leaves. -/
 def refusedByActs (L : Lowered) (j : Nat) : Bool :=
   ((checkWalk L).of "realizes").contains s!"function 0 node {j}"
 
+#guard refusedByActs popFirstSlot 0 && !refusedByActs initThenPop 0
 #eval expectEq "skip the start, refused there" (walkVerdict skipStart 0).1 true
 #eval expectEq "skip the join, refused there" (walkVerdict skipJoin 2).1 true
 #eval expectEq "skip the join of x, refused there" (walkVerdict skipJoinOne 2).1 true
