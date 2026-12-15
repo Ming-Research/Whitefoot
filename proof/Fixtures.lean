@@ -64,6 +64,8 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
+import Fixtures.OwnershipAtomicRealizes
+import Fixtures.OwnershipAtomicRealizesProbe
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises

@@ -96,8 +96,8 @@ theorem not_rebound_of_noReboundHolders (h : noReboundHolders tc pr prog = true)
   simp only [ha] at h2
   have h3 : (g.invalid.isSome || !(reboundAt b j).contains g.name) = true := List.all_eq_true.mp h2 g hg
   intro hmem
-  have hc : (reboundAt b j).contains g.name = true := by simpa using hmem
-  simp [hinv, hc] at h3
+  simp [hinv] at h3
+  exact h3 hmem
 
 /-- A valuation that is the same at every machine carries the captured
 symbols wherever no valid reference variable is one a loop may rebind. -/
