@@ -240,17 +240,9 @@ theorem mem_foldl_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) :
         · rcases List.mem_cons.mp h1 with h2 | h2
           · exact Or.inl (h2 ▸ hy)
           · exact Or.inr h2
-    · simp only [h, ↓reduceIte]
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false]
-      constructor
-      · rintro ((h1 | h1) | h1)
-        · exact Or.inl h1
-        · exact Or.inr (Or.inl h1)
-        · exact Or.inr (Or.inr h1)
-      · rintro (h1 | h1 | h1)
-        · exact Or.inl (Or.inl h1)
-        · exact Or.inl (Or.inr h1)
-        · exact Or.inr h1
+    · have h' : acc.contains y = false := by simpa using h
+      simp only [h', Bool.false_eq_true, ↓reduceIte]
+      simp [or_assoc]
 
 theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) (l : List α) :
     x ∈ Modules.dedup l ↔ x ∈ l := by
