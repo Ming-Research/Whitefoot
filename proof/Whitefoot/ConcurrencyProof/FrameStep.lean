@@ -351,7 +351,8 @@ theorem obj?_setObj_other (m : Machine P) {o o' : ObjId} (v : Obj) (ne : o' ≠ 
   | some p =>
     have hp : p.1 = o' := by simpa using List.find?_some hf
     have miss : (p.1 == o) = false := by simp [hp, ne]
-    simp [update, miss]
+    show some (update p).2 = some p.2
+    simp only [update, miss, Bool.false_eq_true, ↓reduceIte]
 
 theorem counts_ite (m : Machine P) (o : StrandId) (c : Counts) (y : StrandId) :
     (m.setCounts o c).counts y = if y = o then c else m.counts y := by
@@ -710,7 +711,8 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
   have nacts : n.store.acts = act :: m.store.acts := by rw [store, hacts]
   refine h.extend new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
       ?_, ?_, ?_, fun y => Nat.lt_of_lt_of_le (h.now.first y) (grows y).1⟩ ?_
-    (fun _ _ hne => absurd (by unfold Machine.obj?; rw [objects]) hne) ?_ grows members ?_ ?_ ?_
+    (fun o hne => absurd (show n.obj? o = m.obj? o by unfold Machine.obj?; rw [objects]) hne) ?_ grows
+    members ?_ ?_ ?_
   · intro act' hact
     rw [nacts] at hact
     rcases List.mem_cons.mp hact with rfl | hm
@@ -731,12 +733,12 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     unfold Machine.strand? at hne ⊢
     rw [strands] at hne
     cases hf : m.strands.find? (·.id == t) with
-    | some z => exact absurd (find?_append_some hf) hne
+    | some z => exact absurd ((find?_append_some hf).trans hf.symm) hne
     | none =>
       rw [find?_append_none hf] at hne
       refine ⟨rfl, ?_⟩
       cases hz : extra.find? (·.id == t) with
-      | none => exact absurd hz hne
+      | none => exact absurd (hz.trans hf.symm) hne
       | some z =>
         have zid : z.id = t := by simpa using List.find?_some hz
         obtain ⟨e, he, hk⟩ := (starts z (List.mem_of_find?_eq_some hz)).2.2
@@ -957,8 +959,9 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
       obtain ⟨ev, hev, hk⟩ := emitted_kind (m := N) (y := y) (List.mem_cons_self (a := EvKind.create o'))
       exact ⟨ev, List.mem_append_right _ hev, by simp [Event.objects, hk, EvKind.objectUse]⟩
     · refine absurd ?_ hne
-      show ((m.objects ++ [(o, { kind := k, handles := 1 })]).find? (·.1 == o')).map (·.2) =
-        (m.objects.find? (·.1 == o')).map (·.2)
+      show ((m.objects ++ [((o, { kind := k, handles := 1 }) : ObjId × Obj)]).find?
+          (fun p : ObjId × Obj => p.1 == o')).map (fun p : ObjId × Obj => p.2) =
+        (m.objects.find? (fun p : ObjId × Obj => p.1 == o')).map (fun p : ObjId × Obj => p.2)
       cases hf : m.objects.find? (·.1 == o') with
       | some p => rw [find?_append_some hf]
       | none =>
@@ -1244,7 +1247,7 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
       refine ⟨b', ha.trans (put_acts put), fun q hq => ?_⟩
       by_cases same : t'.get? q = t1.get? q
       · have over := put_overlaps put (by rw [← same]; exact hq)
-        obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ ok
+        obtain ⟨more, hmore⟩ := own_execRow_extends r _ _ _ _ _ _ ok
         exact ⟨_, _, by
           rw [hmore]
           exact List.mem_append_left _ (List.mem_append_right _ (rowAccess_mem_ofWrite _ _ _)), rfl, over⟩
@@ -1284,7 +1287,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
     Rel s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)) := by
   obtain ⟨bound, acts, changed⟩ := execRow_frame code a.store [] t evs ctl ok h.now.bound
-  have base := h.stores t y _ acts bound (fun q hq => by
+  have base := h.stores t y (evs.map RowEvent.toEvKind) acts bound (fun q hq => by
     obtain ⟨x, v, hx, hw, ho⟩ := changed q hq
     exact ⟨x, List.mem_map.mpr ⟨_, hx, rfl⟩, hw, ho⟩)
   refine Rel.claims _ base ?_
