@@ -4966,7 +4966,14 @@ state on entry to the begin's node (`FrameAgrees atomic`):
    scope exit is refused by the analysis at the use.
 8. A block that passes its handle to a function that releases it, so that the
    statement holds the object's last handle and its end ends the object's life
-   before the binding leaves scope, is accepted with no finding.
+   before the binding leaves scope, is accepted with no finding. With the
+   end's invalidation dropped (the end then ends no reference), the walk
+   reports the frame's disagreement on entry to the binding's scope exit, the
+   node after the end, and `StaticValidityIsRefValid` of the binding there:
+   the analysis still holds the binding's reference valid while the state it
+   names has been released (`proof` check of the probe commit `321c19a66`,
+   reverted by `a9d564e4e`). So the end's invalidation is what keeps the
+   frame in agreement between the end and the scope exit.
 9. `controlMatches` holds of the further handle, the begin, the end and the
    binding's scope exit the construct table's rows of the first case end with
    (`main` at `[1, 0, 0]`, `[1, 0, 2]`, phase 7 and phase 8), against the
