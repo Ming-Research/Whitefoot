@@ -10,8 +10,10 @@ program. The sections up to [What the owner chose](#what-the-owner-chose)
 are the research before the plan, on 2026-12-15, against main `f1b778535`;
 [The statements of part 1](#the-statements-of-part-1) records what the
 first part of the work added, and its table which statements #1227 and
-#1228 have since proved. Each line says whether it was run in CI, proved,
-read from the source, or inferred.
+#1228 have since proved; [the general statements on the
+case](#the-general-statements-on-the-case-1230-research) records #1230's
+check of the two trees of part L12 on the case. Each line says whether it
+was run in CI, proved, read from the source, or inferred.
 
 ## The candidate program
 
@@ -393,10 +395,12 @@ call reads `right` is not alike its in-order end (finding 1).
 
 #1230 checks the statements of the two trees of part L12, #918 (results of
 an overlap are the in-order ones) and #1031 (a taken member is never
-stuck), on the case, and asks which of them the case reaches. This section
-is the research before its plan, on 2026-12-15, against main `22dff8d60`
-(both #1227 and #1228 merged). Each line says whether it was run in CI,
-proved, read from the source, or inferred.
+stuck), on the case, and asks which of them the case reaches. The section
+up to [the split](#the-split) is the research before its plan, on
+2026-12-15, against main `22dff8d60` (both #1227 and #1228 merged);
+[What the work added](#what-the-work-added) records the work itself. Each
+line says whether it was run in CI, proved, read from the source, or
+inferred.
 
 ### What the deciders were
 
@@ -429,12 +433,13 @@ stands on (`Determinism.lean`, `Concurrency.lean`, `ConcurrencyPremises.lean`,
   paired base, and recent proof jobs of other works took 247 to 484 s
   (engine timings), so they bound the kernel walks' cost only loosely.
 
-The probe also wrote two deciders for #1031: `placeFrameAt`
-(`MemberPlaceFrame` at the places `placesOf` samples) and `membersMatched`
-(at every machine of every execution, every taken member has a machine of
-its run alone from its start with the same frames, the same counts of its
-origins and the same values at every place its next isolated step
-accesses: `MemberPrefixesMatch` with the agreement `MemberPlacesStable`
+The probe also wrote two deciders for #1031, which the work kept in
+`Fixtures/ConcurrencyLemmas.lean` ([What the work added](#what-the-work-added)):
+`placeFrameAt` (`MemberPlaceFrame` at the places `placesOf` samples) and
+`membersMatched` (at every machine of every execution, every taken member
+has a machine of its run alone from its start with the same frames, the same
+counts of its origins and the same values at the places its next isolated
+step needs: `MemberPrefixesMatch` with the agreement `MemberPlacesStable`
 gives).
 
 ### What the case gave
@@ -484,7 +489,7 @@ Two controls, both forced sites the judgment refuses:
 | #918 | `NonCompletingIteration` | no: no final has a member that has not completed; #1229's variant reaches it | none |
 | #1031 | `MemberPlaceFrame` | yes | `placeFrameAt` |
 | #1031 | `MemberLineage`, `MemberObjectPlaces`, `MemberFactsRestrict` | proved for every code | none needed |
-| #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, not each part |
+| #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, at the places `needsOf` samples, not each part |
 | #1031 | `MemberOrdinaryPlaces`, `MemberPlacesStable` (second conjuncts) | no: no member waits at a site of its own | none |
 | #1031 | `MemberRowTransfers`, `MemberStepTransfers` | yes, rows only | `membersMatched` with `takenMembersDefined` |
 | #1031 | `MemberPendingTransfers` | no: no strand ever has a pending step | none |
@@ -497,7 +502,7 @@ Two controls, both forced sites the judgment refuses:
 
 | Premise | Where it holds of the case | Route to a proof |
 | --- | --- | --- |
-| `SeparationSound`, `PermittedChoice` | every code with sites from a source, every environment | proved (#1227: `siteCode_separationSound`, `overlapCasePermittedChoice`) |
+| `SeparationSound`, `PermittedChoice` | every code with sites from a source, every environment | proved (#1227: `siteCode_separationSound`, `overlapCasePermittedChoice`); a form that reads a view's place reads `sitePlace?`, which `sitePlace_eq_some_iff` proves equal to `siteDenotes`, the bridge part 2's soundness lemmas cross |
 | `Good` (`SafeRuns` and a reached machine) | every environment | proved (#1228: `overlapCaseSafe`) |
 | `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
 | `Final`, `MembersComplete` at finals | every environment | proved (#1228: `overlapCaseEnds`, `overlapCaseMembersReturn`) |
@@ -515,6 +520,68 @@ code (about 1 100 lines), and the lemma of the order of a few hundred
 lines over the row builders of `Rows.lean` (`writeAll`,
 `withAtom`, `withPlace`, `withSteps`, `withAtoms`, `withExpr`, `withExprs`,
 `withArgs`) and `sourceRowWith`.
+
+### The split
+
+The owner's question `split`, which the architect answered for the owner on
+2026-12-15, cut the check into three parts:
+
+1. this item: the deciders made generic, every one run on the case, the
+   reach table and the premise table above;
+2. a new item: the per-machine premises proved on the case, by a soundness
+   lemma from each form to its `Prop` and kernel walks of the case and of
+   each taken member's runs alone, taking `StartArgsAreValues` and
+   `CellsAccumulate` as hypotheses;
+3. a new item: those two premises proved for every code with sites from a
+   source, by a lemma over the row builders.
+
+### What the work added
+
+Each line is run in CI or proved; the runs are fast runs of the proof check.
+
+- The five fixture files of the chain decide any code whose points have an
+  equality (`[Code C P] [BEq P]`) and views over any place type
+  (`SitesOf Q`); their module docs say so. Of the chain's comparisons,
+  `Fixtures/ConcurrencyLemmas.lean` keeps one value equality: `heldSame` is
+  the structural equality of `Option Held`, and the store and member tests
+  are the library's `sameStoreTest` and `membersCompleteTest`
+  (`Whitefoot/WalkTests.lean`).
+- `Fixtures/ConcurrencyLemmas.lean` holds the two forms for #1031:
+  `placeFrameStep` and `placeFrameAt` (`MemberPlaceFrame`), and
+  `runsFrom`, `startOf`, `needsOf`, `positionAt`, `membersMatched` and
+  `matchedPairs` (`MemberPrefixesMatch` with `MemberPlacesStable`'s
+  agreement). `needsOf` samples the places `MemberNeeds` names: every
+  binding of the member's current activation either store names, and each
+  place its next isolated step accesses with the places under it that
+  `placesOf` samples. A member waiting at a site of its own passes
+  `positionAt` untested (`MemberWaiting`'s branch). Both hold on
+  `localWrite` and `reduction` under the taken choice, with pairs to compare.
+  Controls: `twoWriters` fails `membersMatched` and passes it with the
+  places not compared (`membersMatchedWith false`), so the failure is the
+  place agreement; `stuckMember` likewise, its first member having no next
+  isolated step.
+- `proof/Whitefoot/SourceSites.lean` defines `sitePlace?`, the denotation
+  of a source site's views as a function, and
+  `proof/Whitefoot/SourceSitesProof.lean` proves
+  `sitePlace_eq_some_iff : sitePlace? o n k q = some x ↔ siteDenotes o n k q x`.
+  `siteDenotes` has no decision procedure, so a guard could only compare the
+  function with itself.
+- `proof/Fixtures/OverlapCaseTrees.lean` runs every form the reach table
+  names on the case, its views' places read by `sitePlace?`, under the
+  choice that overlaps nothing, the taken choice and the two with orders
+  that name the end, each group of guards naming its statements and tree
+  item. Beyond the research's guards: under both choices no machine has an
+  object or a pending step and every member is the root's; `inOrderMatched`
+  and `premisesHold` under the in-order choice with orders; `matchedPairs`
+  nonzero. Control: a machine of the case paired with a successor whose
+  `left` was set by no event fails `placeFrameStep`.
+
+Runs: commit `f8fb76a7c` (fast run 49637873196) passed the proof check, every
+guard on the scripts and on the case holding, with `sitePlace_eq_some_iff`
+and the standard axioms check, and the static check. Two temporary commits
+inverted each control: `49a5bc962` (fast run 49637880029) on the scripts and
+`efd0328a8` (fast run 49637875261) on the case; each inverted guard failed
+the build, and no other did.
 
 ## Inferred, to confirm in the work
 
