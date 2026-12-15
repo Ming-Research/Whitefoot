@@ -203,4 +203,50 @@ def rDemand (boxed : Bool) : List Rejection :=
 #guard (layoutStepTys (rInv true) (Ty.prelude "Box" [closedR])).isEmpty
 #guard (decideLayoutCycle (rInv true) closedR).isNone
 
+/-! ## A caller may use the signature of a pending declaration [MOD-8].
+
+The instance's reports and the composition's pending declarations are
+separate lists. Does the caller see the instance fault in the first list?
+-/
+
+def pendingMaker : DeclView :=
+  { kind := .func, name := "make", isPublic := true, doc := true, generic := true,
+    site := ⟨dataIface, 141, 216⟩,
+    header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+                results := [{ name := "result",
+                              ty := tyN "Slots" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
+                row := [.lit "pure"] } }
+
+def usesMaker (n : Nat) : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems ++ [.decl pendingMaker] }),
+     (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131
+          [letCall "value" (callW (pkgP ["data", "make"]) (mainAt 146 176) [] [cTerm (.num n)])
+             (mainAt 134 177),
+           exitWith "0" (mainAt 180 211)])],
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "make"])) 146 161] }),
+     (rootIface, rootInterface rootIface)]
+
+def makerRun (n : Nat) := runEntry fixtureParams
+  (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture))
+  ((usesMaker n).typed fixtureParams l3Fixture) mainKey.fn
+
+def makerFaults (n : Nat) : List String :=
+  let sc := NameScope.of fixtureParams l3Fixture (usesMaker n) dataMod dataIface pendingMaker
+  (constQuestions sc [.lit n]).map (·.rule)
+
+def underflowTy := Ty.prelude "Slots" [Ty.u8] [.op "-" (.lit 0) (.lit 1)]
+
+#guard rejectsBy (usesMaker 0) "MOD-8"
+#guard (definitionOf (usesMaker 0) (.decl dataMod "make")).isNone
+#guard (makerRun 0).functions.any fun x => x.1.fn == .decl dataMod "make" && x.1.tys == [[.const 0]]
+#guard (makerRun 0).reports.isEmpty
+#guard (mainTypes l3Fixture (usesMaker 0)).contains (underflowTy.toTyRef 0)
+#guard AtInstance (root mainKey.fn) underflowTy == underflowTy
+#guard makerFaults 0 == ["CONST-1"]
+#guard (makerFaults 1).isEmpty
+#guard (mainTypes l3Fixture (usesMaker 1)).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 0]).toTyRef 0)
+
 end Kernel.Modules.Fixtures.RootsProbe

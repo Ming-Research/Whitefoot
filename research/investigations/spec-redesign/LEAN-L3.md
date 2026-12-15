@@ -914,6 +914,45 @@ refused by FN-6. With `P<T>` storing `T`, a field `P<G<T>>` in `G<T>`
 was refused by TYPE-2. This last path enters a parameter of the
 intermediate declaration, yet returns to the open instance of `G`.
 
+**Instance and view probes.** At `251a27955`,
+[`proof` run 49674602130](https://github.com/Ming-Research/Whitefoot/actions/runs/49674602130)
+passed the following additional guards in the same file.
+
+* Asking `judgeType9` about the immediate parts of the first three
+  results, each at the place `placeStepTys` gives it, produced TYPE-9.
+  Replacing the element in the second call by `Box<Array<u8>>` gave
+  acceptance both for the program and for these questions. The array
+  now takes the content of a cell. This tests a way to check the
+  missing positions without treating the whole intermediate as a binding.
+* Giving the operation in the fourth case the result
+  `Slots<u8, 1 / 0>` gave acceptance and passed placement at a result.
+  The operation survived `AtInstance`. No written const slot supplies it.
+  `CArg.closed` in `TypeArguments.lean` excludes parameters but allows
+  both operations and names. Even `CArg.isValue` in `Chapter6.lean`
+  admits this operation. Neither test entails the literal clause of
+  `Concrete`.
+* With the ordinary fixture table, `slots_new::<u8, 1 + 2>();` passed.
+  `typesOf` at the entry contains the type with the sum and lacks the
+  type with capacity 3. `AtInstance` gives the latter. This contradicts
+  the correspondence required of the root key in `ViewOf` (#1271).
+  `EncodingFaithful` fixes that key even before choosing an encoder.
+  `Modules.substTy` in `Modules/Composition.lean` replaces parameter
+  tokens, whereas `CArg.subst` in `Types.lean` evaluates the sum. This
+  case tests the premise, not the conclusion under that premise.
+* Take `struct R<T> { next: R<u8>; }` and call
+  `slots_new::<R<u8>, 1>();` in main. The program passed, the result was
+  in the view and the demand for `R<u8>` gave no nominal faults.
+  `layoutStepTys` takes `R<T>` to `R<u8>` and the latter to itself.
+  `layoutCycles` finds the latter's return in one step.
+  `decideLayoutCycle` finds no return to `R<T>`. This is exactly the
+  distinction in `LayoutCyclesBelow` (#1064). In `Chapter6.lean`,
+  `layoutCycleFaults` asks for a return to the open type. With
+  `Box<R<u8>>` for the field, the program also passed, the box had no
+  layout successor and the closed type had no detected return. TYPE-2
+  condition 4 requires rejection of the first field alone. The earlier
+  [walk comparison](#a-path-a-row-and-an-instance) covers the separate
+  problem of the bound on returning paths.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
