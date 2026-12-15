@@ -130,6 +130,14 @@ inductive StepSource where
   | terminate
   deriving DecidableEq, Repr
 
+/-- The strand a source's step concerns: a strand's own, the strand whose
+outstanding call the host produces for, and for the host's termination the
+root context, which its event names (`terminateStep`). -/
+def StepSource.concerns : StepSource → StrandId
+  | .strand s => s
+  | .host s => s
+  | .terminate => []
+
 namespace Event
 
 /-- The source of an event, the source of the step that made it: for an

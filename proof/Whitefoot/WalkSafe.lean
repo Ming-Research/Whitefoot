@@ -1,4 +1,5 @@
 import Whitefoot.Walk
+import Whitefoot.Determinism
 
 /-!
 # What a true walk proves of stuck strands, ends and every environment
@@ -124,12 +125,15 @@ theorem terminateStep_isSome {env : Env} {m : Machine P} (h : terminatesBy env m
     (terminateStep env m).isSome = true := by
   unfold terminatesBy at h
   unfold terminateStep
-  split at h
-  · rename_i k v hk
-    rw [hk]
-    simp only [decide_eq_true_eq] at h
+  cases ht : env.inputs.termination with
+  | none =>
+    rw [ht] at h
+    simp at h
+  | some kv =>
+    obtain ⟨k, v⟩ := kv
+    rw [ht] at h
+    simp at h
     simp [h]
-  · cases h
 
 /-- A host effect that comes before the last in a list of effects leaves
 fewer host effects before it than the list has. -/
@@ -289,7 +293,7 @@ theorem final_empty {c : C} {env : Env} {m : Machine P} (free : envFree c m = tr
       have hsome := terminateStep_isSome (env := env.unordered) (m := m)
         (by rw [terminatesBy_unordered]; exact term)
       rw [ht] at hsome
-      cases hsome
+      simp at hsome
   | host s =>
     simp only [stepAt]
     split

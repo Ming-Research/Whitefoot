@@ -106,14 +106,6 @@ def stepClass [Code C P] (c : C) (m : Machine P) (s : StrandId) : StepClass :=
       | .host _ _ _ _ _ => .rows
       | .atomic _ _ _ _ => .objects
 
-/-- The strand a source's step concerns: a strand's own, the strand whose
-outstanding call the host produces for, and for the host's termination the
-root context, which its event names (`terminateStep`). -/
-def StepSource.concerns : StepSource → StrandId
-  | .strand s => s
-  | .host s => s
-  | .terminate => []
-
 /-- The class of a source's next step at `m`: a strand's as `stepClass`
 reads it; each of the host's two steps is of the class of rows. -/
 def sourceClass [Code C P] (c : C) (m : Machine P) : StepSource → StepClass

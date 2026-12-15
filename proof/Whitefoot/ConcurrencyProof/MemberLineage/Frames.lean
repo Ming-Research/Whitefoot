@@ -150,19 +150,21 @@ theorem Executing.tail {entry : P} {args : List (String × Held)}
   · cases run
   split at run
   · cases run
-  refine r.enter (eff := eff) entry args f.dests fs
-    ((running st).pending ++ ((rel.map fun (p, w) => ((running st).reached p, w)).map
-      fun (p, w) => Pending.release p w) ++ [Pending.drop f.act]) ?_
-    r.stack.head.dest r.stack.tail ?_ run
+  -- The pending work is the step's own, read off `run`: the strand's
+  -- (none, as it runs), the releases the transfer owes, and the drop of the
+  -- replaced activation.
+  refine r.enter (eff := eff) entry args f.dests fs _ ?_ r.stack.head.dest r.stack.tail ?_ run
   · intro d hd
     exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   · apply Queue.append
-    · intro p hp
-      rw [show (running st).pending = [] from rfl, List.nil_append] at hp
-      obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
-      obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
-      cases eq
-      exact (r.operands.places a (List.mem_map.mpr ⟨_, ha, rfl⟩)).redirect r.safe
+    · apply Queue.append
+      · intro p hp
+        simp [running] at hp
+      · intro p hp
+        obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
+        obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
+        cases eq
+        exact (r.operands.places a (List.mem_map.mpr ⟨_, ha, rfl⟩)).redirect r.safe
     · intro p hp
       obtain rfl := List.mem_singleton.mp hp
       refine ⟨r.stack.head.origin, ?_⟩
@@ -284,19 +286,31 @@ theorem Executing.ret {results : List Owned}
       | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwnedIf _ results)) run
       | exact r.turn.quiet r.quiet (.complete r.turn.ok none (fun _ h => by cases h)) run
   | cons g gs =>
-    repeat' (split at run <;> try (rename_i hc; simp at hc; done))
-    all_goals first
-      | (cases run; done)
-      | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
-      | (rename_i w hw
-         refine r.pop (eff := eff) (w := w) ?_ run
-         first
-           | (refine Quiet.writes (st := st) ?_ (ownedPairs f.dests results) hw
-              intro p hp
-              rw [r.origin]
-              exact (r.stack.head.dest p hp).redirect r.safe)
-           | (rw [writePairs] at hw
-              cases hw
-              exact .refl _))
+    -- With a caller, the results go to the caller's destinations and the
+    -- execution does not end.
+    simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at run
+    generalize hw : writePairs _ _ _ _ = wr at run
+    cases wr with
+    | error =>
+      repeat' split at run
+      all_goals cases run
+    | ok w =>
+      have eq : n = commit (w.setStrand (resumeWith st (g :: gs))) eff := by
+        repeat' split at run
+        all_goals first
+          | (cases run; done)
+          | exact run
+      refine r.pop (eff := eff) (w := w) ?_ eq
+      change writePairs (popped u st.id f.act) st.id st.writes
+        (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned)
+         else []) = .ok w at hw
+      split at hw
+      · refine Quiet.writes (st := st) ?_ (ownedPairs f.dests results) hw
+        intro p hp
+        rw [r.origin]
+        exact (r.stack.head.dest p hp).redirect r.safe
+      · rw [writePairs] at hw
+        cases hw
+        exact .refl _
 
 end Kernel.Lineage
