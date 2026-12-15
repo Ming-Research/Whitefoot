@@ -49,6 +49,7 @@ private theorem fresh {f : Frame} (h : openGraph p d = .ok f) (ds : List DirId) 
         contradiction
       · intro n _
         simp only [Program.boundPackage, Program.graphAt, hg, Option.getD_some, pending]
+        rfl
 
 private theorem lookup_snoc (bs : List (String × DirId)) (n x : String) (t : DirId) :
     (bs ++ [(x, t)]).lookup n =
@@ -56,10 +57,17 @@ private theorem lookup_snoc (bs : List (String × DirId)) (n x : String) (t : Di
       | some u => some u
       | none => if x == n then some t else none := by
   induction bs with
-  | nil => simp [List.lookup, beq_comm]
+  | nil =>
+    by_cases h : x = n
+    · subst x; simp [List.lookup]
+    · have he : (n == x) = false := by simpa using Ne.symm h
+      simp [List.lookup, h, he]
   | cons b bs ih =>
+    rcases b with ⟨a,u⟩
     simp only [List.cons_append, List.lookup_cons]
-    split <;> simp_all
+    cases n == a
+    · exact ih
+    · rfl
 
 private theorem advance {ds ds' : List DirId} {b : Binding} {bs : List Binding}
     {rs : List (String × DirId)} {t : DirId}
@@ -113,7 +121,7 @@ private theorem loop_ok {fuel : Nat} {stack : List Frame} {v : Walk}
       cases rest with
       | nil =>
         simp only [walkLoop] at h
-        refine ih h ?_ tail
+        refine ih (w := { w with binds := w.binds ++ [(d, rs)] }) h ?_ tail
         intro a bs hab
         simp only [List.mem_append, List.mem_singleton] at hab
         rcases hab with hab | hab
@@ -163,13 +171,14 @@ private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α
     rcases a with ⟨u, v⟩
     by_cases e : u = x
     · subst u; simp [List.lookup] at h; subst v; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup_cons, e, Ne.symm e] using h))
+    · have he : (x == u) = false := by simpa using Ne.symm e
+      exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup_cons, he] using h))
 
 private theorem bound_ok (hw : WalkOk p w) {n : String} {t : DirId} (h : w.bound d n = some t) :
     p.boundPackage d n = some t ∧ t ∈ w.order := by
   unfold Walk.bound at h
   cases e : w.binds.lookup d with
-  | none => simp [e, List.lookup] at h
+  | none => simp [e] at h
   | some bs => exact hw d bs (lookup_mem e) n t (by simpa [e] using h)
 
 private theorem walk_ok (h : walk p d = .ok w) : WalkOk p w ∧ d ∈ w.order ∧
@@ -191,14 +200,7 @@ private theorem walk_ok (h : walk p d = .ok w) : WalkOk p w ∧ d ∈ w.order �
 
 private theorem no_failure {α β : Type} {xs : List α} {f : α → Option β}
     (h : xs.findSome? f = none) : ∀ a ∈ xs, f a = none := by
-  induction xs with
-  | nil => simp
-  | cons a xs ih =>
-    cases ha : f a <;> simp [List.findSome?, ha] at h
-    intro b hb
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ha
-    · exact ih h b hb
+  simpa using h
 
 theorem graph_ok (h : graphFormation p d = .ok w) :
     d ∈ w.order ∧ (d = p.stdRoot → (p.graphAt d).bindings = []) ∧
@@ -216,9 +218,208 @@ theorem graph_ok (h : graphFormation p d = .ok w) :
     refine ⟨hm, std, ?_, fun _ _ _ h => bound_ok ok h⟩
     intro a ha
     have h := no_failure hn a ha
-    dsimp only at h
     split at h
     · contradiction
     · assumption
+
+/-! ## Row facts from the graph judgment -/
+
+abbrev Paths := List (List String)
+
+def Edge (p : Program) (w : Walk) (d : DirId) (prev : Paths) (q : Path) : Prop :=
+  match q.root with
+  | .pkg => q.comps ∈ prev
+  | .std => d ≠ p.stdRoot ∧ q.comps ∈ registeredIn (p.graphAt p.stdRoot)
+  | .ident n => ∃ t, w.bound d n = some t ∧ q.comps ∈ registeredIn (p.graphAt t)
+  | .here => False
+
+private theorem edges {prev : Paths} {r : Row} {qs : List (Path × Site)} {seen : List Path}
+    (h : depFailure p w d prev r qs seen = none) :
+    ∀ a ∈ qs, Edge p w d prev a.1 := by
+  induction qs generalizing seen with
+  | nil => simp
+  | cons a qs ih =>
+    rcases a with ⟨q, s⟩
+    simp only [depFailure] at h
+    split at h
+    · contradiction
+    next he =>
+      intro b hb
+      rcases List.mem_cons.mp hb with rfl | hb
+      · split at he
+        · contradiction
+        split at he
+        · contradiction
+        change Edge p w d prev q
+        unfold Edge
+        cases e : q.root <;> rw [e] at he
+        · split at he
+          · exact List.contains_iff_mem.mp (by assumption)
+          · contradiction
+        · split at he
+          · contradiction
+          next hd =>
+            split at he
+            · exact ⟨by simpa using hd, List.contains_iff_mem.mp (by assumption)⟩
+            · contradiction
+        · split at he
+          · contradiction
+          next t ht =>
+            split at he
+            · exact ⟨t, ht, List.contains_iff_mem.mp (by assumption)⟩
+            · contradiction
+        · contradiction
+      · exact ih h b hb
+
+inductive Rows (p : Program) (w : Walk) (d : DirId) : Paths → List Row → Prop
+  | nil (prev) : Rows p w d prev []
+  | cons {prev r rs} : r.path.root = .pkg → r.path.comps ∉ prev →
+      (∀ a ∈ r.deps, Edge p w d prev a.1) →
+      Rows p w d (prev ++ [r.path.comps]) rs → Rows p w d prev (r :: rs)
+
+theorem rows_ok {rs : List Row} {prev : Paths} (h : rowsFailure p w d rs prev = none) :
+    Rows p w d prev rs := by
+  induction rs generalizing prev with
+  | nil => exact .nil _
+  | cons r rs ih =>
+    simp only [rowsFailure] at h
+    split at h
+    · contradiction
+    next he =>
+      split at he
+      · contradiction
+      · contradiction
+      · contradiction
+      next e =>
+        split at he
+        · contradiction
+        next hn =>
+          exact .cons e (fun hm => hn (List.contains_iff_mem.mpr hm)) (edges he) (ih h)
+
+theorem Rows.edge {rs : List Row} {prev : Paths} (h : Rows p w d prev rs)
+    {r : Row} (hr : r ∈ rs) {a : Path × Site} (ha : a ∈ r.deps) :
+    Edge p w d (prev ++ (rs.filterMap fun x =>
+      if x.path.root == .pkg then some x.path.comps else none)) a.1 := by
+  induction h with
+  | nil => contradiction
+  | @cons prev s ss root _he deps _tail ih =>
+    simp only [List.filterMap_cons, root, BEq.refl, ↓reduceIte, Option.toList_some]
+    rcases List.mem_cons.mp hr with rfl | hr
+    · have he := deps a ha
+      unfold Edge at *
+      cases e : a.1.root <;> rw [e] at he
+      · exact List.mem_append.mpr (Or.inl he)
+      · exact he
+      · exact he
+      · exact he
+    · simpa only [List.append_assoc, List.singleton_append] using ih hr
+
+/-! ## The reverse selection pass -/
+
+def registered (rs : List Row) : Paths :=
+  rs.filterMap fun x => if x.path.root == .pkg then some x.path.comps else none
+
+def scan (rs : List Row) (seeds : Paths) := rs.foldr selectRow (seeds, [])
+
+variable {rs : List Row} {seeds : Paths} {c : List String}
+
+theorem retained (h : c ∈ seeds) (rs : List Row) : c ∈ (scan rs seeds).1 := by
+  induction rs with
+  | nil => exact h
+  | cons r rs ih =>
+    change c ∈ (selectRow r (scan rs seeds)).1
+    unfold selectRow
+    split
+    · exact List.mem_append.mpr (Or.inr ih)
+    · exact ih
+
+theorem seed_selected (hs : c ∈ seeds) (hr : c ∈ registered rs) : c ∈ (scan rs seeds).2 := by
+  induction rs with
+  | nil => contradiction
+  | cons r rs ih =>
+    change c ∈ (selectRow r (scan rs seeds)).2
+    obtain ⟨x, hx, he⟩ := List.mem_filterMap.mp hr
+    rcases List.mem_cons.mp hx with rfl | hx
+    · split at he
+      next h =>
+        cases he
+        have hm := List.contains_iff_mem.mpr (retained hs rs)
+        simp [selectRow, h, hm, retained hs rs]
+      · contradiction
+    · have h := ih (List.mem_filterMap.mpr ⟨x, hx, he⟩)
+      unfold selectRow
+      split
+      · exact List.mem_cons_of_mem _ h
+      · exact h
+
+/-- No hypothesis on row formation: even the decision to check a faulty
+library graph has to depend only on a registered seed. -/
+theorem scan_empty (rs : List Row) (seeds : Paths) :
+    (scan rs seeds).2 = [] ↔ ∀ x ∈ seeds, x ∉ registered rs := by
+  constructor
+  · intro h x hx hr
+    have hm := seed_selected hx hr
+    rw [h] at hm
+    contradiction
+  · intro h
+    suffices scan rs seeds = (seeds, []) by rw [this]
+    induction rs with
+    | nil => rfl
+    | cons r rs ih =>
+      have hs : scan rs seeds = (seeds, []) := ih (by
+        intro x hx hr
+        obtain ⟨s, hm, he⟩ := List.mem_filterMap.mp hr
+        exact h x hx (List.mem_filterMap.mpr ⟨s, List.mem_cons_of_mem _ hm, he⟩))
+      change selectRow r (scan rs seeds) = _
+      rw [hs]
+      unfold selectRow
+      split
+      next he =>
+        obtain ⟨h1,h2⟩ := Bool.and_eq_true.mp he
+        exact False.elim (h _ (List.contains_iff_mem.mp h2)
+          (List.mem_filterMap.mpr ⟨r, List.mem_cons_self .., by simp [h1]⟩))
+      · rfl
+
+theorem scan_order (rs : List Row) (seeds : Paths) :
+    (scan rs seeds).2.Sublist (registered rs) := by
+  induction rs with
+  | nil => exact .slnil
+  | cons r rs ih =>
+    change (selectRow r (scan rs seeds)).2.Sublist _
+    cases e : r.path.root == .pkg
+    · simpa [selectRow, registered, e] using ih
+    · by_cases hx : r.path.comps ∈ (scan rs seeds).1
+      · simpa [selectRow, registered, e, hx] using ih.cons₂ r.path.comps
+      · simpa [selectRow, registered, e, hx] using ih.cons r.path.comps
+
+/-- Every selected path is forced by the seeds and dependencies. -/
+theorem scan_least (good : List String → Prop) (hs : ∀ x ∈ seeds, good x)
+    (step : ∀ r ∈ rs, good r.path.comps → ∀ a ∈ r.deps, a.1.root = .pkg → good a.1.comps) :
+    (∀ x ∈ (scan rs seeds).1, good x) ∧ (∀ x ∈ (scan rs seeds).2, good x) := by
+  induction rs with
+  | nil => exact ⟨hs, by simp [scan]⟩
+  | cons r rs ih =>
+    obtain ⟨req, sel⟩ := ih (fun s hm => step s (List.mem_cons_of_mem _ hm))
+    change (∀ x ∈ (selectRow r (scan rs seeds)).1, _) ∧ (∀ x ∈ (selectRow r (scan rs seeds)).2, _)
+    unfold selectRow
+    split
+    next he =>
+      have hg := req _ (List.contains_iff_mem.mp (Bool.and_eq_true.mp he).2)
+      constructor
+      · intro x hx
+        rcases List.mem_append.mp hx with hx | hx
+        · obtain ⟨a, ha, e⟩ := List.mem_filterMap.mp hx
+          split at e
+          next hr =>
+            cases e
+            apply step r (List.mem_cons_self ..) hg a ha
+            cases h : a.1.root <;> simp [h] at hr ⊢
+          · contradiction
+        · exact req _ hx
+      · intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hg
+        · exact sel _ hx
+    · exact ⟨req, sel⟩
 
 end Kernel.Modules.Selection
