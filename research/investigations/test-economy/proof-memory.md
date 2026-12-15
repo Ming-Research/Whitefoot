@@ -188,3 +188,50 @@ stopped* (the step ended with exit 143 and the later steps were skipped, as in r
    1 GiB if the cgroup stops the hog (`oom_kill` at least 1) and the job ends by itself with a least MemAvailable of
    at least 0.5 GiB. Otherwise it keeps 2 GiB. The 1 GiB reserve together with swap is not measured, so the plan
    takes at most one of the two changes, the one that gains more memory for a build.
+
+## Results of questions 4 to 6 (2026-12-15)
+
+The first batch of these runs (commits `22b7d5525` to `b0bc11ddb`) ran no phase: the instrument compared its whole mode
+line, not its first word, with the mode names. Commit `1ef260fa5` corrected that, and the second batch, below, ran
+each phase. Each job is the `proof` job of the fast workflow run named.
+
+| Mode | Commit | Run, job | Runner | Outcome |
+|---|---|---|---|---|
+| `hog 15360 none 0` | `e9fe06ff0` | 49535850301, 152511831525 | not reported | runner stopped |
+| `hog 16384 none 0` | `78f721490` | 49535852604, 152511836803 | not reported | runner stopped |
+| `hog 17920 none 0` | `f97ba0c7f` | 49535858204, 152511864824 | not reported | runner stopped |
+| `hog 15360 2048 max` | `01bf8446a` | 49535863242, 152511875334 | Xeon 6975P-C, zram, MemTotal 15,701 MiB | killed by the kernel's global OOM killer |
+| `hog 15360 2048 max`, second run | `4917fab51` | 49535868109, 152511888767 | Xeon Platinum 8573C, swap file, MemTotal 15,982 MiB | completed |
+| `hog 17920 2048 max` | `dc7bc8b16` | 49535874908, 152511909329 | a swap-file runner (inferred below) | killed by the cgroup |
+| `hog 15360 1024 0` | `5b628666f` | 49535879491, 152511924182 | Xeon 6975P-C, zram, MemTotal 15,701 MiB | killed by the cgroup |
+
+**4. With no limit, every size stopped the runner.** In all three jobs the step `proof` started 11 to 12 s
+after the Lake directory was restored and never ended. Each job's only annotation is "The job has exceeded the maximum
+execution time of 20m0s", and the engine cancelled the run at 25 minutes. The runner did not report again, so these
+jobs left no report and no result. This is a second way a runner with no limit is lost, beside the shutdown signal of
+runs 49491059251 and 49491378236. Neither gives a result. The smallest size measured, 15 GiB, is about 1.4 to 1.7 GiB
+above the limit of MemTotal less 2 GiB (13,653 to 13,940 MiB on these runners). So the band of builds that the limit
+fails and that might pass with no limit is at most that wide. Whether a build within it passes with no limit is not
+measured. Every build that needs 15 GiB or more lost the runner here.
+
+**5. Swap in the cgroup is safe on one kind of runner and not on the other.**
+
+- *zram runner, 15 GiB.* The cgroup filled its 13,653 MiB and then 3,019 MiB of swap. MemAvailable fell to 0 MiB. The
+  kernel's global OOM killer, not the cgroup's, killed the hog ("constraint=CONSTRAINT_NONE … global_oom … Killed
+  process 2325 (perl)"). zram keeps the pages it swaps in RAM outside the cgroup, and this data cannot be compressed.
+  The job ended by itself, so the runner survived, but with no memory left.
+- *Swap-file runner, 15 GiB.* The hog completed: 1,513 MiB went to swap, the least MemAvailable was 1,139 MiB, and the
+  phase took 83 s against about 36 s for the same size killed without swap.
+- *17.5 GiB.* Swap filled (3,071 MiB). The cgroup killed the hog and then also `timeout`, a second, small process of
+  the phase (`oom_kill 2`). The least MemAvailable was 1,151 MiB. The report's first lines are lost. The runner is
+  inferred to be a swap-file one: the sampled peak of 13,912 MiB is above the zram runners' limit of 13,653 MiB, and
+  the kill was the cgroup's, not the global one.
+
+By the criterion swap stays off: one of the two 15 GiB runs did not complete and left the machine no memory. A job
+cannot choose its kind of runner. On a swap-file runner swap would have let a build of up to about 16.5 GiB pass, but
+slowly, and the same commit would then fail on a zram runner. Above that, the cgroup's kill can take a second process
+with it. In a build that process could be Lake itself, which then reports no file.
+
+**6. A 1 GiB reserve leaves too little.** The cgroup killed the hog at 14,677 MiB, and the job ended by itself, but
+the least MemAvailable was 203 MiB, under the criterion's 0.5 GiB. The reserve stays 2 GiB. With it, the least
+MemAvailable seen in this record is 1,139 MiB.
