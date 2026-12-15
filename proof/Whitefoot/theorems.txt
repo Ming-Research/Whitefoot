@@ -597,3 +597,9 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1229 OverlapStall.lean, the first member loops.
+OverlapStallSites L14 proved overlapStallSites_derived
+OverlapStallRunsOn L14 proved overlapStallRunsOn
+OverlapStallHostHistory L14 proved overlapStallHostHistory
+OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns

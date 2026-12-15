@@ -1,0 +1,196 @@
+import Whitefoot.FirstCaseSchedules
+import Whitefoot.OverlapCase
+import Whitefoot.WalkClosure
+
+/-!
+# A member of the first overlap case never returns
+
+Replace the first call with a loop writing the same binding. The second
+call can still return if the site is taken. Under either choice at the
+site the starter cannot run the statement after it [WAIT-2], every prefix
+has empty external history and the execution always has a next step.
+
+The two finite sets checked below cover arbitrary prefixes by
+`closes_reaches`. They keep host events and forget other events, so the
+comparison makes no assertion about races on the variant's traces.
+-/
+
+namespace Kernel
+
+/-- The lines of the compiler's
+`the_first_overlap_case_variant_whose_first_call_never_returns_is_permitted`.
+Only the first call changes in `main`. -/
+def overlapStallLines : List String := [
+  "fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {",
+  "  loop {",
+  "    set slot^ = value;",
+  "  }",
+  "}",
+  ""] ++ (overlapCaseLines.map fun l =>
+    if l == "  store(slot: &left, value: 3_u64);" then "  spin(slot: &left, value: 3_u64);" else l)
+
+def overlapStallItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes overlapStallLines))
+
+def overlapStallSource : Source := readSource (.node "program" (CTree.toTreeList overlapStallItems))
+
+def overlapStallPlainCode : SourceCodeK :=
+  { source := overlapStallSource, params := overlapCaseParams }
+
+/-- The two calls are at the same positions as in the returning case. -/
+def overlapStallSites : List Site := overlapCaseSites
+
+def overlapStallCode : SiteCode := ⟨overlapStallPlainCode, overlapStallSites⟩
+
+/-! ## Statements -/
+
+/-- The judgment of [PAR-1] derives exactly the site used for these runs. -/
+def OverlapStallSites : Prop :=
+  sitesOf overlapCaseParams overlapStallSource = overlapStallSites
+
+/-- The two declarations and the point of the run of calls in `main`. -/
+def throughSite : List SourcePt :=
+  [0, 1, 2].map fun i => { fn := "main", pos := [i] }
+
+/-- The root is live. When running its own entry activation it has reached
+at most the site. In order the member frames sit above the saved resume
+point of `main`. With the site taken the root waits in `joining`. -/
+def StarterHeld (m : Machine SourcePt) : Prop :=
+  ∃ st f fs, m.strand? [] = some st ∧ st.completed = false ∧ st.frames = f :: fs ∧
+    (st.mode = .run → f.act = ([], 0) → f.point ∈ throughSite)
+
+/-- At every prefix under either choice there is no end [EXEC-8], no host
+event [EXEC-7] and no stuck strand. Some strand can step and the starter
+has not passed the join. -/
+def OverlapStallRunsOn : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) m →
+      m.ended = none ∧ history m.trace = [] ∧
+      (∀ s why, stepStrand overlapStallCode env.unordered m s ≠ .stop (.stuck why)) ∧
+      ¬ Final overlapStallCode env.unordered m ∧ StarterHeld m
+
+/-- The external history at every prefix agrees with a prefix of the
+source executed in order, as in `OverlapCaseHostHistory`. -/
+def OverlapStallHostHistory : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) m →
+      ∃ m₀, Reaches overlapStallPlainCode env.unordered (Machine.start overlapStallPlainCode) m₀ ∧
+        m₀.ended = m.ended ∧ (history m₀.trace).map Event.proj = (history m.trace).map Event.proj
+
+/-- Some execution taking the site completes the later member and has 5
+in `right`. No execution of the same code declining the site has that value. -/
+def OverlapStallLaterMemberRuns : Prop :=
+  (∃ m, Reaches overlapStallCode overlapTaken.unordered (Machine.start overlapStallCode) m ∧
+    CompletedIn m [1] ∧ m.store.get? overlapCaseRight = some (.owned (.int 64 false 5))) ∧
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches overlapStallCode env.inOrder.unordered (Machine.start overlapStallCode) m →
+      m.store.get? overlapCaseRight ≠ some (.owned (.int 64 false 5))
+
+/-! ## The two closures -/
+
+theorem overlapStallSites_derived : OverlapStallSites := by
+  unfold OverlapStallSites
+  decide +kernel
+
+def starterHeld (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some st =>
+    decide (st.completed = false) &&
+      match st.frames with
+      | [] => false
+      | f :: _ =>
+        match st.mode with
+        | .run => decide (f.act = ([], 0) → f.point ∈ throughSite)
+        | _ => true
+
+private theorem starterHeld_of_forget {m : Machine SourcePt} (h : starterHeld m.forget = true) :
+    StarterHeld m := by
+  cases hs : m.strand? [] with
+  | none => simp [starterHeld, Machine.forget_strand?, hs] at h
+  | some st =>
+    cases hf : st.frames with
+    | nil => simp [starterHeld, Machine.forget_strand?, hs, Strand.unstep, hf] at h
+    | cons f fs =>
+      simp only [starterHeld, Machine.forget_strand?, hs, Option.map_some, Strand.unstep,
+        hf, Bool.and_eq_true, decide_eq_true_eq] at h
+      refine ⟨st, f, fs, hs, h.1, hf, ?_⟩
+      intro hr
+      have ht := h.2
+      rw [hr] at ht
+      exact of_decide_eq_true ht
+
+/-- Check also the choice key and absence of input reads, so that the two
+closures suffice for all environments. -/
+private def stallNode (e : Env) (m : Machine SourcePt) : Bool :=
+  checkedAt overlapStallCode e ([], 0) m && (starterHeld m &&
+    decide (m.ended = none ∧ history m.trace = [] ∧
+      (nextMachines overlapStallCode e.unordered m).isEmpty = false ∧
+      (e.overlap [] 0 = false → m.store.get? overlapCaseRight ≠ some (.owned (.int 64 false 5)))))
+
+private theorem stallNode_checked {e : Env} (m : Machine SourcePt) (h : stallNode e m = true) :
+    checkedAt overlapStallCode e ([], 0) m = true :=
+  (Bool.and_eq_true_iff.mp h).1
+
+private theorem stall_inOrder :
+    closes overlapStallCode ({} : Env).unordered (stallNode {}) 6 = true := by
+  decide +kernel
+
+private theorem stall_taken :
+    closes overlapStallCode overlapTaken.unordered (stallNode overlapTaken) 14 = true := by
+  decide +kernel
+
+theorem overlapStallRunsOn : OverlapStallRunsOn := by
+  intro env m hr
+  obtain ⟨e, fuel, hc, hk⟩ : ∃ (e : Env) (fuel : Nat),
+      closes overlapStallCode e.unordered (stallNode e) fuel = true ∧
+      env.overlap [] 0 = e.overlap [] 0 := by
+    cases hk : env.overlap [] 0 with
+    | false => exact ⟨{}, _, stall_inOrder, rfl⟩
+    | true => exact ⟨overlapTaken, _, stall_taken, rfl⟩
+  obtain ⟨ht, hs, hf⟩ := closes_reaches hc stallNode_checked hk hr
+  simp only [stallNode, Bool.and_eq_true, decide_eq_true_eq, Machine.history_forget] at ht
+  obtain ⟨_, hh, he, hhist, hnext, _⟩ := ht
+  refine ⟨he, hhist, hs, ?_, starterHeld_of_forget hh⟩
+  intro hfinal
+  rw [nextMachines_of_final (hf.mp hfinal)] at hnext
+  contradiction
+
+theorem overlapStallHostHistory : OverlapStallHostHistory := by
+  intro env m hr
+  obtain ⟨he, hh, _⟩ := overlapStallRunsOn env m hr
+  refine ⟨Machine.start overlapStallPlainCode, Reaches.refl _, he.symm, ?_⟩
+  rw [hh]
+  rfl
+
+/-! ## A schedule on which the second member returns -/
+
+/-- The root initializes both bindings and starts the members. The first
+member enters the loop and writes once. The second writes and returns. -/
+private def stallSchedule : List StrandId := [[], [], [], [0], [0], [1], [1]]
+
+private theorem stall_schedule_finishes_store :
+    ((stepsAlong overlapStallCode overlapTaken.unordered stallSchedule (Machine.start overlapStallCode)).any
+      fun m => (m.strand? [1]).any (·.completed) &&
+        decide (m.store.get? overlapCaseRight = some (.owned (.int 64 false 5)))) = true := by
+  decide +kernel
+
+theorem overlapStallLaterMemberRuns : OverlapStallLaterMemberRuns := by
+  constructor
+  · have hw := stall_schedule_finishes_store
+    cases hp : stepsAlong overlapStallCode overlapTaken.unordered stallSchedule
+        (Machine.start overlapStallCode) with
+    | none => simp [hp] at hw
+    | some m =>
+      cases hs : m.strand? [1] with
+      | none => simp [hp, hs] at hw
+      | some st =>
+        simp [hp, hs] at hw
+        exact ⟨m, stepsAlong_reaches _ _ _ hp, ⟨st, hs, hw.1⟩, hw.2⟩
+  · intro env m hr
+    have ht := (closes_reaches stall_inOrder stallNode_checked
+      (env := env.inOrder) rfl hr).1
+    simp only [stallNode, Bool.and_eq_true, decide_eq_true_eq] at ht
+    obtain ⟨_, _, _, _, _, hright⟩ := ht
+    exact hright rfl
+
+end Kernel

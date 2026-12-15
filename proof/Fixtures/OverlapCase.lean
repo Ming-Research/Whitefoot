@@ -2,6 +2,7 @@ import Fixtures.FirstCaseCorners
 import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
+import Whitefoot.OverlapStall
 
 /-!
 # Runs of the first case of automatic overlap
@@ -125,21 +126,9 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
 
 /-! ## The variant whose first call never returns -/
 
-/-- The lines of the variant item #1229 compares: the case with its first
-call's callee a function that loops writing its reference and never
-returns. -/
-def stallLines : List String := [
-  "fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {",
-  "  loop {",
-  "    set slot^ = value;",
-  "  }",
-  "}",
-  ""] ++ (overlapCaseLines.map fun l =>
-    if l == "  store(slot: &left, value: 3_u64);" then "  spin(slot: &left, value: 3_u64);" else l)
-
 /-- The variant's code with the sites the judgment derives. -/
 def stallCode? : Option SiteCode :=
-  (FirstCaseCorners.codeFor (FirstCaseCorners.textOf stallLines) overlapCaseParams).map siteCodeOf
+  (FirstCaseCorners.codeFor (FirstCaseCorners.textOf overlapStallLines) overlapCaseParams).map siteCodeOf
 
 /-- Whether every machine within `n` steps of `m` passes `p`. -/
 def allWithin {C P : Type} [Code C P] (c : C) (env : Env) (p : Machine P → Bool) : Nat → Machine P → Bool

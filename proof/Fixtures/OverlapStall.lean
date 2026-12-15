@@ -58,5 +58,7 @@ def forgetAgrees (c : SiteCode) (e : Env) (m : Machine SourcePt) : Bool :=
     | _, _ => false
 
 #standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
+  Kernel.closes_reaches Kernel.overlapStallSites_derived Kernel.overlapStallRunsOn
+  Kernel.overlapStallHostHistory Kernel.overlapStallLaterMemberRuns
 
 end OverlapStallProbe

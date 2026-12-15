@@ -216,6 +216,7 @@ import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
 import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapStall
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
@@ -403,6 +404,9 @@ what its executions do proved from them in `OverlapCaseResults.lean`; its
 acceptance, its site, its two controls' refusal and two premises of part L12
 at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`.
+`OverlapStall.lean` compares executions when the first member loops.
+`WalkClosure.lean` covers every prefix using the step lemma of
+`ForgetProof.lean` to set aside internal events and strand step counts.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
