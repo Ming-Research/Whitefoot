@@ -585,11 +585,103 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
   | _ => none
 
 /-- The machine at the start of an execution: the entry, in the root
-context, in activation 0. -/
+context, in activation 0, and each named constant's root holding the value
+the code gives it, bound before any step for the program's lifetime
+[CONST-2]. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { store := { acts := [([], 0)] },
+  { store := { roots := (Code.consts c).map (fun x => (.constant x.1, .owned x.2)), acts := [([], 0)] },
     strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
     record }
+
+/-- Each root of the start's store is a named constant's, holding the value
+the code gives it. -/
+theorem Machine.start_root_mem [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  have mem' : (r, h) ∈ (Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) := mem
+  obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem'
+  cases he
+  exact ⟨x, v, hx, rfl, rfl⟩
+
+/-- What a root of the start's store holds: a named constant's value. -/
+theorem Machine.start_root?_some [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (hr : (Machine.start c record : Machine P).store.root? r = some h) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  unfold Store.root? at hr
+  cases hf : (Machine.start c record : Machine P).store.roots.find? (·.1 == r) with
+  | none => rw [hf] at hr; cases hr
+  | some e =>
+    rw [hf] at hr
+    have he : e.2 = h := Option.some.inj hr
+    obtain ⟨x, v, hx, hr', hv⟩ :=
+      Machine.start_root_mem (r := e.1) (h := e.2) (List.mem_of_find?_eq_some hf)
+    have hre : e.1 = r := by simpa using List.find?_some hf
+    exact ⟨x, v, hx, hre.symm.trans hr', he.symm.trans hv⟩
+
+/-- A root other than a named constant's holds nothing at the start. -/
+theorem Machine.start_root?_none [Code C P] {c : C} {record : Bool} {r : Root}
+    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none := by
+  cases h : (Machine.start c record : Machine P).store.root? r with
+  | none => rfl
+  | some w =>
+    obtain ⟨x, _, _, e, _⟩ := Machine.start_root?_some h
+    exact absurd e (hr x)
+
+/-- A map by an injective function keeps a list's entries distinct. -/
+theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f b → a = b) :
+    ∀ {l : List α}, l.Nodup → (l.map f).Nodup
+  | [], _ => List.nodup_nil
+  | a :: l, h => by
+    rw [List.nodup_cons] at h
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun mem => ?_, nodup_map_of_inj inj h.2⟩
+    obtain ⟨b, hb, e⟩ := List.mem_map.mp mem
+    have hba := inj b a e
+    subst hba
+    exact h.1 hb
+
+/-- The roots of the start's store are distinct: one for each named constant
+(`Code.consts_names`). -/
+theorem Machine.start_roots_nodup [Code C P] (c : C) (record : Bool := true) :
+    ((Machine.start c record : Machine P).store.roots.map (·.1)).Nodup := by
+  have e : ∀ l : List (String × Owned),
+      (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
+        (l.map (·.1)).map Root.constant := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons a l ih => simp only [List.map_cons, ih]
+  show (((Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1)).Nodup
+  rw [e]
+  exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+
+/-- A root of a store whose roots are distinct holds what its entry holds. -/
+theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map (·.1)).Nodup)
+    (hm : (r, v) ∈ s.roots) : s.root? r = some v := by
+  unfold Store.root?
+  generalize s.roots = xs at hn hm
+  induction xs with
+  | nil => cases hm
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hm with eq | hm
+    · subst x
+      simp
+    · have ne : x.1 ≠ r := by
+        intro he
+        exact hn.1 (List.mem_map.mpr ⟨(r, v), hm, he.symm⟩)
+      simpa [List.find?_cons, ne] using ih hn.2 hm
+
+/-- A named constant's root holds, at the start, the value the code gives it. -/
+theorem Machine.start_root?_of_mem [Code C P] {c : C} {record : Bool} {x : String} {v : Owned}
+    (h : (x, v) ∈ Code.consts c) :
+    (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) := by
+  have mem : ((Root.constant x : Root), (Held.owned v : Held)) ∈
+      (Code.consts c).map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) :=
+    List.mem_map.mpr ⟨(x, v), h, rfl⟩
+  exact Store.root?_of_mem (Machine.start_roots_nodup c record) mem
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand the inputs allow. -/

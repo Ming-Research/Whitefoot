@@ -1336,7 +1336,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         cases ok
         exact (h.life hr).set hs hid (.of_eq hfr)
   row := fun h ok => h.row ok
-  set := fun h hs hid _ fr => h.set hs hid fr
+  set := fun h hs hid _ fr _ => h.set hs hid fr
   emit := fun h _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
@@ -1359,7 +1359,8 @@ theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine
   record := rfl
   bound := by
     intro act name h
-    simp [Machine.start, Store.root?] at h
+    rw [Machine.start_root?_none (fun _ e => by cases e)] at h
+    simp at h
   acts := by
     intro act hact
     simp [Machine.start] at hact
