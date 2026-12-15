@@ -319,6 +319,15 @@ theorem strand?_setStrand_other (m : Machine P) {st : Strand P} {t : StrandId} (
   rw [mapped]
   cases m.strands.find? (·.id == t) <;> simp [ne]
 
+/-- The record a machine has for a strand, once set, is the one set. -/
+theorem strand?_setStrand_self (m : Machine P) {st y : Strand P} {t : StrandId} (ht : st.id = t)
+    (hy : m.strand? t = some y) : (m.setStrand st).strand? t = some st := by
+  subst ht
+  have hy' : m.strands.find? (·.id == st.id) = some y := hy
+  show (m.strands.map fun x => if x.id == st.id then st else x).find? (·.id == st.id) = some st
+  rw [mapped, hy']
+  simp
+
 theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
     y = st ∨ y ∈ m.strands := by
   obtain ⟨z, hz, e⟩ := List.mem_map.mp h

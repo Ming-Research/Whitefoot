@@ -81,19 +81,52 @@ reading and its join points as parameters. It says that every arrival
 the symbolic code of a `Source` (#762), it becomes the closed
 `FirstCaseFacts`, the sixth proposition.
 
-`arrivalsOf` is defined from the machines alone. An arrival is a step that
-brings a strand's running frame to a point with no release left to run on
-the way. It reads the store there and the store at the activation's first
-arrival. The history comes from `hist`, and each root is the activation's
-binding. Each join records the predecessor it was reached from. The runner's
-state monitor takes from `stepArrivals`, the per-step function that
-`arrivalsOf` is built on, which steps are arrivals. It records each
-activation's entry store and the point an arrival came from as it runs,
-because recomputing them over the whole prefix at each of its ten million
-arrivals would be quadratic. A fixture checks that `arrivalsOf` gives the
-same entry store, the same edge at the counted loop's header and the
-activation's binding for each root, against values read by hand from the
-first case's machines.
+`arrivalsOf` is defined from the machines alone, read from the execution's
+start. `Execution` lists the machines newest first, and every statement
+reads them through `fromStart`, the one place the list is reversed. An
+arrival is a step that brings a strand's running frame to a point with no
+release left to run on the way. It reads the store there and the store at
+the activation's first arrival. The history comes from `hist`. Each root
+is placed by `placesAt`: a root that stands for what a reference of the
+activation refers to, a reference parameter's referent or the state an
+atomic statement's handle reaches, is where the binding `referent` names
+for it refers; any other root is the activation's binding of its name.
+Each join records the predecessor it was reached from. The library reads
+the entry stores and the join edges in one pass over the machines,
+`arrivalRecords`, keyed by strand and activation. The runner's state
+monitor (`Runs.lean`) takes from `stepArrivals`, the per-step function
+that `arrivalsOf` is built on, which steps are arrivals, and keeps its own
+entry stores and latest points as it runs, since it observes the one
+strand of the fragment's runs and decides STATE-1 at each arrival in the
+same pass. Fixtures check, against values read by hand from the first
+case's machines, that `arrivalsOf` gives the same entry stores and the
+same edges at the counted loop's header, both from the machines in their
+run order and from the list as `Execution` holds it, read through
+`fromStart`; that a root standing for what the atomic statement's binder
+refers to is placed at the object's state, which holds 1 at the started
+context's block entry; and that every other root is its binding.
+
+Item #1213 states the same coverage machine by machine, for any code
+([ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean)). A
+strand of a machine is `Ready` when the execution has not ended and the
+strand has not completed, owes no release or end of life, and is in the
+mode that executes its running frame's row. `CoveredRuns` says that at
+every machine of every execution each ready strand, read as an arrival at
+its frame's point from `arrivalRecords` (`readyArrivals`), is covered by
+the state derived for that point. Three statements, proved in
+[ReadyArrivalsProof.lean](../../../proof/Whitefoot/ReadyArrivalsProof.lean),
+say that this reading leaves no arrival out and adds none:
+`ArrivalReady`, each arrival is a ready strand of the machine it arrives
+in; `ReadySinceArrival`, each ready strand arrived at its frame at some
+step since which its record has not changed, a repeated arrival counting;
+and `ArrivalsCovered`, where `CoveredRuns` holds every arrival `arrivalsOf`
+reads is covered. The second rests on two facts of part L1's machine,
+proved by a third instance of the step walk,
+[OwnStep.lean](../../../proof/Whitefoot/ConcurrencyProof/OwnStep.lean):
+a strand's step leaves its record as it was or advances its count of steps
+and keeps it framed (`ownStep`), and the strands of a reached machine have
+distinct ids (`strandIds_nodup`, the first conjunct of the open
+`ReachableWellFormed`).
 
 ## Premises
 
