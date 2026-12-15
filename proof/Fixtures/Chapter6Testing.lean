@@ -634,9 +634,10 @@ def cond8 (p : Program) : List Rejection :=
     .decl (unitDecl "take" [{ name := "J", kind := "interface", group := some (here "J") }] 100)]
   (cond8 p).isEmpty
 
-/-- Whether a module's judgments hold FN-3 condition 7 at `s` for `name`. -/
-def cond7At (p : Program) (m : ModId) (s : Site) (name : String) : Bool :=
-  (Kernel.moduleStaged fixtureParams l3Fixture p m).contains (Stage.semantic, Kernel.condRej "FN-3" 7 s [name])
+/-- Whether a module's judgments hold FN-3 condition 7 at `s` with the cycle
+`cycle` as its payload. -/
+def cond7At (p : Program) (m : ModId) (s : Site) (cycle : List String) : Bool :=
+  (Kernel.moduleStaged fixtureParams l3Fixture p m).contains (Stage.semantic, Kernel.condRej "FN-3" 7 s cycle)
 
 /-- Whether a module's judgments hold FN-3 condition 7 anywhere. -/
 def anyCond7 (p : Program) (m : ModId) : Bool :=
@@ -657,11 +658,12 @@ def twoBindings (aArg aEntry bEntry : TyW) : Program :=
 
 -- Two bindings that name each other in their entries' arguments are on one
 -- cycle, and so are two whose cycle passes through one application and one
--- entry: condition 7 at each.
-#guard cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 200 201) "A" &&
-  cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 210 211) "B"
-#guard cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 200 201) "A" &&
-  cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 210 211) "B"
+-- entry: condition 7 at each, payload the cycle (line 1149), which
+-- `BindingChecks` writes from the binding's successor back to the binding.
+#guard cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 200 201) ["B", "A"] &&
+  cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 210 211) ["A", "B"]
+#guard cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 200 201) ["B", "A"] &&
+  cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 210 211) ["A", "B"]
 -- With no path back, no binding is on a cycle.
 #guard !anyCond7 (twoBindings (tyP "u8") (tyN "B") (tyP "u8")) bundleModule
 
