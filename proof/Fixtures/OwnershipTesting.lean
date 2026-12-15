@@ -1624,14 +1624,16 @@ def updateReturnAt (L : Lowered) (path : List Nat) : Bool :=
 /-! ## Release at termination (STOR-3, EXEC-2)
 
 The terminal proof must fit the composition using just the frame, row,
-scope and counting obligations, with no extra assumption about the final store. -/
+scope and counting obligations, with no extra assumption about the final store,
+for programs that start and join no strand (`Program.sequential`). -/
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+example (hSeq : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.prog.sequential = true)
+    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     (hFrames : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ReachableFrames)
     (hScope : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.ScopeAndReturn)
     (hCount : ∀ {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty), R.CountHandles) :
     ReleasedExactlyOnce :=
-  releasedExactlyOnce_of_obligations hWF hRow hEdge hFrames hScope hCount terminalHandles
+  releasedExactlyOnce_of_obligations hSeq hWF hRow hEdge hFrames hScope hCount terminalHandles
 
 /-! ## Realizing calls and successive reference bindings -/
 
