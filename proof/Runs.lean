@@ -53,7 +53,9 @@ witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
 header version its root's content at the latest arrival at the header, and
 each join the input the activation took there most recently. Every root of
-the state must hold in the store the content the state gives its version,
+the state must hold in the store, at the place of the root (`rootHeld`: where
+its reference points for a root that stands for a referent, its binding of
+that name for any other), the content the state gives its version,
 and every fact whose condition holds must be true; an arrival where either
 fails, or that no edge of the symbolic code gives, fails the case. An
 arrival whose roots hold what they held at the arrival last decided at that
