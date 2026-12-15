@@ -104,14 +104,14 @@ private theorem checkedExtent_setAt_slots (lengths : Owned → Option (List Nat)
     split at edit <;> try contradiction
     split at edit <;> try contradiction
     obtain ⟨ps', put, rfl⟩ := Option.map_eq_some_iff.mp edit
-    have meta : segmentMetadata (.agg heap tag ps) = segmentMetadata (.agg heap tag ps') := by
+    have metadata_eq : segmentMetadata (.agg heap tag ps) = segmentMetadata (.agg heap tag ps') := by
       obtain ⟨q, hq, hq'⟩ := clear_after_set put
       simp [segmentMetadata, Owned.setAt, hq, hq']
     have total : storedTotal (.agg heap tag ps) = storedTotal (.agg heap tag ps') := by
       rw [storedTotal_parts, storedTotal_parts,
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.len put (by decide),
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.cap put (by decide)]
-    simp only [checkedExtent, meta, total]
+    simp only [checkedExtent, metadata_eq, total]
   | _ => simp [Owned.setAt] at edit
 
 end L3
