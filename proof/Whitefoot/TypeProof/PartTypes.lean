@@ -752,13 +752,11 @@ private theorem items_site (lr : LookupByRoleOnly)
         cases tok with
         | const c =>
           dsimp only
-          apply same_bind
-          · have eq := const_site lr sc pt s t c
-            cases x : elabConst sc pt s c <;> cases y : elabConst sc pt t c <;>
-              simp [x, y, Except.toOption] at eq <;> subst_vars
-            all_goals first | exact same _ | exact fun _ => rfl
-          · intro a
-            exact same_bind (ih _ _ _) (fun _ => same _)
+          have eq := const_site lr sc pt s t c
+          cases x : elabConst sc pt s c <;> cases y : elabConst sc pt t c <;>
+            simp [x, y, Except.toOption] at eq <;> subst_vars
+          · exact fun _ => rfl
+          · exact same_bind (ih _ _ _) (fun _ => same _)
         | prim kw =>
           dsimp only
           cases primTy kw
@@ -850,7 +848,7 @@ private theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemEla
 private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)) : False := by
   unfold primTy at eq
   obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp eq
-  split at e <;> contradiction
+  split at e <;> cases e
 
 /-- A nominal field starts with a name of a target, and is not one of
 the two run spellings whose wrapper referentBody removes. -/
@@ -887,10 +885,9 @@ private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       split at ok <;> cases ok
     case run =>
       obtain ⟨⟨es, tail⟩, memo, out⟩ := bind_result ok
-      change ((match es with
-        | [.ty e] => pure ([TArg.ty (.run false e)], tail)
-        | _ => throw none : ItemElab (List TArg × TyW)).run memo).map Prod.fst = _ at out
-      split at out <;> cases out
+      cases es with
+      | nil => cases out
+      | cons a es => cases es <;> cases a <;> cases out
     case name q k =>
       simp only [Bool.false_eq_true, ↓reduceIte] at ok
       cases e : lookup sc (typeNameUse q none s) <;> rw [e] at ok
@@ -904,13 +901,124 @@ private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       | «local» => cases out.1.1
       | target dst cls =>
         refine ⟨q, k, rest, dst, cls, rfl, e, ?_⟩
-        unfold referentBody
-        split <;> try rfl
-        rw [e]
-        split
-        · have type := out.1.1
+        match k with
+        | 0 | _ + 2 => rfl
+        | 1 =>
+          rw [referentBody, e]
+          split <;> try rfl
+          have eq := out.1.1
           simp_all [namedTy]
-        · rfl
+
+/-! ## Group names and type names -/
+
+private theorem candidate_mem (x : Found) (xs acc : List Found)
+    (mem : x ∈ xs.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc) :
+    x ∈ acc ∨ x ∈ xs := by
+  induction xs generalizing acc with
+  | nil => exact .inl mem
+  | cons y ys ih =>
+    rw [List.foldl_cons] at mem
+    rcases ih _ mem with here | rest
+    · split at here
+      · exact .inl here
+      · rcases List.mem_append.mp here with old | last
+        · exact .inl old
+        · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp last)))
+    · exact .inr (List.mem_cons_of_mem _ rest)
+
+private def NominalSource (sc : NameScope) : Prop :=
+  ∀ n dst c, Found.target dst c ∈ moduleCandidates sc .nominal n →
+    Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some dst ∧
+      c ∈ targetClasses sc.pr sc.l3 dst
+
+private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
+  match q.single? with
+  | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
+  | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
+
+private theorem target_source {sc : NameScope} (source : NominalSource sc) {u : NameUse}
+    (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}
+    (get : lookup sc u = .ok (.target dst c)) :
+    resolved sc u.path = some dst ∧ c ∈ targetClasses sc.pr sc.l3 dst ∧ c ∈ u.admits := by
+  unfold resolved
+  unfold lookup at get
+  cases hs : u.path.single? with
+  | none =>
+    simp only [hs, dom, NameDomain.moduleDomains] at get ⊢
+    split at get <;> cases get
+    rename_i eq
+    have mem : Found.target dst c ∈ [Found.target dst c] := List.mem_cons_self
+    rw [← eq] at mem
+    obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp mem
+    obtain ⟨cl, hcl, he⟩ := List.mem_map.mp hc
+    cases he
+    obtain ⟨md, hm, found⟩ := List.mem_filterMap.mp ht
+    obtain rfl := List.mem_singleton.mp hm
+    obtain ⟨h1, h2⟩ := List.mem_filter.mp hcl
+    exact ⟨found, h1, by simpa using h2⟩
+  | some n =>
+    simp only [hs, dom, show (NameDomain.nominal == .label) = false by rfl,
+      Bool.false_eq_true, ↓reduceIte] at get
+    have alone : sc.candidates u = [.target dst c] := by
+      split at get
+      · cases get
+        assumption
+      · split at get <;> cases get
+    have mem : Found.target dst c ∈ sc.candidates u := by rw [alone]; simp
+    simp only [NameScope.candidates, hs, dom] at mem
+    obtain ⟨cand, adm⟩ := List.mem_filter.mp mem
+    rcases List.mem_append.mp cand with loc | moduleCand
+    · obtain ⟨l, _, he⟩ := List.mem_map.mp loc
+      cases he
+    · have valid := source n dst c moduleCand
+      exact ⟨valid.1, valid.2, by simpa [Found.cls] using adm⟩
+
+private theorem ordinary_target {sc : NameScope} (source : NominalSource sc)
+    {q : Modules.Path} {s : Site} {dst : Modules.Target} {c : DeclClass}
+    (get : lookup sc (typeNameUse q none s) = .ok (.target dst c)) :
+    groupTarget sc none s q = none := by
+  have type := target_source source rfl get
+  unfold groupTarget
+  cases h : lookup sc (groupUse q none s) with
+  | error => rfl
+  | ok found =>
+    cases found with
+    | «local» => rfl
+    | target t cls =>
+      have group := target_source source rfl h
+      have same : dst = t := Option.some.inj (type.1.symm.trans group.1)
+      subst dst
+      cases t with
+      | decl r d =>
+        have ct : c ∈ kindClasses d.kind := type.2.1
+        have cg : cls ∈ kindClasses d.kind := group.2.1
+        have atype : c ∈ [DeclClass.genericType, .nominalType] := type.2.2
+        have agroup : cls ∈ [DeclClass.interface, .binding] := group.2.2
+        cases hd : d.kind <;> simp [hd, kindClasses] at ct cg <;>
+          simp_all [kindClasses]
+      | _ => rfl
+
+private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+    {sc : NameScope} (source : NominalSource sc) {s : Site} {w : TyW} {ys : List Argument}
+    (exp : Expands sc none s [referentBody sc none s w] ys) :
+    (∀ us ds, ownedStepTys inv ((elabTy! sc none w).subst us ds) = []) ∨
+    (∃ j, elabTy! sc none w = .param j) ∨ ∃ a ∈ ys, typePart a = some (elabTy! sc none w) := by
+  unfold elabTy!
+  cases e : elabTy sc none default w with
+  | error => exact .inl (fun _ _ => rfl)
+  | ok x =>
+    cases x with
+    | param j => exact .inr (.inl ⟨j, rfl⟩)
+    | named i us ds =>
+      have read : elabTy sc none s w = .ok (.named i us ds) := by
+        have eq := type_site lr sc none default s w
+        rw [e] at eq
+        cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
+        rfl
+      obtain ⟨q, k, rest, dst, cls, rfl, get, body⟩ := named_head read
+      rw [body] at exp
+      exact .inr (.inr (ordinary_name ea exp (ordinary_target source get) read))
+    | _ => exact .inl (fun _ _ => rfl)
 
 /-! ## Written fields -/
 
@@ -930,12 +1038,8 @@ private theorem written_field {sc : NameScope} {f : Field}
       (fun y => ((none : Point), y.ty, y.site)) := List.mem_map.mpr ⟨x, hx, rfl⟩
   simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, mem, or_true, true_or]
 
-private theorem projected_fields (ea : ExpandedArguments) (formed : Formed pr l3 p)
-    (written : ∀ (sc : NameScope) (x : Modules.FieldView) (ys : List Argument),
-      Expands sc none x.site [referentBody sc none x.site x.ty] ys →
-      (∀ us ds, ownedStepTys (Inventory.ofProgram pr l3 p)
-        ((elabTy! sc none x.ty).subst us ds) = []) ∨
-        ∃ a ∈ ys, typePart a = some (elabTy! sc none x.ty))
+private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+    (sources : ∀ sc, NominalSource sc) (formed : Formed pr l3 p)
     {d : Decl} (h : Projected pr l3 p (.named (.program m name) ts cs))
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d)
     {f : Field} (hf : f ∈ d.allFields) :
@@ -951,14 +1055,33 @@ private theorem projected_fields (ea : ExpandedArguments) (formed : Formed pr l3
   have full := checks.1 (by rw [prEq, l3Eq, pEq]; exact formed.2)
   obtain ⟨ys, hy⟩ := full.1 none x.site x.ty item
   rw [eq]
-  rcases written sc x ys hy with leaf | ⟨a, ha, part⟩
+  rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr (sources sc) hy with
+    leaf | ⟨j, param⟩ | ⟨a, ha, part⟩
   · exact .inr (leaf _ _)
+  · rw [param, Ty.subst]
+    by_cases hj : j < (typeParts xs).length
+    · exact .inl (projected_args (id := .program m name) (cs := constants xs)
+        ⟨_, gen, prepared, rfl⟩ (getD_mem hj (.param j)))
+    · right
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
+        Option.getD_none, ownedStepTys]
   have use : ArgumentUse sc x.site a := .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
   have ready (v : Argument) (hv : v ∈ xs) : Ready pr l3 p v :=
     fun i n us sub => prepared i n us (.nominal _ _ _ _ hv sub)
   obtain ⟨b, hb, rb⟩ := instantiate ea formed.1 prEq l3Eq pEq kinds ready a (full.2.2.1 _ _ use)
   refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩
   rw [(ea.2.2.2.1 xs a b hb).2, part, Option.map_some]
+
+private theorem from_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+    (sources : ∀ sc, NominalSource sc) : PartTypesFromFields := by
+  intro pr l3 p formed finite t concrete
+  apply Cover.finiteSet
+  refine all_parts formed.1 ?_ concrete.1
+  intro m name us ds arity
+  obtain ⟨root, ok, gen, eq⟩ := seed ea arity
+  refine ⟨root, ok, projected_cover formed.1 (projected_finite finite) ?_ ?_ gen, eq⟩
+  · exact fun _ _ _ h _ mem => projected_args h mem
+  · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr sources formed h hd hf
 
 end PartTypes
 end Kernel.L3
