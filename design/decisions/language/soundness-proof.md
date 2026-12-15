@@ -267,6 +267,10 @@ Part L8's statements read an execution's arrivals from its start, keep entry sto
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
 - rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
 
+### decision lean-segments-keep-count-total-and-boundaries-apart
+The Lean model's run of segments stores its segment count as `len`, its element total as `cap` and its boundaries after the slots; `all`, extents, shape, fit and release read the total.
+- rejected: an agent proposed making a run of segments' `len` its element total and changing only the shared statement; the architect rejected it for the owner, because the model would disagree with the specification, where `len` counts segments, and facts about `s.len` would be read wrongly.
+
 ### decision l4-part-five-proves-an-access-keeps-what-selections-read
 Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding nor a place its selection is read at; block D's part 5 proves it, and part 6 speaks of stores alone.
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.

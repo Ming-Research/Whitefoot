@@ -225,6 +225,10 @@ import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
 import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapCaseProof.Judged
+import Whitefoot.OverlapCaseProof.Parses
+import Whitefoot.SourceSitesProof
+import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -332,6 +336,7 @@ import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Segments
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -340,7 +345,8 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
 and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
 types of chapter 6, the type property table, layout ceilings, value equality
-and const items, with its shared proof interface under `TypeProof/`;
+and const items, with its shared proof interface and the proofs of its
+statements under `TypeProof/`;
 part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
@@ -400,7 +406,10 @@ its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
 environment that chooses alike there, the walks of every interleaving of the
 case under both choices and of its source in order in
 `OverlapCaseWalk.lean`, with the tests of machines of `WalkTests.lean`, and
-what its executions do proved from them in `OverlapCaseResults.lean`.
+what its executions do proved from them in `OverlapCaseResults.lean`; its
+acceptance, its site, its two controls' refusal and two premises of part L12
+at its code are proved under `OverlapCaseProof/`, those premises for every
+code with sites from a source in `SourceSitesProof.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
