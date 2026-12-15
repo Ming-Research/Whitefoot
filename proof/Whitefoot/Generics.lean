@@ -532,30 +532,36 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
 /-- The bindings a binding's expansion names: those its application's
 arguments and its entries' arguments name, as `bindingArgs` reads both.
 FN-3's condition 7 is a binding on a cycle of them. -/
-def bindingDeps (sc : NameScope) (d : DeclView) : List String :=
-  let named (site : Site) (t : TyW) : List String :=
+def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
+  let named (site : Site) (t : TyW) : List DeclRef :=
     t.filterMap fun
       | .name q 0 =>
         match lookup sc (groupUse q none site) with
-        | .ok (.target (.decl _ b) _) => if b.kind == .binding then some b.name else none
+        | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++ d.entries.flatMap fun e => e.targs.flatMap (named e.site)
 
-/-- The bindings reached from a binding within `fuel` steps. -/
-def bindingReach (deps : String → List String) : Nat → List String → List String
+/-- The nodes reached from `seen` within `fuel` steps. -/
+def bindingReach {α : Type} [BEq α] (deps : α → List α) : Nat → List α → List α
   | 0, seen => seen
   | fuel + 1, seen =>
     let next := seen.flatMap deps
     let new := (next.filter (!seen.contains ·)).eraseDups
     if new.isEmpty then seen else bindingReach deps fuel (seen ++ new)
 
-/-- Condition 7 over a module's bindings: each binding that reaches itself. -/
+/-- Condition 7 over a module's bindings: each binding that reaches itself.
+A binding is its declaration, so a binding of another module that shares a
+binding's spelling is another node. A binding of another module reaches none
+of this module's: a module names only its graph row's modules, and the
+graph is acyclic (MOD-10). -/
 def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
-  let deps (n : String) : List String :=
-    ((decls.find? (·.2.name == n)).map fun (sc, d) => bindingDeps sc d).getD []
-  decls.filterMap fun (_, d) =>
-    if d.kind == .binding && (bindingReach deps (decls.length + 1) (deps d.name).eraseDups).contains d.name then
+  let refOf (sc : NameScope) (d : DeclView) : DeclRef := .decl sc.m d.name
+  let deps (r : DeclRef) : List DeclRef :=
+    ((decls.find? fun (sc, d) => refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
+  decls.filterMap fun (sc, d) =>
+    if d.kind == .binding &&
+        (bindingReach deps (decls.length + 1) (deps (refOf sc d)).eraseDups).contains (refOf sc d) then
       some (Modules.Stage.semantic, condRej "FN-3" 7 d.site [d.name])
     else none
 
