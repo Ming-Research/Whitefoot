@@ -12,6 +12,7 @@ import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
+import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.IntervalTheory

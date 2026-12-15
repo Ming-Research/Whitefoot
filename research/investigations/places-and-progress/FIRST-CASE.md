@@ -380,6 +380,91 @@ with every order open, to 40 steps.
   fast `proof` job took 211 s (commit `b21bbbb21`, run 49507579401); the
   same caveat holds.
 
+### The waiting context across the root context's steps (#1197)
+
+Item #1197 proves two frame statements of part L12 for every program, then
+uses them on the first case and checks the same use on a second program.
+
+- **The general lemmas.** `FrameRecords` and `FrameWrites`
+  (`ConcurrencyLemmas.lean`) are proved by `frameRecords` and `frameWrites`
+  in [FrameStep.lean](../../../proof/Whitefoot/ConcurrencyProof/FrameStep.lean).
+  A step of one strand changes no other strand's record but those it starts,
+  no object's record but those its events name, and what a place holds only
+  under a place one of its events writes or consumes, or in a binding of an
+  activation it begins or ends. Both rest on one walk over every kind of step,
+  [StepWalk.lean](../../../proof/Whitefoot/ConcurrencyProof/StepWalk.lean),
+  which `MemberRestrict.lean` now shares for its own facts and for
+  `StepsAppendToTheTrace`. The relation it carries holds of every reachable
+  machine through an invariant (`FrameStep.Inv`): every binding that holds a
+  value belongs to an existing activation, and every activation, strand and
+  frame lies in an origin its parent's count of starts covers, so an
+  activation a call, a start or a member begins is new.
+- **The first case.** `FirstCaseWaitingChildKept`
+  ([WaitingChildKept.lean](../../../proof/Whitefoot/WaitingChildKept.lean)):
+  across every step of the root context while the started context waits at
+  its atomic statement, that context's record is unchanged (`frameRecords`),
+  every binding of its frames' activations keeps its value (`frameWrites`,
+  through `inFootprintB_iff` and the walk's test `bindingsApart`), and a step
+  that writes the shared state makes the guard true from false. The walk of
+  every interleaving runs that test at each machine (`childKeptAt`, folded
+  into `firstCaseNode`, so the kernel still follows the interleavings once).
+  `FirstCaseWaitingChildMet` shows the situation is reached: the first
+  schedule, the child's step that begins its statement, then steps of the
+  root context reach its write of the state while the guard is false, and
+  the write makes it true.
+- **Controls** ([Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean)).
+  On the step the met schedule reaches, the walk's test of one step
+  (`childKeptStep`) passes, and fails on the same step with one more event
+  that writes a binding of the waiting context's activation, and on the same
+  step with the state unchanged, where the guard stays false.
+
+#### The relay program: question and criterion, written before measuring
+
+The second program is
+[share-pos-guard-progress-through-relay.wf](../../../tests/conformance/cases/share-pos-guard-progress-through-relay.wf),
+which #1175's research chose: the started context waits in `consume` above
+`relay`'s frame and holds handles of two objects, while the root context
+writes `cell`'s state from inside `run`.
+
+- **Question.** Can the kernel walk every interleaving of the relay program,
+  testing `childKeptAt` at each machine, within the cost a proof build can
+  carry on every run?
+- **Comparison.** A temporary probe first counts natively the machines that
+  walk passes and its longest execution. Where the count is at most 20 000
+  machines, the probe times the kernel's check of the walk (`decide
+  +kernel`) by elaborating the theorem and reading the clock around it, as
+  #1175's measurement 2 did; above that it skips the kernel, so that the
+  fast `proof` job stays within its time limit. One run of the fast `proof`
+  check reports the numbers; the probe is removed after it.
+- **Criterion.** The kernel walk is taken if its check takes at most 60 s.
+  Otherwise, or if the probe skips it, the evidence for the relay is the
+  native walk, a fixture `#guard`, of class run.
+
+#### The relay program: what the probe gave
+
+- **Numbers.** The probe ran once (commit `d58b2aba7`, `proof` check of
+  fast workflow run 49520282694, then removed): the walk passes 104 628
+  machines, 40 times the first case's 2595, and its longest execution takes
+  45 steps. The native count and walk took 1161 ms together, and the walk is
+  true. The count is past 20 000, so the probe did not run the kernel.
+- **Decision.** By the criterion, the relay's evidence for
+  `RelayWaitingChildKept` is the native walk, class run: `#guard relayWalkB`
+  in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
+  `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
+  the native evaluation is the one step the kernel does not check, and the
+  statement stays open in `theorems.txt`.
+- **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
+  kernel): six steps of the root context, three of the started context and
+  two of the root context reach the root context's write of `cell`'s state,
+  with the started context in `consume` above `relay` and its guard false;
+  the write makes it true. The fixture also checks that the started context's
+  running activation holds handles of both objects there, and the two
+  controls fail on the relay's step as on the first case's.
+- **The first case's walk.** With `childKeptAt` folded in, the whole fast
+  `proof` job took 218 s (commit `93af4ecad`, run 49518756996), against
+  211 s before (commit `b21bbbb21`); the caveat about restored builds above
+  holds, so this bounds the added test only loosely.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |
