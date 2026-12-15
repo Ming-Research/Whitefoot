@@ -263,10 +263,12 @@ def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Ac
     | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
 
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 56f899d4e4d1ff11
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
-joining strand's step reaches `r`. -/
+joining strand's step reaches `r`. A join at a block's end is a step the
+code places before the release steps of that block's scope exit, so the
+binding holds the result before it is released. -/
 def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
     List StrandId → Except String (Machine P)
   | [] => .ok m
@@ -596,13 +598,14 @@ def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
     | none => false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
--- spec EXEC-8 c5792c7f782b4389
+-- spec EXEC-8 875e32cb0f8b6392
 -- spec WAIT-3 2b1e5ce64c3d94a3
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes, and a join of a
 started strand that has not completed stays uncompleted, which is no abort
 [WAIT-3]; the end is the return of the entry, which the root context `[]`
-executes, a context's end event (`Control.endExecution`), or the host's
+executes at its return sink, after the join and release steps the code places
+before it, a context's end event (`Control.endExecution`), or the host's
 termination (`terminateStep`), and when several could end it the first to
 execute does. Exhaustion, which the trusted base
 decides, stops the whole execution: once it has met exhaustion, every strand
@@ -673,7 +676,9 @@ handles that object's order; and the ends of the execution the order of
 ends. An order whose list is used up gives every strand a turn, so the
 interpreter can run code under orders that name only a prefix of its
 effects; a run past the end of an order is not determined by its inputs
-(`OrdersCover` in `Statements.lean`). The place of the order of host effects
+(`OrdersCover` in `Statements.lean`). A list no execution takes its effects
+in is the order of no execution, so a run that it stops is none
+(`Env.unordered` in `Statements.lean`). The place of the order of host effects
 that the host's termination takes, and every later one, is no strand's turn
 (`Inputs.termination`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
@@ -771,11 +776,103 @@ def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : StepSource → Optio
   | .terminate => if m.hostMay env then terminateStep env m else none
 
 /-- The machine at the start of an execution: the entry, in the root
-context, in activation 0. -/
+context, in activation 0, and each named constant's root holding the value
+the code gives it, bound before any step for the program's lifetime
+[CONST-2]. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { store := { acts := [([], 0)] },
+  { store := { roots := (Code.consts c).map (fun x => (.constant x.1, .owned x.2)), acts := [([], 0)] },
     strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
     record }
+
+/-- Each root of the start's store is a named constant's, holding the value
+the code gives it. -/
+theorem Machine.start_root_mem [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  have mem' : (r, h) ∈ (Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) := mem
+  obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem'
+  cases he
+  exact ⟨x, v, hx, rfl, rfl⟩
+
+/-- What a root of the start's store holds: a named constant's value. -/
+theorem Machine.start_root?_some [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (hr : (Machine.start c record : Machine P).store.root? r = some h) :
+    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  unfold Store.root? at hr
+  cases hf : (Machine.start c record : Machine P).store.roots.find? (·.1 == r) with
+  | none => rw [hf] at hr; cases hr
+  | some e =>
+    rw [hf] at hr
+    have he : e.2 = h := Option.some.inj hr
+    obtain ⟨x, v, hx, hr', hv⟩ :=
+      Machine.start_root_mem (r := e.1) (h := e.2) (List.mem_of_find?_eq_some hf)
+    have hre : e.1 = r := by simpa using List.find?_some hf
+    exact ⟨x, v, hx, hre.symm.trans hr', he.symm.trans hv⟩
+
+/-- A root other than a named constant's holds nothing at the start. -/
+theorem Machine.start_root?_none [Code C P] {c : C} {record : Bool} {r : Root}
+    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none := by
+  cases h : (Machine.start c record : Machine P).store.root? r with
+  | none => rfl
+  | some w =>
+    obtain ⟨x, _, _, e, _⟩ := Machine.start_root?_some h
+    exact absurd e (hr x)
+
+/-- A map by an injective function keeps a list's entries distinct. -/
+theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f b → a = b) :
+    ∀ {l : List α}, l.Nodup → (l.map f).Nodup
+  | [], _ => List.nodup_nil
+  | a :: l, h => by
+    rw [List.nodup_cons] at h
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun mem => ?_, nodup_map_of_inj inj h.2⟩
+    obtain ⟨b, hb, e⟩ := List.mem_map.mp mem
+    have hba := inj b a e
+    subst hba
+    exact h.1 hb
+
+/-- The roots of the start's store are distinct: one for each named constant
+(`Code.consts_names`). -/
+theorem Machine.start_roots_nodup [Code C P] (c : C) (record : Bool := true) :
+    ((Machine.start c record : Machine P).store.roots.map (·.1)).Nodup := by
+  have e : ∀ l : List (String × Owned),
+      (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
+        (l.map (·.1)).map Root.constant := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons a l ih => simp only [List.map_cons, ih]
+  show (((Code.consts c).map
+      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1)).Nodup
+  rw [e]
+  exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+
+/-- A root of a store whose roots are distinct holds what its entry holds. -/
+theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map (·.1)).Nodup)
+    (hm : (r, v) ∈ s.roots) : s.root? r = some v := by
+  unfold Store.root?
+  generalize s.roots = xs at hn hm
+  induction xs with
+  | nil => cases hm
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.mp hm with eq | hm
+    · subst x
+      simp
+    · have ne : x.1 ≠ r := by
+        intro he
+        exact hn.1 (List.mem_map.mpr ⟨(r, v), hm, he.symm⟩)
+      simpa [List.find?_cons, ne] using ih hn.2 hm
+
+/-- A named constant's root holds, at the start, the value the code gives it. -/
+theorem Machine.start_root?_of_mem [Code C P] {c : C} {record : Bool} {x : String} {v : Owned}
+    (h : (x, v) ∈ Code.consts c) :
+    (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) := by
+  have mem : ((Root.constant x : Root), (Held.owned v : Held)) ∈
+      (Code.consts c).map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) :=
+    List.mem_map.mpr ⟨(x, v), h, rfl⟩
+  exact Store.root?_of_mem (Machine.start_roots_nodup c record) mem
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand or of the host that the inputs allow. -/
@@ -790,16 +887,109 @@ def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
 
 -- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
-gives the source, a strand or one of the host's steps, that tries to step, is fair when each strand that can step
-at some turn either steps or stops being able to at some later turn. This is
-the progress premise: a strand that does not wait, or whose host outcome has
-been produced or whose joined strand has completed, eventually takes its next
-step, and a begun atomic statement whose object is free and whose guard is
-true eventually takes effect: its strand can then step (`atomicStep`). -/
+gives the source, a strand or one of the host's steps, that tries to step, is
+fair when each source that can step at some turn either steps or stops being
+able to at some later turn: weak fairness. A strand that does not wait, or
+whose host outcome has been produced or whose joined strand has completed,
+eventually takes its next step, and a begun atomic statement whose object
+stays free and whose guard stays true eventually takes effect: its strand can
+then step (`atomicStep`).
+
+Weak fairness admits starvation. A begun statement that can take effect only
+while no other strand holds its object may lose that ability before each of
+its turns and never take effect: the contention case of
+`Fixtures/Starvation.lean` has such an execution, which is fair
+(`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
+takes effect, and `StarvationFree` states that part of its promise.
+
+`Fair` is what the model requires of a schedule, and it requires it of every
+execution. The runtime is trusted to keep WAIT-2's promise, which the model
+does not prove, and WAIT-2 promises this progress only while every strand
+keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
+premise fails, as where a strand loops without waiting, `Fair` asks more than
+the specification promises. A statement that takes `Fair` as its premise
+therefore speaks of the runtime's executions where that premise holds, such
+as each fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`),
+among them every fair execution of the first case
+(`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
   (∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepAt c env (ms n) s).isSome →
     ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepAt c env (ms k) s).isSome) ∨ (stepAt c env (ms k) s).isNone)
+
+/-- Whether a strand has completed or is at a legal wait: at a join, at a
+waiting host call or at an atomic statement it has begun, also one whose wait
+ends at once [WAIT-2]. A host call that does not wait puts the strand in no
+mode of its own (`applyControl`). -/
+def Strand.doneOrWaiting (st : Strand P) : Bool :=
+  st.completed ||
+    match st.mode with
+    | .run => false
+    | _ => true
+
+/-- WAIT-2's premise of progress, read of one execution: each strand, from
+each turn at which it exists, has completed or is at a legal wait at that turn
+or a later one, or by then the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3]. Once it has ended or met exhaustion no strand takes a further
+step, so none goes on without reaching its completion or a wait; and the
+return of the entry ends the execution without marking the root's strand
+completed (`applyControl`), so an execution that ends reaches its end, not
+the root's completion. It reads the execution's turns, not the strand's own
+steps, so a strand that the schedule never gives a turn while it runs fails
+it; that is `Fair`'s to exclude. -/
+def ReachesWaits (env : Env) (ms : Nat → Machine P) : Prop :=
+  ∀ n s st, (ms n).strand? s = some st →
+    ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+      ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true)
+
+/-- Strand `s` is at a begun atomic statement on `o` with the header `h`,
+which goes on at `next` once it takes effect; its guard has read any of its
+one-word cells' values so far. -/
+def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : P) : Prop :=
+  ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
+
+/-- The value at `m` of the guard of a statement on `o` with the header `h`:
+its test on the object's state and on the values the one-word cells it reads
+hold then [SHARE-3]; false where such a cell holds no value or the test is
+not defined. A header with no guard has the test that is true. -/
+def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
+  match h.words.mapM m.store.get? with
+  | some vs =>
+    match evalTest [o] (h.test vs) m.store [] with
+    | .ok (b, _) => b
+    | .error _ => false
+  | none => false
+
+-- spec WAIT-2 595bf723476d9bff
+/-- An unbounded execution `ms` is free of starvation when, while every
+strand keeps reaching its completion or a legal wait (`ReachesWaits`), each
+atomic statement that has begun, and that has no guard or whose guard is true
+in its object's state and in the one-word cells it reads at every turn from
+some turn on, takes effect: at some later turn its strand is no longer at that
+statement, unless the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3] by then.
+
+Unlike `Fair`, it is conditional: of an execution in which some strand stops
+reaching its completion or a legal wait it asks nothing, as WAIT-2 promises
+nothing there. WAIT-2's promise for a begun statement is `Fair` and
+`StarvationFree` together. Alone, `StarvationFree` holds of an execution
+that never gives a running strand a turn, since that strand fails the
+premise, so a statement about progress under contention takes both as its
+premises; `StarvationFree` is the part of the promise that `Fair` lacks. Like
+`Fair` it is what the model requires of a schedule, and the runtime keeping
+WAIT-2's promise is a responsibility of the trusted base that the model does
+not prove. A statement takes it as a premise only where it needs it: one that
+holds under weak fairness alone, such as each statement over `Fair` of code
+whose every path of steps is bounded, does not take it. The contention case
+of `Fixtures/Starvation.lean` has a fair execution that is not free of
+starvation and another that is
+(`contention_served_fair_starvationFree`). -/
+def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
+  ReachesWaits env ms →
+    ∀ n s o h next, AtStatement (ms n) s o h next →
+      (∃ j, ∀ k, j ≤ k → guardNow (ms k) o h = true) →
+      ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+        ¬ AtStatement (ms k) s o h next)
 
 /-- How a run of the interpreter ends. -/
 inductive Outcome (P : Type) where

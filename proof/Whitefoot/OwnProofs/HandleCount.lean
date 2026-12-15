@@ -1696,10 +1696,12 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
 variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 theorem start (c : C) : Invariant (Machine.start c : Machine P) := by
+  have binding := Machine.start_root?_binding (P := P) c true
+  have state := Machine.start_root?_state (P := P) c true
   refine ⟨⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, rfl⟩, {id := [], frames :=
     [{point := Code.entry c, act := ([], 0), origin := []}]}, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
-  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, Active,
-    Store.root?, storeHandles, heldCount, Covered, Ready]
+  all_goals try simp only [Active, binding, state, storeHandles_start]
+  all_goals simp [Machine.start, Machine.obj?, Machine.walk?, Machine.outstanding, heldCount, Covered, Ready]
 
 theorem step (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hWait : SuspendedFramesAgree)
     (hFrames : R.ReachableFrames) (hKeep : RowsKeepHandles R) (hExit : ExitsWalkTheirType R)

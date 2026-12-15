@@ -9,7 +9,17 @@ import Fixtures.Dedup
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.BoundContextSchedules
+import Fixtures.Starvation
+import Fixtures.Walk
 import Fixtures.ConcurrencyCases
+import Fixtures.FirstCase
+import Fixtures.FirstCaseCorners
+import Fixtures.FirstCaseProgress
+import Fixtures.FirstCaseSafety
+import Fixtures.FirstCaseDivision
+import Fixtures.WaitingChild
+import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States
@@ -57,6 +67,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
+import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples

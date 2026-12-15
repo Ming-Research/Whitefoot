@@ -34,12 +34,17 @@ The construct table's rows run on the draft model's machine, with operation valu
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
 
+### decision lean-model-states-starvation-freedom-apart-from-weak-fairness
+The Lean model keeps `Fair` as weak fairness and states `StarvationFree` apart, the conditional rest of WAIT-2's promise for begun statements; a theorem that needs the promise takes both.
+- rejected: an agent proposed correcting `Fair` to WAIT-2's whole promise; the owner rejected it, because conclusions that hold under wider schedules should stand on their own, and the rest should show that they depend on starvation freedom.
+
 ### decision lean-parts-read-unmodeled-chapters-through-an-interface
 The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
 ### decision lean-parts-read-one-record-view
-The Lean model's parts read a written program through part L13's one record view, which holds each written fact once; chapter 6's typing fills the view fields part L13 took as given.
+Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and chapter 12's views read the parse tree's `Source` until that view holds starts and atomics.
+- rejected: an agent proposed adding starts and atomic statements to the record view before chapter 12's views read it; the architect rejected it for the owner, because the first concurrent program's statement, proof and probes would wait for that projection.
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
@@ -70,8 +75,10 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-ten-parts
-Part L4's block D is proved in ten parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+### decision l4-block-d-is-proved-in-twelve-parts
+Part L4's block D is proved in twelve parts, each an item; a part reads a merged part's lemmas and a part written beside it only through its statement as a premise.
+- replaced: part 5, the validity judgment's soundness, as one item with the corrections and the invariant fact its research found was on main; the architect changed it for the owner, because merged blocks' proofs would be redone, about the size of block D, and the corrections would reach main last.
+- rejected: an agent proposed the corrections and the proof, its one unproved case a premise, as one item; the architect rejected it for the owner, because the corrections would reach main only with over a thousand lines of proof, while other parts prove against definitions about to change.
 - replaced: part 6, what an access keeps, as one item with the shared corrections its research found was on main; the architect changed it for the owner, because the corrections reach main first and the two statements' proofs are written at once.
 - rejected: an agent proposed part 6's corrections as one item and both of its statements as another; the architect rejected it for the owner, because that item, about two thousand lines, would be the group's longest, and the two proofs could not be written at once.
 - replaced: the two step theorems, with the shared corrections their research found, as one item was on main; the architect changed it for the owner, because those corrections would reach main only with about 2300 lines of proof, and the two proofs could not be written at once.
@@ -133,7 +140,8 @@ Part L12's proofs are split into blocks, each an item with its own file under `p
 - rejected: an agent proposed holding the amendment until a block proves the statement; the owner rejected it, because the compiler fix would wait for a large new proof while builds with `--par` could still read out of bounds or race.
 
 ### decision taken-member-proof-has-five-parts
-The proof of defined steps for taken members has five parts, the premises and composition, place protection, ordinary steps, nested joins and induction on finite prefixes.
+The five parts of the taken member proof cover premises and composition, place protection, ordinary steps (comparison and composition, rows, pending cleanup), nested joins and finite prefix induction.
+- replaced: one item for ordinary steps and cleanup was on main; the architect changed it for the owner, because waiting for both proofs would delay the shared comparison fix and could make other concurrency proofs redo work.
 - rejected: an agent proposed one change with all five parts of the proof; the architect rejected it for the owner, because the corrections to shared premises would wait for the whole proof and other concurrency proofs could need rework.
 
 ### decision member-place-protection-has-six-parts
@@ -229,6 +237,10 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
 - rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
+
+### decision l4-apart-answers-speak-of-a-range-base
+Part L4's `.apart` answer means that the places two paths select do not overlap and that neither side's place covers the base of a range the other selects, an empty range's too.
+- rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.

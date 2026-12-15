@@ -83,6 +83,8 @@ def rows : List TRow := [
   { name := "Chunk", drop := false, fields := ["Slots<u8>", "Slots<Ticket>"] },
   { name := "Inner", fields := ["u64"] },
   { name := "Outer", fields := ["Inner", "u64"] },
+  { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
+  { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
@@ -173,13 +175,18 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
-/-- A program with the derivation's answers, which the lowering reads, and the
+/-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
-counterexample, which departs from the lowering there. -/
+counterexample, which departs from the lowering there, and the value the code
+gives each named constant, whose release does no work and whose names are
+distinct (`Code.consts`). -/
 structure Lowered where
   prog : Program T
   facts : List (Nat × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
+  consts : List (String × Owned) := []
+  consts_static : consts.all (fun x => !x.2.releaseWork) = true := by decide
+  consts_names : (consts.map (·.1)).Nodup := by decide
 
 /-- A row with each value it writes changed by `f`, given the place it
 writes, and the control it ends with changed by `g`. -/
@@ -460,6 +467,9 @@ def Lowered.rowAt (L : Lowered) (pt : Pt) (act : ActId) : Row Pt :=
 instance : Code Lowered Pt where
   entry _ := (0, 0)
   rowAt L pt act := L.rowAt pt act
+  consts L := L.consts
+  consts_static L := L.consts_static
+  consts_names L := L.consts_names
 
 /-! ## Runs and their checks -/
 
@@ -704,7 +714,8 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
+    let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act
+      (rowStoreBefore L m st f) res
     let here := s!"function {fn} node {j}"
     let acts : Bool :=
       match nodeAt? cells L.prog L.pr fn j, res with

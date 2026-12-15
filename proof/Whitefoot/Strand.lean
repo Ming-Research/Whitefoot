@@ -18,9 +18,15 @@ counts of inputs and the turns the inputs' orders give are the origin's
 namespace Kernel
 
 -- spec WAIT-2 b36e95d0894791cf
+-- spec WAIT-2 c80cd14a82864539
 /-- What a strand waits for legally: a host outcome not yet produced, an
 atomic statement on an object to take effect, or a strand it joins to
-complete. -/
+complete. A strand reaches such a wait at each waiting host call, atomic
+statement and join it begins, also where the wait ends at once: the row of
+each sets the strand's `Mode` to `host`, `atomic` or `joining`, and the end
+of the wait is a later step of the strand, whether or not it waits in
+between. A host call that does not wait (`Control.hostNow`) is one step and
+no wait. -/
 inductive Wait where
   | host
   | atomic (o : ObjId)

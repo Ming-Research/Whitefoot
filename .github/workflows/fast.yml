@@ -110,7 +110,7 @@ on:
         required: false
         default: ''
       work:
-        description: Accepted for calls made with the previous project declaration
+        description: Work number for reusing a broad Lean build across fast checks
         required: false
         default: ''
       # The time limits, here and nowhere else. The engine does not send them,
@@ -487,7 +487,15 @@ jobs:
       # Scripts come from the checked commit when available. The fallback
       # driver and its cache helpers come from this workflow's commit.
       - name: Take the check's scripts
+        id: scripts
+        env:
+          WORK: ${{ inputs.work }}
+          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: |
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            echo "work_key=fast-proof-v1-$RUNNER_OS-${CONFIG:?}-w$WORK-" >> "$GITHUB_OUTPUT"
+          fi
           mkdir "$RUNNER_TEMP/proof-check"
           for script in proof-check.sh proof-summary.pl; do
             if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
@@ -513,8 +521,8 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # The Lake build directory that the runs of proof.yml on main kept, as
-      # in proof.yml; this job only restores it, and never saves one.
+      # Prefer an exact main build, then this work's build, then the
+      # newest compatible main build. Only fast checks read a work key.
       - name: Restore the kept Lake build directory
         id: lake-cache
         uses: actions/cache/restore@v4
@@ -522,6 +530,7 @@ jobs:
           path: proof/.lake
           key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
           restore-keys: |
+            ${{ steps.scripts.outputs.work_key }}
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
 
       - name: Name the kept build directory
@@ -532,7 +541,22 @@ jobs:
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
-        run: bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+        run: |
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      # Keep at most one broad build per work and Lean configuration.
+      - name: Save this work's Lake build
+        if: >-
+          steps.stage.outputs.wide == 'true' &&
+          steps.scripts.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.scripts.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.scripts.outputs.work_key }}
 
       - name: Name the results
         if: ${{ !cancelled() }}

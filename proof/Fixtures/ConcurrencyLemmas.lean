@@ -70,16 +70,6 @@ def classesOf (c : Script) (env : Env) (fuel : Nat := 40) : List StepClass :=
 
 /-! ## The frame statements -/
 
-/-- Whether place `q` is under the step's footprint (`InFootprint`). -/
-def inFootprintB (m m' : Machine Pt) (q : Place) : Bool :=
-  (stepEvents m m').any (fun e =>
-    match e.kind with
-    | .access a => a.writes && a.place.overlaps q
-    | _ => false) ||
-  (match q.root with
-   | .binding act _ => m.store.acts.contains act != m'.store.acts.contains act
-   | _ => false)
-
 /-- The places the frame of writes compares: every root of either store as a
 whole, and each place an access of the step names, with its prefixes and the
 first four parts beside it. -/
@@ -95,7 +85,7 @@ def placesOf (m m' : Machine Pt) : List Place :=
 /-- `FrameWrites` at one machine. -/
 def frameWritesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (stepsFrom c env m).all fun (_, m') =>
-    (placesOf m m').all fun q => heldSame (m'.store.get? q) (m.store.get? q) || inFootprintB m m' q
+    (placesOf m m').all fun q => heldSame (m'.store.get? q) (m.store.get? q) || Kernel.inFootprintB m m' q
 
 /-- `FrameRecords` at one machine. -/
 def frameRecordsAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=

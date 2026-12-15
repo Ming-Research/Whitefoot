@@ -79,7 +79,8 @@ inductive Loc (Ty : Type) where
 two captured values are distinct, one is below another or at most another, a
 captured value is below or at most a base's `len`, the enum at a place holds a
 variant, or two places with different roots that no root separates select
-disjoint storage. The state and the one derivation answer the first five
+disjoint storage, and neither covers the base of a range the other selects
+(`Query.holds`). The state and the one derivation answer the first five
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
 contract, part L6's `rowApart`: each place a reference parameter's referent
@@ -507,6 +508,12 @@ def Sel.places : Sel → List Place
   | .one p => [p]
   | .elems _ es => es
 
+/-- The base of the elements a selection holds: the place its range step
+applies to. -/
+def Sel.base? : Sel → Option Place
+  | .one _ => none
+  | .elems b _ => some b
+
 /-- The binding of an activation that holds the reference its reference
 parameter `x` was passed on entry. The parameter's own binding is a reference
 variable, which an assignment may rebind [REF-1], while a path rooted at the
@@ -622,7 +629,12 @@ def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : 
   | none => none
 
 /-- What a query means in a store, under a valuation: the answer the state
-must give where it proves the query (`ProvesHolds`). -/
+must give where it proves the query (`ProvesHolds`). Two places are apart
+when no place one selects overlaps a place the other selects, and no place
+one selects covers the base of a range the other selects: a write that covers
+a range's base ends the range (`rangePathEnds`) though it selects none of the
+range's elements, an empty range's too. The answer's ground is the function's
+row, whose entries every caller compared as whole paths [EFF-5]. -/
 def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) : Query Ty → Bool
   | .ne a b => val a != val b
   | .lt a b => decide (val a < val b)
@@ -645,7 +657,9 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
   | .apart p q =>
     let ps := ((concretize tc val st act p).map Sel.places).getD []
     let qs := ((concretize tc val st act q).map Sel.places).getD []
-    ps.all fun a => qs.all fun b => !a.overlaps b
+    (ps.all fun a => qs.all fun b => !a.overlaps b) &&
+      (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.covers)) &&
+      (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.covers))
 
 /-- Whether every subscript of a place is below its base's `len` and every
 range step's end at most it, by the answers `pr` gives [OP-4, REF-4].

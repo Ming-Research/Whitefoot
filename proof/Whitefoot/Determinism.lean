@@ -27,6 +27,10 @@ of the step function reaches this file only through those. The proof here
 also reduces an execution that meets no exhaustion to one under a trusted
 base that reports none (`reaches_noExhaustion`), which unfolds `stepStrand`
 and `stepAt`.
+
+The file also states `StepsAppendToTheTrace`, a fact of the model's trace
+that `inputsDetermineContexts_of` does not rest on: the first concurrent
+case's schedules read it (`FirstCaseSchedules.lean`).
 -/
 
 namespace Kernel
@@ -139,6 +143,13 @@ def EventsStayWithTheirStrand : Prop :=
     stepAt c env m a = some n →
       strandEvents m.trace b <+: strandEvents n.trace b ∧
         (StepSource.strand b ≠ a → strandEvents n.trace b = strandEvents m.trace b)
+
+/-- Each step of an execution only appends events to the end of the trace:
+the trace before the step is a prefix of the trace after it. -/
+def StepsAppendToTheTrace : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n : Machine P) (s : StrandId),
+    Reaches c env (Machine.start c) m → stepBy c env m s = some n →
+      m.trace.toList <+: n.trace.toList
 
 /-- A strand that has completed stays completed after every step, and a step
 that ends the execution completes no strand. -/

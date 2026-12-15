@@ -1,0 +1,595 @@
+import Whitefoot.Determinism
+import Whitefoot.OwnProofs.Store
+
+/-! # One walk over every kind of step
+
+A relation `R a m` between the machine `a` a step of strand `s` is taken from
+and a machine `m` the step has built so far holds of the machine the step
+gives where it is closed under the operations the step function composes
+(`StepWalk`), each named as the step function writes it: appending events,
+setting the stepping strand's record, ending the execution, ending an
+activation, a lifecycle write, setting the counts of the step's origin, the
+beginning of a call, a start, the members of an overlap site under either
+choice, the object steps, the reductions and results of a join, the step a
+strand owes, and the commit of the ordered effects. The beginning of a call
+and a start are each one operation, with the counts they set, since the
+activation they begin is numbered by those counts.
+
+The walk tells each operation that sets the stepping strand's record where the
+frames of the new record run (`FramesFrom`): in an origin a frame of the
+strand's record at `a` runs in, or in a member its running origin begins in
+order in this step.
+
+`StepWalk.step` proves that by cases on the step function, once.
+`ConcurrencyProof/MemberRestrict.lean` instantiates it for the facts of
+earlier accesses and the trace, `ConcurrencyProof/FrameStep.lean` for the
+frame statements, and `OwnProofs/ConstantsKept.lean` for the named
+constants no step changes. A new kind of step adds its case here and an obligation
+each instance proves.
+
+Nothing here formalizes a sentence of the specification: it is proof
+machinery over part L1's machine, for parts L12 and L4.
+-/
+
+namespace Kernel
+
+variable {C P : Type}
+
+/-- Whether an event ends an object's life. -/
+def EvKind.endsLife : EvKind → Bool
+  | .endOfLife _ _ => true
+  | _ => false
+
+/-- Steps owed that hold no end of life. -/
+def NoLifeOwed (ps : List Pending) : Prop := ∀ o r, Pending.endOfLife o r ∉ ps
+
+/-- Steps owed each of whose releases is of a place whose root admits its
+consumption, as a scope exit checks of the releases it queues. -/
+def ReleasesAdmitted (ps : List Pending) : Prop :=
+  ∀ p w, Pending.release p w ∈ ps → ∃ hs, ({ kind := .consume, place := p } : Access).admitted hs = true
+
+/-- Where the frames `fs` of a new record of a strand whose record was `x`
+run: each in an origin one of `x`'s frames runs in, or in a member `o ++ [j]`
+of the running origin `o` numbered below `k`. -/
+def FramesFrom (x : Strand P) (o : StrandId) (k : Nat) (fs : List (Frame P)) : Prop :=
+  ∀ g ∈ fs, (∃ g' ∈ x.frames, g'.origin = g.origin) ∨ ∃ j, j < k ∧ g.origin = o ++ [j]
+
+/-- The machine after the first member an overlap site runs in order
+(`inOrderMembers`). -/
+def inOrderNext (m : Machine P) (o : StrandId) (site i : Nat) (args : List (String × Held)) :
+    Machine P :=
+  ({ m with store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
+            members := m.members ++
+              [(o ++ [(m.counts o).started], { origin := o, site, index := i, taken := false })] } :
+      Machine P).setCounts o { m.counts o with started := (m.counts o).started + 1 }
+
+theorem inOrderMembers_cons (m : Machine P) (o : StrandId) (site i : Nat) (entry : P)
+    (args : List (String × Held)) (rest : List (P × List (String × Held))) :
+    inOrderMembers m o site i ((entry, args) :: rest) =
+      ((inOrderMembers (inOrderNext m o site i args) o site (i + 1) rest).1,
+        ({ point := entry, act := (o ++ [(m.counts o).started], 0),
+           origin := o ++ [(m.counts o).started] } : Frame P) ::
+          (inOrderMembers (inOrderNext m o site i args) o site (i + 1) rest).2) := rfl
+
+/-- The machine after the first member of an overlap site whose permission is
+taken is begun, before its events (`startMembers`). -/
+def startBase (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (k : Nat) (entry : P) (args : List (String × Held)) : Machine P :=
+  let c := m.counts o
+  let child := o ++ [c.started]
+  let act : ActId := (child, 0)
+  let numbered := (List.range cells.length).zip cells
+  let initial : List (String × Held) := numbered.filterMap fun (i, cl) =>
+    cl.family.initialCopy.map fun h => (copyName i, h)
+  let member : Strand P :=
+    { id := child, frames := [{ point := entry, act, origin := child }], member := true,
+      starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,
+      within := r.holding, withinReadOnly := r.readOnly }
+  ({ m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
+            members := m.members ++ [(child, { origin := o, site, index := k, taken := true })] } :
+      Machine P).setCounts o { c with started := c.started + 1 }
+
+/-- The machine after the first member of an overlap site whose permission is
+taken starts (`startMembers`). -/
+def startNext (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (k : Nat) (entry : P) (args : List (String × Held)) : Machine P :=
+  (startBase m s o site cells r k entry args).emit s
+    (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args)
+
+theorem startMembers_cons (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (entry : P) (args : List (String × Held))
+    (rest : List (P × List (String × Held))) :
+    (startMembers m s o site cells r k ((entry, args) :: rest)).1 =
+      (startMembers (startNext m s o site cells r k entry args) s o site cells r (k + 1) rest).1 := rfl
+
+/-- What a relation `R a m`, from the machine `a` a step of strand `s` is
+taken from to a machine `m` the step has built so far, is closed under: each
+operation the step function composes, as it writes it. `a.originOf s` is the
+origin whose counts the step sets and whose activations and strands it
+begins; `x` is the stepping strand's record at `a`. -/
+structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
+    (R : Machine P → Machine P → Prop) : Prop where
+  /-- A step the strand owes, from the machine it is taken at. -/
+  pending : ∀ {a n : Machine P} {x st : Strand P} {p : Pending} {es : List Effect},
+    R a a → a.strand? s = some x → pendingStep a st p = .next n es → st.id = s →
+    x.pending = p :: st.pending → st.frames = x.frames → R a n
+  /-- The accesses of a row and the claims they count. -/
+  row : ∀ {a : Machine P} {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
+    {ctl : Control P} {y : StrandId},
+    R a a → execRow r code a.store [] = .ok t evs ctl →
+    R a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+      (RowEvent.accesses evs))
+  /-- The stepping strand's new record, which owes no end of life and whose
+  releases are admitted. -/
+  set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
+    NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
+    ReleasesAdmitted st.pending → R a (m.setStrand st)
+  /-- Events that end no object's life. -/
+  emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
+    (∀ k ∈ ks, k.endsLife = false) → R a (m.emit y ks)
+  /-- The end of the execution. -/
+  ended : ∀ {a m : Machine P} {v : Held}, R a m → R a { m with ended := some v }
+  /-- The end of an activation. -/
+  drop : ∀ {a m : Machine P} {act : ActId}, R a m → R a { m with store := m.store.dropActivation act }
+  /-- A lifecycle write. -/
+  write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
+    R a m → lifecycleWrite m y hs p v = .ok n → R a n
+  /-- New counts of the step's origin, no fewer activations or starts. -/
+  counts : ∀ {a m : Machine P} {o : StrandId} {k : Counts}, R a m → a.originOf s = o →
+    (m.counts o).acts ≤ k.acts → (m.counts o).started ≤ k.started → R a (m.setCounts o k)
+  /-- The activation a call begins, its events and its counts. -/
+  call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
+    (∃ x, a.strand? s = some x) → R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
+      (bindEvents (o, (m.counts o).acts) args)).setCounts o { m.counts o with acts := (m.counts o).acts + 1 })
+  /-- A start: the started strand, its activation, the counts and the events. -/
+  start : ∀ {a m : Machine P} {y o : StrandId} {entry : P} {args : List (String × Held)}
+    {dest : Option Place}, R a m → a.originOf s = o → (∃ x, a.strand? s = some x) →
+    R a ((({ m with
+              store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
+              strands := m.strands ++
+                [{ id := o ++ [(m.counts o).started],
+                   frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                                origin := o ++ [(m.counts o).started] }],
+                   resultTo := dest }] } : Machine P).setCounts o
+        { m.counts o with started := (m.counts o).started + 1 }).emit y
+        (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args))
+  /-- The members of a site whose permission is taken. -/
+  launch : ∀ {a m : Machine P} {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
+    {i : Nat} {entries : List (P × List (String × Held))}, R a m → a.originOf s = o →
+    (∃ x, a.strand? s = some x) → R a (startMembers m y o site cells r i entries).1
+  /-- The members of a site executed in order. -/
+  inOrder : ∀ {a m : Machine P} {o : StrandId} {site i : Nat} {entries : List (P × List (String × Held))},
+    R a m → a.originOf s = o → (∃ x, a.strand? s = some x) → R a (inOrderMembers m o site i entries).1
+  /-- A creation. -/
+  create : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
+    {w : Owned → List ObjId} {v : Owned} {p : Place},
+    R a m → Kernel.create m y hs x k w v p = .ok n → R a n
+  /-- A share. -/
+  share : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {p : Place},
+    R a m → Kernel.share m y hs x p = .ok n → R a n
+  /-- A close, and the record that owes what it owes. -/
+  close : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {pend : List Pending}
+    {x st : Strand P}, R a m → Kernel.close m y hs h d = .ok (n, pend) → a.strand? s = some x →
+    st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
+    R a (n.setStrand st)
+  /-- The beginning of an atomic statement. -/
+  begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n → R a n
+  /-- The completion of an atomic statement, and the record that owes what it
+  owes. -/
+  complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
+    {x st : Strand P}, R a m → completeStatement m y os = .ok (n, pend) → a.strand? s = some x →
+    st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
+    R a (n.setStrand st)
+  /-- The reductions of a join. -/
+  reduce : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
+    {cells : List Cell}, R a m → reduceCells m y r acts i cells = .ok n → R a n
+  /-- The results a join writes. -/
+  results : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {ids : List StrandId},
+    R a m → joinResults m y r ids = .ok n → R a n
+  /-- The counts of the ordered effects. -/
+  commit : ∀ {a m : Machine P} {es : List Effect}, R a m → R a (commit m es)
+
+namespace FramesFrom
+
+variable {x : Strand P} {o : StrandId} {k : Nat} {f g : Frame P} {callers fs : List (Frame P)}
+
+theorem nil : FramesFrom x o k [] := fun _ hg => by cases hg
+
+theorem of_eq (h : fs = x.frames) : FramesFrom x o k fs := by
+  subst h
+  exact fun g hg => .inl ⟨g, hg, rfl⟩
+
+theorem tail (e : x.frames = f :: callers) : FramesFrom x o k callers :=
+  fun g hg => .inl ⟨g, by rw [e]; exact List.mem_cons_of_mem _ hg, rfl⟩
+
+/-- A frame in place of the first, running in the same origin. -/
+theorem head (h : FramesFrom x o k (g :: fs)) {g' : Frame P} (same : g'.origin = g.origin) :
+    FramesFrom x o k (g' :: fs) := by
+  intro y hy
+  rcases List.mem_cons.mp hy with rfl | hm
+  · rcases h g List.mem_cons_self with ⟨g'', hm', he⟩ | ⟨j, hj, he⟩
+    · exact .inl ⟨g'', hm', he.trans same.symm⟩
+    · exact .inr ⟨j, hj, same.trans he⟩
+  · exact h y (List.mem_cons_of_mem _ hm)
+
+/-- A frame running in the running frame's origin, above frames from `x`. -/
+theorem cons (e : x.frames = f :: callers) (same : g.origin = f.origin) (h : FramesFrom x o k fs) :
+    FramesFrom x o k (g :: fs) := by
+  intro y hy
+  rcases List.mem_cons.mp hy with rfl | hm
+  · exact .inl ⟨f, by rw [e]; exact List.mem_cons_self, same.symm⟩
+  · exact h y hm
+
+/-- The running frame at another point, its children changed, above the
+callers. -/
+theorem here (e : x.frames = f :: callers) (same : g.origin = f.origin) :
+    FramesFrom x o k (g :: callers) :=
+  cons e same (FramesFrom.tail e)
+
+theorem goto {st : Strand P} (h : FramesFrom x o k st.frames) (p : P) :
+    FramesFrom x o k (st.goto p).frames := by
+  cases hf : st.frames with
+  | nil =>
+    have e : st.goto p = st := by simp only [Strand.goto, hf]
+    rw [e, hf]
+    exact nil
+  | cons g rest =>
+    have e : (st.goto p).frames = { g with point := p } :: rest := by simp only [Strand.goto, hf]
+    rw [e]
+    rw [hf] at h
+    exact h.head rfl
+
+theorem more {k' : Nat} (h : k ≤ k') : FramesFrom x o k fs → FramesFrom x o k' fs := by
+  intro hf g hg
+  rcases hf g hg with old | ⟨j, hj, he⟩
+  · exact .inl old
+  · exact .inr ⟨j, Nat.lt_of_lt_of_le hj h, he⟩
+
+end FramesFrom
+
+namespace StepWalk
+
+theorem noLife_of_nil {ps : List Pending} (h : ps = []) : NoLifeOwed ps := by
+  subst h
+  intro o r hr
+  cases hr
+
+theorem admitted_of_nil {ps : List Pending} (h : ps = []) : ReleasesAdmitted ps := by
+  subst h
+  intro p w hr
+  cases hr
+
+theorem found_id {m : Machine P} {s : StrandId} {x : Strand P} (h : m.strand? s = some x) : x.id = s := by
+  simpa using List.find?_some h
+
+theorem goto_pending (st : Strand P) (pt : P) : (st.goto pt).pending = st.pending := by
+  unfold Strand.goto
+  split <;> rfl
+
+theorem goto_id (st : Strand P) (pt : P) : (st.goto pt).id = st.id := by
+  unfold Strand.goto
+  split <;> rfl
+
+theorem counts_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : StrandId) :
+    (m.emit y ks).counts o = m.counts o := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem counts_setCounts (m : Machine P) (o : StrandId) (k : Counts) :
+    (m.setCounts o k).counts o = k := by
+  show ((((o, k) :: m.origins.filter (·.1 != o)).find? (·.1 == o)).map (·.2)).getD {} = k
+  simp [List.find?]
+
+theorem counts_setCounts_other (m : Machine P) {o y : StrandId} (k : Counts) (ne : y ≠ o) :
+    (m.setCounts o k).counts y = m.counts y := by
+  have hk := own_find?_filter_of_keeps (fun x : StrandId × Counts => x.1 != o) (fun x => x.1 == y)
+    (fun x hx => bne_iff_ne.mpr fun eq => ne ((beq_iff_eq.mp hx).symm.trans eq)) m.origins
+  have hc : (o == y) = false := by
+    cases hb : (o == y) with
+    | false => rfl
+    | true => exact absurd (beq_iff_eq.mp hb).symm ne
+  show ((((o, k) :: m.origins.filter (·.1 != o)).find? (·.1 == y)).map (·.2)).getD {} =
+    ((m.origins.find? (·.1 == y)).map (·.2)).getD {}
+  simp only [List.find?, hc, hk]
+
+theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
+    (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · cases ok
+    exact counts_emit _ _ _ _
+  · cases ok
+
+theorem create_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
+    {w : Owned → List ObjId} {v : Owned} {p : Place}
+    (ok : Kernel.create m y hs x k w v p = .ok n) (o : StrandId) : n.counts o = m.counts o := by
+  simp only [Kernel.create] at ok
+  exact (lifecycleWrite_counts ok o).trans (counts_emit _ _ _ _)
+
+/-- The members an overlap site runs in order run in origins of the site's
+origin, numbered below its count of starts after them; that count does not
+fall. -/
+theorem inOrder_origins (o : StrandId) (site : Nat) :
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+      (m.counts o).started ≤ ((inOrderMembers m o site i entries).1.counts o).started ∧
+      ∀ g ∈ (inOrderMembers m o site i entries).2,
+        ∃ j, j < ((inOrderMembers m o site i entries).1.counts o).started ∧ g.origin = o ++ [j]
+  | [], m, i => ⟨Nat.le_refl _, by intro g hg; simp [inOrderMembers] at hg⟩
+  | (entry, args) :: rest, m, i => by
+    rw [inOrderMembers_cons]
+    dsimp only
+    obtain ⟨le, ih⟩ := inOrder_origins o site rest (inOrderNext m o site i args) (i + 1)
+    have next : ((inOrderNext m o site i args).counts o).started = (m.counts o).started + 1 := by
+      simp only [inOrderNext, counts_setCounts]
+    refine ⟨by omega, ?_⟩
+    intro g hg
+    rcases List.mem_cons.mp hg with rfl | hm
+    · exact ⟨(m.counts o).started, by omega, rfl⟩
+    · exact ih g hm
+
+theorem FramesFrom.inOrder {x : Strand P} {f : Frame P} {callers : List (Frame P)}
+    (e : x.frames = f :: callers) (m : Machine P) (site : Nat) (entries : List (P × List (String × Held)))
+    (y : StrandId) (ks : List EvKind) (next : P) :
+    FramesFrom x f.origin (((inOrderMembers m f.origin site 0 entries).1.emit y ks).counts f.origin).started
+      ((inOrderMembers m f.origin site 0 entries).2 ++ { f with point := next } :: callers) := by
+  intro g hg
+  rcases List.mem_append.mp hg with hin | hhere
+  · obtain ⟨j, hj, he⟩ := (inOrder_origins f.origin site entries m 0).2 g hin
+    exact .inr ⟨j, by rw [counts_emit]; exact hj, he⟩
+  · exact FramesFrom.here (g := { f with point := next }) e rfl g hhere
+
+theorem quietRows (es : List RowEvent) : ∀ k ∈ es.map RowEvent.toEvKind, k.endsLife = false := by
+  intro k hk
+  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
+  cases e <;> rfl
+
+theorem quietArgs (act : ActId) (args : List (String × Held)) :
+    ∀ k ∈ bindEvents act args, k.endsLife = false := by
+  intro k hk
+  obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
+  cases v <;> simp [Held.targets] at he <;> subst k <;> rfl
+
+theorem quietExit (t : Store) (act : ActId) : ∀ k ∈ activationEnd t act, k.endsLife = false := by
+  unfold activationEnd
+  split <;> simp [EvKind.endsLife]
+
+theorem quietExits (t : Store) (acts : List ActId) :
+    ∀ k ∈ acts.flatMap (activationEnd t), k.endsLife = false := by
+  intro k hk
+  obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
+  exact quietExit t act k mem
+
+variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machine P → Prop}
+  {a m n : Machine P} {st x : Strand P} {es : List Effect}
+
+theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId) :
+    R a { m with store := acts.foldl Store.dropActivation m.store } := by
+  induction acts generalizing m with
+  | nil => exact h
+  | cons act rest ih => exact ih (w.drop h)
+
+theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x)
+    {f : Frame P} {callers : List (Frame P)} (e : x.frames = f :: callers)
+    {ctl : Control P} {accs : List Access} {eff : List Effect}
+    (ok : applyControl env m st f callers ctl accs eff = .next n es)
+    (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
+    (ho : a.originOf s = f.origin) : R a n := by
+  have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
+  have admitted : ReleasesAdmitted st.pending := admitted_of_nil hp
+  cases ctl <;> simp only [applyControl] at ok
+  case goto =>
+    cases ok
+    exact w.set h hs hid owesNone (.here e rfl) admitted
+  case call entry args dest resume =>
+    cases ok
+    exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl)) admitted
+  case ret result =>
+    have exit := w.emit (y := st.id) (ks := activationEnd m.store f.act) h (quietExit _ _)
+    repeat' split at ok
+    all_goals first
+      | (cases ok; done)
+      | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]))
+      | (cases ok; exact w.set h hs hid owesNone .nil admitted)
+      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.tail e) admitted)
+      | (cases ok; subst_vars; exact w.set (w.drop exit) hs rfl owesNone (.tail e) admitted)
+      | (rename_i _ hw; have out := w.write (w.drop exit) hw; cases ok
+         first
+           | exact w.set out hs hid owesNone (.tail e) admitted
+           | (subst_vars; exact w.set out hs rfl owesNone (.tail e) admitted))
+  case start entry args dest next =>
+    cases ok
+    exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl) admitted
+  case join =>
+    cases ok
+    exact w.set h hs hid owesNone (.here e rfl) admitted
+  case joinOne =>
+    split at ok
+    · cases ok
+      exact w.set h hs hid owesNone (.here e rfl) admitted
+    · cases ok
+  case overlap entries cells next =>
+    have g := w.counts (k := { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) h ho
+      (Nat.le_refl _) (Nat.le_refl _)
+    split at ok
+    · cases ok
+      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr) admitted
+    · cases ok
+      refine w.set ?_ hs hid owesNone ?_ admitted
+      · apply w.emit (w.inOrder g ho ⟨x, hs⟩)
+        intro k hk
+        obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
+        exact quietArgs frame.act args _ hb
+      · rw [ho]
+        exact FramesFrom.inOrder e _ _ _ _ _ _
+  case create =>
+    split at ok
+    · rename_i _ hc
+      cases ok
+      exact w.set (w.counts (w.create h hc) ho (by simp [create_counts hc])
+        (by simp [create_counts hc])) hs hid owesNone (.here e rfl) admitted
+    · cases ok
+  case share =>
+    split at ok
+    · rename_i _ hsh
+      cases ok
+      exact w.set (w.share h hsh) hs hid owesNone (.here e rfl) admitted
+    · cases ok
+  case close =>
+    split at ok
+    · rename_i _ _ hc
+      cases ok
+      exact w.close h hc hs hid (by simp [hp]) (.here e rfl)
+    · cases ok
+  case scopeExit ends rel next =>
+    split at ok
+    · rename_i allowed
+      have g : R a (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
+        split
+        · exact h
+        · exact w.emit h (by simp [EvKind.endsLife])
+      cases ok
+      refine w.set g hs hid ?_ (.here e rfl) ?_
+      · intro o r hr
+        simp [hp] at hr
+      · intro p wk hr
+        simp only [hp, List.nil_append] at hr
+        obtain ⟨⟨q, wq⟩, hq, he⟩ := List.mem_map.mp hr
+        cases he
+        exact ⟨st.writes, List.all_eq_true.mp allowed _ hq⟩
+    · cases ok
+  case atomicBegin =>
+    split at ok
+    · cases ok
+    · split at ok
+      · rename_i _ hb
+        cases ok
+        exact w.set (w.begin h hb) hs hid owesNone (.of_eq hfr) admitted
+      · cases ok
+  case atomicEnd =>
+    split at ok
+    · rename_i _ _ hc
+      cases ok
+      exact w.complete h hc hs hid (by simp [hp]) (.here e rfl)
+    · cases ok
+  case host =>
+    split at ok
+    · cases ok
+    · cases ok
+      exact w.set (w.counts (w.emit h (by simp [EvKind.endsLife])) ho (by simp [counts_emit])
+        (by simp [counts_emit])) hs hid owesNone (.of_eq hfr) admitted
+  case hostNow =>
+    split at ok
+    · rename_i _ hw
+      have g := w.write (w.emit (y := st.id) (ks := [.hostNow accs]) h (by simp [EvKind.endsLife])) hw
+      cases ok
+      exact w.set (w.counts g ho (by simp [lifecycleWrite_counts hw, counts_emit])
+        (by simp [lifecycleWrite_counts hw, counts_emit])) hs hid owesNone (.here e rfl) admitted
+    · cases ok
+  case input =>
+    split at ok
+    · rename_i _ hw
+      cases ok
+      exact w.set (w.counts (w.write h hw) ho (by simp [lifecycleWrite_counts hw])
+        (by simp [lifecycleWrite_counts hw])) hs hid owesNone (.here e rfl) admitted
+    · cases ok
+  case endExecution =>
+    cases ok
+    exact w.emit (w.ended h) (by simp [EvKind.endsLife])
+
+theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
+    (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
+    (hfr : st.frames = x.frames) : R a n := by
+  unfold rowStep at ok
+  split at ok
+  · cases ok
+  · rename_i f callers hf
+    split at ok
+    · cases ok
+    · rename_i store evs ctl hrow
+      have e : x.frames = f :: callers := hfr.symm.trans hf
+      have ho : a.originOf s = f.origin := by
+        simp only [Machine.originOf, hs, Strand.origin, e]
+      exact w.controls (w.row h hrow) hs e ok hid hp hfr ho
+
+theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x) {o : ObjId}
+    {header : Atomic} {seen : List (Held × Nat)} {pt : P}
+    (ok : atomicStep m st o header seen pt = .next n es)
+    (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames) : R a n := by
+  have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
+  have admitted : ReleasesAdmitted st.pending := admitted_of_nil hp
+  simp only [atomicStep] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (cases ok; exact w.set h hs hid owesNone (.of_eq hfr) admitted)
+    | (cases ok; exact w.set (w.emit h (by simp [EvKind.endsLife])) hs hid owesNone (.of_eq hfr) admitted)
+    | (cases ok
+       refine w.set ?_ hs ?_ ?_ ?_ ?_
+       · apply w.emit h
+         intro k hk
+         rcases List.mem_cons.mp hk with rfl | hm
+         · rfl
+         · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
+           rfl
+       · rw [goto_id]; exact hid
+       · rw [goto_pending]; exact owesNone
+       · refine FramesFrom.goto ?_ _
+         exact .of_eq hfr
+       · rw [goto_pending]; exact admitted)
+
+theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m s = .next n es) : R m n := by
+  obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
+  have hid : x.id = s := found_id hs
+  simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
+  cases hp : x.pending with
+  | cons p rest =>
+    simp only [hp] at ok
+    exact w.pending h hs ok hid hp rfl
+  | nil =>
+    cases mode : x.mode <;> simp only [hp, mode] at ok
+    case run => exact w.rows h ok hid (by simp) hs rfl
+    case joining ids cells next =>
+      split at ok
+      · cases ok
+      · split at ok
+        · rename_i b hr
+          have g := w.reduce (w.emit (y := s) (ks := ids.map EvKind.join) h (by
+            intro k hk
+            obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            rfl)) hr
+          split at ok
+          · rename_i d hj
+            cases ok
+            refine w.set ?_ hs ?_ ?_ ?_ ?_
+            · exact w.dropAll (w.emit (w.results g hj) (quietExits _ _)) _
+            · rw [goto_id]; exact hid
+            · rw [goto_pending]; exact noLife_of_nil (by simp)
+            · exact FramesFrom.goto (.of_eq rfl) _
+            · rw [goto_pending]; exact admitted_of_nil (by simp)
+          · cases ok
+        · cases ok
+    case host dest next =>
+      split at ok
+      · rename_i _ hw
+        cases ok
+        refine w.set (w.write (w.emit h (by simp [EvKind.endsLife])) hw) hs ?_ ?_ ?_ ?_
+        · rw [goto_id]; exact hid
+        · rw [goto_pending]; exact noLife_of_nil (by simp)
+        · exact FramesFrom.goto (.of_eq rfl) _
+        · rw [goto_pending]; exact admitted_of_nil (by simp)
+      · cases ok
+    case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl
+
+/-- A step of `s` from `m` ends in a machine `R m` relates to, where `R m m`
+holds and `R` is closed under what the step function composes. -/
+theorem step (w : StepWalk c env s R) (h : R m m) (ok : stepBy c env m s = some n) : R m n := by
+  obtain ⟨b, eff, raw⟩ := stepBy_next ok
+  simp only [stepBy, raw] at ok
+  split at ok
+  · cases ok
+    exact w.commit (w.strandStep h raw)
+  · cases ok
+
+end StepWalk
+
+end Kernel
