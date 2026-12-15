@@ -226,6 +226,20 @@ def firstSteps (c : C) (env : Env) : Nat → Machine P → Machine P
     | some m' => firstSteps c env n m'
     | none => m
 
+/-- The machine after `n` turns of `firstSteps` is one an execution from `m`
+reaches. -/
+theorem reaches_firstSteps (c : C) (env : Env) :
+    ∀ (n : Nat) (m : Machine P), Reaches c env m (firstSteps c env n m)
+  | 0, m => Reaches.refl m
+  | n + 1, m => by
+    cases h : stepBy c env m (firstStepper c env m) with
+    | none =>
+      rw [show firstSteps c env (n + 1) m = m by simp [firstSteps, h]]
+      exact Reaches.refl m
+    | some m' =>
+      rw [show firstSteps c env (n + 1) m = firstSteps c env n m' by simp [firstSteps, h]]
+      exact Reaches.step m m' _ _ h (reaches_firstSteps c env n m')
+
 /-- Each turn of `firstSteps` is a turn of `stepFirst` after the turns before
 it. -/
 theorem firstSteps_succ (c : C) (env : Env) (n : Nat) :

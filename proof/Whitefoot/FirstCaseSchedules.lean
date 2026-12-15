@@ -237,16 +237,6 @@ theorem firstCase_beginsAtOneSchedule_fails_waitsAtZero :
 
 /-! ## No execution passes both -/
 
-private theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
-    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
-    m.trace.toList <+: n.trace.toList := by
-  revert start
-  induction path with
-  | refl m => intro _; exact List.prefix_refl _
-  | step m m' m'' s h _ ih =>
-    intro start
-    exact (stepsAppendToTheTrace _ _ c env m m' s start h).trans (ih (start.tail h))
-
 private theorem any_of_prefix {α : Type} {l₁ l₂ : List α} {p : α → Bool} (h : l₁ <+: l₂)
     (a : l₁.any p = true) : l₂.any p = true := by
   obtain ⟨t, rfl⟩ := h

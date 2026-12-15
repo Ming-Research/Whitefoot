@@ -6,8 +6,8 @@ import Whitefoot.Walk
 `walk_safe` gathers the theorems of `Walk.lean` into the one form a proof of
 a program's safety and progress takes from a walk. The kernel evaluates a
 walk of one code under the empty environment with every order open; when
-its test at each machine includes `envFree` and `noneStuck`, the walk
-proves, under every environment with every order open:
+its test at each machine includes `envFree` and `noneStuck`, as `checked`
+does, the walk proves, under every environment with every order open:
 
 - no machine an execution reaches has a strand whose next step is stuck
   (`walk_reaches`, with `stepStrand_envFree` to carry `noneStuck` from the
@@ -35,6 +35,17 @@ def noneStuck (c : C) (env : Env) (m : Machine P) : Bool :=
     match stepStrand c env m st.id with
     | .stop (.stuck _) => false
     | _ => true
+
+/-- The test at each machine of a walk that `walk_safe` reads: no strand's
+next step reads the environment, and none is stuck with every order open. -/
+def checked (c : C) (m : Machine P) : Bool :=
+  envFree c m && noneStuck c ({} : Env).unordered m
+
+theorem checked_parts {c : C} :
+    ∀ m : Machine P, checked c m = true →
+      envFree c m = true ∧ noneStuck c ({} : Env).unordered m = true := by
+  intro m h
+  simpa only [checked, Bool.and_eq_true] using h
 
 /-- A machine that passes `noneStuck` has no strand whose next step is
 stuck; a strand the machine does not have takes no step at all. -/
