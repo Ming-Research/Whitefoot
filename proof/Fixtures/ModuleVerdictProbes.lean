@@ -1,10 +1,6 @@
-import Whitefoot
 import Fixtures.Chapter6
 
-/-! Probes of `ModuleVerdictSources` (#1269, research) on the trial repair:
-the bound unit read from the written calls, and chapter 6's judgments read
-the program without the fields typing fills. Research probes, reverted
-after their run. -/
+/-! Probes of `ModuleVerdictSources` (#1269) on the typed and source records. -/
 
 namespace Kernel.Modules.Fixtures
 
@@ -21,8 +17,10 @@ for every choice `SelectsByContent` admits. -/
 def judgedClean (p : Program) : Bool :=
   let q := p.typed fixtureParams l3Fixture
   match boundUnit q with
-  | .ok u => (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
-      Kernel.chapter6Judgments fixtureParams l3Fixture) q)).isEmpty
+  | .ok u =>
+    let js := Kernel.chapter6Judgments fixtureParams l3Fixture
+    (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++ js) q)).isEmpty &&
+      (unitVerdicts fixtureParams (selectFor p) js q u.modules []).isNone
   | _ => false
 
 def vectorMod : ModId := ⟨stdDir, ["collections", "vector"]⟩
@@ -73,14 +71,16 @@ def tallyId : Kernel.DeclId := .program vectorMod "Tally"
 def hasTally (p : Program) : Bool :=
   ((Inventory.ofProgram fixtureParams l3Fixture p).find? tallyId).isSome
 
--- (a) With the bound unit read from the calls the body writes, the program
--- and its typed program select the same modules, and the inventory holds
--- `Tally` (trial repair).
+-- (a) The typed program selects `std::collections::vector` through the call
+-- typing fills in; the program itself, whose view lists no use, does not.
+-- Every module judgment passes, yet the program's own inventory lacks
+-- `Tally`, which `Holder`'s field names: `Declarations` (`Applied`) fails.
 #guard judgedClean (touching false)
-#guard (touching false).unitModules == ((touching false).typed fixtureParams l3Fixture).unitModules
-#guard (touching false).unitModules.contains vectorMod
+#guard (touching false).unitModules == [bundleModule]
+#guard ((touching false).typed fixtureParams l3Fixture).unitModules.contains vectorMod
 #guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [])
-#guard hasTally (touching false)
+#guard !hasTally (touching false)
+#guard hasTally ((touching false).typed fixtureParams l3Fixture)
 
 -- With each written path listed as a use, both programs select the module
 -- and the inventory holds `Tally`.
@@ -106,21 +106,10 @@ def fieldOnly : Program :=
 #guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
 #guard !hasTally fieldOnly
 
--- An accepted conformance probe whose view lists no use now selects the
--- same modules before typing and after.
+-- An accepted conformance probe whose view lists no use selects fewer
+-- modules before typing than after.
 #guard (eqBound.program.map fun p =>
-  p.unitModules == (p.typed fixtureParams l3Fixture).unitModules) == some true
-
-/-- Chapter 6's judgments give the typed program the rejections they give
-the program, on every module of its bound unit, and the bound units agree. -/
-def judgmentsAgree (p : Program) : Bool :=
-  let q := p.typed fixtureParams l3Fixture
-  boundUnit q == boundUnit p &&
-  (Kernel.chapter6Judgments fixtureParams l3Fixture).all fun j =>
-    q.unitModules.all fun m => j.judge q m == j.judge p m
-
-#guard judgmentsAgree (touching false) && judgmentsAgree (touching true) && judgmentsAgree fieldOnly
-#guard chapter6Probes.all fun pr => pr.program.all judgmentsAgree
+  decide (p.unitModules.length < (p.typed fixtureParams l3Fixture).unitModules.length)) == some true
 
 def missingPath : Path := pkgP ["nothere", "Gone"]
 
@@ -164,5 +153,57 @@ def qualifiedMiss (p : Program) : Bool :=
 -- report either, FN-2's check never reaching the lookup.
 #guard judgedClean (missingIn false 2)
 #guard qualifiedMiss (missingIn false 2)
+
+-- A group lookup may fail even though MOD-5 sees the written path and
+-- the spelling is declared in the nominal domain.
+def bindingPath : Path := pkgP ["Shape"]
+
+def bindingRecord (q : Path) : DeclView :=
+  { kind := .binding, name := "B", bindsTo := some (q, []), site := vsite 20 45 }
+
+def bindingToShape (iface : Bool) (q : Path) : Program :=
+  let target : DeclView := if iface then ifaceView "Shape" [] (vsite 0 18)
+    else { kind := .struct, name := "Shape", site := vsite 0 18 }
+  bundleProgram mvFile { items := [.decl target, .decl (bindingRecord q)],
+    uses := [sigUse mvFile q 32 42] }
+
+def bindingResolves (iface : Bool) : Bool :=
+  let p := bindingToShape iface bindingPath
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord bindingPath)
+  match groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument bindingPath with
+  | some (.iface r i) => (scopeOf sc r i).isSome
+  | _ => false
+
+#guard judgedClean (bindingToShape true bindingPath) && bindingResolves true
+#guard judgedClean (bindingToShape false bindingPath)
+#guard !bindingResolves false
+#guard (moduleStaged fixtureParams l3Fixture (bindingToShape false (here "Shape")) bundleModule).any
+  fun (st, r) => st == .resolution && r.rule == "FN-3"
+
+-- The record view can carry an extra constructor after a complete
+-- initializer. CONST-2 takes the first value but initializerCalls lists both
+-- the constructor tokens in it and any in the tail.
+def extraConstructor : DeclView :=
+  constItem "x" (tyP "u8") [.num 0 "u8", .construct missingPath [] none []] (vsite 0 42)
+
+def extraProgram : Program :=
+  bundleProgram mvFile { items := [.decl extraConstructor] }
+
+#guard judgedClean extraProgram
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture extraProgram bundleModule mvFile extraConstructor
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture extraProgram)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((resolveCallee cx none c).run {})).1.isNone
+  | _ => false
+
+-- The arity conjunct of ExpandedArguments quantifies over all inventories
+-- and asks instantiationFaults alone to distinguish omitted capacities.
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  (inv.find? id).any fun d =>
+    d.tparams.isEmpty && d.cparams == 1 && (namedRow id []).isNone &&
+    (instantiationFaults inv [] default (.named id [] [])).isEmpty
 
 end Kernel.Modules.Fixtures
