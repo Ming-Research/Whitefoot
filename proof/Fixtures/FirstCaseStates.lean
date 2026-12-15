@@ -23,7 +23,8 @@ causes: without the scope end of the atomic statement's state, main's state
 keeps the object's state after the started context wrote it; a guard
 holding on the wrong edge, binder facts on the wrong edges, no atomic
 statement's edges, a moved handle not consumed, and a starting call's result
-bound where it starts and not at its join. Shape checks then read the
+bound where it starts and not at its join. A seventh control drops the
+counted binder from the first arrival's witness inputs. Shape checks read the
 states: the guard's fact over the object's state, the scope ends, the
 counted loop's header and its update, the join points and predecessors, and
 a declared call's result as a value of its own; and an atomic statement
@@ -213,6 +214,15 @@ def boundAtStart : SrcCode σ1 :=
       else if s == sp "main" [1, 0, 1] && d == sp "main" [1, 0, 2] then ((s, d), xs.map fun (x : Arrive σ1) => { x with owns })
       else ((s, d), xs) }
 
+/-- Only the first edge into the counted header omits the binder from
+`owns`. The header and the update edge still give the original binder. -/
+def missingBinder : SrcCode σ1 :=
+  let root := binderName "index" [1, 0]
+  { firstCaseSym with arrivals := firstCaseSym.arrivals.map fun ((s, d), xs) =>
+      if s == sp "main" [1] && d == sp "main" [1] 2 then
+        ((s, d), xs.map fun (x : Arrive σ1) => { x with owns := x.owns.filter (·.2 != root) })
+      else ((s, d), xs) }
+
 /-- Whether some problem of a walk is at a point and says what `what` says. -/
 def foundAt (ps : List String) (at_ what : String) : Bool :=
   ps.any fun p => p.startsWith at_ && has p what
@@ -226,6 +236,8 @@ def foundAt (ps : List String) (at_ what : String) : Bool :=
   "the fact [0].0 guard holds"
 -- The binder's facts on each other's edge: `index >= 1` is false in the body.
 #guard foundAt (walkCovers binderSwapped firstMachines) "main at [1, 0, 0], phase 0" "the fact [1].2 inside"
+#guard foundAt (walkCovers missingBinder firstMachines) "main at [1], phase 2"
+  "the root index@[1, 0] does not hold the content of its version"
 -- With no edge into an atomic statement's block, no run of the code reaches
 -- the block, and its arrivals have no state.
 #guard foundAt (walkCovers noAtomic firstMachines) "main at [1, 0, 2, 0, 0], phase 0" "no state"

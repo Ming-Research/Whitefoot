@@ -1190,6 +1190,8 @@ def firstCaseControls : List (String × SrcCode firstCaseStateSetting × Bool ×
       [("wait_until_set at [0, 0, 0], phase 0", "the fact [0].0 guard holds")]),
    ("binder facts swapped", FirstCaseStates.binderSwapped, false,
       [("main at [1, 0, 0], phase 0", "the fact [1].2 inside")]),
+   ("missing counted binder on entry", FirstCaseStates.missingBinder, false,
+      [("main at [1], phase 2", "the root index@[1, 0] does not hold the content of its version")]),
    ("no atomic statement's edge", FirstCaseStates.noAtomic, false,
       [("main at [1, 0, 2, 0, 0], phase 0", "no state"), ("wait_until_set at [0, 0, 0], phase 0", "no state")]),
    ("moved handle not consumed", FirstCaseStates.notConsumed, false,
