@@ -116,7 +116,7 @@ it only through its statement as a premise.
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
-| 5c2, heads and edges | `OwnProofs/TargetIdentities.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` and `StartShares` | E's lemmas (`OwnProofs/Joins.lean`) |
+| 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` and `StartShares` | E's lemmas (`OwnProofs/Joins.lean`) |
 | 5c3, suffixes from one selection | `OwnProofs/SuffixOverlap.lean` | `SuffixJudgmentSound` | B's lemmas of one step (`OwnProofs/Overlap.lean`) |
 | 5c4, a node's row | `OwnProofs/RowShares.lean` | `SharedTargetsApart`, `RowKeepsSharing` and `RowCoversApart`, the premise part 5b takes | part 5c3's `SuffixJudgmentSound`; part 5b's lemmas for two paths and for a path against a cover |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
@@ -2206,7 +2206,7 @@ gained the obligations of a step that starts or joins a strand while this
 work was written (#1221), and the second invariant has one of each
 (`StartStepShares`, `JoinStepShares`).
 
-The statements, each open in `theorems.txt` under its part:
+The statements part 5c1 left open in `theorems.txt` under each part were
 `TargetIdentitiesOwn`, `EdgeKeepsSharing` and `StartShares` (5c2),
 `SuffixJudgmentSound` (5c3), `SharedTargetsApart`, `RowKeepsSharing` and
 `RowCoversApart` (5c4), and `OwedStepShares` to `JoinStepShares` (5c5).
@@ -2253,6 +2253,27 @@ x`, and the check of an edge at `function 0 node 14 to 8`, the backedge after
 `SuffixJudgmentSound`, `TargetIdentitiesOwn` (beside `identityFaults`) and
 `RowCoversApart` (beside `RowInvalidationSound`'s check in `rowFindings`)
 have no check of their own.
+
+#### What part 5c2 proved
+
+In `OwnProofs/TargetIdentities.lean`, `targetIdentitiesOwn` follows from
+`TargetIdentities.pass_ids` for **any** summary table. Forward predecessors
+carry only earlier identities. When `enterHolders` adds a cover from a
+summary, `contribute` gives it this head's number, the entering holder's
+name and an empty suffix, even for a new root. Events may extend the suffix
+or copy the identity to another holder, but keep the bound on its number.
+
+Block E's `Joins.Retains k y x` now needs a predicate stable under shortening
+at just `(k, x.name)` (`StableAt`). In `edgeKeepsSharing`, `Joins.edge_transfer`
+thus retains a witness that still reads below the old map for every other
+head. `Joins.Transfer.shares` takes this head's selections anew. Each cover
+using one of them reads its own holder's selection in zero steps.
+`startShares` uses the empty entry state of the parameterless start.
+
+For part 5c5's self transfer, `Joins.entry_transfer` gives
+`Transfer 0 (entryState b) a`. Use `Transfer.shares` with `Joins.entry_good`,
+the second conclusion of `TargetIdentities.analysis_input` at node zero,
+and sharing for the parameter bindings in the new store.
 
 ### Block E's corrections (#818)
 

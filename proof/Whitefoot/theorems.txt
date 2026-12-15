@@ -212,9 +212,9 @@ RowInvalidationSound L4 open
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
 # 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
 # Part 5c2, OwnProofs/TargetIdentities.lean
-TargetIdentitiesOwn L4 open
-EdgeKeepsSharing L4 open
-StartShares L4 open
+TargetIdentitiesOwn L4 proved targetIdentitiesOwn
+EdgeKeepsSharing L4 proved edgeKeepsSharing
+StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
 SuffixJudgmentSound L4 open
 # Part 5c4, OwnProofs/RowShares.lean
