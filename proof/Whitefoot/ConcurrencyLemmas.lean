@@ -9,9 +9,13 @@ The lemmas the blocks of part L12's proofs exchange
 a closed `Prop` listed in `theorems.txt` with part L12, and the theorems that
 join them:
 
-- the class of a strand's step (`stepClass`), and three frame statements,
-  each with a part for each class and a theorem that gives the whole from its
-  three parts, which splits the class and not the step function;
+- three frame statements: what a step writes (`FrameWrites`) and what it
+  changes of the records it does not own (`FrameRecords`), each proved whole
+  by one walk over every kind of step (`ConcurrencyProof/FrameStep.lean`),
+  and that a step is taken alike where what it reads agrees
+  (`FrameRepeats`), with a part for each class of a strand's step
+  (`stepClass`) and a theorem that gives the whole from its three parts,
+  which splits the class and not the step function;
 - this part's invariants;
 - the exchange of two steps that do not depend on each other under the
   environment with every order open, that steps respect the equivalence it
@@ -21,12 +25,13 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`,
-  the five place statements used by `ConcurrencyProof/MemberPlaces.lean`,
-  the five join statements used by `ConcurrencyProof/MemberJoin.lean`,
-  and the machine facts and family of positions used by
-  `ConcurrencyProof/MemberPrefixes.lean` for the prefix comparison.
+- the four components of the member simulation, from which
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
+  `ConcurrencyProof/MemberPlaces.lean` composes five statements for place
+  protection, `ConcurrencyProof/MemberTransfer.lean` two for ordinary steps
+  and `ConcurrencyProof/MemberJoin.lean` five for joins.
+  `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
+  family of positions for the prefix comparison.
 
 Host outcomes and termination belong to the class of rows. Each new
 constructor of `Control`, `Pending` or `Mode` needs a class.
@@ -41,8 +46,8 @@ variable {C P : Type}
 /-- The three classes of a strand's step: a row that goes on, calls,
 returns, makes or completes a host call, takes an input or ends the execution
 (`rows`); a step on an object, a scope's exit or a release it owes
-(`objects`); and an overlap site, a start or a join (`sites`). Each frame
-statement has a part for each class, which one block proves. -/
+(`objects`); and an overlap site, a start or a join (`sites`). `FrameRepeats`
+has a part for each class, which one block proves. -/
 inductive StepClass where
   | rows
   | objects
@@ -144,22 +149,74 @@ def InFootprint {P : Type} (m m' : Machine P) (q : Place) : Prop :=
     ∃ (act : ActId) (name : String), q.root = .binding act name ∧
       ¬ (act ∈ m.store.acts ↔ act ∈ m'.store.acts)
 
-/-- The frame of writes, at the steps whose class `cls` admits: from a
-machine an execution reaches, a strand's step changes what a place holds only
-where the place is under its footprint (`InFootprint`). -/
-def FrameWritesFor (cls : StepClass → Prop) : Prop :=
+/-- Whether an event writes or consumes a place that overlaps `q`. -/
+def Event.writesOver (q : Place) (e : Event) : Bool :=
+  match e.kind with
+  | .access a => a.writes && a.place.overlaps q
+  | _ => false
+
+/-- Whether place `q` is under the step's footprint, decided
+(`inFootprintB_iff`). -/
+def inFootprintB {P : Type} (m m' : Machine P) (q : Place) : Bool :=
+  (stepEvents m m').any (Event.writesOver q) ||
+    match q.root with
+    | .binding act _ => m.store.acts.contains act != m'.store.acts.contains act
+    | _ => false
+
+theorem Event.writesOver_iff {q : Place} {e : Event} :
+    e.writesOver q = true ↔ ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.overlaps q = true := by
+  unfold Event.writesOver
+  cases e.kind <;> simp
+
+theorem contains_bne_iff {l l' : List ActId} {x : ActId} :
+    (l.contains x != l'.contains x) = true ↔ ¬ (x ∈ l ↔ x ∈ l') := by
+  have e : ∀ k : List ActId, x ∈ k ↔ k.contains x = true := fun _ => List.contains_iff_mem.symm
+  rw [e l, e l']
+  cases l.contains x <;> cases l'.contains x <;> decide
+
+theorem inFootprintB_iff {P : Type} (m m' : Machine P) (q : Place) :
+    inFootprintB m m' q = true ↔ InFootprint m m' q := by
+  unfold inFootprintB InFootprint
+  rw [Bool.or_eq_true, List.any_eq_true]
+  apply or_congr
+  · constructor
+    · rintro ⟨e, he, hw⟩
+      exact ⟨e, he, Event.writesOver_iff.mp hw⟩
+    · rintro ⟨e, he, hw⟩
+      exact ⟨e, he, Event.writesOver_iff.mpr hw⟩
+  · cases hr : q.root with
+    | binding act name =>
+      show (m.store.acts.contains act != m'.store.acts.contains act) = true ↔ _
+      rw [contains_bne_iff]
+      constructor
+      · intro h
+        exact ⟨act, name, rfl, h⟩
+      · rintro ⟨act', name', he, h⟩
+        cases he
+        exact h
+    | _ =>
+      constructor
+      · intro h
+        cases h
+      · rintro ⟨_, _, he, _⟩
+        cases he
+
+/-- The frame of writes: from a machine an execution reaches, a strand's
+step changes what a place holds only where the place is under its footprint
+(`InFootprint`). -/
+def FrameWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (q : Place),
-    Reaches c env (Machine.start c) m → cls (stepClass c m s) → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
     m'.store.get? q ≠ m.store.get? q → InFootprint m m' q
 
-/-- What a step changes of the records it does not own, at the steps whose
-class `cls` admits: it changes no other strand's record but those it starts,
-which did not exist; no object's record but those its events name
+/-- What a step changes of the records it does not own: from a machine an
+execution reaches, a strand's step changes no other strand's record but those
+it starts, which did not exist; no object's record but those its events name
 (`Event.objects`); no origin's counts but its strand's origin's; and it
 removes no member of an overlap site. -/
-def FrameRecordsFor (cls : StepClass → Prop) : Prop :=
+def FrameRecords : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId),
-    Reaches c env (Machine.start c) m → cls (stepClass c m s) → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
     (∀ t, t ≠ s → m'.strand? t ≠ m.strand? t →
       m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
     (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
@@ -242,24 +299,6 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
       (∀ e ∈ stepEvents m m', ∀ o ∈ e.objects, n'.obj? o = m'.obj? o) ∧
       ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
 
-/-- A step changes what a place holds only under its footprint. -/
-def FrameWrites : Prop := FrameWritesFor fun _ => True
-/-- `FrameWrites` at the steps of the class of rows; block F1's. -/
-def FrameWritesRows : Prop := FrameWritesFor (· = .rows)
-/-- `FrameWrites` at the steps of the class of objects; block F2's. -/
-def FrameWritesObjects : Prop := FrameWritesFor (· = .objects)
-/-- `FrameWrites` at the steps of the class of sites; block F3's. -/
-def FrameWritesSites : Prop := FrameWritesFor (· = .sites)
-
-/-- A step changes only its own records and those it starts or names. -/
-def FrameRecords : Prop := FrameRecordsFor fun _ => True
-/-- `FrameRecords` at the steps of the class of rows; block F1's. -/
-def FrameRecordsRows : Prop := FrameRecordsFor (· = .rows)
-/-- `FrameRecords` at the steps of the class of objects; block F2's. -/
-def FrameRecordsObjects : Prop := FrameRecordsFor (· = .objects)
-/-- `FrameRecords` at the steps of the class of sites; block F3's. -/
-def FrameRecordsSites : Prop := FrameRecordsFor (· = .sites)
-
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
 /-- `FrameRepeats` at the steps of the class of rows; block F1's. -/
@@ -268,22 +307,6 @@ def FrameRepeatsRows : Prop := FrameRepeatsFor (· = .rows)
 def FrameRepeatsObjects : Prop := FrameRepeatsFor (· = .objects)
 /-- `FrameRepeats` at the steps of the class of sites; block F3's. -/
 def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
-
-theorem frameWrites_of (h₁ : FrameWritesRows) (h₂ : FrameWritesObjects) (h₃ : FrameWritesSites) :
-    FrameWrites := by
-  intro C P _ c env m m' s q r _ h hq
-  cases hk : stepClass c m s with
-  | rows => exact h₁ C P c env m m' s q r hk h hq
-  | objects => exact h₂ C P c env m m' s q r hk h hq
-  | sites => exact h₃ C P c env m m' s q r hk h hq
-
-theorem frameRecords_of (h₁ : FrameRecordsRows) (h₂ : FrameRecordsObjects) (h₃ : FrameRecordsSites) :
-    FrameRecords := by
-  intro C P _ c env m m' s r _ h
-  cases hk : stepClass c m s with
-  | rows => exact h₁ C P c env m m' s r hk h
-  | objects => exact h₂ C P c env m m' s r hk h
-  | sites => exact h₃ C P c env m m' s r hk h
 
 theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
     FrameRepeats := by
@@ -756,16 +779,26 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
-/-- Storage comparable at this position. The strand owns its bindings,
-can use the state it holds, can read frozen values through live handles
-and can read or claim a word created and kept within the member.
-Unrelated objects may already have been released in just one execution. -/
+/-- Storage the isolated step may need. A frozen access selects its
+handle through the frame, including through other frozen values. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
   | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
+
+/-- Neither execution has recorded the end of this object's life.
+A fresh creation can have no record yet on either side. -/
+def FrozenRetained (m n : Machine P) (o : ObjId) : Prop :=
+  (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
+
+/-- Keep protected frozen values across changes of frame. An unused
+reference can still select an isolated handle after actual cleanup. -/
+def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o => FrozenRetained m n o
+  | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
 conditional on protection from outside writes. The place lemma discharges
@@ -778,7 +811,7 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
-    ∀ p, MemberStorage n t p → OutsidePreserves c env start m y p →
+    ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p
 
 /-- A step's footprint as obtained from the isolated run, including the
@@ -1026,8 +1059,8 @@ def MemberOrdinaryPlaces : Prop :=
       (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
         b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
 
-/-- #1122. Follow the handle reads from the ordinary places of this
-position. The lifetime and confinement of the objects remain to be shown. -/
+/-- #1122. Follow handle reads from ordinary places. For frozen needs
+also pass the lifetime fact that makes the position's agreement apply. -/
 def MemberObjectPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -1035,7 +1068,8 @@ def MemberObjectPlaces : Prop :=
       MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
       OrdinaryNeedsAgree c env m n y →
       ∀ p, MemberNeeds c env n y p → (∃ o, p.root = .frozen o ∨ p.root = .word o) →
-        OutsidePreserves c env start m y p
+        OutsidePreserves c env start m y p ∧
+        ∀ o, p.root = .frozen o → FrozenRetained m n o
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. `MemberJoinAvailable` accounts for steps inside it. -/
@@ -1047,15 +1081,33 @@ def MemberPlacesStable : Prop :=
         ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) ∧
       (∀ b ids n, MemberWaiting c env m y k st b ids n → TargetsProtected c env m y b)
 
-/-- #1033. An ordinary step (including call, return, launch or pending
-cleanup) advances the comparison, possibly to a suspended starter. -/
+/-- The same local premises and the same raw step for both branches of
+`stepStrand`. Only the postcondition of that step requires its turn. -/
+def MemberTransferAt [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId)
+    (k : MemberKey) (st : Strand P) : Prop :=
+  ∀ start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+    MemberPosition c env m y k st start n → st.completed = false →
+    (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
+    MemberStepResult c env m y (MemberAdvance c env m y k st start n)
+
+/-- An ordinary step advances the comparison, possibly to a suspended starter. -/
 def MemberStepTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
-    ∀ y k st start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
-      MemberPosition c env m y k st start n → st.completed = false →
-      (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
-      MemberStepResult c env m y (MemberAdvance c env m y k st start n)
+    ∀ y k st, MemberTransferAt c env m y k st
+
+/-- Dispatch on the actual queue. Filtering by `Pending.programPlace`
+would hide cleanup owed on just one side. -/
+def MemberTransfersFor (queue : List Pending → Prop) : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k (st : Strand P), queue st.pending → MemberTransferAt c env m y k st
+
+/-- Rows, including calls, returns, scheduling releases and nested launches. -/
+def MemberRowTransfers : Prop := MemberTransfersFor (· = [])
+
+/-- Releases and ends of life, including asymmetric object cleanup. -/
+def MemberPendingTransfers : Prop := MemberTransfersFor (· ≠ [])
 
 /-! ## A nested overlap on the starter's solo path -/
 
@@ -1272,7 +1324,7 @@ structure JoinOrdered [Code C P] (c : C) (env : Env) (T : Place → Owned → Pr
   control : ∃ s, u.strand? y = some s ∧ MemberControl next u t s ∧
     ((∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
       next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
-    ∀ p, MemberStorage u s p → OutsidePreserves c env start next y p →
+    ∀ p, MemberRetained next u s p → OutsidePreserves c env start next y p →
       PlaceAgrees next.store u.store p)
 
 /-- #1131. Assemble the single-child replays in entry order, starting

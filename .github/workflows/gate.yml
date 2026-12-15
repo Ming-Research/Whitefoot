@@ -321,7 +321,7 @@ jobs:
         run: |
           sh .github/host-toolchain.sh start
           python3 --version
-          rustup default stable
+          rustup show active-toolchain
           rustup component add clippy rustfmt
           cargo --version
 
