@@ -190,7 +190,7 @@ theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Pro
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = r at h
   obtain ⟨rels, ends⟩ := r
-  cases ctl <;> simp only [Control.concurrent] at hc
+  cases ctl <;> simp only [Control.concurrent, Bool.false_eq_true] at hc
   all_goals
     cases hl : evs.getLast? with
     | none => simp [hl] at h

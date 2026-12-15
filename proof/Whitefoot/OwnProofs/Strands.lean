@@ -71,7 +71,7 @@ theorem strandAt_setL (xs : List (Strand P)) (st : Strand P) (i : StrandId) :
   have hp : ((fun x : Strand P => x.id == i) ∘ fun x => if x.id == st.id then st else x) =
       fun x => x.id == i := by
     funext x
-    simp only [Function.comp]
+    simp only [Function.comp_apply]
     split
     · rename_i h
       simp only [beq_iff_eq] at h
@@ -119,7 +119,8 @@ theorem strandAt_append_some {xs : List (Strand P)} {c : Strand P} {i : StrandId
 theorem strandAt_append_new {xs : List (Strand P)} {c : Strand P} (h : ∀ y ∈ xs, y.id ≠ c.id) :
     strandAt (xs ++ [c]) c.id = some c := by
   unfold strandAt
-  rw [FrameStep.find?_append_none (List.find?_eq_none.mpr fun y hy => by simpa using h y hy)]
+  have hn : xs.find? (·.id == c.id) = none := List.find?_eq_none.mpr fun y hy => by simpa using h y hy
+  rw [FrameStep.find?_append_none hn]
   simp
 
 /-! ## The shape -/
@@ -219,7 +220,7 @@ theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {id
   · refine .inl ⟨hl, fun i hi => ?_⟩
     have hi' := hn i hi
     cases hs : strandAt xs i with
-    | none => rw [strandAt_setL, hs]; rfl
+    | none => simp [strandAt_setL, hs]
     | some z =>
       rw [hs] at hi'
       by_cases he : z.id = st'.id
@@ -254,10 +255,12 @@ theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc p
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   by_cases he : y.id = st'.id
   · show StrandShape tc prog nodeOf (setL xs st') (if y.id == st'.id then st' else y)
-    rw [if_pos (by simp [he])]
+    have hb : (y.id == st'.id) = true := by simp [he]
+    rw [if_pos hb]
     exact hnew
   · show StrandShape tc prog nodeOf (setL xs st') (if y.id == st'.id then st' else y)
-    rw [if_neg (by simp [he])]
+    have hb : ¬ (y.id == st'.id) = true := by simp [he]
+    rw [if_neg hb]
     exact (hall y hy).set r
 
 /-! ## Appending a strand -/
@@ -459,7 +462,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         cases tail
         · simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
           obtain ⟨⟨⟨he, _⟩, _⟩, h3⟩ := h2
-          refine ⟨by rw [he]; rfl, ?_⟩
+          refine ⟨by simp [he], ?_⟩
           rcases hn : nodeOf resume with _ | ⟨f', k⟩
           · simp [hn] at h3
           · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
@@ -468,7 +471,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
       case update p f a w =>
         simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
         obtain ⟨⟨⟨he, _⟩, h3⟩, _⟩ := h2
-        refine ⟨by rw [he]; rfl, ?_⟩
+        refine ⟨by simp [he], ?_⟩
         rcases hn : nodeOf resume with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
@@ -663,8 +666,7 @@ theorem scopeExit_strands {es : List Root} {rs : List (Place × (Owned → List 
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨_, by rw [setStrand_strands]; first | rfl | (split <;> simp only [Machine.emit_strands] <;> rfl)⟩)
-    | (cases h; exact ⟨_, by rw [setStrand_strands, Machine.emit_strands]⟩)
+    | (cases h; exact ⟨_, by first | rfl | (simp only [setStrand_strands, Machine.emit_strands] <;> rfl)⟩)
 
 theorem call_strands {entry resume : P} {args : List (String × Held)} {dest : Option Place}
     (h : applyControl env m1 st f callers (.call entry args dest resume) accs eff = .next m₂ e) :
@@ -673,7 +675,7 @@ theorem call_strands {entry resume : P} {args : List (String × Held)} {dest : O
         { f with point := resume } :: callers } := by
   simp only [applyControl] at h
   cases h
-  rw [setStrand_strands, setCounts_strands, Machine.emit_strands]
+  (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
 
 theorem ret_strands {r : Option Owned}
     (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
@@ -697,8 +699,9 @@ theorem ret_strands {r : Option Owned}
       | (cases h; exact .inl (by simp only [Machine.emit_strands]))
       | (cases h; exact .inr (.inr ⟨g, rest, rfl, by
           rw [setStrand_strands, lifecycleWrite_strands (by assumption)]
-          simp only [Machine.emit_strands]⟩))
-      | (cases h; exact .inr (.inr ⟨g, rest, rfl, by simp only [setStrand_strands, Machine.emit_strands]⟩))
+          simp only [Machine.emit_strands] <;> rfl⟩))
+      | (cases h; exact .inr (.inr ⟨g, rest, rfl, by
+          simp only [setStrand_strands, Machine.emit_strands] <;> rfl⟩))
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -706,7 +709,7 @@ theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value 
   simp only [applyControl] at h
   split at h
   · cases h
-    rw [setStrand_strands, setCounts_strands, create_strands (by assumption)]
+    (rw [setStrand_strands, setCounts_strands, create_strands (by assumption)]) <;> rfl
   · cases h
 
 theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -723,7 +726,7 @@ theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Optio
     frames := [{ point := entry, act := (f.origin ++ [(m1.counts f.origin).started], 0),
       origin := f.origin ++ [(m1.counts f.origin).started] }], resultTo := dest }, ?_,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  rw [setStrand_strands, Machine.emit_strands, setCounts_strands]
+  (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
 
 theorem join_strands {n : P} (h : applyControl env m1 st f callers (.join n) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands
@@ -750,7 +753,7 @@ theorem joinOne_strands {dest : Place} {n : P}
     | some y =>
       have hy' : m1.strand? i = some y := hy
       simp only [hy', beq_iff_eq] at hp
-      exact ⟨i, y, hm, rfl, hp, rfl⟩
+      exact ⟨i, y, hm, hy, hp, rfl⟩
   · cases h
 
 end
@@ -807,7 +810,7 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
     · rename_i m₄ h₄
       cases h
       exact pick (by simp only [Machine.emit_strands, joinResults_strands _ _ _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr, hc])
+        reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr, hc])
     · cases h
   · cases h
 
@@ -875,8 +878,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        show ShapeL tc prog nodeOf (setL m₃.strands _)
-        rw [release_strands hr]
+        unfold StrandsShape
+        rw [setStrand_strands, release_strands hr]
         exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
     | endOfLife o recv =>
       cases hr : endOfLife m st.id o recv with
@@ -885,8 +888,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        show ShapeL tc prog nodeOf (setL m₃.strands _)
-        rw [endOfLife_strands hr]
+        unfold StrandsShape
+        rw [setStrand_strands, endOfLife_strands hr]
         exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩
@@ -939,7 +942,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
               · show (nodeOf n).isSome = true
-                rw [hn]; rfl
+                simp [hn]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · rw [hfr]
               exact lastFn_head (fst_eq hn hfn)
@@ -966,7 +969,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             have h2 := call_strands hss
             unfold StrandsShape; rw [h2, hM1s]
             refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
-            · rw [lastFn_cons_cons]; exact a2
+            · exact (lastFn_cons_cons nodeOf _ _ _).trans a2
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
               · exact hen
@@ -983,7 +986,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.finish hst hmem rfl rfl rfl rfl rfl rfl hmode ?_
               intro t ht
-              refine ⟨fun h => by cases h, ?_⟩
+              refine ⟨fun h => by simp at h, ?_⟩
               intro hv hres
               obtain ⟨fn', b', hl, hb', hbr⟩ := ht.1 hcomp
               rw [hfr, lastFn_single hfn] at hl
@@ -997,13 +1000,15 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
                 | some v =>
                   cases hres'
                   refine ⟨v, rfl, ?_⟩
-                  simp only [retFits, hbr] at hrf
+                  unfold retFits at hrf
+                  simp only [hbr] at hrf
                   exact hrf
               · cases hres'
             · subst hcn
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
-              · rw [hfr, lastFn_cons_cons]
+              · show lastFn nodeOf (g :: rest) = _
+                rw [hfr, lastFn_cons_cons]
               · intro g' hg'
                 exact atf g' (List.mem_cons_of_mem _ hg')
               · intro g' hg' i hi
@@ -1044,7 +1049,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
                 simp only [List.mem_singleton] at hg
                 subst hg
                 show (nodeOf entry).isSome = true
-                rw [hentry]; rfl
+                simp [hentry]
               · rw [hSfr]
                 intro g hg i hi
                 simp only [List.mem_singleton] at hg
@@ -1058,7 +1063,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
               · show (nodeOf n).isSome = true
-                rw [hn]; rfl
+                simp [hn]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
@@ -1118,11 +1123,10 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               · exact atf g (List.mem_cons_of_mem _ hg)
             · refine .inr ⟨{ f with children := f.children.filter (· != i) }, callers, [i], n, rfl, rfl, ?_⟩
               refine ⟨fn, j, b, node, hfn, hb, hnd, ⟨k, hn, hsucc⟩,
-                .inr ⟨x, i, y, hl, rfl, hy, by rw [hyr, hdx]⟩, ?_⟩
+                .inr ⟨x, i, y, hl, rfl, hy, by simp [hyr, hdx]⟩, ?_⟩
               intro i' hi'
-              simp only [List.mem_singleton] at hi'
-              subst hi'
-              exact (kf i' hi).repoint rfl fun _ k' h => ⟨k', h⟩
+              rw [List.mem_singleton.mp hi']
+              exact (kf i hi).repoint rfl fun _ k' h => ⟨k', h⟩
             · intro g hg i' hi'
               rcases List.mem_cons.mp hg with rfl | hg
               · exact (kf i' (List.mem_filter.mp hi').1).repoint rfl fun _ k' h => ⟨k', h⟩
@@ -1140,7 +1144,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         intro g' hg'
         rcases List.mem_cons.mp hg' with rfl | hg'
         · show (nodeOf next).isSome = true
-          rw [hn]; rfl
+          simp [hn]
         · exact atg g' (List.mem_cons_of_mem _ hg')
       · rw [hfr']
         intro g' hg' i hi
