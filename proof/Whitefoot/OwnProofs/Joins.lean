@@ -365,6 +365,10 @@ theorem anchor_pre (xs : List (Loc Ty)) (steps : List (StepR Ty)) :
 omit [DecidableEq Ty] in
 theorem known_root (l : Loc Ty) : l.known.root = l.root := by cases l <;> rfl
 
+theorem asOwn_stable {P : Loc Ty → Prop} (hs : Stable P) (t : Nat × String) {l : Loc Ty} (h : P l) :
+    P (l.asOwn t) := by
+  cases l <;> first | exact h | exact hs h rfl (List.prefix_refl _)
+
 theorem contribute_has {P : Loc Ty → Prop} (hs : Stable P) (t : Nat × String)
     (xs : List (Loc Ty)) (l : Loc Ty) (h : Has P xs ∨ P l) : Has P (contribute t xs l) := by
   unfold contribute
@@ -372,12 +376,12 @@ theorem contribute_has {P : Loc Ty → Prop} (hs : Stable P) (t : Nat × String)
   · exact h.elim id (fun hl => ⟨l, by simpa using ‹xs.contains l = true›, hl⟩)
   let same := xs.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
-  change Has P (if same.isEmpty then xs ++ [l] else
+  change Has P (if same.isEmpty then xs ++ [l.asOwn t] else
     if same == [cov] then xs else xs.filter (·.root != l.root) ++ [cov])
   split
   · rcases h with ⟨x, hx, hpx⟩ | hl
     · exact ⟨x, List.mem_append.mpr (.inl hx), hpx⟩
-    · exact ⟨l, by simp, hl⟩
+    · exact ⟨l.asOwn t, by simp, asOwn_stable hs t hl⟩
   have hc : P cov ∨ ∃ x ∈ xs, x.root ≠ l.root ∧ P x := by
     obtain ⟨ha, hall⟩ := anchor_pre same l.known.steps
     rcases h with ⟨x, hx, hpx⟩ | hl
@@ -780,6 +784,10 @@ theorem stable_resolved : Stable (Resolved (Ty := Ty)) := by
   obtain ⟨tail, ht⟩ := hp
   exact h s (by rw [← ht]; exact List.mem_append.mpr (.inl hs))
 
+theorem asOwn_paths {l : Loc Ty} (h : Resolved l ∧ allow l.root) (t : Nat × String) :
+    Resolved (l.asOwn t) ∧ allow (l.asOwn t).root := by
+  cases l <;> first | exact h | exact ⟨stable_resolved h.1 rfl (List.prefix_refl _), h.2⟩
+
 theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     (h : Resolved l ∧ allow l.root)
     (t : Nat × String) : Paths allow (contribute t ls l) := by
@@ -788,13 +796,14 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
   · exact hl
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
-  change Paths allow (if same.isEmpty then ls ++ [l] else
+  change Paths allow (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov])
   split
   · intro z hz
     rcases List.mem_append.mp hz with hm | hm
     · exact hl z hm
-    · rwa [List.mem_singleton.mp hm]
+    · rw [List.mem_singleton.mp hm]
+      exact asOwn_paths h t
   split
   · exact hl
   · intro z hz

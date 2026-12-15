@@ -105,6 +105,7 @@ import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
+import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
