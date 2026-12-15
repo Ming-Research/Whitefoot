@@ -102,6 +102,7 @@ import Whitefoot.StateJoin
 import Whitefoot.StateCall
 import Whitefoot.StateCode
 import Whitefoot.StateStatements
+import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
