@@ -4608,3 +4608,70 @@ mirror of `StrandsShape` at every machine:
 Confirmed by the `proof` check, which builds the fixtures and runs their
 checks. The walk follows a tree: the fixtures keep each started function, and
 the starter's stretch between a start and its join, to a few steps.
+
+## Realization for several strands (#1223): a further handle and atomic statements
+
+Built by #1223, the second of the three items #1221 split the work into. Each
+line says how it was confirmed.
+
+**The state root before #1223.** `SRoot.state h` named the binding of a
+handle, and every reading of a state-rooted place read that binding again
+(`rootSel`, `resolveAccesses`, `selectionReads`, the fixtures' lowering), so a
+reference to an object's state followed the handle's binding and not the
+object. SHARE-2 says otherwise: an atomic statement reads its handle once, as
+it begins, the handle forms no path, and the root is the statement's binding,
+which leaves scope with the block. Probe: on main's model at `76a2b11d9`, a
+shared handle `h`, `r = &h.state`, then `h` moved into `g`, with the state
+given the type `u64` its creation names; the root frame agrees on entry to the
+node after the formation and not on entry to the node after the move
+(`PROBE2 n2 [(0, true)] n3 [(0, false)] s []`, the `proof` check of the probe
+commit `172660a16`, reverted by `dc47b71d8`). The reference still names the
+object's state, which the move does not touch; the model lost it because it
+read the handle's binding again. The same program on main is accepted by the
+analysis and has the program's form, but not its typing, since an object's
+state had no type (`callsTyped` false; probe commit `3c9c3d890`).
+
+**What the relation now admits.** `Ev` has a further handle (`handle x h`), an
+atomic statement's begin (`atomicBegin x h guard`) and its end
+(`atomicEnd x`). `SRoot.state x` names the statement's binding `x`: the begin
+binds `x` to `⟨.state x, []⟩` as a formation binds, and the root's selection
+reads the reference `x` holds, which the begin's row writes from the handle it
+read (`rootSel`, `Places.lean`; `evStep`, `References.lean`).
+`staticRel.rootIs` ends a reference rooted at the state when `x` leaves scope,
+and the end ends every reference rooted at it, `x` included, by an `.other`
+invalidation: the statement's access ends there, and the object's life may end
+with it where the statement held its last handle [SHARE-3, EXEC-2].
+`TypeCells.state` gives a handle type's state type; `evTyped` asks a
+creation's value to be of it, a further handle's binding to be of the shared
+handle's type and the statement's binding to be declared with the state type,
+`LawfulCells` unchanged. `Body.atomicsFormed` asks no written place to be
+rooted at a state, no event but the begin to bind a statement's binding, and
+the construct table's order: the end alone in its node, each successor the one
+scope exit that ends the binding, which no other node ends
+(`Rows.lean`: phase 7 completes, phase 8's edge ends the binding).
+`controlMatches` admits `.share`, `.atomicBegin` and `.atomicEnd` against
+those events, a share and a begin naming the object the handle they read
+holds, the begin's binding holding the reference to its whole state; the
+begin's write of the binding is a reference record `refBindsMatch` takes
+(`atomicBindMatches`). The guard's reads are steps of the statement in mode
+`atomic`, which the relation leaves to part L12's guard rules, as the steps of
+a strand waiting at a join are left to `OtherStepsAgree`. By the build.
+
+**The frame invariant's type of a state.** `stackRootTy` takes the store and
+types `Root.state o` with the declared type of an atomic binding of a frame of
+the stack that holds `.ref ⟨.state o, []⟩`. A program that runs no atomic
+statement has no such binding, so its types do not depend on the store
+(`stackRootTy_store`), and the one-strand proofs convert between the stores
+they judge in. By the build.
+
+**The shape.** `StrandShape` allows a strand to hold one object, and to wait
+in mode `atomic` at a node whose last event begins a statement, holding
+nothing, going on at a successor. A step in mode `atomic` keeps the strand
+waiting or takes effect: it then holds the object and runs rows at the
+statement's next point (`atomic_strands`). `reached_strands` stays proved for
+every realized run. By the build and the axiom check.
+
+**What stays open.** `ShareStepAgrees`, `AtomicBeginStepAgrees` and
+`AtomicEndStepAgrees` are new open rows, premises of
+`framesAgree_of_obligations`. `OtherStepsAgree` now also speaks of the steps of
+a strand whose statement has begun and not taken effect.
