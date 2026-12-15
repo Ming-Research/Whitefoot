@@ -247,7 +247,7 @@ def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop
 
 end L3
 
-/-- Resolution requires no application premise. Successful
+/-- #1057. Resolution requires no application premise. Successful
 argument formation includes initializer shapes and binding acyclicity,
 and still allows semantic CONST-1 failures. -/
 def ConstArgumentSources : Prop :=

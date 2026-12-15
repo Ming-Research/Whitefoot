@@ -20,9 +20,8 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-! ## Types as part L13 reads them -/
 
-/-- A const argument in part L13's prefix order. A literal or name has
-one token, a const parameter follows the `nt` type parameters in the
-numbering, and an operation precedes its two operands. -/
+/-- A const argument as part L13's type tokens hold it: a value, or the
+`j`-th const parameter, numbered after the `nt` type parameters. -/
 def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
@@ -44,36 +43,10 @@ def Ty.toTyRefList (nt : Nat) : List Ty → TyRef
   | t :: ts => Ty.toTyRef nt t ++ Ty.toTyRefList nt ts
 end
 
-/-- Read one const argument in part L13's prefix order and return the
-tokens following it. Subtract `nt` to recover a const parameter's index. -/
-def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
-  | 0, _ => none
-  | _ + 1, [] => none
-  | fuel + 1, tok :: rest =>
-    match tok with
-    | .const n => some (.lit n, rest)
-    | .param k => some (.param (k - nt), rest)
-    | .head h 0 => some (.named h, rest)
-    | .head h 2 =>
-      if h.startsWith "const " then
-        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
-          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
-      else none
-    | _ => none
-
-/-- One argument of a nominal's list, after those before it: at the first
-`nT` positions a type, read by `readTy`, and after them a const argument,
-read whole by `CArg.ofTyRef` with `fuel`. -/
-def Ty.readArg (nt nT fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
-    (acc : Option (List Ty × List CArg × TyRef)) (j : Nat) : Option (List Ty × List CArg × TyRef) :=
-  acc.bind fun (ts, cs, r) =>
-    if j < nT then (readTy r).map fun (t, r') => (ts ++ [t], cs, r')
-    else (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], r')
-
 /-- A type from part L13's prefix order, with the tokens after it: each head
 read as a primitive, a run, or the nominal of that spelling in the
 inventory, whose type parameters take its first arguments and its const
-parameters the rest, each a whole const argument (`Ty.readArg`). -/
+parameters the rest. -/
 def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × TyRef)
   | 0, _ => none
   | _ + 1, [] => none
@@ -91,23 +64,42 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
           match inv.decls.find? (·.1.text == h) with
           | none => none
           | some (d, decl) =>
-            ((List.range a).foldl (Ty.readArg nt decl.tparams.length fuel (fun r => Ty.ofTyRef inv nt fuel r))
-              (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
+            let nT := decl.tparams.length
+            let step (acc : Option (List Ty × List CArg × TyRef)) (j : Nat) : Option (List Ty × List CArg × TyRef) :=
+              acc.bind fun (ts, cs, r) =>
+                if j < nT then (Ty.ofTyRef inv nt fuel r).map fun (t, r') => (ts ++ [t], cs, r')
+                else
+                  match r with
+                  | .const n :: r' => some (ts, cs ++ [.lit n], r')
+                  | .param k :: r' => some (ts, cs ++ [.param (k - nt)], r')
+                  | _ => none
+            ((List.range a).foldl step (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
 
-/-- What a reader gives when it reads its whole input: none when tokens are
-left after what it read. -/
-def readWhole {α : Type} : Option (α × TyRef) → Option α
-  | some (x, []) => some x
-  | _ => none
+/-- A const argument from part L13's prefix order, with the tokens after it:
+a value, the `k`-th type or const parameter numbered after the `nt` type
+parameters, a named const, or an operation over two. -/
+def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
+  | 0, _ => none
+  | _ + 1, [] => none
+  | fuel + 1, tok :: rest =>
+    match tok with
+    | .const n => some (.lit n, rest)
+    | .param k => some (.param (k - nt), rest)
+    | .head h 0 => some (.named h, rest)
+    | .head h 2 =>
+      if h.startsWith "const " then
+        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
+          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
+      else none
+    | _ => none
 
 /-- An instance's actuals read back, its type arguments and then its const
 arguments, each read whole with as much fuel as it has tokens: none when
-one does not read back, or leaves tokens after it, which then names no type
-or value of this program, so no argument is dropped and every argument keeps
-its position. -/
+one does not read back, which then names no type or value of this program,
+so no argument is dropped and every argument keeps its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
-  ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
-    ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
+  ((tys.take nt).mapM fun r => (Ty.ofTyRef inv 0 (r.length + 1) r).map (·.1)).bind fun σ =>
+    ((tys.drop nt).mapM fun r => (CArg.ofTyRef 0 (r.length + 1) r).map (·.1)).map fun ρ => (σ, ρ)
 
 /-- Whether a const argument is a value: a literal, or an operation over
 values, which `const-reject` evaluates. -/

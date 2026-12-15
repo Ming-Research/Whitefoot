@@ -1979,6 +1979,16 @@ def valueBlock : Program :=
 #guard Kernel.instanceArgs (Kernel.Inventory.of []) 1 [[.param 0, .param 0]] == none
 #guard Kernel.instanceArgs (Kernel.Inventory.of []) 0 [[.const 1, .const 2]] == none
 
+-- The type and const groups each retain their order. A trailing token in
+-- the second argument of either group invalidates the whole instance.
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0], [.const 3], [.const 5]] ==
+  some ([Kernel.Ty.u8, Kernel.Ty.u64], [.lit 3, .lit 5])
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0, .const 9], [.const 3], [.const 5]] == none
+#guard Kernel.instanceArgs (Kernel.Inventory.of []) 2
+  [[.head "u8" 0], [.head "u64" 0], [.const 3], [.const 5, .const 9]] == none
+
 
 /-! ## CONST-1: a named const at the value CONST-2 gives it
 
