@@ -31,3 +31,37 @@ theorem refusedCase_views_reject :
   decide +kernel
 
 end Kernel
+
+namespace Kernel
+
+/-- What the row at the first case's starting call ends with once it has
+consumed the moved handle: the binding a started context's result goes to. -/
+def firstCaseStartDest : Option (Option Place) :=
+  match Code.rowAt firstCaseCode { fn := "main", pos := [1, 0, 1] } ([], 0) with
+  | .consume _ k _ =>
+    match k (.owned (.handle ([], 0))) with
+    | .finish (.start _ _ dest _) => some dest
+    | _ => none
+  | _ => none
+
+/-- The row at the starting call starts a context whose result goes to
+`pending`. -/
+theorem firstCase_start_row :
+    firstCaseStartDest = some (some (Place.binding ([], 0) (binderName "pending" [1, 0, 1]))) := by
+  decide +kernel
+
+/-- The machine after at most `n` steps as `run` picks them. -/
+def firstCaseAfter : Nat → Machine SourcePt → Machine SourcePt
+  | 0, m => m
+  | n + 1, m =>
+    match pick firstCaseCode firstCaseEnv m with
+    | some m' => firstCaseAfter n m'
+    | none => m
+
+/-- Five steps from the start, the root context has started the context of
+`wait_until_set`. -/
+theorem firstCase_starts :
+    ((firstCaseAfter 5 (Machine.start firstCaseCode)).trace.toList.any fun e => e.kind == .start [0]) = true := by
+  decide +kernel
+
+end Kernel
