@@ -29,6 +29,7 @@ lean_lib Whitefoot where
 lean_lib MachineFixtures where
   roots := #[`Fixtures]
   globs := #[.andSubmodules `Fixtures]
+  weakLeanArgs := #["--memory=4096"]
 
 -- Building `StandardAxioms` fails when any declaration of either model
 -- depends on an axiom beyond Lean's standard three.
