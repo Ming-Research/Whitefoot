@@ -324,6 +324,7 @@ import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Instances
 
