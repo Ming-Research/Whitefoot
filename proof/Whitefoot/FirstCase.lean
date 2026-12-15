@@ -12,8 +12,9 @@ The program `tests/programs/bound_context_block_end.wf` starts a context that
 waits at an atomic statement's guard until its starter sets the shared cell,
 and joins the context's unused result at the end of the loop body [WAIT-3].
 This file states, of that one program, that its bytes derive one tree, that
-the judgments of chapter 12 accept it, that two schedules are reachable, that
-no execution has a stuck strand or a race, and that every fair execution
+the judgments of chapter 12 accept it, that two schedules are reachable and
+no execution passes both (proved in `FirstCaseSchedules.lean`), that no
+execution has a stuck strand or a race, and that every fair execution
 ends with status 0 after the events in their order. Acceptance and execution
 start from the same parsed program: `firstCaseSource` is `readSource` of the
 tree `FirstCaseParses` names, the views of `sourceRejections` read it and the
@@ -256,17 +257,53 @@ def FirstCaseAccepted : Prop :=
   FirstCaseParses ∧ giveFailures firstCaseTree = [] ∧
     sourceRejections firstCaseParams firstCaseSource firstCaseTyping = []
 
-/-- Two schedules of the first case are reachable with every order open:
-(a) the started context waits at its atomic statement's guard while the
-state is 0 and the root context has not completed; (b) the root context has
-set the state to 1 while the started context waits at its atomic statement,
-before that statement has taken effect. -/
+/-- Whether an event is strand `s`'s begin of an atomic statement. -/
+def isAtomicBeginOf (s : StrandId) (e : Event) : Bool :=
+  e.strand == s && (match e.kind with
+    | .atomicBegin _ => true
+    | _ => false)
+
+/-- The step from `m` to `m'` is a step of the started context `[0]` at
+which it begins its first atomic statement: the trace before it holds no
+begin of that context's, and the trace after it does. -/
+def BeginsAtomic (env : Env) (m m' : Machine SourcePt) : Prop :=
+  stepBy firstCaseCode env m [0] = some m' ∧
+    m.trace.toList.any (isAtomicBeginOf [0]) = false ∧
+    m'.trace.toList.any (isAtomicBeginOf [0]) = true
+
+/-- The first schedule, at the started context's begin step: after it the
+state of the object the statement names holds 0, the root context's atomic
+statement has not taken effect, and the started context's next step waits
+at its statement. -/
+def ChildWaitsAtZero (env : Env) (m m' : Machine SourcePt) : Prop :=
+  BeginsAtomic env m m' ∧ m'.trace.toList.any (isAtomicEffectOf []) = false ∧
+    ∃ o, AtAtomic m' [0] o ∧ StateHolds m' o 0 ∧
+      stepStrand firstCaseCode env m' [0] = .stop (.waits (.atomic o))
+
+/-- The second schedule, at the started context's begin step: before it the
+root context's atomic statement has taken effect, and the state of the
+object the started context's statement names holds 1 before the step and
+after it. -/
+def ChildBeginsAtOne (env : Env) (m m' : Machine SourcePt) : Prop :=
+  BeginsAtomic env m m' ∧ m.trace.toList.any (isAtomicEffectOf []) = true ∧
+    ∃ o, AtAtomic m' [0] o ∧ StateHolds m o 1 ∧ StateHolds m' o 1
+
+/-- Two schedules of the first case are reachable with every order open,
+and they are two executions: (a) the started context begins its atomic
+statement while the state is 0 and waits there (`ChildWaitsAtZero`); (b) the
+root context's atomic statement has set the state to 1 before the started
+context begins its own (`ChildBeginsAtOne`); and, in every order of the
+inputs, no machine comes after both a step of (a) and a step of (b), so no
+execution passes both. -/
 def FirstCaseReachable : Prop :=
-  (∃ (m : Machine SourcePt) (o : ObjId), Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
-      AtAtomic m [0] o ∧ StateHolds m o 0 ∧
-      ∃ st : Strand SourcePt, m.strand? [] = some st ∧ st.completed = false) ∧
-    ∃ (m : Machine SourcePt) (o : ObjId), Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
-      AtAtomic m [0] o ∧ StateHolds m o 1 ∧ (m.trace.toList.any (isAtomicEffectOf [0])) = false
+  (∃ m m' : Machine SourcePt, Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
+      ChildWaitsAtZero firstCaseEnv m m') ∧
+    (∃ m m' : Machine SourcePt, Reaches firstCaseCode firstCaseEnv (Machine.start firstCaseCode) m ∧
+      ChildBeginsAtOne firstCaseEnv m m') ∧
+    ∀ (env : Env) (a a' b b' n : Machine SourcePt),
+      Reaches firstCaseCode env (Machine.start firstCaseCode) a → ChildWaitsAtZero env a a' →
+      Reaches firstCaseCode env (Machine.start firstCaseCode) b → ChildBeginsAtOne env b b' →
+      Reaches firstCaseCode env a' n → Reaches firstCaseCode env b' n → False
 
 /-- No execution of the first case, in any order of its inputs, has a stuck
 strand or a race: what SAFE-1 and SAFE-3 state of an accepted program, of
