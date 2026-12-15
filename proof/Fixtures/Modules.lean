@@ -18,8 +18,8 @@ graph and record list against what the reader reads from the case.
 
 The sample follows the owner's choice for part L4 (#492): a reject and an
 accept for each record-content rule of chapter 5 that has a manifest case.
-The last probe is constructed, not a manifest case: a no-heap entry whose
-heap use comes only from a type argument, which no manifest case has.
+Constructed probes also check a no-heap entry whose heap use comes only
+from a type argument, standard library graph formation and bundle selection.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -1065,5 +1065,56 @@ def ownFirst : Program :=
 
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
+
+/-! ## MOD-10 selection from written declarations
+
+Only the bundle's written items can select x. The unused row must stay
+out, and the dependency of x must precede it in the bound unit. -/
+
+namespace BundleSelection
+
+def site : Site := ⟨stdBundleFile, 0, 20⟩
+def target := stdP ["x", "f"]
+def x : ModId := ⟨stdDir, ["x"]⟩
+def expected : List ModId := [⟨[], []⟩, ⟨stdDir, ["base"]⟩, x]
+
+def bundle (items : List ItemView) (child := false) : Program :=
+  let rows := [(["base"], []), (["unused"], []), (["x"], [["base"]])] ++
+    (if child then [(["x", "f"], [])] else [])
+  let f : FileId := (stdDir ++ ["x"], "module.wfm")
+  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, site := ⟨f, 0, 10⟩ }
+  { stdRowsBundle rows with records := [(stdBundleFile, { items }), (f, { items := [.decl decl] })] }
+
+def body (c : CallW) : ItemView := .decl (mainView [stmt (.call c) site] site {})
+
+def direct := bundle [body (callW target site)]
+#guard resolveFn fixtureParams direct ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
+#guard unitModulesOf (boundUnit direct) == expected
+#guard unitModulesOf (boundUnit (direct.typed fixtureParams l3Fixture)) == expected
+
+-- The function occurs only as an argument, or only in a binding.
+def actual := bundle [body (callW (here "apply") site [] [[.fnArg target 0]])]
+#guard unitModulesOf (boundUnit actual) == expected
+#guard unitModulesOf (boundUnit (actual.typed fixtureParams l3Fixture)) == expected
+#guard unitModulesOf (boundUnit (bundle [.decl { kind := .binding, name := "Chosen", site,
+  bindsTo := some (here "Callback", []), entries := [{ member := "run", fn := target, site }] }])) == expected
+
+-- A function nested in the type of a constant read by main.
+#guard unitModulesOf (boundUnit (bundle [
+  .decl { kind := .constDecl, name := "k", constTy := [.name (here "Map") 1, .fnArg target 0], site },
+  .decl (mainView [stmt (.ret [.atom (rd "k" site)]) site] site {})])) == expected
+
+-- MOD-3 must see the conflicting declaration in x. The child x::f
+-- occupies the whole path only when the path is used as a module alias.
+def collision := bundle [body (callW target site)] true
+#guard resolveFn fixtureParams collision ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
+#guard (mod3 collision x).map (·.rule) == ["MOD-3"]
+#guard unitModulesOf (boundUnit collision) == expected
+#guard unitModulesOf (boundUnit (collision.typed fixtureParams l3Fixture)) == expected
+#guard unitModulesOf (boundUnit (bundle [
+  .aliasItem { name := "child", upper := false, path := target, site }] true)) ==
+  [⟨[], []⟩, ⟨stdDir, ["x", "f"]⟩]
+
+end BundleSelection
 
 end Kernel.Modules.Fixtures
