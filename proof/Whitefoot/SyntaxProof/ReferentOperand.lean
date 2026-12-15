@@ -277,6 +277,7 @@ theorem infixReadsReferent : InfixReadsReferent := by
   let right := fun x => withAtom prm src act scope fuel b (app x)
   have row : withExpr prm src act scope fuel e k = withAtom prm src act scope fuel a right := by
     simp only [withExpr, kids, withAtoms, right, app]
+    rfl
   dsimp only
   rw [row]
   rcases (paths (P := P) prm src act scope R (atomKeepsStore fuel a) fuel).1 a right id s acc with
