@@ -10,8 +10,10 @@ with every strand that has not completed waiting. Its control is the variant
 of `FirstCaseProgress.lean` that joins the started context before the root
 context's write: the kernel proves that an execution of it reaches such a
 stop, so the statement excludes something a program can do. The walk of
-the variant with the first case's tests is false, and true with a test at
-the end that every machine passes, so it fails at the ends.
+the variant with the first case's tests, and the same walk with a test at
+the end that only that stop passes, are kernel theorems of
+`Fixtures/FirstCaseProgress.lean` (`earlyJoin_progress_walk_false`,
+`earlyJoin_stops_walk`).
 
 The guards on `lifeEndsBeforeEnd` show that the test of an end reads the
 order of the shared object's end of life: it holds of the trace of the first
@@ -108,13 +110,6 @@ theorem earlyJoin_stalls :
 #guard match stepStrand earlyJoinCode firstCaseEnv.unordered earlyJoinStop [0] with
   | .stop (.waits (.atomic _)) => true
   | _ => false
-
--- The walk of the variant with the first case's tests is false; with a test
--- at the end that every machine passes it is true, so the ends fail it.
-#guard !walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) (fun _ _ => ()) endsSafely 40 ()
-  (Machine.start earlyJoinCode)
-#guard walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) (fun _ _ => ())
-  (fun _ _ => true) 40 () (Machine.start earlyJoinCode)
 
 /-! ## The order of the end of life -/
 

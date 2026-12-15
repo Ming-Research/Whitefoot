@@ -29,9 +29,8 @@ theorem firstCaseEnds : FirstCaseEnds := by
   intro env m hr hf
   obtain ⟨_, hleaf, _⟩ := walk_safe firstCase_walk checked_parts env
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr
-  have h := hleaf w m hp hf
-  simp only [endsSafely, Bool.and_eq_true, beq_iff_eq] at h
-  exact ⟨h.1.1, h.1.2⟩
+  obtain ⟨hend, hlife, _⟩ := firstCaseEndsWell_safety (hleaf w m hp hf)
+  exact ⟨hend, hlife⟩
 
 theorem firstCaseNoStall : FirstCaseNoStall := by
   intro env m hr hstall
@@ -49,10 +48,7 @@ theorem firstCaseSafe : FirstCaseSafe := by
   obtain ⟨u, hu⟩ := reaches_iff_path.mp hr
   obtain ⟨v, hv⟩ := reaches_iff_path.mp hmn
   have h := hleaf (u ++ v) n (Confluence.Path.append hu hv) hfn
-  have hclean : racesE n.trace.toList = false := by
-    cases hn : racesE n.trace.toList with
-    | false => rfl
-    | true => simp [endsSafely, hn] at h
+  have hclean : racesE n.trace.toList = false := (firstCaseEndsWell_safety h).2.2
   have hn : Race n.trace := race_of_prefix hrace (prefix_of_reaches hr hmn)
   have := racesE_of_races hn
   rw [hclean] at this
