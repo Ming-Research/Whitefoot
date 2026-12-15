@@ -354,6 +354,7 @@ This review was written 1 h 42 min after the three items started, at
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
 | The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
+| Each division variant's bytes derive its literal tree | proved on 2026-12-15 (`guardedDivisionParses`, `unguardedDivisionParses`, [FirstCaseProof/Division.lean](../../../proof/Whitefoot/FirstCaseProof/Division.lean), commit `d97269f52`, `proof` check of fast workflow run 49634655992) |
 | The first case's script, under every environment: no stuck strand, every end with status 0 after the state held 1 and then 2, and an end reachable from every machine | proved (`blockEnd_safe`, `Fixtures/Walk.lean`, by the same `walk_safe`) |
 
 The machine had every construct the file needs; no step was missing. The
@@ -369,7 +370,11 @@ Item #1204 wrote two variants of the file in
 In both, the child's block sets the state to `2_u64 / value^`; one keeps the
 guard `value^ != 0_u64` and the other drops it. Each is built from the
 file's lines with those lines replaced, and its tree is a literal the
-model's own judgment derives. A fixture guard checks both.
+model's own judgment derives. Item #1256 proves in
+[FirstCaseProof/Division.lean](../../../proof/Whitefoot/FirstCaseProof/Division.lean)
+that each variant's bytes derive that tree (`guardedDivisionParses`,
+`unguardedDivisionParses`), by the route of the first case; fixture guards
+check that the literal bytes are the lines' and where the lines differ.
 
 - **Unguarded.** The root context's five steps start the child. The child's
   next two steps begin its statement and take effect, the state still 0.

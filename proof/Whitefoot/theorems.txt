@@ -572,10 +572,13 @@ FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
 RelayWaitingChildMet L14 proved relayWaitingChildMet
 
-# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block;
+# #1256 proves in FirstCaseProof/Division.lean that each variant's bytes derive its tree
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
 GuardedDivisionSafe L14 proved guardedDivisionSafe
+GuardedDivisionParses L14 proved guardedDivisionParses
+UnguardedDivisionParses L14 proved unguardedDivisionParses
 
 # #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
 # execute a row next, proved in ReadyArrivalsProof.lean
