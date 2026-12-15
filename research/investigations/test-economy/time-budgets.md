@@ -3388,6 +3388,102 @@ pair. Both arms were within the Xeon 6975P-C budgets. The rerun used a
 different CPU model from the standalone overrun, so it does not isolate
 that earlier reading. Retain the whole-group budgets.
 
+### The `repository-invariants` stage on 2026-12-15 (item 1300)
+
+**The problem.** The stage overran its budget in the nightly runs of 12-09 to
+12-12 (12-09 39.5 s and 39.8 s, above), passed in the nightly runs of 12-13
+and 12-14 on main at `fc02e246d` (after PR806's child-exit interrupt and its
+two parallel halves of the recipe), and took 37.8 s against 35 s in the
+overseer's manual gate run on main at `011fd6937` on 12-15 (run 49660513363;
+the seconds are the overseer's, as the job log needs a login, and the class is
+not known). The `static` step of those gate runs took 116 s (12-12, red), 80 s
+and 79 s (12-13, 12-14) and 91 s (12-15, red), read from the jobs API. Between
+`fc02e246d` and `011fd6937` the stage's inputs changed in PR825 (the Clang
+stand-in of the measurement cache's test), PR827 (the shard script and the
+gate matrix test) and PR830 (`81369b741`: each stage of `proof-check.sh` runs
+in a memory cgroup of its own, and `test-proof-check.sh` has a memory
+section).
+
+**The measurement.** The temporary workflow `tmp-time-invariants.yml`, run
+49668024652 at `afd97c996`, whose Makefile and `.github` scripts are those of
+`011fd6937`: 16 jobs on `ubuntu-24.04`, each after the gate's own setup (the
+checkout with history and submodules, the toolchain install and its wait,
+`cargo fetch`, the core pattern). Each job ran the stage under `run-check.pl`
+twice with a shell for make that recorded each recipe line's start and end,
+then timed 50 `sudo -n true` and 30 cycles of a stage's cgroup (`mkdir`, two
+`tee` of its limits, the move of a shell into it, `rmdir`), then ran
+`test-proof-check.sh` four ways: as it is; with a `sudo` that records each
+call; with no memory cgroup anywhere (a `sudo` that fails, and
+`RUNNER_ENVIRONMENT` unset so the memory section is skipped); and with the
+failing `sudo` in `PATH` for every case before the memory section only. The
+results are the jobs' annotations, which the check-runs API gives without a
+login. Every run of the stage and of the test exited 0.
+
+| Class | Jobs | Stage, first pass s | its tools half | its files half | Stage, second pass s | Budget s |
+|---|---:|---|---|---|---|---:|
+| `xeon-6975p` | 7 | 29.43 to 30.62 | 29.43 to 30.62 | 14.82 to 15.54 | 29.83 to 30.87 | 35 |
+| `epyc-9v74` | 6 | 33.94 to 35.73 | 33.94 to 35.73 | 22.80 to 26.68 | 33.57 to 35.19 | 35 |
+| `xeon-8573c` | 1 | 34.94 | 34.93 | 25.13 | 34.69 | 35 |
+| `epyc-9v45` | 1 | 31.91 | 31.90 | 18.04 | 30.85 | 30 |
+| `epyc-7763` | 1 | 39.04 | 39.04 | 25.95 | 38.43 | 35 |
+
+The tools half (`test-run-check.sh`, `host-toolchain.sh --self-test`,
+`test-proof-check.sh`, in that order) is the stage's length in all 16 jobs.
+The first pass, seconds of each command:
+
+| Class | `test-proof-check.sh` | `test-run-check.sh` | `host-toolchain.sh --self-test` | `check-research-inputs.py` | `test-measure-build-cache.sh` | `measure-firn.py --self-test` | the other 23 lines |
+|---|---|---|---|---|---|---|---|
+| `xeon-6975p` | 17.08 to 18.16 | 6.79 to 6.95 | 5.35 to 6.36 | 4.52 to 4.74 | 2.90 to 3.34 | 1.18 to 1.25 | 5.97 to 6.23 |
+| `epyc-9v74` | 20.78 to 22.61 | 7.11 to 7.29 | 5.62 to 6.21 | 5.56 to 5.75 | 4.25 to 5.89 | 1.44 to 3.42 | 10.05 to 14.03 |
+| `xeon-8573c` | 21.84 | 7.48 | 5.61 | 6.08 | 4.26 | 1.47 | 13.29 |
+| `epyc-9v45` | 18.95 | 6.94 | 6.02 | 4.50 | 3.66 | 1.27 | 8.57 |
+| `epyc-7763` | 24.84 | 7.72 | 6.48 | 7.80 | 4.97 | 1.72 | 11.40 |
+
+`test-proof-check.sh` was 2.57 to 3.80 s in the measured tree of 12-10 and
+`test-run-check.sh` 1.16 to 1.42 s (the table of 12-10 above). The growth of
+`test-run-check.sh` to 6.8 to 7.7 s came with the Windows stage groups that
+PR793 (`bc18acd9f`) added to it, or with PR806's change of it (guess: no run
+here times its groups apart).
+
+**Where the proof-check test's time goes.** Each run of `proof-check.sh` on
+a hosted runner puts each of its six stages in a cgroup of its own, with five
+`sudo` calls a stage (`mkdir`, `tee` of `memory.max`, `tee` of
+`memory.swap.max`, `tee` of `cgroup.procs` from the stage's shell, `rmdir`)
+and one `sudo -n true` a run. The test runs the script about 39 times, and
+only its memory section is about the limit.
+
+| Class | Test as it is s | No cgroup s | Cgroup only in the memory section s | As it is less the last s | `sudo` calls' sum s (1210 calls) | One `sudo -n true` ms | One cgroup cycle ms |
+|---|---|---|---|---|---|---|---|
+| `xeon-6975p` | 16.99 to 18.09 | 6.92 to 7.38 | 8.66 to 9.23 | 8.20 to 8.86 | 7.61 to 8.25 | 4.4 to 4.8 | 32.3 to 34.5 |
+| `epyc-9v74` | 20.11 to 21.81 | 8.58 to 9.21 | 10.53 to 10.92 | 9.33 to 10.89 | 8.53 to 9.59 | 5.6 to 6.5 | 35.5 to 42.7 |
+| `xeon-8573c` | 20.48 | 9.41 | 11.29 | 9.19 | 8.45 | 5.2 | 35.0 |
+| `epyc-9v45` | 17.62 | 7.44 | 9.22 | 8.40 | 7.47 | 5.2 | 32.7 |
+| `epyc-7763` | 24.02 | 10.48 | 12.55 | 11.47 | 9.78 | 6.9 | 43.3 |
+
+Every job made 1210 `sudo` calls in the test: 40 `sudo -n true`, 234
+`mkdir`, 702 `tee` and 234 `rmdir` (39 runs of six stages). Running the
+cases before the memory section with a `sudo` that asks for a password, as a
+host without the limit runs all of them, took 8.2 to 11.5 s off the test in
+every job, and the test passed.
+
+**What it predicts.** The tools half less that difference, per job, against
+its files half: `xeon-6975p` 21.10 to 22.06 s (files 14.82 to 15.54),
+`epyc-9v74` 24.48 to 25.53 s (files 22.80 to 26.68), `xeon-8573c` 25.74 s
+(files 25.13), `epyc-9v45` 23.50 s (files 18.04) and `epyc-7763` 27.57 s
+(files 25.95). The longer half of each job is then within its class's cell,
+the closest the 7763 at 27.57 s of 35 s and the 9V45 at 23.50 s of 30 s. This
+is a prediction from the parts; the stage on the changed tree is measured
+before the merge.
+
+**What was not taken.** Fewer `sudo` calls a stage in `proof-check.sh`
+(one call that makes, limits and enters the cgroup, one that removes it)
+would remove about three fifths of the calls' 7.5 to 9.8 s, less than the
+8.2 to 11.5 s above, and changes the script `proof.yml` runs. A third half
+for the host toolchain's self-test, or a faster `check-research-inputs.py`
+(6.0 s on a workstation, mostly per-line regular expressions and repeated
+path resolution), would shorten fast classes but not the slow ones, whose
+files half is as long as the shortened tools half.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
