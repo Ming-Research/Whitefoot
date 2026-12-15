@@ -471,6 +471,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
     cases hl : node.evs.getLast? with
     | none =>
       simp only [hl] at h2
+      replace h2 := (Bool.and_eq_true_iff.mp h2).2
       rcases hn : nodeOf n with _ | ⟨f', k⟩
       · simp [hn] at h2
       · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
@@ -482,6 +483,7 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
         exact ⟨0, by rw [h2, typed f k hl]⟩
       all_goals
         simp only [hl] at h2
+        replace h2 := (Bool.and_eq_true_iff.mp h2).2
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h2
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
