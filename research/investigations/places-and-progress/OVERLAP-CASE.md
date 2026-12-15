@@ -185,7 +185,7 @@ whole statement: for each node, the own accesses of the construct-table row
 its form selects (`constructTable` and `TableAccess.footprint` of
 `proof/Whitefoot/Constructs.lean`), then the callee's row; a node the
 derivation does not resolve gives an access with no place, which overlaps
-every place. Part 1 wrote that derivation (`nodeAccesses` of
+every place. Part 1 wrote that derivation (`treeAccesses` of
 `proof/Whitefoot/SourceSites.lean`); what it says of the two controls is in
 [the statement table](#the-statements-of-part-1).
 
@@ -320,7 +320,7 @@ and some machine has the second member completed).
 | The literal bytes are the file's | `lake exe runs` | run |
 | Judgment and execution read one program | by definition: both read `overlapCaseSource` | definition |
 | The literal site is the one the judgment derives | `OverlapCaseSites` | run; #1227 proves it |
-| A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `nodeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
+| A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `treeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |

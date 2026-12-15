@@ -1,3 +1,4 @@
+import Whitefoot.Rows
 import Whitefoot.Concurrency
 import Whitefoot.Places
 
@@ -127,7 +128,7 @@ def borrowedPlace (scope : List (String × String)) (a : Tree) : Option SitePlac
 /-- One entry of a declared effect row: whether it writes, the reference
 parameter its path is rooted at, and whether the path selects below that
 parameter [EFF-1]. -/
-structure RowEntry where
+structure EffectEntry where
   writes : Bool
   param : String
   below : Bool
@@ -139,8 +140,8 @@ def Source.fnDecl? (src : Source) (name : String) : Option Tree :=
 /-- The entries of the effect row a function declaration writes [EFF-1]; an
 entry of another shape counts as a write below a parameter no argument
 names, and a declaration with no row as one such entry. -/
-def rowEntries (d : Tree) : List RowEntry :=
-  let unknown : RowEntry := { writes := true, param := "", below := true }
+def rowEntries (d : Tree) : List EffectEntry :=
+  let unknown : EffectEntry := { writes := true, param := "", below := true }
   match d.kids.find? (·.prod == "effects") with
   | none => [unknown]
   | some es =>
@@ -178,13 +179,13 @@ borrow names adds no row of its own. A call takes the row its callee's class
 selects and, when it calls a function of the source, that function's
 effect row at its actuals [EFF-5]. Any other node takes its own row's
 accesses, with no place, and its children's. `fuel` bounds the depth. -/
-def nodeAccesses (prm : Params) (src : Source) (scope : List (String × String)) :
+def treeAccesses (prm : Params) (src : Source) (scope : List (String × String)) :
     Nat → Tree → List (FootAccess SitePlace)
   | 0, _ => [unresolvedWrite]
   | _ + 1, .leaf _ => []
   | fuel + 1, .node p kids =>
     let n := Tree.node p kids
-    let inner := kids.flatMap (nodeAccesses prm src scope fuel)
+    let inner := kids.flatMap (treeAccesses prm src scope fuel)
     if p == "atom" then
       match kids with
       | [.leaf _] => kindsAt (ownKinds .function n) fun _ => [unresolvedWrite]
@@ -268,7 +269,7 @@ def memberOf (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) : Option 
       | c :: _ =>
         match callOf prm src (.node "expr" [c]) with
         | some (g, as) =>
-          some ({ accesses := nodeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
+          some ({ accesses := treeAccesses prm src pi.scope ((s.tokens.length + 1) * 128) s,
                   mayWait := g.waits, calls := boundaryOf src g.name, leaves := leavesStatement s },
                 obligationsFree src g.name as)
         | none => none
@@ -485,13 +486,15 @@ variable {C₁ C₂ P : Type} [Code C₁ P] [Code C₂ P]
 machine. -/
 theorem rowStep_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
     (env : Env) (m : Machine P) (st : Strand P) : rowStep c₁ env m st = rowStep c₂ env m st := by
-  cases hf : st.frames with
-  | nil => simp [rowStep, hf]
-  | cons f callers => (simp only [rowStep, hf, h]) <;> rfl
+  have hr : (Code.rowAt c₁ : P → ActId → Row P) = Code.rowAt c₂ := funext fun pt => funext (h pt)
+  unfold rowStep
+  rw [hr]
 
 theorem stepStrand_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
     (env : Env) (m : Machine P) (s : StrandId) : stepStrand c₁ env m s = stepStrand c₂ env m s := by
-  (simp only [stepStrand, rowStep_of_rows h]) <;> rfl
+  have hr : rowStep c₁ env = rowStep c₂ env := funext fun m => funext (rowStep_of_rows h env m)
+  unfold stepStrand
+  rw [hr]
 
 theorem stepBy_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
     (env : Env) (m : Machine P) (s : StrandId) : stepBy c₁ env m s = stepBy c₂ env m s := by
@@ -505,8 +508,7 @@ row. -/
 theorem SiteCode.rowAt_base {c : SiteCode} {pt : SourcePt} (h : c.siteAt pt = none) (act : ActId) :
     Code.rowAt c pt act = Code.rowAt c.base pt act := by
   show SiteCode.rowAt c pt act = sourceRowOf c.base.params c.base.source posInfo pt act
-  unfold SiteCode.rowAt
-  rw [h]
+  simp only [SiteCode.rowAt, h]
 
 /-- A code with no site takes the steps of its source's code. -/
 theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : Machine SourcePt) (s : StrandId) :

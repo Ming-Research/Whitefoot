@@ -105,7 +105,7 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 
 /-- Whether two places of a view stand for bindings of the root's first
 activation that do not overlap (`siteDenotes`); false for any other place. -/
-def bindingsApart : SitePlace → SitePlace → Bool
+def viewPlacesApart : SitePlace → SitePlace → Bool
   | ⟨.binding r, []⟩, ⟨.binding r', []⟩ => !(Place.binding ([], 0) r).overlaps (Place.binding ([], 0) r')
   | _, _ => false
 
@@ -119,7 +119,7 @@ def memberPlaces (ms : List (Member SitePlace × Bool)) : List (Nat × SitePlace
 -- first activation they stand for do not overlap.
 #guard (callViews overlapCaseSource).any fun ms =>
   (memberPlaces ms).all fun (k, p) => (memberPlaces ms).all fun (k', q) =>
-    k == k' || overlapCaseCode.judges.separate p q != .proved || bindingsApart p q
+    k == k' || overlapCaseCode.judges.separate p q != .proved || viewPlacesApart p q
 
 /-! ## Every interleaving under both choices -/
 
