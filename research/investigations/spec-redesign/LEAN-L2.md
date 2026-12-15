@@ -48,15 +48,20 @@ graph LR
 construct rows (#1257), proved in `Whitefoot/SyntaxProof/ReferentOperand.lean`.
 `InfixReadsReferent` follows `withExpr` on `a op x^` [GRAM-13, TYPE-7].
 Either evaluation stops before the operation with a different reason
-from any Domain error, or the second operand comes from two reads in the
-store left by `a`. The first reads the binding of `x`, the second the place
+from any Domain error, or running `a` alone with `finishAtom` gives the
+first operand and the store in which two reads supply the second operand.
+The induction pairs two continuations of the same atom, place or path.
+Both receive the same value, store and events, including after a move.
+The first read selects the binding of `x`, the second the place
 it names. Each goes through the executing member's copies [WAIT-2].
 `atomKeepsStore` checks for consumption in the first atom, including in
 subscript offsets. When it holds, the reads see the initial store.
 
 `StepStuckAtDomain` follows a ready strand at a phase-zero `set` with
 that right side, a first atom that keeps the store and an operation
-implemented by `tableOperation`. With no copies, the second operand is
+implemented by `tableOperation`. The first operand is the value obtained
+by `firstOperandAt` from the source at the running frame's point. That
+evaluation leaves the initial store intact. With no copies, the second operand is
 `rootHeld` at the binding's referent root [STATE-1]. A stop with the
 operation's Domain error implies the selected row's Domain is false there,
 since neither writing the target nor taking the assignment's edge can

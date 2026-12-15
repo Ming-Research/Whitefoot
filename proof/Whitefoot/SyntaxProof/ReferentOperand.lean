@@ -18,7 +18,7 @@ theorem referentBinding_referentName (r : String) :
 
 namespace ReferentOperand
 
-variable {P α β : Type} {R : StrandReach} {keep : Bool}
+variable {P Q α β : Type} {R : StrandReach} {keep : Bool}
 
 private theorem different (why : String) (h : why.toList.take 5 ≠ "the d".toList) (sp : String) :
     why ≠ domainFailureText sp := by
@@ -32,59 +32,60 @@ private theorem different (why : String) (h : why.toList.take 5 ≠ "the d".toLi
 private theorem other {why : String} (h : why.toList.take 5 ≠ "the d".toList) :
     OtherStuck (P := P) (.stuck why) := ⟨why, rfl, different why h⟩
 
-/-- The row either stops before `k` or runs `k` at the store and trace
-left by its accesses. The same flag is passed down to every subexpression. -/
-private def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (row : Row P) : Prop :=
+/-- Run the same accesses with two continuations. If the first run gets
+past them, both continuations receive the same value, store and events.
+The second continuation can then observe the value in isolation. -/
+private def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (l : α → Row Q)
+    (row : Row P) (otherRow : Row Q) : Prop :=
   ∀ s acc, OtherStuck (execRow R row s acc) ∨
-    ∃ x s' acc', (keep = true → s' = s) ∧ execRow R row s acc = execRow R (k x) s' acc'
+    ∃ x s' acc', (keep = true → s' = s) ∧
+      execRow R row s acc = execRow R (k x) s' acc' ∧
+      execRow R otherRow s acc = execRow R (l x) s' acc'
 
-private theorem doneAt {k : α → Row P} (x : α) : Through R keep k (k x) :=
-  fun _ _ => .inr ⟨x, _, _, fun _ => rfl, rfl⟩
+private theorem doneAt {k : α → Row P} {l : α → Row Q} (x : α) :
+    Through R keep k l (k x) (l x) :=
+  fun _ _ => .inr ⟨x, _, _, fun _ => rfl, rfl, rfl⟩
 
-private theorem outside {k : α → Row P} {why : String}
-    (h : why.toList.take 5 ≠ "the d".toList) : Through R keep k (.outside why) := by
+private theorem outside {k : α → Row P} {l : α → Row Q} {row : Row Q} {why : String}
+    (h : why.toList.take 5 ≠ "the d".toList) : Through R keep k l (.outside why) row := by
   intro s acc
   rw [execRow]
   exact .inl (other h)
 
-private theorem via {k : α → Row P} {g : β → Row P} {row : Row P}
-    (first : Through R keep g row) (next : ∀ y, Through R keep k (g y)) :
-    Through R keep k row := by
+private theorem via {k : α → Row P} {l : α → Row Q} {g : β → Row P} {g' : β → Row Q}
+    {row : Row P} {otherRow : Row Q} (first : Through R keep g g' row otherRow)
+    (next : ∀ y, Through R keep k l (g y) (g' y)) :
+    Through R keep k l row otherRow := by
   intro s acc
-  rcases first s acc with stop | ⟨y, u, es, hu, eq⟩
+  rcases first s acc with stop | ⟨y, u, es, hu, eq, also⟩
   · exact .inl stop
-  rw [eq]
-  rcases next y u es with stop | ⟨x, v, fs, hv, eq'⟩
+  rw [eq, also]
+  rcases next y u es with stop | ⟨x, v, fs, hv, eq', also'⟩
   · exact .inl stop
-  exact .inr ⟨x, v, fs, fun h => (hv h).trans (hu h), eq'⟩
+  exact .inr ⟨x, v, fs, fun h => (hv h).trans (hu h), eq', also'⟩
 
-private theorem readAt (R : StrandReach) (p : Place) (k : Held → Row P) (s : Store) (acc : List RowEvent) :
-    OtherStuck (execRow R (.read p k) s acc) ∨
-      ∃ h es, s.get? (p.redirectBy R.redirect) = some h ∧
-        execRow R (.read p k) s acc = execRow R (k h) s es := by
+private theorem reading {p : Place} {g : Held → Row P} {g' : Held → Row Q}
+    {k : α → Row P} {l : α → Row Q}
+    (next : ∀ h, Through R keep k l (g h) (g' h)) :
+    Through R keep k l (.read p g) (.read p g') := by
+  intro s acc
   rw [execRow]
   split
-  · rename_i h _ got
-    exact .inr ⟨h, _, got, rfl⟩
+  · rename_i h ok got
+    rw [execRow, ok, got]
+    exact next h s _
   · left
     apply other
     decide
 
-private theorem reading {p : Place} {g : Held → Row P} {k : α → Row P}
-    (next : ∀ h, Through R keep k (g h)) : Through R keep k (.read p g) := by
-  intro s acc
-  rcases readAt R p g s acc with stop | ⟨h, es, _, eq⟩
-  · exact .inl stop
-  rw [eq]
-  exact next h s es
-
-private theorem consuming {p : Place} {k : Held → Row P} (move : keep ≠ true) :
-    Through R keep k (.consume p k) := by
+private theorem consuming {p : Place} {k : Held → Row P} {l : Held → Row Q} (move : keep ≠ true) :
+    Through R keep k l (.consume p k) (.consume p l) := by
   intro s acc
   rw [execRow]
   split
-  · rename_i h s' _ _ _
-    exact .inr ⟨h, s', _, fun h => (move h).elim, rfl⟩
+  · rename_i h s' ok got put
+    rw [execRow, ok, got, put]
+    exact .inr ⟨h, s', _, fun h => (move h).elim, rfl, rfl⟩
   · left
     apply other
     decide
@@ -98,12 +99,13 @@ private theorem literalFailure {t : Tok} {why : String} (h : literalValue t = .e
 Only a move consumes. Both sorts of subscript recurse through the offset. -/
 private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
     (R : StrandReach) (keep : Bool) (fuel : Nat) :
-    (∀ a (k : Held → Row P), (keep = true → atomKeepsStore fuel a = true) →
-      Through R keep k (withAtom prm src act scope fuel a k)) ∧
-    (∀ p (k : Place → Row P), (keep = true → placeKeepsStore fuel p = true) →
-      Through R keep k (withPlace prm src act scope fuel p k)) ∧
-    (∀ p ss (k : Place → Row P), (keep = true → stepsKeepStore fuel ss = true) →
-      Through R keep k (withSteps prm src act scope fuel p ss k)) := by
+    (∀ a (k : Held → Row P) (l : Held → Row Q), (keep = true → atomKeepsStore fuel a = true) →
+      Through R keep k l (withAtom prm src act scope fuel a k) (withAtom prm src act scope fuel a l)) ∧
+    (∀ p (k : Place → Row P) (l : Place → Row Q), (keep = true → placeKeepsStore fuel p = true) →
+      Through R keep k l (withPlace prm src act scope fuel p k) (withPlace prm src act scope fuel p l)) ∧
+    (∀ p ss (k : Place → Row P) (l : Place → Row Q), (keep = true → stepsKeepStore fuel ss = true) →
+      Through R keep k l (withSteps prm src act scope fuel p ss k)
+        (withSteps prm src act scope fuel p ss l)) := by
   induction fuel with
   | zero =>
     refine ⟨?_, ?_, ?_⟩ <;> intros <;>
@@ -111,8 +113,8 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
   | succ n ih =>
     obtain ⟨atom, place, steps⟩ := ih
     refine ⟨?_, ?_, ?_⟩
-    · intro a k safe
-      rw [withAtom]
+    · intro a k l safe
+      rw [withAtom, withAtom]
       split
       · split
         · exact doneAt _
@@ -122,19 +124,20 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
         have move : keep ≠ true := by
           intro h
           simpa [atomKeepsStore, kids] using safe h
-        exact via (place p _ (fun h => (move h).elim)) (fun _ => consuming move)
+        exact via (place p _ _ (fun h => (move h).elim)) (fun _ => consuming move)
       · rename_i x p kids
-        refine via (place p (fun q => k (.ref q)) ?_) (fun q => doneAt (Held.ref q))
+        refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
+          (fun q => doneAt (Held.ref q))
         intro h
         simpa only [atomKeepsStore, kids] using safe h
-      · refine via (place _ _ ?_) (fun _ => reading (fun v => doneAt v))
+      · refine via (place _ _ _ ?_) (fun _ => reading (fun v => doneAt v))
         intro h
         have ok := safe h
         rw [atomKeepsStore] at ok
         split at ok <;> grind
       · apply outside; decide
-    · intro p k safe
-      rw [withPlace]
+    · intro p k l safe
+      rw [withPlace, withPlace]
       split
       · rename_i x ss kids
         split
@@ -146,28 +149,28 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
           rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
           decide
       · apply outside; decide
-    · intro p ss k safe
+    · intro p ss k l safe
       cases ss with
-      | nil => rw [withSteps]; exact doneAt _
+      | nil => rw [withSteps, withSteps]; exact doneAt _
       | cons s rest =>
         have tail (h : keep = true) : stepsKeepStore n rest = true := by
           have ok := safe h
           rw [stepsKeepStore.eq_def] at ok
           exact (Bool.and_eq_true_iff.mp ok).1
-        rw [withSteps]
+        rw [withSteps, withSteps]
         split
         · split
-          · exact steps _ _ _ tail
+          · exact steps _ _ _ _ tail
           · apply outside; decide
         · split
-          · exact steps _ _ _ tail
+          · exact steps _ _ _ _ tail
           · apply outside; decide
         · rename_i t kids
           apply reading
           intro held
           cases held with
           | owned => apply outside; decide
-          | ref q => exact steps q rest k tail
+          | ref q => exact steps q rest k l tail
           | range base elems =>
             cases rest with
             | nil => apply outside; decide
@@ -184,17 +187,17 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
                   have ok := safe h
                   simp only [stepsKeepStore, kids, sub, Bool.and_eq_true] at ok
                   exact ok.2
-                refine via (atom a _ (fun h => (offsets h).1)) ?_
+                refine via (atom a _ _ (fun h => (offsets h).1)) ?_
                 intro i
                 split
                 · split
-                  · exact steps _ _ _ (fun h => (offsets h).2)
+                  · exact steps _ _ _ _ (fun h => (offsets h).2)
                   · apply outside; decide
                 · apply outside; decide
               · apply outside; decide
         · split
           · apply outside; decide
-          refine via (atom _ _ ?_) ?_
+          refine via (atom _ _ _ ?_) ?_
           · intro h
             have ok := safe h
             rw [stepsKeepStore.eq_def] at ok
@@ -202,7 +205,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
             split at offset <;> grind
           · intro i
             split
-            · exact steps _ _ _ tail
+            · exact steps _ _ _ _ tail
             · apply outside; decide
         · apply outside; decide
 
@@ -280,9 +283,10 @@ theorem infixReadsReferent : InfixReadsReferent := by
     rfl
   dsimp only
   rw [row]
-  rcases (paths (P := P) prm src act scope R (atomKeepsStore fuel a) fuel).1 a right id s acc with
-    stop | ⟨x, u, es, same, first⟩
+  rcases (paths (P := P) (Q := Held) prm src act scope R (atomKeepsStore fuel a) fuel).1
+      a right finishAtom id s acc with stop | ⟨x, u, es, same, first, alone⟩
   · exact .inl stop
+  rw [finishAtom, execRow] at alone
   rw [first]
   rcases referent prm src act scope fuel b (app x) R u es r site with
     stop | ⟨q, y, ref, got, second⟩
@@ -292,7 +296,7 @@ theorem infixReadsReferent : InfixReadsReferent := by
   cases x <;> cases y <;>
     try (left; simp only [app, ownedAll, Option.map, execRow]; apply other; decide)
   rename_i va vb
-  refine .inr ⟨va, u, q, vb, same, ref, got, ?_⟩
+  refine .inr ⟨va, u, es, q, vb, alone, same, ref, got, ?_⟩
   simp only [app, ownedAll, Option.map]
   cases opResult : prm.operation (String.join (op.tokens.map Tok.text)) [] [va, vb] with
   | error why => exact .inl ⟨why, rfl, rfl⟩
@@ -395,8 +399,9 @@ private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (p
   unfold assign
   split
   · rename_i p _
-    rcases (paths (P := P) prm src act pi.scope R false pi.fuel).2.1 p
-        (fun q => .write q v jump) (by simp) s acc with stop | ⟨q, u, es, _, eq⟩
+    rcases (paths (P := P) (Q := Place) prm src act pi.scope R false pi.fuel).2.1 p
+        (fun q => .write q v jump) (fun q => .finish (.goto q)) (by simp) s acc with
+      stop | ⟨q, u, es, _, eq, _⟩
     · exact other_not_report stop sp
     rw [eq, execRow]
     split
@@ -432,8 +437,11 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   unfold sourceRowOf at report
   rw [set_row _ _ _ _ _ _ fn pi e a op b hf hi kind.1 kind.2 he kids] at report
   rcases infixReadsReferent c.params c.source f.act pi.scope pi.fuel e a op b k st.reach
-      m.store [] r kids refSite with before | ⟨va, u, q, vb, same, ref, got, outcome⟩
+      m.store [] r kids refSite with before | ⟨va, u, events, q, vb, alone, same, ref, got, outcome⟩
   · exact False.elim (other_not_report before sp report)
+  have first : firstOperandAt c f st.reach m.store = some (.ok m.store events (.goto (.owned va))) := by
+    rw [same keep] at alone
+    simp [firstOperandAt, hf, hi, he, kids, alone]
   have noCopies : st.reach.redirect = [] := by
     unfold Strand.reach
     split <;> exact direct
@@ -445,7 +453,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
     obtain ⟨o, ts, resolved⟩ := (tableDomainFailure n sp [] [va, vb]).mp fail
-    exact ⟨va, vb, o, ts, held, resolved⟩
+    exact ⟨va, vb, o, ts, events, first, held, resolved⟩
   · rw [eq] at report
     refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
       (.owned v) u es report)
@@ -453,7 +461,7 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
   intro c n r env m s f st route ready hs direct site stop
-  obtain ⟨va, vb, o, ts, held, row⟩ :=
+  obtain ⟨va, vb, o, ts, _, _, held, row⟩ :=
     stepStuckAtDomain c n "/" r env m s f st route ready hs direct site stop
   have fail := (tableDomainFailure n "/" [] [va, vb]).mpr ⟨o, ts, row⟩
   obtain ⟨t, a, b, eq, _, _, domain⟩ := (divisionDomainFailure n [va, vb]).mp fail
