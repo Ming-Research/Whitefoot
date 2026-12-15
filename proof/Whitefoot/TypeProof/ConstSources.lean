@@ -53,9 +53,21 @@ private theorem name_failure {sc : NameScope} {n : String} {pt : Point} {site : 
   cases miss with
   | qualified =>
     -- A const term is one unqualified identifier.
-    simp only [lookup, constNameUse, Modules.Path.single?] at failed
-    repeat' split at failed
-    all_goals contradiction
+    have single : (constNameUse n pt site).path.single? = some n := rfl
+    have lexical : ((constNameUse n pt site).domain == .label) = false := rfl
+    have other (b : Bool) (os : List String) (cs : List DeclClass) :
+        (if b then Except.error (Miss.invisible os) else Except.error (Miss.absent cs)) ≠
+          (Except.error Miss.qualified : Except Miss Found) := by
+      cases b <;> simp
+    simp only [lookup, single, lexical, Bool.false_eq_true, ↓reduceIte] at failed
+    cases hc : sc.candidates (constNameUse n pt site) with
+    | nil =>
+      rw [hc] at failed
+      exact (other _ _ _ failed).elim
+    | cons x xs =>
+      cases xs <;> rw [hc] at failed
+      · cases failed
+      · exact (other _ _ _ failed).elim
   | _ => exact ⟨_, rfl⟩
 
 private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
@@ -99,7 +111,7 @@ private theorem whole {d : DeclView} {x : ConstRoot} (h : x ∈ d.constRoots) : 
   fun _ hc => ⟨x.2.1, x.2.2, h, hc⟩
 
 private theorem header_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.constHeader) : Rooted d x :=
-  whole (by simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or, or_true])
+  whole (by simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or])
 
 private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List TyW}
     (head : Nat → WTok) {w : TyW} (hw : w ∈ xs) (h : appRoot pt s head xs ∈ d.constRoots) :
@@ -141,7 +153,7 @@ private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.written
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, field, true_or, or_true]
   · apply header_root
-    simp only [Modules.DeclView.constHeader, List.mem_append, constTy, true_or, or_true]
+    simp only [Modules.DeclView.constHeader, List.mem_append, constTy, or_true]
   · obtain ⟨⟨i, t⟩, ht, mem⟩ := List.mem_flatMap.mp stmt
     rcases List.mem_append.mp mem with lit | destr
     · apply whole
@@ -190,7 +202,7 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       apply argument_root (WTok.name q) hw
       have hdr : appRoot none d.site (WTok.name q) args ∈ d.constHeader := by
         simp [Modules.DeclView.constHeader, hb]
-      simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or, or_true]
+      simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
     apply whole
     simp only [Modules.DeclView.constRoots, List.mem_append]
