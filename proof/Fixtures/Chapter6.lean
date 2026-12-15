@@ -700,6 +700,7 @@ def verdictLine (pr : Probe) : String :=
   | some (.reject r) => s!"{pr.id}: {r.rule} at {r.site.start}-{r.site.stop} {r.payload} {r.repair}"
   | some .accept => s!"{pr.id}: accept"
   | some (.input _) => s!"{pr.id}: input"
+  | some .unfinished => s!"{pr.id}: unfinished"
   | none => s!"{pr.id}: no program"
 
 #eval show IO Unit from do
