@@ -103,4 +103,27 @@ def addOfRun : Program :=
 #guard ValuePlace.all.all fun s =>
   !(rowOf (Inventory.ofProgram fixtureParams runTable addOfRun) (.run false Ty.u8)).placement.admits s
 
+/-! ## What a layout cycle at a closed instance can come from
+
+A closed instance's layout cycle shows on an own instance when every argument
+a recursive component's field supplies is the caller's parameter at its
+position or a closed term [FN-6 line 1191]. Behind `Box`, whose cell is a
+pair, a field's argument is judged by FN-6 alone. -/
+
+def genericStruct (name : String) (gs : List Generic) (fields : List (String × TyW)) (a : Nat) : ItemView :=
+  .decl { kind := .struct, name, generic := true, header := { generics := gs }, site := cat a (a + 5),
+          fields := (Modules.indexed fields).map fun (i, (n, t)) =>
+            { name := n, ty := t, site := cat (a + 6 + 3 * i) (a + 8 + 3 * i) } }
+
+-- `struct R<A, B> { x: Box<R<B, B>>; }`: a parameter at another position.
+#guard rejectsBy (withMain [genericStruct "R" [{ name := "A" }, { name := "B" }]
+  [("x", tyN "Box" [tyN "R" [tyN "B", tyN "B"]])] 10]) "FN-6"
+-- `struct R<const N: u64> { x: Box<R<N + 0>>; }`: a const built from a parameter.
+#guard rejectsBy (withMain [genericStruct "R" [{ name := "N", kind := "const", ty := tyP "u64" }]
+  [("x", tyN "Box" [tyN "R" [cOp (.name "N") "+" (.num 0)]])] 10]) "FN-6"
+-- `struct P<T> { x: T; }` and `struct G<T> { p: P<G<T>>; }`: the cycle through
+-- a template outside the component shows on `G`'s own instance [TYPE-2].
+#guard rejectsBy (withMain [genericStruct "P" [{ name := "T" }] [("x", tyN "T")] 10,
+  genericStruct "G" [{ name := "T" }] [("p", tyN "P" [tyN "G" [tyN "T"]])] 30]) "TYPE-2"
+
 end Kernel.Modules.Fixtures.RootsProbe
