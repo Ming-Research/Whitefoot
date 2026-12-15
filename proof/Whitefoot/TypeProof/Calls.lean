@@ -32,7 +32,10 @@ private theorem subst_kind {xs : List Argument} {a b : Argument}
     rw [substitute] at h
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
     rfl
-  | _ => rw [substitute] at h; cases h; rfl
+  | _ =>
+    rw [substitute] at h
+    · cases h; rfl
+    all_goals simp
 
 private theorem subst_cons {xs ys bs : List Argument} {a : Argument}
     (h : substituteList xs (a :: ys) = some bs) :
@@ -71,7 +74,7 @@ private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
     unfold actual at hz ⊢
     simp only [List.filter_cons, subst_kind hb] at hz ⊢
     by_cases hk : (a.kind == Kind.fn) = true
-    · rw [if_pos hk] at hz ⊢
+    · rw [ite_eq_left hk] at hz ⊢
       cases j with
       | zero =>
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hz ⊢
@@ -79,7 +82,7 @@ private theorem subst_actual {xs ys zs : List Argument} {j : Nat} {z : Argument}
       | succ j =>
         simp only [List.getElem?_cons_succ] at hz ⊢
         exact ih hbs hz
-    · rw [if_neg hk] at hz ⊢
+    · rw [ite_eq_right hk] at hz ⊢
       exact ih hbs hz
 
 /-- At the head, only a function formal can change the called function. -/
@@ -292,6 +295,7 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     unfold Modules.walk at hw
     obtain ⟨_, _, loop⟩ := ok_bind hw
     exact walk_preserves _ _ _ loop List.mem_cons_self
+  dsimp only at ok
   split at ok
   · contradiction
   · rename_i clear
