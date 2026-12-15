@@ -58,6 +58,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
+import Fixtures.OwnershipTargets
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.RelationSubstitution
