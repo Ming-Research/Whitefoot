@@ -146,14 +146,47 @@ theorem entry_empty (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
   rw [settle_pass, (recorded tc pr b _ hn).before]
   simp [input, passInput, entryState, hp, ctxAt, enterHolders]
 
+/-- The entry's frame agrees with the empty state in a store whose roots are
+all named constants' values, as the start's are (`Machine.start`): no root is
+a binding of the entry's activation. -/
 theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty)
-    (b : Body Ty) (hp : b.params = []) :
-    frameAgrees tc val { acts := [([], 0)] } #[] rt b ([], 0) [] [] {} = true := by
-  have hr : rowsApartHeld { acts := [([], 0)] } b ([], 0) = true := by
-    simp [rowsApartHeld, List.all_eq_true, hp, Store.root?]
+    (b : Body Ty) (hp : b.params = []) {s : Store}
+    (hc : ∀ e ∈ s.roots, ∃ x v, e = ((Root.constant x : Root), (Held.owned v : Held))) :
+    frameAgrees tc val s #[] rt b ([], 0) [] [] {} = true := by
+  have hb : ∀ a x, s.root? (.binding a x) = none := by
+    intro a x
+    unfold Store.root?
+    cases hf : s.roots.find? (·.1 == .binding a x) with
+    | none => rfl
+    | some e =>
+      obtain ⟨y, v, rfl⟩ := hc e (List.mem_of_find?_eq_some hf)
+      have := List.find?_some hf
+      simp at this
+  have hacts : ∀ act, s.activationRoots act = [] := by
+    intro act
+    unfold Store.activationRoots
+    generalize s.roots = xs at hc ⊢
+    induction xs with
+    | nil => rfl
+    | cons e xs ih =>
+      obtain ⟨y, v, rfl⟩ := hc e (by simp)
+      simpa [List.filterMap_cons] using ih (fun e' he => hc e' (List.mem_cons_of_mem _ he))
+  have hpo : passedRefsOutside s ([], 0) = true := by
+    unfold passedRefsOutside
+    rw [List.all_eq_true]
+    intro e he
+    obtain ⟨y, v, rfl⟩ := hc e he
+    rfl
+  have hrw : rangesWellFormed s = true := by
+    unfold rangesWellFormed
+    rw [List.all_eq_true]
+    intro e he
+    obtain ⟨y, v, rfl⟩ := hc e he
+    rfl
+  have hr : rowsApartHeld s b ([], 0) = true := by
+    simp [rowsApartHeld, List.all_eq_true, hp, hb]
   simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
-    refsTyped, entriesTyped, heldWellFormed, passedRefsOutside, rangesWellFormed,
-    Store.activationRoots, hp]
+    refsTyped, entriesTyped, heldWellFormed, hpo, hrw, hacts, hp]
 
 end Joins
 
@@ -188,7 +221,12 @@ theorem startAgrees : StartAgrees := by
       have hx : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
       have heq := List.mem_singleton.mp hx
       subst strand
-      exact ⟨⟨0, 0, b, {}, he, hb, hin, Joins.empty_agrees _ _ _ b hem⟩, trivial⟩
+      have hc : ∀ e ∈ (Machine.start R.code : Machine P).store.roots,
+          ∃ x v, e = ((Root.constant x : Root), (Held.owned v : Held)) := by
+        intro ⟨r, h⟩ hm
+        obtain ⟨x, v, _, rfl, rfl⟩ := Machine.start_root_mem hm
+        exact ⟨x, v, rfl⟩
+      exact ⟨⟨0, 0, b, {}, he, hb, hin, Joins.empty_agrees _ _ _ b hem hc⟩, trivial⟩
 
 namespace Joins
 

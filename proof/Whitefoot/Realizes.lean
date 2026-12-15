@@ -2067,16 +2067,50 @@ def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
 with a value of its declared type's shape: a reference may name a path rooted
 at a named constant [REF-1], and a valid reference selects a place of its
 type's shape. The statements take it of the store an execution starts with,
-where a constant is bound before any step [CONST-2], and no step writes a
-constant (`Access.admitted`). The machine's start (`Machine.start`) holds no
-constant yet, so this holds of the start of a run of a program whose bodies
-declare none, and of no other until the start holds the program's
-constants. -/
+where a constant is bound before any step [CONST-2] to the value the code
+gives it (`Machine.start`), so it holds there exactly when the code gives
+each declared constant a value of its type's shape (`constantsHeld_start`),
+and no step writes a constant (`Access.admitted`). -/
 def constantsHeld (tc : TypeCells Ty) (prog : Program Ty) (st : Store) : Bool :=
   prog.all fun b => b.consts.all fun (c, t) =>
     match st.get? ⟨.constant c, []⟩ with
     | some (.owned v) => fitsTy tc t v
     | _ => false
+
+/-- The store an execution starts with holds the program's named constants
+exactly when the code gives each constant a body declares a value of its
+declared type's shape. -/
+theorem constantsHeld_start {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : Program Ty) :
+    constantsHeld tc prog (Machine.start c : Machine P).store = true ↔
+      ∀ b ∈ prog, ∀ x ∈ b.consts, ∃ v, (x.1, v) ∈ Code.consts c ∧ fitsTy tc x.2 v = true := by
+  unfold constantsHeld
+  simp only [List.all_eq_true]
+  constructor
+  · intro h b hb ct hct
+    obtain ⟨cn, t⟩ := ct
+    have hc : (match (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ with
+        | some (.owned v) => fitsTy tc t v
+        | _ => false) = true := h b hb (cn, t) hct
+    cases hg : (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ with
+    | none =>
+      rw [hg] at hc
+      simp at hc
+    | some w =>
+      obtain ⟨x, v, hx, hr, hw⟩ := Machine.start_root?_some (h := w) hg
+      cases hr
+      subst hw
+      rw [hg] at hc
+      exact ⟨v, hx, hc⟩
+  · intro h b hb ct hct
+    obtain ⟨cn, t⟩ := ct
+    obtain ⟨v, hv, hf⟩ := h b hb (cn, t) hct
+    have hg : (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ = some (.owned v) :=
+      Machine.start_root?_of_mem hv
+    show (match (Machine.start c : Machine P).store.get? ⟨.constant cn, []⟩ with
+        | some (.owned v) => fitsTy tc t v
+        | _ => false) = true
+    rw [hg]
+    exact hf
 
 /-- The premises of every statement about runs of this part: the code
 realizes the accepted program, the state's facts hold where proved, the run
