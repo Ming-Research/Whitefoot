@@ -348,6 +348,7 @@ import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
 
 /-!
