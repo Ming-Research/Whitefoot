@@ -76,10 +76,16 @@ Each is a closed `Prop` with a row of part L14 in
 | `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
 `FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
-reading and its join points as parameters. It says that every arrival
-`arrivalsOf` reads from an execution is covered [STATE-1]. Once L8 derives
-the symbolic code of a `Source` (#762), it becomes the closed
-`FirstCaseFacts`, the sixth proposition.
+reading, its join points and the binding each referent root's reference is
+held in as parameters. It says that every arrival `arrivalsOf` reads from an
+execution is covered [STATE-1]. Part L8 now gives the symbolic code of a
+`Source` (`srcCode`, `Whitefoot/StateSourceCode.lean`), and `firstCaseSym`
+(`Whitefoot/FirstCaseState.lean`) is the first case's, its join points
+`firstCaseSym.joinOf`, their predecessors `firstCaseSym.preds`, and its
+referent roots' bindings `referentBinding` (`Whitefoot/StateSource.lean`).
+Its points are `SPt`, which add to the rows' points the points the walk
+passes without a step, so closing `FirstCaseFacts`, the sixth proposition,
+reads each arrival at `SPt.of` its point.
 
 `arrivalsOf` is defined from the machines alone, read from the execution's
 start. `Execution` lists the machines newest first, and every statement
@@ -187,6 +193,8 @@ points listed.
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
+| `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, `Shared<T>` for an object `shared_new::<T>` or `shared_share::<T>` makes, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives nothing and the theory step finds nothing contradictory | OP-17, DER-1 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -196,7 +204,7 @@ points listed.
 | The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
 | Ownership with `spawn` and atomic events | chapter 9 | L4. Its event view `Ev` has neither, and `reached_shape` holds of one strand only. |
 | Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
-| Facts at each point | chapter 11 | L8 (#762) |
+| Facts at each point over every execution | chapter 11 | L8: its states are `firstCaseSym`'s; `FirstCaseFacts` is not proved |
 
 The rows also leave one construct unmodeled. A `break`, `continue`,
 delivery, return or propagation inside an atomic block leaves the block,
@@ -335,7 +343,7 @@ This review was written 1 h 42 min after the three items started, at
 | `FirstCaseNoStall`, `FirstCaseEnds` | proved (`firstCaseNoStall`, `firstCaseEnds`, same run and walk) |
 | `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`; first proved on commit `11a1cc81b`, run 49503418365, by a walk of its own tests, then with them folded into #1201's walk): at each machine no strand's next step reads the environment or is stuck (`checked`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end, besides #1201's tests ([below](#the-walk-of-every-interleaving)), the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
 | The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the first case's test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
-| `FirstCaseFactsWith` | open, waits for L8 |
+| `FirstCaseFactsWith` | open; at every arrival of two executions, the one `run` picks (the first schedule) and one through the second schedule, `firstCaseSym`'s state covers the arrival under the witness its edges give, read from the stores (`Fixtures/FirstCaseStates.lean`), with six controls that each break one rule and fail where it matters (commit `182b1eb99`, `proof` check of fast workflow run 49542656621) |
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
 | The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
