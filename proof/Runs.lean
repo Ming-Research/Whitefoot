@@ -1074,6 +1074,7 @@ def main : IO UInt32 := do
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
   | _ => problems := problems.push s!"{relayFile}: relayCode does not end with a status"
+  problems := problems.push "totals probe, reverted next: this fails the run so that its states lines are printed"
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing
