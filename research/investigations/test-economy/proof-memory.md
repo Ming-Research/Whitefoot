@@ -205,8 +205,8 @@ each phase. Each job is the `proof` job of the fast workflow run named.
 | `hog 17920 2048 max` | `dc7bc8b16` | 49535874908, 152511909329 | a swap-file runner (inferred below) | killed by the cgroup |
 | `hog 15360 1024 0` | `5b628666f` | 49535879491, 152511924182 | Xeon 6975P-C, zram, MemTotal 15,701 MiB | killed by the cgroup |
 
-**4. With no limit, every size stopped the runner.** In all three jobs the step `proof` started 11 to 12 s
-after the Lake directory was restored and never ended. Each job's only annotation is "The job has exceeded the maximum
+**4. With no limit, every size stopped the runner.** In all three jobs the step `proof` started (12:05:39 to
+12:05:40) and never ended. Each job's only annotation is "The job has exceeded the maximum
 execution time of 20m0s", and the engine cancelled the run at 25 minutes. The runner did not report again, so these
 jobs left no report and no result. This is a second way a runner with no limit is lost, beside the shutdown signal of
 runs 49491059251 and 49491378236. Neither gives a result. The smallest size measured, 15 GiB, is about 1.4 to 1.7 GiB
@@ -221,14 +221,14 @@ measured. Every build that needs 15 GiB or more lost the runner here.
   process 2325 (perl)"). zram keeps the pages it swaps in RAM outside the cgroup, and this data cannot be compressed.
   The job ended by itself, so the runner survived, but with no memory left.
 - *Swap-file runner, 15 GiB.* The hog completed: 1,513 MiB went to swap, the least MemAvailable was 1,139 MiB, and the
-  phase took 83 s against about 36 s for the same size killed without swap.
+  phase took 83 s. The same size took 36 s in a cgroup with no swap and a 1 GiB reserve, which killed it.
 - *17.5 GiB.* Swap filled (3,071 MiB). The cgroup killed the hog and then also `timeout`, a second, small process of
   the phase (`oom_kill 2`). The least MemAvailable was 1,151 MiB. The report's first lines are lost. The runner is
   inferred to be a swap-file one: the sampled peak of 13,912 MiB is above the zram runners' limit of 13,653 MiB, and
   the kill was the cgroup's, not the global one.
 
 By the criterion swap stays off: one of the two 15 GiB runs did not complete and left the machine no memory. A job
-cannot choose its kind of runner. On a swap-file runner swap would have let a build of up to about 16.5 GiB pass, but
+cannot choose its kind of runner. On a swap-file runner swap would have let a build of up to about 16.6 GiB pass (13,934 MiB plus 3,071 MiB), but
 slowly, and the same commit would then fail on a zram runner. Above that, the cgroup's kill can take a second process
 with it. In a build that process could be Lake itself, which then reports no file.
 
