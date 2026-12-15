@@ -9,6 +9,7 @@ import Fixtures.OwnershipCases
 import Fixtures.Probes
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
+import Whitefoot.RootPlaces
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -515,10 +516,11 @@ def takeWitness (act : ActId) : List (ActId × Witness) → Option Witness × Li
   | [] => (none, [])
   | (a, w) :: rest => if a == act then (some w, rest) else (rest.lookup act, (a, w) :: rest.filter (·.1 != act))
 
-/-- Whether the roots of an activation hold these contents. -/
+/-- Whether the roots of an activation hold these contents, each read at the
+place of the root (`rootHeld`). -/
 def sameRoots (store : Store) (act : ActId) : List String → List (Option Held) → Bool
   | [], [] => true
-  | r :: rs, k :: ks => sameHeld (store.get? (Place.binding act r)) k && sameRoots store act rs ks
+  | r :: rs, k :: ks => sameHeld (rootHeld store act r) k && sameRoots store act rs ks
   | _, _ => false
 
 /-- The truth a conditional at a point selects, read from the store its step
@@ -568,21 +570,17 @@ def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (target : Opt
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
-      let params := ((c.code.source.fn? dst.fn).map (·.params)).getD []
-      let base : String → Option Owned := fun x =>
-        match params.find? fun q => entryVerName q == x with
-        | some q =>
-          match entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
-        | none => none
+      let fn := c.code.source.fn? dst.fn
+      let params := (fn.map (·.params)).getD []
+      let refParams := (fn.map (·.refParams)).getD []
+      let base : String → Option Owned := entryBaseOf entry act params refParams
       let a : ArrivalAt Fixture.sourceStateSetting :=
-        { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
+        { store, entry, history := (), place := placesAt store act referentBinding, took := fun j => w.took.lookup j }
       let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
       let r := checkCovers Fixture.sourceStateSetting t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
       let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
-      let key := t.roots.map fun r => store.get? (Place.binding act r)
+      let key := t.roots.map (rootHeld store act)
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
@@ -618,7 +616,7 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
-          let w := x.owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+          let w := x.owns.foldl (fun w (n, r) => w.setOwn n (rootHeld store act r)) w
           let w := match x.result with
             | some n => w.setOwn n result
             | none => w

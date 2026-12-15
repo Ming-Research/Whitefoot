@@ -127,6 +127,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
+import Whitefoot.RootPlaces
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
