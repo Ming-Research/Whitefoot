@@ -28,17 +28,6 @@ theorem InUnit.path (v : InUnit u sc) {dom : Modules.Domain} {t : Target}
     t.inUnit u.modules :=
   Modules.path_selected v.formed v.home v.file (Or.inr (v.reference hq)) h
 
-theorem InUnit.fn (v : InUnit u sc) (hq : q ∈ sc.d.paths)
-    (h : Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r) : Home u r := by
-  unfold Modules.resolveFn at h
-  split at h
-  next r d he =>
-    cases h
-    have ht := v.path hq he
-    cases r <;> exact ht
-  · cases h; trivial
-  · contradiction
-
 private theorem from_candidates {xs acc : List Found} {x : Found}
     (h : x ∈ xs.foldl (fun (l : List Found) y =>
       if l.any (·.key == y.key) then l else l ++ [y]) acc) :
@@ -114,6 +103,16 @@ theorem InUnit.declaration (v : InUnit u sc) {use : NameUse} {cls : DeclClass}
     (h : lookup sc use = .ok (.target (.decl r d) cls)) : Home u r := by
   have ht := v.look hq h
   cases r <;> exact ht
+
+theorem InUnit.fn (v : InUnit u sc) (hq : q ∈ sc.d.paths)
+    (h : fnTarget sc q pt s = some r) : Home u r := by
+  unfold fnTarget at h
+  split at h
+  next ref b cls he =>
+    cases h
+    exact v.declaration (use := fnArgUse q pt s) (Or.inr hq) he
+  · cases h; trivial
+  · contradiction
 
 theorem source {n : ModId} (h : declSource p r d = some (n, f)) (hr : Home u r) :
     n ∈ u.modules ∧ f ∈ p.recordsOf n ∧ d ∈ (p.view f).decls := by

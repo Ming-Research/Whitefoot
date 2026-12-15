@@ -31,7 +31,7 @@ private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc p
     have first : Written sc.d x := fun t ht => hw t (List.mem_append.mpr (Or.inl ht))
     exact (ih v first.single).append (iy v (fun t ht => hw t (List.mem_append.mpr (Or.inr ht))))
   | const => exact fun _ _ => Covered.single (.constant _)
-  | atom _ _ _ _ _ _ _ hn he => exact fun _ _ => (atom hn he).single
+  | atom _ _ _ _ _ _ _ _ hn he => exact fun _ _ => (atom hn he).single
   | nominal sc pt s q n rest items d ts cs args _ ht _ _ ih =>
     intro v hw
     have written : Written sc.d (.name q n :: rest) := by simpa using hw
