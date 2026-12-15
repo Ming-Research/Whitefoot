@@ -63,7 +63,9 @@ Four temporary probes ran in CI and were removed. The first is commit
 second commit `0ecf6a048` (run 49532713483), the third commit `7ce5f592a`
 (run 49536812949), on [the variant below](#the-variant-whose-first-member-never-returns),
 the fourth commit `bc4717e10` (run 49538289721), on
-[the two controls below](#two-controls-the-judgment-must-refuse).
+[the two controls below](#two-controls-the-judgment-must-refuse). A fifth,
+commit `122c98e51` (run 49541640341), printed
+[each program's whole ledger](#the-whole-ledgers).
 
 - **The compiler** (three tests of `compiler/src/driver/tests.rs`, all
   passed): the candidate compiles, its ledger holds the line above, and the
@@ -181,6 +183,60 @@ its form selects (`constructTable` and `TableAccess.footprint` of
 derivation does not resolve gives an access with no place, which overlaps
 every place. No such derivation is written yet, so what the model's
 judgment says of the two controls is inferred.
+
+## The whole ledgers
+
+The fifth probe printed the compiler's whole permission ledger of each
+program, under the name `p.wf` (four tests that fail by design).
+
+The candidate:
+
+```
+PAR chain       p.wf:7  run(a let statement, a let statement)  2 members through line 8
+PAR permitted   p.wf:8  pair(a let statement, store)  eligible
+PAR permitted   p.wf:9  pair(store, store)  eligible
+PAR chain       p.wf:9  run(store, store)  2 members through line 10
+PAR denied      p.wf:10  pair(store, a let statement)  condition 1: the write of s1 overlaps the operand read of s2 at &right vs let sum = left +wrap right;
+```
+
+The control whose calls write one binding:
+
+```
+PAR chain       p.wf:7  run(a let statement, a let statement)  2 members through line 8
+PAR permitted   p.wf:8  pair(a let statement, store)  eligible
+PAR denied      p.wf:9  pair(store, store)  condition 1: the write of s1 overlaps the write of s2 at &left vs &left
+PAR denied      p.wf:10  pair(store, a let statement)  condition 1: the write of s1 overlaps the operand read of s2 at &left vs let sum = left +wrap right;
+```
+
+The control whose later operand reads what the earlier call writes:
+
+```
+PAR chain       p.wf:7  run(a let statement, a let statement)  2 members through line 8
+PAR denied      p.wf:8  pair(a let statement, store)  condition 1: the write of s1 overlaps the write of s2 at let right = 0_u64; vs &right
+PAR denied      p.wf:9  pair(store, store)  condition 1: the write of s1 overlaps the operand read of s2 at &right vs right
+PAR denied      p.wf:10  pair(store, a let statement)  condition 1: the write of s1 overlaps the operand read of s2 at &left vs let sum = left +wrap right;
+```
+
+The variant:
+
+```
+PAR chain       p.wf:13  run(a let statement, a let statement)  2 members through line 14
+PAR permitted   p.wf:14  pair(a let statement, spin)  eligible
+PAR permitted   p.wf:15  pair(spin, store)  eligible
+PAR chain       p.wf:15  run(spin, store)  2 members through line 16
+PAR denied      p.wf:16  pair(store, a let statement)  condition 1: the write of s1 overlaps the operand read of s2 at &right vs let sum = left +wrap right;
+```
+
+So the compiler permits more of the candidate than its pair of calls: the
+two `let` statements are a run, and `let right` may overlap the first
+call. PAR-1's members are statements. The model's machine holds in a site
+only entries with arguments (`Control.overlap`, `proof/Whitefoot/Step.lean`),
+so a site derived from a source can hold only call statements, and the first
+case's statements speak of the two choices at the one site of its two
+calls, not of every overlap PAR-1 permits of the program. A statement that
+is no call would have to run in a member's activation against the starter's
+bindings, which is a rewriting of the statement that nothing in the model
+does or proves.
 
 ## What the owner chose
 
