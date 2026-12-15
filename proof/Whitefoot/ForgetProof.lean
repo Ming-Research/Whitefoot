@@ -117,9 +117,9 @@ private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
   have hr : a.record = b.record := h.view Machine.record
   simp only [Machine.emit, h.origin]
   by_cases ha : a.record = true
-  · rw [if_pos ha, if_pos (hr.symm.trans ha)]
+  · rw [ite_eq_left ha, ite_eq_left (hr.symm.trans ha)]
     exact h.append _
-  · rw [if_neg ha, if_neg (fun hb : b.record = true => ha (hr.trans hb))]
+  · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact h
 
 private theorem Agree.claims (h : Agree a b) (xs : List Access) :
@@ -458,8 +458,11 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
     simp only [applyControl]
     erw [h.child f.children d]
     split
-    · exact h.install rfl
-    · rfl
+    · rename_i heq
+      erw [heq]
+      exact h.install rfl
+    · rename_i heq
+      erw [heq] <;> rfl
   | overlap ms cs =>
     let c := b.counts f.origin
     have hc := h.setCounts f.origin { c with sites := c.sites + 1 }
@@ -500,8 +503,8 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
   | atomicBegin o =>
     simp only [applyControl, changeSteps_reach]
     by_cases ht : (!st.reach.holding.isEmpty) = true
-    · erw [if_pos ht, if_pos ht] <;> rfl
-    · erw [if_neg ht, if_neg ht]
+    · erw [ite_eq_left ht, ite_eq_left ht] <;> rfl
+    · erw [ite_eq_right ht, ite_eq_right ht]
       rcases (h.beginAtomic st.id o).out with
         ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
       · rfl
@@ -602,20 +605,22 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
       split
       · rfl
       · split
-        · exact h.pending _ _ _
+        · rename_i p rest _
+          exact h.pending { st with steps := st.steps + 1, pending := rest } (k + 1) p
         · split
-          · exact h.row _ _ _ _
+          · exact h.row c env { st with steps := st.steps + 1 } (k + 1)
           · rename_i ids cs p _
             split
             · rfl
-            · let acts : List ActId := ids.map fun i => (i, 0)
-              rcases ((h.emit s (ids.map EvKind.join)).reduceAll s st.reach acts 0 cs).out with
-                ⟨_, ht, hu⟩ | ⟨_, _, hr, ht, hu⟩ <;> simp only [ht, hu]
-              · rfl
-              · rcases (hr.results s st.reach ids).out with
+            · rcases ((h.emit s (ids.map EvKind.join)).reduceAll s st.reach
+                  (ids.map fun i => (i, 0)) 0 cs).out with
+                ⟨_, ht, hu⟩ | ⟨_, _, hr, ht, hu⟩
+              · erw [ht, hu] <;> rfl
+              · erw [ht, hu]
+                rcases (hr.results s st.reach ids).out with
                   ⟨_, hm, hn⟩ | ⟨m, n, hj, hm, hn⟩ <;> simp only [hm, hn]
                 · rfl
-                · have he := hj.emit s (acts.flatMap (activationEnd n.store))
+                · have he := hj.emit s ((ids.map fun i => (i, 0)).flatMap (activationEnd n.store))
                   simp only [hj.store, he.store]
                   exact (he.withStore _).install (goto_unstep rfl)
           · rename_i dest p _
@@ -624,7 +629,7 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
               ⟨_, ht, hu⟩ | ⟨_, _, he, ht, hu⟩ <;> simp only [ht, hu]
             · rfl
             · exact he.install (goto_unstep rfl)
-          · exact h.atomic _ _ _ _ _ _
+          · exact h.atomic { st with steps := st.steps + 1 } (k + 1) _ _ _ _
 
 private theorem Agree.turn (h : Agree a b) (env : Env) (s : StrandId) (k : Nat) (e : Effect) :
     inTurn env a s k e = inTurn env b s k e := by
