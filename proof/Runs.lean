@@ -866,6 +866,14 @@ continuation, the call's result being the value returned. -/
 def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
   let arrivals := stepArrivals m m'
   let w := { w with seen := w.seen + arrivals.length }
+  -- RED PROBE: decide only the arrivals of a step whose strand is running with nothing pending.
+  let arrivals :=
+    match steppedStrand m m' with
+    | some (st, _) =>
+      match st.pending, st.mode, st.frames with
+      | [], .run, _ :: _ => arrivals
+      | _, _, _ => []
+    | none => arrivals
   let (result, w) : Option Held × Watch :=
     match steppedStrand m m' with
     | some (st, st') =>
