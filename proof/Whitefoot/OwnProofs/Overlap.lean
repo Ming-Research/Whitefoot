@@ -766,27 +766,35 @@ def ovLen (st : Store) : Option Sel → Option Nat
   | none => none
 
 /-- The logical offsets a step that selects slots selects in a storage of
-`len` `n` and capacity `c`, as `selStep` computes them; none for a segment,
-whose offsets its value's extent gives. -/
+`len` `n` and capacity `c`, as `selStep` computes them, `all` every offset
+below the capacity; none for a segment, whose offsets its value's extent
+gives. -/
 def ovOffs (tc : TypeCells Ty) (val : Valuation) (n c : Nat) : StepR Ty → List Nat
   | .index _ i => [val i]
   | .range _ lo hi => offsets (val lo) (val hi)
   | .page t k => offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n)
-  | .segAll _ => offsets 0 n
+  | .segAll _ => offsets 0 c
   | .part _ w => partOffsets w n c
   | _ => []
 
+/-- Whether a step selects slots by offsets below the `len` of the storage
+it steps from: an index, a range, a page or a window part, and not a
+segment or `all`. -/
+def ovLenSlot : StepR Ty → Bool
+  | .index .. | .range .. | .page .. | .part .. => true
+  | _ => false
+
 /-- What `boundsHold` and `shapedAlong` give a step from a selection: a
 subscript below the selection's `len`, a range's end at most it, no segment
-step, and, for a step that selects slots from one place, storage whose `len`
-is at most its capacity. -/
+step, and, for a step that selects slots below the `len` of one place
+(`ovLenSlot`), storage whose `len` is at most its capacity. -/
 def OkO (_tc : TypeCells Ty) (val : Valuation) (st : Store) (o : Option Sel) (s : StepR Ty) : Prop :=
   (match s with
    | .index _ i => ∃ n, ovLen st o = some n ∧ val i < n
    | .range _ _ hi => ∃ n, ovLen st o = some n ∧ val hi ≤ n
    | .segment .. => False
    | _ => True) ∧
-  (s.isSlot = true → ∀ q, o = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c)
+  (ovLenSlot s = true → ∀ q, o = some (.one q) → ∀ n hh c, descriptor st q = some (n, hh, c) → n ≤ c)
 
 /-- The bound `OkO` gives a step at a `len` `n`. -/
 def OkN (val : Valuation) (n : Nat) : StepR Ty → Prop
@@ -1245,21 +1253,25 @@ theorem ov_ovOffs_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : 
   | measure _ => exact List.Pairwise.nil
 
 /-- The offsets a step selects lie below the capacity, where `len` is at most
-it and the step's own bound holds. -/
+it for a step that reads `len` (`ovLenSlot`) and the step's own bound
+holds. -/
 theorem ov_offs_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {n c : Nat} (hnc : n ≤ c) {s : StepR Ty} (hn : OkN val n s) :
+    {n c : Nat} {s : StepR Ty} (hnc' : ovLenSlot s = true → n ≤ c) (hn : OkN val n s) :
     ∀ k ∈ ovOffs tc val n c s, k < c := by
   intro k hk
   cases s with
   | index t i =>
+    have hnc := hnc' rfl
     have h₁ : k = val i := List.mem_singleton.mp hk
     have h₂ : val i < n := hn
     omega
   | range t lo hi =>
+    have hnc := hnc' rfl
     have h₁ := mem_offsets.mp hk
     have h₂ : val hi ≤ n := hn
     omega
   | page t k₀ =>
+    have hnc := hnc' rfl
     have h₁ := mem_offsets.mp hk
     have h₂ := Nat.lt_of_lt_of_le h₁.2 (Nat.min_le_right _ _)
     omega
@@ -1267,6 +1279,7 @@ theorem ov_offs_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     have h₁ := mem_offsets.mp hk
     omega
   | part t w =>
+    have hnc := hnc' rfl
     cases w
     · have := mem_partOffsets_next.mp hk
       omega
@@ -1340,7 +1353,7 @@ theorem ov_nodup_one (hL : LawfulSubscripts tc) {q : Place} {a : StepR Ty} {t : 
   | some d =>
     obtain ⟨n, hh, c⟩ := d
     rw [ov_sel_elems hd ht he hs]
-    have hnc : n ≤ c := hoa.2 (ov_isSlot_of_baseTy ht) q rfl n hh c hd
+    have hnc : ovLenSlot a = true → n ≤ c := fun hb => hoa.2 hb q rfl n hh c hd
     exact ov_slotPlaces_nodup hL hinj q hh c (ov_offs_lt hnc (ov_okN_one hoa hd)) (ov_ovOffs_nodup n c a)
 
 /-- An identical step keeps the elements a selection holds distinct, where
@@ -1462,7 +1475,7 @@ theorem ov_apart_slots (hL : LawfulSubscripts tc) {o : Option Sel} {a b : StepR 
     (hta : a.baseTy? = some t) (htb : b.baseTy? = some t)
     (hga : ∀ t' i, a ≠ .segment t' i) (hgb : ∀ t' i, b ≠ .segment t' i)
     (hinj : (tc.subscript t).injective = true) (hsib : SibsO o) (hnd : NodupO o)
-    (hdisj : ∀ n c, n ≤ c → OkN val n a → OkN val n b →
+    (hdisj : ∀ n c, (ovLenSlot a = true → n ≤ c) → OkN val n a → OkN val n b →
       ∀ k ∈ ovOffs tc val n c a, ∀ k' ∈ ovOffs tc val n c b, k ≠ k') :
     ApartO (ovStep tc val st o a) (ovStep tc val st o b) := by
   have hsa : a.isSlot = true := ov_isSlot_of_baseTy hta
@@ -1480,17 +1493,18 @@ theorem ov_apart_slots (hL : LawfulSubscripts tc) {o : Option Sel} {a b : StepR 
         exact absurd hx ov_mem_none
       | some d =>
         obtain ⟨n, hh, c⟩ := d
-        have hnc : n ≤ c := hoa.2 hsa q rfl n hh c hd
+        have hnc : ovLenSlot a = true → n ≤ c := fun h => hoa.2 h q rfl n hh c hd
+        have hnc' : ovLenSlot b = true → n ≤ c := fun h => hob.2 h q rfl n hh c hd
         have hna := ov_okN_one hoa hd
         have hnb := ov_okN_one hob hd
         rw [ov_one_slot_places hd hta hga] at hx
         rw [ov_one_slot_places hd htb hgb] at hy
-        exact ov_slots_apart_one hL hinj (ov_offs_lt hnc hna) (ov_offs_lt hnc hnb)
+        exact ov_slots_apart_one hL hinj (ov_offs_lt hnc hna) (ov_offs_lt hnc' hnb)
           (hdisj n c hnc hna hnb) x hx y hy
     | elems bs es =>
       obtain ⟨k, hk, hka⟩ := ov_elems_idx hsa hx
       obtain ⟨k', hk', hkb⟩ := ov_elems_idx hsb hy
-      have hne : k ≠ k' := hdisj es.length es.length (Nat.le_refl _) (ov_okN_elems hoa) (ov_okN_elems hob)
+      have hne : k ≠ k' := hdisj es.length es.length (fun _ => Nat.le_refl _) (ov_okN_elems hoa) (ov_okN_elems hob)
         k (hka _ _) k' (hkb _ _)
       exact ov_elems_apart hsib hnd hk hk' hne
 
@@ -1838,7 +1852,7 @@ theorem ov_sep_pp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
     (hnd hed) ?_
   intro n c hnc _ _ k hk k' hk' e
   subst e
-  exact (windowPartsSound n c hnc).1 x y h k hk hk'
+  exact (windowPartsSound n c (hnc rfl)).1 x y h k hk hk'
 
 theorem ov_partIndex_nf {Ty : Type} [DecidableEq Ty] {pr : Query Ty → Bool}
     {base : RPlace Ty} {w : WinPart} {i : Sym} (h : partIndex pr base w i = .separates) :
@@ -2090,7 +2104,7 @@ theorem ov_leLen {i : Sym} {b : RPlace Ty} (h : (Query.leLen i b).holds tc val s
   | some n => exact ⟨n, rfl, by simpa [hl] using h⟩
 
 theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store}
-    {t : Ty} {v : Owned} {q : Place} {n hh c : Nat}
+    {t : Ty} {v : Owned} {q : Place} {n hh c : Nat} (hs : tc.segmented t = false)
     (hw : windowShaped tc t v = true) (hg : st.get? q = some (.owned v))
     (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
   obtain ⟨hl, hc⟩ := ov_desc_words hd
@@ -2102,7 +2116,9 @@ theorem ov_shape_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {st : Store
     simp [Owned.at?, Parts.get?, Layout.len, Layout.cap] at hl hc
     subst hl
     subst hc
-    exact hw.1.1.2
+    have hb := hw.1.1.2
+    simp only [filledEnd, hs, Bool.false_eq_true, ↓reduceIte] at hb
+    exact hb
   · cases hw
 
 theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = true) :
@@ -2115,8 +2131,8 @@ theorem ov_shapedAt {t : Ty} {b : RPlace Ty} (h : shapedAt tc val st act t b = t
   | some hv =>
     cases hv with
     | owned v =>
-      have hw : windowShaped tc t v = true := by simpa [hg] using h
-      exact ov_shape_le hw hg hd
+      have hw : tc.segmented t = false ∧ windowShaped tc t v = true := by simpa [hg] using h
+      exact ov_shape_le hw.1 hw.2 hg hd
     | ref p => simp [hg] at h
     | range b' es => simp [hg] at h
 
@@ -2135,7 +2151,7 @@ theorem ov_stepOk {p : RPlace Ty} (hb : boundsHold tc val st act p = true)
   | index t i => exact ⟨ov_ltLen h₁, fun _ => ov_shapedAt h₂⟩
   | range t lo hi => exact ⟨ov_leLen h₁, fun _ => ov_shapedAt h₂⟩
   | page t k => exact ⟨trivial, fun _ => ov_shapedAt h₂⟩
-  | segAll t => exact ⟨trivial, fun _ => ov_shapedAt h₂⟩
+  | segAll t => exact ⟨trivial, fun e => by cases e⟩
   | part t w => exact ⟨trivial, fun _ => ov_shapedAt h₂⟩
   | segment t i => simp at h₁
   | deref => exact ⟨trivial, fun e => by cases e⟩
