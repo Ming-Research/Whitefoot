@@ -1114,12 +1114,6 @@ def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l
     (ts : List Place) (base : Option Place) : Bool :=
   locSelects tc val st act l ts base && l.boundedAt tc val st act
 
-/-- The reference variables an event binds. -/
-def Ev.boundRefs : Ev Ty → List String
-  | .formRef r _ | .formRange r .. => [r]
-  | .selectRef _ _ bs => bs.map (·.1)
-  | _ => []
-
 /-- The locations of the last of a node's events that binds reference
 variable `x`, in the state just after it. -/
 def boundTargets (c : Ctx Ty) (x : String) : AState Ty → List (Ev Ty) → Option (List (Loc Ty))
@@ -1845,22 +1839,43 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
-/-- The captured symbols the references a state holds valid name in the known
-prefixes of their locations (`StepR.syms`): the symbols whose values a frame's
-agreement with the state reads (`frameAgrees`). -/
-def AState.heldSyms (a : AState Ty) : List Sym :=
-  a.holders.flatMap fun h =>
-    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap StepR.syms
+/-- Whether one of reference variable `g`'s locations selects, under a
+valuation, the reference its binding holds in a store (`locHolds`): what a
+frame's agreement asks of a variable the state holds valid (`frameAgrees`). -/
+def holderSelected (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (g : Holder Ty) : Bool :=
+  match store.root? (.binding act g.name) with
+  | some held =>
+    match held.targets with
+    | some ts => g.targets.any fun l => locHolds tc val store act l ts held.base
+    | none => false
+  | none => false
 
-/-- A step of a run keeps the values of the captured symbols a frame's
-agreement reads: a frame that waits keeps the value of every symbol, and the
-first frame of a strand keeps the value of each symbol that a reference the
-analysis holds valid on entry to its node names (`AState.heldSyms`), against
-the frame of the same activation in the machine the step starts from. A
-captured symbol keeps the value its formation read [REF-1], and a step may
-give a symbol no valid reference names a new value, as one formation of a
-loop's body does in each iteration. It holds where the code gives each
-formation its own symbols. -/
+/-- How the valuation `v'` a frame has after a step relates to the valuation
+`v` the frame of its activation had before it, for the reference variables the
+state `a` on entry to its node holds valid, in the store and activation the
+frame agrees in. A variable of `rebound`, one the loop whose head the node is
+may rebind, names opaque identities the head gives its captured offsets
+[REF-1]: these take in each arrival the values of what the variable holds, so
+`v'` makes one of its locations select what it holds wherever some valuation
+does. Every other variable's locations name captured symbols, each of which
+keeps the value its formation read [REF-1]. -/
+def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) (v v' : Valuation)
+    (store : Store) (act : ActId) : Prop :=
+  ∀ g ∈ a.holders, g.invalid = none →
+    (g.name ∈ rebound → (∃ w, holderSelected tc w store act g = true) → holderSelected tc v' store act g = true) ∧
+    (g.name ∉ rebound → ∀ l ∈ g.targets, ∀ s ∈ l.known.steps, ∀ i ∈ s.syms, v' i = v i)
+
+/-- A step of a run carries the values of the captured symbols a frame's
+agreement reads (`CapturesCarried`), against the frame of the same activation
+in the machine the step starts from: for the first frame of a strand, and for
+a frame that waits after the step and ran before it, as a call leaves its
+caller, with the state on entry to the frame's node; and a frame that waits
+before and after the step keeps the value of every symbol. A captured symbol
+keeps the value its formation read [REF-1], and a step may give a symbol no
+valid reference names a new value, as one formation of a loop's body does in
+each iteration; a loop head's identities take the values of what the
+variables the loop may rebind hold on each arrival (`reboundAt`). It holds
+where the code gives each formation its own symbols. -/
 def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -1868,8 +1883,14 @@ def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
     m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
     (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) → ∀ i ∈ a.heldSyms, val m' g' i = val m g i) ∧
-    (∀ g0 rest, st'.frames = g0 :: rest → g' ∈ rest → val m' g' = val m g)
+      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act) ∧
+    (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
+      ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
+      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act) ∧
+    (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
+      val m' g' = val m g)
 
 /-- The subscript cells are lawful: a cell that says distinct offsets select
 distinct slots (`injective`) does so below a window's length whenever the
@@ -1944,7 +1965,8 @@ takes no parameter (`entryTakesNothing`), every step of a running frame
 realizes the frame's node under the valuation `val` gives the run's captured
 symbols there, every creation carries its type's walk
 (`CreationsWalkTheirType`), each step keeps the values of the captured
-symbols the frames' agreement reads (`CapturesKept`), and the type cells it
+symbols the frames' agreement reads, and gives a loop head's identities the
+values of what the variables it may rebind hold (`CapturesKept`), and the type cells it
 is judged under are lawful (`LawfulCells`). The valuation is given with the
 code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
 part L3 discharges `LawfulCells`. Each is a conjunct here, beside the others

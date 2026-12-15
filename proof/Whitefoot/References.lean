@@ -619,6 +619,96 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
   | _, _ => []
 
+-- spec REF-1 825c18b1275706f1
+-- spec REF-1 a594dfbe717ecef5
+/-- A step as the description of reference variable `g` at loop head `h`
+holds it, `pre` the kinds of the steps before it in a path rooted at `root`:
+each captured value is the header's opaque identity, distinguished by the
+loop, the variable, the path down to the step and the endpoint, in place of
+the symbol the formation that delivered it captured [REF-1]. -/
+def StepR.atHeader (h : Nat) (g : String) (root : SRoot) (pre : List StepTag) : StepR Ty → StepR Ty
+  | .index t _ => .index t (.header h g root (pre ++ [.index]) 0)
+  | .segment t _ => .segment t (.header h g root (pre ++ [.segment]) 0)
+  | .range t _ _ => .range t (.header h g root (pre ++ [.range]) 0) (.header h g root (pre ++ [.range]) 1)
+  | .page t _ => .page t (.header h g root (pre ++ [.page]) 0)
+  | s => s
+
+/-- Steps as a header's description holds them (`StepR.atHeader`), `pre` the
+kinds of the steps before them. -/
+def headerSteps (h : Nat) (g : String) (root : SRoot) : List StepTag → List (StepR Ty) → List (StepR Ty)
+  | _, [] => []
+  | pre, s :: rest => s.atHeader h g root pre :: headerSteps h g root (pre ++ [s.tag]) rest
+
+/-- A place as the description of reference variable `g` at loop head `h`
+holds it: its static path shape with opaque captured offsets. -/
+def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
+  ⟨p.root, headerSteps h g p.root [] p.steps⟩
+
+/-- A location as the description of a reference variable `g` that the loop
+of head `h` may rebind holds it: a static path shape with opaque captured
+offsets, and a cover as the holder's own, at its anchor with the target
+identity `(h, g)` and no suffix [REF-1]. -/
+def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
+  | .path p => .path (p.atHeader h g)
+  | .cover a _ _ => .cover (a.atHeader h g) (h, g) []
+
+/-- A reference variable as loop head `h` takes it from an edge into the head:
+a variable of `rebound`, one a continuing path of the loop may rebind, with its
+locations as the header's description holds them (`Loc.atHeader`), each once,
+and any other as it is [REF-1]. -/
+def Holder.atHeader (h : Nat) (rebound : List String) (x : Holder Ty) : Holder Ty :=
+  if rebound.contains x.name then { x with targets := (x.targets.map (Loc.atHeader h x.name)).eraseDups }
+  else x
+
+theorem Holder.atHeader_name (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.atHeader h rebound).name = x.name := by
+  unfold Holder.atHeader
+  split <;> rfl
+
+theorem Holder.atHeader_invalid (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.atHeader h rebound).invalid = x.invalid := by
+  unfold Holder.atHeader
+  split <;> rfl
+
+/-- A state as loop head `h` takes it from an edge into the head: its
+reference variables as the head takes them (`Holder.atHeader`). -/
+def AState.atHeader (h : Nat) (rebound : List String) (a : AState Ty) : AState Ty :=
+  { a with holders := a.holders.map (Holder.atHeader h rebound) }
+
+/-- The reference variables an event binds. -/
+def Ev.boundRefs : Ev Ty → List String
+  | .formRef r _ | .formRange r .. => [r]
+  | .selectRef _ _ bs => bs.map (·.1)
+  | _ => []
+
+/-- One round of `continuing`: the nodes from the head `h` to the last
+backedge source `last` that are in `acc` or have an edge, a successor or a
+backedge of an inner loop, into a node of `acc`. -/
+def continuingStep (b : Body Ty) (h last : Nat) (acc : List Nat) : List Nat :=
+  (List.range b.nodes.length).filter fun j =>
+    decide (h ≤ j) && decide (j ≤ last) &&
+      (acc.contains j ||
+        match b.nodes[j]? with
+        | some nd => nd.succ.any acc.contains || (nd.back.map acc.contains).getD false
+        | none => false)
+
+/-- The nodes of the loop of head `h` from which one of its backedges is
+reached by edges within the loop: the nodes of its structurally continuing
+body paths. Each round adds the nodes with an edge into one found, and there
+are no more rounds than nodes. -/
+def continuing (b : Body Ty) (h : Nat) : List Nat :=
+  (List.range b.nodes.length).foldl
+    (fun acc _ => continuingStep b h ((backPreds b h).foldl max h) acc) (backPreds b h)
+
+-- spec REF-1 6de942247a5ca78e
+/-- The reference variables a structurally continuing body path of the loop
+of head `h` may rebind: those an event of a node of `continuing` binds. A
+node that is no loop head rebinds none. -/
+def reboundAt (b : Body Ty) (h : Nat) : List String :=
+  if (heads b).contains h then
+    (continuing b h).flatMap fun j => ((b.nodes[j]?).map fun nd => nd.evs.flatMap Ev.boundRefs).getD []
+  else []
+
 /-- A location as a header's description takes it for a root it does not
 hold: a path as it is delivered, and a cover as the holder's own, at its
 anchor with the target identity `tgt` and no suffix [REF-1]. -/
@@ -720,20 +810,24 @@ def summaryAt (extra : List (Nat × List (Holder Ty))) (j : Nat) : List (Holder 
 predecessors' (`joinLive`, `joinEdges`), whose disagreement is LIV-1's
 rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
-for its reference variables the entering edges' descriptions joined with
-what the summary holds of its backedges (`enterHolders`). The entry
-node's state is the entry state, which is what enters a loop whose head it
-is: its reference variables' descriptions are joined with that header's
-summary in the same way. -/
+for its reference variables the entering edges' descriptions, each variable
+the loop may rebind with opaque captured offsets (`Holder.atHeader`,
+`reboundAt`), joined with what the summary holds of its backedges
+(`enterHolders`). The entry node's state is the entry state, which is what
+enters a loop whose head it is: its reference variables' descriptions are
+joined with that header's summary in the same way. -/
 def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) :
     AState Ty × List OwnRejection :=
   if c.node == 0 then
     let s := entryState c.body
-    ({ s with holders := enterHolders c.node s.holders summary }, [])
+    ({ s with holders := enterHolders c.node (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
+                           summary }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
-    let hs := if (heads c.body).contains c.node then enterHolders c.node joined summary else joined
+    let hs := if (heads c.body).contains c.node then
+        enterHolders c.node (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
+      else joined
     ({ live.1 with holders := hs }, live.2)
 
 /-- The state and rejections after the events of one node. -/
@@ -827,12 +921,15 @@ def summaryFuel (b : Body Ty) : Nat :=
   let slots := b.nodes.length * names * roots
   2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
-/-- The contribution of a pass to each head's summary. -/
+/-- The contribution of a pass to each head's summary: what each backedge's
+state delivers, each variable the loop may rebind with opaque captured
+offsets (`AState.atHeader`, `reboundAt`). -/
 def nextSummaries (b : Body Ty) (po : PassOut Ty) (extra : List (Nat × List (Holder Ty))) :=
   (heads b).map fun h =>
     let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
     let old := summaryAt extra h
-    (h, keepHolders old (headerHolders old cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+    (h, keepHolders old (headerHolders old cur h
+      (((backPreds b h).filterMap fun e => (po.outs[e]?).bind id).map (AState.atHeader h (reboundAt b h)))))
 
 /-- Passes until every header's summary settles: the last pass, the settled
 summaries, and whether they settled within `fuel` rounds. A header's summary
