@@ -113,6 +113,51 @@ for its proof to show. The second and third walks repeat the first's steps,
 so one walk with every check would cost less than their sum; the race check
 is the largest part, about 180 ms for each end.
 
+## Measurement 3: the order of the arrivals, and the environment as a variable
+
+Two questions, each with its criterion written before the run. The two files
+are `ArrivalOrderProbe.lean` and `EnvVariableProbe.lean`, in `proof/Fixtures/`
+for the run and in [first-case-walk](first-case-walk/) after it.
+
+**The order of the arrivals.** `Describes` reads the arrivals of an execution
+from the list `Execution` accepts, whose newest machine comes first, and
+`FirstCaseFactsWith` gives it `arrivalsOf`, whose `arrivalSteps` takes the
+head of its list as the start. The fixture of the first case gives
+`arrivalsOf` a list from the start, so it does not pass through this
+connection. Does the list `Describes` gives `arrivalsOf` yield the arrivals of
+the execution?
+
+*Comparison.* One execution of the first case, built newest first by a
+schedule that steps the first strand that can step, with a proof that the
+list satisfies `Execution`; and the same machines from the start. Of each
+list the file reports the number of arrivals, the first three points, the
+edges the loop header's arrivals took, how many of the root context's
+arrivals have the start's store as their entry, and how many of the started
+context's have the store of the machine in which that context first exists.
+
+*Criterion.* The fault holds if the newest-first list differs from the
+other in the first points, in the header's edges or in the entries. It is
+withdrawn if the two agree in all of them. The list from the start must give
+what the fixture's guards give of the picked execution: the entry of `main`
+first, the edges `[some 0, some 1]`, and every entry right.
+
+**The environment as a variable.** `SafeRuns` and `FirstCaseProgress` speak
+of `env.unordered` for every `env`. Can the kernel follow the walk with `env`
+a variable, so that a walk it accepts is one no step of which read the
+environment, and no theorem about such steps is needed?
+
+*Comparison.* The walk of measurement 2 with the stuck, status and order
+checks, under `env.unordered` for a variable `env`, closed by `Eq.refl true`
+that the kernel alone checks; and as a control a Boolean that reads a host
+outcome of `env.unordered`, closed the same way, which the kernel must
+refuse.
+
+*Criterion.* The route is taken if the kernel refuses the control and
+accepts the walk within 60 s, three times measurement 2's 20.5 s for the
+same walk with one check more. Otherwise the part proves the theorem that a
+step whose row is no host call, input or overlap site is the same under
+every environment.
+
 ## Parts that can start on main's definitions
 
 Two parts need no definition that main lacks, and neither reads the other.
