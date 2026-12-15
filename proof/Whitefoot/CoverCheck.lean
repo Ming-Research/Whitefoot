@@ -83,7 +83,7 @@ theorem checkCovers_sound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
       | some p =>
         simp only [hp] at hr
         split at hr
-        · exact ⟨hr, p, hp, by assumption⟩
+        · exact ⟨hr, p, rfl, by assumption⟩
         · simp at hr)
     st.roots _ hroots
   obtain ⟨_, hchoices⟩ := CoverReport.foldl_problems_nil _
