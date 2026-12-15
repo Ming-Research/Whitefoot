@@ -513,7 +513,8 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = som
            rfl
        · rw [goto_id]; exact hid
        · rw [goto_pending]; exact owesNone
-       · exact FramesFrom.goto (.of_eq hfr) _)
+       · refine FramesFrom.goto ?_ _
+         exact .of_eq hfr)
 
 theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m s = .next n es) : R m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
@@ -525,7 +526,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
     exact w.pending h hs ok hid hp rfl
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact w.rows h ok hid (by simp [hp]) hs rfl
+    case run => exact w.rows h ok hid (by simp) hs rfl
     case joining ids cells next =>
       split at ok
       · cases ok
@@ -541,7 +542,7 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
             refine w.set ?_ hs ?_ ?_ ?_
             · exact w.dropAll (w.emit (w.results g hj) (quietExits _ _)) _
             · rw [goto_id]; exact hid
-            · rw [goto_pending]; exact noLife_of_nil (by simp [hp])
+            · rw [goto_pending]; exact noLife_of_nil (by simp)
             · exact FramesFrom.goto (.of_eq rfl) _
           · cases ok
         · cases ok
@@ -551,10 +552,10 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
         cases ok
         refine w.set (w.write (w.emit h (by simp [EvKind.endsLife])) hw) hs ?_ ?_ ?_
         · rw [goto_id]; exact hid
-        · rw [goto_pending]; exact noLife_of_nil (by simp [hp])
+        · rw [goto_pending]; exact noLife_of_nil (by simp)
         · exact FramesFrom.goto (.of_eq rfl) _
       · cases ok
-    case atomic => exact w.atomicSteps h hs ok hid (by simp [hp]) rfl
+    case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl
 
 /-- A step of `s` from `m` ends in a machine `R m` relates to, where `R m m`
 holds and `R` is closed under what the step function composes. -/
