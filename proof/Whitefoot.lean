@@ -119,6 +119,7 @@ import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
 import Whitefoot.WalkTests
+import Whitefoot.OpenOrders
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate

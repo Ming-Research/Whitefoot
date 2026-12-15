@@ -25,7 +25,7 @@ StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
-OpenOrdersAllowEveryStep L1 open
+OpenOrdersAllowEveryStep L1 proved openOrdersAllowEveryStep
 StepsCommute L1 open
 EndIsKept L1 open
 
