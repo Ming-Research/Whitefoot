@@ -1470,11 +1470,11 @@ item 510 hold apart from them.
 ### Several strands, left to item 1211
 
 `Describes`, `SymRun`, `StepStaysCovered` and the statements they share
-keep the meaning they had at `f863927ad`: the merge with main only adds
-that `arrivals` reads an execution's machines from its start
-(`fromStart`). Their general form over executions with several strands,
+keep the meaning they had at `f863927ad`. The merge with main adds only
+main's two acts among those a run takes (below) and the note that
+`arrivals` reads an execution's machines from its start (`fromStart`). Their general form over executions with several strands,
 which item 1175's answer to its question `facts_form` decides, is item
-1211's. The eleven pieces and the composition wait for it, and item 1212
+1211's. The pieces prove statements item 1211 may restate, and item 1212
 may correct shared definitions before them (see "The pieces of the
 proofs"). The first case's walks over both schedules need no such rule:
 `checkCovers` decides each arrival from the machine's store alone, and they
@@ -1731,12 +1731,13 @@ composition joins the implications once every piece has merged. A statement
 proved under another's premise stays `open` in `theorems.txt` until the
 composition, as in part L9.
 
-The pieces start after two items that may still change what they read.
+Two items come before the pieces and may still change what they read.
 Item 1212 reproduces and corrects the three findings of "Three findings
-left to item 1212" and may change shared definitions to do so. Item 1211
-gives `Describes`, `SymRun`, `StepStaysCovered` and the statements they
-share their form over several strands. Items 894 to 904 and the
-composition, item 893, wait for item 1211, which waits for item 1212.
+left to item 1212" and may change shared definitions to do so. Item 1211,
+after it, gives `Describes`, `SymRun`, `StepStaysCovered` and the
+statements they share their form over several strands. The owner's order
+of 12-15 puts item 1212 first and item 1211 after it; items 894 to 904 and
+the composition, item 893, wait for item 1211.
 
 **A fault in a shared statement or definition.** A piece that finds a
 statement or a definition of part L8 wrong commits the counterexample to
