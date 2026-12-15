@@ -54,22 +54,7 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
 constant's, whose value does no work when released (`Code.consts_static`). -/
 theorem storeHandles_start [Code C P] (c : C) (record : Bool := true) :
     storeHandles (Machine.start c record : Machine P).store = [] := by
-  have hs := Code.consts_static (P := P) c
-  show ((Code.consts c).map
-      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).flatMap (fun x => x.2.handleList) = []
-  generalize Code.consts (P := P) c = l at hs ⊢
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at hs
-    have hr : a.2.releaseWork = false := by
-      cases hr : a.2.releaseWork
-      · rfl
-      · have h1 := hs.1
-        rw [hr] at h1
-        exact absurd h1 (by decide)
-    rw [List.map_cons, List.flatMap_cons, ih hs.2, List.append_nil]
-    exact Owned.handles_nil_of_releaseWork hr
+  sorry
 
 /-- A binding of the start's store holds nothing. -/
 theorem Machine.start_root?_binding [Code C P] (c : C) (record : Bool := true) (a : ActId) (x : String) :

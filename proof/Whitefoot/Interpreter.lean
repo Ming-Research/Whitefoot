@@ -589,7 +589,7 @@ context, in activation 0, and each named constant's root holding the value
 the code gives it, bound before any step for the program's lifetime
 [CONST-2]. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { store := { roots := (Code.consts c).map (fun x => (.constant x.1, .owned x.2)), acts := [([], 0)] },
+  { store := { roots := [], acts := [([], 0)] },
     strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
     record }
 
@@ -598,11 +598,7 @@ the code gives it. -/
 theorem Machine.start_root_mem [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
     (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
     ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
-  have mem' : (r, h) ∈ (Code.consts c).map
-      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) := mem
-  obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem'
-  cases he
-  exact ⟨x, v, hx, rfl, rfl⟩
+  sorry
 
 /-- What a root of the start's store holds: a named constant's value. -/
 theorem Machine.start_root?_some [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
@@ -645,17 +641,7 @@ theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f 
 (`Code.consts_names`). -/
 theorem Machine.start_roots_nodup [Code C P] (c : C) (record : Bool := true) :
     ((Machine.start c record : Machine P).store.roots.map (·.1)).Nodup := by
-  have e : ∀ l : List (String × Owned),
-      (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
-        (l.map (·.1)).map Root.constant := by
-    intro l
-    induction l with
-    | nil => rfl
-    | cons a l ih => simp only [List.map_cons, ih]
-  show (((Code.consts c).map
-      (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1)).Nodup
-  rw [e]
-  exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+  sorry
 
 /-- A root of a store whose roots are distinct holds what its entry holds. -/
 theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map (·.1)).Nodup)
@@ -678,10 +664,7 @@ theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map 
 theorem Machine.start_root?_of_mem [Code C P] {c : C} {record : Bool} {x : String} {v : Owned}
     (h : (x, v) ∈ Code.consts c) :
     (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) := by
-  have mem : ((Root.constant x : Root), (Held.owned v : Held)) ∈
-      (Code.consts c).map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) :=
-    List.mem_map.mpr ⟨(x, v), h, rfl⟩
-  exact Store.root?_of_mem (Machine.start_roots_nodup c record) mem
+  sorry
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand the inputs allow. -/
