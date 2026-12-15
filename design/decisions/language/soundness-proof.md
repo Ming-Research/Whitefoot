@@ -49,6 +49,9 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
+
+### decision l8-has-eleven-parallel-proofs-and-a-separate-composition
+After one item supplies L8's shared corrections, lemmas and interfaces, eleven proof items run in parallel and a separate item composes their proofs once all eleven have merged.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
