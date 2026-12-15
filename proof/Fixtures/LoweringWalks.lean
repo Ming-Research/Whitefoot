@@ -167,6 +167,7 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
           | exact .outside _
     | exact fin_leavesRow _ _ fun _ =>
         .finish _ (by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩)
+    | exact fin_leavesRow _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
         .read _ _ fun _ => .finish _ (by intro _ _ _ _ _ h; cases h)
     | exact fin_evRow (.finish _ (by intro _ _ _ _ _ h; cases h))

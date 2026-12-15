@@ -379,8 +379,11 @@ theorem ordinary {c : Ctx Ty} {input : AState Ty} {node : Node Ty}
   cases he : node.evs.any Ev.isTransfer with
   | false => rfl
   | true =>
+    have alone : node.evs.any Ev.standsAlone = true := by
+      obtain ⟨e, hm, hi⟩ := List.any_eq_true.mp he
+      exact List.any_eq_true.mpr ⟨e, hm, by cases e <;> first | rfl | cases hi⟩
     have h := hf.1.1.2
-    simp [he] at h
+    simp [alone] at h
     obtain ⟨e, eq⟩ := List.length_eq_one_iff.mp h
     simp [eq] at hl
     subst e
@@ -402,7 +405,7 @@ theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P
 /-- Agreement just after the creation's writes still uses the point and
 valuation before the step. Carry it along the edge and transport both parts
 of the stack to the reached machine. -/
-theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P}
+theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P} (hseq : R.prog.sequential = true)
     {f : Frame P} {callers : List (Frame P)} {store : Store} {es : List RowEvent}
     {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     {fn j k : Nat} {b : Body Ty} {node : Node Ty} {out : AState Ty}
@@ -413,7 +416,7 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P}
     (he : k ∈ node.succ ∨ node.back = some k) (ho : R.outAt fn j = some out)
     (top : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames) b f.act [] [] out = true)
     (rest : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) : R.AllAgree m' := by
-  obtain ⟨_, record, here, only⟩ := create_after fromStep hp hm hfr res
+  obtain ⟨_, record, here, only⟩ := create_after hseq fromStep hp hm hfr res
   obtain ⟨reached, agree, hs, step, _⟩ := fromStep
   obtain ⟨real, _, reach, _⟩ := reached
   refine ⟨record.trans agree.1, ?_⟩
@@ -733,7 +736,8 @@ theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P
     simpa only [m₁, Machine.emit, h.record, ↓reduceIte, Absent] using h₁
   exact (origins _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
 
-theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog
+theorem safe_reached {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog
     R.nodeOf R.val) (origins : ∀ x, Safe x → OriginsAt R x)
     (reach : Reaches R.code R.env (Machine.start R.code) m) :
     Safe m := by
@@ -763,7 +767,7 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
     rw [hp] at hj
     exact h.pending (st := {st with steps := st.steps + 1, pending := rest}) hw hj hs
   | nil =>
-    obtain ⟨st', one, mode, _⟩ := reached_shape real path
+    obtain ⟨st', one, mode, _⟩ := reached_shape hseq real path
     have eq := RunShape.strand_eq one hst
     subst st'
     rw [stepStrand_row hend hst comp exh hp mode] at hs
@@ -782,16 +786,17 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
         simp only [hf, run] at hs
         obtain ⟨after, passed⟩ := h.row (R := R) (origins x h) hr hw run
         exact after.control (st := {st with steps := st.steps + 1, frames := f :: fs})
-          hw hp (stepRealizes_realizable rz) passed hs
+          hw hp (stepRealizes_realizable hseq rz) passed hs
 
 /-- The table bound is needed only at the pre-step machine. The row
 changes the store and appends its records before the object is installed. -/
-theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (origins : Origins R)
+theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+    (origins : Origins R)
     {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent} {ctl : Control P}
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) :
     Tracked (f.origin, (m.counts f.origin).creations) store (m.afterRow s store es).trace := by
-  have h := safe_reached (R := R) real (fun x _ => origins x) run.1
+  have h := safe_reached (R := R) hseq real (fun x _ => origins x) run.1
   have hw := (h.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
   let o : ObjId := (f.origin, (m.counts f.origin).creations)
   have absent : Absent o m := fun ob hmem =>
@@ -1029,7 +1034,7 @@ theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
 
 /-- A resolved path can select different slots after a descriptor write.
 Its steps keep the root, and a parameter root keeps its entry target. -/
-theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Resolved l)
+theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Joins.Resolved l)
     (hr : OffState l.known.root)
     (hl : locHolds tc val (formationStore u v act l.known.root) act l ts base = true) :
     Away o ts base := by
@@ -1095,7 +1100,7 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
         unfold argLocHolds at ok
         obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
         have hd := (Bool.and_eq_true_iff.mp path).1
-        have resolved : Resolved l := by
+        have resolved : Joins.Resolved l := by
           intro step hs eq
           subst step
           simp [RPlace.hasDeref] at hd
@@ -1262,10 +1267,10 @@ theorem origins_at {R : Realized C P Ty}
 
 /-- References in row events and in parameter bindings originate in a
 typed formation, a call argument or a value already read from the store. -/
-theorem origins {R : Realized C P Ty}
+theorem origins {R : Realized C P Ty} (hseq : R.prog.sequential = true)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
   intro m s st f store es ctl run
-  have safe := safe_reached (R := R) real (origins_at (R := R) real) run.1
+  have safe := safe_reached (R := R) hseq real (origins_at (R := R) real) run.1
   exact origins_at (R := R) real m safe s st f store es ctl run
 
 /-! ## Static effect of the handle write -/
@@ -1307,7 +1312,7 @@ theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
 
 /-- A cover of this binding could include proper descendants. Every
 nonempty resolved path into it already has positive depth. -/
-theorem survives {l : Loc Ty} (hr : Resolved l) (hn : l.known.root = .binding name)
+theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .binding name)
     (hs : mayProperPrefix c.tc c.proves (.path (wholeOf name)) l = false) :
     l = .path (wholeOf name) := by
   cases l with
@@ -1360,7 +1365,7 @@ structure Destination (tc : TypeCells Ty) (rootTy : Root → Option Ty) (b : Bod
   user : machineName name = false
   live : name ∈ out.live
   paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
-    Resolved l ∧ OffState l.known.root ∧ (l.known.root = .binding name → l = .path (wholeOf name))
+    Joins.Resolved l ∧ OffState l.known.root ∧ (l.known.root = .binding name → l = .path (wholeOf name))
 
 theorem share_output {src : Src Ty} {stateTy : Ty}
     (check : Checked c evs) (hg : Joins.Good OffState input)
@@ -1649,7 +1654,7 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
   | none => rfl
   | some step => cases step <;> simp only [Query.holds, len]
 
-theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
+theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.root)
     (he : l.known.root = .binding name → l = .path (wholeOf name))
     (hl : locHolds tc val u act l ts base = true) :
     locHolds tc val v act l ts base = true ∧ Protected o act name ts base := by
@@ -1990,7 +1995,8 @@ end Installed
 
 /-- Read the two writes and their records from the creation that committed.
 The reachability argument applies to the pre-step machine. -/
-theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} {st : Strand P}
+theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+    {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {es : List RowEvent}
     {w : Owned → List ObjId} {x : Owned} {n : P}
     (hf : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
@@ -2004,12 +2010,13 @@ theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} {st : Stra
   have hp := run.2.2.2.1
   have hm := run.2.2.2.2.1
   have real := hf.1.1
-  have tracked := at_creation wf (origins (R := R) real) real run res
-  have put := (create_after hf hp hm hfr res).1
+  have tracked := at_creation wf hseq (origins (R := R) hseq real) real run res
+  have put := (create_after hseq hf hp hm hfr res).1
   rw [Place.binding, Store.put_root] at put
   refine ⟨⟨⟨x, (Option.some.inj put).symm⟩, tracked, outside, user⟩, ?_⟩
   obtain ⟨mc, _, hmc, he⟩ := create_machine hf hp hm hfr res
-  have noRedirect : st.redirect = [] := (stepFrom_reaches hf).2 st (by rw [(stepFrom_strands hf).1]; simp)
+  have noRedirect : st.redirect = [] :=
+    (stepFrom_reaches hseq hf).2 st (by rw [(stepFrom_strands hseq hf).1]; simp)
   rw [Strand.reached_nil noRedirect, Machine.afterRow_counts] at hmc
   have recOn := (Machine.afterRow_record m s store es).trans hf.2.1.1
   have trace : m'.trace = mc.trace := by rw [he]; rfl
@@ -2018,12 +2025,21 @@ theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} {st : Stra
 end Creation
 
 open Creation in
-/-- A shared creation keeps the running frame after both writes. The row
-and the waiting frames enter through their own obligations, and the bound
-on object identities through the reachable machine's well-formedness. -/
-theorem createStepAgrees_of_obligations (row : RowEventsAgreeShared) (suspended : SuspendedFramesAgree)
-    (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed) : CreateStepAgrees := by
-  intro C P Ty _ _ R m m' s st f callers store es w x d n hf hp hm hfr res
+/-- `CreateStepAgrees` for one program that starts and joins no strand: a
+shared creation keeps the running frame after both writes. The row and the
+waiting frames enter through their own obligations, and the bound on object
+identities through the reachable machine's well-formedness. The run's one
+strand (`reached_shape`) is what the proof reads, so of a program that
+starts or joins a strand the statement stays open. -/
+theorem createStepAgrees_of_obligations
+    (row : RowEventsAgreeShared) (suspended : SuspendedFramesAgree)
+    (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (store : Store) (es : List RowEvent) (w : Owned → List ObjId) (x : Owned) (d : Place) (n : P) :
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store es (.create .shared w x d n) → R.AllAgree m' := by
+  intro hf hp hm hfr res
   have real := hf.1.1
   obtain ⟨_, _, hss⟩ := stepBy_next hf.2.2.2.1
   have hend := (stepStrand_next_shape hss).1
@@ -2064,8 +2080,8 @@ theorem createStepAgrees_of_obligations (row : RowEventsAgreeShared) (suspended 
   have outside : passedRefsOutside store f.act = true := by
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at after
     exact after.1.2.2.1
-  obtain ⟨install, trace⟩ := installed_at wf hf run hfr res dest.user outside
-  refine finish hf hp hm hfr res point hb hn next edge out ?_ kept
+  obtain ⟨install, trace⟩ := installed_at wf hseq hf run hfr res dest.user outside
+  refine finish hseq hf hp hm hfr res point hb hn next edge out ?_ kept
   rw [trace]
   exact install.agrees dest after _ _
 
