@@ -1,6 +1,6 @@
 fn wait_until_set(cell: Shared<u64>) -> result: unit pure waits {
   doc "Waits for the starter to set the cell before completing.";
-  atomic value = &cell when value^ != 3_u64 {
+  atomic value = &cell when value^ != 0_u64 {
     set value^ = 2_u64;
   }
   return unit;
