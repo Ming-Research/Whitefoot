@@ -5,11 +5,12 @@ import Whitefoot.Typing
 /-!
 # The first concurrent case's symbolic code
 
-Part L8's symbolic code of the first case's source (`firstCaseSym`), the code
-`FirstCaseFactsWith` (`FirstCase.lean`) is stated of, in a setting whose types
-are part L3's modes and types (`MT`). What the parts that type and judge a
-source give stands here for the first case, each read from its derivation
-tree:
+Part L8's symbolic code of the first case's source (`firstCaseSym`), in a
+setting whose types are part L3's modes and types (`MT`). What the parts that
+type and judge a source give stands here for the first case and its division
+variants (`FirstCaseDivision.lean`), each read from the derivation tree of
+the source it is given (`stateParamsOf`), so that every one of them gets its
+symbolic code by the same rules:
 
 * typing (L3): a parameter's and a result's declared type; a literal's
   suffix type; a binding's type, its initializer's: an object a prelude
@@ -21,7 +22,7 @@ tree:
   atomic statement's binding a reference to the state its handle names;
 * the declared functions a call names (L6, L13): the source's functions and
   the host function `std::process::exit_status`, as appendix B declares it
-  [HOST-1]; none of the first case's declarations writes a contract clause, so
+  [HOST-1]; none of these sources' declarations writes a contract clause, so
   each contract is empty and no relation is read (L7);
 * the operation table's rows (L5): `firstCaseParams.operation`'s values, the
   comparison and truth rows by their names, and the exact `+`;
@@ -161,14 +162,14 @@ def firstCaseTypeAmong (kids : List Tree) : Option Ty :=
     let n := if k.prod == "rtype" then (k.kids.find? (·.prod == "type")).getD k else k
     firstCaseTyOf (n.tokens.map (·.text))
 
-/-- The declaration node of a function of the first case. -/
-def firstCaseDecl (name : String) : Option Tree :=
-  firstCaseSource.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
+/-- The declaration node of a function of a source. -/
+def firstCaseDecl (src : Source) (name : String) : Option Tree :=
+  src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
 
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
-def firstCaseParamTys (name : String) : List (String × MT × Bool) :=
-  match (firstCaseDecl name).bind fun (d : Tree) => d.kids.find? (·.prod == "param_list") with
+def firstCaseParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
+  match (firstCaseDecl src name).bind fun (d : Tree) => d.kids.find? (·.prod == "param_list") with
   | some pl =>
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
@@ -179,8 +180,8 @@ def firstCaseParamTys (name : String) : List (String × MT × Bool) :=
   | none => []
 
 /-- A function's result: its binder and type. -/
-def firstCaseResult (name : String) : Option (String × Ty) :=
-  (firstCaseDecl name).bind fun d =>
+def firstCaseResult (src : Source) (name : String) : Option (String × Ty) :=
+  (firstCaseDecl src name).bind fun d =>
     ((d.kids.filter (·.prod == "result_binding")).filterMap fun r =>
       match r.kids with
       | .leaf x :: rest => (firstCaseTypeAmong rest).map (x.text, ·)
@@ -192,16 +193,17 @@ def firstCaseLitTy : Owned → Option MT
   | .unit => some (MT.owned .unit)
   | _ => none
 
-/-- The functions a call of the first case may name, each by the name its
-callee resolves to: the source's functions, and `std::process::exit_status`,
+/-- The functions a call of a source may name, each by the name its callee
+resolves to: the source's functions, and `std::process::exit_status`,
 `fn exit_status(code: u8) -> result: ExitStatus pure` in appendix B
-[HOST-1]. No declaration of the first case writes a contract clause. -/
-def firstCaseDeclared (name : String) : Option (DeclaredFn firstCaseStateSetting) :=
+[HOST-1]. No declaration of the first case or its variants writes a
+contract clause. -/
+def firstCaseDeclared (src : Source) (name : String) : Option (DeclaredFn firstCaseStateSetting) :=
   if name == "std::process::exit_status" then
     some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
            resultTy := MT.owned exitStatusTy }
   else
-    match firstCaseSource.fn? name, firstCaseResult name with
+    match src.fn? name, firstCaseResult src name with
     | some f, some (r, t) =>
       some { params := f.params, contract := { params := f.params, result := r, requires := [], ensures := [] },
              resultTy := MT.owned t }
@@ -236,22 +238,23 @@ def firstCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   | [p] => firstCasePlaceTy env p
   | _ => none
 
-/-- The type of an expression, given the bindings in scope by source name. -/
-def firstCaseExprTyIn (env : List (String × MT)) (e : Tree) : Option MT :=
+/-- The type of an expression of a source, given the bindings in scope by
+source name; calls resolve under the rows' parameters `prm`. -/
+def firstCaseExprTyIn (prm : Params) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else firstCaseAtomTy env a
   | [.node "atom" ak] => firstCaseAtomTy env (.node "atom" ak)
   | [.node "truth_apply" _] => some (MT.owned Ty.bool)
   | [.node "call" ck] =>
-    match resolveCall firstCaseParams firstCaseSource (.node "call" ck) with
-    | .function g => (firstCaseResult g).map fun (_, t) => MT.owned t
+    match resolveCall prm src (.node "call" ck) with
+    | .function g => (firstCaseResult src g).map fun (_, t) => MT.owned t
     | .object _ =>
       match callTargs ck with
       | [t] => (firstCaseTyOf [t]).map fun u => MT.owned (Ty.prelude "Shared" [u])
       | _ => none
     | .operation row =>
-      match firstCaseDeclared row with
+      match firstCaseDeclared src row with
       | some d => some d.resultTy
       | none =>
         match (callArgs ck).mapM (fun (_, a) => (firstCaseAtomTy env a).bind MT.ownedTy?),
@@ -276,8 +279,8 @@ def firstCaseRefOf : MT → Option MT
 then, statement by statement, each `let`'s initializer's type, a counted
 loop's binder and captures the lower endpoint's, and an atomic statement's
 binding a reference to its handle's state. -/
-def firstCaseBindings (f : SourceFn) : List (String × MT) :=
-  let params := (firstCaseParamTys f.name).map fun (x, t, _) => (x, t)
+def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (String × MT) :=
+  let params := (firstCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
@@ -287,7 +290,7 @@ def firstCaseBindings (f : SourceFn) : List (String × MT) :=
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
-          match firstCaseExprTyIn env e with
+          match firstCaseExprTyIn prm src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
@@ -310,21 +313,22 @@ def firstCaseBindings (f : SourceFn) : List (String × MT) :=
       else acc
     | none => acc
 
-/-- The type of an expression at a position of a function. -/
-def firstCaseExprTy (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
-  let tys := firstCaseBindings f
-  firstCaseExprTyIn ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
+/-- The type of an expression at a position of a function of a source. -/
+def firstCaseExprTy (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+  let tys := firstCaseBindings prm src f
+  firstCaseExprTyIn prm src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
-/-- What the first case's symbolic code reads of typing and of its
-declarations. -/
-def firstCaseStateParams : SourceStateParams firstCaseStateSetting where
-  entry f := some { fn := f.name, params := firstCaseParamTys f.name,
-                    contract := { params := f.params, result := ((firstCaseResult f.name).map Prod.fst).getD "",
+/-- What the symbolic code of a source of the first case's kind reads of
+typing and of its declarations, its calls resolving under the rows'
+parameters `prm`: the first case's and each of its division variants'. -/
+def stateParamsOf (prm : Params) (src : Source) : SourceStateParams firstCaseStateSetting where
+  entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
+                    contract := { params := f.params, result := ((firstCaseResult src f.name).map Prod.fst).getD "",
                                   requires := [], ensures := [] },
                     ctx := {} }
-  declared := firstCaseDeclared
+  declared := firstCaseDeclared src
   litTy := firstCaseLitTy
-  exprTy := firstCaseExprTy
+  exprTy := firstCaseExprTy prm src
   refOf := firstCaseRefOf
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
@@ -333,6 +337,6 @@ def firstCaseStateParams : SourceStateParams firstCaseStateSetting where
 /-- The first case's symbolic code: part L8's code of its source under the
 rows' parameters. -/
 def firstCaseSym : SrcCode firstCaseStateSetting :=
-  srcCode firstCaseParams firstCaseStateParams firstCaseSource
+  srcCode firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseSource
 
 end Kernel

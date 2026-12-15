@@ -1,5 +1,6 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
+import Whitefoot.FactsWalk
 
 /-!
 # The first concurrent case's states at its arrivals
@@ -8,15 +9,19 @@ import Whitefoot.RootPlaces
 `firstCaseSym`. These guards run two executions of the case on the machine,
 the one `run` picks, the first schedule of `FirstCaseReachable`, and one
 that passes the second, and decide STATE-1 at every arrival `arrivalsOf`
-reads from each execution's start, with the machine's stores as the oracle:
-at each arrival the activation's witness is what the edge it took gives
-(`SrcCode.arrive`), each value of its own and each version with no cases
-read from the store at the place of the root that holds it, the parameters'
-versions at entry from the activation's entry store, and each root reached
-through a reference placed by `arrivalsOf` where the reference its binding
-holds points (`placesAt` under `referentBinding`). Every
-arrival's point has a state and is reached over an edge of the code from the
-activation's last point, and `checkCovers` finds no problem.
+reads from each execution's start, with the machine's stores as the oracle,
+by the step of the kernel's facts walk (`factsStep`,
+`Whitefoot/FactsWalk.lean`) folded along each execution (`walkCovers`): at
+each arrival the activation's witness is what the edge it took gives
+(`SrcCode.arrive`, `witnessOver`), each value of its own and each version
+with no cases read from the store at the place of the root that holds it,
+the parameters' versions at entry from the activation's entry store, and
+each root reached through a reference placed where the reference its binding
+holds points (`placesAt` under `referentBinding`). Every arrival's point has
+a state and is reached over an edge of the code from the activation's last
+point, and `checkCovers` finds no problem; at every machine every ready
+strand, arrived there or not, meets its state. The last guards compare the
+fold with the per-arrival loop it replaced (`walkCoversOld`).
 
 Six controls change one rule of the code each and find the problem it
 causes: without the scope end of the atomic statement's state, main's state
@@ -63,42 +68,10 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !((secondMachines.zip secondMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m')
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
 
-/-- One activation's witness: the point it last arrived at, and the content
-of each version with no cases and of each value of its own the edges it took
-gave. -/
-structure Wit where
-  last : SourcePt
-  base : List (String × Owned) := []
-  own : List (String × Held) := []
-
-/-- The witness after an edge: each value of its own and each version with
-no cases it makes, by the node's kind in the state it reaches, holds what
-the store holds at its root's place, none where it holds nothing. -/
-def witnessOver (st : State σ1) (w : Wit) (x : Arrive) (place : String → Option Place) (store : Store) : Wit :=
-  x.owns.foldl (fun (w : Wit) (nr : String × String) =>
-    let (n, r) := nr
-    let held := (place r).bind store.get?
-    let isBase := match st.node? n with
-      | some ⟨_, .ver .base, _⟩ => true
-      | _ => false
-    let bases := w.base.filter fun (p : String × Owned) => p.1 != n
-    let owns := w.own.filter fun (p : String × Held) => p.1 != n
-    if isBase then
-      let base := match held with
-        | some (.owned o) => (n, o) :: bases
-        | _ => bases
-      { w with base }
-    else
-      let own := match held with
-        | some h => (n, h) :: owns
-        | none => owns
-      { w with own }) w
-
-/-- STATE-1 decided at every arrival of an execution under the witness its
-run gives: each problem, with the point where it arose. The machines `ms`
-are the execution's from its start, and `referent` names the binding that holds
-the reference a root stands for (`placesAt`), the library's by default. -/
-def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+/-- The first case's per-arrival loop that `walkCovers` replaces, kept to
+compare the two: STATE-1 decided at every arrival of an execution under the
+witness its run gives, each problem with the point where it arose. -/
+def walkCoversOld (c : SrcCode σ1) (ms : List (Machine SourcePt))
     (referent : String → Option String := referentBinding) : List String :=
   let states := statesOf c firstCaseDerives
   let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
@@ -130,6 +103,29 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
       ((act, { w with last := dst }) :: others, problems ++ found ++ r.problems.map (s!"{here}: " ++ ·)))
     ([], [])).2
 
+/-- What the facts walk reads of the first case under a symbolic code `c`,
+`referent` naming the binding that holds the reference a root stands for
+(`placesAt`), the library's by default. -/
+def factsOf (c : SrcCode σ1) (referent : String → Option String := referentBinding) : FactsSpec σ1 :=
+  { src := firstCaseSource, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent }
+
+/-- A problem of the facts walk as the fixtures and the state monitor's
+comparison read it: its point, then what failed. -/
+def problemText (p : FactsProblem) : String :=
+  s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+
+/-- STATE-1 decided at every arrival of an execution, by the facts walk's
+step (`factsStep`, `Whitefoot/FactsWalk.lean`) folded along it: each problem
+found where a strand arrived, with the point where it arose. The machines
+`ms` are the execution's from its start. -/
+def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
+    (referent : String → Option String := referentBinding) : List String :=
+  match ms with
+  | [] => []
+  | m :: rest =>
+    ((rest.foldl (factsStep (factsOf c referent)) (factsStart (factsOf c referent) m)).problems.filter
+      (·.arrived)).map problemText
+
 -- Every arrival of both executions has a state, is reached over an edge of
 -- the code, and meets its state.
 #eval show IO Unit from do
@@ -137,6 +133,15 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
   unless bad.isEmpty do throw (IO.userError ("first case's states: " ++ " | ".intercalate bad))
 
 #guard walkCovers firstCaseSym firstMachines == [] && walkCovers firstCaseSym secondMachines == []
+
+-- At every machine of both executions every ready strand, arrived there or
+-- not, meets its state, as the kernel's facts walk checks of every
+-- execution.
+#guard [firstMachines, secondMachines].all fun ms =>
+  match ms with
+  | [] => false
+  | m :: rest =>
+    (rest.foldl (factsStep (factsOf firstCaseSym)) (factsStart (factsOf firstCaseSym) m)).problems.isEmpty
 
 /-! ## Controls -/
 
@@ -178,7 +183,8 @@ def binderSwapped : SrcCode σ1 :=
 /-- The first case's code with no edge into an atomic statement's block: no
 object's state is known. -/
 def noAtomic : SrcCode σ1 :=
-  srcCode firstCaseParams { firstCaseStateParams with stateOf := fun _ => none } firstCaseSource
+  srcCode firstCaseParams { stateParamsOf firstCaseParams firstCaseSource with stateOf := fun _ => none }
+    firstCaseSource
 
 /-- The first case's code with no moved argument consumed. -/
 def notConsumed : SrcCode σ1 :=
@@ -344,7 +350,8 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
   | none => false
 
 #guard exitStatusOwn firstCaseSym
-#guard !exitStatusOwn (srcCode firstCaseParams { firstCaseStateParams with declared := fun _ => none } firstCaseSource)
+#guard !exitStatusOwn (srcCode firstCaseParams
+  { stateParamsOf firstCaseParams firstCaseSource with declared := fun _ => none } firstCaseSource)
 
 /-- The first case's text with the started context's guard a call of
 `std::process::exit_status`, a function a declaration names that the rows
@@ -358,7 +365,8 @@ def declaredGuardText : String :=
 /-- The edges of `wait_until_set`'s atomic statement in a source. -/
 def childAtomicEdges (src : Source) : List (SymEdge σ1) :=
   match src.fn? "wait_until_set" with
-  | some f => symEdgesOf firstCaseParams firstCaseStateParams src f (sp "wait_until_set" [0])
+  | some f =>
+    symEdgesOf firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) src f (sp "wait_until_set" [0])
   | none => []
 
 -- The first case's atomic statement has its edge into the block. With a
@@ -382,8 +390,22 @@ def childSource : Source :=
 
 -- The kernel evaluates the started context's code and finds a branch's fact
 -- in the state at its block's entry.
-example : ((stateAt (srcCode firstCaseParams firstCaseStateParams childSource) firstCaseDerives
+example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) childSource)
+    firstCaseDerives
     (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) = some true := by
   decide +kernel
+
+/-! ## The facts walk's step against the per-arrival loop -/
+
+-- Folded along an execution, the facts walk's step finds at its arrivals
+-- what the per-arrival loop found, in its order: on both executions, on the
+-- first case's code and on each wrong one, and with roots placed by their
+-- binding alone.
+#guard [firstCaseSym, noLeave, guardInverted, binderSwapped, noAtomic, notConsumed, boundAtStart,
+    noGuardBranch, noUpdateWrite].all fun c =>
+  [firstMachines, secondMachines].all fun ms => walkCovers c ms == walkCoversOld c ms
+#guard walkCovers firstCaseSym firstMachines (fun _ => none) ==
+  walkCoversOld firstCaseSym firstMachines (fun _ => none)
+#guard !(walkCovers firstCaseSym firstMachines (fun _ => none)).isEmpty
 
 end FirstCaseStates

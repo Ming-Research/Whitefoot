@@ -460,19 +460,73 @@ The fourth part is this item's, and nothing it reads is still to merge:
 - the composition, `FirstCaseWhole`.
 
 Before the whole walk, the cover checks along one path are timed, as
-measurement 4 of this record, whose question and criterion are written here
-before it runs. The criterion is the proof stages' budgets, not a line of
-its own: the cost per machine times the machines of both walks, added to
-the proof-build and proof-build-cached times of the latest run on main,
-stays within each class's row of `.github/time-budgets.txt`, and the stage
-within its memory limit; otherwise the check is made at arrivals only and
-carried to later machines by the frame lemma.
+measurement 4 below.
+
+## Fifth batch: the division's parses and the divisor the row reads
+
+What the fourth part had grown to was split once more (the owner chose it
+in `split_rest`): two parts that read main only became items of their own,
+and both have merged.
+
+- **The division variants' bytes derive their trees** (#1256):
+  `GuardedDivisionParses` and `UnguardedDivisionParses` in
+  `FirstCaseDivision.lean`, proved in `FirstCaseProof/Division.lean` by the
+  refused case's route. The division's judgments are then of a source.
+- **The divisor the row reads** (#1257): `InfixReadsReferent` and
+  `StepStuckAtDomain` (`ReferentOperand.lean`): at a ready strand whose
+  next row is an infix over two atoms, the second a place `x^`, the row
+  applies the operation to `rootHeld` of the referent root, and a step
+  stopped by the operation's Domain is stopped at that value; and
+  `DivisionStuckOnlyAtZero` (`OpProof/DomainFailure.lean`): `u64`'s `/`
+  fails its Domain only where the divisor is 0.
+
+This item joins them: the guarded variant's state at the division gives
+the divisor its guard fact through cover, and #1257's theorems carry that
+to the machine's step.
+
+## Measurement 4: what the facts walk costs
+
+**Question.** Can the proof check carry a facts walk of the first case and
+one of the guarded division variant, which check every ready strand's cover
+at every machine (`factsWalk`, `FactsWalk.lean`), within the proof stages'
+time budgets and memory limit?
+
+**Comparison.** `FactsProbe.lean`, in `proof/Fixtures/` for its run and
+kept beside this record once its numbers are in, follows one execution of
+the first case, each step taken by the first strand that has one, by
+`decide +kernel` three times, and reads the clock and the Lean process's
+peak resident memory (`VmHWM`) between them:
+
+1. the steps alone (`K1`);
+2. the states of the first case's symbolic code alone, `statesOf`, which a
+   walk computes once (`K2`);
+3. the facts walk's carry along the same steps (`factsStart`, `factsStep`),
+   which decides cover at every ready strand of every machine (`K3`).
+
+With `N` the machines of that execution, one walk of the 2595 machines of
+measurement 2 is projected to take `W = K2 + 2595 × (K3 − K2) / N`, and the
+two walks `2W`. Main's figures are those of the latest `proof.yml` run on
+main before the probe: its `proof-build` and `proof-build-cached` stage
+times and the runner's CPU class.
+
+**Criterion, written before the run.** The whole walks are taken if main's
+`proof-build` time plus `2W` is within that class's row of
+`.github/time-budgets.txt` for `proof-build`, main's `proof-build-cached`
+time plus `2W` within its row for `proof-build-cached`, and twice the
+probe's peak memory, the base at its first reading and the growth from `K2`
+to `K3` scaled by `2595 / N`, within the stage's memory limit, the runner's
+memory less 2 GiB (`.github/proof-check.sh`), which the probe reads from
+`/proc/meminfo`. The sum is conservative: the build runs modules at once,
+and the two walks are in modules of their own. Otherwise the check is made
+at arrivals only and carried to later machines by the frame lemma (#1197),
+before the walks are written. The probe runs on the fast workflow's runner,
+main's figures come from `proof.yml`'s; the probe's times are taken as they
+are. A raise of a budget is the owner's decision.
 
 ## What the facts wait for
 
 Nothing that is not on main. What is still unknown is the kernel's cost of
-the cover check at each machine; how the occurrence of
+the cover check at each machine (measurement 4); how the occurrence of
 `/` that OP-17 judges is read from the division variant's state, since part
 L5 judges an occurrence (`Occurrence`, with `derive` and `hasFact`) and no
-function yet reads one from a state of part L8; and the size of the lemma
-that ties the row's divisor to the state's term.
+function yet reads one from a state of part L8.
