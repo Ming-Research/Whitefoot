@@ -10,7 +10,6 @@ import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
-import Fixtures.FactsProbe
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress

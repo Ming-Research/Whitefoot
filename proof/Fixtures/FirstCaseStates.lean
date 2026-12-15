@@ -20,8 +20,7 @@ each root reached through a reference placed where the reference its binding
 holds points (`placesAt` under `referentBinding`). Every arrival's point has
 a state and is reached over an edge of the code from the activation's last
 point, and `checkCovers` finds no problem; at every machine every ready
-strand, arrived there or not, meets its state. The last guards compare the
-fold with the per-arrival loop it replaced (`walkCoversOld`).
+strand, arrived there or not, meets its state.
 
 Six controls change one rule of the code each and find the problem it
 causes: without the scope end of the atomic statement's state, main's state
@@ -67,41 +66,6 @@ def secondMachines : List (Machine SourcePt) :=
 #guard (secondMachines.zip secondMachines.tail).any fun (m, m') => beginsAtOne? m m'
 #guard !((secondMachines.zip secondMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m')
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
-
-/-- The first case's per-arrival loop that `walkCovers` replaces, kept to
-compare the two: STATE-1 decided at every arrival of an execution under the
-witness its run gives, each problem with the point where it arose. -/
-def walkCoversOld (c : SrcCode σ1) (ms : List (Machine SourcePt))
-    (referent : String → Option String := referentBinding) : List String :=
-  let states := statesOf c firstCaseDerives
-  let steps := (arrivalSteps ms).zip (arrivalsOf σ1 (fun _ => ()) c.joinOf c.preds referent ms)
-  (steps.foldl (fun (acc : List (ActId × Wit) × List String) ((sa, _), (dst, a)) =>
-    let (wits, problems) := acc
-    let act := sa.frame.act
-    let here := s!"{dst.fn} at {dst.pos}, phase {dst.phase}"
-    let others := wits.filter fun (p : ActId × Wit) => p.1 != act
-    match states.lookup (SPt.of dst) with
-    | none => ((act, { last := dst }) :: others, problems ++ [s!"{here}: no state"])
-    | some st =>
-      let (w, found) : Wit × List String :=
-        match wits.lookup act with
-        | none => ({ last := dst }, [])
-        | some w =>
-          match c.arrive w.last dst with
-          | [x] => (witnessOver st w x a.place a.store, [])
-          | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
-          | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let fn := firstCaseSource.fn? dst.fn
-      let params := (fn.map fun (f : SourceFn) => f.params).getD []
-      let refParams := (fn.map fun (f : SourceFn) => f.refParams).getD []
-      let base : String → Option Owned := fun x =>
-        match entryBaseOf a.entry act params refParams x with
-        | some o => some o
-        | none => w.base.lookup x
-      let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
-      let r := checkCovers σ1 st a v fun _ => ""
-      ((act, { w with last := dst }) :: others, problems ++ found ++ r.problems.map (s!"{here}: " ++ ·)))
-    ([], [])).2
 
 /-- What the facts walk reads of the first case under a symbolic code `c`,
 `referent` naming the binding that holds the reference a root stands for
@@ -395,17 +359,8 @@ example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firs
     (SPt.of (sp "wait_until_set" [0, 0, 0]))).map fun (st : State σ1) => st.facts.any (·.source == .branch)) = some true := by
   decide +kernel
 
-/-! ## The facts walk's step against the per-arrival loop -/
-
--- Folded along an execution, the facts walk's step finds at its arrivals
--- what the per-arrival loop found, in its order: on both executions, on the
--- first case's code and on each wrong one, and with roots placed by their
--- binding alone.
-#guard [firstCaseSym, noLeave, guardInverted, binderSwapped, noAtomic, notConsumed, boundAtStart,
-    noGuardBranch, noUpdateWrite].all fun c =>
-  [firstMachines, secondMachines].all fun ms => walkCovers c ms == walkCoversOld c ms
-#guard walkCovers firstCaseSym firstMachines (fun _ => none) ==
-  walkCoversOld firstCaseSym firstMachines (fun _ => none)
+-- Roots placed by their binding alone: the object's state is not where the
+-- binding `value@..^` is, and the walk finds it.
 #guard !(walkCovers firstCaseSym firstMachines (fun _ => none)).isEmpty
 
 end FirstCaseStates

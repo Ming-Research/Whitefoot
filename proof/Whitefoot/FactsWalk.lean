@@ -380,6 +380,40 @@ theorem factsWalk_covered {C : Type} [Code C SourcePt] {F : FactsSpec σ} {c : C
   rw [hrec]
   exact readyCheck_covers (readyProblems_nil hend.1.2 hr)
 
+/-- A path from a machine that is the newest of an execution ends at the
+newest machine of another. -/
+theorem execution_of_path {C P : Type} [Code C P] {c : C} {env : Env} {m₀ m : Machine P}
+    {w : List StrandId} (hp : Confluence.Path (stepBy c env) m₀ w m) :
+    ∀ ms, Execution c env (m₀ :: ms) → ∃ ms', Execution c env (m :: ms') := by
+  induction hp with
+  | nil m => exact fun ms hms => ⟨ms, hms⟩
+  | cons m₀ m₁ m₂ s w hs _ ih =>
+    intro ms hms
+    exact ih (m₀ :: ms)
+      (show (∃ s, stepBy c env m₀ s = some m₁) ∧ Execution c env (m₀ :: ms) from ⟨⟨s, hs⟩, hms⟩)
+
+/-- Every machine the start reaches is the newest of an execution. -/
+theorem execution_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (h : Reaches c env (Machine.start c) m) : ∃ ms, Execution c env (m :: ms) := by
+  obtain ⟨w, hp⟩ := reaches_iff_path.mp h
+  exact execution_of_path hp [] (show Machine.start c = Machine.start c from rfl)
+
+/-- Where every execution is covered, so is every ready strand of every
+machine the start reaches, read from some records. -/
+theorem covered_of_reaches {C P C' P' : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] [Code C' P']
+    [BEq P'] {sym : C} {code : C'} {env : Env} {derives : State σ → Obligation → Bool}
+    {hist : Array Event → σ.History} {joinOf : P' → Option String} {preds : P' → List P'}
+    {referent : String → Option String} {pointOf : P' → P}
+    (cov : CoveredRuns σ sym code env derives hist joinOf preds referent pointOf) {m : Machine P'}
+    (h : Reaches code env (Machine.start code) m) {s : StrandId} {f : Frame P'} (hr : Ready m s f) :
+    ∃ (w : Option (ArrivalState P')) (st : State σ), stateAt sym derives (pointOf f.point) = some st ∧
+      Covers σ st (arrivalRead σ hist referent w s f m) := by
+  obtain ⟨ms, ex⟩ := execution_of_reaches h
+  have hm : (fromStart (m :: ms))[ms.length]? = some m := fromStart_last m ms
+  have nd := strandIds_nodup (execution_reaches ex _ _ hm)
+  obtain ⟨st, hst, hc⟩ := cov (m :: ms) ex _ (mem_readyArrivals hm ((readyOf_iff nd).mpr hr))
+  exact ⟨_, st, hst, hc⟩
+
 theorem factsWalk_covers : FactsWalkCovered := by
   intro σ C _ F c e₀ node n hnode h env
   exact factsWalk_covered hnode h env
