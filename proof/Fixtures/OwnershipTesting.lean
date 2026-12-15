@@ -348,7 +348,7 @@ def exactArgument (L : Lowered) (pt : Pt) (i : Nat) : Option (Bool × Bool) := d
     match ctl with
     | .call _ actual _ _ => actual[i + off]?.map Prod.snd
     | _ => none
-  let matchesAt := fun s => (resolvePlace cells b Sym.own s f.act p).any h.selects
+  let matchesAt := fun s => (resolvePlace cells b id s f.act p).any h.selects
   return (matchesAt m.store, matchesAt store)
 
 /-- The last call of a loop body clears its guard. Its only resume edge
@@ -517,9 +517,9 @@ from r. Both lowerings pass what r holds. -/
 def chainChecks (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows ctl) ← stepAt L (0, 5) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 5
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore L m) a node.evs
-  return (boundRefsHeld c.tc Sym.own m.store f.act store captures,
-    callArgsMatch c L.prog Sym.own store f.act a node.evs rows ctl)
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a node.evs
+  return (boundRefsHeld c.tc id m.store f.act store captures,
+    callArgsMatch c L.prog id store f.act a node.evs rows ctl)
 
 #guard (let x := Place.binding ([], 0) "x"
         let y := Place.binding ([], 0) "y"
@@ -652,7 +652,7 @@ def updateChecks (L : Lowered) : Option Bool := do
   let [("old", .owned v), ("p", .ref q), _] := args | none
   let [take] := (RowEvent.accesses rows).filter (·.updateTarget) | none
   return node.evs.all (evTyped cells L.prog 0 c.body) &&
-    (resolve a p).any (fun l => locHolds cells Sym.own m.store f.act l [q] none) &&
+    (resolve a p).any (fun l => locHolds cells id m.store f.act l [q] none) &&
     entryArgsMatch cb args && targetConsumed c target && fitsTy cells "Inner" v &&
     take.kind == .consume && take.place == dest && dest == Place.binding f.act "o" &&
     updateArgMatches rows v
@@ -817,7 +817,7 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
   let [.call _ [.ref p] _ _ false] := node.evs | none
   let [.cover anchor name suffix] := resolve a p | none
   let l := Loc.cover anchor name suffix
-  let kept := l.boundedAt tc Sym.own m.store f.act
+  let kept := l.boundedAt tc id m.store f.act
   return (kept, kept && !suffix.any fun | .segment .. => true | _ => false)
 
 #eval expectEq "segment bound on anchor, then excluding a segment in the suffix"
@@ -1213,7 +1213,7 @@ def selectedDestination (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (_, f, .ok store _ (.call _ [("old", .owned v)] (some d) _)) ← stepAt L (1, 4) | none
   let (c, _, node) ← nodeAt? cells L.prog L.pr 1 4
   let [.update p ..] := node.evs | none
-  let .one q ← resolvePlace cells c.body Sym.own store f.act p | none
+  let .one q ← resolvePlace cells c.body id store f.act p | none
   guard (!targetConsumed c p && q == (Place.binding f.act "x").below [0])
   let some (.owned old) := store.get? q | none
   return (decide (old = v), d == q, (store.get? d).any Held.releaseWork)
@@ -1417,7 +1417,7 @@ def consumingSelections : Option (Bool × Bool × Bool) := do
   let [r] := resolve a q | none
   let [s] := resolve a path | none
   guard (targetConsumed c p && argumentsApart c a e &&
-    (Query.apart (rp "p") (rp "q")).holds cells Sym.own m.store f.act)
+    (Query.apart (rp "p") (rp "q")).holds cells id m.store f.act)
   let (entry, _) ← arrival L (2, 0)
   let (_, g) ← rootFrame entry
   let [w] := writeEntryPlaces entry.store fieldWriter g.act | none
@@ -1447,7 +1447,7 @@ even for the changed rows. -/
 def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
-  return stepRealizes cells Sym.own L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
+  return stepRealizes cells id L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
@@ -1697,9 +1697,9 @@ the static targets just after its own formation. -/
 def bindingChecks (j : Nat) (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store rows _) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore L m) a node.evs
-  return (refBindsMatch c Sym.own m.store store f.act a node.evs rows captures,
-    boundRefsHeld c.tc Sym.own m.store f.act store captures)
+  let captures := nodeCaptures c id f.act (stepStoreBefore L m) a node.evs
+  return (refBindsMatch c id m.store store f.act a node.evs rows captures,
+    boundRefsHeld c.tc id m.store f.act store captures)
 
 #eval expectEq "binding records and final store"
   ([bindTwice, bindLastTwice, missingFirstBind].map (bindingChecks 1))
@@ -1724,7 +1724,7 @@ def firstBindingChoices (L : Lowered) : Bool := Id.run do
   let some (c, a, node) := nodeAt? cells L.prog L.pr 0 5 | return false
   let some ls := boundTargets c "s" a (node.evs.take 1) | return false
   return held == Place.binding f.act "x" && ["x", "y"].all fun name =>
-    ls.any fun l => locHolds cells Sym.own m.store f.act l [Place.binding f.act name] none
+    ls.any fun l => locHolds cells id m.store f.act l [Place.binding f.act name] none
 
 #guard firstBindingChoices bindAtJoin && recordedPair bindAtJoin "x" 5 "s" (some "r")
 #guard firstBindingChoices bindOtherAtJoin && recordedPair bindOtherAtJoin "y" 5 "s" (some "r")
@@ -1758,7 +1758,7 @@ def pageLengths : Option (Nat × Nat) := do
   let rebound ← before 1
   let some (.ref selected) := rebound.root? (.binding f.act "r") | none
   guard (selected == q && wordAt rebound selected Layout.len == some 2)
-  let (base, n) ← Kernel.pageBaseLen c Sym.own f.act before input node.evs (via "r")
+  let (base, n) ← Kernel.pageBaseLen c id f.act before input node.evs (via "r")
   guard (base == q)
   return (es.length, min (cells.pageSize "Paged<u64>") n)
 
@@ -1823,7 +1823,7 @@ def poppedPageLen : Option Nat := do
   let L := pageAfterPop false
   let (m, f, .ok ..) ← stepAt L (0, 1) | none
   let (c, input, node) ← nodeAt? cells L.prog L.pr 0 1
-  let (base, n) ← Kernel.pageBaseLen c Sym.own f.act (stepStoreBefore L m) input node.evs (B "y")
+  let (base, n) ← Kernel.pageBaseLen c id f.act (stepStoreBefore L m) input node.evs (B "y")
   guard (base == Place.binding f.act "y")
   return n
 

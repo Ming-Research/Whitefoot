@@ -35,8 +35,8 @@ use constant LIMIT => 3500;
 # The most bytes of a stage's output shown where no Lean error was found.
 use constant TAIL => 1500;
 # The most bytes of one line shown, and the most lines of one message.
-use constant LINE => 44;
-use constant LINES => 1;
+use constant LINE => 200;
+use constant LINES => 3;
 
 sub bytes { return length Encode::encode('UTF-8', $_[0]); }
 
@@ -111,8 +111,7 @@ sub shown {
     my @lines = @{ $error->{lines} };
     pop @lines while @lines > 1 && $lines[-1] =~ /^\s*$/;
     my $first = shift @lines;
-    (my $where = $error->{where}) =~ s{^Fixtures/Ownership|\.lean|:\d+$}{}g;
-    return join "\n", cut_bytes("$where: $first", LINE), map { cut_bytes("  $_", LINE) } @lines;
+    return join "\n", cut_bytes("$error->{where}: $first", LINE), map { cut_bytes("  $_", LINE) } @lines;
 }
 
 sub tail_of {

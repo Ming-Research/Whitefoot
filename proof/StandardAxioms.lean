@@ -27,17 +27,14 @@ elab "#require_standard_axioms" : command => do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   for lib in [`WhitefootProof, `Whitefoot] do
     let mut checked : Nat := 0
-    let mut bad : Nat := 0
     for i in [0:env.header.moduleNames.size] do
       if lib.isPrefixOf env.header.moduleNames[i]! then
         for name in env.header.moduleData[i]!.constNames do
           let axioms ← liftCoreM <| collectAxioms name
           let extra := axioms.toList.filter (fun a => !standard.contains a)
           unless extra.isEmpty do
-            bad := bad + 1
+            logError m!"{name} depends on {extra}"
           checked := checked + 1
-    if bad != 0 then
-      logError m!"TEMPORARY: {bad} declarations of {lib} depend on another axiom"
     if checked == 0 then
       logError m!"found no declaration of the library {lib} to check"
     else
