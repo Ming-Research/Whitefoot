@@ -4237,3 +4237,98 @@ do not change when the frame above moves within its function
 (`stackRootTy_point`, `waitsHeldAt_point`, `suspendedAgree_point`); and the
 frames' agreement carried from `Realized.valuedAt` to the next machine
 (`frameAgreesAt_of_valued`, `suspendedAgree_after`).
+
+## Realization for several strands (#1221): what the reading found
+
+Read on main at `f1b778535` (2026-12-15), before any change of the relation.
+Each line says how it was confirmed. The design that follows from it is a
+proposal until its work merges.
+
+**Where the relation is one-strand.** `controlMatches` (`Realizes.lean`)
+admits `goto`, `scopeExit`, `call`, `ret` and the creation of a shared object
+and refuses every other control, so no realized step starts or joins a strand
+or begins an atomic statement; `reached_shape` (`OwnProofs/Common.lean`)
+derives one strand in mode `run` from that. `Ev` (`Ownership.lean`) has no
+event for a start, a join, an atomic statement's begin or end, or a further
+handle. `AllAgree` and `FramesAgree` already speak of every strand; what is
+one-strand is the relation, `RunningFrame` (mode `run` only) and the proofs.
+`reached_shape` is used at eight places (`Calls.lean`, `Handles.lean`,
+`ReleaseOwners.lean` twice, `RowCreate.lean`, `RowNext.lean` twice,
+`WalkOrder.lean`). `HandleCount.lean`, `TerminalHandles.lean`,
+`ReleaseOwners.lean`, `RowNext.lean` and `RowCreate.lean` also build on
+`m.strands = [st]`, an empty `redirect` and an empty `holding` (`Plain`,
+`Clean`, `NoRedirect`, `admitted_ne`). Confirmed by reading and `grep`.
+
+**`OtherStepsAgree` is proved only because no such step exists.**
+`otherStepsAgree` (`OwnProofs/Calls.lean`) closes its goal from
+`reached_shape`: under the present relation no step is one of the others. A
+relation that admits starts, joins and atomic statements makes it a statement
+about real steps: the step of a strand in mode `joining` or `atomic`, a
+strand's last return, and what a step of one strand leaves of another
+strand's frames. Confirmed by reading.
+
+**The rows of the first concurrent case realize no chapter-7 program.**
+`firstCaseCode` runs the construct table's rows (`Rows.lean`), and
+`RealizesProgram` refuses them whatever program is named, for reasons that
+have nothing to do with strands:
+
+1. The counted loop's first row writes the bindings `%lower@[1]` and
+   `%upper@[1]` (`Rows.lean`, `for_stmt`; the return rows write `%ret`, a
+   result `%result`). `accessesMatch` asks each access of a step to be at a
+   place a location of its node's accesses selects, a location of a binding
+   comes only from an event that names the binding, and `namesFormed` refuses
+   a program whose events name a binding that begins with `%` or `$`.
+   Confirmed by a run and by reading: a temporary fixture printed the rows of
+   one execution of `firstCaseCode` (commit `b9630b094`, the fast check's
+   run 49531525571), and the row at `main[1]/0` makes the accesses
+   `w %lower@[1], w %upper@[1], w index@[1, 0]` and ends with `goto`.
+2. A return whose scope has releases writes its value to `%ret`, ends with
+   `scopeExit [] rel` and returns from a later row (`returnRest`), while
+   `controlMatches` asks a `scopeExit` control to carry the roots its node's
+   scope exit ends, and a node's return follows its scope exits. By reading.
+3. `set p = e` is one write and `goto`; `Ev.assign` over a live place of a
+   type with drop is `Target.displaces`, whose accesses read the old value
+   into `$old k` and release it. By reading.
+4. `firstCaseParams` creates the shared object with the walk
+   `Owned.handles` and releases with a stand-in (`prm.release`);
+   `CreationsWalkTheirType` asks for `releaseWalk tc t` as a function. By
+   reading.
+
+No code other than the fixtures' lowering (`Fixtures/Lowering.lean`) has been
+shown to realize a program, and no theorem states `RealizesProgram` of any
+code. Bringing the construct table's rows and the relation together is work
+of its own, which a whole program proved through parts L2 and L4 (#1222) and
+the delivery of the interface (#762) meet too.
+
+**The state root reads the handle again.** `rootSel` gives `SRoot.state h`
+the state of the object the binding `h` holds at the moment of the reading,
+while [SHARE-2] says the statement reads its handle once, when it begins, that
+the handle forms no path through the binding, and that the binding's root
+leaves scope when the block ends. The rows agree with the rule: the begin row
+reads the handle and writes the binder a reference to the object's state
+(`Rows.lean`, `atomic_stmt`). In the model a block that moves or reassigns
+the handle's place would leave the binder's reference valid by the analysis
+(`rootsApart` separates a binding from a state) and false at the frame
+(`locHolds`); `staticRel.rootIs` ends no reference rooted at a state when
+anything leaves scope (the fixture `stateOutlives`); and `Body.placeTy` gives
+a state no type, so `callsTyped` refuses every formation there. No run meets
+this today, since no realized step holds an object (`admitted_ne`). Reading
+the root from the statement's binder (the reference it holds) gives the
+rule's meaning, a type (the binder's declared one) and a scope (the
+binder's). By reading.
+
+**Steps that no row governs.** A strand in mode `joining` or `atomic` steps
+without a row, its frame staying at the node whose row set the mode. The
+frame invariant then has to hold of a frame past its node's row and before
+the node's successor: a join node whose only event is the join, and an atomic
+begin node that only reads the handle and binds the reference, leave the
+entry state's agreement in place while the strand waits. The join's step
+writes each joined strand's result to its destination, so the invariant needs
+that a completed strand's result fits its function's result type; the step at
+which an atomic statement takes effect needs that the state of a shared
+object no strand holds fits its state type, for which the type cells need the
+state type of a handle type (part L3's `stateStepTys` has it). A step of one
+strand keeps another strand's frames in agreement only if no reference or
+destination of one strand's frames selects storage another strand writes:
+part L12's `ReferencesStayInContext` and `RowsStayLocalIn` (block I, #827)
+with `FrameWrites` and `FrameRecords` (#1197). By reading.
