@@ -3675,6 +3675,48 @@ def withBinding (second : Int) : ArrivalAt cx :=
     matchesValue (.index (.deref (.entry (n "r"))) (lit 0)) 7 &&
     matchesValue (len (deref "r")) 1 && !(Term.toValues m [] (atOffset 1)).definedIn cx.toRelSetting f
 
+-- Both intervals use the same read of the parameter cut. Its later
+-- version is 0, but the intervals still meet at the captured 1.
+def atCut : Cx := (entryRoots cx (sigOf [("cut", u64, false)])).applyAll
+  [.lit "data" (storage 7) (T.arr u64), .declare "xs" "xs" "data" "xs0",
+   .lit "i0" (u 0) u64, .lit "i2" (u 2) u64, .read "mid" "cut" []]
+def slices : List (Act cx) :=
+  [.formRange "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1),
+   formSlice (slice "mid" "i2") 1,
+   .declare "l" "l" "l" "l0", .declare "r" "r" "r" "r0"]
+def splitState := atCut.applyAll slices
+def moveCut : List (Act cx) := [.write "cut" [] (.value "i0") "cut1", .read "current" "cut" []]
+def afterCut := splitState.applyAll moveCut
+def cutArrival (k : Int) : ArrivalAt cx :=
+  { arriveCx [("cut", o k), ("xs", .owned (storage 7)),
+      ("l", .range (pl "xs") [slot 0]), ("r", .range (pl "xs") [slot 1])] with
+    entry := storeOf [("cut", o 1)], history := [rootOf "l", rootOf "r"] }
+def cutVal := val (cutArrival 1) [("entry cut", u 1)]
+  [("l", .range (pl "xs") [slot 0]), ("lsize", o 1), ("r", .range (pl "xs") [slot 1]), ("size", o 1)]
+
+def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
+  let (t, m) := st.valuesFor ["l", "r"]
+  let memo := evalAll cx cutVal t
+  let f := frameOf cx t memo a.entry a.store a.history
+  let readsAs := fun term z =>
+    ((Stated.rel (.cmp .eq term (lit z))).checkedValues cx m).any (decideStated cx.toRelSetting f)
+  st.WellFormed && covers st a cutVal && covers t a cutVal &&
+    [("l", 0, 3), ("r", 1, 7)].all fun (x, i, z) =>
+      sameHeld (contentIn memo x) (some (.range (pl "xs") [slot i])) &&
+      readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
+
+#guard atCut.actsFormed slices && splitState.actsFormed moveCut
+#guard rangeAt cx atCut cutVal (cutArrival 1) "l" "lsize" "xs" [] refTy (slice "i0" "mid") (lit 1)
+#guard rangeAt cx (atCut.applyAll (slices.take 1)) cutVal (cutArrival 1)
+  "r" "size" "xs" [] refTy (slice "mid" "i2") (lit 1)
+#guard stillSplit splitState (cutArrival 1) && stillSplit afterCut (cutArrival 0)
+#guard !covers afterCut (cutArrival 1) cutVal
+#guard
+  let memo := evalAll cx cutVal afterCut
+  afterCut.rootVer "cut" == some "cut1" && intIn memo (afterCut.canon "current") == some 0 &&
+    intIn memo (afterCut.canon "mid") == some 1 &&
+    !rangeAt cx afterCut cutVal (cutArrival 0) "r" "size" "xs" [] refTy (slice "current" "i2") (lit 1)
+
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
 -- parameter binding, with its own validity root.
@@ -3683,9 +3725,10 @@ def argName (direct : Bool) := if direct then "r" else "arg"
 def sending (direct : Bool) : Cx :=
   if direct then operands.perform (formSlice right 1)
   else (named right).perform (.read "arg" "r" [])
-def receiving : ArrivalAt cx :=
-  { arriveCx [("xs", .owned (storage 7)), ("p", passed)] [] [("p^", "xs")] with
+def receivingAt (h : Held) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7)), ("p", h)] [] [("p^", "xs")] with
     history := [rootOf "p"] }
+def receiving := receivingAt passed
 def lookupCall (direct : Bool) : CallInfo cx :=
   let check := fun t i => ({ route := none, body := .rel (.cmp .eq t (lit i)) } : Ensures)
   { callee := "lookup", values := [], refs := [("p", argName direct)],
@@ -3697,20 +3740,25 @@ def lookupCall (direct : Bool) : CallInfo cx :=
 def lookupSig : EntrySig cx :=
   { fn := "lookup", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
     ctx := (lookupCall true).ctx, contract := (lookupCall true).contract }
-def callerArg (direct : Bool) : RelFrame setting :=
-  { entry := machine.entry, now := receiving.store, history := [rootOf (argName direct)],
-    roots := [RelProbe.entryOf (argName direct) refTy passed] }
+def callerArg (direct : Bool) (sent received : Held) (history : List Root) : RelFrame setting :=
+  { entry := machine.entry, now := (receivingAt received).store, history,
+    roots := [RelProbe.entryOf (argName direct) refTy sent] }
 def recipient := entryFrame cx lookupSig receiving
 
-private theorem lookup_miss {x y : String} (hne : x ≠ y) :
-    [RelProbe.entryOf y refTy passed].find? (·.name == x) = none := by
-  have hb : ((RelProbe.entryOf y refTy passed).name == x) = false := by
+private theorem lookup_miss {x y : String} {held : Held} (hne : x ≠ y) :
+    [RelProbe.entryOf y refTy held].find? (·.name == x) = none := by
+  have hb : ((RelProbe.entryOf y refTy held).name == x) = false := by
     change (y == x) = false
     simpa using hne.symm
   rw [List.find?_cons, hb] <;> rfl
 
-example (direct : Bool) :
-    ArgsBind setting (callerArg direct) recipient ["p"] [.name (argName direct)] := by
+def bindsRange (direct : Bool) (sent received : Held) (history : List Root) : Prop :=
+  ArgsBind setting (callerArg direct sent received history) (entryFrame cx lookupSig (receivingAt received))
+    ["p"] [.name (argName direct)]
+
+example (direct : Bool) (es : List Place) :
+    bindsRange direct (.range (pl "xs") es) (.range (pl "xs") es) [rootOf (argName direct)] := by
+  let passed := Held.range (pl "xs") es
   refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · intro x h
     by_cases e : x = "p"
@@ -3738,7 +3786,42 @@ example (direct : Bool) :
     rcases h with ⟨rfl, rfl⟩
     refine ⟨rfl, RelProbe.entryOf "p" refTy passed, rfl, ?_,
       Or.inr ⟨passed, argName direct, RelProbe.entryOf (argName direct) refTy passed, rfl, ?_, rfl, rfl,
-        Or.inr ⟨pl "xs", [slot 1], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+        Or.inr ⟨pl "xs", es, rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+
+-- Read the two equalities from ArgsBind itself. Changing only the caller's
+-- history must fail even when both sides still hold the same range.
+private theorem bindingRequires {direct : Bool} {sent : Held} {es : List Place} {history : List Root}
+    (h : bindsRange direct sent (.range (pl "xs") es) history) :
+    sent = .range (pl "xs") es ∧ history.contains (rootOf (argName direct)) = true := by
+  obtain ⟨_, e, he, _, arg⟩ := h.2.2.2.2.2.2.2 "p" (.name (argName direct)) (List.mem_singleton.mpr rfl)
+  change some (RelProbe.entryOf "p" refTy (.range (pl "xs") es)) = some e at he
+  obtain rfl := (Option.some.inj he).symm
+  rcases arg with ⟨_, eq, _⟩ | ⟨hd, y, r, hy, hr, hs, hp, _, valid⟩
+  · cases eq
+  · obtain rfl := (Term.name.inj hy).symm
+    have found : (callerArg direct sent (.range (pl "xs") es) history).lookup (argName direct) =
+        some (RelProbe.entryOf (argName direct) refTy sent) := by cases direct <;> rfl
+    obtain rfl := Option.some.inj (hr.symm.trans found)
+    exact ⟨hs.trans hp.symm, valid⟩
+
+example (direct : Bool) :
+    ¬ bindsRange direct (.range (pl "xs") [slot 0]) passed [rootOf (argName direct)] := by
+  intro h
+  exact (by decide : Held.range (pl "xs") [slot 0] ≠ passed) (bindingRequires h).1
+
+def orderedPair := Held.range (pl "xs") [slot 0, slot 1]
+def reversedPair := Held.range (pl "xs") [slot 1, slot 0]
+
+example (direct : Bool) :
+    ¬ bindsRange direct reversedPair orderedPair [rootOf (argName direct)] := by
+  intro h
+  exact (by decide : reversedPair ≠ orderedPair) (bindingRequires h).1
+
+example (direct : Bool) : ¬ bindsRange direct passed passed [] := by
+  intro h
+  have bad := (bindingRequires h).2
+  change false = true at bad
+  contradiction
 
 example : EntryArrival cx lookupSig receiving := by
   refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
@@ -3766,6 +3849,45 @@ example (direct : Bool) :
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
     Or.inr ⟨pl "xs", [slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+
+-- A return frame must still name the caller's exact selection. The two-slot
+-- control distinguishes order even though the base and the set are the same.
+def sendingBoth (direct : Bool) : Cx :=
+  if direct then parentState else
+    parentState.applyAll [.declare "r" "r" "r" "binding", .read "arg" "r" []]
+def bothVal := witnessFor [slot 0, slot 1] 2
+
+example (direct : Bool) :
+    ReturnArgs cx (sendingBoth direct) (lookupCall direct) bothVal
+      [RelProbe.entryOf "p" refTy orderedPair] := by
+  refine ⟨rfl, by change ["out", "p"].Nodup; decide, ?_⟩
+  intro e he
+  obtain rfl := List.mem_singleton.mp he
+  refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
+    Or.inr ⟨pl "xs", [slot 0, slot 1], rfl⟩⟩⟩ <;> cases direct <;> rfl
+
+private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es : List Place}
+    (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs") es)]) :
+    contentIn (evalAll cx v st) (st.canon (argName direct)) = some (.range (pl "xs") es) := by
+  rcases (h.2.2 _ (List.mem_singleton.mpr rfl)).2 with ⟨_, _, _, eq, _⟩ | ⟨r, _, hr, eq, _⟩
+  · cases eq
+  · change some (argName direct) = some r at hr
+    obtain rfl := (Option.some.inj hr).symm
+    exact eq
+
+example (direct : Bool) :
+    ¬ ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
+      [RelProbe.entryOf "p" refTy (.range (pl "xs") [slot 0])] := by
+  intro h
+  have bad := congrArg (fun x => sameHeld x (some passed)) (returnedCapture h)
+  cases direct <;> change true = false at bad <;> contradiction
+
+example (direct : Bool) :
+    ¬ ReturnArgs cx (sendingBoth direct) (lookupCall direct) bothVal
+      [RelProbe.entryOf "p" refTy reversedPair] := by
+  intro h
+  have bad := congrArg (fun x => sameHeld x (some orderedPair)) (returnedCapture h)
+  cases direct <;> change true = false at bad <;> contradiction
 
 #guard [false, true].all fun direct =>
   let info := lookupCall direct
@@ -4294,6 +4416,18 @@ def described (s : Stated) : Bool :=
 #guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition direct).isNone
 #guard described ranges && described direct
 #guard allocated ranges "i" && allocated direct "bt"
+-- REL-4 owes the dereference before the indexed read, once each.
+-- Erasing the earlier binder must preserve the entire sequence.
+def baseRead : Term := .deref (.entry (n "p"))
+def earlier : List Binder := [{ var := "i", lo := lit 0, hi := n "bt" }]
+example : owedAtEntry (fSig ranges).contract =
+    [([], .scopedDefined .postcondition 0 earlier baseRead),
+     ([], .scopedDefined .postcondition 0 earlier (slot "i"))] := rfl
+example : owedAtEntry (fSig direct).contract =
+    [([], .defined .postcondition 0 baseRead), ([], .defined .postcondition 0 (slot "bt"))] := rfl
+example : ranges.owedReads = [baseRead, slot "i"] := rfl
+example : direct.owedReads = [baseRead, slot "bt"] := rfl
+
 #guard (owedAtEntry (fSig ranges).contract).any fun (_, goal) =>
   (goal.rootReads.any fun t => t.beq (n "bt")) && !(goal.rootReads.any fun t => t.beq (n "i"))
 #guard (owedAtEntry (fSig direct).contract).any fun (_, goal) =>

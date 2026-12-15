@@ -791,17 +791,16 @@ and its conclusion fails. -/
 
 namespace Interfaces
 
-/-- `State.ExtendsWhere` decided for a join's input `i`, or for any
-transfer where `j` names no join: every node of the first state is one of
-the second, each fact is one of the second of the same source with the same
-condition or with the input's literal before it, and so is each join it
-records. -/
+/-- For a join input, check the witnesses of `ExtendsWhere`: an old
+condition can acquire the selected input literal. Other transfers must
+preserve the condition and the carried forms (`Extends`). -/
 def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
-  let lit : Cond := [{ join := j, input := i }]
+  let lit : Cond := if j.isEmpty then [] else [{ join := j, input := i }]
   st.nodes.all (fun n => st'.nodes.any (SNode.same n)) &&
     st.facts.all (fun f => st'.facts.any fun f' =>
       f'.stated.same f.stated && f'.source == f.source && f'.route == f.route && (f'.cond == f.cond || f'.cond == lit ++ f.cond)) &&
-    st.joins.all (fun e => st'.joins.any fun e' => e'.2 == e.2 && (e'.1 == e.1 || e'.1 == lit ++ e.1))
+    st.joins.all (fun e => st'.joins.any fun e' => e'.2 == e.2 && (e'.1 == e.1 || e'.1 == lit ++ e.1)) &&
+    (!j.isEmpty || st.carried.all fun c => st'.carried.any fun d => c.id == d.id && c.rel.same d.rel)
 
 /-! ### `TransfersExtend` -/
 
@@ -812,12 +811,18 @@ def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
 #guard Exchange.entry.WellFormed && Unnamed.entry.WellFormed
 #guard extendsB Exchange.entry (Exchange.entry.perform (.read "va" "a" [])) &&
   (Exchange.entry.perform (.read "va" "a" [])).WellFormed
-#guard extendsB Exchange.swapped (Exchange.swapped.valuesFor ["a", "s"]).1 &&
-  (Exchange.swapped.valuesFor ["a", "s"]).1.WellFormed
+#guard
+  let (t, m) := Exchange.swapped.valuesFor ["a", "s"]
+  extendsB Exchange.swapped t && t.WellFormed && t.sameFormals Exchange.swapped &&
+    decide (m.inputs.map (·.name)).Nodup && m.inputs.all fun i => !Exchange.swapped.has i.name
 #guard extendsB F3.entering F3.hdr && F3.hdr.WellFormed
 #guard extendsB F4.afterH (callContinuation stSetting F4.afterH F4.fInfo) &&
   (callContinuation stSetting F4.afterH F4.fInfo).WellFormed
 #guard extendsB S2.onE S2.joined "J" 0 && extendsB S2.offE S2.joined "J" 1
+#guard
+  let inv : LocalInvariant := ⟨"limit", .cmp .le (n "x") (lit 10), none⟩
+  let t := J1.joined.localInvariant derives inv "local limit"
+  extendsB J1.joined t && t.WellFormed && t.facts.any (·.id == "local limit")
 -- An ordinary transfer cannot drop the form that J1's join carried.
 #guard !extendsB J1.joined { J1.joined with carried := [] }
 -- With `Act.formedIn` dropped, a branch on a name that is no value leaves a
@@ -831,19 +836,54 @@ def lenA : Stated := .rel (.cmp .ge (len (n "a")) (lit 3))
 
 /-- The read map of the exchange's names, the frame of the names it reads at
 its arrival, and the frame of its values. -/
-def swapMap (xs : List String) : St × ReadMap := Exchange.swapped.valuesFor xs
+def swapMap (xs : List String) : St × ReadMap :=
+  Exchange.swapped.valuesFor xs (requests := some lenA.readUses)
 def pointF : RelFrame stSetting.toRelSetting := pointFrame stSetting Exchange.swapped Exchange.v Exchange.a
 def valuesF (xs : List String) : RelFrame stSetting.toRelSetting :=
   frameOf stSetting (swapMap xs).1 (evalAll stSetting Exchange.v (swapMap xs).1) Exchange.a.entry Exchange.a.store
     Exchange.a.history
 
-#guard decideStated stSetting.toRelSetting pointF lenA
-#guard decideStated stSetting.toRelSetting (valuesF ["a", "s"]) (lenA.toValues (swapMap ["a", "s"]).2)
--- With the premise that the map maps every name the clause reads dropped,
--- `s` is read in the point frame and is no value of the other.
+def swapReads := (swapMap ["a", "s"]).2
+def mappedFrame := valuesF ["a", "s"]
+def useA : ReadUse := ⟨[], "a", len (n "a"), none⟩
+-- Change only the contents of the mapped array, keeping its name and type.
+def shorter : RelFrame stSetting.toRelSetting :=
+  { mappedFrame with roots := mappedFrame.roots.map fun e =>
+      if some e.name == swapReads.name "a" then { e with held := .owned (arrV [1, 2]) } else e }
+
+#guard (statedFailure setting { params := [("a", T.arr u64)] } .requirement lenA).isNone
+#guard decideStated setting pointF lenA
+#guard (lenA.checkedValues stSetting swapReads).any fun body =>
+  decideStated setting mappedFrame body && !decideStated setting shorter body
+
+example : ReadMapAgrees stSetting swapReads lenA pointF mappedFrame := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro u hu
+  change u ∈ [useA] at hu
+  obtain rfl := List.mem_singleton.mp hu
+  exact ⟨entryOf "a" (T.arr u64) (.owned (arrV [1, 2, 3])),
+    entryOf "v entry s" (T.arr u64) (.owned (arrV [1, 2, 3])), rfl, rfl, rfl, rfl, rfl⟩
+
+example : ¬ ReadMapAgrees stSetting swapReads lenA pointF shorter := by
+  intro agrees
+  have h := agrees.2.2 useA (List.mem_singleton.mpr rfl)
+  have name : swapReads.name "a" = some "v entry s" := rfl
+  simp only [ReadUse.Agrees, useA, ReadUse.mapped, name] at h
+  obtain ⟨x, y, hx, hy, eq, _⟩ := h
+  have src : pointF.lookup "a" = some (entryOf "a" (T.arr u64) (.owned (arrV [1, 2, 3]))) := rfl
+  have dst : shorter.lookup "v entry s" =
+      some (entryOf "v entry s" (T.arr u64) (.owned (arrV [1, 2]))) := rfl
+  obtain rfl := Option.some.inj (hx.symm.trans src)
+  obtain rfl := Option.some.inj (hy.symm.trans dst)
+  have bad := congrArg (fun h : Held => h.same (.owned (arrV [1, 2]))) eq
+  change true = false at bad
+  contradiction
+
+-- An omitted name fails earlier, at the rewrite itself.
 def aBeyondS : Stated := .rel (.cmp .ge (len (n "a")) (len (n "s")))
 
 #guard ((swapMap ["a"]).2.name "s").isNone
+#guard (aBeyondS.checkedValues stSetting (swapMap ["a"]).2).isNone
 #guard decideStated stSetting.toRelSetting pointF aBeyondS
 #guard !decideStated stSetting.toRelSetting (valuesF ["a"]) (aBeyondS.toValues (swapMap ["a"]).2)
 
@@ -852,11 +892,20 @@ def aBeyondS : Stated := .rel (.cmp .ge (len (n "a")) (len (n "s")))
 /-- Whether the reads `valuesFor` makes keep an arrival covered, and each
 name it maps reads the content its root's version has. -/
 def valuesForHolds (st : St) (xs : List String) (a : ArrivalAt stSetting) (v : SValuation) : Bool :=
-  let (st', m) := st.valuesFor xs
-  covered st' a v && xs.all fun x =>
-    match m.name x, (st.names.lookup x).bind st.rootVer with
-    | some y, some ver => sameHeld (contentIn (evalAll stSetting v st') y) (contentIn (evalAll stSetting v st) ver)
-    | _, _ => true
+  let us := xs.map fun x => (⟨[], x, n x, none⟩ : ReadUse)
+  let (st', m) := st.valuesFor xs (requests := some us)
+  let f := pointFrame stSetting st v a
+  let memo := evalAll stSetting v st'
+  let g := frameOf stSetting st' memo a.entry a.store a.history
+  covered st' a v && us.all fun u =>
+    match u.mapped m, (st.names.lookup u.root).bind st.rootVer, f.lookup u.root with
+    | some y, some ver, some e =>
+      typedHeld stSetting e.held e.ty && (st.tyOf ver).any (stSetting.sameTy e.ty) &&
+        sameHeld (contentIn memo y) (contentIn (evalAll stSetting v st) ver) &&
+        (g.lookup y).any fun e' =>
+          e'.held.same e.held && stSetting.sameTy e'.ty e.ty &&
+          (st'.tyOf y).any (stSetting.sameTy e'.ty) && sameHeld (contentIn memo y) (some e'.held)
+    | _, _, _ => false
 
 #guard heldAt stSetting Exchange.swapped Exchange.a ["a", "s"]
 #guard frameReads stSetting (pointFrame stSetting Exchange.swapped Exchange.v Exchange.a)
@@ -879,6 +928,8 @@ def taken : St := Exchange.entry.applyAll [.lit readName (arrV [9]) (T.arr u64)]
 #guard (Act.read "va" "a" [] : Act stSetting).formedIn Exchange.entry
 #guard covered Exchange.entry Exchange.a0 Exchange.v
 #guard covered (Exchange.entry.perform (.read "va" "a" [])) Exchange.a0 Exchange.v
+example : ActOutput Exchange.entry (.read "va" "a" []) Exchange.v Exchange.v :=
+  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
 -- With `Act.formedIn` dropped, a row's result named by a literal of the
 -- state gives the row's result fact, `c == 1 + 2`, of that literal, 7.
 def lits : St := Exchange.entry.applyAll [.lit "one" (u 1) u64, .lit "two" (u 2) u64, .lit "c" (u 7) u64]
@@ -896,6 +947,8 @@ def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
 #guard covered S2.built aB vB
 #guard (Act.branch "lt" true "e" : Act stSetting).formedIn S2.built
 #guard covered (S2.built.perform (.branch "lt" true "e")) aB vB
+example : ActOutput S2.built (.branch "lt" true "e") vB vB :=
+  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
 -- With `Act.formedIn` dropped, a binding that declares the root `a` anew
 -- places it where the activation's entry store holds nothing, while its
 -- version at entry has a content.
