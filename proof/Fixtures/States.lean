@@ -818,6 +818,8 @@ def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
 #guard extendsB F4.afterH (callContinuation stSetting F4.afterH F4.fInfo) &&
   (callContinuation stSetting F4.afterH F4.fInfo).WellFormed
 #guard extendsB S2.onE S2.joined "J" 0 && extendsB S2.offE S2.joined "J" 1
+-- An ordinary transfer cannot drop the form that J1's join carried.
+#guard !extendsB J1.joined { J1.joined with carried := [] }
 -- With `Act.formedIn` dropped, a branch on a name that is no value leaves a
 -- state that is not well formed.
 #guard !(Act.branch "k" true "s" : Act stSetting).formedIn ({} : St)
@@ -860,6 +862,8 @@ def valuesForHolds (st : St) (xs : List String) (a : ArrivalAt stSetting) (v : S
 #guard frameReads stSetting (pointFrame stSetting Exchange.swapped Exchange.v Exchange.a)
   (Exchange.swapped.valueReads ["a", "s"])
 #guard valuesForHolds Exchange.swapped ["a", "s"] Exchange.a Exchange.v
+-- The requested names of this probe must each receive a mapping.
+#guard !valuesForHolds Exchange.swapped ["a", "absent"] Exchange.a Exchange.v
 -- With `State.WellFormed` dropped: a literal of the name `valuesFor` gives
 -- the read of `a`'s version is what the map maps `a` to.
 def readName : String := ((Exchange.entry.valuesFor ["a"]).2.name "a").getD ""
