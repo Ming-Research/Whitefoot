@@ -14,8 +14,13 @@ and joins the context's unused result at the end of the loop body [WAIT-3].
 This file states, of that one program, that its bytes derive one tree, that
 the judgments of chapter 12 accept it, that two schedules are reachable and
 no execution passes both (proved in `FirstCaseSchedules.lean`), that no
-execution has a stuck strand or a race, and that every fair execution
-ends with status 0 after the events in their order. Acceptance and execution
+execution has a stuck strand or a race, that no execution stops with every
+strand that has not completed waiting, that every execution that stops has
+ended with status 0 after each handle of the shared object and that object's
+end of life, and that every fair execution ends with status 0 after the
+events in their order. The three middle statements are proved in
+`FirstCaseSafety.lean`, from one walk of every interleaving
+(`FirstCaseWalk.lean`). Acceptance and execution
 start from the same parsed program: `firstCaseSource` is `readSource` of the
 tree `FirstCaseParses` names, the views of `sourceRejections` read it and the
 rows of `firstCaseCode` run it, one start state, one step relation (`stepBy`)
@@ -312,6 +317,63 @@ opens every order and reports no exhaustion, for every host outcome, input
 value and overlap choice `env` gives. -/
 def FirstCaseSafe : Prop :=
   ∀ env, SafeRuns firstCaseCode env
+
+/-- The stop of an execution that [EXEC-8] names, with no further step and no
+end: no strand steps, the execution has not ended, and every strand that has
+not completed waits, at least one of them, for an atomic statement or for
+another strand, none for a host outcome. -/
+def AllWait {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+  Final c env m ∧ m.ended = none ∧
+    (∃ s w, w ≠ Wait.host ∧ stepStrand c env m s = .stop (.waits w)) ∧
+    ∀ st ∈ m.strands, st.completed = true ∨
+      ∃ w, w ≠ Wait.host ∧ stepStrand c env m st.id = .stop (.waits w)
+
+/-- No execution of the first case, in any order of its inputs, reaches the
+stop in which every strand that has not completed waits (`AllWait`). This
+says nothing of strands that wait on one another while another strand still
+steps, nor of any other program, of which the language promises no freedom
+from deadlock. It follows from `FirstCaseEnds`. -/
+def FirstCaseNoStall : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
+      ¬ AllWait firstCaseCode env.unordered m
+
+/-- Whether an event is the end of life of object `o`. -/
+def isEndOfLifeOf (o : ObjId) (e : Event) : Bool :=
+  match e.kind with
+  | .endOfLife o' _ => o' == o
+  | _ => false
+
+/-- Whether an event is the end of a handle of object `o`. -/
+def isHandleEndOf (o : ObjId) (e : Event) : Bool :=
+  match e.kind with
+  | .handleEnd o' => o' == o
+  | _ => false
+
+/-- Whether a trace ends the execution, and each object it creates has an end
+of life after every end of a handle of it and before the end of the
+execution [EXEC-2]. -/
+def lifeEndsBeforeEnd (t : List Event) : Bool :=
+  match t.findIdx? (fun e => e.kind == .ended) with
+  | none => false
+  | some k =>
+    t.all fun x =>
+      match x.kind with
+      | .create o =>
+        match t.findIdx? (isEndOfLifeOf o) with
+        | some l => l < k && (t.drop l).all fun y => !isHandleEndOf o y
+        | none => false
+      | _ => true
+
+/-- Every execution of the first case, in any order of its inputs, that
+reaches a machine at which no strand steps has ended there with status 0,
+and its trace has the shared object's end of life after every end of a
+handle of it and before the end of the execution [EXEC-2, EXEC-8]. -/
+def FirstCaseEnds : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt),
+    Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
+      Final firstCaseCode env.unordered m →
+        m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true
 
 /-- Every fair execution of the first case with every order of its inputs
 open and no exhaustion (`env.unordered`) passes a machine whose shared

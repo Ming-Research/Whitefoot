@@ -25,7 +25,7 @@ Two kernel theorems walk every interleaving of the variant (`walk`,
 `Walk.lean`) with the code, environment, test at each machine, carried phase
 and number of steps of the first case's walk (`FirstCaseWalk.lean`), and
 differ in the test where no strand has a step alone. With the first case's
-test, the one its progress reads, the walk is false
+test, which its safety and progress read, the walk is false
 (`earlyJoin_progress_walk_false`); with the test that the execution has not
 ended, the root context waits at the join, the started context waits at its
 atomic statement and the root context's atomic statement never took effect,
@@ -126,21 +126,21 @@ atomic statement, and the root context's atomic statement never took
 effect. -/
 def stoppedAtJoinAndGuard (_ : Nat) (m : Machine SourcePt) : Bool :=
   m.ended.isNone &&
-    stepWaitsAtJoin (stepStrand earlyJoinCode firstCaseEnv.unordered m []) &&
-    stepWaitsAtAtomic (stepStrand earlyJoinCode firstCaseEnv.unordered m [0]) &&
+    stepWaitsAtJoin (stepStrand earlyJoinCode ({} : Env).unordered m []) &&
+    stepWaitsAtAtomic (stepStrand earlyJoinCode ({} : Env).unordered m [0]) &&
     !(m.trace.toList.any (isAtomicEffectOf []))
 
 /-- The variant's walk with the first case's test where no strand has a step
 is false. -/
 theorem earlyJoin_progress_walk_false :
-    walk earlyJoinCode firstCaseEnv.unordered (envFree earlyJoinCode) firstCasePhase
+    walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = false := by
   decide +kernel
 
 /-- The same walk with the test that both contexts wait and the root
 context's atomic statement never took effect is true. -/
 theorem earlyJoin_stops_walk :
-    walk earlyJoinCode firstCaseEnv.unordered (envFree earlyJoinCode) firstCasePhase
+    walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) firstCasePhase
       stoppedAtJoinAndGuard firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = true := by
   decide +kernel
 
