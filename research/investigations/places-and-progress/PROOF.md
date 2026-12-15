@@ -1,6 +1,6 @@
 # What a successful Lean proof would say
 
-[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md)
+[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md) · [Schedules](SCHEDULES.md)
 
 This document separates an audit of the inspected draft from a proposed
 proof plan. Whitefoot base revision `fc02e246da112feb0686d8a7eaa121cb5a0d9f27`
@@ -87,6 +87,10 @@ Vary the schedule. Record three separate results.
 | This source program has the stated behavior | Derive acceptance and execution from the same file. Prove safety over every reachable state and progress on fair executions. | Another program using the same constructs may behave differently. |
 | A rule works for a class of programs | Replace the fixed input by all accepted blocks of a stated form. Prove the reusable claim and apply it to the file. | Other constructs and their combinations still need proofs. |
 
+[The schedules record](SCHEDULES.md) has the first result. It holds the two
+schedules, the early and late joins, the full queue, the input orders and
+repeated contention as probes of the existing interpreter.
+
 ### What must agree before proofs split
 
 Start with one Lean statement about this file. Use the draft at the
@@ -119,6 +123,8 @@ ownership, show that the parent's write preserves the waiting child's
 frame and handle, while the guard can change.
 
 ### Ways to make the experiment fail
+
+[The schedules record](SCHEDULES.md) gives the outcome of each probe below.
 
 - **Join too early.** In the script move only the join before the parent's
   write. Check safety again. Show the parent waiting on the child and the
