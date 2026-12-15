@@ -91,16 +91,11 @@ theorem sameData : SameGraphData (withEntries p es) p := by
         split <;> rfl
       rw [Function.comp_def, he]
 
-/-- Rewriting the Boolean test of an `if` can transport its decision
-procedure. Expose just the two branches when comparing the results. -/
-theorem boolBranch {α : Type} (b : Bool) (i : Decidable (b = true)) (x y : α) :
-    @ite α (b = true) i x y = (match b with | true => x | false => y) := by
-  cases i with
-  | isTrue h => subst b; rfl
-  | isFalse h =>
-    cases b with
-    | false => rfl
-    | true => exact (h rfl).elim
+/-- Expose the Boolean before rewriting its inputs, so the rewrite
+does not have to transport the decision procedure of the `if`. -/
+theorem boolBranch {α : Type} (b : Bool) (x y : α) :
+    (if b then x else y) = (match b with | true => x | false => y) := by
+  cases b <;> rfl
 
 namespace SameGraphData
 
@@ -157,7 +152,7 @@ private theorem depEq (w : Walk) (d : DirId) (earlier : List (List String)) (row
   | nil => rfl
   | cons x xs ih =>
     cases x
-    simp only [depFailure, h.std, registeredIn, h.rows, ih, boolBranch]
+    simp only [depFailure, h.std, registeredIn, h.rows, ih, ↓boolBranch]
 
 theorem rowsEq (w : Walk) (d : DirId) (rs : List Modules.Row) (earlier : List (List String)) :
     rowsFailure q w d rs earlier = rowsFailure p w d rs earlier := by
@@ -166,7 +161,7 @@ theorem rowsEq (w : Walk) (d : DirId) (rs : List Modules.Row) (earlier : List (L
   | cons r rs ih => simp only [rowsFailure, h.depEq, ih]
 
 theorem recordsOfEq (m : ModId) : q.recordsOf m = p.recordsOf m := by
-  simp only [Program.recordsOf, Program.isBundleModule, h.main, h.host, boolBranch]
+  simp only [Program.recordsOf, Program.isBundleModule, h.main, h.host, ↓boolBranch]
 
 theorem moduleRecordsEq (m : ModId) : moduleRecords q m = moduleRecords p m := by
   simp only [moduleRecords, h.recordsOfEq, Program.isBundleModule, h.main, h.host]
@@ -216,12 +211,12 @@ private theorem lookupInEq (m : ModId) (f : FileId) (n : ModId) (s : String) (do
 private theorem aliasEq (m : ModId) (f : FileId) (a : AliasView) :
     aliasTarget (withEntries p es) m f a = aliasTarget p m f a := by
   simp only [aliasTarget, rootPackageEq, Program.mayName, depsEq, Program.isRegistered,
-    registeredEq, aliasDecl, lookupInEq, boolBranch]
+    registeredEq, aliasDecl, lookupInEq, ↓boolBranch]
 
 private theorem prefixEq (m : ModId) (f : FileId) (r : Modules.Root) (cs : List String) :
     prefixModule (withEntries p es) m f r cs = prefixModule p m f r cs := by
   simp only [prefixModule, aliasModule, viewEq, aliasEq, boundPackageEq, rootPackageEq,
-    registeredOr, Program.isRegistered, registeredEq, boolBranch]
+    registeredOr, Program.isRegistered, registeredEq, ↓boolBranch]
 
 private theorem nameEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (s : String) :
     resolveName pr (withEntries p es) m f dom s = resolveName pr p m f dom s := by
@@ -229,7 +224,7 @@ private theorem nameEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Dom
 
 private theorem pathEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) :
     resolvePath pr (withEntries p es) m f dom a = resolvePath pr p m f dom a := by
-  simp only [resolvePath, nameEq, prefixEq, Program.mayName, depsEq, lookupInEq, boolBranch]
+  simp only [resolvePath, nameEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
 
 private theorem declSourceEq (r : DeclRef) :
     declSource (withEntries p es) r = declSource p r := by
@@ -266,7 +261,7 @@ private theorem candidatesEq (u : NameUse) :
 
 private theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u := by
   simp only [lookup, scLocals, scDecl, scProgram, scPr, scL3, scModule, scFile, pathEq,
-    candidatesEq, moduleCandidatesEq, boolBranch]
+    candidatesEq, moduleCandidatesEq, ↓boolBranch]
 
 private theorem groupTargetEq (pt : Point) (site : Site) (a : Modules.Path) :
     groupTarget (inScope es sc) pt site a = groupTarget sc pt site a := by
@@ -451,15 +446,15 @@ private theorem elabEq (pt : Point) (site : Site) (t : TyW) :
 private theorem placeEq (pt : Point) (pl : PlaceW) (writing : Bool) :
     placeTy (inContext es cx) pt pl writing = placeTy cx pt pl writing := by
   simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, tyOrUnitEq, cxInv, noteEq,
-    scModule, boolBranch]
+    scModule, ↓boolBranch]
 
 private theorem atomEq (pt : Point) (a : AtomW) :
     atomTy (inContext es cx) pt a = atomTy cx pt a := by
-  cases a <;> simp only [atomTy, elabEq, cxBounds, placeEq, cxInv, boolBranch]
+  cases a <;> simp only [atomTy, elabEq, cxBounds, placeEq, cxInv, ↓boolBranch]
 
 private theorem resolveEq (pt : Point) (c : CallW) :
     resolveCallee (inContext es cx) pt c = resolveCallee cx pt c := by
-  simp only [resolveCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, boolBranch]
+  simp only [resolveCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
 
 private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
@@ -475,7 +470,7 @@ private theorem writtenArgsEq (pt : Point) (site : Site) (ts : List TyW) :
 
 private theorem boundFaultsEq (site : Site) (ps : List XParam) (xs : List XArg) :
     boundFaults (inContext es cx) site ps xs = boundFaults cx site ps xs := by
-  simp only [boundFaults, cxInv, cxBounds, boolBranch]
+  simp only [boundFaults, cxInv, cxBounds, ↓boolBranch]
 
 private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) :
     sourceSig (inContext es cx) m f d σ ρ = sourceSig cx m f d σ ρ := by
@@ -530,7 +525,7 @@ private theorem assignEq (pt : Point) (pl : PlaceW) (e : ExprW) (live : Bool) :
 
 private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
     jumpTy (inContext es cx) i label site = jumpTy cx i label site := by
-  simp only [jumpTy, cxScope, lookupEq, scDecl, boolBranch]
+  simp only [jumpTy, cxScope, lookupEq, scDecl, ↓boolBranch]
 
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
@@ -611,7 +606,7 @@ private theorem bodyEq : bodyTy (inContext es cx) = post (inContext es) (bodyTy 
   rintro ⟨i, ⟨block, kind, site⟩⟩ ⟨c, pending⟩
   cases kind <;>
     simp only [inLoop, exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
-      assignEq, callEq, atomEq, jumpEq, matchEq, boolBranch]
+      assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split
 

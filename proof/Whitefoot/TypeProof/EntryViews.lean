@@ -78,7 +78,7 @@ private theorem graphUnitEq {p q : Program} {r : DirId} (hm : p.main = .graph r)
     (h : SameGraphData q p) (he : ∀ d, entryFailure q d = entryFailure p d) :
     boundUnit q = boundUnit p := by
   simp only [boundUnit, h.main, hm, graphEq h he, registeredIn, h.rows, h.std,
-    h.closeEq, stdFormation, h.moduleRecordsEq, boolBranch]
+    h.closeEq, stdFormation, h.moduleRecordsEq, ↓boolBranch]
 
 variable (p : Program) (es : List EntryDecl)
 
