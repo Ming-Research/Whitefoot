@@ -9,6 +9,8 @@ import Fixtures.OwnershipCases
 import Fixtures.Probes
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
+import Whitefoot.RootPlaces
+import Whitefoot.OverlapCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -52,7 +54,9 @@ witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
 header version its root's content at the latest arrival at the header, and
 each join the input the activation took there most recently. Every root of
-the state must hold in the store the content the state gives its version,
+the state must hold in the store, at the place of the root (`rootHeld`: where
+its reference points for a root that stands for a referent, its binding of
+that name for any other), the content the state gives its version,
 and every fact whose condition holds must be true; an arrival where either
 fails, or that no edge of the symbolic code gives, fails the case. An
 arrival whose roots hold what they held at the arrival last decided at that
@@ -515,10 +519,11 @@ def takeWitness (act : ActId) : List (ActId × Witness) → Option Witness × Li
   | [] => (none, [])
   | (a, w) :: rest => if a == act then (some w, rest) else (rest.lookup act, (a, w) :: rest.filter (·.1 != act))
 
-/-- Whether the roots of an activation hold these contents. -/
+/-- Whether the roots of an activation hold these contents, each read at the
+place of the root (`rootHeld`). -/
 def sameRoots (store : Store) (act : ActId) : List String → List (Option Held) → Bool
   | [], [] => true
-  | r :: rs, k :: ks => sameHeld (store.get? (Place.binding act r)) k && sameRoots store act rs ks
+  | r :: rs, k :: ks => sameHeld (rootHeld store act r) k && sameRoots store act rs ks
   | _, _ => false
 
 /-- The truth a conditional at a point selects, read from the store its step
@@ -568,21 +573,17 @@ def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : SourcePt) (target : Opt
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
-      let params := ((c.code.source.fn? dst.fn).map (·.params)).getD []
-      let base : String → Option Owned := fun x =>
-        match params.find? fun q => entryVerName q == x with
-        | some q =>
-          match entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
-        | none => none
+      let fn := c.code.source.fn? dst.fn
+      let params := (fn.map (·.params)).getD []
+      let refParams := (fn.map (·.refParams)).getD []
+      let base : String → Option Owned := entryBaseOf entry act params refParams
       let a : ArrivalAt Fixture.sourceStateSetting :=
-        { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
+        { store, entry, history := (), place := placesAt store act referentBinding, took := fun j => w.took.lookup j }
       let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
       let r := checkCovers Fixture.sourceStateSetting t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
       let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
-      let key := t.roots.map fun r => store.get? (Place.binding act r)
+      let key := t.roots.map (rootHeld store act)
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
@@ -618,7 +619,7 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
-          let w := x.owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+          let w := x.owns.foldl (fun w (n, r) => w.setOwn n (rootHeld store act r)) w
           let w := match x.result with
             | some n => w.setOwn n result
             | none => w
@@ -836,6 +837,42 @@ def monitorProbeProblems : List String :=
       w.failures.toList.map fun f => s!"the monitor's probe: {f}"
   | _ => ["the monitor's probe: part L2's syntactic stages reject it"]
 
+/-- The monitor's own probe of the place of a root that stands for what a
+reference points to. The fragment's setting has no references, so no run
+reaches such a root; this builds a state with one root `x^` whose version is
+a value of its own, and stores where the binding `x` holds a reference to a
+place holding that value. The monitor must place `x^` where `x` points: it
+decides STATE-1 with no problem there; it reports a root whose reference
+binding holds nothing; and where the place the reference points to holds
+another value, it decides again, not taking the arrival for one decided
+before. -/
+def referentRootProbeProblems : List String :=
+  match judgeRecord .source (entryProbe.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let c := Case.of tree
+    let ty := Whitefoot.Ty.int .u64
+    let st : Fixture.SrcState :=
+      ((({} : Fixture.SrcState).addNode "w" (.val .own) ty).addNode "ver" (.ver (.value "w")) ty).setRoot "x^" "ver"
+    let target : StateTarget := { index := 0, state := st, roots := ["x^"] }
+    let act : ActId := ([], 0)
+    let dst : SourcePt := { fn := "main", pos := [] }
+    let q : Place := Place.binding act "cell"
+    let five : Held := .owned (.int 64 false 5)
+    let six : Held := .owned (.int 64 false 6)
+    let witness : Witness := ({ last := dst } : Witness).setOwn "w" (some five)
+    let storeWith (h : Held) : Store :=
+      { roots := [(Root.binding act "x", Held.ref q), (q.root, h)] }
+    let (cv, w) := coverAt c {} act dst (some target) witness (storeWith five) (storeWith five)
+    let (cvAgain, _) := coverAt c cv act dst (some target) w (storeWith six) (storeWith five)
+    let (cvNone, _) := coverAt c {} act dst (some target) witness { roots := [(q.root, five)] } (storeWith five)
+    (if cv.failures.isEmpty && cv.contents.length == 1 then []
+      else ["the referent probe: the root x^ is not placed where x points: " ++ ", ".intercalate cv.failures.toList]) ++
+    (if cvNone.failures.isEmpty then ["the referent probe: a root whose reference binding holds nothing is not reported"]
+      else []) ++
+    (if cvAgain.failures.size > cv.failures.size && cvAgain.again == cv.again then []
+      else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
+  | _ => ["the referent probe: part L2's syntactic stages reject its source"]
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -875,7 +912,7 @@ def main : IO UInt32 := do
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
-  let mut problems : Array String := monitorProbeProblems.toArray
+  let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -1038,6 +1075,26 @@ def main : IO UInt32 := do
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
   | _ => problems := problems.push s!"{relayFile}: relayCode does not end with a status"
+  -- The first case of automatic overlap (`Whitefoot/OverlapCase.lean`): the
+  -- same comparisons of bytes and tree, and its code with its site ends with
+  -- status 0 under the choice that overlaps nothing and under the one that
+  -- takes the site.
+  let overlapFile := "../tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf"
+  let overlapFileBytes := (← IO.FS.readBinFile overlapFile).toList.map (·.toNat)
+  if overlapFileBytes != overlapCaseBytes then
+    problems := problems.push s!"{overlapFile}: its bytes are not those of overlapCaseLines (Whitefoot/OverlapCase.lean)"
+  match judgeRecord .source overlapFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree overlapCaseTree do
+      problems := problems.push s!"{overlapFile}: its derivation tree is not overlapCaseTree (Whitefoot/OverlapCase.lean)"
+  | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
+  for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
+    match Kernel.run overlapCaseCode env with
+    | .ended (.owned v) _ =>
+      if v == exitStatusValue 0 then
+        IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
+      else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
+    | _ => problems := problems.push s!"{overlapFile}: overlapCaseCode does not end {choice} with a status"
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing

@@ -117,6 +117,7 @@ import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
+import Whitefoot.WalkChoice
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -127,6 +128,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
+import Whitefoot.RootPlaces
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
@@ -205,6 +207,8 @@ import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
+import Whitefoot.SourceSites
+import Whitefoot.OverlapCase
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -229,6 +233,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
@@ -373,7 +378,12 @@ stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`.
+`FirstCaseDivisionWalk.lean`; and the first case of automatic overlap,
+`tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
+(`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
+its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
+`walk_safe_choice` carries a walk under one choice at a site to every
+environment that chooses alike there.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
