@@ -11,7 +11,7 @@ that runs rows by `machineChecks` (its step realizes its node, with
 `joinsTakeUnboundStarts`, and its frames agree with the analysis), a strand
 waiting at a join by its frames' agreement with the state on entry to the
 join's node, and every machine by the shape of its strands
-(`strandsShapeB`, the shape `Strands.reached_strands` proves).
+(`shapeFindings`, the shape `Strands.reached_strands` proves).
 
 The accepted programs: F1 starts a function, binds its result, joins it and
 uses the result; F2 starts two calls as whole statements and joins them at
@@ -28,7 +28,8 @@ reference parameter, by `callsTyped`, without which a frame check fails; R3,
 a use of the result before its join, by the analysis; R4, a bound start of a
 function whose result has release work joined only by a join of every
 strand, by `joinsTakeUnboundStarts`, without which a frame check fails after
-the joining step; R5, a join node that initializes a binding of a type with
+the joining step, and whose waiting strand is the only one out of the shape;
+R5, a join node that initializes a binding of a type with
 release work before its join, by `nodeFormed`, without which the only
 finding is at the strand waiting at the join; R6, a join of one binding onto a
 live binding that is not primitive, by `resultsLandDead`.
@@ -260,7 +261,9 @@ def at_node (fn j : Nat) (w : String) : Bool := w.startsWith s!"function {fn} no
        "refused by the program's form" ++
      problem ((r.of "JoinsTakeUnboundStarts").any (at_node 0 1)) s!"the join is not refused: {r.text}" ++
      problem ((r.of "realizes").isEmpty) s!"a realization finding: {r.text}" ++
-     problem ((r.of "FrameAgrees").any (at_node 0 2)) s!"no frame finding after the joining step: {r.text}")
+     problem ((r.of "FrameAgrees").any (at_node 0 2)) s!"no frame finding after the joining step: {r.text}" ++
+     problem (!(r.of "StrandsShape").isEmpty && (r.of "StrandsShape").all (·.endsWith "waiting at a join"))
+       s!"not only the waiting strand out of shape: {r.text}")
 
 #eval expectNone "R5, a join node that initializes a binding before its join"
   (let r := checkWalk r5

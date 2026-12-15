@@ -24,7 +24,7 @@ there. It shows less than
 `checkWalk` makes the same checks at every machine of every interleaving of
 a code that starts strands, each strand judged in its mode, a strand waiting
 at a join against the state on entry to its join's node, with the shape of
-the strands (`strandsShapeB`, `Strands.StrandsShape`).
+the strands (`shapeFindings`, `Strands.StrandsShape`).
 -/
 
 namespace OwnFixture
@@ -943,12 +943,17 @@ def strandShapeB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)
      | _, _ => false) &&
     x.frames.all fun g => g.children.all (childOfB cells prog xs g)
 
-/-- `Strands.StrandsShape` for the lowering's points: distinct identities,
-one strand in a run of a program that starts none, and each strand's
-shape. -/
-def strandsShapeB (cells : TypeCells T) (prog : Program T) (m : Machine Pt) : Bool :=
-  decide ((m.strands.map Strand.id).Nodup) && (!prog.sequential || m.strands.length == 1) &&
-    m.strands.all (strandShapeB cells prog m.strands)
+/-- Where `m` is not in `Strands.StrandsShape` for the lowering's points: one
+finding where the strands' identities repeat or a program that starts none
+has more than one, and one for each strand out of its shape, saying whether it
+waits at a join. -/
+def shapeFindings (cells : TypeCells T) (prog : Program T) (m : Machine Pt) : List Finding :=
+  (if decide ((m.strands.map Strand.id).Nodup) && (!prog.sequential || m.strands.length == 1) then []
+   else [("StrandsShape", s!"{m.strands.length} strands")]) ++
+  (m.strands.filter fun x => !strandShapeB cells prog m.strands x).map fun x =>
+    ("StrandsShape", match x.mode with
+      | .joining .. => s!"strand {x.id} waiting at a join"
+      | _ => s!"strand {x.id}")
 
 /-- What a walk of every interleaving found: the findings, the machines it
 checked, the sequences of steps it followed to their end (`paths`), those
@@ -981,7 +986,7 @@ def exitOf (m : Machine Pt) : Option Nat :=
 /-- Follow every step each strand has from `m` (`nextMachines`), for at most
 `fuel` steps along each sequence, with the checks of `checkFrom` at every
 machine before the execution ends (`machineChecks`, which judges every strand,
-and `capturesMoved`) and the shape of the strands (`strandsShapeB`). A
+and `capturesMoved`) and the shape of the strands (`shapeFindings`). A
 sequence that ends where no strand has a step and the execution has not
 ended is reported (`ends`), and one that runs out of fuel (`walk`). -/
 def walkFrom (cells : TypeCells T) (L : Lowered) : Nat → Machine Pt → Vals → List ActId → WalkReport
@@ -991,7 +996,7 @@ def walkFrom (cells : TypeCells T) (L : Lowered) : Nat → Machine Pt → Vals �
     let now := stepVals L m vals
     let here : WalkReport :=
       { findings := capturesMoved L m vals now acts cells ++ machineChecks cells L now m ++
-          (if strandsShapeB cells L.prog m then [] else [("StrandsShape", s!"{m.strands.length} strands")]),
+          shapeFindings cells L.prog m,
         machines := 1,
         twoLive := decide (2 ≤ (m.strands.filter (!·.completed)).length),
         joining := m.strands.any fun st =>

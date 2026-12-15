@@ -4586,7 +4586,10 @@ mirror of `StrandsShape` at every machine:
    a join of every strand, has the program's form and typing, and is refused
    by `joinsTakeUnboundStarts` and by no other condition of a step;
    without it, the frame disagrees after the joining step, at the node after
-   the join, where the binding holds the result the analysis holds dead.
+   the join, where the binding holds the result the analysis holds dead. The
+   strand waiting at that join is the walk's one strand out of the mirror of
+   `StrandsShape` (its clause `Joining`), so the mirror reports a machine out
+   of shape.
 4. A start of a function with a reference parameter is refused by
    `callsTyped`; without it, a frame of the walk disagrees. A lowering whose
    start passes a reference, and one whose join writes another binding, are
