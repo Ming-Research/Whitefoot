@@ -276,8 +276,13 @@ def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
       (st.formal? x).all fun d => (a.capture d).all fun h =>
         (h.targets.getD [] ++ h.base.toList).all (·.root != r)
 
-def StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
+abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   storeRootApart st a r = true
+
+/-- The placement premise of an atomic entry, decidable for a given place. -/
+abbrev AtomicPlacement {σ : StateSetting} (_st : State σ) (_a a' : ArrivalAt σ)
+    (root : String) (p : Place) : Prop :=
+  a'.place root = some p
 
 /-- L3 types the contents actually observed in the new store. No
 version equality is assumed. -/
@@ -537,11 +542,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name len root path ty sel e = true
   | .atomic root ver ty site =>
-    ∃ p, a'.place root = some p ∧
+    ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       (∀ q : Place, q.root ≠ p.root → a'.store.get? q = a.store.get? q) ∧
-      StoreRootApart st a p.root ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       NewNodesTaken σ st v (.atomic root ver ty site) ∧
       StoreTyped σ (st.perform (.atomic root ver ty site)) a' ∧

@@ -291,6 +291,11 @@ def bodyRootsEnd (c : SrcCode σ1) : Bool :=
 #guard stateRootEnds firstCaseSym && bodyRootsEnd firstCaseSym
 #guard !stateRootEnds noLeave && !bodyRootsEnd noLeave
 
+-- Both hidden captures must reach the update through the body and the join.
+#guard [sp "main" [1, 0, 0], sp "main" [1, 0, 1] 5, sp "main" [1] 3].all fun p =>
+  let roots := rootsAt firstCaseSym p
+  roots.contains (binderName "%lower" [1]) && roots.contains (binderName "%upper" [1])
+
 /-- The counted loop's header: its binder's next root is the binder's own,
 its state has the binder's lower bound, and its next input, the update,
 writes the binder the `+` row's result. -/
@@ -345,6 +350,19 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
 
 #guard exitStatusOwn firstCaseSym
 #guard !exitStatusOwn (srcCode firstCaseParams { firstCaseStateParams with declared := fun _ => none } firstCaseSource)
+
+-- Even an empty contract needs the typed arguments and result of its declaration.
+#guard (firstCaseDeclared "std::process::exit_status").any fun d =>
+  (d.ctx.params.lookup "code").any (MT.agrees (.owned (.int 8 false))) &&
+  (d.ctx.results.lookup "result").any (MT.agrees (.owned exitStatusTy))
+#guard (firstCaseDeclared "wait_until_set").any fun d =>
+  (d.ctx.params.lookup "cell").any (MT.agrees (.owned (Ty.prelude "Shared" [.int 64 false]))) &&
+  (d.ctx.results.lookup "result").any (MT.agrees (.owned .unit))
+-- The fragment reads the same declaration of appendix B in its own types.
+#guard ((Fixture.sourceParams { aliases := [], fns := [] } []).declared "std::process::exit_status").any fun d =>
+  (d.ctx.params.lookup "code").any (Fixture.sourceStateSetting.sameTy (Whitefoot.Ty.int .u8)) &&
+  (d.ctx.results.lookup "result").any
+    (Fixture.sourceStateSetting.sameTy (Whitefoot.Ty.named ["std", "process", "ExitStatus"]))
 
 /-- The first case's text with the started context's guard a call of
 `std::process::exit_status`, a function a declaration names that the rows

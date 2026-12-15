@@ -4925,7 +4925,7 @@ def st : Cx := ({} : Cx).applyAll [.lit "nine" (u 9) u64, .declare "c" "c" "nine
 def act : Act cx := .atomic "s" "s1" u64 "site"
 def st' : Cx := st.perform act
 def a : ArrivalAt cx := arriveCx [("c", o 9)]
-def v : SValuation := val a []
+def v : SValuation := val a [("s1", u 7)]
 
 /-- Another strand wrote 7 where `s` is placed, which is `c`'s place. -/
 def a' : ArrivalAt cx := { arriveCx [("c", o 9)] [] [("s", "c")] with store := storeOf [("c", o 7)] }
@@ -4950,11 +4950,15 @@ def newHold (st st' : Cx) (a : ArrivalAt cx) (v : SValuation) : Bool :=
 #guard newTaken st st' v' && st'.nodes.length == st.nodes.length + 2
 #guard storeTyped cx st' a'
 #guard newHold st st' a' v'
+-- ActTaken uses the incoming placement, with the new base already supplied.
+#guard a'.store.get? (pl "c") == contentIn (evalAll cx v st') "s1" &&
+  newTaken st st' v && newHold st st' a' v
 #guard contentIn (evalAll cx v' st') "c0" == some (o 9)
 #guard contentBad st' a' v'
 -- `ActTaken` now asks that no root of the state reads under the object's
 -- store root (`StoreRootApart`), which fails here.
 #guard !storeRootApart st a (pl "c").root
+#guard !decide (AtomicPlacement st a a' "s" (pl "c"))
 
 /-- The object's state at a store root of its own, where another strand
 wrote 7, `c` keeping 9. -/
@@ -4962,6 +4966,7 @@ def aOwn : ArrivalAt cx := { arriveCx [("c", o 9)] with store := storeOf [("c", 
 def vOwn : SValuation := val aOwn [("s1", u 7)]
 
 #guard storeRootApart st a (pl "s").root
+#guard decide (AtomicPlacement st a aOwn "s" (pl "s"))
 #guard aOwn.store.get? (pl "s") == contentIn (evalAll cx vOwn st') "s1"
 #guard storeTyped cx st' aOwn && newHold st st' aOwn vOwn
 #guard covers st' aOwn vOwn
