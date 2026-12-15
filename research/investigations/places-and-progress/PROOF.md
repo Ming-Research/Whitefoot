@@ -1,6 +1,6 @@
 # What a successful Lean proof would say
 
-[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md)
+[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md) · [First case](FIRST-CASE.md)
 
 This document separates an audit of the inspected draft from a proposed
 proof plan. Whitefoot base revision `fc02e246da112feb0686d8a7eaa121cb5a0d9f27`
@@ -41,7 +41,8 @@ The [source rows](../../../proof/Whitefoot/Rows.lean) exclude `spawn`
 from `callOf`. The [spawnLet case](../../../proof/Fixtures/ConcurrencyCases.lean)
 supplies start and join instructions by hand. Use the source rules to
 derive both instructions and their positions. A test that supplies them
-cannot detect a misplaced join in the translation.
+cannot detect a misplaced join in the translation. The rows now derive
+both; [FIRST-CASE.md](FIRST-CASE.md) records the statement built on them.
 
 ### The first proof and two separate checks
 
@@ -110,9 +111,10 @@ All groups use the same start state, step relation and event meanings.
 | Truth of recorded facts | Derive [arrivals](../../../proof/Whitefoot/StateCode.lean) from the execution and prove that they cover each actual visit. One valuation must satisfy all applicable facts together. Identify a fact actually used and check that omitting its arrival fails the coverage test. |
 | Completion | State the progress claim separately. With resources available, no external stop, open orders and a fair schedule, every run must reach the completed join and a normal exit. Show the writes in the successive stores before release. [Atomic events](../../../proof/Whitefoot/Execution.lean) identify the object and the acting strand. The event alone carries no new value. |
 
-The [source rows](../../../proof/Whitefoot/Rows.lean) currently leave
-`atomic_stmt` outside the model. Derive the join after the parent's atomic
-block and before the loop back edge. Compare the result with the
+At the base revision the [source rows](../../../proof/Whitefoot/Rows.lean)
+left `atomic_stmt` outside the model. Derive the join after the parent's
+atomic block and before the loop back edge; [FIRST-CASE.md](FIRST-CASE.md)
+records the derivation. Compare the result with the
 [compiler test](../../../compiler/src/lowering/tests/contexts.rs). Retire
 each manual input as its source rule becomes available. As a first test of
 ownership, show that the parent's write preserves the waiting child's

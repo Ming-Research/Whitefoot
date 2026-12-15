@@ -15,11 +15,16 @@ a code that differs only in joining before the root context's atomic
 statement stops with both contexts waiting; the views pass the first case
 and refuse the case whose callee does not wait; the arrivals `arrivalsOf`
 reads are the points each context passes through, as the construct table's
-rows give them; and the code that reads each position off the tree has the
-rows of the runner's memo-backed code. Two more programs show joins WAIT-3
-places elsewhere: two bound starting calls joined at the statement that
-names both, and a starting call in a value initializer's arm joined before
-the arm's delivery.
+rows give them; the code that reads each position off the tree has the
+rows of the runner's memo-backed code; and the row at the starting call and
+the start within five steps are what the kernel's theorems of
+`Whitefoot/FirstCaseProbe.lean` evaluate. Three more programs show joins
+WAIT-3 places elsewhere: two bound starting calls joined at the statement
+that names both; a starting call in a value initializer's arm joined before
+the arm's delivery; and the conformance case
+`wait3-pos-join-before-the-using-statement`, whose join comes before the
+conditional statement that names the binding in its block, which then exits
+with 6, as the manifest states.
 -/
 
 namespace FirstCaseProbe
@@ -179,6 +184,7 @@ instance : Code EarlyJoin SourcePt where
 
 -- The views pass the first case and refuse the case whose callee does not
 -- wait by WAIT-3.
+#guard giveFailures firstCaseTree == []
 #guard sourceRejections firstCaseParams firstCaseSource firstCaseTyping == []
 #guard (sourceRejections firstCaseParams refusedCaseSource firstCaseTyping).map (·.rule) == ["WAIT-3"]
 
@@ -287,6 +293,35 @@ def startInArm : String :=
       | some m => m.ended.bind Fixture.statusOf == some 5
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "main" [0, 0, 0] 5, sp "main" [0, 0, 0] 6, sp "main" [0, 0, 1]]
+  | none => false
+
+/-- The text of `tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf`,
+whose binding `weight` is named only inside the block of a later
+conditional statement. -/
+def joinBeforeUse : String :=
+  "fn mark(flag: Shared<u8>) -> result: u8 pure waits {\n  atomic value = &flag {\n" ++
+  "    set value^ = 1_u8;\n  }\n  return 5_u8;\n}\n\n" ++
+  "fn observe(start: u8) -> result: u8 pure waits {\n" ++
+  "  let flag = shared_new::<u8>(value: 0_u8);\n" ++
+  "  let handle = shared_share::<u8>(shared: &flag);\n" ++
+  "  let weight = spawn mark(flag: move handle);\n  let seen = start;\n" ++
+  "  if seen == 0_u8 {\n    atomic value = &flag {\n      set seen = value^;\n    }\n" ++
+  "    set seen = seen +wrap weight;\n  }\n  return seen;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "  let seen = observe(start: 0_u8);\n  return std::process::exit_status(code: seen);\n}\n"
+
+-- The join comes before the conditional statement, not at the use inside
+-- it, so its atomic statement reads the 1 the started call wrote, and the
+-- program exits with 1 + 5, under the first case's parameters, which resolve
+-- the prelude's object functions and read both handles as `Shared`.
+#guard match sourceOf joinBeforeUse with
+  | some src =>
+    let code : SourceCodeK := { source := src, params := firstCaseParams }
+    let ms := picked code {} 2000 (Machine.start code)
+    (match ms.getLast? with
+      | some m => m.ended.bind Fixture.statusOf == some 6
+      | none => false) &&
+      inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
 
 end FirstCaseProbe
