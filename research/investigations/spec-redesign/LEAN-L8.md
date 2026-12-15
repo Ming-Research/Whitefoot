@@ -297,7 +297,11 @@ the rows, whatever relations it writes, and decides STATE-1 at every arrival.
 The valuation is a witness the run gives: each parameter's value at its
 activation's entry for its entry version, each call's returned value and
 each header version's content in the current iteration for the values of
-their own, and the input each join last took. STATE-1 says some valuation
+their own, the content of each other version with no cases an edge it took
+made (`base`, which the first case's object state needs), and the input
+each join last took. A root that stands for what a reference refers to is
+placed where the reference points (`placesAt`), and the monitor reads the
+state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
 decided at that point, under the same witness, is decided by that decision.
@@ -344,6 +348,15 @@ The facts it evaluated, by STATE-2's row:
 
 These are the counts the old fragment's monitor gave on the same cases, but
 for one arrival more, from the five `form7-*` cases main added to the list.
+
+`Runs.lean` records the monitor's totals over the fragment's cases (cases,
+arrivals, repeats, contents and facts by kind) as `fragmentMonitorTotals`,
+read off the monitor before it was made generic (run 49612885503, then run
+49614389568 passing with them), and requires them after it (run
+49614395299); it also requires that the arrivals the monitor decides equal
+the arrivals the machine reports in the same run. It then runs the monitor
+over the first case's two schedules and over wrong codes of its states, and
+compares it with the independent walk of `FirstCaseStates.lean`.
 
 Why each zero is zero:
 - **Write through a reference, a reference's formation.** The fragment has

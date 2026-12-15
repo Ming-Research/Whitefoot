@@ -64,6 +64,22 @@ differ, how many arrivals it decided, the roots' contents it compared by the
 transfer that made each version, and the facts it evaluated by STATE-2's
 row.
 
+The monitor reads a case under any state setting, and its witness keeps
+the content of a version with no cases (`base`) apart from the values of its
+own (`own`). A root that stands for what a reference refers to is placed
+where the reference points (`placesAt`), for the states' roots and for a
+relation's reads alike (`readRoots`). It follows every strand of a step
+(`steppedStrand`), takes an edge's source from the activation's last arrived
+point, and decides each arrival `stepArrivals` gives, so it can run the
+machines of an execution it is given (`watchMachines`). The totals it gives
+over the fragment's cases are recorded (`fragmentMonitorTotals`), and the
+arrivals it decides must be those the machine reports in the same run.
+`firstCaseProblems` runs it over both schedules of the first concurrent case:
+every arrival decided and met, the failure positions equal to those of the
+independent walk of `Fixtures/FirstCaseStates.lean` on each of the fixture's
+wrong codes, roots not placed by their reference refused, and the witness and
+the relations' reads placed as they should be.
+
 It then checks that each case part L3 lists as not probed
 (`Fixtures/Types.lean`) is in the manifest.
 
