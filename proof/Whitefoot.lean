@@ -101,6 +101,9 @@ import Whitefoot.StateSources
 import Whitefoot.StateJoin
 import Whitefoot.StateCall
 import Whitefoot.StateCode
+import Whitefoot.StateSource
+import Whitefoot.StateSourceEdges
+import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -124,6 +127,7 @@ import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.FirstCase
+import Whitefoot.FirstCaseState
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -315,7 +319,10 @@ in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 derivation tree; part L8 the checker's state of chapter 11, its fact sources,
 joins, loop headers and call continuations, whose facts are L7's relations and
 which fills L7's `Derivation` with its states and what they describe, with
-what other parts give it collected in `StateSetting`; part L9 the one
+what other parts give it collected in `StateSetting`, and the symbolic code
+of a source read beside the construct table's rows (`StateSource.lean`,
+`StateSourceEdges.lean`, `StateSourceCode.lean`), with what typing and the
+declarations give it collected in `SourceStateParams`; part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
 (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
 statements under `DerivationProof/`; part L10 chapter 11's certificates, with
@@ -329,7 +336,8 @@ concurrency and overlap permission, with the statements its proofs share in
 packages, module verdicts and composition; part L14 chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
-whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
+whose arrivals are those of `Arrivals.lean` and whose symbolic code is
+`FirstCaseState.lean`'s, with the kernel's checks of
 that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 `FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`,
 `FairEnd.lean`'s facts of where a fair execution ends, which its progress

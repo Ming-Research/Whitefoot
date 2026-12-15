@@ -1,0 +1,309 @@
+import Whitefoot.StateCode
+import Whitefoot.Rows
+
+/-!
+# What the symbolic code of a source reads, and the acts of its expressions
+
+Part L8's symbolic code of a `Source` (`StateSourceCode.lean`) reads the
+source's derivation tree beside the construct table's rows
+(`Whitefoot/Rows.lean`). What the parts that type it, resolve its calls and
+read its relations give it comes in as `SourceStateParams`, beside the rows'
+own `Params`. This file gives those parameters and the acts that put the value
+of an atom, a place or an expression in the state, in the order the rows make
+their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
+read of a place, its subscript offsets first, a consuming read, a reference's
+formation, an operation row named by its spelling with the type arguments its
+call writes, and a construction without fields. A place reached through a
+reference binding whose referent root the code knows reads that root, and a
+write of it is a write through the reference.
+-/
+
+namespace Kernel
+
+/-- A function a call names, as the call reads it [CALL-6]: its parameters in
+order, its contract, its result's type, and the place context REL-3's rows
+read of it, from which the type invariants it gives as postconditions come. -/
+structure DeclaredFn (σ : StateSetting) where
+  params : List String
+  contract : Contract
+  resultTy : σ.Ty
+  ctx : PlaceCtx σ.toRelSetting := {}
+
+/-- What the symbolic code of a source reads from the parts that type its
+expressions, resolve its calls and read its relations: what each function's
+entry is given [STATE-6]; each function a call may name, by the name its
+callee resolves to, a function of the source or a function a declaration
+names that the rows carry out as an operation [CALL-6] (L6, L13); the type of
+a literal's value, of an expression at a position, of a reference to a value
+of a type, and of the state of the object a handle of a type names [SHARE-1]
+(L3); and each loop's header invariants and each invariant statement, their
+measures read (L7). -/
+structure SourceStateParams (σ : StateSetting) where
+  entry : SourceFn → Option (EntrySig σ)
+  declared : String → Option (DeclaredFn σ)
+  litTy : Owned → Option σ.Ty
+  exprTy : SourceFn → SPos → Tree → Option σ.Ty
+  refOf : σ.Ty → Option σ.Ty
+  stateOf : σ.Ty → Option σ.Ty
+  headerInvariants : SourceFn → SPos → List HeaderInvariant
+  localInvariant : SourceFn → SPos → Option LocalInvariant
+
+/-! ## Rows by their names -/
+
+/-- The name an act gives an operation row: the row's spelling or name, then
+the type arguments its call writes [OP-17]. -/
+def rowKeyOf (row : String) (targs : List String) : String := " ".intercalate (row :: targs)
+
+/-- The row and the type arguments of a name `rowKeyOf` gives. -/
+def rowKeyParts (r : String) : String × List String :=
+  match r.splitOn " " with
+  | row :: targs => (row, targs)
+  | [] => (r, [])
+
+/-- The comparison a comparison row states of its two operands, by its
+spelling [OP-17]. -/
+def cmpOfRow : String → Option Cmp
+  | "==" => some .eq
+  | "!=" => some .ne
+  | "<" => some .lt
+  | "<=" => some .le
+  | ">" => some .gt
+  | ">=" => some .ge
+  | _ => none
+
+/-- The truth row a row is, by its name [OP-17]. -/
+def truthOfRow : String → Option TruthRow
+  | "band" => some .band
+  | "bor" => some .bor
+  | "bxor" => some .bxor
+  | "bnot" => some .bnot
+  | _ => none
+
+/-- A row's result facts: the exact `+` and `-` give that the result is the
+sum or the difference of the operands [OP-17]. -/
+def exactRowFacts : String → List Term → Term → List Rel
+  | "+", [a, b], r => [.cmp .eq r (.add a b)]
+  | "-", [a, b], r => [.cmp .eq r (.sub a b)]
+  | _, _, _ => []
+
+/-! ## Acts -/
+
+/-- Where a point's acts read: each name in scope with its root; each
+reference binding whose referent root the code knows, with that root; the
+type of a literal's value; and the type of an expression there. -/
+structure ActReads (σ : StateSetting) where
+  names : List (String × String)
+  refs : List (String × String) := []
+  litTy : Owned → Option σ.Ty
+  exprTy : Tree → Option σ.Ty
+
+/-- A place as acts reach it: its root, the path below the root, and the
+name of the reference value it is reached through, where its first step
+selects a reference binding's referent. -/
+structure PlaceAt where
+  root : String
+  path : SPath
+  through : Option String := none
+
+/-- Whether a place step selects a reference's referent: a step of one
+token [GRAM-13], as `withSteps` reads it. -/
+def isReferentStep (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _] => true
+  | _ => false
+
+/-- Whether an atom is a borrow, `&place`. -/
+def isBorrowAtom (a : Tree) : Bool :=
+  match a.kids with
+  | [.node "borrow_expr" _] => true
+  | _ => false
+
+mutual
+/-- The acts that put an atom's value in the state, named `name`, with the
+value's name: a literal; a borrow, the formation of a reference to its place;
+a `move`'s read, which then leaves its place without a value; a place's
+read. -/
+def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × String)
+  | 0, _ => none
+  | fuel + 1, a =>
+    match a.kids with
+    | [.leaf t] =>
+      match literalValue t with
+      | .ok v => (rd.litTy v).map fun ty => ([.lit name v ty], name)
+      | .error _ => none
+    | [.node "borrow_expr" [_, p]] =>
+      match placeActs rd name fuel p, rd.exprTy (.node "expr" [a]) with
+      | some (as, q), some ty => some (as ++ [.form name q.root q.path ty none], name)
+      | _, _ => none
+    | [.node "borrow_expr" _] => none
+    | [.leaf _, p] =>
+      (placeActs rd name fuel p).bind fun (as, q) =>
+        match q.through with
+        | none => some (as ++ [.read name q.root q.path, .write q.root q.path .consumed (name ++ " consumed")], name)
+        | some _ => none
+    | [p] => (placeActs rd name fuel p).map fun (as, q) => (as ++ [.read name q.root q.path], name)
+    | _ => none
+
+/-- The acts that evaluate a place's steps, with the place they reach: its
+base binding's root, or, where its first step selects the referent of a
+reference binding whose referent root the code knows, the read of that
+binding and that root; then its subscript offsets. -/
+def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × PlaceAt)
+  | 0, _ => none
+  | fuel + 1, p =>
+    match p.kids with
+    | .node "pbase" [.leaf x] :: steps =>
+      (List.lookup x.text rd.names).bind fun r =>
+        match steps with
+        | s :: rest =>
+          if isReferentStep s then
+            (List.lookup r rd.refs).bind fun referent =>
+              let refName := name ++ " reference"
+              (stepsActs rd name fuel 0 rest).map fun (as, path) =>
+                (Act.read refName r [] :: as, ({ root := referent, path, through := some refName } : PlaceAt))
+          else (stepsActs rd name fuel 0 steps).map fun (as, path) => (as, ({ root := r, path } : PlaceAt))
+        | [] => some ([], ({ root := r, path := [] } : PlaceAt))
+    | _ => none
+
+/-- The acts of a place's steps from the `j`th: each a subscript, whose
+offset is an atom. -/
+def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Nat → List Tree →
+    Option (List (Act σ) × SPath)
+  | 0, _, _ => none
+  | _ + 1, _, [] => some ([], [])
+  | fuel + 1, j, s :: rest =>
+    match s.kids with
+    | .leaf o :: a :: more =>
+      if o.text == "[" && a.prod == "atom" && !hasNode more "range_tail" then
+        match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
+        | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
+        | _, _ => none
+      else none
+    | _ => none
+end
+
+/-- The acts that put the value of an expression that enters no function in
+the state, named `name`, with the value's name, in the order `withExpr` makes
+its steps: an atom; an infix operation over its two atoms; a truth
+application or an operation row's call over its atoms by position; a
+construction without fields. A truth application's result is a truth value
+of type `truth`. -/
+def exprActs {σ : StateSetting} (prm : Params) (src : Source) (rd : ActReads σ) (truth : σ.Ty) (fuel : Nat)
+    (name : String) (e : Tree) : Option (List (Act σ) × String) :=
+  let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
+  let operands := fun (as : List Tree) =>
+    (as.zipIdx).mapM fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a
+  match e.kids with
+  | [a, .node "infix_tail" [op, b]] => do
+    let (as, x) ← atomActs rd s!"{name} lhs" fuel a
+    let (bs, y) ← atomActs rd s!"{name} rhs" fuel b
+    let ty ← rd.exprTy e
+    pure (as ++ bs ++ [.row name (rowKeyOf (spelled op) []) [x, y] ty], name)
+  | [.node "atom" ak] => atomActs rd name fuel (.node "atom" ak)
+  | [.node "truth_apply" (row :: rest)] => do
+    let parts ← operands (rest.filter (·.prod == "atom"))
+    pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf (spelled row) []) (parts.map (·.2)) truth], name)
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation row => do
+      let parts ← operands ((callArgs ck).map (·.2))
+      let ty ← rd.exprTy e
+      pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf row (callTargs ck)) (parts.map (·.2)) ty], name)
+    | .construction tag [] => do
+      let ty ← rd.exprTy e
+      pure ([.lit name (Owned.agg false tag (Parts.ofList [])) ty], name)
+    | _ => none
+  | _ => none
+
+/-- The write a `set` target makes of the value `v`: of its root along its
+path, or through the reference it is reached through. -/
+def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
+  (placeActs rd name fuel p).map fun (as, q) =>
+    as ++ [match q.through with
+      | some r => Act.through r q.path (.value v) name
+      | none => Act.write q.root q.path (.value v) name]
+
+/-! ## Calls -/
+
+/-- A call of a declared function: the name its callee resolves to, what the
+function declares, its named arguments, and whether the rows enter its body,
+a function of the source, or carry it out where the call stands. -/
+structure DeclaredCall (σ : StateSetting) where
+  callee : String
+  decl : DeclaredFn σ
+  args : List (String × Tree)
+  enters : Bool
+
+/-- The declared function an expression calls without a marker, with its
+named arguments: a function of the source, or a function a declaration names
+that the rows carry out as an operation [CALL-6]. -/
+def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (e : Tree) :
+    Option (DeclaredCall σ) :=
+  match callOf prm src e with
+  | some (g, as) =>
+    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
+  | none =>
+    match e.kids with
+    | [.node "call" ck] =>
+      if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
+      else
+        match resolveCall prm src (.node "call" ck) with
+        | .operation row =>
+          (sp.declared row).map fun d =>
+            ({ callee := row, decl := d, enters := false,
+               args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
+        | _ => none
+    | _ => none
+
+/-- What a declared call is given, its arguments' acts named by `nm`, its
+result named `result` and its site `site`: each argument a borrow passes is a
+reference parameter's, each other a parameter passed by value. -/
+def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (nm : String → String)
+    (result site : String) : Option (List (Act σ) × CallInfo σ) :=
+  let parts? : Option (List (String × List (Act σ) × String × Bool)) :=
+    dc.args.mapM fun (n, a) =>
+      (atomActs rd (nm s!"argument {n}") fuel a).map fun (acts, v) => (n, acts, v, isBorrowAtom a)
+  parts?.map fun parts =>
+    (parts.flatMap (·.2.1),
+     ({ callee := dc.callee, contract := dc.decl.contract,
+        values := parts.filterMap fun (n, _, v, b) => if b then none else some (n, v),
+        refs := parts.filterMap fun (n, _, v, b) => if b then some (n, v) else none,
+        result, resultTy := dc.decl.resultTy, ctx := dc.decl.ctx, site } : CallInfo σ))
+
+/-! ## Roots the code knows -/
+
+/-- The reference bindings in scope at a position whose referent root the
+code knows: each reference parameter, whose referent is the root `x^`
+[STATE-6], and the binding of each atomic statement whose block holds the
+position, whose referent is the statement's state, a root of its own
+[STATE-3]. -/
+def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
+  f.refParams.map (fun x => (x, referentName x)) ++
+    (enclosing pos).flatMap fun q =>
+      match stmtAt f.body q with
+      | some s =>
+        if s.stmt.prod == "atomic_stmt" && inBlock (q ++ [0]) pos then
+          (atomicTargets s).map fun (x, _) =>
+            let b := binderName x (q ++ [0])
+            (b, referentName b)
+        else []
+      | none => []
+
+/-- The binding a root reached through a reference is the referent of: the
+binding `x` of a root `x^` (`referentName`), a reference parameter or an
+atomic statement's binding, which holds the reference. -/
+def referentBinding (r : String) : Option String :=
+  match r.toList.reverse with
+  | '^' :: rest => some (String.ofList rest.reverse)
+  | _ => none
+
+/-- The bindings whose values an edge from a point releases [STOR-3], by
+their roots: those of the places part L4 gives (`Params.release`) that are
+whole bindings. -/
+def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List String :=
+  (prm.release pt ([], 0) gone).filterMap fun (p, _) =>
+    match p.root, p.path with
+    | .binding _ r, [] => some r
+    | _, _ => none
+
+end Kernel

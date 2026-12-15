@@ -117,8 +117,8 @@ and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
 may have written the state since then, and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3]; every
-other act changes nothing, and each value it makes has a content, the
-step's row being defined there. -/
+other act, a root's leaving scope among them, changes nothing, and each value
+it makes has a content, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w _ =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
