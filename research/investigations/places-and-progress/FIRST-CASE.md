@@ -203,7 +203,10 @@ take the same `leavesBlock` and `returnWith` as a return does.
   machine makes the end of life only when the object's last handle ends.
 - **No obligation of this file uses a fact.** Leaving out an arrival that a
   used fact needs cannot fail here. Item #1174 proposes a variant with
-  `2_u64 / value^` in the child's block for `FirstCaseFacts`.
+  `2_u64 / value^` in the child's block for `FirstCaseFacts`. Item #1204
+  built that variant, with and without the child's guard, and proved what
+  the machine does with each ([below](#the-division-variants)). Which of the
+  two the checker accepts is still open.
 
 ## The three predictions compared
 
@@ -263,12 +266,58 @@ This review was written 1 h 42 min after the three items started, at
 | `FirstCaseProgress` | open (#1196). Proved on commit `a47ae9ecc` (`proof` check of fast workflow run 49489162521): a fair execution whose paths of steps are bounded reaches a machine at which no strand steps, and the steps it took are such a path (`fair_ends_where_bounded`, `FairEnd.lean`); the premise is met: the execution that gives each turn to the first strand that can step is fair (`firstCase_fair_exists`, `FirstCaseProgress.lean`). The walk of every interleaving that joins them waits for #1194 |
 | The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | run (`Fixtures/FirstCaseProgress.lean`) |
 | `FirstCaseFactsWith` | open, waits for L8 |
+| The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
+| The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
+| The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
+| The first case's script, under every environment: no stuck strand, every end with status 0 after the state held 1 and then 2, and an end reachable from every machine | proved (`blockEnd_safe`, `Fixtures/Walk.lean`, by the same `walk_safe`) |
 
 The machine had every construct the file needs; no step was missing. The
 fixture guards failed on commit `b58f5f423` of this item's branch, which
 restores the rows from before the derivation. The join guards among them
 are now kernel theorems. The fixture guards that still read the rows are
 the execution, arrival and corner guards.
+
+### The division variants
+
+Item #1204 wrote two variants of the file in
+[FirstCaseDivision.lean](../../../proof/Whitefoot/FirstCaseDivision.lean).
+In both, the child's block sets the state to `2_u64 / value^`; one keeps the
+guard `value^ != 0_u64` and the other drops it. Each is built from the
+file's lines with those lines replaced, and its tree is a literal the
+model's own judgment derives. A fixture guard checks both.
+
+- **Unguarded.** The root context's five steps start the child. The child's
+  next two steps begin its statement and take effect, the state still 0.
+  Its next step, the division, is stuck with "the domain of /'s row does not
+  hold at its operands". The proof uses only the schedule lemmas that were
+  already on main (`stepsAlong_reaches`, `FirstCaseSchedules.lean`).
+- **Guarded.** On that schedule, the child's step that begins its statement
+  leaves it waiting at its guard, and the next step is not stuck. A walk
+  proves the rest. The kernel follows every interleaving under the empty
+  environment with every order open. It tests at each machine that no
+  strand's next step reads the environment or is stuck (`envFree`,
+  `noneStuck`), and at each end that the status is 0.
+  [WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)'s `walk_safe`
+  carries the result to every environment. It holds of any code and chains
+  five theorems of `Walk.lean` (item #1194): `walk_unordered_envFree`,
+  `walk_reaches`, `stepStrand_envFree`, `walk_final` and `walk_ends`.
+- **The same interface on two programs.** `walk_safe` was applied whole,
+  all three of its conclusions, first to the first case's script
+  (`blockEnd_safe`) and then to the guarded variant. This is the check that the batch rule of 12-15 asks for: the walk
+  and its theorems are used on the first case first, then through the same
+  interface on another program.
+- **Controls.** The same walk run on the unguarded variant is false with its
+  stuck test and true with that test left out. #1175's measurement 1 counted
+  2595 machines of the guarded variant, none stuck, and 2599 of the
+  unguarded one, four stuck. That is #1175's record `FIRST-CASE-PROOF.md`,
+  commit `a8716b8d7` on that item's branch.
+- **Time.** The whole `proof` job took 141 s on the commit with the
+  schedule proofs alone (fast workflow run 49497548600). It took 168 s on
+  the commit that adds the walk and `walk_safe` (run 49498725952). Which
+  Lean builds each run restored is not recorded here, so the 27 s between
+  them bounds nothing. It is near the 20.5 s #1175 measured for a walk of the
+  first case with heavier tests, but the walk module's own time is not in
+  the records the engine keeps.
 
 ## What other items use of this work
 
