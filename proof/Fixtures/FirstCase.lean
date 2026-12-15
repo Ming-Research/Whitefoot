@@ -236,13 +236,13 @@ from its start, under `referent`. -/
 def orderedArrivals (referent : String → Option String) :
     List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) referent
-    newest
+    (fromStart newest)
 
 /-- What `readyArrivals` reads of the execution as `Execution` lists it, read
 from its start: each ready strand of each machine. -/
 def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
-    (fun _ => none) newest
+    (fun _ => none) (fromStart newest)
 
 -- Read from its start, the execution as `Execution` lists it has the
 -- arrivals of both contexts, the root context's entry first; the header
@@ -266,7 +266,7 @@ def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
 -- reading is machine by machine.
 #guard (mainPoints ++ childPoints).all fun p => orderedReady.any (·.1 == p)
 #guard (orderedReady.filter (·.1.fn == "wait_until_set")).length > childPoints.length &&
-  (newest.zip newest.tail).any fun (m, m') =>
+  ((fromStart newest).zip (fromStart newest).tail).any fun (m, m') =>
     (m'.strand? []).map (·.steps) != (m.strand? []).map (·.steps) && (readyOf m').any (·.1 == [0])
 
 /-- The state root of the started context's atomic statement, named `state`
@@ -287,7 +287,7 @@ def blockEntryState (referent : String → Option String) : Option (Place × Opt
 -- its name, as a root no reference stands for is, it holds nothing.
 #guard match firstMachines.findSome? (atAtomic · [0]) with
   | some o =>
-    blockEntryState stateReferent ==
+    blockEntryState (fun _ => none) ==
       some (({ root := .state o, path := [] } : Place), some (Held.owned (.int 64 false 1)))
   | none => false
 #guard blockEntryState (fun _ => none) == some (Place.binding ([0], 0) "state", (none : Option Held))
