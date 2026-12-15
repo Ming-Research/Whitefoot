@@ -98,6 +98,11 @@ Part L4's block H joins four parts by their statements, one each for trace balan
 - replaced: block H as one item in `Handles.lean` was on main; the architect changed it for the owner, because the shared corrections and trace proofs would wait for all the other proofs and the work could not proceed in parallel.
 - rejected: an agent proposed proving four release clauses together and pairing the terminal clause with handle counting; the architect rejected it for the owner, because the shared corrections would arrive later and one item would still have to prove both counting and termination.
 
+### decision l4-realization-for-several-strands-is-built-in-three-items
+Part L4's realization for several strands is built in three items, each merged on its own: starts and joins; atomic statements and further handles; the transcribed first case's instance theorem.
+- rejected: an agent proposed two items, the first adding atomic statements and the first case's check, the second the instance theorem; the architect rejected it for the owner, because the first change would about double, with more reviews, and merge the state root's fix with the strands' change.
+- rejected: an agent proposed one item for all three parts; the architect rejected it for the owner, because one large change would stall whole wherever a part stalls, the instance theorem's kernel check time being unmeasured, and the ownership proofs waiting for it would wait too.
+
 ### decision l4-checks-re-slice-bounds-at-formation
 L4 checks each re-slice against the elements available at formation after earlier bindings in the node, even if a later binding replaces its result.
 - rejected: an agent proposed requiring the upper bound at formation only as a premise of the length theorem; the architect rejected it for the owner, because the shared check would still admit a truncated slice and each use of the theorem would need a separate proof of the bound.
@@ -228,7 +233,7 @@ Part L4's frame invariant holds that what a frame above may write is in a waitin
 - rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer is its node's only event, and rows name reference parameters only.
+Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer or a join is its node's only event, and rows name reference parameters only.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.

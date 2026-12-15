@@ -433,7 +433,12 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     split at h
     · contradiction
     · exact (access (by assumption)).place
-  | storeRef | scopeExit | transfer => simp [Ev.places] at hp
+  | start _ args _ =>
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp hp
+    apply Ready.place
+    apply (leaves c a args).2 h p
+    exact List.mem_filterMap.mpr ⟨l, hl, by cases l <;> exact he⟩
+  | storeRef | scopeExit | transfer | join | joinOne => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -576,7 +581,9 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | test | storeRef | branch | transfer => exact h
+  | read | test | storeRef | branch | transfer | join => exact h
+  | start _ args _ => exact h.restrict (leaves c a args).1
+  | joinOne x => exact h.write c (wholeOf x)
   | formRef x p =>
     apply h.form
     simp only [evTyped] at ht

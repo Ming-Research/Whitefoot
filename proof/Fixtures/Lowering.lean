@@ -20,6 +20,11 @@ strand agrees with the analysis (`frameAgrees`, the invariant
 `FramesAgree`), and that the conclusions of the statements with fixtures hold
 there. It shows less than
 `RealizesProgram`: only that these runs realize their programs.
+
+`checkWalk` makes the same checks at every machine of every interleaving of
+a code that starts strands, each strand judged in its mode, a strand waiting
+at a join against the state on entry to its join's node, with the shape of
+the strands (`shapeFindings`, `Strands.StrandsShape`).
 -/
 
 namespace OwnFixture
@@ -447,6 +452,11 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   | .share x s t =>
     leavesRow b act s.leaves fun hs =>
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+  | .start f args dest =>
+    leavesRow b act args fun hs =>
+      .finish (.start (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
+  | .join => .finish (.join next)
+  | .joinOne x => .finish (.joinOne (Place.binding act x) next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       .read q fun h => .finish (.goto (fn, succAt node (if (ownedOf h).isTrue then 0 else 1)))
@@ -762,8 +772,10 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           f.act [] [] a
       | none => false
     let rows : List Finding := if realized && !transfers && entryAgrees then rowFindings cells L vals m st f else []
+    let joins : List Finding :=
+      if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]
     let r1 : List Finding :=
-      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++
+      (if realized then [] else [("realizes", if acts then s!"{here}: what it leaves" else here)]) ++ joins ++
         lostOwners f.act here res ++ premiseFindings cells L m f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
@@ -790,10 +802,12 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         | _ => none
       r1 ++ live ++ refs ++ holes
 
-/-- The checks of every frame of a machine about to take a row step, and of
+/-- The checks of every frame of a machine about to take a row step, of
 the frames of every strand about to take a step it owes, the running frame
 but at the places of the releases it owes (`stackChecks`), reported as
-`FrameAgrees owed`. -/
+`FrameAgrees owed`, and of the frames of every strand waiting at a join, the
+waiting frame against the state on entry to its join's node, reported as
+`FrameAgrees joining`. -/
 def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) : List Finding :=
   m.strands.flatMap fun st =>
     match st.mode, st.pending, st.frames with
@@ -802,6 +816,10 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
       if st.completed then [] else
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " owed", w)
+    | .joining _ _ _, _, _ :: _ =>
+      if st.completed then [] else
+        (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
+          (k ++ " joining", w)
     | _, _, _ => []
 
 /-- The header identities the known prefix of a location names. -/
@@ -964,6 +982,146 @@ def checkRun (L : Lowered) (fuel : Nat := 400) (cells : TypeCells T := OwnFixtur
 checks of the first step at a point `stop` names. -/
 def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
   checkFrom cells L stop fuel (Machine.start L) [] [] [] []
+
+/-! ## Every interleaving -/
+
+/-- The function of the activation a strand began with, its last frame's
+(`Strands.lastFn` for the lowering's points). -/
+def firstFn (fs : List (Frame Pt)) : Option Nat := fs.getLast?.map (·.point.1)
+
+/-- `Strands.ResultFits` for the lowering's points: while strand `y` has not
+completed, the activation it began with runs a function whose result type is
+`t`, and a result it holds is an owned value of `t`'s shape. -/
+def resultFitsB (cells : TypeCells T) (prog : Program T) (y : Strand Pt) (t : T) : Bool :=
+  (y.completed || (match firstFn y.frames with
+    | some fn => ((prog[fn]?).bind (·.result)) == some t
+    | none => false)) &&
+  match y.result with
+  | some (.owned v) => fitsTy cells t v
+  | some _ => false
+  | none => true
+
+/-- `Strands.ChildOf` for the lowering's points: strand `i` is among `xs`, and
+where its result goes to a binding of frame `g`'s activation, `g`'s function
+declares that binding own-mode with a type the strand's result fits. -/
+def childOfB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (g : Frame Pt)
+    (i : StrandId) : Bool :=
+  match xs.find? (·.id == i) with
+  | none => false
+  | some y =>
+    match y.resultTo with
+    | some ⟨.binding a name, []⟩ =>
+      a != g.act ||
+        match (prog[g.point.1]?).bind (·.decl? name) with
+        | some (t, .own) => resultFitsB cells prog y t
+        | _ => false
+    | _ => true
+
+/-- `Strands.Joining` for the lowering's points: frame `g` waits at a join
+node for the strands `ids`, then goes on at `next`, a successor of the node in
+its function; after a join of every strand, none of `ids` has its result go
+to a binding; after the join of one binding, `ids` is the one strand whose
+result goes to that binding of `g`'s activation; each is `g`'s child. -/
+def joiningB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (g : Frame Pt)
+    (ids : List StrandId) (next : Pt) : Bool :=
+  match (prog[g.point.1]?).bind (·.nodes[g.point.2]?) with
+  | none => false
+  | some node =>
+    next.1 == g.point.1 && (node.succ.contains next.2 || node.back == some next.2) &&
+      (match node.evs.getLast? with
+       | some .join => ids.all fun i => ((xs.find? (·.id == i)).bind (·.resultTo)).isNone
+       | some (.joinOne name) =>
+         match ids with
+         | [i] =>
+           match xs.find? (·.id == i) with
+           | some y => y.resultTo == some (Place.binding g.act name)
+           | none => false
+         | _ => false
+       | _ => false) &&
+      ids.all (childOfB cells prog xs g)
+
+/-- `Strands.StrandShape` for the lowering's points, where every point is at
+a node. -/
+def strandShapeB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
+  x.redirect.isEmpty && x.within.isEmpty && x.holding.isEmpty && (!x.completed || x.frames.isEmpty) &&
+    (match x.mode, x.frames with
+     | .run, _ => true
+     | .joining ids [] next, g :: _ => joiningB cells prog xs g ids next
+     | _, _ => false) &&
+    x.frames.all fun g => g.children.all (childOfB cells prog xs g)
+
+/-- Where `m` is not in `Strands.StrandsShape` for the lowering's points: one
+finding where the strands' identities repeat or a program that starts none
+has more than one, and one for each strand out of its shape, saying whether it
+waits at a join. -/
+def shapeFindings (cells : TypeCells T) (prog : Program T) (m : Machine Pt) : List Finding :=
+  (if decide ((m.strands.map Strand.id).Nodup) && (!prog.sequential || m.strands.length == 1) then []
+   else [("StrandsShape", s!"{m.strands.length} strands")]) ++
+  (m.strands.filter fun x => !strandShapeB cells prog m.strands x).map fun x =>
+    ("StrandsShape", match x.mode with
+      | .joining .. => s!"strand {x.id} waiting at a join"
+      | _ => s!"strand {x.id}")
+
+/-- What a walk of every interleaving found: the findings, the machines it
+checked, the sequences of steps it followed to their end (`paths`), those
+that ended the execution with each exit code (`exits`), and whether it met a
+machine with two strands that have not completed (`twoLive`) and one with a
+strand waiting at a join (`joining`). -/
+structure WalkReport where
+  findings : List Finding := []
+  machines : Nat := 0
+  paths : Nat := 0
+  exits : List (Option Nat) := []
+  twoLive : Bool := false
+  joining : Bool := false
+
+/-- Two walks' reports together. -/
+def WalkReport.add (a b : WalkReport) : WalkReport :=
+  { findings := a.findings ++ b.findings, machines := a.machines + b.machines, paths := a.paths + b.paths,
+    exits := a.exits ++ b.exits, twoLive := a.twoLive || b.twoLive, joining := a.joining || b.joining }
+
+/-- The findings of one kind. -/
+def WalkReport.of (r : WalkReport) (kind : String) : List String :=
+  (r.findings.filter (·.1 == kind)).map (·.2)
+
+/-- The exit code of a machine whose execution ended. -/
+def exitOf (m : Machine Pt) : Option Nat :=
+  match m.ended with
+  | some (.owned (.agg _ _ (.full (.int _ _ n) .nil))) => some n.toNat
+  | _ => none
+
+/-- Follow every step each strand has from `m` (`nextMachines`), for at most
+`fuel` steps along each sequence, with the checks of `checkFrom` at every
+machine before the execution ends (`machineChecks`, which judges every strand,
+and `capturesMoved`) and the shape of the strands (`shapeFindings`). A
+sequence that ends where no strand has a step and the execution has not
+ended is reported (`ends`), and one that runs out of fuel (`walk`). `vals`,
+`acts` and `firsts` are the values, the activations and the first frames'
+activations of the machine before. -/
+def walkFrom (cells : TypeCells T) (L : Lowered) :
+    Nat → Machine Pt → Vals → List ActId → List ActId → WalkReport
+  | 0, _, _, _, _ => { findings := [("walk", "a sequence of steps longer than the walk's bound")], paths := 1 }
+  | n + 1, m, vals, acts, firsts =>
+    if m.ended.isSome then { machines := 1, paths := 1, exits := [exitOf m] } else
+    let now := stepVals L m vals cells
+    let here : WalkReport :=
+      { findings := capturesMoved L m vals now acts firsts cells ++ machineChecks cells L now m ++
+          shapeFindings cells L.prog m,
+        machines := 1,
+        twoLive := decide (2 ≤ (m.strands.filter (!·.completed)).length),
+        joining := m.strands.any fun st =>
+          match st.mode with
+          | .joining .. => true
+          | _ => false }
+    let nexts := nextMachines L {} m
+    if nexts.isEmpty then here.add { findings := [("ends", "no strand has a step")], paths := 1 } else
+    let acts' := m.strands.flatMap fun st => st.frames.map (·.act)
+    let firsts' := m.strands.filterMap fun st => st.frames.head?.map (·.act)
+    nexts.foldl (fun r m' => r.add (walkFrom cells L n m' now acts' firsts')) here
+
+/-- Check a lowering at every machine of every interleaving from its start. -/
+def checkWalk (L : Lowered) (fuel : Nat := 60) (cells : TypeCells T := OwnFixture.cells) : WalkReport :=
+  walkFrom cells L fuel (Machine.start L) [] [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=
