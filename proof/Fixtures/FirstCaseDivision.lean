@@ -9,9 +9,10 @@ concurrent case whose started context's block sets the shared state to
 it; `Whitefoot/FirstCaseDivisionStuck.lean` proves what one schedule does on
 each, and `Whitefoot/FirstCaseDivisionWalk.lean` that no execution of the
 guarded one is stuck. These guards check, natively, what those files take as
-built: each variant's literal bytes are its lines', its literal tree is the
-one the model's judgment derives from those bytes, and its lines differ from
-the first case's only at the lines the variant replaces; chapter 12's views
+built: each variant's literal bytes are its lines', and its lines differ from
+the first case's only at the lines the variant replaces (that each literal
+tree is the one its bytes derive is proved in
+`Whitefoot/FirstCaseProof/Division.lean`); chapter 12's views
 pass both variants, as they pass the first case; and the interpreter's
 execution of the guarded variant ends with status 0, its state having been
 set to 1 by the root context and then to 2 / 1 by the started context. They
@@ -32,16 +33,9 @@ def differingLines (a b : List String) : List Nat :=
 /-- The index of a line of the first case. -/
 def lineOf (l : String) : Option Nat := firstCaseLines.findIdx? (· == l)
 
--- The literal bytes are the lines', and the literal trees are the trees the
--- model's judgment derives from them.
+-- The literal bytes are the lines'.
 #guard guardedDivisionBytes == linesBytes guardedDivisionLines
 #guard unguardedDivisionBytes == linesBytes unguardedDivisionLines
-#guard match judgeRecord .source guardedDivisionBytes with
-  | .derived t _ => Tree.same t guardedDivisionTree
-  | _ => false
-#guard match judgeRecord .source unguardedDivisionBytes with
-  | .derived t _ => Tree.same t unguardedDivisionTree
-  | _ => false
 
 -- The guarded variant differs from the first case only at the block's
 -- assignment, which divides; the unguarded variant also at the atomic
