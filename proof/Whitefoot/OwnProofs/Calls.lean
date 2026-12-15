@@ -4,25 +4,25 @@ import Whitefoot.OwnProofs.Store
 /-!
 # Part L4, block F, part 1 (#819): the steps a realized run does not take
 
-`OtherStepsAgree` of a program that starts and joins no strand
+`OtherStepsAgree` of a sequential program
 (`otherStepsAgree_of_sequential`), and `HostStepsAgree` and `HostStepsShare`
-of every program (`hostStepsAgree`, `hostStepsShare`), each a theorem of namespace `Kernel` whose type is the
-statement, listed in `Whitefoot/theorems.txt` under this file. A realized run
-of a program that starts and joins no strand has one strand, in the mode
-that runs rows, each of its frames at a point of a node (`reached_shape`,
-`OwnProofs/Strands.lean`): at the nodes of such a program `controlMatches`
-admits only `goto`, `scopeExit`, `call`, `ret` and the creation of a shared
-object (`stepRealizes_realizable`), so no step starts, joins or overlaps a
-context, or reaches a host or atomic statement. So a step that is neither a
-step the strand owes nor a row step that ends with a control is a row step of
-a strand with no frame or whose row is not defined, which gives no machine.
-Of a program that starts a strand, `OtherStepsAgree` speaks of the step of a
-strand that joins, which this proof leaves open. Every strand of a machine
-any realized run reaches runs rows or waits at a join (`reached_strands`), so
-the host produces no outcome in it (`produceStep` needs a strand that waits
-on the host), and its termination ends the execution, after which the
-invariant asks only that the machine keep its trace, and the second invariant
-(`Realized.AllShare`) nothing.
+of every program (`hostStepsAgree`, `hostStepsShare`), each a theorem of
+namespace `Kernel` whose type is the statement, listed in
+`Whitefoot/theorems.txt` under this file. A realized run of a sequential
+program has one strand, in the mode that runs rows, each of its frames at a
+point of a node (`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of
+such a program `controlMatches` admits only `goto`, `scopeExit`, `call`,
+`ret` and the creation of a shared object (`stepRealizes_realizable`), so no
+step starts, joins or overlaps a context, or reaches a host or atomic
+statement. So a step that is neither a step the strand owes nor a row step
+that ends with a control is a row step of a strand with no frame or whose row
+is not defined, which gives no machine. Of a program that starts a strand,
+`OtherStepsAgree` speaks of the step of a strand that joins, which this proof
+leaves open. Every strand of a machine any realized run reaches runs rows or
+waits at a join (`reached_strands`), so the host produces no outcome in it
+(`produceStep` needs a strand that waits on the host), and its termination
+ends the execution, after which the invariant asks only that the machine keep
+its trace, and the second invariant (`Realized.AllShare`) nothing.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
@@ -38,7 +38,7 @@ what each proves and may take as a premise.
 
 namespace Kernel
 
-/-- Of a program that starts and joins no strand, every step that is neither
+/-- Of a sequential program, every step that is neither
 a step a strand owes nor a row step ending with a control keeps the
 invariant: there is none. The strand that steps is the run's one strand,
 which runs rows (`reached_shape`); with no step owed its step is its row step

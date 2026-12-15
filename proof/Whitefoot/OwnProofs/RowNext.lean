@@ -14,8 +14,8 @@ Lemmas both block D's proof of `GotoStepAgrees` and its proof of
 `CreateStepAgrees` read: the machine a realized row step leaves, in terms of
 the machine just after its row (`Machine.afterRow`), after a step that goes
 on at a node (`goto_machine`) and after a creation (`create_machine`,
-`create_ok_store`), with its store, trace, record and, in a run of a program
-that starts and joins no strand, its one strand (`strands_after`, `goto_after`,
+`create_ok_store`), with its store, trace, record and, in a run of a
+sequential program, its one strand (`strands_after`, `goto_after`,
 `create_after`); that no strand of such a run redirects a place, so a
 creation's handle lands on the binding its node names (`reached_noRedirect`,
 `Strand.reached_nil`); the analysis's state at a
@@ -570,8 +570,7 @@ theorem create_ok_record {P : Type} {m mc : Machine P} {s : StrandId} {holding :
 section
 variable {C P : Type} [Code C P]
 
-/-- The strand a step of a realized run of a program that starts and joins no
-strand starts from is the machine's one strand, of the step's identity. -/
+/-- The strand a step of a realized run of a sequential program starts from is the machine's one strand, of the step's identity. -/
 theorem stepFrom_strands {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (hseq : R.prog.sequential = true)
     (hfrom : R.StepFrom m s st m') : m.strands = [st] ∧ st.id = s := by
@@ -755,13 +754,16 @@ theorem stackRootTy_point {P : Type} {prog : Program Ty} {nodeOf : P → Option 
     {n : P} {callers : List (Frame P)} {fn j k : Nat} (hj : nodeOf f.point = some (fn, j))
     (hk : nodeOf n = some (fn, k)) :
     stackRootTy prog nodeOf ({ f with point := n } :: callers) = stackRootTy prog nodeOf (f :: callers) := by
-  funext r
+  funext s r
   cases r with
   | binding a x =>
     unfold stackRootTy
     cases ha : f.act == a with
     | true => simp [List.find?, ha, hj, hk]
     | false => simp [List.find?, ha]
+  | state o =>
+    unfold stackRootTy
+    simp [List.findSome?_cons, hj, hk]
   | _ => rfl
 
 section
@@ -815,7 +817,7 @@ theorem frameAgreesAt_of_valued {R : Realized C P Ty}
     (hfr' : st'.frames = f' :: rest) (hact : f'.act = f.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf f'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
     {frames : List (Frame P)} {holes releasing : List Place}
-    (h : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy frames) b f'.act holes releasing a = true) :
+    (h : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy frames m'.store) b f'.act holes releasing a = true) :
     R.FrameAgreesAt m' frames f' holes releasing := by
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
   exact frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact
@@ -1854,11 +1856,10 @@ private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
 
 end
 
-/-- `GotoStepAgrees` for one program that starts and joins no strand: the
+/-- `GotoStepAgrees` for one sequential program: the
 step to the next node of this function, including a self transfer to its
 entry [FN-10]. Both paths retain the waiting frames. The run's one strand
-(`reached_shape`) is what the proof reads, so of a program that starts or
-joins a strand the statement stays open. -/
+(`reached_shape`) is what the proof reads, so of a program that is not sequential the statement stays open. -/
 theorem gotoStepAgrees_of_obligations
     (row : RowEventsAgreeShared) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
@@ -1924,7 +1925,7 @@ theorem gotoStepAgrees_of_obligations
     rw [hs] at hc
     exact hc
   have runAgrees : frameAgrees R.tc (R.val m' f') store (m.afterRow s store evs).trace
-      (R.rootTy st.frames) b f.act [] [] a' = true := by
+      (R.rootTy st.frames store) b f.act [] [] a' = true := by
     rcases kind with ⟨ordinary, he⟩ | ⟨transfers, rfl⟩
     · obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
       obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
@@ -1948,10 +1949,11 @@ theorem gotoStepAgrees_of_obligations
       obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
       have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
       apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
+      rw [Realized.rootTy_store hseq st.frames store m.store]
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
-        rt := R.rootTy st.frames, m, s, act := f.act, store, stores := rowStoreBefore R.code m st f, es := evs,
-        reach := st.reach,
+        rt := R.rootTy st.frames m.store, m, s, act := f.act, store, stores := rowStoreBefore R.code m st f,
+        es := evs, reach := st.reach,
         row := Code.rowAt R.code f.point f.act, next := n, record := hag.1, roots,
         cells := ?_, distinct := namesB.1, names := ?_, rows := ?_, oldLive := live, before,
         run := res, matchesRow := ?_, binds := ?_, entry := en, passed := tr, fit := fit }
@@ -1963,7 +1965,7 @@ theorem gotoStepAgrees_of_obligations
             ⟨(x, ty, mode), List.mem_append_left _ hmem, rfl⟩)))
         simpa using hh
       · intro e hmemb
-        have hrow := List.all_eq_true.mp wf.2 b (List.mem_of_getElem? hb)
+        have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)
         obtain ⟨⟨x, ty, mode⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hrow e hmemb)
         simp only [Bool.and_eq_true, beq_iff_eq] at eq
         exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩

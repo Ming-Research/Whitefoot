@@ -610,7 +610,7 @@ def ringRelease (shared : Bool) : Case where
   modelRule := none
   low := { prog := [{
     locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
-      ("r", "Ring<Shared>", .own), ("holder", "Shared", .own)],
+      ("r", "Ring<Shared>", .own), ("holder", "Shared<Ring<Shared>>", .own)],
     nodes := [
       nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
@@ -1262,7 +1262,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act [] [] a
+        (stackRootTy c.low.prog (fun p => some p) st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1290,7 +1290,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act ctl.pendingDest ctl.releasedPlaces o
+        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 

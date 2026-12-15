@@ -195,7 +195,7 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
               | some o, some a =>
                 let val := valOf vals g.act
                 let val' := valOf vals' g.act
-                let rt := stackRootTy L.prog (fun p => some p) st'.frames
+                let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store g.act (mapOf G g.act) o &&
                     !targetsShared tc val' m'.store g.act (mapOf G' g.act) a then
@@ -243,7 +243,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let here := s!"function {fn} node {j}"
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) res
-    let rt := stackRootTy L.prog (fun p => some p) st.frames
+    let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
     if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store f.act gm a)
     then [] else
     let kept : List Finding :=

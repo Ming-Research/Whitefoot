@@ -116,6 +116,43 @@ private theorem create_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {
   simp only [create] at h
   rw [write_walks h, emit_walks]
 
+/-- A further handle adds no record. -/
+private theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
+    (h : Kernel.share m s holding o d = .ok m') : m'.walks = m.walks := by
+  simp only [Kernel.share] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (rw [write_walks h, emit_walks]; rfl)
+
+/-- An atomic statement's begin adds no record. -/
+private theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m') :
+    m'.walks = m.walks := by
+  simp only [beginStatement] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; rw [emit_walks]; rfl)
+
+/-- An atomic statement's completion adds no record. -/
+private theorem complete_walks {s : StrandId} :
+    ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
+      completeStatement m₁ s os = .ok (m₂, ps) → m₂.walks = m₁.walks
+  | [], m₁, m₂, ps, h => by
+    simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at h
+    rw [← h.1]
+  | o :: os, m₁, m₂, ps, h => by
+    cases h1 : endHandle (m₁.emit s [.atomicEnd o]) s o none with
+    | error e => simp [completeStatement, h1] at h
+    | ok r1 =>
+      obtain ⟨m3, p⟩ := r1
+      cases h2 : completeStatement m3 s os with
+      | error e => simp [completeStatement, h1, h2] at h
+      | ok r2 =>
+        obtain ⟨m4, q⟩ := r2
+        simp only [completeStatement, h1, h2, Except.ok.injEq, Prod.mk.injEq] at h
+        rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
+
 /-- Reducing a join's cells adds no record. -/
 private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
     (h : reduceCell m s r acts i c = .ok m') : m'.walks = m.walks := by
@@ -209,6 +246,29 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     split at h
     · cases h
       simp [Machine.setStrand]
+    · cases h
+  case share =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m₂ hs
+      cases h
+      simp [Machine.setStrand, share_walks hs]
+    · cases h
+  case atomicBegin =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · split at h
+      · rename_i m₂ hs
+        cases h
+        simp [Machine.setStrand, begin_walks hs]
+      · cases h
+  case atomicEnd =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m₂ ps hs
+      cases h
+      simp [Machine.setStrand, complete_walks _ hs]
     · cases h
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
