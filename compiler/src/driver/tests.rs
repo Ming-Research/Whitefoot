@@ -2293,63 +2293,6 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
-/// Probe for item #1220, removed after one run: a candidate first case of
-/// automatic overlap, two adjacent calls that each write one local binding
-/// through a reference.
-const OVERLAP_PROBE: &[u8] = b"fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
-  set slot^ = value;
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let left = 0_u64;
-  let right = 0_u64;
-  store(slot: &left, value: 3_u64);
-  store(slot: &right, value: 5_u64);
-  let sum = left +wrap right;
-  if sum == 8_u64 {
-    return std::process::exit_status(code: 0_u8);
-  }
-  return std::process::exit_status(code: 1_u8);
-}
-";
-
-#[test]
-fn overlap_probe_candidate_compiles_and_reports_its_pair_of_calls() {
-    let ledger = ledger_of("pair.wf", OVERLAP_PROBE);
-    assert!(
-        ledger.iter().any(|line| line.contains("pair(store, store)")),
-        "{ledger:#?}"
-    );
-}
-
-#[test]
-fn overlap_probe_candidate_has_its_pair_of_calls_permitted() {
-    let ledger = ledger_of("pair.wf", OVERLAP_PROBE);
-    assert!(
-        ledger
-            .iter()
-            .any(|line| line == "PAR permitted   pair.wf:9  pair(store, store)  eligible"),
-        "{ledger:#?}"
-    );
-}
-
-#[test]
-fn overlap_probe_corpus_case_has_its_pair_of_calls_permitted() {
-    let ledger = ledger_of(
-        "case.wf",
-        include_bytes!(
-            "../../../tests/conformance/cases/par1-pos-a-view-argument-is-a-footprint-on-its-origin.wf"
-        ),
-    );
-    assert!(
-        ledger
-            .iter()
-            .any(|line| line.starts_with("PAR permitted") && line.contains("pair(fill, fill)")),
-        "{ledger:#?}"
-    );
-}
-
 /// A counted loop that reduces under an exactly-associative integer
 /// operation is permitted, and the line names the operation the
 /// accumulator recombines under.
