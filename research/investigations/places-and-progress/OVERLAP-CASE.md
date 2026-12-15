@@ -447,8 +447,8 @@ judgment on the Lean lines.
 | --- | --- | --- | --- |
 | `StepsIgnoreTraceAndCounts` | L1 proved | `stepsIgnoreTraceAndCounts` | For any code, machine and strand, without exhaustion, forgetting before a step preserves its stop or effects and its result after forgetting. |
 | `OverlapStallSites` | L14 proved | `overlapStallSites_derived` | PAR-1 derives the one site of the two calls in `main`. |
-| `OverlapStallRunsOn` | L14 proved | `overlapStallRunsOn` | With every order open, every reachable machine under either choice has no end, no host event and no stuck strand. Some strand can step and the starter has not passed the join. |
-| `OverlapStallHostHistory` | L14 proved | `overlapStallHostHistory` | Every prefix has the end and projected host history of a prefix of the source executed in order. The initial machine already supplies both. |
+| `OverlapStallRunsOn` | L14 proved | `overlapStallRunsOn` | With every order open, every reachable machine under either choice that the host has not terminated has no end, no host event and no stuck strand. Some strand can step and the starter has not passed the join. |
+| `OverlapStallHostHistory` | L14 proved | `overlapStallHostHistory` | Every prefix has the end and projected host history of a prefix of the source executed in order. The initial machine supplies both where the host has not terminated the prefix, and the source executed in order, terminated by the host at its start, where it has. |
 | `OverlapStallLaterMemberRuns` | L14 proved | `overlapStallLaterMemberRuns` | Taking the site allows strand `[1]` to complete with 5 in `right`. Declining it never reaches that value. |
 
 `Machine.forget` in `Forget.lean` keeps the host events in order and
@@ -461,9 +461,15 @@ choice key it can read is `([], 0)`, so the two closures cover every
 `WalkClosure.lean` checks the start, the test at every gathered machine
 and membership of every projected successor. `closes_reaches` then gives
 the test at every reachable machine after projection by induction on
-`Reaches`. The kernel checks both closures. The native guards in
-`proof/Fixtures/OverlapStall.lean` count 6 machines in order and 14 taking
-the site. Fuel bounds the gathering alone. The witness for the later
+`Reaches`, or, where the host terminated the execution, at the machine it
+terminated. The closures are gathered under environments that name no
+termination: a strand's step under another environment is one under them
+(`stepBy_choice`), the host produces no outcome where no strand reads an
+input, and its termination ends the execution. The test also checks that no
+host effect has taken effect and that the trace is recorded, which the
+comparison of a terminated prefix reads. The kernel checks both closures.
+The native guards in `proof/Fixtures/OverlapStall.lean` count 6 machines in
+order and 14 taking the site. Fuel bounds the gathering alone. The witness for the later
 member uses the original machine. The root initializes the two bindings
 and starts the members, `spin` enters the loop and writes once, then
 `store` writes and returns (`stallSchedule`, `stepsAlong_reaches`).
@@ -476,11 +482,16 @@ allows a step where the original machine stops. The guards, theorem table
 and axiom check passed in [run 49654682023](https://github.com/Ming-Research/Whitefoot/actions/runs/49654682023/job/152936671410).
 
 The variant's races are outside these statements. Forgetting discards
-the access events needed to compare them. The comparison also leaves out
-an execution that ends while a member is running. That case needs host
-steps from source (#494). `NonCompletingIteration` in
+the access events needed to compare them. With the host's steps (#494) the
+host may terminate the variant at any step, a member running among them
+[HOST-2]. `OverlapStallHostHistory` compares that execution's end and
+history with the source executed in order, which the host terminates at its
+start; `OverlapStallRunsOn` takes the premise that the host has not
+terminated the prefix, as the returning case's statements of its ends do
+([above](#the-hosts-termination-494)). `NonCompletingIteration` in
 `proof/Whitefoot/Concurrency.lean` requires a final machine with an
-incomplete member. The looping variant has no final machine in these runs.
+incomplete member. The looping variant has a final machine only where the
+host terminated it.
 
 ## The general statements on the case (#1230): research
 
