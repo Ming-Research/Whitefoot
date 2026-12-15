@@ -96,21 +96,23 @@ theorem check_accept_walks_end (visit : NominalVisits) (pr : Params) (fuel : Nat
       (∃ u, ModulesPass pr l3 sel p u) ∧
       Modules.entryWalksEnd pr fuel (entryChecks visit pr l3 p) (p.typed pr l3) e = true := by
   intro e he
-  unfold Modules.check at ha
+  simp only [Modules.check] at ha
   split at ha <;> try contradiction
   rename_i u bound
   split at ha <;> try contradiction
-  split at ha
-  · rename_i empty
-    simp [empty] at he
-  · rename_i entries
+  cases entries : Modules.namedEntries (p.typed pr l3) with
+  | nil => simp [entries] at he
+  | cons first rest =>
     rw [entries] at he
+    simp only [entries] at ha
     split at ha <;> try contradiction
     rename_i passed
     split at ha
     · rename_i ended
       refine ⟨⟨u, hs, bound, passed⟩, ?_⟩
-      exact List.all_eq_true.mp ended _ (List.mem_map_of_mem he)
+      exact List.all_eq_true.mp ended
+        (Modules.walkEntry pr fuel (entryChecks visit pr l3 p) (p.typed pr l3) e)
+        (List.mem_map_of_mem he)
     · contradiction
 
 namespace L3
@@ -167,7 +169,7 @@ private theorem usesHeap_decided (pr : Params) (fuel : Nat) (typed : Program) (i
   unfold Modules.usesHeapOnOwn
   split
   · rfl
-  · simp only [all, if_true]
+  · simp only [all, ite_true]
     split <;> rfl
 
 private theorem heap_bound (roots : RootWalksDecide) (passed : ModulesPass pr l3 sel p u)
@@ -222,8 +224,8 @@ private theorem same_walk {α : Type} (pr : Params) (checks : Modules.InstanceCh
       Prod.ext functions ends
     dsimp only [Modules.closure] at schedule answers
     by_cases h : e.noHeap = true
-    · simp only [Modules.walkEntry, both, schedule, h, if_true, answers h]
-    · simp only [Modules.walkEntry, both, schedule, if_neg h]
+    · simp only [Modules.walkEntry, both, schedule, ite_eq_left h, answers h]
+    · simp only [Modules.walkEntry, both, schedule, ite_eq_right h]
   · simp only [Modules.runEntry, functions, schedule]
 
 private theorem coverage (heap : HeapWalkDecides) (passed : ModulesPass pr l3 sel p u)
@@ -258,8 +260,9 @@ private theorem coverage (heap : HeapWalkDecides) (passed : ModulesPass pr l3 se
     exact ⟨successors r entry a ha hv, walk.keys a ha hv, atKey a ha hv⟩
   · rw [entryConditions_eq]
     by_cases h : e.noHeap = true
-    · rw [if_pos h, if_pos h, walk.report (decided h)]
-    · rw [if_neg h, if_neg h]
+    · rw [ite_eq_left h, ite_eq_left h, walk.report (decided h)]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right h]
 
 /-- One maximum over the selected entries. At each entry, first fix a
 complete closure, then bound the schedule and the roots on that list.
