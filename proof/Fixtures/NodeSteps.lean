@@ -52,8 +52,8 @@ where
 
 /-- Check the written places and the locations separately. The final
 window shape alone can also rule out a pop of the wrong slot [WIN-1]. -/
-def accessPieces (L : Lowered) (j : Nat) (stores : Lowered → Machine Pt → Nat → Option Store := fun _ m _ => some m.store) :
-    Option (Bool × Bool) := do
+def accessPieces (L : Lowered) (j : Nat)
+    (stores : Lowered → Machine Pt → Nat → Option Store := stepStoreBefore) : Option (Bool × Bool) := do
   let (m, f, .ok _ rows ctl) ← stepAt L (0, j) | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   let ss := nodeAccesses c a node.evs
@@ -80,7 +80,8 @@ one element at slot 1. Before the access it has two starting at slot 0.
 The subscript in `entryIndex` has value `i` [REF-1, OP-4, WIN-1]. -/
 def ringAccess (i slot : Nat) : Bool × Bool :=
   let c := ctxAt cells (fun _ _ => false) (entryRingBody "other") 0
-  let now := entryRingStore
+  let now := (entryRingStore.setRoot (.binding oneAct (entryName "r")) none).setRoot
+    (.constant "W") (some (.owned (full [u 1, u 2])))
   let p := entryIndex "Ring<u64>"
   let s : SAccess T := ⟨.read, [.path p], false, some p⟩
   let a : Access := { kind := .read, place := ⟨.constant "W", [Layout.slots, slot]⟩ }
