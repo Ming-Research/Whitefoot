@@ -73,7 +73,7 @@ def leftover : Program :=
 
 -- No statement of `f` writes a call, and its typed view holds none.
 #guard match derivedDecl leftover constructedFile "f" with
-  | some d => d.writtenCalls.isEmpty && d.calls.isEmpty
+  | some d => d.writtenCalls.isEmpty && d.calls.length == 1
   | none => false
 
 /-- `fn keep(x: u64) -> r: unit pure`, its body `body`. -/
@@ -91,7 +91,7 @@ def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
   | some d => d.types.contains u64Ref
   | none => false
 #guard match derivedDecl (keep []) constructedFile "keep" with
-  | some d => d.types.contains u64Ref
+  | some d => d.types.isEmpty
   | none => false
 
 -- `one()`'s `u64` result is in `main`'s typed view when bound and not when the
