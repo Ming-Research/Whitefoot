@@ -549,7 +549,8 @@ ArrivalsCovered L8 proved covered_arrivals
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites
 # derived by SourceSites.lean. #1227 proves the acceptance and the
-# permission, #1228 the executions, #1230 the premises of part L12.
+# permission, #1228 the executions (OverlapCaseResults.lean, from the walks of
+# OverlapCaseWalk.lean), #1230 the premises of part L12.
 OverlapCaseParses L14 open
 OverlapCaseAccepted L14 open
 OverlapCaseSites L14 open
@@ -558,10 +559,10 @@ OverlapCaseSameBindingRefused L14 open
 OverlapCaseOperandReadRefused L14 open
 OverlapCaseSeparationSound L14 open
 OverlapCasePermittedChoice L14 open
-OverlapCaseSafe L14 open
-OverlapCaseEnds L14 open
-OverlapCaseKeepsInOrder L14 open
-OverlapCaseKeepsInOrderOneCode L14 open
-OverlapCaseHostHistory L14 open
-OverlapCaseMembersReturn L14 open
-OverlapCaseOverlapShows L14 open
+OverlapCaseSafe L14 proved overlapCaseSafe
+OverlapCaseEnds L14 proved overlapCaseEnds
+OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder
+OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
+OverlapCaseHostHistory L14 proved overlapCaseHostHistory
+OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
+OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
