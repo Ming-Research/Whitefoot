@@ -1125,6 +1125,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 -- spec GRAM-7 8c6e892f20120e1a
 -- spec GIVE-1 a7f3b0c9b59ab4c6
 -- spec GRAM-12 2ca4eea02d24bb49
+-- spec WAIT-3 108e59243bc084eb
 /-- The row at a point of a source's code, for an activation: the construct
 table's row of the statement there [GRAM-13]. A call of a function of the
 source is the call row: it enters the callee with its named arguments and
@@ -1136,9 +1137,11 @@ place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. A starting call
-evaluates its arguments, starts a context at its callee's entry and goes on
-at its statement's successor; a binding statement's is joined at its join
-point (phase 5), which writes the binding, and the site's edge follows
+evaluates its arguments and moves or copies each into the call [WAIT-3].
+A reference argument leaves that row undefined. The call starts a context
+at its callee's entry and continues at its statement's successor. A binding
+statement's call is joined at its join point (phase 5), which writes the
+binding, and the site's edge follows
 (phase 6), so at a block's end the join comes before the releases of its
 scope exit; a function that starts a call as a whole statement joins every
 context it started before each return (phase 9) [WAIT-3]. A binding of
@@ -1223,11 +1226,14 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
         fun g as dest resume =>
         withArgs prm src act scope fuel as fun args =>
-          match resume with
-          | some r =>
-            let (e, passed) := entryWith g
-            .finish (.start (mk e passed) args dest r)
-          | none => .outside "a function body falls through"
+          match ownedAll (args.map (·.2)) with
+          | none => .outside "a starting call's argument that is a reference"
+          | some _ =>
+            match resume with
+            | some r =>
+              let (e, passed) := entryWith g
+              .finish (.start (mk e passed) args dest r)
+            | none => .outside "a function body falls through"
       let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
         match op, as, next with
         | .create kind walk, [a], some n =>
