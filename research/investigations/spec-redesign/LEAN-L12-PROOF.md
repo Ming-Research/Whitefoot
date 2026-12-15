@@ -1804,7 +1804,10 @@ execution (`Event.ending`). A host effect reads whether the host's
 termination has come at its place in the order of host effects
 (`terminatesBy`), so `ReadsAgree` also compares that at each place the
 step's host effects take. Block F1 proves the host's two steps with the host
-call.
+call. The status of an execution the host terminated is the host's input
+and holds no handle of the program, so neither the count of an object's
+handles (`handlesHeld`) nor the check that a word's handles stay within a
+member (`Machine.handlesConfined`) reads it as a holder.
 
 **So that the change leaves A's statements standing**, A states a frame
 lemma over a step's footprint and not per control: what a step changes of
