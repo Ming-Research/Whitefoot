@@ -145,7 +145,6 @@ sub signal_group {
     }
     return $alive;
 }
-my $poll = 0.005;
 while (1) {
     my $now = clock_gettime(CLOCK_MONOTONIC);
     if (!defined $status) {
@@ -182,10 +181,7 @@ while (1) {
         printf "== RUNNING %s: %.0f s, child %d, group %d ==\n", $label, $now - $started, $child, $group;
         $next_report = $now + 30;
     }
-    # Short commands are detected sooner. Start at 5 ms and double up to the
-    # 0.1 s polling interval for longer commands.
-    sleep $poll;
-    $poll = $poll * 2 > 0.1 ? 0.1 : $poll * 2;
+    sleep 0.1;
 }
 my $code = $cancelled // (($status & 127) ? 128 + ($status & 127) : $status >> 8);
 my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $started;

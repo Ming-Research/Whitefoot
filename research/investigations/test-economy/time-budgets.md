@@ -3011,18 +3011,15 @@ ten calls of `run-check.pl x true` took
 2.48 s and, with a 0.01 s sleep, 0.95 s. The 27 runs were 5 at `fc0f52a48^`;
 #738 added 22, 10 of them baseline builds that all build the same model.
 
-**The change.** `run-check.pl` polls from 5 ms and doubles up to the 0.1 s it
-had; `test-proof-check.sh` builds the baseline once and copies it for the other
-cases. On one machine, three alternations of the tree before the change
-(`b06ceac6a`) and the tree after it, on six machines in four CPU classes
+**The edits that were measured.** The cause above was removed on a branch tree
+by two edits: `run-check.pl` polled from 5 ms and doubled up to the 0.1 s it
+had, and `test-proof-check.sh` built the baseline once and copied it for the
+other cases. On one machine, three alternations of the tree before the edits
+(`b06ceac6a`) and the tree after them, on six machines in four CPU classes
 (run 48524393492, jobs `ab`). Both scripts returned `rc=0` before and after
-in all 18 pairs and both were faster after the change in every pair.
-
-These measurements are of the tree before main let the exit of the child
-interrupt the wrapper's sleep on Linux and macOS (PR806, `ccedc8135`). The
-wrapper installs no such handler on the Windows host, so the 5 ms start is what
-shortens its wait there; on the other two hosts the interrupt already ends the
-sleep when the child exits. No measurement of the two together was made.
+in all 18 pairs and both were faster after the edits in every pair. The table
+is evidence of the cause (the 0.1 s wait and the repeated baseline builds), of
+that tree and not of the merged one.
 
 | Machine | `test-proof-check.sh` before | after | `test-run-check.sh` before | after |
 |---|---|---|---|---|
@@ -3031,10 +3028,19 @@ sleep when the child exits. No measurement of the two together was made.
 | 7763 | 20.87 to 21.03 | 3.75 to 3.80 | 1.60 to 1.61 | 1.38 to 1.42 |
 | 9V45 | 19.13 to 19.29 | 2.57 to 2.62 | 1.35 to 1.38 | 1.18 to 1.22 |
 
-Main later reused the source record from the existing cold case and added
-rebuild-time classification cases (`3d029d792` and subsequent commits). The
-paired measurements above used the earlier test, which reused a separate
-baseline build.
+**What main has since done, and what this work keeps.** Main now does both
+things itself. Its PR806 (`ccedc8135`) lets the exit of the child interrupt the
+wrapper's sleep on Linux and macOS, so the 0.1 s wait is gone on the only host
+this stage runs on. Its `3d029d792` and the commits after it make the
+proof-check test restore the source record from the existing cold case and add
+rebuild-time classification cases; the measured test above used a separate
+baseline copy instead. This work therefore withdrew its 5 ms poll, which no
+measurement shows adding anything to the interrupt, and never changed the Lean
+test as merged. The poll's effect on the Windows host, where the wrapper
+installs no such handler, was not measured (guess: it shortens the wait there).
+What this work keeps is the stand-in for the host's Clang in the measurement
+cache's test, below. No measurement of the stage on the merged tree was made
+before the gate; the gate on the revision to merge is that measurement.
 
 The whole stage, twelve machines a side, the tree before and after, in the same
 run (the machines were not the same, and 24 jobs started together): before 44.96
@@ -3064,10 +3070,17 @@ version gives another key and requires that removing Clang from the key
 triggers that assertion. In run 48962335610, the intended fault triggered
 the assertion and the self-test rejected an unrelated early exit as evidence
 of that fault. Jobs that need the real Clang still pay for their own first
-read.
+read. The same run (commit `7bc61b549`) also ran two faults against the
+proof-check test as it was then (`3 * rebuilt` changed to `4 * rebuilt`, and
+the removal of `rm -f proof/.lake/whitefoot-sources`), and the job passed. Main
+has since rewritten `proof-check.sh` and its test, `3 * rebuilt` no longer
+exists, and this work changes neither file, so those controls were not
+repeated.
 
-**The stage after the change.** The same job as above, thirty machines (run
-48529678685, commit `2088c4882`, the gate's steps before the stage):
+**The stage after the edits.** The same job as above, thirty machines (run
+48529678685, commit `2088c4882`, the gate's steps before the stage). The tree
+had the 5 ms poll and the Clang stand-in, and neither main's interrupt nor
+main's later proof-check test:
 
 | Class | Runs | Seconds | Existing budget (s) |
 |---|---:|---|---:|
@@ -3080,7 +3093,7 @@ read.
 
 Before the clang change the same harness gave 25.39 to 31.20 s on 20 runs of a
 6975P and 25.69 to 35.7 s over the other classes (runs 48526297292 and
-48526731307), and before the change of `run-check.pl` and of the proof-check
+48526731307), and before the two edits of `run-check.pl` and of the proof-check
 test 42.65 to 49.06 s (run 48526297292, the tree `b06ceac6a`). The stage is
 still 22 to 33 s because the commands added since 12-03 are real coverage and
 the table above shows them; `host-toolchain.sh --self-test` waits out a
