@@ -83,6 +83,11 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
     | _ => false
   | _ => false
 
+-- What the kernel's theorems of `FirstCaseProbe.lean` evaluate, natively:
+-- the starting call's destination, and the start within five steps.
+#guard firstCaseStartDest == some (some pendingPlace)
+#guard (firstCaseAfter 5 (Machine.start firstCaseCode)).trace.toList.any fun e => e.kind == .start [0]
+
 -- The join WAIT-3 places for `pending` is the only join of the code: the
 -- end of the loop body, which the root context's atomic statement reaches
 -- when it completes, goes to the join point, and the join goes on to the
@@ -150,7 +155,8 @@ def stateIs (m : Machine SourcePt) (o : ObjId) (n : Int) : Bool :=
 /-- The first case's code with its join moved before the root context's
 atomic statement: the statement's point joins `pending` and then goes on to
 the statement's row, and the join point WAIT-3 places only goes on. -/
-structure EarlyJoin where
+inductive EarlyJoin where
+  | mk
 
 instance : Code EarlyJoin SourcePt where
   entry _ := Code.entry firstCaseCode

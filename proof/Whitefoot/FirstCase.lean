@@ -1,4 +1,5 @@
 import Whitefoot.SyntaxProof.WorkedData
+import Whitefoot.OpTable
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.Concurrency
