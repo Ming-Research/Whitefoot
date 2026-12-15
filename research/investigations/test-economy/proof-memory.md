@@ -165,3 +165,26 @@ MemTotal less 2 GiB, with no swap, changes the outcome only for a build that nee
 runners such a build would otherwise use all but the last 2 GiB of the machine, and the same tree with no limit
 stopped the runner twice. The headroom that question 3 asked for does not exist on a 16 GB runner, with or without a limit. That is
 a matter for the model's proofs or for the runner, apart from this item.
+
+## The cost of the limit: questions 4 to 6 (written before measuring)
+
+A limit changes the outcome of a build that needs more than the limit but less than the point at which a runner with no
+limit stops: such a build passes with no limit and fails with one. The runs above do not show where that point is.
+Mode `hog MIB RESERVE SWAP` of the instrument measures it with one process that reads MIB MiB from `/dev/urandom`,
+which neither zram nor the swap file can compress, at 512 MiB/s, close to the arrivals probe's 0.6 GiB/s, and keeps
+it for 30 s. Each size runs in a job of its own, since a size may stop the runner. Each job has one of three outcomes:
+*completed* (the hog printed `done`), *killed* (the hog ended with exit 137 and the job ended by itself), or *runner
+stopped* (the step ended with exit 143 and the later steps were skipped, as in runs 49491059251 and 49491378236).
+
+4. **Where does a runner with no limit stop?** Sizes 15, 16 and 17.5 GiB with no cgroup. The band that the limit
+   costs reaches up to the largest completed size and ends below the smallest size that was killed or that stopped
+   the runner.
+5. **Can the cgroup allow swap?** The limit of MemTotal less 2 GiB with `memory.swap.max` `max`, for 15 GiB (twice) and
+   17.5 GiB. The plan lets the stage use swap if each 15 GiB hog completes and the 17.5 GiB hog completes or is
+   stopped by the cgroup (`oom_kill` at least 1), each job ending by itself with a least MemAvailable of at least
+   1 GiB. Otherwise swap stays off. A result holds for the kind of runner it ran on (zram or swap file), which the
+   results name.
+6. **Can the runner be left less than 2 GiB?** A limit of MemTotal less 1 GiB, no swap, for 15 GiB. The plan reserves
+   1 GiB if the cgroup stops the hog (`oom_kill` at least 1) and the job ends by itself with a least MemAvailable of
+   at least 0.5 GiB. Otherwise it keeps 2 GiB. The 1 GiB reserve together with swap is not measured, so the plan
+   takes at most one of the two changes, the one that gains more memory for a build.
