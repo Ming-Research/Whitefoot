@@ -4,7 +4,10 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.BoundContextSchedules
 import Fixtures.ConcurrencyCases
+import Fixtures.FirstCase
+import Fixtures.FirstCaseCorners
 import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States
@@ -51,8 +54,8 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
+import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
 import Fixtures.OpFactTesting
-import Fixtures.FirstCaseCorners
