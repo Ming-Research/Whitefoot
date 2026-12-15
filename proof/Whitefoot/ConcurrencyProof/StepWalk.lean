@@ -137,11 +137,13 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- A start: the started strand, its activation, the counts and the events. -/
   start : ∀ {a m : Machine P} {y o : StrandId} {entry : P} {args : List (String × Held)}
     {dest : Option Place}, R a m → a.originOf s = o → (∃ x, a.strand? s = some x) →
-    R a ((({ m with store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
-                    strands := m.strands ++ [{ id := o ++ [(m.counts o).started],
-                      frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
-                                   origin := o ++ [(m.counts o).started] }],
-                      resultTo := dest }] } : Machine P).setCounts o
+    R a ((({ m with
+              store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
+              strands := m.strands ++
+                [{ id := o ++ [(m.counts o).started],
+                   frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                                origin := o ++ [(m.counts o).started] }],
+                   resultTo := dest }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }).emit y
         (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args))
   /-- The members of a site whose permission is taken. -/
@@ -190,7 +192,7 @@ theorem of_eq (h : fs = x.frames) : FramesFrom x o k fs := by
   subst h
   exact fun g hg => .inl ⟨g, hg, rfl⟩
 
-theorem callers (e : x.frames = f :: callers) : FramesFrom x o k callers :=
+theorem tail (e : x.frames = f :: callers) : FramesFrom x o k callers :=
   fun g hg => .inl ⟨g, by rw [e]; exact List.mem_cons_of_mem _ hg, rfl⟩
 
 /-- A frame in place of the first, running in the same origin. -/
@@ -215,7 +217,7 @@ theorem cons (e : x.frames = f :: callers) (same : g.origin = f.origin) (h : Fra
 callers. -/
 theorem here (e : x.frames = f :: callers) (same : g.origin = f.origin) :
     FramesFrom x o k (g :: callers) :=
-  cons e same (FramesFrom.callers e)
+  cons e same (FramesFrom.tail e)
 
 theorem goto {st : Strand P} (h : FramesFrom x o k st.frames) (p : P) :
     FramesFrom x o k (st.goto p).frames := by
@@ -230,7 +232,7 @@ theorem goto {st : Strand P} (h : FramesFrom x o k st.frames) (p : P) :
     rw [hf] at h
     exact h.head rfl
 
-theorem more (h : k ≤ k') : FramesFrom x o k fs → FramesFrom x o k' fs := by
+theorem more {k' : Nat} (h : k ≤ k') : FramesFrom x o k fs → FramesFrom x o k' fs := by
   intro hf g hg
   rcases hf g hg with old | ⟨j, hj, he⟩
   · exact .inl old
@@ -269,7 +271,7 @@ theorem counts_setCounts (m : Machine P) (o : StrandId) (k : Counts) :
 theorem counts_setCounts_other (m : Machine P) {o y : StrandId} (k : Counts) (ne : y ≠ o) :
     (m.setCounts o k).counts y = m.counts y := by
   have hk := own_find?_filter_of_keeps (fun x : StrandId × Counts => x.1 != o) (fun x => x.1 == y)
-    (fun x hx => own_bne_of_ne fun eq => ne ((beq_iff_eq.mp hx).symm.trans eq)) m.origins
+    (fun x hx => bne_iff_ne.mpr fun eq => ne ((beq_iff_eq.mp hx).symm.trans eq)) m.origins
   have hc : (o == y) = false := by
     cases hb : (o == y) with
     | false => rfl
@@ -322,7 +324,7 @@ theorem FramesFrom.inOrder {x : Strand P} {f : Frame P} {callers : List (Frame P
   rcases List.mem_append.mp hg with hin | hhere
   · obtain ⟨j, hj, he⟩ := (inOrder_origins f.origin site entries m 0).2 g hin
     exact .inr ⟨j, by rw [counts_emit]; exact hj, he⟩
-  · exact FramesFrom.here e rfl g hhere
+  · exact FramesFrom.here (g := { f with point := next }) e rfl g hhere
 
 theorem quietRows (es : List RowEvent) : ∀ k ∈ es.map RowEvent.toEvKind, k.endsLife = false := by
   intro k hk
@@ -375,12 +377,12 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       | (cases ok; done)
       | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]))
       | (cases ok; exact w.set h hs hid owesNone .nil)
-      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.callers e))
-      | (cases ok; subst_vars; exact w.set (w.drop exit) hs hid owesNone (.callers e))
+      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.tail e))
+      | (cases ok; subst_vars; exact w.set (w.drop exit) hs rfl owesNone (.tail e))
       | (rename_i _ hw; have out := w.write (w.drop exit) hw; cases ok
          first
-           | exact w.set out hs hid owesNone (.callers e)
-           | (subst_vars; exact w.set out hs hid owesNone (.callers e)))
+           | exact w.set out hs hid owesNone (.tail e)
+           | (subst_vars; exact w.set out hs rfl owesNone (.tail e)))
   case start entry args dest next =>
     cases ok
     exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl)

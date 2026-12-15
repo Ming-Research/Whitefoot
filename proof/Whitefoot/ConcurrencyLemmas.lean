@@ -170,7 +170,8 @@ theorem Event.writesOver_iff {q : Place} {e : Event} :
 
 theorem contains_bne_iff {l l' : List ActId} {x : ActId} :
     (l.contains x != l'.contains x) = true ↔ ¬ (x ∈ l ↔ x ∈ l') := by
-  rw [← List.contains_iff_mem (l := l), ← List.contains_iff_mem (l := l')]
+  have e : ∀ k : List ActId, x ∈ k ↔ k.contains x = true := fun _ => List.contains_iff_mem.symm
+  rw [e l, e l']
   cases l.contains x <;> cases l'.contains x <;> decide
 
 theorem inFootprintB_iff {P : Type} (m m' : Machine P) (q : Place) :

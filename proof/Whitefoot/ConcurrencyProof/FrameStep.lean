@@ -256,7 +256,7 @@ theorem root?_drop_other (t : Store) (act : ActId) {r : Root} (h : ∀ n, r ≠ 
   intro x hx
   rw [beq_iff_eq.mp hx]
   cases r with
-  | binding a n => exact own_bne_of_ne fun e => h n (by rw [e])
+  | binding a n => exact bne_iff_ne.mpr fun e => h n (by rw [e])
   | _ => rfl
 
 theorem root?_drop_self (t : Store) (act : ActId) (n : String) :
@@ -810,19 +810,23 @@ theorem Rel.call (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
 
 theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand? s = some x)
     (y : StrandId) (entry : P) (args : List (String × Held)) (dest : Option Place) :
-    Rel s a ((({ m with store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
-                    strands := m.strands ++ [{ id := o ++ [(m.counts o).started],
-                      frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
-                                   origin := o ++ [(m.counts o).started] }],
-                      resultTo := dest }] } : Machine P).setCounts o
+    Rel s a ((({ m with
+                  store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
+                  strands := m.strands ++
+                    [{ id := o ++ [(m.counts o).started],
+                       frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                                    origin := o ++ [(m.counts o).started] }],
+                       resultTo := dest }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }).emit y
         (.start (o ++ [(m.counts o).started]) :: bindEvents (o ++ [(m.counts o).started], 0) args)) := by
   obtain ⟨x, hs⟩ := hx
-  let N : Machine P := ({ m with store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
-                    strands := m.strands ++ [{ id := o ++ [(m.counts o).started],
-                      frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
-                                   origin := o ++ [(m.counts o).started] }],
-                      resultTo := dest }] } : Machine P).setCounts o
+  let N : Machine P := ({ m with
+                  store := bindArgs m.store (o ++ [(m.counts o).started], 0) args,
+                  strands := m.strands ++
+                    [{ id := o ++ [(m.counts o).started],
+                       frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
+                                    origin := o ++ [(m.counts o).started] }],
+                       resultTo := dest }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }
   have hr : N.record = true := h.now.record
   show Rel s a (N.emit y _)
@@ -932,9 +936,10 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
                        objects := m.objects ++ [(o, { kind := k, handles := 1 })],
                        walks := m.walks ++ [(o, w)] } : Machine P).emit y
       [.create o, .access { kind := .write, place := ⟨k.root o, []⟩ }]) := by
-  let N : Machine P := { m with store := m.store.setRoot (k.root o) (some (.owned v)),
-                       objects := m.objects ++ [(o, { kind := k, handles := 1 })],
-                       walks := m.walks ++ [(o, w)] }
+  let N : Machine P :=
+    { m with store := m.store.setRoot (k.root o) (some (.owned v)),
+             objects := m.objects ++ [(o, { kind := k, handles := 1 })],
+             walks := m.walks ++ [(o, w)] }
   have hr : N.record = true := h.now.record
   show Rel s a (N.emit y _)
   rw [emit_eq N y _ hr]
