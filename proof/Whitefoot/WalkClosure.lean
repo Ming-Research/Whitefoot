@@ -250,7 +250,7 @@ private theorem closedUnder_reaches {S : List (Machine P)} {start : Machine P}
   | refl => exact hs
   | step u v w s hstep _ ih =>
     apply ih
-    obtain ⟨hu, hnext⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp hc u.forget hs)
+    obtain ⟨hu, hnext⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hc u.forget hs)
     have he := checked_step_forget (ht _ hu) hk s
     rw [hstep, Option.map_some] at he
     obtain ⟨v', hv', heq⟩ := Option.map_eq_some_iff.mp he
@@ -269,9 +269,9 @@ theorem closes_reaches {fuel : Nat} (hc : closes c e₀.unordered test fuel = tr
       (Final c env.unordered m ↔ Final c e₀.unordered m.forget) := by
   unfold closes at hc
   split at hc
-  · obtain ⟨hclosed, hstart⟩ := Bool.and_eq_true.mp hc
+  · obtain ⟨hclosed, hstart⟩ := Bool.and_eq_true_iff.mp hc
     have hmem := closedUnder_reaches hclosed ht hk hr (Machine.mem_of_memB hstart)
-    have hm := (Bool.and_eq_true.mp (List.all_eq_true.mp hclosed m.forget hmem)).1
+    have hm := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hclosed m.forget hmem)).1
     exact ⟨hm, checked_not_stuck (ht _ hm) hk, checked_final (ht _ hm) hk⟩
   · contradiction
 
