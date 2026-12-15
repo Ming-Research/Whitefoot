@@ -1,11 +1,11 @@
 name: tmp-time-invariants
 # Temporary, for item 1300: times the repository-invariants stage on GitHub's
 # hosted runners after the gate's own setup, each line of its recipe on the
-# first and the second pass, the cost of sudo and of a stage's memory cgroup,
-# and the proof-check test as it is, with its sudo calls recorded, with no
-# memory cgroup anywhere, and with the cgroup only in its memory section. Each
-# job reports as notices, which the check-run annotations give. Deleted before
-# the full check, which fails while it exists.
+# first and the second pass, and the proof-check test on its own; and runs the
+# proof-check test's memory section against two faults of proof-check.sh, with
+# and without the case that must catch them. Each job reports as notices, which
+# the check-run annotations give. Deleted before the full check, which fails
+# while it exists.
 on:
   push:
     branches: ['wf-try/work-1300-26e0fade/**', 'work-1300-26e0fade']
@@ -62,13 +62,6 @@ jobs:
           EOF
           sed -i 's/^          //' "$OUT/tshell"
           chmod +x "$OUT/tshell"
-          # A sudo that records each call's time, then runs the real one.
-          mkdir -p "$OUT/sudo-rec" "$OUT/nosudo"
-          real_sudo=$(command -v sudo)
-          printf '#!/bin/bash\ns=$EPOCHREALTIME\n%s "$@"\nrc=$?\nprintf "%%s %%s %%s\\n" "$s" "$EPOCHREALTIME" "$1 $2" >> "$W1300_SUDO"\nexit $rc\n' "$real_sudo" > "$OUT/sudo-rec/sudo"
-          printf '#!/bin/sh\nexit 1\n' > "$OUT/nosudo/sudo"
-          chmod +x "$OUT/sudo-rec/sudo" "$OUT/nosudo/sudo"
-          cat "$OUT/sudo-rec/sudo"
       - name: Stage, first pass
         run: |
           set +e
@@ -81,61 +74,14 @@ jobs:
           W1300_TIMING=$OUT/warm.tsv perl .github/run-check.pl repository-invariants make --no-print-directory repository-invariants SHELL="$OUT/tshell" > "$OUT/warm.log" 2>&1
           echo "$?" > "$OUT/warm.rc"
           grep '^==' "$OUT/warm.log" || true
-      - name: Sudo and cgroup costs
+      - name: Proof-check test on its own
         run: |
           set +e
           s=$EPOCHREALTIME
-          for i in $(seq 50); do sudo -n true; done
-          e=$EPOCHREALTIME
-          echo "$s $e" > "$OUT/sudo50"
-          s=$EPOCHREALTIME
-          for i in $(seq 30); do
-            c=/sys/fs/cgroup/w1300-$i
-            sudo -n mkdir "$c"
-            echo 1073741824 | sudo -n tee "$c/memory.max" > /dev/null
-            echo 0 | sudo -n tee "$c/memory.swap.max" > /dev/null
-            bash -c 'echo $$ | sudo -n tee "$0/cgroup.procs" > /dev/null; exec true' "$c"
-            sudo -n rmdir "$c"
-          done
-          e=$EPOCHREALTIME
-          echo "$s $e" > "$OUT/cgroup30"
-          cat "$OUT/sudo50" "$OUT/cgroup30"
-      - name: Proof-check test as it is
-        run: |
-          set +e
-          s=$EPOCHREALTIME
-          bash .github/test-proof-check.sh > "$OUT/pc-a.log" 2>&1
+          bash .github/test-proof-check.sh > "$OUT/pc.log" 2>&1
           rc=$?
-          echo "$s $EPOCHREALTIME $rc" > "$OUT/pc-a"
-          cat "$OUT/pc-a"; tail -n 3 "$OUT/pc-a.log"
-      - name: Proof-check test, sudo calls recorded
-        run: |
-          set +e
-          s=$EPOCHREALTIME
-          W1300_SUDO=$OUT/sudo.calls PATH=$OUT/sudo-rec:$PATH bash .github/test-proof-check.sh > "$OUT/pc-b.log" 2>&1
-          rc=$?
-          echo "$s $EPOCHREALTIME $rc" > "$OUT/pc-b"
-          cat "$OUT/pc-b"; tail -n 3 "$OUT/pc-b.log"; wc -l < "$OUT/sudo.calls" || true
-      - name: Proof-check test, no memory cgroup
-        run: |
-          set +e
-          s=$EPOCHREALTIME
-          env -u RUNNER_ENVIRONMENT PATH=$OUT/nosudo:$PATH bash .github/test-proof-check.sh > "$OUT/pc-c.log" 2>&1
-          rc=$?
-          echo "$s $EPOCHREALTIME $rc" > "$OUT/pc-c"
-          cat "$OUT/pc-c"; tail -n 3 "$OUT/pc-c.log"
-      - name: Proof-check test, cgroup only in its memory section
-        run: |
-          set +e
-          mkdir -p "$OUT/copy"
-          cp -a .github "$OUT/copy/.github"
-          perl -0pi -e 's/^(# Every stage passes: six stages in order)/mkdir -p "\$work\/nosudo-early"\nprintf "#!\/bin\/sh\\nexit 1\\n" > "\$work\/nosudo-early\/sudo"\nchmod +x "\$work\/nosudo-early\/sudo"\nsaved_path=\$PATH\nPATH=\$work\/nosudo-early:\$PATH\n\n$1/m; s/^(# The memory limit of each stage\. Where)/PATH=\$saved_path\n\n$1/m' "$OUT/copy/.github/test-proof-check.sh"
-          diff .github/test-proof-check.sh "$OUT/copy/.github/test-proof-check.sh"
-          s=$EPOCHREALTIME
-          bash "$OUT/copy/.github/test-proof-check.sh" > "$OUT/pc-d.log" 2>&1
-          rc=$?
-          echo "$s $EPOCHREALTIME $rc" > "$OUT/pc-d"
-          cat "$OUT/pc-d"; tail -n 3 "$OUT/pc-d.log"
+          echo "$s $EPOCHREALTIME $rc" > "$OUT/pc"
+          cat "$OUT/pc"; tail -n 3 "$OUT/pc.log"
       - name: Report
         if: always()
         run: |
@@ -155,9 +101,6 @@ jobs:
                       level, start, end, rc, cmd = parts
                       result.append((int(level), float(start), float(end), rc, cmd))
               return result
-          def span(name):
-              parts = read(name).split()
-              return (float(parts[1]) - float(parts[0]), parts[2] if len(parts) > 2 else "") if len(parts) >= 2 else (None, "")
           TOOLS = ("test-run-check.sh", "host-toolchain.sh --self-test", "test-proof-check.sh")
           def summary(name):
               data = rows(name)
@@ -171,35 +114,17 @@ jobs:
               files = [r for r in lines if not any(t in r[4] for t in TOOLS)]
               def branch(rs):
                   return max(r[2] for r in rs) - min(r[1] for r in rs) if rs else 0
-              per = {}
-              for r in lines:
-                  per[r[4]] = (r[2] - r[1], r[3])
+              per = {r[4]: (r[2] - r[1], r[3]) for r in lines}
               return "%.2f" % total, "tools %.2f files %.2f" % (branch(tools), branch(files)), per
           cold_total, cold_branches, cold = summary("cold.tsv")
           warm_total, warm_branches, warm = summary("warm.tsv")
-          s50, _ = span("sudo50")
-          c30, _ = span("cgroup30")
-          calls = read("sudo.calls").splitlines()
-          sudo_sum = sum(float(c.split()[1]) - float(c.split()[0]) for c in calls if len(c.split()) >= 2)
+          parts = read("pc").split()
+          pc = "%.2f s rc %s" % (float(parts[1]) - float(parts[0]), parts[2]) if len(parts) == 3 else "?"
           head = [
               "job %s cpu %s nproc %s" % (n, read("cpu"), read("nproc")),
               "stage cold %s rc %s (%s); warm %s rc %s (%s)" % (cold_total, read("cold.rc"), cold_branches, warm_total, read("warm.rc"), warm_branches),
-              "sudo true: %s ms each; cgroup cycle (5 sudo): %s ms each" % ("%.1f" % (s50 * 1000 / 50) if s50 else "?", "%.1f" % (c30 * 1000 / 30) if c30 else "?"),
+              "proof-check test on its own: %s" % pc,
           ]
-          for key, label in (("pc-a", "as is"), ("pc-b", "sudo recorded"), ("pc-c", "no cgroup"), ("pc-d", "cgroup in memory section only")):
-              t, rc = span(key)
-              head.append("proof-check test %s: %s s rc %s" % (label, "%.2f" % t if t is not None else "?", rc))
-          head.append("sudo calls %d, their sum %.2f s" % (len(calls), sudo_sum))
-          kinds = {}
-          for c in calls:
-              parts = c.split()
-              if len(parts) >= 3:
-                  key = " ".join(parts[2:4])
-                  d = float(parts[1]) - float(parts[0])
-                  count, total = kinds.get(key, (0, 0.0))
-                  kinds[key] = (count + 1, total + d)
-          for key, (count, total) in sorted(kinds.items(), key=lambda kv: -kv[1][1]):
-              head.append("  sudo %s: %d calls %.2f s" % (key, count, total))
           lines = ["job %s cpu %s: command cold warm rc" % (n, read("cpu"))]
           for cmd, (t, rc) in sorted(cold.items(), key=lambda kv: -kv[1][0]):
               w = warm.get(cmd, (None, ""))[0]
@@ -210,3 +135,64 @@ jobs:
           notice("w1300 summary %s" % n, "\n".join(head))
           notice("w1300 commands %s" % n, "\n".join(lines))
           EOF
+
+  mutants:
+    # The proof-check test against two faults of proof-check.sh that only a
+    # stage under the memory limit shows: the budget row dropped (m1) and the
+    # status of a stage that is not the build dropped (m2). Each must fail the
+    # test as it is, at the case of the memory section that checks them, and
+    # pass it with that case deleted.
+    if: contains(github.event.head_commit.message, 'time-invariants')
+    name: mutants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the variants
+        run: |
+          set +e
+          out=$RUNNER_TEMP/mutants
+          mkdir -p "$out"
+          cat > "$out/m1.pl" <<'EOF'
+          local $/; my $s = <STDIN>;
+          $s =~ s/(row_option=\(--row "\$build_row"\)\n)/$1    [ -z "\$memory_limit" ] || row_option=()\n/ or die "m1 did not apply\n";
+          print $s;
+          EOF
+          cat > "$out/m2.pl" <<'EOF'
+          local $/; my $s = <STDIN>;
+          $s =~ s/(    if \[ -n "\$cg" \]; then\n        limit_mib=)/    [ -z "\$cg" ] || [ "\$label" = "\$build_label" ] || status=0\n$1/ or die "m2 did not apply\n";
+          print $s;
+          EOF
+          cat > "$out/nocase.pl" <<'EOF'
+          local $/; my $s = <STDIN>;
+          $s =~ s/    # The budget row and a failure of a stage that is not the build also hold\n.*?    mkdir -p proof\/\.lake\n.*?    rm -rf proof\/\.lake\n\n//s or die "the case was not found\n";
+          print $s;
+          EOF
+          sed -i 's/^          //' "$out/m1.pl" "$out/m2.pl" "$out/nocase.pl"
+          variant() {
+            # variant NAME EXPECTED_RC PROOF_MUTATION|- TEST_MUTATION|-
+            name=$1 expected=$2 pm=$3 tm=$4
+            d=$out/$name
+            rm -rf "$d"; mkdir -p "$d"; cp -a .github "$d/.github"
+            if [ "$pm" != - ]; then
+              perl "$out/$pm.pl" < .github/proof-check.sh > "$d/.github/proof-check.sh" || { echo "::notice title=w1300 variant $name::mutation did not apply"; return; }
+              cmp -s .github/proof-check.sh "$d/.github/proof-check.sh" && { echo "::notice title=w1300 variant $name::mutation changed nothing"; return; }
+              chmod +x "$d/.github/proof-check.sh"
+            fi
+            if [ "$tm" != - ]; then
+              perl "$out/$tm.pl" < .github/test-proof-check.sh > "$d/.github/test-proof-check.sh" || { echo "::notice title=w1300 variant $name::mutation did not apply"; return; }
+              cmp -s .github/test-proof-check.sh "$d/.github/test-proof-check.sh" && { echo "::notice title=w1300 variant $name::mutation changed nothing"; return; }
+            fi
+            bash "$d/.github/test-proof-check.sh" > "$d/log" 2>&1
+            rc=$?
+            verdict=FAIL
+            if [ "$expected" = 0 ] && [ "$rc" = 0 ]; then verdict=ok; fi
+            if [ "$expected" = nonzero ] && [ "$rc" != 0 ]; then verdict=ok; fi
+            echo "::notice title=w1300 variant $name::$verdict rc=$rc expected=$expected%0A$(tail -n 3 "$d/log" | tr '\n' '|')"
+          }
+          variant base 0 - -
+          variant m1 nonzero m1 -
+          variant m2 nonzero m2 -
+          variant m1-nocase 0 m1 nocase
+          variant m2-nocase 0 m2 nocase
+          variant nocase 0 - nocase
