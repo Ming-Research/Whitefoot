@@ -915,4 +915,124 @@ def importedName (name : String) (viaApp : Bool) : Program :=
 #guard !anyCond7 (importedName "A" true) rootMod
 #guard !anyCond7 (importedName "B" true) rootMod
 
+/-! ## Types supplied by another declaration -/
+
+/-- The type of the binding `x` in statement `i` of the outer block. -/
+private def boundX (p : Program) (d : DeclView) (i : Nat) (f : FileId := constructedFile) : Option Kernel.Ty :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod f d
+  let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+  (cx.locals.lookup ("x", some i, .block [])).bind (·.mt.ownedTy?)
+
+private def rejectsAt (p : Program) (rule : String) (condition : Nat) (s : Site) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == rule && r.site == s && r.payload.head? == some s!"condition {condition}"
+  | _ => false
+
+-- TYPE-5 line 939 and OWN-13 line 1277. The operand supplies the arguments
+-- for its fields even though the destructuring itself writes none.
+private def pairOfT : ItemView :=
+  .decl { kind := .struct, name := "Pair", site := cat 10 15, header := { generics := [{ name := "T" }] },
+          fields := [{ name := "a", ty := tyN "T", site := cat 16 18 }] }
+
+private def unpack (name : String) (steps : List PStep := []) : StmtW :=
+  stmt (.letDestr (here name) [] [("a", "x")] false (place "p" (cat 113 114) steps) true) (cat 102 115)
+
+private def pairMain : DeclView :=
+  let make := { callW (here "Pair") (cat 74 89) [("a", lit "1" "u8" (cat 81 84))] with bare := [tyP "u8"] }
+  mainView [stmt (.letE "p" (.call make)) (cat 66 90), unpack "Pair", pass "take" "x" 120 [],
+    exitWith "0" (cat 140 168)] (cat 50 65)
+
+private def passField (ty : String) : Program :=
+  constructed [pairOfT, unitGeneric "take" [] 20 [] [{ name := "x", ty := tyP ty }], .decl pairMain]
+
+#guard boundX (passField "u8") pairMain 1 == some Kernel.Ty.u8
+#guard accepted (passField "u8")
+-- TYPE-5 condition 4 (line 951) reports the actual substituted type.
+#guard match runProbe (passField "u16") with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 122 123 &&
+      r.payload == ["condition 4", "own u16", "own u8"]
+  | _ => false
+
+private def packet : ItemView :=
+  .decl { kind := .struct, name := "Packet", site := cat 10 15,
+          header := { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] },
+          fields := [{ name := "a", ty := tyN "Array" [tyP "u8", cTerm (.name "n")], site := cat 16 24 }] }
+
+private def unpackPacket : DeclView :=
+  unitDecl "read" [] 100 [unpack "Packet"] [{ name := "p", ty := tyN "Packet" [cTerm (.num 2)] }]
+
+private def packetProgram : Program := withMain [packet, .decl unpackPacket]
+
+#guard accepted packetProgram
+#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2])
+
+-- OWN-13 line 1277 requires the same struct. TYPE-7 lines 931–932
+-- distinguish a missing referent step from a run used as a whole value.
+private def unpackParam (name kind : String) (ty : TyW) (steps : List PStep) : Program :=
+  withMain [pairOfT, structOf "Other" [("a", tyP "u8")] 40,
+    .decl (unitDecl "read" [] 100 [unpack name steps] [{ name := "p", kind, ty }])]
+
+private def pairU8 : TyW := tyN "Pair" [tyP "u8"]
+
+#guard rejectsAt (unpackParam "Other" "own" pairU8 []) "TYPE-5" 4 (cat 113 114)
+#guard rejectsAt (unpackParam "Pair" "&" pairU8 []) "TYPE-7" 1 (cat 113 114)
+#guard accepted (unpackParam "Pair" "&" pairU8 [.referent])
+#guard rejectsAt (unpackParam "Pair" "&" runU8 [.referent]) "TYPE-7" 2 (cat 113 114)
+
+-- FN-2 line 1121 checks the written type of a const formal even when
+-- there is no call. MSR-6 line 1060 gives its read that type.
+private def readingConst (ty : TyW) : DeclView :=
+  { unitDecl "f" [{ kind := "const", name := "n", ty }] 100
+      [stmt (.letE "x" (.atom (rd "n" (cat 110 111)))) (cat 102 112)] with
+    argumentSites := [((1, 0), { argument := cat 96 99 })] }
+
+private def badFormal : DeclView := readingConst (tyN "Option")
+private def goodFormal : DeclView := readingConst (tyP "u64")
+
+#guard rejectsAt (withMain [.decl badFormal]) "FN-2" 1 (cat 96 99)
+#guard (argFaults (withMain [.decl badFormal]) badFormal).any fun (stage, r) =>
+  stage == .semantic && r.rule == "FN-2" && r.payload.head? == some "condition 1" && r.site == cat 96 99
+#guard accepted (withMain [.decl goodFormal])
+#guard boundX (withMain [.decl goodFormal]) goodFormal 0 == some Kernel.Ty.u64
+
+-- MOD-4 line 595 and CONST-2 line 1100. The alias brings in item alone.
+-- The reader's Parcel<T> cannot change the type of data's Parcel value.
+private def readItem : DeclView :=
+  mainView [stmt (.letE "x" (.atom (rd "item" ⟨rootMain, 82, 86⟩))) ⟨rootMain, 74, 87⟩,
+    exitWith "0" ⟨rootMain, 90, 120⟩] ⟨rootMain, 60, 73⟩
+
+private def parcelReader (localName : String) : Program :=
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [
+       .decl { kind := .struct, name := "Parcel", isPublic := true, site := ⟨dataIface, 0, 14⟩,
+               fields := [{ name := "size", ty := tyP "u8", site := ⟨dataIface, 15, 23⟩ }] },
+       constIn dataIface true "item" (tyN "Parcel")
+         [.construct (here "Parcel") [] none ["size"], .num 1 "u8"] 25] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+       [pathAlias "item" false ["data", "item"] rootMain 2 3,
+        .decl { kind := .struct, name := localName, site := ⟨rootMain, 10, 26⟩,
+                header := { generics := [{ name := "T" }] },
+                fields := [{ name := "size", ty := tyN "T", site := ⟨rootMain, 27, 34⟩ }] },
+        .decl readItem] }),
+     (rootIface, rootInterface rootIface)]
+
+#guard accepted (parcelReader "Parcel")
+#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+
+-- FN-1 line 1657 and TYPE-6 line 1000. The prelude function's T is its
+-- own formal even when the calling module has a struct named T.
+private def boxMain : DeclView :=
+  let c := callW (here "box_new") (cat 310 330) [("value", lit "1" "u8" (cat 321 324))] [tyP "u8"]
+  mainView [stmt (.letE "x" (.call c)) (cat 302 331), exitWith "0" (cat 340 370)] (cat 290 299)
+
+private def boxIn (name : String) : Program :=
+  constructed [structOf name [("a", tyP "u8")] 10, .decl boxMain]
+
+#guard accepted (boxIn "S")
+#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard accepted (boxIn "T")
+#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+
 end Kernel.Modules.Fixtures.Chapter6Testing
