@@ -29,13 +29,6 @@ open Kernel
 /-- The fixtures' types, named. -/
 abbrev T := String
 
-/-- A number written where a captured symbol stands is the source occurrence
-of that number, and a symbol read as a number is its occurrence's number
-(`Sym.own`): the fixtures write a literal offset as its own number. -/
-instance : Coe Nat Sym := ⟨.at⟩
-
-instance : Coe Sym Nat := ⟨Sym.own⟩
-
 /-- A row of the fixtures' type property table: the cells chapter 7 reads. -/
 structure TRow where
   name : String
@@ -213,7 +206,7 @@ or, for a literal, its own number. -/
 def withSym (b : Body T) (act : ActId) (i : Sym) (k : Nat → Row Pt) : Row Pt :=
   match b.syms.find? (·.1 == i) with
   | some (_, x) => .read (Place.binding act x) fun h => k (natOf h)
-  | none => k i.own
+  | none => k i
 
 /-- Go on from descriptor words of the storage at `q`, read in order. -/
 def withWords (q : Place) : List Nat → (List Nat → Row Pt) → Row Pt
@@ -486,7 +479,7 @@ abbrev Vals := List ((ActId × Sym) × Nat)
 /-- The valuation of a frame's symbols: a symbol a step read, its value; a
 literal, its own number. -/
 def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
-  ((vals.find? (·.1 == (act, s))).map (·.2)).getD s.own
+  ((vals.find? (·.1 == (act, s))).map (·.2)).getD s
 
 /-- The symbols the written places of a node's events capture. -/
 def nodeSyms (node : Node T) : List Sym :=
@@ -788,75 +781,12 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
           (k ++ " owed", w)
     | _, _, _ => []
 
-/-- The header identities the known prefix of a location names. -/
-def headerSyms (l : Loc T) : List Sym :=
-  (l.known.steps.flatMap StepR.syms).filter fun
-    | .header .. => true
-    | _ => false
-
-/-- Every assignment of a value below `bound` to each of the symbols. -/
-def assignments (bound : Nat) : List Sym → List (List (Sym × Nat))
-  | [] => [[]]
-  | s :: rest => (List.range bound).flatMap fun v => (assignments bound rest).map ((s, v) :: ·)
-
-/-- The valuation `vals` gives a frame, with the symbols of `asg` given its
-values. -/
-def valWith (vals : Vals) (act : ActId) (asg : List (Sym × Nat)) (s : Sym) : Nat :=
-  ((asg.find? (·.1 == s)).map (·.2)).getD (valOf vals act s)
-
-/-- Whether one of a holder's locations selects, under a valuation, the
-reference its binding holds in the store. -/
-def holderSelectedBy (cells : TypeCells T) (val : Valuation) (store : Store) (act : ActId) (g : Holder T) : Bool :=
-  match store.root? (.binding act g.name) with
-  | some held =>
-    match held.targets with
-    | some ts => g.targets.any fun l => locHolds cells val store act l ts held.base
-    | none => false
-  | none => false
-
-/-- The values a frame at node `k` gives the identities of the loop head `k`:
-for each reference variable the loop may rebind (`reboundAt`) that the state
-on entry holds valid and whose description does not select what it holds
-under the values so far, the first values below a bound, if any, under which
-one of its locations does. A description that selects what its variable holds
-keeps its values. -/
-def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn k : Nat) :
-    Vals :=
-  match L.prog[fn]? with
-  | none => vals
-  | some b =>
-    let rb := reboundAt b k
-    if rb.isEmpty then vals else
-    match ((analyzeBody cells (L.pr fn) b).pass.ins[k]?).bind id with
-    | none => vals
-    | some a =>
-      a.holders.foldl (fun vs g =>
-        if g.invalid.isSome || !rb.contains g.name then vs else
-        if holderSelectedBy cells (valOf vs act) m.store act g then vs else
-        match m.store.root? (.binding act g.name) with
-        | some held =>
-          match held.targets with
-          | some ts =>
-            let tries := g.targets.flatMap fun l => (assignments 5 (headerSyms l).eraseDups).map fun asg => (l, asg)
-            match tries.find? (fun (l, asg) => locHolds cells (valWith vs act asg) m.store act l ts held.base) with
-            | some (_, asg) => asg.foldl (fun vs (s, v) => ((act, s), v) :: vs.filter (·.1 != (act, s))) vs
-            | none => vs
-          | none => vs
-        | none => vs) vals
-
-/-- The symbols every frame about to take a row step reads now, after each
-frame of a strand that runs rows gives the identities of the loop head it is
-at, if it is at one, values under which its descriptions select what its
-reference variables hold (`arriveSyms`). -/
-def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) (cells : TypeCells T := OwnFixture.cells) : Vals :=
+/-- The symbols every frame about to take a row step reads now. -/
+def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) : Vals :=
   m.strands.foldl (fun vs st =>
-    match st.mode with
-    | .run =>
-      let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs f.act f.point.1 f.point.2) vs
-      match st.pending, st.frames with
-      | [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
-      | _, _ => vs
-    | _ => vs) vals
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
+    | _, _, _ => vs) vals
 
 /-- A run of lowered code with the checks at each machine it passes. -/
 structure Report where
@@ -888,9 +818,7 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
         match L.prog[f.point.1]? with
         | some b =>
           match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
-          | some a =>
-            let rb := reboundAt b f.point.2
-            ({ a with holders := a.holders.filter fun g => !rb.contains g.name } : AState T).heldSyms.eraseDups
+          | some a => a.heldSyms.eraseDups
           | none => []
         | none => []
       (if acts.contains f.act then
@@ -900,7 +828,7 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
       else []) ++
       waiting.flatMap fun g =>
         now.filterMap fun ((a, i), v) =>
-          if a == g.act && valOf before a i != v && !(match i with | .header .. => true | _ => false) then
+          if a == g.act && valOf before a i != v then
             some ("CapturesKept", s!"function {g.point.1} node {g.point.2}, waiting: symbol {i}")
           else none
 
@@ -913,7 +841,7 @@ def checkFrom (cells : TypeCells T) (L : Lowered) (stop : Pt → Bool) :
   | 0, m, _, _, acc => ⟨m, acc⟩
   | n + 1, m, vals, acts, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
-    let now := stepVals L m vals cells
+    let now := stepVals L m vals
     let acc := acc ++ capturesMoved L m vals now acts cells ++ machineChecks cells L now m
     if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with

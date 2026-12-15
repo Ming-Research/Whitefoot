@@ -619,63 +619,6 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
   | _, _ => []
 
-/-- A step as the description of reference variable `g` at loop head `h`
-holds it, `pre` the kinds of the steps before it in a path rooted at `root`:
-each captured value is replaced by the header's opaque identity for the path
-of the step and the endpoint [REF-1]. -/
-def StepR.atHeader (h : Nat) (g : String) (root : SRoot) (pre : List StepTag) : StepR Ty → StepR Ty
-  | .index t _ => .index t (.header h g root (pre ++ [.index]) 0)
-  | .segment t _ => .segment t (.header h g root (pre ++ [.segment]) 0)
-  | .range t _ _ => .range t (.header h g root (pre ++ [.range]) 0) (.header h g root (pre ++ [.range]) 1)
-  | .page t _ => .page t (.header h g root (pre ++ [.page]) 0)
-  | s => s
-
-/-- Steps as a header's description holds them (`StepR.atHeader`), `pre` the
-kinds of the steps before them. -/
-def headerSteps (h : Nat) (g : String) (root : SRoot) : List StepTag → List (StepR Ty) → List (StepR Ty)
-  | _, [] => []
-  | pre, s :: rest => s.atHeader h g root pre :: headerSteps h g root (pre ++ [s.tag]) rest
-
-/-- A place as a header's description holds it. -/
-def RPlace.atHeader (h : Nat) (g : String) (p : RPlace Ty) : RPlace Ty :=
-  ⟨p.root, headerSteps h g p.root [] p.steps⟩
-
-/-- A location as the description of a reference variable `g` that the loop
-of head `h` may rebind holds it: a static path shape with opaque captured
-offsets, and a cover as the holder's own, at its anchor with the target
-identity `(h, g)` and no suffix [REF-1]. -/
-def Loc.atHeader (h : Nat) (g : String) : Loc Ty → Loc Ty
-  | .path p => .path (p.atHeader h g)
-  | .cover a _ _ => .cover (a.atHeader h g) (h, g) []
-
-/-- The nodes of the loop of head `h` from which one of its backedges is
-reached by edges within the loop: the nodes of its structurally continuing
-body paths. -/
-def continuing (b : Body Ty) (h : Nat) : List Nat :=
-  let backs := (List.range b.nodes.length).filter fun i => ((b.nodes[i]?).map (·.back == some h)).getD false
-  let last := backs.foldl max h
-  let grow := fun (acc : List Nat) =>
-    (List.range b.nodes.length).filter fun j =>
-      decide (h ≤ j) && decide (j ≤ last) &&
-        (acc.contains j ||
-          match b.nodes[j]? with
-          | some nd => nd.succ.any acc.contains || (nd.back.map acc.contains).getD false
-          | none => false)
-  (List.range b.nodes.length).foldl (fun acc _ => grow acc) backs
-
-/-- The reference variables an event binds: a formation's, a range
-formation's and the binders of an arm through a reference. -/
-def Ev.bindsRefs : Ev Ty → List String
-  | .formRef r _ | .formRange r .. => [r]
-  | .selectRef _ _ bs => bs.map (·.1)
-  | _ => []
-
-/-- The reference variables a structurally continuing body path of the loop
-of head `h` may rebind: those an event of a node of `continuing` binds. No
-variable is rebound at a node that is no loop head. -/
-def reboundAt (b : Body Ty) (h : Nat) : List String :=
-  (continuing b h).flatMap fun j => ((b.nodes[j]?).map fun nd => nd.evs.flatMap Ev.bindsRefs).getD []
-
 /-- A location as a header's description takes it for a root it does not
 hold: a path as it is delivered, and a cover as the holder's own, at its
 anchor with the target identity `tgt` and no suffix [REF-1]. -/
@@ -704,20 +647,18 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
 /-- The contribution of one backedge to one holder's summary. -/
-def addBack (g : Holder Ty) (h : Nat) (rebound : List String) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
+def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
   let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
-  let delivered := if rebound.contains g.name then b.targets.map (Loc.atHeader h g.name) else b.targets
-  { acc with targets := (delivered.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+  { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
                | none, some _ => none }
 
 /-- Update the previous summary at the name of a holder at this head. -/
-def summarizeHolder (old : List (Holder Ty)) (h : Nat) (rebound : List String) (backs : List (AState Ty))
-    (g : Holder Ty) :=
+def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
   let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
-  backs.foldl (addBack g h rebound) was
+  backs.foldl (addBack g h) was
 
 -- spec REF-1 6de942247a5ca78e
 -- spec REF-1 21d4358c077a9688
@@ -734,9 +675,8 @@ delivered as the head holds it and adds no location, so only a rebound
 variable has a description here. A rebound variable's cover has the current
 target identity `(h, name)`, distinct for the arbitrary iteration; equal
 covers alone establish neither equal nor disjoint targets. -/
-def headerHolders (old cur : List (Holder Ty)) (h : Nat) (rebound : List String) (backs : List (AState Ty)) :
-    List (Holder Ty) :=
-  cur.map (summarizeHolder old h rebound backs)
+def headerHolders (old cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
+  cur.map (summarizeHolder old h backs)
 
 /-- The states before and after each node of one pass, and its rejections. -/
 structure PassOut (Ty : Type) where
@@ -753,17 +693,15 @@ description is read anew in every round, so what an earlier or an enclosing
 loop's summary changes of it reaches the header [REF-1], and a location a
 round before delivered that the entering edges no longer deliver is not
 kept: a variable the loop does not rebind holds at the head what enters. -/
-def enterHolders (h : Nat) (rebound : List String) (enter : List (Holder Ty)) (summary : List (Holder Ty)) :
-    List (Holder Ty) :=
+def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
   enter.map fun e =>
-    let seed := if rebound.contains e.name then (e.targets.map (Loc.atHeader h e.name)).eraseDups else e.targets
     match summary.find? (·.name == e.name) with
     | some g =>
-      { e with targets := g.targets.foldl (contribute (h, e.name)) seed,
+      { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
                invalid := match e.invalid with
                  | some w => some w
                  | none => g.invalid }
-    | none => { e with targets := seed }
+    | none => e
 
 /-- A header's summary after a round: what the round's backedges added to
 each variable the head held (`headerHolders`), and, as it was, the summary of
@@ -791,13 +729,11 @@ def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) 
     AState Ty × List OwnRejection :=
   if c.node == 0 then
     let s := entryState c.body
-    ({ s with holders := enterHolders c.node (reboundAt c.body c.node) s.holders summary }, [])
+    ({ s with holders := enterHolders c.node s.holders summary }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
-    let hs :=
-      if (heads c.body).contains c.node then enterHolders c.node (reboundAt c.body c.node) joined summary
-      else joined
+    let hs := if (heads c.body).contains c.node then enterHolders c.node joined summary else joined
     ({ live.1 with holders := hs }, live.2)
 
 /-- The state and rejections after the events of one node. -/
@@ -896,8 +832,7 @@ def nextSummaries (b : Body Ty) (po : PassOut Ty) (extra : List (Nat × List (Ho
   (heads b).map fun h =>
     let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
     let old := summaryAt extra h
-    (h, keepHolders old
-      (headerHolders old cur h (reboundAt b h) ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
+    (h, keepHolders old (headerHolders old cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id)))
 
 /-- Passes until every header's summary settles: the last pass, the settled
 summaries, and whether they settled within `fuel` rounds. A header's summary

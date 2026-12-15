@@ -626,9 +626,11 @@ theorem DeclaredNames.join {xs ys : List (Holder Ty)} (hx : DeclaredNames b xs) 
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hr
     exact hy g (List.mem_filter.mp hg).1
 
-theorem DeclaredNames.enter {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (j : Nat) (rb : List String)
-    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j rb xs ys) := by
-  sorry
+theorem DeclaredNames.enter {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (j : Nat)
+    (ys : List (Holder Ty)) : DeclaredNames b (enterHolders j xs ys) := by
+  intro h hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+  split <;> exact hx g hg
 
 theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup)
     (hs : ∀ s ∈ ps, Declared c.body s) (summary : List (Holder Ty)) :
@@ -644,9 +646,9 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
       exact ha.join (hs t (List.mem_cons_of_mem _ ht))
   unfold passInput
   split
-  · exact DeclaredNames.enter (entry hn) _ _ _
+  · exact DeclaredNames.enter (entry hn) _ _
   · simp only [Declared]
-    split <;> first | exact hj.enter _ _ _ | exact hj
+    split <;> first | exact hj.enter _ _ | exact hj
 
 theorem declared_at {prog : Program Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)

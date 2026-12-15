@@ -499,7 +499,7 @@ def ringFrame (slots : Owned) (facts : List (Query T)) : Lowered :=
 
 /-- The values of the captured symbols at node 2. -/
 def ringVal (s : Sym) : Nat :=
-  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s.own
+  if s == 100 then 0 else if s == 101 then 1 else if s == 102 then 2 else if s == 103 then 3 else s
 
 /-- Whether, at the frame at node 2, the judgment says `p` and `q` are
 disjoint, every fact the derivation states holds, and some machine place `p`
@@ -2398,7 +2398,7 @@ def heldIndex : Lowered :=
 
 /-- The valuation that gives the captured symbol `1` the value 0 and every
 other symbol its own number. -/
-def driftVal (s : Sym) : Nat := if s == 1 then 0 else s.own
+def driftVal (s : Sym) : Nat := if s == 1 then 0 else s
 
 /-- The captured symbols the references valid on entry to a point's node name
 (`AState.heldSyms`), each once. -/
@@ -2427,7 +2427,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
 #guard premisesHold heldIndex
 #eval expectEq "heldIndex's run" ((checkRun heldIndex).findings, (checkRun heldIndex).exit) ([], some 0)
 #eval expectEq "heldIndex's step and frame at node 2, each symbol its own number"
-  (underVal heldIndex (0, 2) Sym.own) (some (true, true))
+  (underVal heldIndex (0, 2) fun s => s) (some (true, true))
 #eval expectEq "heldIndex's step and frame at node 2, the symbol `1` given 0"
   (underVal heldIndex (0, 2) driftVal) (some (true, false))
 #eval expectEq "the symbols heldIndex's references valid at node 2 name" (heldSymsAt heldIndex (0, 2)) [1]
@@ -4220,7 +4220,7 @@ def coveredSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   guard (heldTargets m.store root == [q] && heldTargets mid root == [q] && heldTargets finalStore root == [q])
   guard (mid.placeExists q && refValid (m.afterRow st.id mid prefixEvents).trace root &&
     finalStore.placeExists q && refValid (m.afterRow st.id finalStore es).trace root)
-  let selected := fun store => locHolds cells Sym.own store f.act l [q] none
+  let selected := fun store => locHolds cells id store f.act l [q] none
   return (selected m.store, selected mid, selected finalStore)
 
 #guard coveredAt (coveredElement false false) 0 7 "r"
@@ -4354,7 +4354,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   let r := Root.binding f.act "r"
   let some (.ref q) := mid.root? r | none
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
-    locHolds cells Sym.own mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
+    locHolds cells id mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
   return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames) b f.act h)
 
@@ -5435,9 +5435,9 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc Sym.own L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
-          (j == 0 || (bound.holds tc Sym.own m.store f.act &&
-            (resolvePlace tc b Sym.own m.store f.act p).any (fun s => s.places == [q]) &&
+        stepRealizes tc id L.prog some pr 0 j m.store f.act (stepStoreBefore L m) res &&
+          (j == 0 || (bound.holds tc id m.store f.act &&
+            (resolvePlace tc b id m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&
             (match res with | .stuck _ => empty | .ok .. => !empty)))
       | none => false)
@@ -5485,8 +5485,8 @@ def pageSelection (next : StepR T) (element : Bool) : Bool :=
   | some b, some (m, f, res) =>
     let q := (Place.binding f.act "w").below [Layout.slots, 0]
     let page := at_ "w" [.page "Paged<u64>" 0]
-    selPlaces cells Sym.own m.store f.act page == [q] && m.store.holds q &&
-      match resolvePlace cells b Sym.own m.store f.act (pagePath next), res with
+    selPlaces cells id m.store f.act page == [q] && m.store.holds q &&
+      match resolvePlace cells b id m.store f.act (pagePath next), res with
       | some (.one p), .ok _ _ _ => element && p == q
       | none, .stuck _ => !element
       | _, _ => false
@@ -5531,7 +5531,7 @@ def popResult (t : T) (v : Owned) (occupied : Bool) : Bool :=
     | some (m, f, res) =>
       let w := Place.binding f.act "w"
       let slot := w.below [Layout.slots, 0]
-      selPlaces tripleCells Sym.own m.store f.act (at_ "w" [.part t .last]) == [slot] &&
+      selPlaces tripleCells id m.store f.act (at_ "w" [.part t .last]) == [slot] &&
         m.store.holds slot == occupied &&
         match res with
         | .stuck _ => !occupied
@@ -5577,9 +5577,9 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
   | some b, some (m, f, res) =>
     let w := Place.binding f.act "w"
     let q := w.below [Layout.slots, 0]
-    let sel := fun s => resolvePlace cells b Sym.own m.store f.act (via "r" [s])
+    let sel := fun s => resolvePlace cells b id m.store f.act (via "r" [s])
     m.store.holds q &&
-      match resolvePlace cells b Sym.own m.store f.act (via "r"), res with
+      match resolvePlace cells b id m.store f.act (via "r"), res with
       | some (.one p), .ok .. => whole && p == w
       | some (.elems p es), .stuck _ => !whole && p == w && es == [q] &&
         (sel (.page "Paged<u64>" 0)).isNone && (sel (.part "Paged<u64>" .last)).isNone
@@ -5696,7 +5696,7 @@ def coveredArg (t : T) (held arg : Held) : Bool :=
   let c := ctxAt cells (fun _ _ => false) (pageParam t) 0
   let a : AState T := { holders := [{ name := "r", targets := [.cover ⟨.constant "W", []⟩ (0, "r") []] }] }
   let st := pageStore held
-  argsMatch c Sym.own st oneAct a [t] [.ref (via "r")] [arg]
+  argsMatch c id st oneAct a [t] [.ref (via "r")] [arg]
 
 #guard coveredArg "Paged<u64>" (.ref pageRoot) (.ref pageRoot)
 #guard coveredArg "Range<u64>" heldPage heldPage
@@ -5733,9 +5733,9 @@ def entryIndex (tag : T) : RPlace T := ⟨.refParam "r", [.index tag 0]⟩
 #guard namesFormed [entryRingBody "other"]
 #guard (entryRingBody "r").placeTy cells ⟨.refParam "r", []⟩ == some "Slots<u64>"
 #guard fitsIn cells entryRingStore (entryRingBody "r") oneAct [] { live := ["r"] }
-#guard (selPlaces cells Sym.own entryRingStore oneAct (entryIndex "Slots<u64>")).any
+#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Slots<u64>")).any
   fun q => !entryRingStore.holds q
-#guard (selPlaces cells Sym.own entryRingStore oneAct (entryIndex "Ring<u64>")).any entryRingStore.holds
+#guard (selPlaces cells id entryRingStore oneAct (entryIndex "Ring<u64>")).any entryRingStore.holds
 #guard !stepsTyped cells (entryRingBody "r") (entryIndex "Slots<u64>")
 #guard stepsTyped cells (entryRingBody "other") (entryIndex "Ring<u64>")
 
@@ -5802,7 +5802,7 @@ def pageAfterRebind (target : String) : Lowered :=
 def pageBaseLen (l : Lowered) : Option Nat := do
   let (m, f, _) ← stepAt l (0, 3)
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
-  let (_, n) ← Kernel.pageBaseLen c Sym.own f.act (stepStoreBefore l m) a node.evs (via "r")
+  let (_, n) ← Kernel.pageBaseLen c id f.act (stepStoreBefore l m) a node.evs (via "r")
   return n
 
 #guard premisesHold (pageAfterRebind "a") && premisesHold (pageAfterRebind "b")
@@ -5831,9 +5831,9 @@ def pageBindingChecks (wrongFirst : Bool) : Option (Bool × Bool × Option Nat �
   guard (premisesHold l && rangeLenAfter l (0, 3) "s" == some 2)
   let (m, f, .ok store rows _) ← stepAt l (0, 3) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore l m) a node.evs
-  return (refBindsMatch c Sym.own m.store store f.act a node.evs rows captures,
-    boundRefsHeld cells Sym.own m.store f.act store captures, pageBaseLen l, firstUnrealized l)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  return (refBindsMatch c id m.store store f.act a node.evs rows captures,
+    boundRefsHeld cells id m.store f.act store captures, pageBaseLen l, firstUnrealized l)
 
 #eval expectEq "page after a then b" (pageBindingChecks false) (some (true, true, some 2, none))
 #eval expectEq "page with first binding changed to b" (pageBindingChecks true)
@@ -5867,8 +5867,8 @@ def shorteningChecks (l : Lowered) (len : Nat) : Option (Bool × Option String) 
   guard (rangeLenAfter l (0, 4) "view" == some len)
   let (m, f, .ok store _ _) ← stepAt l (0, 4) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 4
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore l m) a node.evs
-  return (boundRefsHeld cells Sym.own m.store f.act store captures, firstUnrealized l)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  return (boundRefsHeld cells id m.store f.act store captures, firstUnrealized l)
 
 #eval expectEq "shortened range, common prefix" (shorteningChecks (sliceAfterShortening 0 1 false) 1)
   (some (true, none))
@@ -5914,10 +5914,10 @@ def coveredWrites (change : Place → List Place → Place × List Place) (valid
   let first := change base [p, q]
   expectEq "second slice reads the first write, third restores the input"
     (writes == [first, first, (base, [p, q])]) true
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore l m) a node.evs
-  expectEq "same final binding" (boundRefsHeld cells Sym.own m.store f.act store captures) true
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  expectEq "same final binding" (boundRefsHeld cells id m.store f.act store captures) true
   expectEq "covered writes and first unrealized step"
-    (refBindsMatch c Sym.own m.store store f.act a node.evs rows captures, firstUnrealized l)
+    (refBindsMatch c id m.store store f.act a node.evs rows captures, firstUnrealized l)
     (if valid then (true, none) else (false, some "function 0 node 4: what it leaves"))
 
 #eval coveredWrites (fun b es => (b, es)) true
@@ -5975,16 +5975,16 @@ def sliceArgumentChecks (kind : SliceCall) (hi : Nat) : IO Unit := do
   expectEq "cover and facts at node 4" (coveredAt l 1 4 "cur", factsHoldAt l (· == 4)) (true, true)
   let some (m, f, .ok store rows ctl) := stepAt l (1, 4) | throw (IO.userError "no call step")
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 4 | throw (IO.userError "no call node")
-  let captures := nodeCaptures c Sym.own f.act (stepStoreBefore l m) a node.evs
-  expectEq "named binding and static locations" (boundRefsHeld cells Sym.own m.store f.act store captures,
-    refBindsMatch c Sym.own m.store store f.act a node.evs rows captures) (true, true)
+  let captures := nodeCaptures c id f.act (stepStoreBefore l m) a node.evs
+  expectEq "named binding and static locations" (boundRefsHeld cells id m.store f.act store captures,
+    refBindsMatch c id m.store store f.act a node.evs rows captures) (true, true)
   let arg := match ctl with
     | .call _ args _ _ => args.lookup "p"
     | .scopeExit .. => store.root? (.binding f.act (tempName "arg" 1))
     | _ => none
   let some (.range _ [_]) := arg | throw (IO.userError "expected one element in the argument")
-  let ok := callArgsMatch c l.prog Sym.own store f.act a node.evs rows ctl &&
-    tailArgsHeld c Sym.own store f.act a node.evs
+  let ok := callArgsMatch c l.prog id store f.act a node.evs rows ctl &&
+    tailArgsHeld c id store f.act a node.evs
   let run := checkRun l
   expectEq "lowered call returns" run.exit (some 0)
   expectEq "argument and first unrealized step" (ok, (run.of "realizes").head?)
