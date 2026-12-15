@@ -1096,8 +1096,10 @@ def direct := bundle [body (callW target site)]
 def actual := bundle [body (callW (here "apply") site [] [[.fnArg target 0]])]
 #guard unitModulesOf (boundUnit actual) == expected
 #guard unitModulesOf (boundUnit (actual.typed fixtureParams l3Fixture)) == expected
-#guard unitModulesOf (boundUnit (bundle [.decl { kind := .binding, name := "Chosen", site,
-  bindsTo := some (here "Callback", []), entries := [{ member := "run", fn := target, site }] }])) == expected
+def chosen : DeclView :=
+  { kind := .binding, name := "Chosen", site, bindsTo := some (here "Callback", []),
+    entries := [{ member := "run", fn := target, site }] }
+#guard unitModulesOf (boundUnit (bundle [.decl chosen])) == expected
 
 -- A function nested in the type of a constant read by main.
 #guard unitModulesOf (boundUnit (bundle [
@@ -1114,6 +1116,19 @@ def collision := bundle [body (callW target site)] true
 #guard unitModulesOf (boundUnit (bundle [
   .aliasItem { name := "child", upper := false, path := target, site }] true)) ==
   [⟨[], []⟩, ⟨stdDir, ["x", "f"]⟩]
+
+-- A module alias can be followed by more module components.
+def throughAlias : Program :=
+  let f : FileId := (stdDir ++ ["x", "y"], "module.wfm")
+  let decl : DeclView := { kind := .func, name := "g", isPublic := true, doc := true, site := ⟨f, 0, 10⟩ }
+  let items := [ItemView.aliasItem { name := "lib", upper := false, path := stdP ["x"], site },
+                body (callW ⟨.ident "lib", ["y", "g"]⟩ site)]
+  { stdRowsBundle [(["x"], []), (["x", "y"], [])] with
+    records := [(stdBundleFile, { items }), (f, { items := [.decl decl] })] }
+
+#guard resolveFn fixtureParams throughAlias ⟨[], []⟩ stdBundleFile ⟨.ident "lib", ["y", "g"]⟩ ==
+  some (.decl ⟨stdDir, ["x", "y"]⟩ "g")
+#guard unitModulesOf (boundUnit throughAlias) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
 
 end BundleSelection
 
