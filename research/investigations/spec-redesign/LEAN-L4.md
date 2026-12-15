@@ -2040,7 +2040,7 @@ under the anchor, and does not read below `x`'s target, where `x^[1].0` is
 reference is false there.
 
 The static fact the head's case rests on, checked and not proved
-(`identityFaults`): over the transcribed cases and the 21 programs of
+(`identityFaults`): over the transcribed cases and the 22 programs of
 `cursorPrograms`, a settled state at node `j` holds no identity of a head
 after `j`, and on entry to a head the head's own identities are held by their
 own variables with no suffix. So a head can take its identities anew without
