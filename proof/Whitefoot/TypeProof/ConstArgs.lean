@@ -63,7 +63,7 @@ private theorem readConstPrefix (nt : Nat) (a : CArg) (tail : TyRef) (fuel : Nat
         simp
       simp only [CArg.toTyRef, List.cons_append, List.length_cons, List.length_append,
         List.append_assoc] at fits ⊢
-      simp only [CArg.ofTyRef, if_pos tag, left (b.toTyRef nt ++ tail) fuel (by omega),
+      simp only [CArg.ofTyRef, ite_eq_left tag, left (b.toTyRef nt ++ tail) fuel (by omega),
         Option.bind_some, right tail fuel (by omega), Option.map_some, spelling]
 
 private theorem constPrefixUnique (nt : Nat) (a b : CArg) (s t : TyRef)
@@ -89,10 +89,10 @@ private theorem findByText (ds : List (DeclId × Decl)) (id : DeclId) (d : Decl)
     rw [List.map_cons, List.nodup_cons] at distinct
     rcases List.mem_cons.mp mem with eq | later
     · subst x
-      simp [List.find?_cons]
+      simp
     · have ne : x.1.text ≠ id.text := fun eq =>
         distinct.1 (List.mem_map.mpr ⟨(id, d), later, eq.symm⟩)
-      simp [List.find?_cons, ne, ih distinct.2 later]
+      simp [ne, ih distinct.2 later]
 
 private theorem declarationMem {inv : Inventory} {id : DeclId} {d : Decl}
     (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
@@ -122,7 +122,7 @@ private theorem nominalHead {inv : Inventory} {id : DeclId} {d : Decl}
     subst id
     have colon : ':' ∈ (DeclId.program m n).text.toList := by
       simp [DeclId.text, Modules.DeclRef.text, String.toList_append,
-        show ":".toList = [':'] by decide, show "::".toList = [':', ':'] by decide]
+        show ':' ∈ (toString ":").toList by decide]
     have miss : primitiveTable.find? (·.1 == (DeclId.program m n).text) = none := by
       apply List.find?_eq_none.mpr
       intro x hx
@@ -152,7 +152,7 @@ private theorem readConsts (nt nT fuel : Nat) (readTy : TyRef → Option (Ty × 
   | cons c cs ih =>
     rw [List.flatMap_cons, List.length_append] at fits
     rw [List.length_cons, List.range'_succ, List.foldl_cons, List.flatMap_cons, List.append_assoc]
-    simp only [Ty.readArg, Option.bind_some, if_neg (Nat.not_lt.mpr atConst),
+    simp only [Ty.readArg, Option.bind_some, ite_eq_right (Nat.not_lt.mpr atConst),
       readConstPrefix nt c (cs.flatMap (CArg.toTyRef nt) ++ tail) fuel (by omega), Option.map_some]
     simpa only [List.append_assoc, List.singleton_append] using
       ih (prev ++ [c]) (j + 1) (by omega) (by omega)
@@ -172,7 +172,7 @@ private theorem readArgs (nt nT fuel : Nat) (readTy : TyRef → Option (Ty × Ty
     rw [List.length_cons] at arity
     rw [List.length_cons, Nat.succ_add, List.range'_succ, List.foldl_cons,
       Ty.toTyRefList, List.append_assoc]
-    simp only [Ty.readArg, Option.bind_some, if_pos (show prev.length < nT by omega),
+    simp only [Ty.readArg, Option.bind_some, ite_eq_left (show prev.length < nT by omega),
       reads t List.mem_cons_self, Option.map_some]
     simpa only [List.length_append, List.length_singleton, List.append_assoc, List.singleton_append] using
       ih (prev ++ [t]) (by simp; omega) (fun u hu => reads u (List.mem_cons_of_mem _ hu))
