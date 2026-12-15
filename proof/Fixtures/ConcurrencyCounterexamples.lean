@@ -17,9 +17,11 @@ namespace Probe.ConcurrencyCounterexamples
 
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises
 
+variable {C P : Type} [Code C P] [BEq P]
+
 /-- The machine after the steps of `sched` from the start, each a step of the
 strand it names that the inputs allow; `none` when one is not allowed. -/
-def afterSteps (c : Script) (env : Env) (sched : List StrandId) : Option (Machine Pt) :=
+def afterSteps (c : C) (env : Env) (sched : List StrandId) : Option (Machine P) :=
   sched.foldl (fun m s => m.bind fun x => stepBy c env x s) (some (Machine.start c))
 
 /-- `Covered` as part L12 first wrote it, decided over the events of one
@@ -45,7 +47,7 @@ def coveredB (views : List (Member Path')) (stands : Nat → Path' → Place →
 
 /-- Whether origin `x` executes for a member of a taken site an earlier member
 of which has not completed (`AfterIncomplete`). -/
-def afterIncompleteB (m : Machine Pt) (x : StrandId) : Bool :=
+def afterIncompleteB (m : Machine P) (x : StrandId) : Bool :=
   m.members.any fun (y, k) =>
     y.isPrefixOf x && k.taken &&
       m.members.any fun (y', k') =>
