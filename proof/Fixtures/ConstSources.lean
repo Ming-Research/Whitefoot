@@ -1,0 +1,208 @@
+import Fixtures.Chapter6
+import Whitefoot.TypeProof.Sources
+
+/-!
+# Programs at the edge of where const arguments come from
+
+The coverage claim of `ConstArgumentSources` ranges over arbitrary record
+views, including views the parser never forms. The guards check sufficient
+conditions for its premise `L3.ArgumentsPass` and compare the slots with
+the written tokens, headers and expansions (#1261).
+-/
+
+namespace Kernel.Modules.Fixtures.ConstSources
+
+open Kernel.Modules
+open Kernel.Modules.Fixtures
+
+private def noQualifiedMiss : Except Kernel.Miss Kernel.Found → Bool
+  | .error .qualified => false
+  | _ => true
+
+/-- These records have no initializers, bindings or raw function arguments.
+Check the qualified-name premise at every type name, including the heads. -/
+private def simpleNames (sc : Kernel.NameScope) : Bool :=
+  sc.d.initializerCalls.isEmpty && sc.d.bindsTo.isNone &&
+  (Kernel.L3.rawTokens sc.d).isEmpty && sc.d.entries.isEmpty &&
+  sc.d.constRoots.all fun (pt, w, s) => w.all fun
+    | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
+    | _ => true
+
+private def argumentsPass (pr : Params) (l3 : Kernel.L3Params) (p : Program) : Bool :=
+  p.unitModules.all fun m =>
+    (Kernel.type6Inventory pr l3 p m).isEmpty &&
+    (Kernel.L3.bindingCycleFaults pr l3 p m).isEmpty &&
+    (Kernel.moduleDecls p m).all fun (f, d) =>
+      let sc := Kernel.NameScope.of pr l3 p m f d
+      simpleNames sc && (Kernel.L3.argumentFaults sc).isEmpty
+
+private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc = true) :
+    Kernel.L3.InitializersResolved sc ∧ Kernel.L3.ArgumentNamesResolved sc := by
+  simp only [simpleNames, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨⟨init, binds⟩, raw⟩, entries⟩, roots⟩ := h
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · simp [Kernel.L3.InitializersResolved, init]
+  · simp [binds]
+  · intro root j pt w s q k hw ht _ _ miss
+    have names := List.all_eq_true.mp roots (pt, w, s) (List.mem_of_getElem? hw)
+    have ok := List.all_eq_true.mp names (.name q k) (List.mem_of_getElem? ht)
+    change noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s)) = true at ok
+    rw [miss] at ok
+    contradiction
+  · simp [raw]
+  · simp [entries]
+
+example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
+    Kernel.L3.ArgumentsPass pr l3 p := by
+  intro m hm
+  obtain ⟨checks, decls⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp h m hm)
+  obtain ⟨inv, cycles⟩ := Bool.and_eq_true.mp checks
+  refine ⟨List.isEmpty_iff.mp inv, List.isEmpty_iff.mp cycles, ?_⟩
+  intro f d hd
+  obtain ⟨names, faults⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp decls (f, d) hd)
+  obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
+  exact ⟨init, args, List.isEmpty_iff.mp faults⟩
+
+/-- The const slots of the declaration `name`, each read in its own scope. -/
+def slotsOf (pr : Params) (l3 : Kernel.L3Params) (p : Program) (name : String) : List Kernel.ConstSlot :=
+  p.unitModules.flatMap fun m => (Kernel.moduleDecls p m).flatMap fun (f, d) =>
+    if d.name == name then d.constSlots (Kernel.NameScope.of pr l3 p m f d) else []
+
+/-- The const tokens of the roots of the declaration `name`, each as its
+root and its offset in that root. -/
+def constTokensOf (p : Program) (name : String) : List (Nat × Nat) :=
+  p.unitModules.flatMap fun m => (Kernel.moduleDecls p m).flatMap fun (_, d) =>
+    if d.name == name then
+      (indexed d.constRoots).flatMap fun (root, _, w, _) =>
+        (indexed w).filterMap fun (i, tok) =>
+          match tok with
+          | .const _ => some (root, i)
+          | _ => none
+    else []
+
+def one : ConstW := { left := .num 1 }
+def three : ConstW := { left := .num 3 }
+
+/-! ## A const token in no application -/
+
+def holder (ty : TyW) : Program :=
+  constructed
+    [.decl { kind := .struct, name := "Holder", site := cat 10 40,
+             fields := [{ name := "x", ty, site := cat 20 30 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- Slots counts two items and the view holds one. The const at offset 1
+-- lies in no complete application. The same holds for a const at the root.
+def shortField := holder [.name (here "Slots") 2, .const one]
+def bareField := holder [.const one]
+
+#guard argumentsPass fixtureParams l3Fixture shortField
+#guard constTokensOf shortField "Holder" == [(0, 1)]
+#guard (slotsOf fixtureParams l3Fixture shortField "Holder").isEmpty
+#guard argumentsPass fixtureParams l3Fixture bareField
+#guard constTokensOf bareField "Holder" == [(0, 0)]
+#guard (slotsOf fixtureParams l3Fixture bareField "Holder").isEmpty
+
+/-! ## A const in an application of a nominal that takes a type -/
+
+/-- `struct Foo<T> {}` and `fn f<const N: Foo<3>>() -> r: unit pure`: a
+const parameter whose written type applies `Foo` to a const. -/
+def constOfNominal : Program :=
+  constructed
+    [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [{ name := "T" }] },
+             site := cat 10 20 },
+     .decl (fnView "f"
+       { generics := [{ name := "N", kind := "const", ty := tyN "Foo" [[.const three]] }],
+         results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+       [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 30 31)),
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+-- Chapter 6's argument checks pass, and the slot of `3` has no receiving
+-- const parameter: `Foo`'s one parameter is a type.
+#guard argumentsPass fixtureParams l3Fixture constOfNominal
+#guard (slotsOf fixtureParams l3Fixture constOfNominal "f").any fun a =>
+  a.value == three && a.position == 0 && a.receiver.isNone
+
+/-! ## A const type argument of an operation family -/
+
+/-- `main`, which binds `v` to `cvt::<u64, u8, 3>(1_u64)`: an operation
+family's call with a third, const, type argument. -/
+def opWithConst : Program :=
+  constructed
+    [.decl (mainView
+      [stmt (.letE "v" (.call (callW (here "cvt") (cat 30 50) [("", lit "1" "u64" (cat 44 49))]
+         [tyP "u64", tyP "u8", [.const three]]))) (cat 29 51),
+       exitWith "0" (cat 60 90)] (cat 20 28))]
+
+-- Chapter 6's argument checks pass, and the slot of `3` has no receiving
+-- const parameter: an operation family is no function a function argument's
+-- lookup admits.
+#guard argumentsPass fixtureParams l3Fixture opWithConst
+#guard (slotsOf fixtureParams l3Fixture opWithConst "main").any fun a =>
+  a.value == three && a.position == 2 && a.receiver.isNone
+
+/-! ## A receiver the lookup finds and the module resolution does not -/
+
+/-- Parameters whose prelude declares no `Slots`, and part L3's parameters
+whose extra prelude names give `Slots` as a nominal type. -/
+def prelNoSlots : Params := { fixtureParams with prel := fixtureParams.prel.filter (·.1 != "Slots") }
+def l3SlotsExtra : Kernel.L3Params := { l3Fixture with prelExtra := ("Slots", .nominalType) :: l3Fixture.prelExtra }
+
+/-- `struct Holder { x: Slots<u8, 3> }`. -/
+def slotsField := holder (tyN "Slots" [tyP "u8", [.const three]])
+
+-- TYPE-6's lookup finds `Slots` among the extra prelude names and its slot
+-- receives a `u64`, while `resolvePath` finds no `Slots`.
+#guard argumentsPass prelNoSlots l3SlotsExtra slotsField
+#guard (slotsOf prelNoSlots l3SlotsExtra slotsField "Holder").any (·.receiver == some Kernel.Ty.u64)
+#guard slotsField.unitModules.all fun m => (Kernel.moduleDecls slotsField m).all fun (f, _) =>
+  (Kernel.Modules.resolvePath prelNoSlots slotsField m f .typeName (here "Slots")).isNone
+
+/-! ## A sibling that elaborates to nothing -/
+
+/-- `struct Holder` whose field's written type is `Slots<[1], 3>`: its type
+argument is a run whose element is a const. -/
+def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
+
+-- Chapter 6's argument checks pass and the slot of `3`, at offset 3, receives
+-- a `u64`, while its sibling, the run of a const, elaborates to nothing, so no
+-- expansion of the application places `3`.
+#guard argumentsPass fixtureParams l3Fixture runOfConst
+#guard constTokensOf runOfConst "Holder" == [(0, 2), (0, 3)]
+#guard (slotsOf fixtureParams l3Fixture runOfConst "Holder").map (fun a => (a.token, a.receiver)) ==
+  [(3, some Kernel.Ty.u64)]
+#guard runOfConst.unitModules.all fun m => (Kernel.moduleDecls runOfConst m).all fun (f, d) =>
+  d.name != "Holder" ||
+    (Kernel.elabTy (Kernel.NameScope.of fixtureParams l3Fixture runOfConst m f d) none (cat 20 30)
+      [.run, .const one]).toOption.isNone
+
+/-! ## A forwarded const without a const token -/
+
+-- This view spells the const binder m with a name token. The nominal m
+-- makes that token resolve when applicationFaults checks it as a type.
+-- introductionOf reads either spelling of the binder through itemName.
+def namedBinder : Program :=
+  constructed
+    [.decl { kind := .struct, name := "m", site := cat 3 5 },
+     .decl (ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]),
+     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+             header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
+                                        binders := ["m"] }] },
+             fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [tyN "m"]], site := cat 20 30 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+#guard argumentsPass fixtureParams l3Fixture namedBinder
+#guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
+  d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with
+    | some (none, [.name slots 2, .prim "u8", .name q 1, t], site) =>
+      slots == here "Slots" && match Kernel.groupTarget sc none site q with
+        | some (.iface r _) =>
+          (Kernel.introductionOf sc r [[t]]).any fun (gi, g) =>
+            match Kernel.L3.forwards sc gi g with
+            | [.constant (.param 0)] => true
+            | _ => false
+        | _ => false
+    | _ => false
+
+end Kernel.Modules.Fixtures.ConstSources
