@@ -3,11 +3,12 @@ import Fixtures.Chapter6Testing
 /-!
 # Probes of typing and its view for #1059
 
-Each guard below states what the model gives today for the three gaps
-#1059's research found in the shared statements of part L3's piece 11:
-two match arms that bind one spelling share one typing key, a function whose
-body has no statements keeps the calls and types written into its view, and
-the typed view leaves out a value the body evaluates without binding it.
+The guards below state what the model gives with two repairs tried by
+#1059's research: typing keys a local by its scope as well, so two match
+arms may bind one spelling, and a function whose body has no statements has
+its view filled by typing too. The last guard states what the model still
+gives: the typed view leaves out a value the body evaluates without binding
+it.
 -/
 
 namespace Kernel.Modules.Fixtures.TypingProbes
@@ -48,18 +49,18 @@ def mainTyping (p : Program) : Option (List Staged × TCtx) :=
 #guard accepted (arms "w" "u16")
 #guard rejectsBy (arms "w" "u8") "TYPE-5"
 -- Both arms binding `v`: TYPE-6 admits it, since each arm's binders belong to
--- its own block, but typing keys both by `("v", some 1)`, and arm B's `v`
--- reads arm A's `u8`.
-#guard rejectsBy (arms "v" "u16") "TYPE-5"
-#guard accepted (arms "v" "u8")
--- BinderTypeFunctional's premises hold of `main` in `arms "v" "u8"`, and two
--- locals of one key have different types.
-#guard match mainScope (arms "v" "u8"), mainTyping (arms "v" "u8") with
+-- its own block, and arm B's `v` takes its own field's `u16` [TYPE-5].
+#guard accepted (arms "v" "u16")
+#guard rejectsBy (arms "v" "u8") "TYPE-5"
+-- The two locals `v` of `main` in `arms "v" "u16"` have the keys of their
+-- arms' blocks, each with its own field's type.
+#guard match mainScope (arms "v" "u16"), mainTyping (arms "v" "u16") with
   | some sc, some (staged, cx) =>
     staged.isEmpty &&
     (recordLocalFaults fixtureParams l3Fixture ((Kernel.Modules.inventory sc.p sc.m).map Prod.snd) sc.d).isEmpty &&
     (type6Inventory fixtureParams l3Fixture sc.p sc.m).isEmpty &&
-    (cx.locals.filter (·.1 == ("v", some 1))).map (·.2.mt.text) == ["u8", "u16"]
+    (cx.locals.filter (·.1.1 == "v")).map (fun x => (x.1.2, x.2.mt.text)) ==
+      [((some 1, ScopeKey.block [0]), "u8"), ((some 1, ScopeKey.block [1]), "u16")]
   | _, _ => false
 
 /-- `fn f() -> r: unit pure` with a body of no statements, and a call written
@@ -70,10 +71,9 @@ def leftover : Program :=
                        calls := [{ callee := .op .other [], site := cat 102 103 }] },
                mainWith []]
 
--- TypingFillsView fails at `f`: no statement writes a call, and the typed
--- view keeps the one written into it.
+-- No statement of `f` writes a call, and its typed view holds none.
 #guard match derivedDecl leftover constructedFile "f" with
-  | some d => d.writtenCalls.isEmpty && d.calls.length == 1
+  | some d => d.writtenCalls.isEmpty && d.calls.isEmpty
   | none => false
 
 /-- `fn keep(x: u64) -> r: unit pure`, its body `body`. -/
@@ -85,13 +85,13 @@ def keep (body : List StmtW) : Program :=
 def u64Ref : TyRef := Kernel.Ty.toTyRef 0 Kernel.Ty.u64
 
 -- The parameter's `u64` is a value type of `keep` (`fnPlaces`); the typed view
--- holds it when the body has a statement and not when it has none.
+-- holds it whether or not the body has a statement.
 #guard match derivedDecl (keep [stmt (.ret [.atom (lit "unit" "" (cat 110 114))]) (cat 105 115)])
     constructedFile "keep" with
   | some d => d.types.contains u64Ref
   | none => false
 #guard match derivedDecl (keep []) constructedFile "keep" with
-  | some d => d.types.isEmpty
+  | some d => d.types.contains u64Ref
   | none => false
 
 -- `one()`'s `u64` result is in `main`'s typed view when bound and not when the

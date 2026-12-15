@@ -103,15 +103,16 @@ structure LocalTy where
 
 /-- What typing a declaration reads: its scope, the program's inventory, its
 type parameters' bounds and each local's mode and type so far, by its
-spelling and the point that declares it. -/
+spelling, the point that declares it and the scope it is declared in, so
+that two arms of one match may each bind a spelling. -/
 structure TCtx where
   sc : NameScope
   inv : Inventory
   bounds : List Bound
-  locals : List ((String × Point) × LocalTy) := []
+  locals : List ((String × Point × ScopeKey) × LocalTy) := []
 
 def TCtx.localTy (cx : TCtx) (l : LocalDecl) : Option LocalTy :=
-  cx.locals.lookup (l.name, l.point)
+  cx.locals.lookup (l.name, l.point, l.scope)
 
 /-- A written type's elaboration in the context, its failed lookup emitted in
 the resolution stage. -/
@@ -926,9 +927,10 @@ resolves among its scrutinee's enum's variants, and an arm whose variant
 names another enum is condition 10 of TYPE-6; an arm's field binders take
 the variant's payload fields' types; an integer arm's name is a const's,
 whose lookup is TYPE-6's. -/
-def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((String × Point) × LocalTy)) := do
+def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List ArmW) :
+    TM (List ((String × Point × ScopeKey) × LocalTy)) := do
   let st ← exprTy cx (some i) e
-  let mut out : List ((String × Point) × LocalTy) := []
+  let mut out : List ((String × Point × ScopeKey) × LocalTy) := []
   match st with
   | some (.owned t) =>
     let enumDecl := match t with
@@ -951,7 +953,7 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
           else
             for (fld, b) in binds do
               match fieldOf cx.inv t fld (some vname) with
-              | some (ft, _, _) => out := out ++ [((b, some i), ({ mt := .owned ft } : LocalTy))]
+              | some (ft, _, _) => out := out ++ [((b, some i, .block (scope ++ [a.inner])), ({ mt := .owned ft } : LocalTy))]
               | none => emit .semantic (condRej "TYPE-5" 3 a.site [t.text, fld])
         | none => pure ()
       | .name s =>
@@ -971,8 +973,9 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
 /-- A struct destructuring: its type name names a struct, never an opaque
 one; its binders take their fields' declared types after substitution, with
 owned mode. -/
-def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List TyW) (binds : List (String × String))
-    (rest : Bool) (src : PlaceW) : TM (List ((String × Point) × LocalTy)) := do
+def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path) (bare : List TyW)
+    (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
+    TM (List ((String × Point × ScopeKey) × LocalTy)) := do
   let _ ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
@@ -996,7 +999,8 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
         let some (ts, cs) ← writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
         pure (binds.filterMap fun (fld, b) =>
-          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
+          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) =>
+            ((b, some i, .block scope), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 
@@ -1041,8 +1045,8 @@ gives each local's pair and every rejection in its stage. An assignment
 evaluates its right side, then its target, then stores once (`assignSteps`). -/
 def bodyTy (cx0 : TCtx) : TM TCtx := do
   let mut cx := cx0
-  -- the value initializers met so far: each one's block, binder and point
-  let mut pending : List (List Nat × String × Point) := []
+  -- the value initializers met so far: each one's block, binder, point and scope
+  let mut pending : List (List Nat × String × Point × List Nat) := []
   for (i, s) in indexed cx0.sc.d.stmts do
     let pt : Point := some i
     match s.kind with
@@ -1055,18 +1059,19 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
            | _ => false)
         | _ => true
       match m with
-      | some mt => cx := { cx with locals := cx.locals ++ [((x, pt), { mt, writable })] }
+      | some mt => cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt, writable })] }
       | none => pure ()
     | .letProp x e =>
       match ← exprTy cx pt e with
-      | some (.owned (.named _ (t :: _) _)) => cx := { cx with locals := cx.locals ++ [((x, pt), { mt := .owned t })] }
+      | some (.owned (.named _ (t :: _) _)) =>
+        cx := { cx with locals := cx.locals ++ [((x, pt, .block s.scope), { mt := .owned t })] }
       | _ => pure ()
-    | .letValue x inner => pending := pending ++ [(s.scope ++ [inner], x, pt)]
+    | .letValue x inner => pending := pending ++ [(s.scope ++ [inner], x, pt, s.scope)]
     | .letList xs c =>
       let ms ← binderListTy cx pt xs c
-      cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt), { mt }) }
+      cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt, .block s.scope), { mt }) }
     | .letDestr q bare binds rest src _ =>
-      let ls ← destrTy cx i s.site q bare binds rest src
+      let ls ← destrTy cx i s.scope s.site q bare binds rest src
       cx := { cx with locals := cx.locals ++ ls }
     | .assign target e rootLive => assignTy cx pt target e rootLive
     | .call c =>
@@ -1076,11 +1081,11 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .give e =>
       let m ← exprTy cx pt e
       -- the value initializer it delivers to: the innermost whose block holds it
-      match (pending.filter fun (b, _, _) => b.isPrefixOf s.scope).getLast? with
-      | some (_, x, xpt) =>
-        if (cx.locals.lookup (x, xpt)).isNone then
+      match (pending.filter fun (b, _, _, _) => b.isPrefixOf s.scope).getLast? with
+      | some (_, x, xpt, xsc) =>
+        if (cx.locals.lookup (x, xpt, .block xsc)).isNone then
           match m with
-          | some mt => cx := { cx with locals := cx.locals ++ [((x, xpt), { mt })] }
+          | some mt => cx := { cx with locals := cx.locals ++ [((x, xpt, .block xsc), { mt })] }
           | none => pure ()
       | none => pure ()
     | .loop _ _ => pure ()
@@ -1089,20 +1094,20 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
         match ← atomTy cx pt a with
         | some m => expect a.site (.owned Ty.u64) m
         | none => pure ()
-      cx := { cx with locals := cx.locals ++ [((x, pt), { mt := .owned Ty.u64, writable := false })] }
+      cx := { cx with locals := cx.locals ++ [((x, pt, .loopHeader i), { mt := .owned Ty.u64, writable := false })] }
     | .brk l | .cont l => jumpTy cx i l s.site
     | .ifS e _ _ => discard <| exprTy cx pt e
     | .matchS e arms =>
-      let ls ← matchTy cx i e arms
+      let ls ← matchTy cx i s.scope e arms
       cx := { cx with locals := cx.locals ++ ls }
   pure cx
 
 /-- The locals of a declaration's header: each parameter's mode and type, a
 reference parameter's root writable where its row writes it. -/
-def headerTy (sc : NameScope) : List ((String × Point) × LocalTy) :=
+def headerTy (sc : NameScope) : List ((String × Point × ScopeKey) × LocalTy) :=
   sc.d.header.params.map fun x =>
     let mt := paramMT sc x
-    ((x.name, none), { mt, writable := !mt.isRef || rowWrites sc.d.header.row x.name })
+    ((x.name, none, .header), { mt, writable := !mt.isRef || rowWrites sc.d.header.row x.name })
 
 -- spec TYPE-8 7a5b27870c590870
 -- spec TYPE-8 616a256b916854d6
