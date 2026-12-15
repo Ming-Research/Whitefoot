@@ -56,7 +56,7 @@ def exitOf : Outcome Pt → Option Int
   | _ => none
 
 /-- The trace of a run. -/
-def traceOf : Outcome Pt → Array Event
+def traceOf {P : Type} : Outcome P → Array Event
   | .ended _ m => m.trace
   | .stopped _ m => m.trace
   | .outOfFuel m => m.trace

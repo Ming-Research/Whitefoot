@@ -19,40 +19,44 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 change of the machine that breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
-library it tests.
+library it tests. The tests read any code whose points have an equality;
+`Fixtures/OverlapCaseTrees.lean` runs them on the first case of automatic
+overlap too.
 -/
 
 namespace Probe.Determinism
 
 open Kernel
 
+variable {C P : Type} [Code C P] [BEq P]
+
 /-- The machine after the strands of `sched` each take one step the inputs
 allow, in order, from the start; `none` when the inputs allow one of them no
 step. -/
-def after (c : Script) (env : Env) (sched : List StrandId) : Option (Machine Pt) :=
+def after (c : C) (env : Env) (sched : List StrandId) : Option (Machine P) :=
   sched.foldlM (fun m s => stepBy c env m s) (Machine.start c)
 
 /-- Tests `Final`: no strand of the machine has a step the inputs allow. A
 strand the machine does not have takes no step (`StrandStep.absent`), so the
 strands it has are all `Final` asks of. -/
-def isFinal (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def isFinal (c : C) (env : Env) (m : Machine P) : Bool :=
   m.strands.all fun st => (stepBy c env m st.id).isNone
 
 /-- Tests `OrdersCover`: each of its four comparisons. -/
-def covers (env : Env) (m : Machine Pt) : Bool :=
+def covers (env : Env) (m : Machine P) : Bool :=
   decide (m.shared ≤ env.inputs.sharedOrder.length) &&
     decide (m.hostDone ≤ env.inputs.hostOrder.length) &&
     decide (m.ends ≤ env.inputs.firstEnd.length) &&
     m.objects.all fun (o, ob) => decide (ob.ended ≤ (env.inputs.handleEndOrder o).length)
 
 /-- The code a machine's execution ended with. -/
-def endCode (m : Machine Pt) : Option Int :=
+def endCode (m : Machine P) : Option Int :=
   match m.ended with
   | some (.owned (.agg _ _ (.full (.int _ _ c) .nil))) => some c
   | _ => none
 
 /-- Whether some strand of the machine is stuck. -/
-def anyStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def anyStuck (c : C) (env : Env) (m : Machine P) : Bool :=
   m.strands.any fun st =>
     match stepStrand c env m st.id with
     | .stop (.stuck _) => true
@@ -60,7 +64,7 @@ def anyStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
 
 /-- Every machine an execution under `env` may pass through from `m` within
 `fuel` steps, one entry for each sequence of steps. -/
-def reach (c : Script) (env : Env) : Nat → Machine Pt → List (Machine Pt)
+def reach (c : C) (env : Env) : Nat → Machine P → List (Machine P)
   | 0, m => [m]
   | n + 1, m =>
     m :: (m.strands.filterMap fun st => stepBy c env m st.id).flatMap fun m' => reach c env n m'
@@ -70,7 +74,7 @@ steps has a stuck strand or a race. `safe c env.unordered fuel` tests
 `SafeRuns c env` within `fuel` steps; under `env` itself it tests the same of
 the executions the orders of `env` allow, which section 3 shows is not
 enough. -/
-def safe (c : Script) (env : Env) (fuel : Nat) : Bool :=
+def safe (c : C) (env : Env) (fuel : Nat) : Bool :=
   (reach c env fuel (Machine.start c)).all fun m => !anyStuck c env m && !races m.trace
 
 /-! ## 1. A step that is stuck in one interleaving
@@ -133,7 +137,7 @@ def exhaustsAtThird : Env :=
 #guard safe exhaustBesideEnd exhaustsAtThird.unordered 8
 
 /-- Whether some strand of the machine has met resource exhaustion. -/
-def meetsExhaustion (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def meetsExhaustion (c : C) (env : Env) (m : Machine P) : Bool :=
   m.strands.any fun st =>
     match stepStrand c env m st.id with
     | .stop .exhausted => true
@@ -291,11 +295,11 @@ def optHeldSame : Option Held → Option Held → Bool
   | none, none => true
   | _, _ => false
 
-def frameSame (f g : Frame Pt) : Bool :=
+def frameSame (f g : Frame P) : Bool :=
   f.point == g.point && f.act == g.act && f.dest == g.dest && f.children == g.children &&
     f.origin == g.origin
 
-def modeSame : Mode Pt → Mode Pt → Bool
+def modeSame : Mode P → Mode P → Bool
   | .run, .run => true
   | .joining ids cells next, .joining ids' cells' next' =>
     ids == ids' && cells.length == cells'.length && next == next'
@@ -313,7 +317,7 @@ def pendingSame : Pending → Pending → Bool
   | .endOfLife o r, .endOfLife o' r' => o == o' && r == r'
   | _, _ => false
 
-def strandSame (s t : Strand Pt) : Bool :=
+def strandSame (s t : Strand P) : Bool :=
   s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
     listSame pendingSame s.pending t.pending && s.holding == t.holding &&
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
@@ -335,12 +339,12 @@ has an event in either trace, the other strands having none in both. A root,
 an object and a strand are looked up by identity, which no two entries of
 one list share. A cell of a join holds a function, which no test compares:
 the cells of two modes are compared by their number. -/
-def same (m n : Machine Pt) : Bool :=
+def same (m n : Machine P) : Bool :=
   let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
     match b.root? r with
     | some h' => heldSame h h'
     | none => false
-  let strandsIn (a b : Machine Pt) : Bool := a.strands.all fun st =>
+  let strandsIn (a b : Machine P) : Bool := a.strands.all fun st =>
     match b.strand? st.id with
     | some st' => strandSame st st'
     | none => false
@@ -379,19 +383,19 @@ def ordersOf (t : Array Event) : Env :=
 /-- The orders of the execution the interpreter takes with no order given,
 under `base`'s choice at each overlap site, which they keep; by default no
 site is taken. -/
-def itsOrders (c : Script) (base : Env := {}) : Env :=
+def itsOrders (c : C) (base : Env := {}) : Env :=
   { ordersOf (traceOf (run c base)) with overlap := base.overlap }
 
 /-- The choice that takes every overlap site. -/
 def takeEvery : Env := { overlap := fun _ _ => true }
 
 /-- The machines of a list, later copies of a state left out. -/
-def distinct (ms : List (Machine Pt)) : List (Machine Pt) :=
+def distinct (ms : List (Machine P)) : List (Machine P) :=
   ms.foldl (fun acc m => if acc.any (same m) then acc else acc ++ [m]) []
 
 /-- The states an execution under `env` may be in after 0, 1, … `fuel` steps
 from the states of `level`, one of each. -/
-def levels (c : Script) (env : Env) : Nat → List (Machine Pt) → List (List (Machine Pt))
+def levels (c : C) (env : Env) : Nat → List (Machine P) → List (List (Machine P))
   | 0, level => [level]
   | n + 1, level =>
     level :: levels c env n
@@ -400,7 +404,7 @@ def levels (c : Script) (env : Env) : Nat → List (Machine Pt) → List (List (
 /-- `innerStep` of `Determinism.lean`: a step of a strand that the inputs
 allow, after which the execution has not ended and the orders still cover the
 machine. -/
-def inner (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Option (Machine Pt) :=
+def inner (c : C) (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) :=
   match stepBy c env m s with
   | some m' => if m'.ended.isNone && covers env m' then some m' else none
   | none => none
@@ -408,7 +412,7 @@ def inner (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Option (Mac
 /-- `endStep` of `Determinism.lean`: a step of a strand that the inputs allow,
 that ends the execution, and after which the orders still cover the
 machine. -/
-def endingStep (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Option (Machine Pt) :=
+def endingStep (c : C) (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) :=
   match stepBy c env m s with
   | some m' => if m'.ended.isSome && covers env m' then some m' else none
   | none => none
@@ -416,7 +420,7 @@ def endingStep (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Option
 /-- Tests `StepsCommute` at `m`: each two strands that both have an inner
 step can take the two in either order, each an inner step, to machines that
 hold the same state. A strand the machine does not have takes no step. -/
-def commutesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def commutesAt (c : C) (env : Env) (m : Machine P) : Bool :=
   let ids := m.strands.map (·.id)
   ids.all fun a => ids.all fun b =>
     a == b ||
@@ -430,7 +434,7 @@ def commutesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
 /-- Tests `EndIsKept` at `m`: a step of one strand that ends the execution
 is, after an inner step of another strand, still a step that ends it, with
 the same observable behavior and the same events of the ending strand. -/
-def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+def endKeptAt (c : C) (env : Env) (m : Machine P) : Bool :=
   let ids := m.strands.map (·.id)
   ids.all fun a => ids.all fun b =>
     a == b ||
@@ -444,13 +448,13 @@ def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
        | _, _ => true)
 
 /-- Whether strand `s` of a machine is a context (`IsContext`). -/
-def isContext (m : Machine Pt) (s : StrandId) : Bool :=
+def isContext (m : Machine P) (s : StrandId) : Bool :=
   match m.strand? s with
   | some st => !st.member
   | none => false
 
 /-- Whether strand `s` of a machine has completed (`CompletedIn`). -/
-def completedIn (m : Machine Pt) (s : StrandId) : Bool :=
+def completedIn (m : Machine P) (s : StrandId) : Bool :=
   match m.strand? s with
   | some st => st.completed
   | none => false
@@ -460,7 +464,7 @@ that are final, that the orders cover and that meet no exhaustion: each two
 have the same observable behavior, and of each context's events those of one
 are a prefix of those of the other, and the same where the context completed
 in both. There is at least one such machine. -/
-def agree (c : Script) (env : Env) (ms : List (Machine Pt)) : Bool :=
+def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion c env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
     history m.trace == history n.trace && optHeldSame m.ended n.ended &&
@@ -473,19 +477,19 @@ def agree (c : Script) (env : Env) (ms : List (Machine Pt)) : Bool :=
 
 /-- The states of every interleaving under `env`, when `fuel` steps reach the
 end of each. -/
-def allStates (c : Script) (env : Env) (fuel : Nat) : Option (List (Machine Pt)) :=
+def allStates (c : C) (env : Env) (fuel : Nat) : Option (List (Machine P)) :=
   let ls := levels c env fuel [Machine.start c]
   if (ls.getLast?.map List.isEmpty).getD false then some (ls.foldl (· ++ ·) []) else none
 
 /-- Under the orders of the interpreter's execution: the final machines
 agree, and the two local properties hold at every state. -/
-def confluent (c : Script) (fuel : Nat) (base : Env := {}) : Bool :=
+def confluent (c : C) (fuel : Nat) (base : Env := {}) : Bool :=
   (allStates c (itsOrders c base) fuel).any fun ms =>
     agree c (itsOrders c base) ms &&
       ms.all fun m => commutesAt c (itsOrders c base) m && endKeptAt c (itsOrders c base) m
 
 /-- The local properties alone, at every state. -/
-def locally (c : Script) (fuel : Nat) : Bool :=
+def locally (c : C) (fuel : Nat) : Bool :=
   (allStates c (itsOrders c) fuel).any fun ms =>
     ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
 
@@ -505,7 +509,7 @@ def locally (c : Script) (fuel : Nat) : Bool :=
 /-- The number of pairs of inner steps of different strands that `commutesAt`
 compares, over the states of every interleaving under the interpreter's
 orders. -/
-def pairs (c : Script) (fuel : Nat) (base : Env := {}) : Nat :=
+def pairs (c : C) (fuel : Nat) (base : Env := {}) : Nat :=
   match allStates c (itsOrders c base) fuel with
   | none => 0
   | some ms =>
