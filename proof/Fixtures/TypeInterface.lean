@@ -737,6 +737,12 @@ private def repeatedBindings : NameScope :=
   let sc := repeatedBindings
   ["B", "C", "D"].all fun n =>
     (elabTy sc none sc.d.site (tyN "Option" [tyN n])).toOption.isNone
+-- No use copies a list that disagrees with its header: on the model
+-- before the repair, B, C and D gave 2, 4 and 8 positions.
+#guard
+  let sc := repeatedBindings
+  ["B", "C", "D"].all (fun n => (expandArgs sc none sc.d.site [tyN n]).1.isNone) &&
+    ((expandArgs sc none sc.d.site [tyN "A"]).1.map List.length) == some 1
 #guard
   let sc := repeatedBindings
   (elabTy sc none sc.d.site (tyN "Option" [tyN "A"])).toOption == some (Ty.option Ty.u8)
@@ -780,6 +786,24 @@ private def takingConstructor (arg : TyW) : DeclView :=
 #guard nestedUse takingBinding [] []
 #guard nestedUse takingConstructor [[.const { left := .num 2 }]] appliedBinding
 #guard nestedUse takingConstructor [] []
+
+-- The same holds below a raw function argument: `fn f::<Tag<A<2>>>`
+-- owes no FN-3 condition 6 for the argument f then seems to lack.
+private def rawUse (args : List TyW) (shape : List Staged) : Bool :=
+  let hdr : Sig := { generics := [{ name := "T" }] }
+  let i := ifaceView "I" [] (cat 2 9) hdr.generics
+  let a := bindingView "A" "I" [tyP "u8"] [] (cat 10 19)
+  let tag : DeclView := { kind := .struct, name := "Tag", site := cat 20 25, header := hdr }
+  let h := fnView "h" { generics := [{ name := "p", kind := "fn", fnSig := some {} }] } [] (cat 26 30)
+  let f := fnView "f" hdr [] (cat 31 36)
+  let arg : TyW := .fnArg (here "f") 1 :: tyN "Tag" [tyN "A" args]
+  let call := callW (here "h") (cat 41 56) [] [arg]
+  let caller := fnView "caller" {} [stmt (.call call) (cat 40 57)] (cat 37 39)
+  let d := { caller with argumentSites := [((0, 3), { argument := cat 48 52 })] }
+  shapeReports (constructed [.decl i, .decl a, .decl tag, .decl h, .decl f, .decl d]) d shape
+
+#guard rawUse [[.const { left := .num 2 }]] appliedBinding
+#guard rawUse [] []
 
 -- Repeated dependencies must not multiply the list of seen bindings.
 #guard

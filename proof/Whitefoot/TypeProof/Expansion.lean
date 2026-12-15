@@ -141,8 +141,10 @@ def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.
 Only the complete interface application and ordered membership can
-contribute positions to a use. The declaration checks its own items
-even when that list does not match the header. -/
+contribute positions to a use. The application fills the interface's
+written header, which holds only type and const parameters [FN-3]. The
+declaration checks its own items even when that list does not match the
+header. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
   | append (sc pt site x xs ys zs) :
@@ -173,7 +175,7 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
       BindingTarget bsc target dst →
       Expands bsc none (b.sitesAt 0 0 b.site).argument items args →
-      args.map Argument.kind = header dst →
+      args.map (some ·.kind) = interfacePositions dst.d →
       b.entries.map (·.member) = dst.d.members.map (·.name) →
       Expands bsc none b.site (b.entries.map entryItem) entries →
       Expands sc pt site [[.name q 0]] (args ++ entries)

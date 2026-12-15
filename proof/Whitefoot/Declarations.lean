@@ -428,6 +428,17 @@ private def suppliesFunction (sc : NameScope) : TyW → Bool
     | _ => false
   | _ => false
 
+def TArg.kind : TArg → L3.Kind
+  | .ty _ => .ty
+  | .c _ => .const
+
+/-- The positions an interface's header gives a binding [FN-3]: one for
+each type or const parameter, in order. The header holds no group and no
+function parameter, so either one is a position no binding fills. -/
+def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
+  i.header.generics.map fun g =>
+    if g.kind == "" then some .ty else if g.kind == "const" then some .const else none
+
 /-- Each step enters a different declaration on an acyclic FN-3 path.
 Only publish a list matching the declared interface. Thus each reference
 contributes at most its written header width, even on a rejected chain.
@@ -439,14 +450,14 @@ private def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemEl
     if let some xs := (← get).lookup r then return xs
     let some src := scopeOf sc r b | throw none
     let some (q, args) := b.bindsTo | throw none
-    let some (.iface _ iface) := groupTarget src none b.site q | throw none
-    if b.entries.map (·.member) != iface.members.map (·.name) || args.any (suppliesFunction src) then
+    let some (.iface ir iface) := groupTarget src none b.site q | throw none
+    if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
+        args.any (suppliesFunction src) then
       throw none
     let ts := args.flatten
     let (xs, tail) ← elabItems (fun r' d => bindingItems depth src r' d)
       src none b.site true (ts.length + 1) args.length ts
-    let kinds := xs.map fun x => match x with | .ty _ => "" | .c _ => "const"
-    if !tail.isEmpty || kinds != iface.header.generics.map (·.kind) then throw none
+    if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
     modify fun memo => (r, xs) :: memo
     return xs
 
