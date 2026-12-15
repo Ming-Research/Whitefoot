@@ -34,6 +34,11 @@ steps, and each fact the theorems read of a round's machines, is checked
 once for every value of those counters by Lean's kernel (`kernel_rfl`), and
 induction on the rounds carries them to every turn (`round_machines`,
 `of_rounds`).
+
+Neither execution ends. A last section shows on a script whose root returns
+at once that `ReachesWaits` counts an execution's end as reached
+(`returned_reachesWaits`), the root's strand being left neither completed nor
+at a wait.
 -/
 
 namespace Probe.Starvation
@@ -349,9 +354,9 @@ theorem starved_fair : Fair code env starved starvingTurns := by
     simp only [(starvedRounds n).2.2, none_of_ids starvedIdle2 starvedIds2 e, Option.isNone_none]
 
 /-- At the second machine of each round both strands are at a statement. -/
-theorem starved_reachesWaits : ReachesWaits starved := by
+theorem starved_reachesWaits : ReachesWaits env starved := by
   intro n s _ _
-  refine ⟨7 + 3 * n + 1, by omega, fun st' hst' => ?_⟩
+  refine ⟨7 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
   rw [(starvedRounds n).2.1] at hst'
   exact holds_of_strand (starvedWait1 _ _ _) hst'
 
@@ -402,9 +407,9 @@ theorem served_fair : Fair code env served servingTurns := by
 
 /-- At the second machine of each round the root is at its statement and
 `[0]` has completed. -/
-theorem served_reachesWaits : ReachesWaits served := by
+theorem served_reachesWaits : ReachesWaits env served := by
   intro n s _ _
-  refine ⟨12 + 3 * n + 1, by omega, fun st' hst' => ?_⟩
+  refine ⟨12 + 3 * n + 1, by omega, Or.inr (Or.inr fun st' hst' => ?_)⟩
   rw [(servedRounds n).2.1] at hst'
   exact holds_of_strand (servedWait1 _ _ _) hst'
 
@@ -426,7 +431,7 @@ theorem contention_fair_not_starvationFree :
     ∃ (ms : Nat → Machine Pt) (sched : Nat → StrandId),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
-      ReachesWaits ms ∧ ¬ StarvationFree ({} : Env).unordered ms :=
+      ReachesWaits ({} : Env).unordered ms ∧ ¬ StarvationFree ({} : Env).unordered ms :=
   ⟨starved, starvingTurns, rfl, starved_fair, starved_reachesWaits, starved_not_starvationFree⟩
 
 /-- Another unbounded execution of the same script, from the same start, is
@@ -436,10 +441,40 @@ theorem contention_served_fair_starvationFree :
     ∃ (ms : Nat → Machine Pt) (sched : Nat → StrandId),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
-      ReachesWaits ms ∧ StarvationFree ({} : Env).unordered ms :=
+      ReachesWaits ({} : Env).unordered ms ∧ StarvationFree ({} : Env).unordered ms :=
   ⟨served, servingTurns, rfl, served_fair, served_reachesWaits, served_starvationFree⟩
 
+/-! ## An execution that ends
+
+The return of the entry ends the execution and leaves the root's strand
+running, neither completed nor at a wait (`applyControl`). No strand takes a
+step after the end, so `ReachesWaits` counts the end as reached: the
+execution that stays at the ended machine meets it, which the root's strand
+alone would not give. -/
+
+/-- A script whose root returns at once. -/
+def returns : Script := ⟨[[fun _ => .finish (.ret (some (statusOwned 0)))]]⟩
+
+/-- The machine after that return. -/
+def returned : Machine Pt := stepOrStay returns env [] (Machine.start returns (record := false))
+
+/-- The execution has ended. -/
+theorem returned_ended : returned.ended.isSome = true := by
+  decide +kernel
+
+/-- The root's strand is there, and it has neither completed nor reached a
+wait. -/
+theorem returned_root_runs : (returned.strand? []).map Strand.doneOrWaiting = some false := by
+  decide +kernel
+
+/-- The execution that stays at the ended machine meets WAIT-2's premise,
+through its end. -/
+theorem returned_reachesWaits : ReachesWaits env (fun _ : Nat => returned) := by
+  intro n _ _ _
+  exact ⟨n, Nat.le_refl n, Or.inl returned_ended⟩
+
 #standard_axioms_only Probe.Starvation.contention_fair_not_starvationFree
-  Probe.Starvation.contention_served_fair_starvationFree
+  Probe.Starvation.contention_served_fair_starvationFree Probe.Starvation.returned_root_runs
+  Probe.Starvation.returned_reachesWaits
 
 end Probe.Starvation

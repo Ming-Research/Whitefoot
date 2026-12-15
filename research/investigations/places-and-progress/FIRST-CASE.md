@@ -215,10 +215,15 @@ take the same `leavesBlock` and `returnWith` as a return does.
     which promises progress only while every strand keeps reaching its
     completion or a legal wait. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
-    executions where that premise holds. It holds for the first case: every
-    path of its steps is bounded (`walk_bound`) and no execution has a stuck
-    strand (`firstCaseSafe`), so no strand can go on for ever without
-    reaching its completion or a legal wait.
+    executions where that premise holds. It holds of every fair execution of
+    the first case (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
+    end as reached, since no strand steps after it
+    (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
+    return of the entry leaves the root's strand neither completed nor at a
+    wait (`returned_reachesWaits` and `returned_root_runs` in
+    `Fixtures/Starvation.lean`).
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
   [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
   from the execution, and `Env.unordered` carries that sentence. Both

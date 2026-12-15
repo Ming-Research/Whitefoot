@@ -625,8 +625,9 @@ keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
 premise fails, as where a strand loops without waiting, `Fair` asks more than
 the specification promises. A statement that takes `Fair` as its premise
 therefore speaks of the runtime's executions where that premise holds, such
-as each execution of code whose every path of steps is bounded and in which
-no strand is stuck. -/
+as each fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`),
+among them every fair execution of the first case
+(`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
   (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepBy c env (ms n) s).isSome →
@@ -644,12 +645,18 @@ def Strand.doneOrWaiting (st : Strand P) : Bool :=
 
 /-- WAIT-2's premise of progress, read of one execution: each strand, from
 each turn at which it exists, has completed or is at a legal wait at that turn
-or a later one. It reads the execution's turns, not the strand's own steps,
-so a strand that the schedule never gives a turn while it runs fails it; that
-is `Fair`'s to exclude. -/
-def ReachesWaits (ms : Nat → Machine P) : Prop :=
+or a later one, or by then the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3]. Once it has ended or met exhaustion no strand takes a further
+step, so none goes on without reaching its completion or a wait; and the
+return of the entry ends the execution without marking the root's strand
+completed (`applyControl`), so an execution that ends reaches its end, not
+the root's completion. It reads the execution's turns, not the strand's own
+steps, so a strand that the schedule never gives a turn while it runs fails
+it; that is `Fair`'s to exclude. -/
+def ReachesWaits (env : Env) (ms : Nat → Machine P) : Prop :=
   ∀ n s st, (ms n).strand? s = some st →
-    ∃ k, n ≤ k ∧ ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true
+    ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+      ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true)
 
 /-- Strand `s` is at a begun atomic statement on `o` with the header `h`,
 which goes on at `next` once it takes effect; its guard has read any of its
@@ -694,7 +701,7 @@ of `Fixtures/Starvation.lean` has a fair execution that is not free of
 starvation and another that is
 (`contention_served_fair_starvationFree`). -/
 def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
-  ReachesWaits ms →
+  ReachesWaits env ms →
     ∀ n s o h next, AtStatement (ms n) s o h next →
       (∃ j, ∀ k, j ≤ k → guardNow (ms k) o h = true) →
       ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
