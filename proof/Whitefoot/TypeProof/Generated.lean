@@ -11,7 +11,7 @@ finite images of substitution also accounts for folded const expressions.
 namespace Kernel
 namespace L3.GeneratedProof
 
-open Modules (DeclRef ModId Params Program Site)
+open Modules (DeclRef ModId Params)
 
 section Lists
 
@@ -23,7 +23,7 @@ theorem finite_of_cover {P : α → Prop} (l : List α) (cover : ∀ a, P a → 
     FiniteSet P := by
   induction l generalizing P with
   | nil =>
-    exact ⟨[], by simp, fun a => ⟨fun h => by cases h, cover a⟩⟩
+    exact ⟨[], by simp, fun a => ⟨fun h => (List.not_mem_nil h).elim, cover a⟩⟩
   | cons a l ih =>
     obtain ⟨ys, hnd, mem⟩ := ih (P := fun x => P x ∧ x ≠ a)
       (fun x hx => (List.mem_cons.mp (cover x hx.1)).resolve_left hx.2)
@@ -371,8 +371,8 @@ end Rank
 
 /-! ## Reading the module judgment on an arc of a cycle -/
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {r x y : DeclRef}
-  {sc dst : NameScope} {s : Site} {d : Head} {ys : List Argument}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {r x y : DeclRef}
+  {sc dst : NameScope} {s : Modules.Site} {d : Head} {ys : List Argument}
 
 theorem scope_name (h : ScopeOf pr l3 p r sc) :
     sc.m ∈ p.unitModules ∧ r = .decl sc.m sc.d.name := by
@@ -435,7 +435,7 @@ theorem cycle_admitted (hcyc : WrittenCyclesStayInModule) (hf : Formed pr l3 p)
 
 /-! ## Scopes used by inferred items -/
 
-def SelectedHead (p : Program) (d : Head) : Prop :=
+def SelectedHead (p : Modules.Program) (d : Head) : Prop :=
   ∀ m n, d = .function (.decl m n) → m ∈ p.unitModules
 
 theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
@@ -498,7 +498,7 @@ def Source (sc : NameScope) (a : Argument) : Prop :=
 def Root (r : DeclRef) (sc : NameScope) (a : Argument) : Prop :=
   a ∈ seeds r sc ∨ Source sc a
 
-structure Bounds (pr : Params) (l3 : L3Params) (p : Program) where
+structure Bounds (pr : Params) (l3 : L3Params) (p : Modules.Program) where
   decls : List DeclRef
   roots : List Argument
   decl : ∀ r sc, ScopeOf pr l3 p r sc → r ∈ decls
