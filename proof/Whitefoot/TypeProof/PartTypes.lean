@@ -347,11 +347,15 @@ private theorem program_source {d : Decl}
     contradiction
   · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
     obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
-    dsimp only [DeclId.ofRef] at eq
-    split at eq
-    · contradiction
-    · cases eq
-      exact ⟨by unfold DeclId.ofRef; simp [*], hm, _, scope_nominal hm source kind, kind, rfl⟩
+    have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
+        ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
+      unfold DeclId.ofRef
+      split
+      · exact .inr ⟨_, rfl⟩
+      · exact .inl rfl
+    dsimp only at eq
+    rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
+    exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
 private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
@@ -362,7 +366,8 @@ private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     rcases List.mem_cons.mp hd with rfl | hd <;> rcases List.mem_cons.mp he with eq | he
     · exact (congrArg Prod.snd eq).symm
     · exact (nd.1 (List.mem_map.mpr ⟨_, he, rfl⟩)).elim
-    · exact (nd.1 (List.mem_map.mpr ⟨_, hd, congrArg Prod.fst eq⟩)).elim
+    · subst entry
+      exact (nd.1 (List.mem_map.mpr ⟨_, hd, rfl⟩)).elim
     · exact ih nd.2 hd he
 
 /-- Keep the full header, including functions erased by typePart, for
@@ -586,8 +591,8 @@ private theorem header_consts (sc : NameScope) :
   apply count_indexed
   intro i g
   dsimp only
-  by_cases group : g.kind = "interface"
-  · simp only [group, ↓reduceIte]
+  by_cases group : (g.kind == "interface") = true
+  · simp only [ite_eq_left group]
     cases scope : groupScope sc g with
     | none =>
       apply binder_count (b := fun s => s) (List.map_id _)
@@ -604,7 +609,7 @@ private theorem header_consts (sc : NameScope) :
         all_goals rfl
       · apply List.count_eq_zero_of_not_mem
         simp [List.mem_map, kindOf]
-  · simp only [group, ↓reduceIte]
+  · simp only [ite_eq_right group]
     repeat' split
     all_goals rfl
 
@@ -671,6 +676,152 @@ private theorem seed (ea : ExpandedArguments) (arity : Arity (Inventory.ofProgra
       obtain ⟨pos, _, rfl⟩ := List.mem_map.mp mem
       cases hk : pos.kind <;> rw [hk, Argument.formal] at nested <;> cases nested
   · rw [Ty.subst, (vars_subst ts cs).1, (vars_subst ts cs).2]
+
+/-! ## Sites on written types
+
+Lookup ignores the site but a rejection can retain it. Compare successes,
+including the memo returned by a successful binding expansion. -/
+
+open Modules (Site TyW DeclRef)
+
+private theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
+    (s t : Site) (c : Modules.ConstW) :
+    (elabConst sc pt s c).toOption = (elabConst sc pt t c).toOption := by
+  have term (a : Modules.CTerm) :
+      (elabCTerm sc pt s a).toOption = (elabCTerm sc pt t a).toOption := by
+    cases a with
+    | num => rfl
+    | name n =>
+      rw [elabCTerm, elabCTerm, lr sc (constNameUse n pt s) (constNameUse n pt t) rfl rfl rfl rfl]
+      cases lookup sc (constNameUse n pt t) <;> rfl
+  have left := term c.left
+  unfold elabConst
+  cases a : elabCTerm sc pt s c.left <;> cases b : elabCTerm sc pt t c.left <;>
+    simp [a, b, Except.toOption] at left <;> try rfl
+  subst_vars
+  cases c.op with
+  | none => rfl
+  | some pair =>
+    obtain ⟨o, mode, r⟩ := pair
+    have right := term r
+    dsimp only
+    cases x : elabCTerm sc pt s r <;> cases y : elabCTerm sc pt t r <;>
+      simp [x, y, Except.toOption] at right <;> subst_vars <;> rfl
+
+private def Same {α : Type} (a b : ItemElab α) : Prop :=
+  ∀ memo, (a.run memo).toOption = (b.run memo).toOption
+
+private theorem same {α : Type} (a : ItemElab α) : Same a a := fun _ => rfl
+
+private theorem same_bind {α β : Type} {a b : ItemElab α} {f g : α → ItemElab β}
+    (head : Same a b) (tail : ∀ x, Same (f x) (g x)) : Same (a >>= f) (b >>= g) := by
+  intro memo
+  have eq := head memo
+  change (a.run memo >>= fun x => (f x.1).run x.2).toOption =
+    (b.run memo >>= fun y => (g y.1).run y.2).toOption
+  cases x : a.run memo <;> cases y : b.run memo <;>
+    simp [x, y, Except.toOption] at eq <;> try rfl
+  subst_vars
+  exact tail _ _
+
+private theorem items_site (lr : LookupByRoleOnly)
+    (binding : DeclRef → DeclView → ItemElab (List TArg)) (sc : NameScope) (pt : Point)
+    (s t : Site) (inside : Bool) (fuel n : Nat) (w : TyW) :
+    Same (elabItems binding sc pt s inside fuel n w)
+      (elabItems binding sc pt t inside fuel n w) := by
+  induction fuel generalizing inside n w with
+  | zero => cases n <;> exact same _
+  | succ fuel ih =>
+    cases n with
+    | zero => exact same _
+    | succ n =>
+      cases w with
+      | nil => exact same _
+      | cons tok rest =>
+        rw [elabItems, elabItems]
+        cases tok with
+        | const c =>
+          apply same_bind
+          · have eq := const_site lr sc pt s t c
+            cases x : elabConst sc pt s c <;> cases y : elabConst sc pt t c <;>
+              simp [x, y, Except.toOption] at eq <;> subst_vars
+            all_goals first | exact same _ | exact fun _ => rfl
+          · intro a
+            exact same_bind (ih _ _ _) (fun _ => same _)
+        | prim kw =>
+          cases primTy kw
+          · exact same _
+          · exact same_bind (ih _ _ _) (fun _ => same _)
+        | run =>
+          apply same_bind (ih _ _ _)
+          rintro ⟨es, r⟩
+          exact same_bind (ih _ _ _) (fun _ => same _)
+        | fnArg q k =>
+          dsimp only
+          split
+          · split
+            · exact ih _ _ _
+            · exact same _
+          · exact same _
+        | name q k =>
+          have group : groupTarget sc pt s q = groupTarget sc pt t q := by
+            unfold groupTarget
+            rw [lr sc (groupUse q pt s) (groupUse q pt t) rfl rfl rfl rfl]
+          dsimp only
+          rw [group, lr sc (typeNameUse q pt s) (typeNameUse q pt t) rfl rfl rfl rfl]
+          split
+          · split
+            · exact same _
+            · apply same_bind (same _)
+              intro xs
+              exact same_bind (ih _ _ _) (fun _ => same _)
+          · split
+            · split
+              · exact same _
+              · exact same_bind (ih _ _ _) (fun _ => same _)
+            · exact same _
+          · split
+            · exact fun _ => rfl
+            · apply same_bind (ih _ _ _)
+              rintro ⟨as, r⟩
+              exact same_bind (ih _ _ _) (fun _ => same _)
+
+private theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
+    (s t : Site) (w : TyW) :
+    (elabTy sc pt s w).toOption = (elabTy sc pt t w).toOption := by
+  have args (binding : DeclRef → DeclView → ItemElab (List TArg)) :
+      let read := fun site => (elabItems binding sc pt site false (w.length + 1) 1 w).run []
+      ((read s).map Prod.fst).toOption = ((read t).map Prod.fst).toOption := by
+    have eq := items_site lr binding sc pt s t false (w.length + 1) 1 w []
+    dsimp only
+    cases x : (elabItems binding sc pt s false (w.length + 1) 1 w).run [] <;>
+      cases y : (elabItems binding sc pt t false (w.length + 1) 1 w).run [] <;>
+      simp [x, y, Except.toOption] at eq <;> subst_vars <;> rfl
+  have eq : (elabArgs sc pt s false 1 w).toOption = (elabArgs sc pt t false 1 w).toOption := by
+    unfold elabArgs
+    apply args
+  unfold elabTy
+  cases x : elabArgs sc pt s false 1 w <;> cases y : elabArgs sc pt t false 1 w <;>
+    simp [x, y, Except.toOption] at eq <;> subst_vars <;> rfl
+
+private theorem ordinary_name (ea : ExpandedArguments) {sc : NameScope} {s : Site}
+    {ys : List Argument} {q : Modules.Path} {k : Nat} {rest : TyW}
+    (exp : Expands sc none s [.name q k :: rest] ys)
+    (ordinary : groupTarget sc none s q = none)
+    (read : elabTy sc none s (.name q k :: rest) = .ok t) :
+    ∃ a ∈ ys, typePart a = some t := by
+  obtain ⟨enc, faithful⟩ := ea.2.2.2.2.2
+  obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
+  have single : expandItem sc none s (.name q k :: rest) = .ok [.ty t] := by
+    simp [expandItem, ordinary, read, Except.bind]
+  have eq : expandArgs sc none s [.name q k :: rest] = (some [.ty t], []) := by
+    simp only [expandArgs, List.map_cons, List.map_nil, single]
+    rfl
+  rw [eq] at hx
+  cases hx
+  apply mem_typeParts
+  rw [← types]
+  exact List.mem_cons_self
 
 /-! ## Written fields -/
 
