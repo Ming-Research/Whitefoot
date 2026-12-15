@@ -130,7 +130,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     {before : Nat → Option Store}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before (.ok store evs ctl) = true) :
     ∃ c st0 node, nodeAt? tc prog pr fn j = some (c, st0, node) ∧
-      stepActs c fn prog nodeOf val st act st0 node store evs ctl = true ∧
+      stepActs c fn prog nodeOf val st act before st0 node store evs ctl = true ∧
       stepLeaves c prog val st act before st0 node store evs ctl = true := by
   unfold stepRealizes at h
   cases hn : nodeAt? tc prog pr fn j with

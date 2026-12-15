@@ -297,6 +297,16 @@ def Ev.endsStep : Ev Ty → Bool
   | .call _ _ _ _ tail => !tail
   | _ => false
 
+/-- Whether a step whose node's last event is this one goes on at a
+successor of the node, by a `goto` or a scope exit: an event that does not
+end its step (`Ev.endsStep`), a branch or variant test choosing the
+successor, or a scope exit. Every other event ends its step with a control
+of its own, which `controlMatches` names. -/
+def Ev.goesOn (e : Ev Ty) : Bool :=
+  match e with
+  | .branch _ | .test .. | .scopeExit _ => true
+  | _ => !e.endsStep
+
 /-- Whether an event is a self transfer. -/
 def Ev.isTransfer : Ev Ty → Bool
   | .transfer .. => true
@@ -1068,26 +1078,49 @@ def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
 
-/-- The concrete access realizes one static access, with the entry store
-used for the subscript bounds. A marked take must be at the control's
-sole destination [OP-12]. -/
-def accessMatches (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dests : List Place)
-    (a : Access) (s : SAccess Ty) : Bool :=
+/-- A static parameter root names the reference passed on entry even when
+the parameter has been rebound. Its descriptor words, like those of other
+roots, come from the store at formation [REF-1]. -/
+def formationStore (entry now : Store) (act : ActId) : SRoot → Store
+  | .refParam x =>
+    let r := Root.binding act (entryName x)
+    now.setRoot r (entry.root? r)
+  | _ => now
+
+/-- The concrete access realizes one static access: a marked take at the
+control's sole destination [OP-12], and the place a location selects, with its subscript
+bounds, in the store `now` the step's accesses before it leave, as the step
+makes the access [EXEC-5]; a reference parameter's root is the target the
+store `entry` the step starts from holds, as at a formation
+(`formationStore`). -/
+def accessMatches (tc : TypeCells Ty) (val : Valuation) (entry now : Store) (act : ActId)
+    (dests : List Place) (a : Access) (s : SAccess Ty) : Bool :=
   a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dests == [a.place]) &&
-    s.locs.any (fun l => concretizesB tc val st act l a.place && l.boundedAt tc val st act)
+    s.locs.any (fun l =>
+      concretizesB tc val (formationStore entry now act l.known.root) act l a.place &&
+        l.boundedAt tc val (formationStore entry now act l.known.root) act)
 
 /-- Whether the machine's accesses of a step are, in order, the node's: of
 the same kind and update mark, a marked access at the pending destination
-[OP-12], at a place one of the node's locations selects. On the exact
+[OP-12], at a place one of the node's locations selects in the store before
+that access (`before`, by the number of accesses before it). On the exact
 path or cover anchor, `Loc.boundedAt` checks each subscript below its
 base's `len` and each range's end at most it [OP-4, REF-4]. -/
-def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (dests : List Place) :
-    List Access → List (SAccess Ty) → Bool
+def accessesMatch (tc : TypeCells Ty) (val : Valuation) (entry : Store) (before : Nat → Option Store)
+    (act : ActId) (dests : List Place) : List Access → List (SAccess Ty) → Bool
   | [], [] => true
   | a :: as, s :: ss =>
-    accessMatches tc val st act dests a s &&
-      accessesMatch tc val st act dests as ss
+    (before 0).any (fun now => accessMatches tc val entry now act dests a s) &&
+      accessesMatch tc val entry (fun n => before (n + 1)) act dests as ss
   | _, _ => false
+
+/-- A check that holds of what an option holds holds of something it holds:
+of a store `before` gives, for an access (`accessesMatch`). -/
+theorem any_witness {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) :
+    ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => simp [Option.any] at h
+  | some x => exact ⟨x, rfl, h⟩
 
 /-- Whether the releases a scope exit carries are, in order, the node's: at
 a place the node's location selects, each with the walk of the location's
@@ -1109,7 +1142,11 @@ node or at the loop head its backedge returns to; a call binds the names
 node's returns one. A starting call starts a strand at its callee's entry,
 binding the callee's parameters and naming its binding, if any, as the place
 the joined result goes to; a join of every started strand, or of the one
-whose result goes to a binding, joins there [WAIT-3]. -/
+whose result goes to a binding, joins there [WAIT-3]. Each control but a
+scope exit and a `goto` names the last event it ends; those two go on only
+after an event that goes on (`Ev.goesOn`), and a `goto` only where no binding
+leaves scope, so a step cannot leave out the start, join, call, return or
+creation its node ends with, or the end of a scope. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
@@ -1119,7 +1156,8 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
   let (rels, ends) := nodeReleases c st0 evs
   match ctl with
   | .scopeExit es rs n =>
-    es == ends.map (Root.binding act) && releasesMatch c.tc val store act rels rs && next n
+    es == ends.map (Root.binding act) && (releasesMatch c.tc val store act rels rs && evs.getLast?.all Ev.goesOn) &&
+      next n
   | .call entry args dests resume =>
     let params := fun (f : Nat) => ((prog[f]?).map Body.boundNames).getD []
     rels.isEmpty &&
@@ -1165,7 +1203,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.transfer f _) => nodeOf n == some (f, 0)
-     | _ => next n)
+     | last => (last.all Ev.goesOn && ends.isEmpty) && next n)
   | _ => false
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
@@ -1217,15 +1255,6 @@ def tailCallArgs (c : Ctx Ty) : AState Ty → List (Ev Ty) → Option (AState Ty
   | _, [] => none
   | st, .call _ args _ _ true :: _ => some (st, args)
   | st, e :: es => tailCallArgs c (evStep c st e).1 es
-
-/-- A static parameter root names the reference passed on entry even when
-the parameter has been rebound. Its descriptor words, like those of other
-roots, come from the store at formation [REF-1]. -/
-def formationStore (entry now : Store) (act : ActId) : SRoot → Store
-  | .refParam x =>
-    let r := Root.binding act (entryName x)
-    now.setRoot r (entry.root? r)
-  | _ => now
 
 /-- Resolution replaces the referent step through a reference variable
 [REF-1]. A further referent step has no reference to select [TYPE-7].
@@ -1332,45 +1361,51 @@ def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
 
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
-makes it [REF-1]: a referent step through a reference variable reads what the
-variable holds then, the reference a record of the row bound it to or, with
-none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`), and every
-other step reads the store the step started from, as `accessMatches` does.
+makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
+what the variable holds then, the reference a record of the row bound it to
+or, with none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`),
+and every other step reads the store `now` the accesses before it leave, a
+reference parameter's root the target the store `entry` the step starts from
+holds, as `accessMatches` does.
 Each step owes a formation's bound (`formationStep`): a subscript below, and a
-range's end at most, the `len` of what it steps from [OP-4]. A step written
-below a reference variable carried around a loop lies in its cover's suffix,
-which no `Loc.boundedAt` reads, and a ring's slot map takes a subscript past
-its length to the slot of one below it.
+range's end at most, the `len` of what it steps from in `now` [OP-4]. A step
+written below a reference variable carried around a loop lies in its cover's
+suffix, which no `Loc.boundedAt` reads, and a ring's slot map takes a
+subscript past its length to the slot of one below it.
 A location of the access may be a loop head's cover, which selects every
 place under its anchor, a storage's descriptor words included; this asks for
 the place the variable's reference selects. An access of a whole binding
 carries no written place, and its locations give its place. -/
-def accessHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (prior : List RowEvent)
+def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId) (prior : List RowEvent)
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
   | some p =>
-    match resolvePlaceWith (formationStep c.tc val st) c.body st act (boundSoFar act prior) p with
+    match resolvePlaceWith (formationStep c.tc val now) c.body (formationStore entry now act p.root) act
+        (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place
     | none => false
   | none => true
 
 /-- `accessHeld` of each access among a row's records `es`, each with the
-records before it, `prior` and those of `es` before it, against the static
+records before it, `prior` and those of `es` before it, in the store before
+it (`before`, by the number of accesses among `prior`), against the static
 accesses `ss` in order. Where the static accesses run out, `accessesMatch`
 judges the step. -/
-def accessesHeldFrom (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) :
-    List RowEvent → List RowEvent → List (SAccess Ty) → Bool
+def accessesHeldFrom (c : Ctx Ty) (val : Valuation) (entry : Store) (before : Nat → Option Store)
+    (act : ActId) : List RowEvent → List RowEvent → List (SAccess Ty) → Bool
   | _, [], _ => true
-  | prior, .refBind r ts base :: es, ss => accessesHeldFrom c val st act (prior ++ [.refBind r ts base]) es ss
+  | prior, .refBind r ts base :: es, ss =>
+    accessesHeldFrom c val entry before act (prior ++ [.refBind r ts base]) es ss
   | prior, .access a v :: es, s :: ss =>
-    accessHeld c val st act prior a s && accessesHeldFrom c val st act (prior ++ [.access a v]) es ss
+    (before (RowEvent.accesses prior).length).any (fun now => accessHeld c val entry now act prior a s) &&
+      accessesHeldFrom c val entry before act (prior ++ [.access a v]) es ss
   | _, .access _ _ :: _, [] => true
 
 /-- Whether each access of a row's records is at the written place of its
 static access, resolved as the step makes it (`accessHeld`). -/
-def accessesHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (evs : List RowEvent)
-    (ss : List (SAccess Ty)) : Bool :=
-  accessesHeldFrom c val st act [] evs ss
+def accessesHeld (c : Ctx Ty) (val : Valuation) (entry : Store) (before : Nat → Option Store) (act : ActId)
+    (evs : List RowEvent) (ss : List (SAccess Ty)) : Bool :=
+  accessesHeldFrom c val entry before act [] evs ss
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -1669,7 +1704,9 @@ the arguments it passes are its event's
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`); and whether a starting
 call passes the strand it starts an owned value of each parameter's type's
-shape, one for each, every parameter being a value parameter [WAIT-3]. -/
+shape, one for each, every parameter being a value parameter [WAIT-3]. Any
+other control passes nothing; that a step's control is the one its node's
+last event gives, a call's included, is `controlMatches`'s. -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
@@ -1690,7 +1727,7 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
   | .call .., _ => false
   | .start _ args _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
-  | _, last => (last.bind Ev.callee).isNone
+  | _, _ => true
 
 /-- Whether, after a step whose node ends with a self transfer, each reference
 parameter and the binding that keeps its entry target hold the same
@@ -1838,10 +1875,11 @@ that writes nothing still cannot bind a reference parameter at a transfer
 [FN-10]. Its old binding may have ended even if the target is unchanged.
 Each access is at the written place of its node's access as the step
 resolves it then (`accessesHeld`), and at a place its locations select
-(`accessesMatch`). -/
+(`accessesMatch`), each in the store `before` gives for it, the store the
+accesses before it leave. -/
 def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
-    (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty) (node : Node Ty) (store : Store)
-    (evs : List RowEvent) (ctl : Control P) : Bool :=
+    (val : Valuation) (st : Store) (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
+    (store : Store) (evs : List RowEvent) (ctl : Control P) : Bool :=
   (evs.all fun
     | .access a value =>
       !a.claim || ((value.bind Held.targets).isNone &&
@@ -1849,8 +1887,8 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P 
           (node.transfers && c.body.params.any fun (x, _, mode) =>
             mode == .ref && a.place == Place.binding act x)))
     | .refBind .. => true) &&
-    accessesHeld c val st act evs (nodeAccesses c st0 node.evs) &&
-    accessesMatch c.tc val st act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+    accessesHeld c val st before act evs (nodeAccesses c st0 node.evs) &&
+    accessesMatch c.tc val st before act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
 /-- A frame waiting for a callee has no references prepared for its
@@ -1903,7 +1941,7 @@ def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Progra
   | some (c, st0, node) =>
     match res with
     | .ok store evs ctl =>
-      stepActs c fn prog nodeOf val st act st0 node store evs ctl &&
+      stepActs c fn prog nodeOf val st act before st0 node store evs ctl &&
         stepLeaves c prog val st act before st0 node store evs ctl
     | .stuck _ => true
 

@@ -849,7 +849,8 @@ namespace SelfTransfer
 
 /-- The facts at the handoff after the scopes have ended. The running
 frame still agrees with the old state. Its parameters are bound anew by
-the row, whose accesses are judged against that old state. -/
+the row, whose accesses are judged against that old state and the stores
+before them (`stores`). -/
 structure Handoff (P Ty : Type) [DecidableEq Ty] where
   c : Ctx Ty
   fn : Nat
@@ -860,6 +861,7 @@ structure Handoff (P Ty : Type) [DecidableEq Ty] where
   s : StrandId
   act : ActId
   store : Store
+  stores : Nat → Option Store
   es : List RowEvent
   reach : StrandReach
   row : Row P
@@ -873,7 +875,7 @@ structure Handoff (P Ty : Type) [DecidableEq Ty] where
   oldLive : ∀ x ∈ a.live, ∀ t, c.body.decl? x = some (t, .own) → c.tc.primitive t = true
   before : frameAgrees c.tc val m.store m.trace rt c.body act [] [] a = true
   run : execRow reach row m.store [] = .ok store es (.goto next)
-  matchesRow : accessesMatch c.tc val m.store act [] (RowEvent.accesses es)
+  matchesRow : accessesMatch c.tc val m.store stores act [] (RowEvent.accesses es)
     (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
@@ -950,7 +952,7 @@ theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn j : 
         split at h
         · rename_i f n hl
           exact False.elim (he f n hl)
-        · simpa [hp, ctxAt, hn] using h
+        · simpa [hp, ctxAt, hn] using (Bool.and_eq_true_iff.mp h).2
       exact ⟨k, by simp [hh.1], .inl ⟨rfl, hh.2⟩⟩
 
 /-! ## Parameters on re-entry -/
@@ -1084,35 +1086,36 @@ private theorem fits : fitsIn d.c.tc d.store d.c.body d.act [] (entryState d.c.b
 /-! ## The whole-root operations of the transfer -/
 
 omit [DecidableEq Ty] in
-private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {us : List Access} {vs : List (SAccess Ty)}
-    (h : accessesMatch tc val st act [] us vs = true) :
-    (∀ u ∈ us, ∃ v ∈ vs, accessMatches tc val st act [] u v = true) ∧
-    (∀ v ∈ vs, ∃ u ∈ us, accessMatches tc val st act [] u v = true) := by
-  induction us generalizing vs with
+private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf : Nat → Option Store}
+    {act : ActId} {us : List Access} {vs : List (SAccess Ty)}
+    (h : accessesMatch tc val st bf act [] us vs = true) :
+    (∀ u ∈ us, ∃ v ∈ vs, ∃ now, accessMatches tc val st now act [] u v = true) ∧
+    (∀ v ∈ vs, ∃ u ∈ us, ∃ now, accessMatches tc val st now act [] u v = true) := by
+  induction us generalizing vs bf with
   | nil => cases vs <;> simp [accessesMatch] at h ⊢
   | cons u us ih =>
     cases vs with
     | nil => cases h
     | cons v vs =>
       obtain ⟨hv, hs⟩ := Bool.and_eq_true_iff.mp h
+      obtain ⟨now, _, hv⟩ := any_witness hv
       obtain ⟨toStatic, toMachine⟩ := ih hs
       constructor
       · intro a ha
         rcases List.mem_cons.mp ha with rfl | hm
-        · exact ⟨v, List.mem_cons_self, hv⟩
+        · exact ⟨v, List.mem_cons_self, now, hv⟩
         obtain ⟨b, hb, ok⟩ := toStatic _ hm
         exact ⟨b, List.mem_cons_of_mem _ hb, ok⟩
       · intro a ha
         rcases List.mem_cons.mp ha with rfl | hm
-        · exact ⟨u, List.mem_cons_self, hv⟩
+        · exact ⟨u, List.mem_cons_self, now, hv⟩
         obtain ⟨b, hb, ok⟩ := toMachine _ hm
         exact ⟨b, List.mem_cons_of_mem _ hb, ok⟩
 
 omit [DecidableEq Ty] in
-private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -1121,7 +1124,7 @@ private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st : Store} {a
 private theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
     (u.kind = .consume ∧ ∃ j, u.place = Place.binding d.act (tempName "arg" j)) ∨
     (u.kind = .write ∧ ∃ y ∈ d.c.body.boundNames, u.place = Place.binding d.act y) := by
-  obtain ⟨v, hv, ok⟩ := (matched d.matchesRow).1 u hu
+  obtain ⟨v, hv, _, ok⟩ := (matched d.matchesRow).1 u hu
   simp only [evAccesses] at hv
   obtain ⟨j, hj, hv⟩ := List.mem_flatMap.mp hv
   have lt := List.mem_range.mp hj
@@ -1154,7 +1157,7 @@ private theorem consumes (hi : i < d.c.body.params.length) :
   have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
       evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
-  obtain ⟨u, hu, ok⟩ := (matched d.matchesRow).2 _ hm
+  obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
 
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
@@ -1166,7 +1169,7 @@ private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
     exact List.mem_cons_of_mem _ List.mem_cons_self
-  obtain ⟨u, hu, ok⟩ := (matched d.matchesRow).2 _ hm
+  obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
 
 
@@ -1947,7 +1950,8 @@ theorem gotoStepAgrees_of_obligations
       apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
       refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
         c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f,
-        rt := R.rootTy st.frames, m, s, act := f.act, store, es := evs, reach := st.reach,
+        rt := R.rootTy st.frames, m, s, act := f.act, store, stores := rowStoreBefore R.code m st f, es := evs,
+        reach := st.reach,
         row := Code.rowAt R.code f.point f.act, next := n, record := hag.1, roots,
         cells := ?_, distinct := namesB.1, names := ?_, rows := ?_, oldLive := live, before,
         run := res, matchesRow := ?_, binds := ?_, entry := en, passed := tr, fit := fit }

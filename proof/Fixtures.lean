@@ -68,6 +68,7 @@ import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
+import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
