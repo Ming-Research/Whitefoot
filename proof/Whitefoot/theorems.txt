@@ -26,7 +26,7 @@ StepsIgnoreTraceAndCounts L1 proved stepsIgnoreTraceAndCounts
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
-OpenOrdersAllowEveryStep L1 open
+OpenOrdersAllowEveryStep L1 proved openOrdersAllowEveryStep
 StepsCommute L1 open
 EndIsKept L1 open
 
@@ -137,7 +137,6 @@ LookupExtendsResolve L3 open
 InventoryConditionsGiveOnce L3 open
 InventoryOrderFree L3 open
 ModifierRemovesCapability L3 open
-NoReferenceStored L3 open
 LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
@@ -147,9 +146,6 @@ InstancesFinite L3 open
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
-BinderTypeFunctional L3 open
-AssignStoresOnce L3 open
-TypingFillsView L3 open
 Chapter6ReadsOnlyInterfaces L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
@@ -172,6 +168,31 @@ RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open
 
+# #1059 TypeProof/Typing.lean, piece 11's part 1; its typedViewSources_of_parts
+# gives TypedViewSources from the statements of parts 3 to 7, each stated in
+# TypeProof/Sources.lean
+AssignStoresOnce L3 proved assignStoresOnce
+TypingFillsView L3 proved typingFillsView
+
+# #1267, piece 11's part 2
+NoReferenceStored L3 open
+BinderTypeFunctional L3 open
+
+# #1268, piece 11's part 3: entry independence
+TypedViewsEntryFree L3 open
+
+# #1269, piece 11's part 4: what the module verdicts give
+ModuleVerdictSources L3 open
+
+# #1270, piece 11's part 5: ScopeTypes
+ScopeTypeSources L3 open
+
+# #1271, piece 11's part 6: ViewOf
+ViewSources L3 open
+
+# #1272, piece 11's part 7: SuccessfulRoots
+SuccessfulRootsHold L3 open
+
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective
 OffsetsContiguous L3 proved offsetsContiguous
@@ -191,7 +212,8 @@ SegmentReadback L3 proved segmentReadback
 WrittenCyclesStayInModule L3 open
 # Part 13b, from ExpandedArguments and LookupByRoleOnly
 WrittenUsesFinite L3 open
-# Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
+# Part 13c, #1276 TypeProof/Generated.lean: generatedFinite_of_parts proves it
+# from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
 # Part 13d, TypeProof/Calls.lean (#1277)
 CallsCovered L3 proved callsCovered
@@ -255,6 +277,11 @@ ReturnShares L4 open
 OtherStepsShare L4 open
 StartStepShares L4 open
 JoinStepShares L4 open
+# #1223 the steps that share a handle and begin and complete an atomic
+# statement (OwnProofs/Interface.lean)
+ShareStepShares L4 open
+AtomicBeginStepShares L4 open
+AtomicEndStepShares L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
@@ -266,13 +293,13 @@ RowHeldFit L4 open
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
 # OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
 # GotoStepAgrees from RowEventsAgreeShared, EdgeKeepsAgreement and
-# SuspendedFramesAgree for each program that starts and joins no strand; of a
-# program that starts or joins a strand it is still to be proved (#1221).
+# SuspendedFramesAgree for each sequential program; of a program that is not
+# sequential it is still to be proved (#1221).
 GotoStepAgrees L4 open
 # #1085 createStepAgrees_of_obligations gives this from RowEventsAgreeShared,
 # SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
-# program that starts and joins no strand; of a program that starts or joins a
-# strand it is still to be proved (#1221).
+# sequential program; of a program that is not sequential it is still to be
+# proved (#1221).
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
@@ -285,12 +312,19 @@ OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
-# statement about the step of a strand that joins
+# statement about the step of a strand that joins, and #1223 about the steps
+# of a strand whose atomic statement has begun
 OtherStepsAgree L4 open
 
 # #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
 StartStepAgrees L4 open
 JoinStepAgrees L4 open
+
+# #1223 the steps that share a handle and begin and complete an atomic
+# statement (OwnProofs/Interface.lean)
+ShareStepAgrees L4 open
+AtomicBeginStepAgrees L4 open
+AtomicEndStepAgrees L4 open
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow
@@ -348,9 +382,9 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
 # #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
 # #1039 OwnProofs/TerminalHandles.lean, clause 2
-# releasedExactlyOnce_of_obligations gives the statement for each program that
-# starts and joins no strand; of a program that starts or joins a strand it is
-# still to be proved (#1221).
+# releasedExactlyOnce_of_obligations gives the statement for each sequential
+# program; of a program that is not sequential it is still to be proved
+# (#1221).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
@@ -624,6 +658,21 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1259 OverlapCasePremises.lean: part L12's per-machine premises on the
+# first case of automatic overlap, from the walks of
+# OverlapCasePremisesWalk.lean with the forms of PremiseForms.lean, sound by
+# PremiseFormsProof.lean and carried to every environment by
+# PremiseWalk.lean; OverlapCaseTrees.lean applies the statements that take
+# them to the case.
+OverlapCaseStepsFaithful L14 proved overlapCaseStepsFaithful
+OverlapCaseCellsLawful L14 proved overlapCaseCellsLawful
+OverlapCaseObligationsSound L14 proved overlapCaseObligationsSound
+OverlapCaseInOrderFinals L14 proved overlapCaseInOrderFinals
+OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
+OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
+OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
+OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 
 # #1229 OverlapStall.lean, the first member loops.
 OverlapStallSites L14 proved overlapStallSites_derived
