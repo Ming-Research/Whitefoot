@@ -165,7 +165,7 @@ def readHandles? (m : Machine P) (holding : List ObjId) :
 
 /-- The frame's selections in the store before the row (`RowSources`). -/
 def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
-    (evs : List RowEvent) (ctl : Control Pt) : Bool :=
+    (evs : List RowEvent) (ctl : Control P) : Bool :=
   ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
     ((readHandles? m st.reach.holding (RowEvent.accesses evs) []).any fun seen =>
       ctl.guardWords.all (handleSourceB m seen) &&
