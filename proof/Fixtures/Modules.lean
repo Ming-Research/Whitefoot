@@ -1289,6 +1289,78 @@ def bindingScope : NameScope :=
     ((scopeOf bindingScope r b).map (·.f)) == some stdBundleFile
   | _ => false
 
+-- The bundle's synthetic root has no host graph. A graph program at
+-- the same directory can see the binding and the dependency below.
+def otherPath : Path := ⟨.ident "other", ["x", "f"]⟩
+def hostModule : ModId := ⟨["library"], ["x"]⟩
+def withHostGraph (items : List ItemView) : Program :=
+  let g : GraphRecord := { bindings := [{ name := "other", location := "library", site }],
+                           rows := [row [] [⟨.ident "other", ["x"]⟩]] }
+  let f := hostModule.interfaceFile
+  let fn : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, site := ⟨f, 0, 8⟩ }
+  { host := { dirs := [[], ["library"], hostModule.dir],
+              files := [([], "modules.wfg"), (["library"], "modules.wfg"), f] }
+    stdRoot := ["library"]
+    graphs := [([], g), (["library"], { rows := [row ["x"] []] })]
+    records := [(stdBundleFile, { items }), (f, { items := [.decl fn] })]
+    main := .bundle [stdBundleFile] }
+
+def unbound := withHostGraph [body (callW otherPath site)]
+#guard resolveFn fixtureParams { unbound with main := .graph [] } ⟨[], []⟩ stdBundleFile otherPath ==
+  some (.decl hostModule "f")
+#guard (resolveFn fixtureParams unbound ⟨[], []⟩ stdBundleFile otherPath).isNone
+#guard unitModulesOf (boundUnit unbound) == [⟨[], []⟩]
+def unboundAlias : AliasView := { name := "run", upper := false, path := otherPath, site }
+def badHeader := withHostGraph [.aliasItem unboundAlias]
+#guard (mod4 fixtureParams badHeader ⟨[], []⟩).map (·.rule) == ["MOD-4"]
+#guard unitModulesOf (boundUnit badHeader) == [⟨[], []⟩]
+def localHeader := withHostGraph [
+  .aliasItem { name := "other", upper := false, path := stdP ["x"], site },
+  body (callW ⟨.ident "other", ["f"]⟩ site)]
+#guard (mod4 fixtureParams localHeader ⟨[], []⟩).isEmpty
+#guard resolveFn fixtureParams localHeader ⟨[], []⟩ stdBundleFile ⟨.ident "other", ["f"]⟩ ==
+  some (.decl hostModule "f")
+#guard unitModulesOf (boundUnit localHeader) == [⟨[], []⟩, hostModule]
+
+-- Every std prefix in the library is rejected at its own occurrence.
+def atX (i : Nat) : Site := ⟨x.interfaceFile, i, i + 9⟩
+def inLibrary (r : RecordView) : Program :=
+  { direct with records := (x.interfaceFile, r) :: direct.records.filter (·.1 != x.interfaceFile) }
+
+def prefixSites (p : Program) := (mod10StdPrefix p x).map (·.site)
+def repeated : DeclView :=
+  { chosen with
+    site := atX 10
+    entries := [{ member := "a", fn := target, site := atX 20 },
+                { member := "b", fn := target, site := atX 30 }] }
+#guard prefixSites (inLibrary { items := [.decl repeated] }) == [atX 20, atX 30]
+#guard prefixSites (inLibrary {
+  items := [.decl repeated]
+  uses := [{ kind := .path .callable target, site := atX 5 }] }) == [atX 5, atX 20, atX 30]
+#guard prefixSites (inLibrary { items := [.aliasItem { childAlias with site := atX 1 }] }) == [atX 1]
+
+def twoCalls := inLibrary { items := [.decl (fnView "f" {}
+  [stmt (.call (callW target (atX 40))) (atX 40),
+   stmt (.call (callW target (atX 60))) (atX 60)] (atX 10))] }
+#guard prefixSites twoCalls == [atX 40, atX 60]
+#guard prefixSites (twoCalls.typed fixtureParams l3Fixture) == [atX 40, atX 60]
+#guard prefixSites (inLibrary {
+  items := [.decl (fnView "f" {} [stmt (.call (callW target (atX 40))) (atX 40)] (atX 10))]
+  uses := [{ kind := .path .callable target, site := atX 40 }] }) == [atX 40]
+
+def passedFn := inLibrary { items := [.decl
+  { fnView "f" {} [stmt (.call (callW (here "apply") (atX 40) [] [[.fnArg target 0]])) (atX 40)] (atX 10) with
+    rawArgSites := [(0, atX 45)] }] }
+#guard prefixSites passedFn == [atX 45]
+#guard ((passedFn.typed fixtureParams l3Fixture).view x.interfaceFile).decls.flatMap (·.calls) ==
+  [{ callee := .func (here "apply") [] [.path target []], site := atX 40 }]
+#guard prefixSites (passedFn.typed fixtureParams l3Fixture) == [atX 45]
+def nestedTy := inLibrary { items := [.decl
+  { kind := .constDecl, name := "k", site := atX 10,
+    constTy := [.name (here "Box") 1, .name (stdP ["x", "T"]) 0],
+    argumentSites := [((0, 1), { argument := atX 15 })] }] }
+#guard prefixSites nestedTy == [atX 15]
+
 end BundleSelection
 
 end Kernel.Modules.Fixtures
