@@ -27,7 +27,13 @@ theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machi
   have frame : FrameAt (Machine.start c) [] f := by
     exact ⟨⟨used, self _, fun _ _ sub => sub⟩, rfl, Nat.zero_lt_succ 0,
       List.mem_cons_self, by simp [f], by simp [f]⟩
-  refine ⟨by simp [Roots, Machine.start], fun _ => Nat.zero_lt_succ 0,
+  have roots : Roots (Machine.start c : Machine P).store := by
+    unfold Roots
+    intro d hd
+    obtain ⟨_, _, _, _, e⟩ := Machine.start_root_mem (r := d.1) (h := d.2) hd
+    rw [e]
+    exact Entry.owned _ _
+  refine ⟨roots, fun _ => Nat.zero_lt_succ 0,
     ?_, by simp [Machine.start], by simp [Taken, Machine.start], ?_, ?_, ?_⟩
   · intro t get
     obtain rfl := only t get
