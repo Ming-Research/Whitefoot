@@ -140,4 +140,19 @@ def skipRefScope : Lowered := patched refScope (0, 2) fun
   ["function 0 node 2: what it leaves"]
 #eval expectEq "refusal of skipScopeExit" ((checkWalk skipScopeExit).of "realizes").eraseDups ["function 0 node 4"]
 
+/-! ## A scope exit that ends nothing after an event with a control of its own -/
+
+/-- F2's start at node 0 replaced by a scope exit that ends and releases nothing. -/
+def emptyExitStart : Lowered := patched f2 (0, 0) fun
+  | .start _ _ _ n => .scopeExit [] [] n
+  | c => c
+
+/-- F2's join of every strand at node 2 replaced by such a scope exit. -/
+def emptyExitJoin : Lowered := patched f2 (0, 2) fun
+  | .join n => .scopeExit [] [] n
+  | c => c
+
+#eval expectEq "start replaced by an empty scope exit" (walkVerdict emptyExitStart 0) (false, true, true)
+#eval expectEq "join replaced by an empty scope exit, refused there" (walkVerdict emptyExitJoin 2).1 false
+
 end NodeSteps
