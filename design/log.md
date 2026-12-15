@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 L3's instance finiteness is proved in parts, over a judged standard library graph and selected call targets
+
+Nodes: language/soundness-proof
+
+Summary: The research for piece 13 of part L3 found that the Lean model selected standard library modules without forming that library's graph, and that a bundle's selection could leave out the standard library modules declaring the functions its calls, function arguments, binding entries and read constants' types name. Three new decisions record the owner's choices, each answered by the architect for the owner. The model forms the standard library's graph once a program selects any of its modules (question std-graph-fix); taking ordered standard library rows as a premise is refused as a rejected line. `InstancesFinite` takes `CallTargetsSelected` (question call-targets-selected); changing part L13's selection now is refused as a rejected line. Piece 13 states five parts and a join for later items (question instances-split); proving all of it in one item is refused as a rejected line.
+
 ## 2026-12-15 The first overlap case's check of the two trees' general statements has three parts
 
 Nodes: language/soundness-proof
