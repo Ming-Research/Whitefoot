@@ -49,13 +49,6 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py needs --out FILE
-
-    The results of the jobs a job needs, read from the JSON of the `needs`
-    context in the variable NEEDS: a testsuite of each job's key, with an
-    error where the job did not pass. For workflows whose jobs report no test
-    of their own, so that every run uploads results the engine can read.
-
   junit.py --self-test
 
     The script's own tests.
@@ -376,17 +369,6 @@ def job_results(job, logs, stamped, steps, tests_step,
     return suites
 
 
-def needs_results(needs):
-    suites = []
-    for key, value in needs.items():
-        result = (value or {}).get("result") or "unknown"
-        if result in ("success", "skipped"):
-            suites.append(suite(key))
-        else:
-            suites.append(suite(key, error=f"the job {key} ended in {result}; the run's list of jobs says which step"))
-    return suites
-
-
 def write(path, suites):
     directory = os.path.dirname(path)
     if directory:
@@ -413,17 +395,12 @@ def main(argv):
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
-    needs = commands.add_parser("needs")
-    needs.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    if args.command == "job":
-        named = [name for name in lines_of([args.named], False) if name] if args.named else []
-        refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
-                   if "\t" in line] if args.refused else []
-        write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                    named, listed(args.listed), args.cases_log, args.budget_out, refused))
-    else:
-        write(args.out, needs_results(json.loads(os.environ.get("NEEDS") or "{}")))
+    named = [name for name in lines_of([args.named], False) if name] if args.named else []
+    refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
+               if "\t" in line] if args.refused else []
+    write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused))
     return 0
 
 
@@ -596,11 +573,6 @@ class Tests(unittest.TestCase):
     def test_a_passing_check_writes_an_empty_suite(self):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
-
-    def test_needs_say_each_job_that_did_not_pass(self):
-        text = "\n".join(needs_results({"scope": {"result": "success"}, "sanitized": {"result": "failure"}}))
-        self.assertIn('name="scope"', text)
-        self.assertIn('message="the job sanitized ended in failure', text)
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.

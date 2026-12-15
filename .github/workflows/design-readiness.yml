@@ -13,7 +13,7 @@
 # run's name holds. Such a run checks out that commit and compares it with its
 # fork point from main, has a concurrency group of its own that no other run
 # cancels, and ends with the job `Test results`, which says how the check
-# ended as JUnit XML (.github/junit.py) in the artifact `test-results`, which
+# ended as JUnit XML in the artifact `test-results`, which
 # the engine reads. Every other run skips that job.
 name: design-readiness
 
@@ -95,7 +95,10 @@ jobs:
         run: make design-ready
 
   # Only in a run the engine asked for: how the check ended, as JUnit XML in
-  # the artifact `test-results`, which the engine reads (.github/junit.py).
+  # the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
     needs: [design-readiness]
@@ -103,15 +106,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-          sparse-checkout: .github
-          persist-credentials: false
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 -B .github/junit.py needs --out "$RUNNER_TEMP/junit/Test results.xml"
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: test-results
