@@ -954,6 +954,24 @@ private def formalWithArgs (extra : List TyW) (shape : List Staged) : Bool :=
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile f
   shapeReports p f [] && (elabTy sc none f.site (tyN "Option" [tyN "A", tyP "u8"])).toOption == some (Ty.option Ty.u8)
 
+-- A binding of an interface another module publishes still publishes its
+-- list: the interface's own record gives the scope bindingItems requires.
+private def importedB : DeclView :=
+  { bindingView "B" "I" [] [] ⟨rootMain, 10, 30⟩ with bindsTo := some (⟨.ident "data", ["I"]⟩, [tyP "u8"]) }
+
+private def importedInterface : Program :=
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [.decl { ifaceView "I" [] ⟨dataIface, 0, 9⟩ [{ name := "T" }] with isPublic := true }] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias "data" false ["data"] rootMain 2 3, .decl importedB,
+         .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 33, 35⟩)] }),
+     (rootIface, rootInterface rootIface)]
+
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture importedInterface rootMod rootMain importedB
+  (expandArgs sc none importedB.site [tyN "B"]).1.map XArg.types == some [Ty.u8] &&
+    runProbe importedInterface == .accept
+
 -- OP-13 fixes the boundaries at construction. This reader would move
 -- one on replacement and lose both segments on a take if it saw slots.
 private def movingLengths (v : Owned) : Option (List Nat) :=
