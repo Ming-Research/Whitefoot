@@ -914,7 +914,7 @@ private theorem Safe.no_race (h : Safe m fs ps) : ¬ Race m.trace := by
   simp [Race, races, none]
 
 private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hr : RowsKeepHandles R) (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x)
+    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x)
     (prem : R.premises m) {s : StrandId} {st : Strand P} {f : Frame P}
     (hc : Clean st) (hp : st.pending = []) (hf : st.frames = f :: fs)
     (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs) [])
@@ -948,7 +948,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have cc : Clean ({st with id := [], frames := f :: fs, steps := st.steps + 1} : Strand P) :=
       ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
     simp only [hc.id] at he
-    exact control hy cc hp (stepRealizes_realizable hrz) (by rw [fields.2]; exact hb₂)
+    exact control hy cc hp (stepRealizes_realizable hseq hrz) (by rw [fields.2]; exact hb₂)
       (by rw [fields.1]; exact ha) he
 
 private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m eff) := by
@@ -958,7 +958,7 @@ private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m ef
   · exact Or.inr ⟨hd, he⟩
 
 private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (wf : ReachableWellFormed) (hr : RowsKeepHandles R)
+    (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (hr : RowsKeepHandles R)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
   obtain ⟨real, proves, path, _, _, consts⟩ := prem
   refine reaches_invariant Inv ?_ ?_ path
@@ -1002,9 +1002,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           have premx : R.premises x := ⟨real, proves, pathx,
-            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts⟩
+            (ReleaseTrace.of_reaches (R := R) wf hseq real pathx).1, h.no_race, consts⟩
           rw [hp, hf] at h
-          exact row hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
+          exact row hseq hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
     · simp [hend] at finished
 
 end Terminal
@@ -1013,8 +1013,8 @@ end Terminal
 status carries none. The other parts supply the return and count facts. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.TerminalHandles := by
-  intro wf _ _ _ rows _ _ owners m prem trace count ended status o
-  rcases Terminal.reached wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
+  intro hseq wf _ _ _ rows _ _ owners m prem trace count ended status o
+  rcases Terminal.reached hseq wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
     have unique := (wf C P R.code R.env m path).2.1
