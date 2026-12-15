@@ -285,8 +285,16 @@ the derivation of sites from the judgment
 `proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
 walks every interleaving of the code with its site natively, to 20 steps,
 under the choice that takes the site and under the one that overlaps
-nothing; `walk_unordered_choice` is what carries the two walks to every
-environment, which #1228 does.
+nothing. The kernel also walks the code under each choice with the test
+`walk_safe_choice` reads at each machine (`checkedAt`), and from the two
+walks proves for every environment that no machine an execution reaches has
+a stuck strand (`overlapCase_never_stuck`); #1228's walks, which add the
+statements' tests, carry them to every environment the same way and replace
+these. The kernel's walks of another hand-written code with a site,
+`localWrite`, whose members write the two parts of one binding, failed the
+proof check twice while the same walks evaluated natively passed (fast runs
+49596797845 and 49598339254 against 49596792848), so a native pass alone
+does not show that the kernel finishes a walk.
 
 | Statement | Row | Proved by | Run |
 | --- | --- | --- | --- |
@@ -298,7 +306,7 @@ environment, which #1228 does.
 | `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; the later call's views are exactly a write of `left` and a read of `right`; a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
 | `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 open` | #1227 | a guard at the places of the site's views only: where the judgment proves two members' places separate, the bindings they stand for do not overlap. The statement quantifies over every place, which no run covers |
 | `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 open` | #1227 | a guard at the three kinds of key the views tell apart (the root's site, a key past its sites, another origin); that these cover every key is a source reading of `SiteCode.views` |
-| `OverlapCaseSafe` | `OverlapCaseSafe L14 open` | #1228 | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; under the choice that overlaps nothing also by the kernel (`overlapCase_walk_inOrder`) |
+| `OverlapCaseSafe` | `OverlapCaseSafe L14 open` | #1228 | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
 | `OverlapCaseEnds` | `OverlapCaseEnds L14 open` | #1228 | the two walks: every final machine has ended with status 0 |
 | `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 open` | #1228 | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
 | `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 open` | #1228 | the two walks, whose finals are all alike the same in-order end |
@@ -325,7 +333,7 @@ and some machine has the second member completed).
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
 | Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
-| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | two guards over both walks | run |
+| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken`, whose test at each machine is `checkedAt` | proved |
 
 The rows run with the first concurrent case's stand-ins
 ([FIRST-CASE.md](FIRST-CASE.md#values-that-stand-in-for-later-parts)), and

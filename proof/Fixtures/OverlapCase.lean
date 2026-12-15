@@ -19,8 +19,10 @@ reads and writes each statement makes, its arguments' included; a site
 forced onto either control, which the judgment refuses, gives results the
 source executed in order does not; and the walk's tests at each machine of
 the case's code hold, which `walk_safe_choice` needs to carry each walk to
-every environment. The kernel walks the code under the choice that overlaps
-nothing, as item #1228 will walk both choices. The variant whose first call
+every environment. The kernel walks the code under each choice with that
+test, and `walk_safe_choice` carries the two walks to every environment;
+item #1228's walks, which add the statements' tests, replace these three
+theorems. The variant whose first call
 never returns, which item #1229 compares, gets its site from the same
 judgment and runs on the same rows.
 -/
@@ -257,17 +259,45 @@ def forcedAlike (src : Source) : Bool :=
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
 
-/-! ## The kernel's walk under the choice that overlaps nothing -/
+/-! ## The kernel's walks under each choice
+
+The kernel walks every interleaving of the case's code under the choice that
+overlaps nothing and under the one that takes the site, with the test
+`walk_safe_choice` reads at each machine: no strand reads an input or is
+stuck, and every strand that reads the choice reads it at `([], 0)`. Every
+environment chooses one of the two there. -/
 
 /-- Every interleaving of the case's code under the choice that overlaps
-nothing, with every order open, evaluated by the kernel: no strand is stuck,
-and every interleaving ends within 20 steps. -/
+nothing, with every order open, passes `checkedAt` and ends within 20
+steps. -/
 theorem overlapCase_walk_inOrder :
-    walk overlapCaseCode ({} : Env).unordered (noneStuck overlapCaseCode ({} : Env).unordered)
+    walk overlapCaseCode ({} : Env).unordered (checkedAt overlapCaseCode {} ([], 0))
       (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start overlapCaseCode) = true := by
   decide +kernel
 
-#standard_axioms_only OverlapCaseProbe.overlapCase_walk_inOrder
+/-- Every interleaving of the case's code under the choice that takes its
+site, with every order open, passes `checkedAt` and ends within 20 steps. -/
+theorem overlapCase_walk_taken :
+    walk overlapCaseCode overlapTaken.unordered (checkedAt overlapCaseCode overlapTaken ([], 0))
+      (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
+/-- Under every environment with every order open, whether or not it takes
+the site of the two calls, no machine an execution of the case's code
+reaches has a stuck strand. -/
+theorem overlapCase_never_stuck (env : Env) :
+    ∀ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
+      ∀ s why, stepStrand overlapCaseCode env.unordered m s ≠ .stop (.stuck why) := by
+  cases h : env.overlap [] 0 with
+  | false =>
+    exact (walk_safe_choice overlapCase_walk_inOrder checkedAt_parts env
+      (show env.overlap [] 0 = false from h)).1
+  | true =>
+    exact (walk_safe_choice overlapCase_walk_taken checkedAt_parts env
+      (show env.overlap [] 0 = true from h)).1
+
+#standard_axioms_only OverlapCaseProbe.overlapCase_walk_inOrder OverlapCaseProbe.overlapCase_walk_taken
+  OverlapCaseProbe.overlapCase_never_stuck
 
 /-! ## The variant whose first call never returns -/
 
