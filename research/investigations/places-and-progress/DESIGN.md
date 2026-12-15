@@ -1,5 +1,9 @@
 # Can Whitefoot run Firn with ordinary bindings and a choice of ready work?
 
+**Start with [the existing execution model](BASELINE.md).** It explains
+why some finite programs need interleaving, what Firn relies on and which
+claims still need checking. The proposals below remain alternatives.
+
 **Research proposal.** The first experiment should keep ordinary code
 sequential, let a service choose one ready occurrence at a time, and prove
 when the implementation may execute several such choices together. Try
