@@ -252,7 +252,7 @@ private theorem edges {prev : Paths} {r : Row} {qs : List (Path × Site)} {seen 
         · contradiction
         change Edge p w d prev q
         unfold Edge
-        cases e : q.root <;> rw [e] at he
+        cases e : q.root <;> simp only [e] at he
         · split at he
           · exact List.contains_iff_mem.mp (by assumption)
           · contradiction
@@ -303,7 +303,7 @@ theorem Rows.edge {rs : List Row} {prev : Paths} (h : Rows p w d prev rs)
   induction h with
   | nil => contradiction
   | @cons prev s ss root _he deps _tail ih =>
-    simp only [List.filterMap_cons, root, BEq.refl, ↓reduceIte, Option.toList_some]
+    simp only [List.filterMap_cons, root, show (Root.pkg == Root.pkg) = true from rfl, ↓reduceIte]
     rcases List.mem_cons.mp hr with rfl | hr
     · have he := deps a ha
       unfold Edge at *
@@ -343,8 +343,7 @@ theorem seed_selected (hs : c ∈ seeds) (hr : c ∈ registered rs) : c ∈ (sca
     · split at he
       next h =>
         cases he
-        have hm := List.contains_iff_mem.mpr (retained hs rs)
-        simp [selectRow, h, hm, retained hs rs]
+        simp [selectRow, h, retained hs rs]
       · contradiction
     · have h := ih (List.mem_filterMap.mpr ⟨x, hx, he⟩)
       unfold selectRow
@@ -375,7 +374,8 @@ theorem scan_empty (rs : List Row) (seeds : Paths) :
       unfold selectRow
       split
       next he =>
-        obtain ⟨h1,h2⟩ := Bool.and_eq_true.mp he
+        simp only [Bool.and_eq_true] at he
+        obtain ⟨h1,h2⟩ := he
         exact False.elim (h _ (List.contains_iff_mem.mp h2)
           (List.mem_filterMap.mpr ⟨r, List.mem_cons_self .., by simp [h1]⟩))
       · rfl
@@ -389,7 +389,7 @@ theorem scan_order (rs : List Row) (seeds : Paths) :
     cases e : r.path.root == .pkg
     · simpa [selectRow, registered, e] using ih
     · by_cases hx : r.path.comps ∈ (scan rs seeds).1
-      · simpa [selectRow, registered, e, hx] using ih.cons₂ r.path.comps
+      · simpa [selectRow, registered, e, hx] using ih.cons_cons r.path.comps
       · simpa [selectRow, registered, e, hx] using ih.cons r.path.comps
 
 /-- Every selected path is forced by the seeds and dependencies. -/
@@ -404,7 +404,8 @@ theorem scan_least (good : List String → Prop) (hs : ∀ x ∈ seeds, good x)
     unfold selectRow
     split
     next he =>
-      have hg := req _ (List.contains_iff_mem.mp (Bool.and_eq_true.mp he).2)
+      simp only [Bool.and_eq_true] at he
+      have hg := req _ (List.contains_iff_mem.mp he.2)
       constructor
       · intro x hx
         rcases List.mem_append.mp hx with hx | hx
@@ -421,5 +422,81 @@ theorem scan_least (good : List String → Prop) (hs : ∀ x ∈ seeds, good x)
         · exact hg
         · exact sel _ hx
     · exact ⟨req, sel⟩
+
+theorem Rows.fresh {prev : Paths} (h : Rows p w d prev rs) {r : Row} (hr : r ∈ rs) :
+    r.path.comps ∉ prev := by
+  induction h with
+  | nil => contradiction
+  | cons _ hn _ _ ih =>
+    rcases List.mem_cons.mp hr with rfl | hr
+    · exact hn
+    · exact fun hm => ih hr (List.mem_append.mpr (Or.inl hm))
+
+/-- A dependency requested in the suffix has already been selected or
+still lies in the prefix. In either case the request remains in the scan. -/
+private theorem scan_deps {prev : Paths} (h : Rows p w d prev rs) (seeds : Paths)
+    {r : Row} (hr : r ∈ rs) (hm : r.path.comps ∈ (scan rs seeds).2)
+    {a : Path × Site} (ha : a ∈ r.deps) (hp : a.1.root = .pkg) :
+    a.1.comps ∈ (scan rs seeds).1 ∧
+      (a.1.comps ∈ prev ∨ a.1.comps ∈ (scan rs seeds).2) := by
+  induction h with
+  | nil => contradiction
+  | @cons prev s ss root hn hd tail ih =>
+    change r.path.comps ∈ (selectRow s (scan ss seeds)).2 at hm
+    change a.1.comps ∈ (selectRow s (scan ss seeds)).1 ∧
+      (a.1.comps ∈ prev ∨ a.1.comps ∈ (selectRow s (scan ss seeds)).2)
+    unfold selectRow at hm ⊢
+    split at hm
+    next yes =>
+      rw [if_pos yes]
+      rcases List.mem_cons.mp hr with he | hr
+      · subst r
+        have hdep := hd a ha
+        simp only [Edge, hp] at hdep
+        exact ⟨List.mem_append.mpr (Or.inl (List.mem_filterMap.mpr
+          ⟨a, ha, by simp [hp, show (Root.pkg == Root.pkg) = true from rfl]⟩)), Or.inl hdep⟩
+      · have ne : r.path.comps ≠ s.path.comps :=
+          fun e => tail.fresh hr (by simp [e])
+        obtain ⟨req, rest⟩ := ih hr ((List.mem_cons.mp hm).resolve_left ne)
+        refine ⟨List.mem_append.mpr (Or.inr req), ?_⟩
+        simpa only [List.mem_append, List.mem_singleton, List.mem_cons, or_assoc] using rest
+    next no =>
+      rw [if_neg no]
+      have absent : s.path.comps ∉ (scan ss seeds).1 := by
+        intro mem
+        exact no (by simp [root, mem, show (Root.pkg == Root.pkg) = true from rfl])
+      rcases List.mem_cons.mp hr with he | hr
+      · subst r
+        have reg := (scan_order ss seeds).subset hm
+        obtain ⟨r, hr, e⟩ := List.mem_filterMap.mp reg
+        split at e
+        · have eq := Option.some.inj e
+          exact False.elim (tail.fresh hr (by simp [eq]))
+        · contradiction
+      · obtain ⟨req, rest⟩ := ih hr hm
+        refine ⟨req, ?_⟩
+        rcases rest with h | h
+        · rcases List.mem_append.mp h with h | h
+          · exact Or.inl h
+          · rw [List.mem_singleton.mp h] at req
+            exact False.elim (absent req)
+        · exact Or.inr h
+
+theorem std_closed {r : Row} {a : Path × Site} (hg : graphFormation p p.stdRoot = .ok w)
+    (hr : r ∈ (p.graphAt p.stdRoot).rows) (hm : r.path.comps ∈ stdClose p seeds)
+    (ha : a ∈ r.deps) : a.1.root = .pkg ∧ a.1.comps ∈ stdClose p seeds := by
+  obtain ⟨hroot, hb, rows, binds⟩ := graph_ok hg
+  have valid := rows_ok (rows _ hroot)
+  have he := valid.edge hr ha
+  unfold Edge at he
+  have hp : a.1.root = .pkg := by
+    cases e : a.1.root <;> simp only [e] at he
+    · rfl
+    · exact False.elim (he.1 rfl)
+    · obtain ⟨t, ht, _⟩ := he
+      have h := (binds _ _ _ ht).1
+      simp [Program.boundPackage, hb rfl] at h
+    · contradiction
+  exact ⟨hp, (scan_deps valid seeds hr hm ha hp).2.resolve_left (by simp)⟩
 
 end Kernel.Modules.Selection
