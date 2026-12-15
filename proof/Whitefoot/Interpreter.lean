@@ -197,10 +197,12 @@ def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Ac
     | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
 
--- spec WAIT-3 0bbc53866d785c04
+-- spec WAIT-3 56f899d4e4d1ff11
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
-joining strand's step reaches `r`. -/
+joining strand's step reaches `r`. A join at a block's end is a step the
+code places before the release steps of that block's scope exit, so the
+binding holds the result before it is released. -/
 def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
     List StrandId → Except String (Machine P)
   | [] => .ok m
@@ -472,13 +474,14 @@ def waitingAtJoin (m : Machine P) (ids : List StrandId) : Option StrandId :=
     | none => false
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
--- spec EXEC-8 c5792c7f782b4389
+-- spec EXEC-8 875e32cb0f8b6392
 -- spec WAIT-3 2b1e5ce64c3d94a3
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes, and a join of a
 started strand that has not completed stays uncompleted, which is no abort
 [WAIT-3]; the end is the
-return of the entry, which the root context `[]` executes, or a context's end
+return of the entry, which the root context `[]` executes at its return sink,
+after the join and release steps the code places before it, or a context's end
 event or the host's termination (`Control.endExecution`), and when several
 could end it the first to execute does. Exhaustion, which the trusted base
 decides, stops the whole execution: once it has met exhaustion, every strand
@@ -538,7 +541,9 @@ handles that object's order; and the ends of the execution the order of
 ends. An order whose list is used up gives every strand a turn, so the
 interpreter can run code under orders that name only a prefix of its
 effects; a run past the end of an order is not determined by its inputs
-(`OrdersCover` in `Statements.lean`). -/
+(`OrdersCover` in `Statements.lean`). A list no execution takes its effects
+in is the order of no execution, so a run that it stops is none
+(`Env.unordered` in `Statements.lean`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
   | .inner => true
   | .shared => namesNext (m.originOf s) (env.inputs.sharedOrder[m.shared + k]?)
