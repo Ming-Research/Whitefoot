@@ -1898,11 +1898,6 @@ def LawfulSubscripts (tc : TypeCells Ty) : Prop :=
   ∀ t, (tc.subscript t).injective = true → ∀ h c n, n ≤ c →
     ∀ i k, i < n → k < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k
 
-/-- The `len` a storage value stores, its part 0 [WIN-1]. -/
-def storedLen : Owned → Option Nat
-  | .agg _ _ (.full (.int _ _ n) _) => some n.toNat
-  | _ => none
-
 /-- The cells of the type property table chapter 7 reads are lawful
 [TYPE-12]: every offset within capacity maps inside it, even for a cell
 that promises no injectivity (`LawfulSubscripts` governs injectivity).
