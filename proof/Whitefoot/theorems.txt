@@ -486,5 +486,7 @@ ResultFactsSound L5 proved resultFactsSound
 FirstCaseParses L14 proved firstCaseParses
 FirstCaseAccepted L14 proved firstCaseAccepted
 FirstCaseReachable L14 proved firstCaseReachable
-FirstCaseSafe L14 open
+FirstCaseSafe L14 proved firstCaseSafe
+FirstCaseNoStall L14 proved firstCaseNoStall
+FirstCaseEnds L14 proved firstCaseEnds
 FirstCaseProgress L14 open

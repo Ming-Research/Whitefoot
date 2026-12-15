@@ -36,18 +36,6 @@ def exitCode (m : Machine Pt) : Option Int :=
   | some (.owned (.agg _ _ (.full (.int _ _ k) .nil))) => some k
   | _ => none
 
-/-- Whether no strand of the machine is stuck, with every order open. -/
-def noneStuck (c : Script) (m : Machine Pt) : Bool :=
-  m.strands.all fun st =>
-    match stepStrand c ({} : Env).unordered m st.id with
-    | .stop (.stuck _) => false
-    | _ => true
-
-/-- The test at each machine: no strand's next step reads the environment,
-and no strand is stuck. -/
-def checked (c : Script) (m : Machine Pt) : Bool :=
-  envFree c m && noneStuck c m
-
 /-- How far the shared state has got: 1 once it has held 1, then 2 once it
 has held 2. -/
 def phase (p : Nat) (m : Machine Pt) : Nat :=
@@ -68,11 +56,6 @@ theorem blockEnd_walk :
     walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth 40 0
       (Machine.start blockEnd) = true := by
   decide +kernel
-
-theorem checked_envFree : ∀ m, checked blockEnd m = true → envFree blockEnd m = true := by
-  intro m h
-  simp only [checked, Bool.and_eq_true] at h
-  exact h.1
 
 /-- The walk is true under every environment with every order open. -/
 theorem blockEnd_walk_every (env : Env) :
@@ -107,9 +90,9 @@ theorem blockEnd_ends (env : Env) (m : Machine Pt)
     ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
   walk_ends (blockEnd_walk_every env) h
 
-#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.checked_envFree
-  Probe.Walk.blockEnd_walk_every Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both
-  Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_ends
+#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_walk_every
+  Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded
+  Probe.Walk.blockEnd_ends
 
 /-! ## Walks that are false -/
 

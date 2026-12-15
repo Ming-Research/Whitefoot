@@ -185,6 +185,8 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
+import Whitefoot.FirstCaseWalk
+import Whitefoot.FirstCaseSafety
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -321,10 +323,12 @@ whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
 that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 `FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`,
 `FairEnd.lean`'s facts of where a fair execution ends, which its progress
-reads in `FirstCaseProgress.lean`, and the walk of every interleaving in
+reads in `FirstCaseProgress.lean`, the walk of every interleaving in
 `Walk.lean`, which, when the kernel finds it true, proves its tests of every
 execution under its environment, and, with every order open and `envFree`
-among its tests, under every environment.
+among its tests, under every environment, the kernel's walk of that program
+in `FirstCaseWalk.lean`, and its safety, its ends and the absence of a stop
+where all wait, proved from that walk in `FirstCaseSafety.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

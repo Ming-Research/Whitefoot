@@ -23,7 +23,9 @@ step reads the environment beyond its orders and its exhaustion. Under
 `Env.unordered`, a machine that passes it takes the same steps under every
 environment (`stepBy_envFree`), so a walk whose `node` includes it is true
 under one environment exactly when it is true under every other
-(`walk_unordered_envFree`).
+(`walk_unordered_envFree`). `checked` is that test with the test that no
+strand is stuck: a machine that passes it has no stuck strand under any
+environment with every order open (`checked_not_stuck`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's first case and for part L12.
@@ -94,6 +96,20 @@ def readsEnv (c : C) (m : Machine P) (s : StrandId) : Bool :=
 /-- Whether no strand of the machine reads the environment in its next step. -/
 def envFree (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st => !readsEnv c m st.id
+
+/-- Whether a strand's next step is stuck. -/
+def StrandStep.isStuck : StrandStep P → Bool
+  | .stop (.stuck _) => true
+  | _ => false
+
+/-- Whether no strand of the machine is stuck, with every order open. -/
+def noneStuck (c : C) (m : Machine P) : Bool :=
+  m.strands.all fun st => !(stepStrand c ({} : Env).unordered m st.id).isStuck
+
+/-- The test of a walk at each machine for safety: no strand's next step
+reads the environment, and no strand is stuck. -/
+def checked (c : C) (m : Machine P) : Bool :=
+  envFree c m && noneStuck c m
 
 variable {c : C} {env : Env} {node : Machine P → Bool} {carry : α → Machine P → α}
   {leaf : α → Machine P → Bool}
@@ -385,5 +401,33 @@ theorem walk_unordered_envFree {env₁ env₂ : Env} {n : Nat} {a : α} {m : Mac
     (h : ∀ x, node x = true → envFree c x = true) :
     walk c env₁.unordered node carry leaf n a m = walk c env₂.unordered node carry leaf n a m :=
   walk_unordered fun x hx _ hst => readsEnv_of_envFree (h x hx) hst
+
+/-! ## The test for safety at each machine -/
+
+theorem checked_envFree : ∀ m : Machine P, checked c m = true → envFree c m = true := by
+  intro m h
+  simp only [checked, Bool.and_eq_true] at h
+  exact h.1
+
+/-- A machine that passes `checked` has no stuck strand under any
+environment with every order open: its strands' steps are those of the
+empty environment, and an identifier that names no strand is absent. -/
+theorem checked_not_stuck {m : Machine P} (h : checked c m = true) (env : Env) (s : StrandId)
+    (why : String) : stepStrand c env.unordered m s ≠ .stop (.stuck why) := by
+  simp only [checked, Bool.and_eq_true] at h
+  rw [stepStrand_envFree (env₂ := ({} : Env)) h.1 s]
+  intro heq
+  cases hs : m.strand? s with
+  | none =>
+    cases he : m.ended with
+    | some _ => simp [stepStrand, he] at heq
+    | none => simp [stepStrand, he, hs] at heq
+  | some st =>
+    have hf : m.strands.find? (·.id == s) = some st := hs
+    have hid : st.id = s := by simpa using List.find?_some hf
+    have hall : (!(stepStrand c ({} : Env).unordered m st.id).isStuck) = true :=
+      List.all_eq_true.mp h.2 st (List.mem_of_find?_eq_some hf)
+    rw [hid, heq] at hall
+    simp [StrandStep.isStuck] at hall
 
 end Kernel
