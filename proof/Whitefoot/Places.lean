@@ -23,15 +23,18 @@ inductive WinPart where
 
 -- spec OWN-7 b6799f31406b5c15
 /-- The root of a place: a binding of the body, a reference parameter's
-target as the callee sees it, a named constant, or the state of the object the
-handle in a binding names. A resolved place has each referent step through a
-local reference variable replaced by the path the variable names [REF-1], so
-its root is never a local reference variable. -/
+target as the callee sees it, a named constant, or the state of the object an
+atomic statement holds, named by the statement's binding, whose path is that
+state [SHARE-2]: the statement reads its handle once, as it begins, so the
+handle forms no path, and the root leaves scope with the binding. A resolved
+place has each referent step through a local reference variable replaced by
+the path the variable names [REF-1], so its root is never a local reference
+variable. -/
 inductive SRoot where
   | binding (name : String)
   | refParam (name : String)
   | constant (name : String)
-  | state (handle : String)
+  | state (binder : String)
   deriving DecidableEq, Repr
 
 /-- The kind of a step with its captured values left out: what a static path
@@ -589,7 +592,9 @@ def entryName (x : String) : String := s!"$in{x}"
 
 /-- The machine's places a root selects: a binding's own place, the target
 or elements a reference parameter was passed on entry (`entryName`), a
-constant, or the state of the object a binding's handle names. -/
+constant, or the state of the object an atomic statement holds, which the
+statement's binding `x` names: the reference the statement wrote to `x` as it
+began, from the handle it read then [SHARE-2]. -/
 def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
@@ -598,9 +603,9 @@ def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
     | some (.range b es) => some (.elems b es)
     | _ => none
   | .constant c => some (.one ⟨.constant c, []⟩)
-  | .state h =>
-    match st.root? (.binding act h) with
-    | some (.owned (.handle o)) => some (.one ⟨.state o, []⟩)
+  | .state x =>
+    match st.root? (.binding act x) with
+    | some (.ref ⟨.state o, []⟩) => some (.one ⟨.state o, []⟩)
     | _ => none
 
 /-- The slot places of a window's named part, from its `len`, `head` and

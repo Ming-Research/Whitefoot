@@ -161,7 +161,11 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne => exact (ha.write _ _).bind _
+  | joinOne | handle => exact (ha.write _ _).bind _
+  | atomicBegin x _ _ =>
+    show IdsBelow n (a.bindRef x [.path ⟨.state x, []⟩])
+    exact ha.bindRef x (by simp [Below])
+  | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
     simp only [evStep]
