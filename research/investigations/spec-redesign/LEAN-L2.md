@@ -325,7 +325,10 @@ shared with the two programs of the first concurrent case
 they begin with and the segments of each choice as `segsBy` gives them,
 where item 878's sorted lines into word classes and compared the starts of
 each choice with a literal; its row above is item 878's. The first case's
-modules have no row: their times were not read.
+modules have no row: their times were not read. The whole `proof` job of
+the fast workflow, with a restored cache, took 159 s on commit `ec849a0a9`
+(run 49488449945) and 212 s on commits `9cbdc2a98` and `1f915e2eb` (runs
+49489266961 and 49489893016).
 
 The literal tables are not kept as files. A term elaborator (`nats%`, first
 in `l2-proof-probes/L2Ms.lean`) evaluates a term of type `List Nat` natively
