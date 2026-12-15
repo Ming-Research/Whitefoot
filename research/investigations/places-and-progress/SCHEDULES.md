@@ -191,3 +191,9 @@ nor the draft.
   admits as inputs only orders that an execution follows, and its WAIT-2
   counts each wait a strand begins, also one that ends at once, as reaching
   a legal wait ([the independent prediction](PREDICTION.md#the-drafts-added-sentences-and-their-examples)).
+  Completion and progress of the source program are settled since: every
+  fair execution of the program derived from its source, under every
+  environment, ends with status 0 after the shared state held 1 and then 2
+  (`firstCaseProgress`, commit `11a1cc81b`, `proof` check of fast workflow
+  run 49503418365; [the first case's record](FIRST-CASE.md#evidence-on-2026-12-15)).
+  Its safety for every execution stays open.
