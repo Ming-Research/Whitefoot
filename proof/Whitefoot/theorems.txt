@@ -506,7 +506,7 @@ Modules.ComposedClosureDefined L13 open
 Modules.NoHeapClosureSound L13 open
 Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
-Modules.ClosedWorld L13 open
+Modules.ClosedWorld L13 proved Modules.closedWorld
 Modules.GraphMeaningOrderFree L13 open
 
 # #507 OpStatements.lean

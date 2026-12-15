@@ -433,7 +433,7 @@ theorem scan_least (good : List String → Prop) (hs : ∀ x ∈ seeds, good x)
           next hr =>
             cases e
             apply step r (List.mem_cons_self ..) hg a ha
-            cases h : a.1.root <;> simp [h] at hr ⊢
+            cases h : a.1.root <;> rw [h] at hr <;> first | rfl | contradiction
           · contradiction
         · exact req _ hx
       · intro x hx
@@ -467,7 +467,7 @@ private theorem scan_deps {prev : Paths} (h : Rows p w d prev rs) (seeds : Paths
     unfold selectRow at hm ⊢
     split at hm
     next yes =>
-      rw [if_pos yes]
+      rw [ite_eq_left yes]
       rcases List.mem_cons.mp hr with he | hr
       · subst r
         have hdep := hd a ha
@@ -478,9 +478,9 @@ private theorem scan_deps {prev : Paths} (h : Rows p w d prev rs) (seeds : Paths
           fun e => tail.fresh hr (by simp [e])
         obtain ⟨req, rest⟩ := ih hr ((List.mem_cons.mp hm).resolve_left ne)
         refine ⟨List.mem_append.mpr (Or.inr req), ?_⟩
-        simpa only [List.mem_append, List.mem_singleton, List.mem_cons, or_assoc] using rest
+        simpa only [List.mem_append, List.mem_cons, List.not_mem_nil, false_or, or_assoc] using rest
     next no =>
-      rw [if_neg no]
+      rw [ite_eq_right no]
       have absent : s.path.comps ∉ (scan ss seeds).1 := by
         intro mem
         exact no (by simp [root, mem, show (Root.pkg == Root.pkg) = true from rfl])
@@ -515,7 +515,6 @@ theorem std_closed {r : Row} {a : Path × Site} (hg : graphFormation p p.stdRoot
     · obtain ⟨t, ht, _⟩ := he
       have h := (binds _ _ _ ht).1
       simp [Program.boundPackage, hb rfl] at h
-    · contradiction
   exact ⟨hp, (scan_deps valid seeds hr hm ha hp).2.resolve_left (by simp)⟩
 
 /-! ## From graph edges to bound units -/
@@ -541,7 +540,7 @@ private theorem std_only (h : graphFormation p p.stdRoot = .ok w) : w.order = [p
       simp only [Program.graphAt, hg, Option.getD_some] at hb
       rw [hb] at hl
       cases e : walkFuel p <;> simp [e, walkLoop] at hl
-      subst v
+      cases hl
       rfl
 
 private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
@@ -655,19 +654,21 @@ theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
       subst m
       have bm : p.isBundleModule ⟨[], []⟩ = true := by simp [Program.isBundleModule, hmain]
       simp only [moduleRecords, bm, ↓reduceIte] at hrs
-      split at hrs
-      · contradiction
-      next xs hx =>
-        cases hrs
+      cases hx : p.recordsOf ⟨[], []⟩ with
+      | nil => rw [hx] at hf; contradiction
+      | cons first rest =>
+        simp only [hx, Formed.ok.injEq] at hrs
+        subst rs
         rw [hx] at hf
         simp only [Program.deps, bm, ↓reduceIte] at hn
         obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hn
-        have seed : c ∈ bundleSeeds p xs := List.mem_filterMap.mpr
+        have seed : c ∈ bundleSeeds p (first :: rest) := List.mem_filterMap.mpr
           ⟨_, List.mem_flatMap.mpr ⟨_, hf, hrec⟩, by simp⟩
         simp only [Program.registered, hmain] at hc
         split at hc
         next eq =>
           obtain rfl := List.mem_singleton.mp hc
+          simp only [beq_iff_eq] at eq
           simp [eq]
         · exact List.mem_cons_of_mem _ (List.mem_map.mpr
             ⟨c, seed_selected (rs := (p.graphAt p.stdRoot).rows) seed hc, rfl⟩)
@@ -693,7 +694,7 @@ theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
       split at hm
       next e => contradiction
       next e =>
-        rw [if_neg e] at hs ⊢
+        rw [ite_eq_right e] at hs ⊢
         exact std_dep ⟨z, hs⟩ hm hb hn
 
 end Kernel.Modules.Selection
