@@ -58,6 +58,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
+import Fixtures.OwnershipTargets
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.NodeSteps
@@ -71,4 +72,5 @@ import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
+import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting

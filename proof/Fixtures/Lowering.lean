@@ -74,6 +74,8 @@ def rows : List TRow := [
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
+  { name := "Ring<Outer>", elem := some "Outer", window := true, ring := true },
+  { name := "Rings", fields := ["Ring<Outer>", "Ring<Outer>"] },
   { name := "Ticket", drop := false, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
@@ -138,6 +140,14 @@ def status (n : Nat) : Owned := .agg false 0 (.full (.int 8 false n) .nil)
 /-- A storage value in the model's layout: `len`, `cap`, `head` and the slots. -/
 def storage (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
   .agg false 0 (.full (u len) (.full (u cap) (.full (u head) (.full (.agg false 0 (Parts.ofList slots)) .nil))))
+
+/-- A run of segments in the model's layout: its segment count as `len`, its
+element total as `cap`, `head` 0, its elements as the slots and its boundaries
+after them [OP-13]. -/
+def segmentRunOf (count : Nat) (bounds : List Nat) (elems : List Owned) : Owned :=
+  .agg false 0 (.full (u count) (.full (u elems.length) (.full (u 0)
+    (.full (.agg false 0 (Parts.ofList (elems.map some)))
+      (.full (.agg false 0 (Parts.ofList (bounds.map fun b => some (u b)))) .nil)))))
 
 /-- A struct of parts. -/
 def strct (ps : List Owned) : Owned := .agg false 0 (Parts.ofList (ps.map some))
