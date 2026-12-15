@@ -535,9 +535,10 @@ def starves (hostWait : Bool) : Bool :=
       ((starts.drop 1).zip (starts.drop 2)).all fun (x, y) => roundSame x y
   | none => false
 
--- With a waiting host call in each round, and with statements alone.
+-- With a waiting host call in each round. The variant with statements alone
+-- is proved for every round in `Starvation.lean`
+-- (`contention_fair_not_starvationFree`).
 #guard starves true
-#guard starves false
 
 /-! ## The full queue -/
 

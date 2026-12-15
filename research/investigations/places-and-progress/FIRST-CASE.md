@@ -81,19 +81,52 @@ reading and its join points as parameters. It says that every arrival
 the symbolic code of a `Source` (#762), it becomes the closed
 `FirstCaseFacts`, the sixth proposition.
 
-`arrivalsOf` is defined from the machines alone. An arrival is a step that
-brings a strand's running frame to a point with no release left to run on
-the way. It reads the store there and the store at the activation's first
-arrival. The history comes from `hist`, and each root is the activation's
-binding. Each join records the predecessor it was reached from. The runner's
-state monitor takes from `stepArrivals`, the per-step function that
-`arrivalsOf` is built on, which steps are arrivals. It records each
-activation's entry store and the point an arrival came from as it runs,
-because recomputing them over the whole prefix at each of its ten million
-arrivals would be quadratic. A fixture checks that `arrivalsOf` gives the
-same entry store, the same edge at the counted loop's header and the
-activation's binding for each root, against values read by hand from the
-first case's machines.
+`arrivalsOf` is defined from the machines alone, read from the execution's
+start. `Execution` lists the machines newest first, and every statement
+reads them through `fromStart`, the one place the list is reversed. An
+arrival is a step that brings a strand's running frame to a point with no
+release left to run on the way. It reads the store there and the store at
+the activation's first arrival. The history comes from `hist`. Each root
+is placed by `placesAt`: a root that stands for what a reference of the
+activation refers to, a reference parameter's referent or the state an
+atomic statement's handle reaches, is where the binding `referent` names
+for it refers; any other root is the activation's binding of its name.
+Each join records the predecessor it was reached from. The library reads
+the entry stores and the join edges in one pass over the machines,
+`arrivalRecords`, keyed by strand and activation. The runner's state
+monitor (`Runs.lean`) takes from `stepArrivals`, the per-step function
+that `arrivalsOf` is built on, which steps are arrivals, and keeps its own
+entry stores and latest points as it runs, since it observes the one
+strand of the fragment's runs and decides STATE-1 at each arrival in the
+same pass. Fixtures check, against values read by hand from the first
+case's machines, that `arrivalsOf` gives the same entry stores and the
+same edges at the counted loop's header, both from the machines in their
+run order and from the list as `Execution` holds it, read through
+`fromStart`; that a root standing for what the atomic statement's binder
+refers to is placed at the object's state, which holds 1 at the started
+context's block entry; and that every other root is its binding.
+
+Item #1213 states the same coverage machine by machine, for any code
+([ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean)). A
+strand of a machine is `Ready` when the execution has not ended and the
+strand has not completed, owes no release or end of life, and is in the
+mode that executes its running frame's row. `CoveredRuns` says that at
+every machine of every execution each ready strand, read as an arrival at
+its frame's point from `arrivalRecords` (`readyArrivals`), is covered by
+the state derived for that point. Three statements, proved in
+[ReadyArrivalsProof.lean](../../../proof/Whitefoot/ReadyArrivalsProof.lean),
+say that this reading leaves no arrival out and adds none:
+`ArrivalReady`, each arrival is a ready strand of the machine it arrives
+in; `ReadySinceArrival`, each ready strand arrived at its frame at some
+step since which its record has not changed, a repeated arrival counting;
+and `ArrivalsCovered`, where `CoveredRuns` holds every arrival `arrivalsOf`
+reads is covered. The second rests on two facts of part L1's machine,
+proved by an instance of the step walk of its own,
+[OwnStep.lean](../../../proof/Whitefoot/ConcurrencyProof/OwnStep.lean):
+a strand's step leaves its record as it was or advances its count of steps
+and keeps it framed (`ownStep`), and the strands of a reached machine have
+distinct ids (`strandIds_nodup`, the first conjunct of the open
+`ReachableWellFormed`).
 
 ## Premises
 
@@ -190,9 +223,40 @@ take the same `leavesBlock` and `returnWith` as a return does.
   every interleaving; see `FirstCaseProgress` in the table below). That at
   least one execution of the file is `Fair` is proved
   (`firstCase_fair_exists`), so the statement does not hold for want of a
-  fair execution. Correcting
-  `Fair` to WAIT-2's promise is item #1180's, as
-  [PREDICTION.md](PREDICTION.md#divergences-found) records.
+  fair execution.
+  - Since #1180, `Fair` stays as it was, as weak fairness. The model states
+    the rest of WAIT-2's promise for a begun statement as `StarvationFree`
+    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    The promise is the two together, and a progress statement that needs it,
+    such as one under contention or a join that waits on a contended
+    statement, takes both as premises.
+    [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
+    proves, on the contention script whose rounds are atomic statements
+    alone, an execution that is `Fair`, meets the premise and is not
+    `StarvationFree` (`contention_fair_not_starvationFree`), and another that
+    is all three (`contention_served_fair_starvationFree`; commit
+    `362ef8710`, `proof` check of fast workflow run 49538933791).
+  - Every statement that names `Fair` needs weak fairness alone, and none
+    takes `StarvationFree`. Three take `Fair` as a premise:
+    `fair_ends_where_bounded` (`FairEnd.lean`), `walk_fair` (`Walk.lean`) and
+    `FirstCaseProgress` (`FirstCase.lean`), each over code whose every path
+    of steps is bounded. Four conclude that an execution is `Fair`:
+    `fair_of_reaches_final` and `fair_firstSteps` (`FairEnd.lean`),
+    `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
+    (`Fixtures/BoundContextSchedules.lean`).
+  - The runtime is trusted, without proof, to keep WAIT-2's progress line,
+    which promises progress only while every strand keeps reaching its
+    completion or a legal wait. `Fair` is required of every execution, so a
+    statement under `Fair` is backed by the runtime's promise only on
+    executions where that premise holds. It holds of every fair execution of
+    the first case (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
+    end as reached, since no strand steps after it
+    (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
+    return of the entry leaves the root's strand neither completed nor at a
+    wait (`returned_reachesWaits` and `returned_root_runs` in
+    `Fixtures/Starvation.lean`).
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
   [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
   from the execution, and `Env.unordered` carries that sentence. Both

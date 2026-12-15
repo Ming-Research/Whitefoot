@@ -25,6 +25,10 @@ The construct table's rows run on the draft model's machine, with operation valu
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
 
+### decision lean-model-states-starvation-freedom-apart-from-weak-fairness
+The Lean model keeps `Fair` as weak fairness and states `StarvationFree` apart, the conditional rest of WAIT-2's promise for begun statements; a theorem that needs the promise takes both.
+- rejected: an agent proposed correcting `Fair` to WAIT-2's whole promise; the owner rejected it, because conclusions that hold under wider schedules should stand on their own, and the rest should show that they depend on starvation freedom.
+
 ### decision lean-parts-read-unmodeled-chapters-through-an-interface
 The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
@@ -228,6 +232,10 @@ Part L4's overlap judgment overlaps places a resolution never forms: a referent 
 ### decision l4-apart-answers-speak-of-a-range-base
 Part L4's `.apart` answer means that the places two paths select do not overlap and that neither side's place covers the base of a range the other selects, an empty range's too.
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
+
+### decision lean-arrivals-are-read-in-one-pass-from-the-start
+Part L8's statements read an execution's arrivals from its start, keep entry stores and join edges in one pass by strand and activation, and place a referent root where its reference points.
+- rejected: an agent proposed keeping `arrivalsOf` and placing referent roots by a second reading proved equal to it; the architect rejected it for the owner, because `arrivalsOf` would keep the shared state's wrong place, and the second reading and a walk's equality lemma cost hundreds of lines.
 
 ### decision lean-model-forms-pages-and-segments-only-over-their-storage
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.

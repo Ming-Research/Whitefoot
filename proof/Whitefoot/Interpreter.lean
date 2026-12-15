@@ -697,15 +697,107 @@ def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
 -- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the strand that tries to step, is fair when each strand that can step
-at some turn either steps or stops being able to at some later turn. This is
-the progress premise: a strand that does not wait, or whose host outcome has
-been produced or whose joined strand has completed, eventually takes its next
-step, and a begun atomic statement whose object is free and whose guard is
-true eventually takes effect: its strand can then step (`atomicStep`). -/
+at some turn either steps or stops being able to at some later turn: weak
+fairness. A strand that does not wait, or whose host outcome has been
+produced or whose joined strand has completed, eventually takes its next
+step, and a begun atomic statement whose object stays free and whose guard
+stays true eventually takes effect: its strand can then step (`atomicStep`).
+
+Weak fairness admits starvation. A begun statement that can take effect only
+while no other strand holds its object may lose that ability before each of
+its turns and never take effect: the contention case of
+`Fixtures/Starvation.lean` has such an execution, which is fair
+(`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
+takes effect, and `StarvationFree` states that part of its promise.
+
+`Fair` is what the model requires of a schedule, and it requires it of every
+execution. The runtime is trusted to keep WAIT-2's promise, which the model
+does not prove, and WAIT-2 promises this progress only while every strand
+keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
+premise fails, as where a strand loops without waiting, `Fair` asks more than
+the specification promises. A statement that takes `Fair` as its premise
+therefore speaks of the runtime's executions where that premise holds, such
+as each fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`),
+among them every fair execution of the first case
+(`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
   (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepBy c env (ms n) s).isSome →
     ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepBy c env (ms k) s).isSome) ∨ (stepBy c env (ms k) s).isNone)
+
+/-- Whether a strand has completed or is at a legal wait: at a join, at a
+waiting host call or at an atomic statement it has begun, also one whose wait
+ends at once [WAIT-2]. A host call that does not wait puts the strand in no
+mode of its own (`applyControl`). -/
+def Strand.doneOrWaiting (st : Strand P) : Bool :=
+  st.completed ||
+    match st.mode with
+    | .run => false
+    | _ => true
+
+/-- WAIT-2's premise of progress, read of one execution: each strand, from
+each turn at which it exists, has completed or is at a legal wait at that turn
+or a later one, or by then the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3]. Once it has ended or met exhaustion no strand takes a further
+step, so none goes on without reaching its completion or a wait; and the
+return of the entry ends the execution without marking the root's strand
+completed (`applyControl`), so an execution that ends reaches its end, not
+the root's completion. It reads the execution's turns, not the strand's own
+steps, so a strand that the schedule never gives a turn while it runs fails
+it; that is `Fair`'s to exclude. -/
+def ReachesWaits (env : Env) (ms : Nat → Machine P) : Prop :=
+  ∀ n s st, (ms n).strand? s = some st →
+    ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+      ∀ st', (ms k).strand? s = some st' → st'.doneOrWaiting = true)
+
+/-- Strand `s` is at a begun atomic statement on `o` with the header `h`,
+which goes on at `next` once it takes effect; its guard has read any of its
+one-word cells' values so far. -/
+def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : P) : Prop :=
+  ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
+
+/-- The value at `m` of the guard of a statement on `o` with the header `h`:
+its test on the object's state and on the values the one-word cells it reads
+hold then [SHARE-3]; false where such a cell holds no value or the test is
+not defined. A header with no guard has the test that is true. -/
+def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
+  match h.words.mapM m.store.get? with
+  | some vs =>
+    match evalTest [o] (h.test vs) m.store [] with
+    | .ok (b, _) => b
+    | .error _ => false
+  | none => false
+
+-- spec WAIT-2 595bf723476d9bff
+/-- An unbounded execution `ms` is free of starvation when, while every
+strand keeps reaching its completion or a legal wait (`ReachesWaits`), each
+atomic statement that has begun, and that has no guard or whose guard is true
+in its object's state and in the one-word cells it reads at every turn from
+some turn on, takes effect: at some later turn its strand is no longer at that
+statement, unless the execution has ended [EXEC-8] or met exhaustion
+[SCOPE-3] by then.
+
+Unlike `Fair`, it is conditional: of an execution in which some strand stops
+reaching its completion or a legal wait it asks nothing, as WAIT-2 promises
+nothing there. WAIT-2's promise for a begun statement is `Fair` and
+`StarvationFree` together. Alone, `StarvationFree` holds of an execution
+that never gives a running strand a turn, since that strand fails the
+premise, so a statement about progress under contention takes both as its
+premises; `StarvationFree` is the part of the promise that `Fair` lacks. Like
+`Fair` it is what the model requires of a schedule, and the runtime keeping
+WAIT-2's promise is a responsibility of the trusted base that the model does
+not prove. A statement takes it as a premise only where it needs it: one that
+holds under weak fairness alone, such as each statement over `Fair` of code
+whose every path of steps is bounded, does not take it. The contention case
+of `Fixtures/Starvation.lean` has a fair execution that is not free of
+starvation and another that is
+(`contention_served_fair_starvationFree`). -/
+def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
+  ReachesWaits env ms →
+    ∀ n s o h next, AtStatement (ms n) s o h next →
+      (∃ j, ∀ k, j ≤ k → guardNow (ms k) o h = true) →
+      ∃ k, n ≤ k ∧ ((ms k).ended.isSome ∨ (ms k).exhausted env = true ∨
+        ¬ AtStatement (ms k) s o h next)
 
 /-- How a run of the interpreter ends. -/
 inductive Outcome (P : Type) where
