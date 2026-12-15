@@ -343,7 +343,9 @@ statement's state and a write through its binding, an object's creation and
 share, a starting call and its join, a declared call's result, and a root's
 scope end; its guards first held in the `proof` check of fast workflow run
 49542656621 (commit `182b1eb99`). There the kernel also evaluates a state of
-the started context's code (`decide +kernel`).
+the started context's code (`decide +kernel`): its elaboration and kernel
+check took 366 ms (a probe on commit `7d9cc50ca`, fast workflow run
+49545409170, removed by the commit after it).
 
 ### A fault the runs catch
 
