@@ -1,13 +1,13 @@
 //! The permission ledgers of the Lean model's first case of automatic
-//! overlap and of its two controls.
+//! overlap, of its two controls and of its variant whose first call never
+//! returns.
 //!
-//! The Lean model (`proof/Whitefoot/OverlapCase.lean`) states that its own
-//! judgment permits exactly the pair of calls of
-//! `par1-pos-two-calls-write-two-bindings.wf` and neither control's pair.
-//! These tests pin what this compiler's judgment says of the same three
-//! programs, line by line, so that a change to either judgment that makes
-//! them part is seen here. The controls' sources are written once more, as
-//! Lean literals, in `proof/Whitefoot/OverlapCase.lean`.
+//! The Lean judgment in `proof/Whitefoot/OverlapCase.lean` permits the pair
+//! of calls of `par1-pos-two-calls-write-two-bindings.wf` and denies both
+//! controls' pairs. It also permits the variant's pair, as proved in
+//! `proof/Whitefoot/OverlapStall.lean`. These tests pin the compiler's
+//! whole ledger for the same four programs, including the decisions
+//! about adjacent declarations.
 
 use super::ledger_of;
 
@@ -56,6 +56,33 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
+/// The first call loops writing through its reference. These lines match
+/// `overlapStallLines` in `proof/Whitefoot/OverlapStall.lean`. A `return`
+/// after the loop would be unreachable because it has no `break` [FN-1].
+const STALL: &[u8] = b"fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {
+  loop {
+    set slot^ = value;
+  }
+}
+
+fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
+  set slot^ = value;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = 0_u64;
+  let right = 0_u64;
+  spin(slot: &left, value: 3_u64);
+  store(slot: &right, value: 5_u64);
+  let sum = left +wrap right;
+  if sum == 8_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+";
+
 /// The pair of calls is permitted and forms a run of its own; the two
 /// `let` statements form a run, the second of them may overlap the first
 /// call, and the second call may not overlap the sum that reads `right`.
@@ -70,6 +97,25 @@ fn the_first_overlap_case_permits_its_pair_of_calls() {
             "PAR permitted   case.wf:9  pair(store, store)  eligible".to_owned(),
             "PAR chain       case.wf:9  run(store, store)  2 members through line 10".to_owned(),
             "PAR denied      case.wf:10  pair(store, a let statement)  condition 1: \
+                 the write of s1 overlaps the operand read of s2 at &right vs let sum = left +wrap right;"
+                .to_owned(),
+        ]
+    );
+}
+
+/// PAR-1 reads each call's effect row. The variant must compile and retain
+/// permission for the pair even though `spin` never returns.
+#[test]
+fn the_first_overlap_case_variant_whose_first_call_never_returns_is_permitted() {
+    assert_eq!(
+        ledger_of("stall.wf", STALL),
+        vec![
+            "PAR chain       stall.wf:13  run(a let statement, a let statement)  2 members through line 14"
+                .to_owned(),
+            "PAR permitted   stall.wf:14  pair(a let statement, spin)  eligible".to_owned(),
+            "PAR permitted   stall.wf:15  pair(spin, store)  eligible".to_owned(),
+            "PAR chain       stall.wf:15  run(spin, store)  2 members through line 16".to_owned(),
+            "PAR denied      stall.wf:16  pair(store, a let statement)  condition 1: \
                  the write of s1 overlaps the operand read of s2 at &right vs let sum = left +wrap right;"
                 .to_owned(),
         ]

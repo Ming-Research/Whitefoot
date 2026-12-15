@@ -21,6 +21,7 @@ import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
+import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
