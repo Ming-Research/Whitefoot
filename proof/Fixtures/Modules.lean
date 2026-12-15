@@ -1092,6 +1092,10 @@ def direct := bundle [body (callW target site)]
 #guard unitModulesOf (boundUnit direct) == expected
 #guard unitModulesOf (boundUnit (direct.typed fixtureParams l3Fixture)) == expected
 
+-- The same target supplied as a record use also selects x.
+#guard unitModulesOf (boundUnit { direct with records := direct.records.map fun (f, r) =>
+  (f, if f == stdBundleFile then { r with uses := [{ kind := .path .callable target, site }] } else r) }) == expected
+
 -- The function occurs only as an argument, or only in a binding.
 def actual := bundle [body (callW (here "apply") site [] [[.fnArg target 0]])]
 #guard unitModulesOf (boundUnit actual) == expected
@@ -1113,9 +1117,12 @@ def collision := bundle [body (callW target site)] true
 #guard (mod3 collision x).map (·.rule) == ["MOD-3"]
 #guard unitModulesOf (boundUnit collision) == expected
 #guard unitModulesOf (boundUnit (collision.typed fixtureParams l3Fixture)) == expected
-#guard unitModulesOf (boundUnit (bundle [
-  .aliasItem { name := "child", upper := false, path := target, site }] true)) ==
-  [⟨[], []⟩, ⟨stdDir, ["x", "f"]⟩]
+def childAlias : AliasView := { name := "child", upper := false, path := target, site }
+def aliasOnly := bundle [.aliasItem childAlias] true
+#guard match aliasTarget aliasOnly ⟨[], []⟩ stdBundleFile childAlias with
+  | .target (.module m) => m == ⟨stdDir, ["x", "f"]⟩
+  | _ => false
+#guard unitModulesOf (boundUnit aliasOnly) == [⟨[], []⟩, ⟨stdDir, ["x", "f"]⟩]
 
 -- A module alias can be followed by more module components.
 def throughAlias : Program :=
@@ -1129,6 +1136,25 @@ def throughAlias : Program :=
 #guard resolveFn fixtureParams throughAlias ⟨[], []⟩ stdBundleFile ⟨.ident "lib", ["y", "g"]⟩ ==
   some (.decl ⟨stdDir, ["x", "y"]⟩ "g")
 #guard unitModulesOf (boundUnit throughAlias) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
+
+-- The record view admits the same spelling in different domains.
+-- Resolve binding entries in the record of the binding, whose alias
+-- here selects x, even when a different declaration comes first.
+def bindingScope : NameScope :=
+  let first : FileId := ([], "first.wf")
+  let other := fnView "Chosen" {} [] ⟨first, 0, 10⟩
+  let a : AliasView := { name := "run_x", upper := false, path := target, site }
+  let b := { chosen with entries := [{ member := "run", fn := here "run_x", site }] }
+  let p := bundle [.aliasItem a, .decl b]
+  let p' := { p with main := .bundle [first, stdBundleFile],
+              records := (first, { items := [.decl other] }) :: p.records }
+  NameScope.of fixtureParams l3Fixture p' ⟨[], []⟩ first other
+
+#guard (type6Inventory fixtureParams l3Fixture bindingScope.p bindingScope.m).isEmpty
+#guard match groupTarget bindingScope none site (here "Chosen") with
+  | some (.binding r b) =>
+    ((scopeOf bindingScope r b).map (·.f)) == some stdBundleFile
+  | _ => false
 
 end BundleSelection
 
