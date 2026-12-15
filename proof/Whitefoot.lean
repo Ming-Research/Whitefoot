@@ -111,6 +111,7 @@ import Whitefoot.Confluence
 import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
+import Whitefoot.Walk
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -320,12 +321,15 @@ statement, stated first of one program, `tests/programs/bound_context_block_end.
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
 that program in `FirstCaseProbe.lean`, the proof of its two schedules in
-`FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`, and
+`FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`,
 `FairEnd.lean`'s facts of where a fair execution ends, which its progress
-reads in `FirstCaseProgress.lean`; and two variants of that program whose
-started context divides by the shared state, with and without its atomic
-statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
-`FirstCaseDivisionStuck.lean`.
+reads in `FirstCaseProgress.lean`, and the walk of every interleaving in
+`Walk.lean`, which, when the kernel finds it true, proves its tests of every
+execution under its environment, and, with every order open and `envFree`
+among its tests, under every environment; and two variants of that program
+whose started context divides by the shared state, with and without its
+atomic statement's guard (`FirstCaseDivision.lean`), whose schedules are
+proved in `FirstCaseDivisionStuck.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
