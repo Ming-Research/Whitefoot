@@ -2300,9 +2300,10 @@ case two suffixes judged disjoint selected the same slot.
 The fixture keeps the actual selections and disjoint answers and checks
 the failed premise in each case. In L3, `extent_ordered` follows by
 removing one length from the common list and shifting both extents by that
-length. `checkedExtent_ordered` gives the new clause for `rowCells` and
-`actualCells` in `TypeProof/Subscripts.lean`. Their full lawfulness
-statements belong to L3.
+length. In `TypeProof/Cells.lean`, `checkedExtent_ordered` gives the new
+clause for `rowCells` and `actualCells`. The row proof from item 1069
+discharges it with the same length reader and retains its two premises,
+`SlotMapInjective` and `ExtentBounds`. Their composition belongs to L3.
 
 At a loop head, `TargetIdentities.reads_renewed` gets the well-formedness
 of a newly captured range from `heldWellFormed` in the frame before the
