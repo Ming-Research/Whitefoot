@@ -269,7 +269,7 @@ This review was written 1 h 42 min after the three items started, at
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
 | The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
-| The first case's script has no stuck strand under any environment | proved (`blockEnd_safe`, `Fixtures/Walk.lean`, by the same `walk_safe`, same run) |
+| The first case's script, under every environment: no stuck strand, every end with status 0 after the state held 1 and then 2, and an end reachable from every machine | proved (`blockEnd_safe`, `Fixtures/Walk.lean`, by the same `walk_safe`) |
 
 The machine had every construct the file needs; no step was missing. The
 fixture guards failed on commit `b58f5f423` of this item's branch, which
@@ -301,9 +301,9 @@ model's own judgment derives. A fixture guard checks both.
   carries the result to every environment. It holds of any code and chains
   five theorems of `Walk.lean` (item #1194): `walk_unordered_envFree`,
   `walk_reaches`, `stepStrand_envFree`, `walk_final` and `walk_ends`.
-- **The same interface on two programs.** `walk_safe` was applied first to
-  the first case's script (`blockEnd_safe`) and then to the guarded
-  variant. This is the check that the batch rule of 12-15 asks for: the walk
+- **The same interface on two programs.** `walk_safe` was applied whole,
+  all three of its conclusions, first to the first case's script
+  (`blockEnd_safe`) and then to the guarded variant. This is the check that the batch rule of 12-15 asks for: the walk
   and its theorems are used on the first case first, then through the same
   interface on another program.
 - **Controls.** The same walk run on the unguarded variant is false with its
