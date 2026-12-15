@@ -138,13 +138,76 @@ partial def tally (c : SiteCode) (env : Env) (m : Machine SourcePt) (depth : Nat
 -- With the site taken, the interpreter's run ends with status 0.
 #guard (code?.map fun c => endsZero (Kernel.run c taken 4000)) == some true
 
+/-! ## The kernel's walk, over a literal tree -/
+
+/-- The candidate's derivation tree, as a literal. -/
+def probeItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes lines))
+
+def probeTree : Tree := .node "program" (CTree.toTreeList probeItems)
+
+/-- The candidate's code without a site: its statements in order. -/
+def plainCode : SourceCodeK := { source := readSource probeTree, params := firstCaseParams }
+
+/-- The candidate's code with its two calls one site. -/
+def siteCode : SiteCode := { base := plainCode, fn := "main", first := [2], count := 2 }
+
+/-- Whether two stores hold the same value at every root. -/
+def sameStoreB (s t : Store) : Bool :=
+  (s.roots.all fun x => decide (t.root? x.1 = some x.2)) &&
+    (t.roots.all fun x => decide (s.root? x.1 = some x.2))
+
+/-- The machine the code without a site ends at. -/
+def plainEnd : Option (Machine SourcePt) :=
+  match runFrom plainCode ({} : Env) 40 (Machine.start plainCode) with
+  | .ended _ m => some m
+  | _ => none
+
+/-- A final machine shows what the code without a site ends with: status 0,
+the same store, the same end, the same history, and no race. -/
+def likePlain (_ : Unit) (m : Machine SourcePt) : Bool :=
+  decide (m.ended = some (.owned (exitStatusValue 0))) && !racesE m.trace.toList &&
+    match plainEnd with
+    | some m₀ =>
+      sameStoreB m.store m₀.store && decide (m.ended = m₀.ended) &&
+        decide ((history m.trace).map Event.proj = (history m₀.trace).map Event.proj)
+    | none => false
+
+/-- A machine's history is one the code without a site shows: nothing before
+the end, and the end's alone after it. -/
+def historyLikePlain (m : Machine SourcePt) : Bool :=
+  match plainEnd with
+  | some m₀ =>
+    if m.ended.isSome then decide ((history m.trace).map Event.proj = (history m₀.trace).map Event.proj)
+    else (history m.trace).isEmpty
+  | none => false
+
+theorem probe_walk_taken :
+    walk siteCode taken.unordered
+      (fun m => noneStuck siteCode taken.unordered m && historyLikePlain m) (fun (a : Unit) _ => a)
+      likePlain 20 () (Machine.start siteCode) = true := by
+  decide +kernel
+
+theorem probe_walk_inOrder :
+    walk siteCode ({} : Env).unordered
+      (fun m => noneStuck siteCode ({} : Env).unordered m && historyLikePlain m) (fun (a : Unit) _ => a)
+      likePlain 20 () (Machine.start siteCode) = true := by
+  decide +kernel
+
+-- Some machine of the taken choice holds 5 in `right` while `left` still
+-- holds 0: a store no machine of the choice that overlaps nothing holds.
+def rightFirst (m : Machine SourcePt) : Bool :=
+  decide (m.store.get? ⟨.binding ([], 0) (binderName "left" [0]), []⟩ = some (.owned (.int 64 false 0))) &&
+    decide (m.store.get? ⟨.binding ([], 0) (binderName "right" [1]), []⟩ = some (.owned (.int 64 false 5)))
+
+partial def anyMachine (c : SiteCode) (env : Env) (p : Machine SourcePt → Bool) (m : Machine SourcePt) : Bool :=
+  p m || (nextMachines c env m).any (anyMachine c env p)
+
+#guard anyMachine siteCode taken rightFirst (Machine.start siteCode)
+#guard !anyMachine siteCode {} rightFirst (Machine.start siteCode)
+
 -- The numbers, reported as this command's error.
 #eval (do
-  match code? with
-  | none => throw (IO.userError "par probe: the text derives no tree")
-  | some c =>
-    let a := tally c {} (Machine.start c) 0 {}
-    let b := tally c taken (Machine.start c) 0 {}
-    throw (IO.userError s!"par probe: in order {reprStr a}; taken {reprStr b}") : IO Unit)
+  let b := tally siteCode taken (Machine.start siteCode) 0 {}
+  throw (IO.userError s!"taken s={b.stuck} b={b.badFinals} f={b.finals} m={b.machines} l={b.longest}") : IO Unit)
 
 end ParProbe
