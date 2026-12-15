@@ -55,13 +55,16 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
 example (pr : Params) (l3 : Kernel.L3Params) (p : Program) (h : argumentsPass pr l3 p = true) :
     Kernel.L3.ArgumentsPass pr l3 p := by
   intro m hm
-  obtain ⟨checks, decls⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp h m hm)
-  obtain ⟨inv, cycles⟩ := Bool.and_eq_true.mp checks
-  refine ⟨List.isEmpty_iff.mp inv, List.isEmpty_iff.mp cycles, ?_⟩
+  have checks := List.all_eq_true.mp h m hm
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at checks
+  obtain ⟨⟨inv, cycles⟩, decls⟩ := checks
+  refine ⟨inv, cycles, ?_⟩
   intro f d hd
-  obtain ⟨names, faults⟩ := Bool.and_eq_true.mp (List.all_eq_true.mp decls (f, d) hd)
+  have checked := List.all_eq_true.mp decls (f, d) hd
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at checked
+  obtain ⟨names, faults⟩ := checked
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
-  exact ⟨init, args, List.isEmpty_iff.mp faults⟩
+  exact ⟨init, args, faults⟩
 
 /-- The const slots of the declaration `name`, each read in its own scope. -/
 def slotsOf (pr : Params) (l3 : Kernel.L3Params) (p : Program) (name : String) : List Kernel.ConstSlot :=
@@ -195,7 +198,7 @@ def namedBinder : Program :=
 #guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
   let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
   d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with
-    | some (none, [.name slots 2, .prim "u8", .name q 1, t], site) =>
+    | some (none, [WTok.name slots 2, WTok.prim "u8", WTok.name q 1, t], site) =>
       slots == here "Slots" && match Kernel.groupTarget sc none site q with
         | some (.iface r _) =>
           (Kernel.introductionOf sc r [[t]]).any fun (gi, g) =>
