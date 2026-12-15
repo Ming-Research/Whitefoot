@@ -71,6 +71,14 @@ def tallyId : Kernel.DeclId := .program vectorMod "Tally"
 def hasTally (p : Program) : Bool :=
   ((Inventory.ofProgram fixtureParams l3Fixture p).find? tallyId).isSome
 
+def inventoryNamesTally (p : Program) : Bool :=
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  (inv.find? (.program bundleModule "Holder")).any fun d =>
+    d.allFields.any fun f => (f.ty.namedIn.map Prod.fst).contains tallyId
+
+#guard inventoryNamesTally (touching false)
+#guard inventoryNamesTally (touching true)
+
 -- (a) With the bound unit read from the calls the body writes, the program
 -- and its typed program select the same modules, and the inventory holds
 -- `Tally` (trial repair).
@@ -103,6 +111,7 @@ def fieldOnly : Program :=
 #guard !((fieldOnly.typed fixtureParams l3Fixture).unitModules.contains vectorMod)
 #guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
 #guard !hasTally fieldOnly
+#guard inventoryNamesTally fieldOnly
 
 -- An accepted conformance probe whose view lists no use now selects the
 -- same modules before typing and after.
@@ -206,7 +215,7 @@ def extraProgram : Program :=
   let sc := NameScope.of fixtureParams l3Fixture extraProgram bundleModule mvFile extraConstructor
   let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture extraProgram)
   match sc.d.initializerCalls with
-  | [c] => (Id.run ((resolveCallee cx none c).run {})).1.isNone
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
 
 -- The arity conjunct of ExpandedArguments quantifies over all inventories
