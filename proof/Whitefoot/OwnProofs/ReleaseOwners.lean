@@ -2041,9 +2041,16 @@ private theorem valid_start (R : Realized C P Ty) : Valid R (Machine.start R.cod
   · simp [Machine.start]
   · simp
   · simp [SafeDest]
-  · simp [Machine.start, Store.root?]
-  · simp [Entries, Machine.start, Store.root?]
-  · simp [Ready, Machine.start, Store.root?]
+  · intro a x h
+    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
+  · intro g _ fn j b _ _
+    unfold Entries
+    intro x h hx
+    rw [Machine.start_root?_none (fun _ e => by cases e)] at hx
+    cases hx
+  · unfold Ready
+    intro a i h
+    exact absurd (Machine.start_root?_none (fun _ e => by cases e)) h
 
 private theorem valid_reached (wf : ReachableWellFormed) (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m) : Valid R m := by

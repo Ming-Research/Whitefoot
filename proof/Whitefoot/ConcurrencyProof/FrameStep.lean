@@ -319,6 +319,15 @@ theorem strand?_setStrand_other (m : Machine P) {st : Strand P} {t : StrandId} (
   rw [mapped]
   cases m.strands.find? (·.id == t) <;> simp [ne]
 
+/-- The record a machine has for a strand, once set, is the one set. -/
+theorem strand?_setStrand_self (m : Machine P) {st y : Strand P} {t : StrandId} (ht : st.id = t)
+    (hy : m.strand? t = some y) : (m.setStrand st).strand? t = some st := by
+  subst ht
+  have hy' : m.strands.find? (·.id == st.id) = some y := hy
+  show (m.strands.map fun x => if x.id == st.id then st else x).find? (·.id == st.id) = some st
+  rw [mapped, hy']
+  simp
+
 theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
     y = st ∨ y ∈ m.strands := by
   obtain ⟨z, hz, e⟩ := List.mem_map.mp h
@@ -1317,7 +1326,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
 
 theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid _ hfr
+    intro a n x st p es h hs ok hid _ hfr _
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -1336,7 +1345,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         cases ok
         exact (h.life hr).set hs hid (.of_eq hfr)
   row := fun h ok => h.row ok
-  set := fun h hs hid _ fr => h.set hs hid fr
+  set := fun h hs hid _ fr _ _ => h.set hs hid fr
   emit := fun h _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
@@ -1348,9 +1357,9 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
   create := fun h ok => h.create ok
   share := fun h ok => h.share ok
-  close := fun h ok hs hid _ fr => (h.close ok).set hs hid fr
+  close := fun h ok hs hid _ fr _ => (h.close ok).set hs hid fr
   begin := fun h ok => h.begin ok
-  complete := fun h ok hs hid _ fr => (Rel.complete h ok).set hs hid fr
+  complete := fun h ok hs hid _ fr _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok => Rel.reduceAll h ok
   results := fun h ok => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
@@ -1359,7 +1368,8 @@ theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine
   record := rfl
   bound := by
     intro act name h
-    simp [Machine.start, Store.root?] at h
+    rw [Machine.start_root?_none (fun _ e => by cases e)] at h
+    simp at h
   acts := by
     intro act hact
     simp [Machine.start] at hact

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # Part L4, block G, part 3. Occupied slots [WIN-1]

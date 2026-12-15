@@ -199,7 +199,7 @@ RowHeldWellFormed L4 open
 RowEntryHolder L4 open
 RowLastBinding L4 open
 
-# #922 OwnProofs/RowInvalidation.lean, block D, part 5
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b; #1140 (part 5c) proves the premise it takes
 RowInvalidationSound L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
@@ -518,3 +518,9 @@ RelayWaitingChildMet L14 proved relayWaitingChildMet
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
 GuardedDivisionSafe L14 proved guardedDivisionSafe
+
+# #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
+# execute a row next, proved in ReadyArrivalsProof.lean
+ArrivalReady L8 proved arrival_ready
+ReadySinceArrival L8 proved ready_since_arrival
+ArrivalsCovered L8 proved covered_arrivals

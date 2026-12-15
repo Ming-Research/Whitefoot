@@ -24,7 +24,11 @@ waiting, and the scan of the kernel's join theorem finds its join there; the
 arrivals `arrivalsOf` reads are the points each context passes
 through, as the construct table's rows give them, with the entry store, the
 edge each join took and the place of each root read by hand from the
-machines; and the code that reads each position off the tree has the rows of
+machines; the execution as `Execution` lists it, newest first, read from its
+start, has those arrivals, every point of them a ready strand's, and a
+ready strand at a machine where it does not arrive, and a root that stands
+for what the atomic statement's binder refers to is placed at the object's
+state; and the code that reads each position off the tree has the rows of
 the runner's memo-backed code. Three more programs show joins WAIT-3 places
 elsewhere: two bound starting calls joined at the statement that names both;
 a starting call in a value initializer's arm joined before the arm's
@@ -194,10 +198,11 @@ def headerPreds (order : List SourcePt) (p : SourcePt) : List SourcePt :=
 update. -/
 def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
 
-/-- What `arrivalsOf` reads of the first case's execution, under the
-fragment's state setting, whose history is `Unit`. -/
+/-- What `arrivalsOf` reads of the first case's execution, its machines from
+the start, under the fragment's state setting, whose history is `Unit`, with
+no root standing for a reference's referent. -/
 def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds firstMachines
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => none) firstMachines
 
 /-- Whether two stores hold the same roots and activations. -/
 def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
@@ -222,6 +227,70 @@ def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
       child.any (fun (_, a) => !sameStore a.store a.entry) &&
       child.all fun (_, a) => a.place "cell" == some (Place.binding ([0], 0) "cell")
   | none => false
+
+/-- The first case's machines as `Execution` lists them, newest first. -/
+def newest : List (Machine SourcePt) := firstMachines.reverse
+
+/-- What `arrivalsOf` reads of the execution as `Execution` lists it, read
+from its start, under `referent`. -/
+def orderedArrivals (referent : String → Option String) :
+    List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) referent
+    (fromStart newest)
+
+/-- What `readyArrivals` reads of the execution as `Execution` lists it, read
+from its start: each ready strand of each machine. -/
+def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
+  readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
+    (fun _ => none) (fromStart newest)
+
+-- Read from its start, the execution as `Execution` lists it has the
+-- arrivals of both contexts, the root context's entry first; the header
+-- took the edge from the preheader, then the one from the update; and each
+-- root-context arrival has the start's store as its entry, each
+-- started-context arrival the store where that context first exists, both
+-- read from the machines in their run order apart from `arrivalsOf`.
+#guard (orderedArrivals fun _ => none).length == mainPoints.length + childPoints.length &&
+  (orderedArrivals fun _ => none).head?.map (·.1) == some (sp "main" [0])
+#guard ((orderedArrivals fun _ => none).filter (·.1 == sp "main" [1] 2)).map (·.2.took "header") ==
+  [some 0, some 1]
+#guard match firstMachines.head?, firstMachines.find? (fun m => (m.strand? [0]).isSome) with
+  | some start, some m0 =>
+    (orderedArrivals fun _ => none).all fun (p, a) =>
+      if p.fn == "main" then sameStore a.entry start.store else sameStore a.entry m0.store
+  | _, _ => false
+
+-- Each point either context arrives at is a ready strand's point at some
+-- machine; and the started context is ready at more machines than it
+-- arrives at, one of them a machine whose step was the root context's: the
+-- reading is machine by machine.
+#guard (mainPoints ++ childPoints).all fun p => orderedReady.any (·.1 == p)
+#guard (orderedReady.filter (·.1.fn == "wait_until_set")).length > childPoints.length &&
+  ((fromStart newest).zip (fromStart newest).tail).any fun (m, m') =>
+    (m'.strand? []).map (·.steps) != (m.strand? []).map (·.steps) && (readyOf m').any (·.1 == [0])
+
+/-- The state root of the started context's atomic statement, named `state`
+here, stands for what the statement's binder `value` refers to: the binding
+the statement's row writes its reference to. -/
+def stateReferent (r : String) : Option String :=
+  if r == "state" then some (binderName "value" [0, 0]) else none
+
+/-- Where the arrival at the started context's block entry places the root
+`state` under `referent`, and what its store holds there. -/
+def blockEntryState (referent : String → Option String) : Option (Place × Option Held) :=
+  ((orderedArrivals referent).find? (·.1 == sp "wait_until_set" [0, 0, 0])).bind fun (_, a) =>
+    (a.place "state").map fun q => (q, a.store.get? q)
+
+-- At the started context's block entry, the state root is where the
+-- statement's binder refers to, the state of the object the statement
+-- names, which holds the 1 the root context wrote; read as the binding of
+-- its name, as a root no reference stands for is, it holds nothing.
+#guard match firstMachines.findSome? (atAtomic · [0]) with
+  | some o =>
+    blockEntryState stateReferent ==
+      some (({ root := .state o, path := [] } : Place), some (Held.owned (.int 64 false 1)))
+  | none => false
+#guard blockEntryState (fun _ => none) == some (Place.binding ([0], 0) "state", (none : Option Held))
 
 /-- The control a row ends with, by its constructor, and the point it goes
 to. -/
