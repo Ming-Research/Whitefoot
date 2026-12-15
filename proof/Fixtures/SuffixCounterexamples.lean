@@ -350,4 +350,23 @@ in a store quantified over by the statement. -/
 #guard partIndex (holdsIn tcA { roots := [(.binding act0 "", .owned oneWindow)] })
   ⟨.binding "", []⟩ .next 0 == .separates
 
+/-! ## Prefix boundaries below a captured range
+
+Re-slicing and indexing still select the original slot. A field of that
+slot is deeper. An empty subrange keeps its base even when the judgment
+separates it from the index. -/
+
+def reslicedIndex : List (StepR Nat) := [.range 0 0 1, .index 0 0]
+
+def emptySlice : List (StepR Nat) := [.range 0 0 0]
+
+#guard (stepsFrom tcA id storeA singleSlot reslicedIndex).map Sel.places == some [slotA]
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid reslicedIndex) (.cover anchor0 tid [])
+#guard !mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid reslicedIndex)
+#guard mayProperPrefix tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid (sA ++ [.field 0]))
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid (sA ++ [.field 0])) (.cover anchor0 tid [])
+#guard (stepsFrom tcA id storeA singleSlot emptySlice).map Sel.places == some []
+#guard (stepsFrom tcA id storeA singleSlot emptySlice).bind Sel.base? == some baseA
+#guard !mayPrefixOrSelf tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid emptySlice)
+
 end SuffixCounter
