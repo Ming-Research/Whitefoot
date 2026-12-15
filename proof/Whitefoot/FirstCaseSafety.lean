@@ -27,7 +27,7 @@ namespace Kernel
 
 theorem firstCaseEnds : FirstCaseEnds := by
   intro env m hr hf
-  obtain ⟨_, hleaf, _⟩ := walk_safe firstCase_walk checked_parts env
+  obtain ⟨_, hleaf, _⟩ := walk_safe firstCase_walk firstCaseNode_parts env
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr
   obtain ⟨hend, hlife, _⟩ := firstCaseEndsWell_safety (hleaf w m hp hf)
   exact ⟨hend, hlife⟩
@@ -41,7 +41,7 @@ theorem firstCaseNoStall : FirstCaseNoStall := by
 
 theorem firstCaseSafe : FirstCaseSafe := by
   intro env m hr
-  obtain ⟨hstuck, hleaf, hends⟩ := walk_safe firstCase_walk checked_parts env
+  obtain ⟨hstuck, hleaf, hends⟩ := walk_safe firstCase_walk firstCaseNode_parts env
   refine ⟨hstuck m hr, ?_⟩
   intro hrace
   obtain ⟨n, hmn, hfn⟩ := hends m hr
