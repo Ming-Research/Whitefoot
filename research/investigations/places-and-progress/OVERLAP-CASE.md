@@ -148,6 +148,31 @@ theorems.
    environments which choose alike at the sites a walk reaches give the same
    walk, and one walk for each choice.
 
+## Where a member gets a reference argument (#1231)
+
+The first finding separates the order of argument evaluation from the
+permission to overlap. Moving evaluation into a member raises a second
+question. Can the member forward a reference it reads without acquiring
+the target at launch? In
+[`OverlapArguments.lean`](../../../proof/Fixtures/OverlapArguments.lean)
+both calls pass `p`, which holds a reference to `x`. In the second program
+`p` is a parameter of a different activation from the one that owns `x`.
+There is no name for `x` in the activation that reaches the site.
+
+Compare the plain source, the site's two choices and a member given
+only the place of `p`. Check that the judgment derives each site, both
+callees receive the original target, each member makes its own read of
+the correct binding, and both the actual and the isolated rows have
+local sources. The plain source makes both reads in the root context.
+
+Test whether the source of a passed reference can be the whole binding
+read by the row. Require the exact value in the pre-row store and a plain
+read of a binding the frame may name. Reject this approach if it admits
+an unrelated target, a missing or nonlocal read, or a value supplied by
+the row's own write. It must also derive the existing origin guarantee
+for every selected place from the pre-row invariant, including every
+element and the base of a range.
+
 ## The variant whose first member never returns
 
 ```
