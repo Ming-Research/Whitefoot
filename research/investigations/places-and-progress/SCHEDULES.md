@@ -1,6 +1,6 @@
 # Schedules of the first concurrent program on the interpreter
 
-[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Open obligations](PROGRESS.md)
+[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Open obligations](PROGRESS.md) · [Prediction](PREDICTION.md)
 
 This record runs the draft's machine
 ([`Interpreter.lean`](../../../proof/Whitefoot/Interpreter.lean)) on
@@ -185,5 +185,9 @@ nor the draft.
   - safety, completion and progress of the source program for every
     execution derived from its source rather than from a transcribed script;
   - `InputsDetermineContexts`;
-  - a proof that the contention execution is `Fair`;
-  - the readings in findings 2 and 3.
+  - a proof that the contention execution is `Fair`.
+
+  The readings of findings 2 and 3 are settled since: the draft's EXEC-7 now
+  admits as inputs only orders that an execution follows, and its WAIT-2
+  counts each wait a strand begins, also one that ends at once, as reaching
+  a legal wait ([the independent prediction](PREDICTION.md#the-drafts-added-sentences-and-their-examples)).
