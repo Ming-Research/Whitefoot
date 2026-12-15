@@ -802,7 +802,8 @@ structure RowAccess (d : RowContext C P Ty) where
 inside the event after `pre`, at the offset given by `left`. The access is at
 a place a location of that static access selects (`accessMatches`), and at
 its written place as the step resolves it after the records before it
-(`accessHeld`) [REF-1]. -/
+(`accessHeld`), both in the store before the access, a reference parameter's
+root in the store on entry [REF-1, EXEC-5]. -/
 def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
   let c := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
@@ -810,8 +811,8 @@ def RowAccess.Matched {d : RowContext C P Ty} (x : RowAccess d) : Prop :=
     d.node.evs = pre ++ e :: post ∧
     evAccesses c (pre.foldl (fun s ev => (evStep c s ev).1) d.input) pre.length e = left ++ sa :: right ∧
     (RowEvent.accesses x.prior).length = (nodeAccesses c d.input pre).length + left.length ∧
-    accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.f.act d.ctl.pendingDest x.access sa = true ∧
-    accessHeld c (d.R.val d.m d.f) d.m.store d.f.act x.prior x.access sa = true
+    accessMatches d.R.tc (d.R.val d.m d.f) d.m.store x.before d.f.act d.ctl.pendingDest x.access sa = true ∧
+    accessHeld c (d.R.val d.m d.f) d.m.store x.before d.f.act x.prior x.access sa = true
 
 /-- A binding in the records of one access, or in a suffix. -/
 def BindsRoot (r : Root) (es : List RowEvent) : Prop :=

@@ -4596,10 +4596,10 @@ def updateAccessChecks : Option (List Bool × List Bool) := do
   guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
     a.place != b.place && ctl.pendingDest == some a.place)
   let check := fun (x y : Bool) (dest : Option Place) =>
-    accessesMatch cells (valOf [] f.act) m.store f.act dest
+    accessesMatch cells (valOf [] f.act) m.store (stepStoreBefore updateRuns.low m) f.act dest
       [{ a with updateTarget := x }, { b with updateTarget := y }] expected
-  let ordinary := fun (mark : Bool) =>
-    accessMatches cells (valOf [] f.act) m.store f.act (some b.place) { b with updateTarget := mark } second
+  let ordinary := fun (mark : Bool) => (stepStoreBefore updateRuns.low m 1).any fun now =>
+    accessMatches cells (valOf [] f.act) m.store now f.act (some b.place) { b with updateTarget := mark } second
   return ([check true false ctl.pendingDest, check false false ctl.pendingDest,
     check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)],
     [ordinary false, ordinary true])
@@ -5100,7 +5100,8 @@ def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
     h.invalid.isNone && heldTargets before r == [q] && before.placeExists q &&
     refValid (m.afterRow st.id before pre).trace r &&
     h.targets.any fun l => locHolds cells v before f.act l [q] none)
-  guard (accessesMatch cells v m.store f.act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses c input node.evs))
+  guard (accessesMatch cells v m.store (stepStoreBefore L m) f.act ctl.pendingDest (RowEvent.accesses evs)
+    (nodeAccesses c input node.evs))
   return (w.place == x, refValid (m.afterRow st.id store evs).trace r)
 
 #guard premisesHold writeThroughCover && entryTakesNothing writeThroughCover.prog
