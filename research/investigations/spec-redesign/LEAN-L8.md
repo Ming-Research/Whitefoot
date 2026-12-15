@@ -1437,6 +1437,19 @@ side equal. A loop returns to its entering state and keeps those
 inputs. A constant allocated only inside the loop and absent from
 that state is fresh again on the next such path.
 
+### Atomic placement and the first case's transfer premises
+
+[Run 49645668247](https://github.com/Ming-Research/Whitefoot/actions/runs/49645668247/job/152904332738)
+on `472fbdbc1` failed five guards. With the placement clause from before
+`aa1c7b7df`, `AtomicApart` admitted the place that breaks coverage.
+`FirstCaseStates` failed the check for the two loop captures and three
+checks of declared types. [Run 49645668353](https://github.com/Ming-Research/Whitefoot/actions/runs/49645668353/job/152904334576)
+on `2d5dbb3fc` passed the same guards. `0d0c67b7a` required
+[`StoreRootApart` in the placement premise](#the-atomic-statement-and-the-scope-end).
+`2d5dbb3fc` supplied the [missing captures and call contexts](#faults-the-runs-caught).
+The monitor checked all 24 points of the first case's symbolic code and
+reported no problem over either schedule.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
