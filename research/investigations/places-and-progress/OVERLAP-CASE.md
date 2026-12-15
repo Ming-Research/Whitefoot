@@ -687,7 +687,7 @@ whole job, its rebuild of the modules a change touches included):
 | `b1bb3ec2a` | `OpenOrdersAllowEveryStep` proved | 49647098401 | passed, 204 s |
 | `5ef6a7295` | the forms, lemmas, walks and statements | 49656541096 | failed in `PremiseFormsProof.lean`, 350 s |
 | `625acf952` | fixed, main with #1260 merged | 49659112244 | passed, 321 s; static passed, 102 s |
-| `9448d2d83` | temporary: every guard of `Fixtures/PremiseForms.lean` inverted | INVERSION_RUN | INVERSION_RESULT |
+| `9448d2d83` | temporary: every guard of `Fixtures/PremiseForms.lean` inverted | 49660664551 | failed at each of its 20 guards and at nothing else, 89 s |
 
 The ten latest passing proof jobs of other works the engine records took
 222 s to 523 s. The engine keeps the job's time, not its stages', so the
