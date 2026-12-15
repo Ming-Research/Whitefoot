@@ -77,7 +77,8 @@ says that the execution ends with status 0 or the host terminates it. The
 owner chose this form on 2026-12-15 over restricting `Env.unordered`, which
 the safety statements of part L1 and the statements of part L12 also read.
 The first case calls no host function, so the host's production never
-steps in it.
+steps in it. `proof/Fixtures/FirstCase.lean` runs that termination: the
+host's step at the start ends the execution with status 7.
 
 | Proposition | What it says |
 | --- | --- |

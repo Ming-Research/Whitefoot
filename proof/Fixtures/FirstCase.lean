@@ -442,4 +442,18 @@ def leavingProgram (kind : String) : String :=
     | _ => false
   | none => false
 
+/-! ## The host's termination
+
+The host may terminate the first case at its first step, before any host
+effect, with a status of its own [HOST-2]. The machine that step gives has
+ended with the host's status 7 and takes no further step
+(`endedTakesNoStep`), so `FirstCaseEnds`, `FirstCaseProgress` and the second
+clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
+
+/-- An environment whose host terminates after no host effect, with status 7. -/
+def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+#guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
+  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+
 end FirstCaseProbe

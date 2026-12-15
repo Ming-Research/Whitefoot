@@ -424,6 +424,12 @@ the site is not taken, and not where it is: some interleaving leaves 3 in
 program. Under either choice, the forced site of the control whose later
 call reads `right` is not alike its in-order end (finding 1).
 
+The same fixture runs the host's termination under the choice that takes the
+site and a host that terminates after no host effect with status 7: some
+execution ends with that status, one with a taken member not completed, and
+one with `right` holding 5 while `left` holds 0; under the same choice with
+no termination, no machine within 20 steps is one the host ended.
+
 ## The general statements on the case (#1230): research
 
 #1230 checks the statements of the two trees of part L12, #918 (results of
