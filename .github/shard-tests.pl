@@ -2,8 +2,8 @@
 # Run one shard of a test group, for the gate's Linux jobs (decision `slowest-gate-groups-run-in-parts-on-linux`).
 #
 #   shard-tests.pl unit i/N CARGO
-#       The library's tests (`--lib`): libtest's own sorted list, positions
-#       p with p mod N == i-1, run by exact name.
+#       The library's tests (`--lib`) by exact name from libtest's list.
+#       The four Linux parts keep readers of shared setup together.
 #   shard-tests.pl corpus walk-i/N CARGO
 #       The conformance walk, the one test that checks every manifest case,
 #       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
@@ -39,6 +39,29 @@ my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_throug
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
 my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
 my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
+
+# These tests read kernel_corpus::corpus(), or the active and draft pair
+# runs in pinned_repairs::harness. Each initializer is shared per process.
+my @corpus_readers = qw(
+    driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
+    driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
+    driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
+    driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
+    driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
+    driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
+    driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
+    driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
+    driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
+    driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
+);
+my @repair_readers = qw(
+    driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs
+    driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
+    driver::pinned_repairs::every_relation_reason_has_a_repair_pair
+);
+
 my @corpus_targets = ('--bins', '--test', '*');
 my @runner = ('--config', q{target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']});
 my @times = ('-Z', 'unstable-options', '--report-time');
@@ -78,11 +101,24 @@ sub parse_corpus_part {
     return ('walk', parse_shard($1));
 }
 
-# Positions p of the bytewise-sorted names with p mod COUNT == INDEX-1.
+# Reserve the first of the four parts for the shared corpus walk. Keep
+# pinned repairs in the second. Only ordinary names advance the cycle
+# through parts 2 to 4.
 sub partition {
     my ($names, $index, $count) = @_;
     my @names = sort { $a cmp $b } @$names;
-    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names];
+    return @names[grep { $_ % $count == $index - 1 } 0 .. $#names] unless $count == 4;
+
+    my %reader = (map({ $_ => 1 } @corpus_readers), map({ $_ => 2 } @repair_readers));
+    my $next = 0;
+    my @chosen;
+    for my $name (@names) {
+        my $part = delete $reader{$name};
+        $part //= $name =~ /^driver::pinned_repairs::/ ? 2 : 2 + $next++ % 3;
+        push @chosen, $name if $part == $index;
+    }
+    die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
+    return @chosen;
 }
 
 # The names of libtest's terse list: lines `name: test`; any other line (the
@@ -307,6 +343,47 @@ sub self_test {
         qr/selects none/, 'a shard past the test count');
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
+
+    # A shuffled listing with a new repair test and a lookalike of a corpus
+    # reader. Missing readers must stop even the parts that do not run them.
+    my @repairs = (@repair_readers, 'driver::pinned_repairs::another::test');
+    my @ordinary = ("$corpus_readers[0]_extra", @names);
+    my @listed = reverse (@repairs, @ordinary, @corpus_readers);
+    for my $reader ($corpus_readers[0], $repair_readers[0]) {
+        $listing_of{'--lib'} = [@listed, $reader];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/\Q$reader\E' is listed twice/, 'duplicate reader');
+    }
+    $listing_of{'--lib'} = \@listed;
+    {
+        local $ENV{SELF_TEST_REPORT_SHORT} = 1;
+        dies_with(sub { run_unit('cargo', 1, 4, $runner) }, qr/selected \d+ tests, libtest reported/, 'missing reader result');
+    }
+    {
+        local $ENV{SELF_TEST_FAILURE} = 1;
+        check(run_unit('cargo', 2, 4, $runner) == 101, 'repair part keeps the failing status');
+    }
+    my @expected = (
+        [@corpus_readers],
+        [@repairs, @ordinary[0, 3, 6, 9]],
+        [@ordinary[1, 4, 7, 10]],
+        [@ordinary[2, 5, 8]],
+    );
+    my @union;
+    for my $part (1 .. 4) {
+        @calls = ();
+        check(run_unit('cargo', $part, 4, $runner) == 0, "unit $part/4 passes");
+        my @command = @{$calls[-1]{command}};
+        my ($exact) = grep { $command[$_] eq '--exact' } 0 .. $#command;
+        check(@calls == 2 && defined $exact, "unit $part/4 lists once and runs by exact name");
+        my @selected = @command[$exact + 1 .. $#command];
+        check(join(',', @selected) eq join(',', sort @{$expected[$part - 1]}), "unit $part/4 assignment");
+        push @union, @selected;
+    }
+    check(join(',', sort @union) eq join(',', sort @listed), 'four parts run every name once');
+    for my $reader (@corpus_readers, @repair_readers) {
+        $listing_of{'--lib'} = [grep { $_ ne $reader } @listed];
+        dies_with(sub { run_unit('cargo', 4, 4, $runner) }, qr/missing reader '\Q$reader\E'/, 'renamed reader');
+    }
 
     # Corpus-wide tests are assigned by exact name, including when another
     # test name contains the assigned name.
