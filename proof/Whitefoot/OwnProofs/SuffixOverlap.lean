@@ -62,6 +62,7 @@ private theorem formation_ok {a : StepR Ty} (h : formationStep tc val st sel a =
     | index u _ | range u _ _ | page u _ | part u _ => exact ov_lenShaped (t := u) hs hd
     | _ => cases hl
 
+omit [DecidableEq Ty] in
 private theorem formation_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (fun o a => o.bind fun z => formationStep tc val st z a) (none : Option Sel) = none := by
   induction ss with
@@ -138,6 +139,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 
+omit [DecidableEq Ty] in
 private theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (ovStep tc val st) none = none := by
   induction ss with
@@ -202,9 +204,10 @@ theorem ov_suffixDepth (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
 filter is shared by the old and extended comparisons. -/
 theorem ov_suffix_preserves (cmp : Nat → Nat → Bool) (s t : List (StepR Ty)) (hit : Bool)
     (h : (cmp (levelsOf s) (levelsOf t) && hit) = true) : (suffixMayReach cmp s t && hit) = true := by
-  obtain ⟨hc, hh⟩ := Bool.and_eq_true.mp h
+  obtain ⟨hc, hh⟩ := Bool.and_eq_true_iff.mp h
   simp [suffixMayReach, hc, hh]
 
+omit [DecidableEq Ty] in
 private theorem cut_prefix (t : List (StepR Ty)) (n : Nat) : takeLevels t n <+: t := by
   unfold takeLevels
   cases (List.range (t.length + 1)).reverse.find? (fun k => decide (levelsOf (t.take k) ≤ n)) with
@@ -225,7 +228,6 @@ theorem ov_judgeSteps_append {base : RPlace Ty} {same : Bool}
         simp only [List.cons_append, judgeSteps, he] at h ⊢
       · exact ih h
       · exact ih h
-      · rfl
       · contradiction
 
 /-- A negative prefix answer either separates the two full walks or
@@ -284,15 +286,18 @@ private theorem base_of_apart (ha : ApartBaseO (some x) (some y))
   | elems p es =>
     have eq : some p = some b := hb
     cases eq
-    exact ha.2 w hw p es rfl
+    exact ha.2 w hw b es rfl
 
 private theorem no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
     machineRel.properPrefix p q = false ∧ p.covers q = false := by
-  have hc := (Bool.or_eq_false_iff.mp h).1
+  have hc : p.covers q = false := (Bool.or_eq_false_iff.mp h).1
   refine ⟨?_, hc⟩
-  by_cases hl : p.path.length < q.path.length
-  · simpa [machineRel, hl, Place.covers, eq_comm] using hc
-  · simp [machineRel, hl]
+  cases hp : machineRel.properPrefix p q with
+  | false => rfl
+  | true =>
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at hp
+    have ht : p.covers q = true := ov_covers_iff.mpr ⟨hp.1.1.symm, hp.2⟩
+    contradiction
 
 /-- The overlap and both REF-2 prefix comparisons of two covers of one
 identity protect the selected places and the base of a captured range. -/
