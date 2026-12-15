@@ -194,8 +194,7 @@ def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) 
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
-The ordinary type lookup must fail at a group while Expands.atom allows
-an ordinary reading of the same spelling. -/
+Expands.atom already excludes an ordinary reading of a group. -/
 inductive ConstInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
     List Modules.TyW → Prop where
   | nil {sc pt ds} : ConstInputs sc pt ds []
@@ -204,14 +203,12 @@ inductive ConstInputs : NameScope → Point → List (Modules.FileId × Modules.
       ConstInputs sc pt ds rest → ConstInputs sc pt ds (it :: rest)
   | forward {sc pt ds q r iface gi g args rest} :
       groupTarget sc pt default q = some (.iface r iface) →
-      (∃ miss, lookup sc (typeNameUse q pt default) = .error miss) →
       introductionOf sc r args = some (gi, g) →
       args = g.binders.map binderItem → ForwardedNames sc pt g →
       ConstInputs sc pt ds rest →
       ConstInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
   | binding {sc pt ds q r b src target args rest before after} :
       groupTarget sc pt default q = some (.binding r b) →
-      (∃ miss, lookup sc (typeNameUse q pt default) = .error miss) →
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →

@@ -284,7 +284,7 @@ private def owner : DeclView :=
                       ((0, 5), { argument := cat 57 58 })] }
 
 private def program : Program :=
-  { host := stdHost, stdRoot := stdDir, graphs := [], main := .bundle [constructedFile],
+  { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
     records := [(constructedFile, { items := [.decl wide, .decl bound, .decl pack, .decl owner] })] }
 
 private def scope (d : DeclView) :=
@@ -304,13 +304,13 @@ private theorem bindingInput {rest : List TyW}
   exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
     (args := [[.const large]]) (before := [(constructedFile, wide)])
     (after := [(constructedFile, pack), (constructedFile, owner)])
-    rfl ⟨.absent [.binding], rfl⟩ rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
-    (.ordinary (by intros; contradiction) .nil) h
+    rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
+    (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
 example : ConstInputs (scope owner) none (constDeclarations program) items := by
-  refine .ordinary (by intros; contradiction) ?_
+  refine .ordinary (by intro q k ts eq; cases eq) ?_
   refine .forward (q := here "I") (r := ref "I") (iface := wide) (gi := 0)
-    (g := introI) (args := forwarded) rfl ⟨.absent [.interface], rfl⟩ rfl rfl ?_
+    (g := introI) (args := forwarded) rfl rfl rfl ?_
     (bindingInput (bindingInput .nil))
   intro n hn _
   have eq : n = "m" := List.mem_singleton.mp hn
