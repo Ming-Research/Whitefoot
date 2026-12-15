@@ -836,6 +836,42 @@ def monitorProbeProblems : List String :=
       w.failures.toList.map fun f => s!"the monitor's probe: {f}"
   | _ => ["the monitor's probe: part L2's syntactic stages reject it"]
 
+/-- The monitor's own probe of the place of a root that stands for what a
+reference points to. The fragment's setting has no references, so no run
+reaches such a root; this builds a state with one root `x^` whose version is
+a value of its own, and stores where the binding `x` holds a reference to a
+place holding that value. The monitor must place `x^` where `x` points: it
+decides STATE-1 with no problem there; it reports a root whose reference
+binding holds nothing; and where the place the reference points to holds
+another value, it decides again, not taking the arrival for one decided
+before. -/
+def referentRootProbeProblems : List String :=
+  match judgeRecord .source (entryProbe.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let c := Case.of tree
+    let ty := Whitefoot.Ty.int .u64
+    let st : Fixture.SrcState :=
+      ((({} : Fixture.SrcState).addNode "w" (.val .own) ty).addNode "ver" (.ver (.value "w")) ty).setRoot "x^" "ver"
+    let target : StateTarget := { index := 0, state := st, roots := ["x^"] }
+    let act : ActId := ([], 0)
+    let dst : SourcePt := { fn := "main", pos := [] }
+    let q : Place := Place.binding act "cell"
+    let five : Held := .owned (.int 64 false 5)
+    let six : Held := .owned (.int 64 false 6)
+    let witness : Witness := ({ last := dst } : Witness).setOwn "w" (some five)
+    let storeWith (h : Held) : Store :=
+      { roots := [(Root.binding act "x", Held.ref q), (q.root, h)] }
+    let (cv, w) := coverAt c {} act dst (some target) witness (storeWith five) (storeWith five)
+    let (cvAgain, _) := coverAt c cv act dst (some target) w (storeWith six) (storeWith five)
+    let (cvNone, _) := coverAt c {} act dst (some target) witness { roots := [(q.root, five)] } (storeWith five)
+    (if cv.failures.isEmpty && cv.contents.length == 1 then []
+      else ["the referent probe: the root x^ is not placed where x points: " ++ ", ".intercalate cv.failures.toList]) ++
+    (if cvNone.failures.isEmpty then ["the referent probe: a root whose reference binding holds nothing is not reported"]
+      else []) ++
+    (if cvAgain.failures.size > cv.failures.size && cvAgain.again == cv.again then []
+      else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
+  | _ => ["the referent probe: part L2's syntactic stages reject its source"]
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -875,7 +911,7 @@ def main : IO UInt32 := do
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
-  let mut problems : Array String := monitorProbeProblems.toArray
+  let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
