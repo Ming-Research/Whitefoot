@@ -542,9 +542,10 @@ only one reader received a handle. `CoveredIn` and `ObligationsSound`
 now use the same distinction from section 3. `Pending.programPlace`
 uses the same whole-root and object-record check before the event.
 `MemberResources` supplies the count, value and walk facts for pending
-cleanup together with `StepsFaithful.counted`. Proving the transfer
-still belongs to #1033. Prospective reduction accesses always need
-`AccessCovered`, since they come from the launch and have no cleanup event.
+cleanup together with `StepsFaithful.counted`. Section 7 separates the
+pending transfer from the row that queues it. Prospective reduction
+accesses always need `AccessCovered`, since they come from the launch
+and have no cleanup event.
 
 `afterFrozenCleanup` exercises both release orders with the read path
 resolved to the same frozen value. A [coverage probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48978402330)
@@ -882,6 +883,203 @@ successful isolated step for `ObligationsSound` and its enclosing cover.
 For a waiting starter use `MemberSite.Targets` at the actual launch.
 Neither argument takes the finite-prefix comparison as a premise.
 
+### Which frozen values must agree at a member position?
+
+The former `MemberStepTransfers` failed at the last reader's cleanup.
+The step was defined, but an unused reference made the comparison
+require a released frozen value to equal the retained solo value.
+The [proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49002613314/job/150722663492)
+at `a73e71fd2c978d70be65856b3fffdfa95ab4f5aa` checked
+`refutes_transfer : ¬ MemberStepTransfers` in
+`proof/Fixtures/MemberTransfer.lean` against the original definitions.
+This is a defect in the simulation statement. The example makes no
+claim that a Whitefoot program can get stuck.
+
+The deciding test for #1033 distinguishes a change to the comparison
+from requiring ownership at the committed successor. Leave one
+handle in the starter's binding. Give both members a reference to that
+binding and the second member its own handle. The first releases the
+starter's handle. The second never reads the reference. It releases its
+own handle and cleans up the object. Alone, it would leave the starter's
+handle and the value intact. Check the step that consumes the frozen
+value, with ownership and counting also at its successor. Reject a
+counterexample if any premise fails, any outside step on a path to the
+successor changes the frozen value, or any isolated position can serve
+as the successor comparison. Test the proof statements on the machine
+without assuming that a source program gives those rows.
+
+**Plain write (diagnostic, inferred from the definitions).** This
+variant has a separate ownership failure. Use `frozenMembers true` in
+`proof/Fixtures/MemberOrigins.lean`, X = `[0]`, Y = `[1]`. At point
+`(1, 2)` leave X's continuation unchanged. For Y use these two rows,
+with `act` the activation of the running frame.
+
+```lean
+fun act => .write (v act "extra") (.owned (.handle firstObject))
+  (.finish (.goto (1, 3)))
+fun act => .consume (v act "extra") fun _ => .finish (.ret none)
+```
+
+Use `takeAll`, `pathJudges`, the run of `twoReaders` at every site,
+empty denotation and an unrestricted cell type. There are no placed
+accesses to separate. Both unresolved accesses are reads. At the
+machine of `afterFrozenCleanup X Y`, X has yet to write `done`.
+Alone from the launch Y has read the object, scheduled the release and
+released its handle. The actual Y has additionally ended the object's
+life and consumed its value. Both are at `(1, 2)`.
+
+* The actual prefix starts with creation, share after reading the first
+  handle, and transfer of both handles to the members. The two program
+  releases end them in order, with the count equal to the remaining
+  handles. The end of life has no receiver and has the recorded walk
+  and root. The release of that root immediately follows on Y. It meets
+  `objectReleaseAt`. Each read of the value follows a read of the local
+  handle and is covered. Each other member access is private.
+* Neither member can wait or start a context. Both solo paths run to
+  completion, including the consumption before Y's return. The write
+  is neither a claim nor a share. `RowSources` checks no origin for
+  this owned value. No solo handle balance is required. With no cells,
+  every copy start has exactly the launch store, so each path
+  witnesses its own contribution comparison. No operand names a copy.
+* The frames, origin counts and pending program releases agree. The
+  difference at X's binding is witnessed by X's outside release.
+  Strict subpaths of a handle hold nothing and do not exist on either
+  side. No Y frame can select the frozen object yet. All places needed
+  by the solo write are in Y's activation and agree.
+* In the successor the only matching solo point is `(1, 3)`. The only
+  launch was the transfer of the two handles. On every path to this
+  successor the recorded ends fix their order, X first. The starter
+  cannot join while Y is running and X cannot have returned at this
+  endpoint. X's read and release preserve the frozen value. Y's own
+  consumption is inside. The new local handle selects the retained
+  solo value. Agreement at its root would equate `none` with the value
+  of `u8 3`. The actual write violates `MemberResources` at the new
+  endpoint because the object is dead.
+
+**Unused parameter (checked in Lean).** A smaller test of the same comparison needs no
+fabricated handle. Create a frozen unit in A, read A and share into B.
+Consume B into Y's local H at a taken launch. Pass `ref A` as parameter
+R to both X and Y. Each runs a scope exit, X scheduling the release of
+A and Y the release of H, using `Owned.handles`. Each continuation is an
+immediate host outcome into R followed by a return without a value. Use
+the default unit outcome, handle order `[X, Y]` and host order `[[2]]`.
+The latter keeps both continuations out of turn on the actual path.
+Solo execution opens both orders. `MemberFacts` has no `OrdersCover`
+premise.
+
+The following table gives the entire graph from this launch under
+`stepBy`. Each edge names the executing member. A blank means no step
+for that member. The starter waits throughout and no other strand has
+an entry. In `Fixtures/MemberTransfer.lean`, `on_graph` proves closure
+by induction on `Reaches`. The proof of `step_graph` uses
+`stepStrand_next_shape` to restrict each successful step to a listed
+strand. Both orders of scheduling releases arrive at the same machine.
+The two scope exits have empty end lists.
+
+| Machine | X | Y |
+| --- | --- | --- |
+| launched | A queued | H queued |
+| A queued | A released | both queued |
+| H queued | both queued | |
+| both queued | only H left | |
+| A released | | only H left |
+| only H left | | last end |
+| last end | | life ended |
+| life ended | | value consumed |
+| value consumed | | |
+
+Here “A released” precedes Y's scope exit. “Only H left” includes it.
+For each member the entire solo path is launch, own release queued,
+own handle released, host outcome, return. The fixture checks the paths
+by induction on `StepsAlone`, including the completed case.
+
+* Use X's one unresolved write and Y's empty view. X reaches A through
+  R in the pre-row store. Y never accesses A. Reference arguments at
+  launch refer to a binding of the starter. Host destinations and H
+  are private. The only nonprivate member program access is X's
+  consumption. The argument for the other premises is as above, now
+  also through the successor. In particular the references contain no
+  handles, the last handle ends with count zero, and neither a handle
+  nor an owed release remains after consumption.
+* At “life ended” compare Y with its solo position after its handle
+  release. Its actual head is a release of the whole dead root and
+  filters out. Its solo queue is empty. The frozen root still holds
+  unit in both stores. Only A differs, as witnessed by X's release.
+  The solo step needs Y's bindings including R, which holds the same
+  reference. It needs no value from A. The consumption is in turn.
+* No outside edge in the table changes the frozen value. After the
+  consumption, the actual strand is running. The queued solo position
+  still owes a program release, and only the position just after it
+  has both the required frames and an empty queue. There R selects A
+  by `LocalTo` and A selects the frozen root by `SelectsHandle.selected`
+  with the unrestricted source predicate. That root still holds unit.
+  The actual root holds nothing. Thus even a condition on the committed
+  successor's full `MemberFacts` would leave this comparison to prove.
+  Every handle in this instance comes from creation or share.
+
+**Evidence independent of the comparison.** The fixture proves
+`MemberFacts` at “life ended” and “value consumed” in `beforeFacts` and
+`afterFacts`. At the former, `selectedBefore` gives the agreement used
+in the old position and `prospective` covers every `MemberNeeds` place.
+The original refutation applied `MemberStepResult.preserved` to
+`committed`, the actual step between these machines.
+
+At “value consumed” the running mode excludes waiting (`no_wait`).
+For every launch and solo execution matching the actual strand,
+origin counts and `MemberControl`, `mismatch` exhibits a place satisfying
+`MemberStorage` and `OutsidePreserves` where `PlaceAgrees` fails.
+It quantifies over these conditions directly, so it assumes no
+successor agreement. The solo execution ending just after Y releases H
+is one such `candidate`. The proof of `frozen_protected` covers all
+paths to this endpoint.
+
+**Lifetime and selection.** In `ConcurrencyLemmas.lean`, `MemberPosition`
+uses `MemberRetained`. Under `OutsidePreserves`, frozen values agree
+while neither machine records the object's life as ended, even when
+the current frame cannot select them. This preserves agreement across
+a change of frame. Ordinary places, held state and private words keep
+their existing tests. `MemberNeeds` still uses `MemberStorage` for
+prospective selection. In the fixture `afterPosition` uses the same
+candidate. The separate `protectedLive` check rules out a difference
+at a protected live frozen value even without a current selection.
+The row and pending proofs will need to show that creation installs the
+same root, a dead record persists and cleanup of a dead root changes
+nothing still compared.
+
+In `ConcurrencyProof/MemberHandles.lean`, `selectedHandleOfReads` follows
+concrete reads by induction on `SelectsHandle`, from a binding or held
+state through intermediate frozen fields. `selectedHandle` applies this
+induction when all the source reads have outside protection. Agreement
+at a source gives an actual stored handle under the same root by
+`Store.handleAtRoot`. `MemberResources` gives a live object and
+`HandlesCountedIn` gives positive multiplicity. For `frozenAccess`,
+`HandleSources` supplies earlier reads and the isolated `liveRoot`.
+`FrozenRetained.of_handle` combines the two lifetime facts at each
+frozen link. For `shareSource` the selection uses the whole row's reads.
+The place proofs of section 7 supply protection against outside writes.
+
+**Obligations for the pending proof after #1033.** A release can end
+several handles of one object. Count occurrences in the walk, using its
+permutation of the value's handles. The store contribution to the count suffices before
+the release. The `put_count` lemma in `OwnProofs/HandleCount.lean` relates
+that contribution to clearing a place. Its `release_account` takes a
+successful release, so it cannot prove success. Prove success by
+induction on `endHandles`, subtracting one occurrence at each step.
+For an end of life use the head's receiver, walk and root facts from
+`MemberResources`. Keep program releases in order even when only one
+execution queues object cleanup.
+
+On the solo side try induction on the lexicographic pair of the number
+of live object records and the number of pending releases. A successful
+end of life clears a live flag and may queue a release. A release adds
+only ends of life. Advance only until the next program release or an
+empty queue. On the actual side process a single pending step. Verify
+that neither side's cleanup can consume the state a member holds and
+that changing a live flag cannot reclassify a pending program release.
+The actual prefix count includes the holder. `StepsAlone` starts at a
+taken launch, so an invariant requiring reachability from entry under
+the solo choices needs a separate argument here.
+
 ### A field inside a second cell (#1034)
 
 **Question.** Does the comparison from two starts of the child's copies
@@ -952,9 +1150,9 @@ and an argument about the quantifiers, not a Lean proof of the negation.
   outside the starter's subtree occurs from the outer launch through
   its join. Its sibling still has step count zero and the root waits.
   This gives `TargetsProtected` and also `OutsidePreserves` for the outer
-  copy. That binding is in `MemberStorage`. The join has no effects and
-  is in turn. There is exactly one isolated position with the continuation
-  frame before completion. Its copy holds 1, so the required
+  copy. For this binding `MemberRetained` uses `MemberStorage`. The join
+  has no effects and is in turn. There is exactly one isolated position
+  with the continuation frame before completion. Its copy holds 1, so the required
   `MemberPosition` cannot hold at the committed successor.
 
 The gap is in the interface. A lawful operation at an abstract type
@@ -1326,7 +1524,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | --- | --- | --- |
 | #917 | `MemberDefined.lean` | `takenMemberStepsDefined_of` uses the prefix comparison at the endpoint and the local lemmas below to rule out a stuck step for each taken member. |
 | #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
-| #1033 | `MemberTransfer.lean` | `MemberStepTransfers` uses local agreement to give the step result and its conditional preservation property of section 4 for an ordinary step, call, return or pending cleanup. |
+| #1033 | `MemberTransfer.lean` | `memberStepTransfers_of` derives `MemberStepTransfers` from the row and pending statements below using the comparison of section 4. |
 | #1126 | `MemberJoin.lean` | #1034 composes the five join statements below into `MemberJoinTransfers`, restoring the continuation from each supplied launch with the in-order cell values. The first step follows from the place and ordinary step statements given the successor facts. |
 | #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
 
@@ -1343,8 +1541,8 @@ Block Z (#822) fills the exact-type rows under section 8.
 **Place protection within the member simulation.** The composition
 in #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
 `ConcurrencyLemmas.lean` gives the five statements and the predicates
-describing their witnesses. Each proof below uses the same definitions
-without importing another proof. The cost is maintaining five statements
+describing their witnesses. Each of the five statements below can be
+proved independently. The cost is maintaining five statements
 and their composition. A single proof could share private lemmas directly
 but would tie the store argument to the last of the lifetime proofs.
 Section 4 records which local implications Lean has already checked.
@@ -1355,7 +1553,7 @@ Section 4 records which local implications Lean has already checked.
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs, including their lifetime and cleanup cases. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
 
 **Launches and frame lifetimes (#1119).** `memberLineage` proves
 `MemberLineage` directly. In the modules under
@@ -1394,18 +1592,25 @@ solo execution. The strand lookups in `control` and `MemberNeeds` select
 the same strand. Applying #1121, #1118 and `control` gives
 `OrdinaryNeedsAgree`. This supplies the base reads for #1122.
 Intermediate frozen reads remain inside its handle induction.
-`agrees` applies `control` to the resulting object protection. No step of
-the actual member at the endpoint is assumed.
+For a frozen need, `agrees` uses both outside protection and the lifetime
+fact from #1122. Selection alone can survive cleanup as in section 4.
+At a read, the concrete handle and the isolated `liveRoot` give
+`FrozenRetained`. At a fresh creation this requires excluding an earlier
+end of that identity on either side, allowing absent records. For other
+roots `agrees` keeps the storage test from the need. No step of the
+actual member at the endpoint is assumed.
 
 In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
 tracks the creation event, the creating origin's count and the pending
 releases of one object. Its record persists after death. An outside step
 can change a frozen root only at creation or after the object has died,
 including a release queued by an earlier end of life. For a prospective
-creation, agreement on the member's counts rules out an existing record.
-For an existing object, `coverReads` starts with ordinary agreement and
-uses each earlier handle read to prove the next object's liveness in
-the actual store. The two runs need no agreement on handle counts.
+creation, `Valid.bound` and agreement on the creating origin's counts
+rule out a record of that identity in either execution. For an existing
+object, `coverReads` supplies ordinary agreement and protection of
+intermediate frozen reads to the same induction as `selectedHandle`
+in section 4. Each read gives a live handle in the actual store.
+The two runs need no agreement on handle counts.
 
 For a word, a row can also change the root by a claim. At that step
 `noClaim` uses the creation event and the unbarred member's boundary
@@ -1427,6 +1632,28 @@ an operation's read because every listed access has that same place.
 The composition uses #1121 and #1118 from `b.start` to `m` and the equality
 of places in `reductionPlace` to obtain `TargetsProtected`, even for a
 potential mark or an operation with no contribution. No join event is needed.
+
+**The two premises of the ordinary transfer.** In `ConcurrencyLemmas.lean`
+`MemberTransfersFor` restricts `MemberTransferAt` by the actual strand's pending
+list at entry. Each statement takes the same local agreement and gives
+one `MemberStepResult`. When its effects are in turn, `MemberAdvance`
+keeps the input launch through that very step, as required by the
+prefix proof below. The endpoint proof still uses unconditional definedness.
+
+| Open statement | Separate proof after #1033 | Case |
+| --- | --- | --- |
+| `MemberRowTransfers` | `MemberRows.lean` | Empty list. Execute the row, including a call, return, nested launch or the scheduling of releases. |
+| `MemberPendingTransfers` | `MemberPending.lean` | Nonempty list. Execute the head release or end of life, accounting for cleanup owed on only one side. |
+
+In `Interpreter.lean`, `stepStrand` dispatches on that list before the
+mode. `MemberControl` already requires the running mode. Filtering the
+list by `Pending.programPlace` would put “life ended” in the row case
+even though the actual strand must release the frozen root. Splitting
+the unfiltered list suffices for `memberStepTransfers_of` in #1033.
+Neither branch needs a successful actual step or the prefix induction
+as an input. The two proofs can proceed independently after #1033.
+The conditional composition leaves all three rows open until their
+exact statements have proofs.
 
 **The six parts of #1126.** The architect chose this division for the
 owner. #1034 keeps the field witness of section 4, corrects the shared
@@ -1450,8 +1677,11 @@ the paused position at the given isolated machine. Choosing a different
 start could change the interval of `OutsidePreserves`. For each supplied
 start, #1034 extends the actual birth path through the committed join
 and concatenates the old solo path, #1127's first step and #1131's
-remaining path. An empty site still requires the first step and can
-have an empty remaining path. The raw step comes from #1129.
+remaining path. `JoinOrdered.control` uses `MemberRetained` on the
+committed successor and the endpoint of that path, giving the storage
+comparison of the resumed `MemberPosition`. An empty site still requires
+the first step and can have an empty remaining path. The raw step comes
+from #1129.
 Under the turn condition for that same step, `memberJoinTransfers_of`
 returns `MemberResume` so the prefix proof can keep the launch assigned
 to the waiting starter.

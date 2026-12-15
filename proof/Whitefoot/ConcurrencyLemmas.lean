@@ -21,12 +21,13 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- the member simulation and its four components, from which
-  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`,
-  the five place statements used by `ConcurrencyProof/MemberPlaces.lean`,
-  the five join statements used by `ConcurrencyProof/MemberJoin.lean`,
-  and the machine facts and family of positions used by
-  `ConcurrencyProof/MemberPrefixes.lean` for the prefix comparison.
+- the four components of the member simulation, from which
+  `ConcurrencyProof/MemberDefined.lean` derives `TakenMemberStepsDefined`.
+  `ConcurrencyProof/MemberPlaces.lean` composes five statements for place
+  protection, `ConcurrencyProof/MemberTransfer.lean` two for ordinary steps
+  and `ConcurrencyProof/MemberJoin.lean` five for joins.
+  `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
+  family of positions for the prefix comparison.
 
 Host outcomes and termination belong to the class of rows. Each new
 constructor of `Control`, `Pending` or `Mode` needs a class.
@@ -756,16 +757,26 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
-/-- Storage comparable at this position. The strand owns its bindings,
-can use the state it holds, can read frozen values through live handles
-and can read or claim a word created and kept within the member.
-Unrelated objects may already have been released in just one execution. -/
+/-- Storage the isolated step may need. A frozen access selects its
+handle through the frame, including through other frozen values. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
   | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
+
+/-- Neither execution has recorded the end of this object's life.
+A fresh creation can have no record yet on either side. -/
+def FrozenRetained (m n : Machine P) (o : ObjId) : Prop :=
+  (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
+
+/-- Keep protected frozen values across changes of frame. An unused
+reference can still select an isolated handle after actual cleanup. -/
+def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o => FrozenRetained m n o
+  | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
 conditional on protection from outside writes. The place lemma discharges
@@ -778,7 +789,7 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
-    ∀ p, MemberStorage n t p → OutsidePreserves c env start m y p →
+    ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p
 
 /-- A step's footprint as obtained from the isolated run, including the
@@ -1026,8 +1037,8 @@ def MemberOrdinaryPlaces : Prop :=
       (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
         b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
 
-/-- #1122. Follow the handle reads from the ordinary places of this
-position. The lifetime and confinement of the objects remain to be shown. -/
+/-- #1122. Follow handle reads from ordinary places. For frozen needs
+also pass the lifetime fact that makes the position's agreement apply. -/
 def MemberObjectPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -1035,7 +1046,8 @@ def MemberObjectPlaces : Prop :=
       MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
       OrdinaryNeedsAgree c env m n y →
       ∀ p, MemberNeeds c env n y p → (∃ o, p.root = .frozen o ∨ p.root = .word o) →
-        OutsidePreserves c env start m y p
+        OutsidePreserves c env start m y p ∧
+        ∀ o, p.root = .frozen o → FrozenRetained m n o
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. `MemberJoinAvailable` accounts for steps inside it. -/
@@ -1047,15 +1059,33 @@ def MemberPlacesStable : Prop :=
         ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) ∧
       (∀ b ids n, MemberWaiting c env m y k st b ids n → TargetsProtected c env m y b)
 
-/-- #1033. An ordinary step (including call, return, launch or pending
-cleanup) advances the comparison, possibly to a suspended starter. -/
+/-- The same local premises and the same raw step for both branches of
+`stepStrand`. Only the postcondition of that step requires its turn. -/
+def MemberTransferAt [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId)
+    (k : MemberKey) (st : Strand P) : Prop :=
+  ∀ start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
+    MemberPosition c env m y k st start n → st.completed = false →
+    (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
+    MemberStepResult c env m y (MemberAdvance c env m y k st start n)
+
+/-- An ordinary step advances the comparison, possibly to a suspended starter. -/
 def MemberStepTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
-    ∀ y k st start n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
-      MemberPosition c env m y k st start n → st.completed = false →
-      (∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) →
-      MemberStepResult c env m y (MemberAdvance c env m y k st start n)
+    ∀ y k st, MemberTransferAt c env m y k st
+
+/-- Dispatch on the actual queue. Filtering by `Pending.programPlace`
+would hide cleanup owed on just one side. -/
+def MemberTransfersFor (queue : List Pending → Prop) : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ y k (st : Strand P), queue st.pending → MemberTransferAt c env m y k st
+
+/-- Rows, including calls, returns, scheduling releases and nested launches. -/
+def MemberRowTransfers : Prop := MemberTransfersFor (· = [])
+
+/-- Releases and ends of life, including asymmetric object cleanup. -/
+def MemberPendingTransfers : Prop := MemberTransfersFor (· ≠ [])
 
 /-! ## A nested overlap on the starter's solo path -/
 
@@ -1272,7 +1302,7 @@ structure JoinOrdered [Code C P] (c : C) (env : Env) (T : Place → Owned → Pr
   control : ∃ s, u.strand? y = some s ∧ MemberControl next u t s ∧
     ((∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
       next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
-    ∀ p, MemberStorage u s p → OutsidePreserves c env start next y p →
+    ∀ p, MemberRetained next u s p → OutsidePreserves c env start next y p →
       PlaceAgrees next.store u.store p)
 
 /-- #1131. Assemble the single-child replays in entry order, starting

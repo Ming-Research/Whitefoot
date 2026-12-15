@@ -259,8 +259,8 @@ The backend tests of indexed marks and fields run the host clang's LLVM verifier
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision fast-lean-builds-stay-with-their-work
-Fast checks may keep one cold or broad Lean build per work and configuration. Only main supplies formal checks.
-- replaced: Only main saved builds. The owner changed it because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
+Fast checks may keep one cold or broad Lean build per work and configuration, and only main supplies the builds formal checks restore.
+- replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 A restore uses the cold budget without a source record or above a third by count or estimated time, the larger of work per processor and the longest dependency chain.
