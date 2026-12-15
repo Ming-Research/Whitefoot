@@ -972,7 +972,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
          show Below 0 (Held.owned w).handleList
          intro o ho
          simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
-      | simp [Machine.start, Machine.obj?, st, Unreceived, Below, storeHandles]
+      | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
   · intro x y s pathx inv step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
     have eq : y = commit z eff := by
