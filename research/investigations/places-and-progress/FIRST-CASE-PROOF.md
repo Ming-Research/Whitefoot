@@ -115,9 +115,10 @@ is the largest part, about 180 ms for each end.
 
 ## Measurement 3: the order of the arrivals, and the environment as a variable
 
-Two questions, each with its criterion written before the run. The two files
-are `ArrivalOrderProbe.lean` and `EnvVariableProbe.lean`, in `proof/Fixtures/`
-for the run and in [first-case-walk](first-case-walk/) after it.
+Two questions, each with its criterion written before the run. The files are
+`ArrivalOrderProbe.lean`, in `proof/Fixtures/` for its run and in
+[first-case-walk](first-case-walk/) after it, and
+[EnvVariableProbe.lean](first-case-walk/EnvVariableProbe.lean).
 
 **The order of the arrivals.** `Describes` reads the arrivals of an execution
 from the list `Execution` accepts, whose newest machine comes first, and
@@ -157,6 +158,12 @@ accepts the walk within 60 s, three times measurement 2's 20.5 s for the
 same walk with one check more. Otherwise the part proves the theorem that a
 step whose row is no host call, input or overlap site is the same under
 every environment.
+
+**Result of the first run** (commit `264190a90`, both files, fast workflow
+run 49486601528): the proof job did not end within the 20 minutes
+`fast.yml` gives it and was cancelled, so it returned no message of either
+file. The second run has the arrivals' file alone, which tells which file
+did not end.
 
 ## Parts that can start on main's definitions
 
