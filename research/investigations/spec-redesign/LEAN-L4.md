@@ -4509,9 +4509,15 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   continuing body path may rebind" and the compiler's.
 - The join: `Loc.atHeader h g` replaces every symbol of a location's known
   prefix by the identity of its position and turns a cover into the head's
-  own (`asOwn`'s case); `enterHolders` converts the entering targets of a
-  rebound holder and `addBack` those a backedge delivers; `contribute` and
-  every other holder are unchanged.
+  own (`asOwn`'s case). The trial converted inside `enterHolders` and
+  `addBack`, which changed four functions' arguments and broke five lemmas.
+  The plan converts in a pass of its own over a state's holders, applied to
+  the entering holders before `enterHolders` and to each backedge's state
+  before `headerHolders`: the verdicts are the same by unfolding
+  (`enterHolders` seeds each holder with its own targets, `addBack` reads the
+  back state's holder of the same name), the join's functions and their
+  lemmas stay as they are, and the conversion is proved once. This structure
+  was read, not built.
 - The premise: a step that brings the first frame of a strand to a node, or
   leaves a frame waiting on the call it made, relates the valuations before
   and after it holder by holder. For a holder valid at the node that the node,
