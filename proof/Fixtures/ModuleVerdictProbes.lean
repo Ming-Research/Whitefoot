@@ -162,10 +162,11 @@ def bindingRecord (q : Path) : DeclView :=
   { kind := .binding, name := "B", bindsTo := some (q, []), site := vsite 20 45 }
 
 def bindingToShape (iface : Bool) (q : Path) : Program :=
-  let target : DeclView := if iface then ifaceView "Shape" [] (vsite 0 18)
+  let target : DeclView :=
+    if iface then ifaceView "Shape" [] (vsite 0 18)
     else { kind := .struct, name := "Shape", site := vsite 0 18 }
-  bundleProgram mvFile { items := [.decl target, .decl (bindingRecord q)],
-    uses := [sigUse mvFile q 32 42] }
+  bundleProgram mvFile
+    { items := [.decl target, .decl (bindingRecord q)], uses := [sigUse mvFile q 32 42] }
 
 def bindingResolves (iface : Bool) : Bool :=
   let p := bindingToShape iface bindingPath
