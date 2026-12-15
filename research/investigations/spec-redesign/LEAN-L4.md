@@ -5301,3 +5301,36 @@ of chapter 7 writes an assignment; without it, `stepRealizes` refuses the
 node, since its control leaves the displaced value's release undone
 (`proof` check of `81880ee4a`). Confirmed by the `proof` check of
 `6c277b281`.
+
+## Realization for several strands (#1224): the first case's instance theorem
+
+The third of the three items #1221 split the work into: a theorem that the
+first case's transcription, lowered by the fixtures' lowering
+(`OwnFixture.firstAtomic`, `Fixtures/OwnershipAtomic.lean`), realizes its
+program (`RealizesProgram`) under every environment, and a proved ownership
+statement applied to it. The step clause of the relation speaks of every
+machine an execution reaches, so the kernel walks every interleaving
+(`walk`, `Walk.lean`) with a test at each machine that every running frame's
+step realizes its node.
+
+### The kernel's cost: question and criterion, written before measuring
+
+- **Question.** Can the kernel check the walk of `firstAtomic`, testing at
+  each machine that no strand reads the environment or is stuck (`checked`),
+  that the run records its trace, and that each running frame's step realizes
+  its node (`stepRealizes`, `joinsTakeUnboundStarts`), within the cost a proof
+  build can carry on every run?
+- **Comparison.** A temporary probe counts natively the machines the walk
+  passes under the empty environment with every order open and its longest
+  execution, and evaluates the walk natively. Where the count is at most
+  20 000 machines and the native walk is true, it times the kernel's check of
+  the walk (`decide +kernel`) and of the program's decidable premises by
+  elaborating each and reading the clock around it, as the relay probe of
+  [FIRST-CASE.md](../places-and-progress/FIRST-CASE.md) did. One run of the
+  `proof` check reports the numbers; the probe is removed after it.
+- **Criterion.** Over 20 000 machines, the kernel is not run: that counts as
+  over the criterion, and the work stops to ask the owner, since a
+  precomputed analysis lessens the work at each machine, not the number of
+  machines. With the kernel's check of the walk at most 60 s, the kernel walk
+  is taken. Over 60 s, the test reads the analysis through a table computed
+  once, and the probe runs again; still over, the work stops to ask the owner.
