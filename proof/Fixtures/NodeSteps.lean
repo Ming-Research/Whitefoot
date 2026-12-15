@@ -130,10 +130,14 @@ def skipRefScope : Lowered := patched refScope (0, 2) fun
 #eval expectEq "the reference's scope exit" (walkVerdict refScope 2) (false, true, true)
 #eval expectEq "skip the reference's scope exit" (walkVerdict skipRefScope 2) (false, true, true)
 
--- What each walk finds, printed by a comparison with the empty text.
-#eval expectEq "walk of skipJoin" (checkWalk skipJoin).text ""
-#eval expectEq "refusal of skipJoinOne" ((checkWalk skipJoinOne).of "realizes").eraseDups ([] : List String)
-#eval expectEq "refusal of skipScopeExit" ((checkWalk skipScopeExit).of "realizes").eraseDups ([] : List String)
-#eval expectEq "walk of skipRefScope" (checkWalk skipRefScope).text ""
+-- The walk of the skipped join ends with the strands that were not joined and
+-- no strand with a step, and refuses no step; the skipped join of `x` is
+-- refused only by what its step leaves, and the skipped scope exit by its
+-- actions (`stepActs`).
+#eval expectEq "walk of skipJoin" ((checkWalk skipJoin).findings.eraseDups, (checkWalk skipJoin).exits)
+  ([("ends", "no strand has a step")], [])
+#eval expectEq "refusal of skipJoinOne" ((checkWalk skipJoinOne).of "realizes").eraseDups
+  ["function 0 node 2: what it leaves"]
+#eval expectEq "refusal of skipScopeExit" ((checkWalk skipScopeExit).of "realizes").eraseDups ["function 0 node 4"]
 
 end NodeSteps
