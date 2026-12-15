@@ -744,8 +744,7 @@ theorem frameAgrees_of_carried {tc : TypeCells Ty} {v w : Valuation} {store : St
             intro l hl
             apply locHolds_congr
             intro i hi
-            obtain ⟨s, hs', hi'⟩ := List.mem_flatMap.mp hi
-            exact hkeep hm l hl s hs' i hi'
+            exact hkeep hm l hl i (Loc.mem_syms_of_known hi)
           rw [heq]
           exact hr.1.1.1
 
@@ -1196,7 +1195,9 @@ frame's before the step, under which it agrees with the state after its node
 and reads below its identities, and the one the step carries it to
 (`CapturesCarried`), which gives the opaque identities a head names in place
 of the captured symbols of a variable its loop may rebind values under which
-a location selects what the variable holds. The map the frame arrives with,
+a location selects what the variable holds. For other valid variables the
+step keeps the symbols of both the anchor and the suffix of each cover,
+so `Loc.readsBelow` can read the same projections. The map the frame arrives with,
 its entries for the identities of a head it arrives at taken anew from what
 their reference variables hold, is one under which the state on entry to the
 node the edge reaches reads below its target identities. -/

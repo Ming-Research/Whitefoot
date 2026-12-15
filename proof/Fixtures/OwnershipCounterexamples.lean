@@ -2832,7 +2832,7 @@ def shareIntoWord : Lowered :=
 What the runs above with a symbol given two values have in common: across one
 step, a frame that waits keeps the value of every symbol, and the frame about
 to take a step keeps the value of each symbol that a reference valid on entry
-to its node names in the known prefix of a location (`AState.heldSyms`),
+to its node names in a location, including a cover's suffix (`AState.heldSyms`),
 where the node's loop, if it is a head, may not rebind the reference; a
 reference it may rebind names the head's identities, whose values make its
 description select what it holds (`CapturesCarried`). `RealizesProgram` takes

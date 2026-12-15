@@ -46,11 +46,11 @@ def Kernel.Sym.own : Kernel.Sym → Nat
 occurrence of that number, as a numeral is. -/
 instance : Coe Nat Kernel.Sym := ⟨.at⟩
 
-/-- The captured symbols the references a state holds valid name in the known
-prefixes of their locations (`StepR.syms`). -/
+/-- The captured symbols the references a state holds valid name in their
+locations, including projections from a cover's target (`Loc.syms`). -/
 def Kernel.AState.heldSyms {Ty : Type} (a : Kernel.AState Ty) : List Kernel.Sym :=
   a.holders.flatMap fun h =>
-    if h.invalid.isSome then [] else h.targets.flatMap fun l => l.known.steps.flatMap Kernel.StepR.syms
+    if h.invalid.isSome then [] else h.targets.flatMap Kernel.Loc.syms
 
 namespace OwnFixture
 
@@ -917,11 +917,11 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
     | _, _, _ => false
 
 /-- Where a step does not carry the valuation `before` of frame `f` to `now`
-for the state on entry to its node (`CapturesCarried`): each symbol a
-reference the state holds valid that the node's loop may not rebind names
-whose value `now` changes, and each variable the loop may rebind whose
-description does not select what it holds under `now` though it does under
-values a search finds (`selectingAsg`). -/
+for the state on entry to its node (`CapturesCarried`). For a valid reference
+the loop may not rebind, report each changed symbol in its locations,
+including cover suffixes. For one it may rebind, report a description that
+does not select what it holds under `now` though it does under values a
+search finds (`selectingAsg`). -/
 def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals) (f : Frame Pt)
     (here : String) : List Finding :=
   match entryAt cells L f.point.1 f.point.2 with
@@ -929,7 +929,7 @@ def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before no
   | some (a, rb) =>
     let kept : List Sym := (a.holders.flatMap fun g =>
       if g.invalid.isSome || rb.contains g.name then [] else
-        g.targets.flatMap fun l => l.known.steps.flatMap StepR.syms).eraseDups
+        g.targets.flatMap Loc.syms).eraseDups
     (kept.filterMap fun i =>
       if valOf now f.act i == valOf before f.act i then none else some ("CapturesKept", s!"{here}: symbol {i}")) ++
     a.holders.filterMap fun g =>
@@ -939,7 +939,7 @@ def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before no
       else none
 
 /-- Where the step to machine `m` does not carry the captured symbols its
-frames' agreement reads (`CapturesKept`), under the valuation the run keeps:
+frames' valid references name (`CapturesKept`), under the valuation the run keeps:
 for the first frame of a strand whose activation the machine before had, and
 for a frame that waits whose activation ran first in the machine before, as a
 call leaves its caller, where the step does not carry its valuation for the

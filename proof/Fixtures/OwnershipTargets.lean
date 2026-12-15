@@ -693,6 +693,14 @@ def ringSuffixMoved : Option (List Finding × List Finding) := do
   ringSuffixMoved (some ([], [("CapturesKept", "function 0 node 7: symbol 0"),
     ("EdgeKeepsSharing", "function 0 node 6 to 7")]))
 
+-- At node 7 there is no rebinding. The premise itself keeps the index
+-- in y's suffix even though its anchor, top, names no symbol.
+example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : ActId}
+    (hy : y ∈ a.holders) (hv : y.invalid = none)
+    (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] ∈ y.targets)
+    (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
+  (hc y hy hv).2 (by simp) _ hl 0 (by decide)
+
 /-! ## A subscript past a ring's length below a cover
 
 Each program is accepted and meets every premise part L6 discharges, and the

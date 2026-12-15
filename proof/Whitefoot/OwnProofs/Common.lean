@@ -526,7 +526,7 @@ theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store
           · exact ih rest he
 
 /-- The conjunct of `RealizesProgram` that carries the captured symbols the
-frames' agreement reads across a step (`CapturesKept`). -/
+frames' valid references name across a step (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
@@ -650,6 +650,14 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl
+
+omit [DecidableEq Ty] in
+/-- The symbols of a location's known prefix are among its captured symbols. -/
+theorem Loc.mem_syms_of_known {l : Loc Ty} {i : Sym} (hi : i ∈ l.known.steps.flatMap StepR.syms) :
+    i ∈ l.syms := by
+  cases l with
+  | path p => exact hi
+  | cover a t suf => exact List.mem_append.mpr (.inl hi)
 
 omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the

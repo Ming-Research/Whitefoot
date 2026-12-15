@@ -736,6 +736,12 @@ def StepR.syms : StepR Ty → List Sym
   | .range _ lo hi => [lo, hi]
   | _ => []
 
+/-- All captured symbols of a location [REF-1]. A cover records the anchor's
+symbols and those of the projections from its selected target. -/
+def Loc.syms : Loc Ty → List Sym
+  | .path p => p.steps.flatMap StepR.syms
+  | .cover a _ suf => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
+
 /-- Whether parts hold only integer words. -/
 def Parts.wordsOnly : Parts → Bool
   | .nil => true

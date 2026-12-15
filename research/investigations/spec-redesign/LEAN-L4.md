@@ -763,10 +763,11 @@ statements read of code:
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
 - the entry takes no parameter (`entryTakesNothing`);
-- each step keeps the values of the captured symbols the frames' agreement
-  reads (`CapturesKept`): a frame that waits keeps every symbol's value, and
-  the first frame of a strand each symbol a reference valid on entry to its
-  node names (`AState.heldSyms`). The valuation comes with the code, and
+- each step carries the captured symbols of a frame's valid references
+  (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
+  first frame or a caller newly waiting, `CapturesCarried` relates the
+  valuations as described in [the account of loop heads](#header-identities-of-rebound-references-1149).
+  The valuation comes with the code, and
   parts L8 and L9, which give it, discharge this as they do `ProvesHolds`,
   given that the lowering gives each formation its own symbols
   (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
@@ -3215,13 +3216,11 @@ The argument item 818 proposed for `ScopeExitStepAgrees` and
 3. `refValid` survives the events the step adds to the trace, a `scopeEnd` of
    the top activation's roots and each release's consumption, for the holders
    the state keeps valid.
-4. Both statements conclude under the valuation of the next machine. They
-   need, of block D's premise on captured symbols: for the top frame at its
-   node in the next machine, each symbol in the known prefix of a location of
-   a holder valid on entry to that node keeps its value, across an owed step
+4. Both statements conclude under the valuation of the next machine. For
+   the top frame, `CapturesCarried` transports agreement across an owed step
    between two machines that owe a step (`capturedThenOwed`) and across a
-   scope-exit step for the references its own node formed; and every waiting
-   frame keeps every symbol.
+   scope-exit step for the references its own node formed. A frame waiting
+   throughout keeps every symbol.
 
 ### Two backedges (#926)
 
@@ -4841,7 +4840,11 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
 - `CapturesKept` relates the valuations before and after a step by
   `CapturesCarried` for the first frame of a strand and for a frame a call
   leaves waiting, and keeps every symbol of a frame waiting before and after
-  (`proof/Whitefoot/Realizes.lean`). `EdgeKeepsAgreement` takes both
+  (`proof/Whitefoot/Realizes.lean`). For a valid holder the loop may rebind,
+  if some valuation makes its description select what it holds, the arrival
+  valuation does. For every other valid holder all symbols of every location
+  keep their values (`Loc.syms`), including a cover's anchor and suffix.
+  `EdgeKeepsAgreement` takes both
   valuations and that relation; its proof carries a rebound holder's witness
   through the valuation `headerVal`, which gives each identity the value of the
   symbol at its position (`locHolds_atHeader`), and every other holder's by the
@@ -4887,6 +4890,16 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   harness's check of it (`edgeSharing`) reads the state leaving the node under
   the frame's valuation for the step and the state reached under the
   valuation at the next machine.
+- Preserving only the anchor's symbols would suffice for `locHolds` but
+  would miss the suffix that `Loc.readsBelow` reads from a target. On edge
+  6 to 7 of `ringWithin`, `x` selects a ring of length 2 and `y = &x^[0].0`
+  names symbol 0 only in its suffix. The empty suffix of `x` fixes their
+  shared target to that ring. Changing just symbol 0 to 2 on arrival makes
+  `formationStep` fail its bound. `ringSuffixMoved` in
+  `proof/Fixtures/OwnershipTargets.lean` checks that the valuation premise
+  excludes this change and that the same edge with its original valuation
+  keeps sharing. The accompanying Lean example derives equality of the
+  subscript's values directly from `CapturesCarried` for this cover.
 
 ## Realization for several strands (#1221): what the reading found
 

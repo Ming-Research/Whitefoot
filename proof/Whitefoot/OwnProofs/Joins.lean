@@ -1994,8 +1994,7 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
           have heq : locHolds tc val' store act u ts held.base = locHolds tc val store act u ts held.base := by
             apply locHolds_congr
             intro i hi'
-            obtain ⟨s, hs', hi''⟩ := List.mem_flatMap.mp hi'
-            exact hkeep hm u hu s hs' i hi''
+            exact hkeep hm u hu i (Loc.mem_syms_of_known hi')
           exact List.any_eq_true.mpr ⟨u, hu, by simp only [heq]; exact hu'⟩
 
 end Joins

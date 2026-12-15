@@ -1952,16 +1952,17 @@ frame agrees in. A variable of `rebound`, one the loop whose head the node is
 may rebind, names opaque identities the head gives its captured offsets
 [REF-1]: these take in each arrival the values of what the variable holds, so
 `v'` makes one of its locations select what it holds wherever some valuation
-does. Every other variable's locations name captured symbols, each of which
-keeps the value its formation read [REF-1]. -/
+does. Every other valid variable keeps the value its formation read for
+each symbol in its locations [REF-1]. This includes a cover's anchor and
+its suffix, which the target sharing invariant reads from the target. -/
 def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) (v v' : Valuation)
     (store : Store) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none →
     (g.name ∈ rebound → (∃ w, holderSelected tc w store act g = true) → holderSelected tc v' store act g = true) ∧
-    (g.name ∉ rebound → ∀ l ∈ g.targets, ∀ s ∈ l.known.steps, ∀ i ∈ s.syms, v' i = v i)
+    (g.name ∉ rebound → ∀ l ∈ g.targets, ∀ i ∈ l.syms, v' i = v i)
 
 /-- A step of a run carries the values of the captured symbols a frame's
-agreement reads (`CapturesCarried`), against the frame of the same activation
+valid references name (`CapturesCarried`), against the frame of the same activation
 in the machine the step starts from: for the first frame of a strand, and for
 a frame that waits after the step and ran before it, as a call leaves its
 caller, with the state on entry to the frame's node; and a frame that waits
@@ -2057,10 +2058,9 @@ whichever strand, realizes the frame's node under the valuation `val` gives
 the run's captured symbols there and, where it joins every strand its frame
 started, joins none a binding statement started
 (`joinsTakeUnboundStarts`), every creation carries its type's walk
-(`CreationsWalkTheirType`), each step keeps the values of the captured
-symbols the frames' agreement reads, and gives a loop head's identities the
-values of what the variables it may rebind hold (`CapturesKept`), and the type cells it
-is judged under are lawful (`LawfulCells`). The valuation is given with the
+(`CreationsWalkTheirType`), each step carries the frames' captured symbols
+as `CapturesKept` requires, and the type cells it is judged under are lawful
+(`LawfulCells`). The valuation is given with the
 code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
 part L3 discharges `LawfulCells`. Each is a conjunct here, beside the others
 every statement takes, so that every statement about runs has it. -/
