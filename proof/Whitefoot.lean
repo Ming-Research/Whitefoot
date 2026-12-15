@@ -315,7 +315,8 @@ whose arrivals are those of `Arrivals.lean`, with the proof of its two
 schedules in `FirstCaseSchedules.lean`, `FairEnd.lean`'s facts of where a
 fair execution ends, which its progress reads in `FirstCaseProgress.lean`, and
 the walk of every interleaving in `Walk.lean`, which, when the kernel finds it
-true, proves its tests of every execution under every environment.
+true, proves its tests of every execution under its environment, and, with
+every order open and `envFree` among its tests, under every environment.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
