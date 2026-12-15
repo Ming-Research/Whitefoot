@@ -1930,6 +1930,7 @@ Rejection: none.
 - A write removes no fact: a fact about a value of an old version stays a fact about that value, and the one derivation opens a version's cases where a problem reaches a read of it [DER-1].
 - A constant's root [CONST-2] holds at every point the one version its declaration gives.
 - At each arrival at an atomic statement [SHARE-2], the state of its object is a root of its own, as a reference parameter's referent is at a function's entry [STATE-6], known along no path: a fact from before the statement, about an earlier statement on that object among them, stays a fact about the values it names and none about this version, which the guard and the block's entry read.
+- A root that leaves scope [REF-2] has no version in the state from then on.
 - The referent of a payload binder that a selection binds through a reference [OWN-13] is the read of the scrutinee's version along the scrutinee's path followed by the arm's payload step.
 Rejection: none.
 
