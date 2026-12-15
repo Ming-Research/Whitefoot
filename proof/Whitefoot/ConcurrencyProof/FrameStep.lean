@@ -1440,7 +1440,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
   produced := fun {_ _ x md} _ h hs =>
-    h.set (st := { x with mode := md }) hs (StepWalk.found_id hs) (.of_eq rfl)
+    h.set (st := { x with mode := md }) hs (by have hid := StepWalk.found_id hs; exact hid) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 
 /-- A step of any source from a machine that keeps the invariant changes only

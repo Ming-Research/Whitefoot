@@ -167,7 +167,8 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       simp only [applyControl, ↓reduceIte] at run
       split at run
       · cases run
-      · exact r.hostStep (eff := eff ++ [.host])
+      · try dsimp only at run
+        exact r.hostStep (eff := eff ++ [.host])
           (.emit _ st.id [.hostCall fn args k] (by simp [Kind])) (r.waitHost k) run
     | false =>
       simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at run
@@ -182,6 +183,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
             (outcomeValue values) hd
           have argsWritten := Quiet.hostWrites (st := st)
             (fun p hp => r.target p (List.mem_cons_of_mem _ hp)) values hw
+          try dsimp only at run
           refine r.hostStep (eff := eff ++ [.host]) (.trans ?_ (argsWritten.trans out)) (r.go pt) run
           exact .emit _ _ _ (by simp [Kind])
         · cases run
