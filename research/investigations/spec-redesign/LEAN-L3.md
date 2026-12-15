@@ -1003,6 +1003,12 @@ returning layout path rules out the corresponding implication. The
 premises to check separately are module acceptance, the correspondence
 of the typed view and the coverage of the entry's requests.
 
+[`proof` run 49676526360](https://github.com/Ming-Research/Whitefoot/actions/runs/49676526360)
+passed all the probes at [`66810b7ba`](https://github.com/Ming-Research/Whitefoot/blob/66810b7ba24c29c398e119f574f642aa04846297/proof/Fixtures/RootsProbe.lean)
+after #1050's changes to argument expansion, instance keys and TYPE-8.
+The linked revision preserves the probes. The guards describing an
+incorrect acceptance would fail after the model is corrected.
+
 **Unbound results.** At `bd38e8caf`,
 [`proof` run 49672627814](https://github.com/Ming-Research/Whitefoot/actions/runs/49672627814)
 passed the guards in `proof/Fixtures/RootsProbe.lean`. They check L13's
@@ -1168,6 +1174,27 @@ between equal types has no internal repetition and supplies a
 open instance. `LayoutCyclesBelow` must then yield a module fault,
 excluded by the module verdicts. The diagnostic and the walk that finds
 the cycle belong to #1064.
+
+**Size estimate.** These are guesses in lines of Lean, including the
+checks and their examples. The lower ends assume the record and scope
+correspondences can be shared. For scale, at `66810b7ba` the induction
+over reachable calls in `TypeProof/Calls.lean` occupies a file of 498
+lines and generation in `TypeProof/Generated.lean` one of 788 lines.
+Here the induction over calls must also carry evaluated const arguments
+and there is a separate induction over nominal requests. Following the
+sources of a value covers the most cases, including each form of call,
+locals of several scopes and the steps to a selected field.
+
+| Proposed unit | Estimate |
+| --- | --- |
+| Corrections, regression cases, statements and composition | 400–800 |
+| Instance readback and placement | 600–1,200 |
+| Values of written const arguments | 800–1,500 |
+| Substitution along calls and requests | 700–1,400 |
+| Concrete types of evaluated values | 1,300–2,400 |
+| Field projection and concrete layout descendants | 700–1,400 |
+| Transfer of a layout cycle to an open instance | 900–1,700 |
+| Total | 5,400–10,400 |
 
 ### Instance finiteness (#1061)
 
