@@ -81,6 +81,15 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
 
+### decision l3-piece-2-is-proved-in-four-parts
+Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.
+- rejected: an agent proposed the corrections and the nested function actuals as one item and all the proofs as another; the architect rejected it for the owner, because that item, about 3,500 to 7,000 lines, would be the longest, and its two proofs neither written at once nor reviewed apart.
+- rejected: an agent proposed piece 2 as one item; the architect rejected it for the owner, because the corrections would reach main only with every proof, while the other pieces prove against statements that do not hold.
+
+### decision lean-instance-key-is-taken-up-to-nominal-function-arguments
+Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
+- rejected: an agent proposed giving the model's nominal types their function arguments first, so the key and type agreement tell such instances apart; the architect rejected it for the owner, because it changes about 177 lines in 45 files, part L5's proofs among them, and later parts wait for it.
+
 ### decision l3-instance-finiteness-is-proved-in-parts
 L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
 - rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.

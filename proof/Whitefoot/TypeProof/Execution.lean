@@ -97,12 +97,14 @@ def inspectedNominals (run : Modules.EntryRun NominalDemand) : List (Nat × Nomi
   (Modules.indexed run.checked).flatMap fun (k, row) => row.2.map fun x => (k, x.1)
 
 /-- Check coverage on the rows L13 inspected, independently of the
-encoding used to identify their callers. -/
+encoding used to identify their callers. The keys are compared up to
+`Argument.erase`, as the instance key is: a nominal check reads the type
+and const arguments alone (`nominalFaults`). -/
 def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
     (run : Modules.EntryRun NominalDemand) : Prop :=
   let visits := inspectedNominals run
-  let keys := visitKeys visits
-  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
+  let keys := (visitKeys visits).map Argument.erase
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ ∃ needed, Needed pr l3 p r needed ∧ key = needed.erase) ∧
   ∀ k d, (k, d) ∈ visits →
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       ∃ i, (run.functions[k]?).map Prod.fst = some (enc.pack i) ∧

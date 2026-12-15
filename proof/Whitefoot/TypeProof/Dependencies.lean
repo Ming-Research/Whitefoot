@@ -111,7 +111,7 @@ def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
       else ∀ bad ∈ lookupFault sc use, bad ∈ errors
     | .ok _ =>
       (form.isSome = true ∧ items ≠ [] ∨
-        form = none ∧ ∃ r xs ks, Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r ∧
+        form = none ∧ ∃ r xs ks, fnTarget sc q pt s = some r ∧
           Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
       partialArg
 
@@ -184,9 +184,33 @@ def NominalAt (sc : NameScope) (parent site : Site) (id : DeclId) (xs : List Arg
     site = (sc.d.sitesAt root pre.length parent).argument ∧
     Expands sc pt site [Modules.WTok.name q k :: items.flatten] [.nominal id xs]
 
+inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
+  | refl (x : α) : Walk step x x
+  | next (x y z : α) : step x y → Walk step y z → Walk step x z
+
+/-- Read the dependencies before expanding any group. Include nested
+uses inside entry arguments. An imported binding has its own identity. -/
+def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
+  ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
+    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
+      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
+        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
+
+/-- A binding that a group use written in the declaration names, directly or
+through the bindings its own lists name, whose declaration cites FN-2
+condition 1. A misapplied nominal a binding supplies is reported at the
+binding that writes it [DIAG-4], not again at each use. -/
+def SuppliedMisfit (sc : NameScope) : Prop :=
+  ∃ pt s w q y b z, WrittenItem sc pt s w ∧ Modules.WTok.name q 0 ∈ w ∧
+    groupTarget sc pt s q = some (.binding y b) ∧ Walk (BindingStep sc.pr sc.l3 sc.p) y z ∧
+    ∃ m f d, (f, d) ∈ moduleDecls sc.p m ∧ z = .decl m d.name ∧
+      ∃ site, Cites (argumentFaults (NameScope.of sc.pr sc.l3 sc.p m f d)) site "FN-2" 1
+
 /-- The outer constructor is judged by TYPE-5. Nested applications,
-including its arguments, still owe FN-2. A missing introduction fails
-before an expanded argument vector can exist. -/
+including its arguments, still owe FN-2, at the use or at a binding that
+supplies them. A missing introduction fails before an expanded argument
+vector can exist. -/
 def ApplicationChecks (sc : NameScope) : Prop :=
   let errors := argumentFaults sc
   let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
@@ -211,7 +235,8 @@ def ApplicationChecks (sc : NameScope) : Prop :=
     (nominalHeader sc id).isSome = true → fitsNominal sc id xs = false →
       (Construction sc s id xs ∧ a = .nominal id xs ∧ Cites errors s "TYPE-5" 6) ∨
       (¬ (Construction sc s id xs ∧ a = .nominal id xs) ∧
-        (Cites errors s "FN-2" 1 ∨ ∃ site, NominalAt sc s site id xs ∧ Cites errors site "FN-2" 1))
+        (Cites errors s "FN-2" 1 ∨ (∃ site, NominalAt sc s site id xs ∧ Cites errors site "FN-2" 1) ∨
+          SuppliedMisfit sc))
 
 def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) : Prop :=
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
@@ -253,10 +278,6 @@ a formal can affect that judgment. -/
 def DependencyOf (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency) : Prop :=
   DependencyIn pr l3 p p.unitModules e
 
-inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
-  | refl (x : α) : Walk step x x
-  | next (x y z : α) : step x y → Walk step y z → Walk step x z
-
 def Arc (pr : Params) (l3 : L3Params) (p : Program) (m : Modules.ModId) (x y : DeclRef) : Prop :=
   ∃ e, DependencyIn pr l3 p [m] e ∧ e.src = x ∧ e.dst = y
 
@@ -273,15 +294,6 @@ def Invalid (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency) (k : Na
 def Route (arc : DeclRef → DeclRef → Prop) (last : DeclRef) : DeclRef → List DeclRef → Prop
   | x, [] => x = last
   | x, y :: ys => arc x y ∧ Route arc last y ys
-
-/-- Read the dependencies before expanding any group. Include nested
-uses inside entry arguments. An imported binding has its own identity. -/
-def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
-  ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
-    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
-      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
-      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
-        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
 
 /-- FN-3 condition 7 has a nonempty witness even for a single binding.
 Neither direction assumes successful expansion or passing FN-6. -/
