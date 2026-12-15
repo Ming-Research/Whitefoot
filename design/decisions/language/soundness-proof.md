@@ -66,6 +66,18 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - replaced: piece 9's four const argument proofs and the instance reader repair as one item was on main; the architect changed it for the owner, because pieces 2 and 14 would have to wait for the longest proof or work against definitions about to change.
 - rejected: an agent proposed nine pieces grouping related proofs together; the architect rejected it for the owner, because longer proofs of recursion, module composition and layout would leave fewer pieces to work on in parallel.
 
+### decision l3-instance-finiteness-is-proved-in-parts
+L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
+- rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.
+
+### decision lean-model-forms-the-standard-librarys-graph
+The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
+- rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
+
+### decision instances-finite-takes-selected-call-targets
+L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
+- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
+
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
