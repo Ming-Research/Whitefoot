@@ -324,4 +324,19 @@ def joinBeforeUse : String :=
       inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
 
+-- Diagnostic: how the run of `joinBeforeUse` ends.
+#eval show IO Unit from do
+  match sourceOf joinBeforeUse with
+  | none => throw (IO.userError "joinBeforeUse does not parse")
+  | some src =>
+    let code : SourceCodeK := { source := src, params := firstCaseParams }
+    let ms := picked code {} 2000 (Machine.start code)
+    let pts := (arrivedPoints ms []).map fun p => s!"{p.fn}{p.pos}/{p.phase}"
+    let last := ms.getLast?
+    let stops := match last with
+      | some m => reprStr (stopsOf code {} m)
+      | none => "no machine"
+    let status := reprStr ((last.bind (·.ended)).bind Fixture.statusOf)
+    throw (IO.userError s!"stops {stops}\nstatus {status} machines {ms.length}\npoints {pts.drop (pts.length - 7)}")
+
 end FirstCaseProbe
