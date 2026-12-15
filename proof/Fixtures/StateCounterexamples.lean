@@ -4900,4 +4900,59 @@ def accepted (row : RowRegion) := (info row).formedIn (caller row)
 
 end SelectorSuffix
 
+/-! ## EdgeActsCovered: an atomic statement's state placed over another root
+
+`ActTaken`'s `.atomic` case, main's with the corrected model's conjuncts,
+leaves the store unchanged under every store root but the object's, and
+nothing kept the state's other roots off that store root. The ordinary root
+`c` holds 9 at its binding. The atomic statement's root `s` is placed at the
+same place, and the store there now holds 7, which another strand wrote.
+Every conjunct the case states holds:
+- `s` is placed, and the store there holds its new version's content;
+- the entry, the choices and the other roots' places are `arriveCx`'s;
+- the store has no root but `c`'s binding before and after, so it is
+  unchanged under every other store root;
+- the constants are kept;
+- the new version and its read have contents of their types;
+- the store is typed, and the read's type facts hold.
+
+The state after the act does not cover the arrival. `c`'s version is the
+value of the literal 9, which no valuation changes, while its place holds 7. -/
+
+namespace AtomicApart
+
+def st : Cx := ({} : Cx).applyAll [.lit "nine" (u 9) u64, .declare "c" "c" "nine" "c0"]
+def act : Act cx := .atomic "s" "s1" u64 "site"
+def st' : Cx := st.perform act
+def a : ArrivalAt cx := arriveCx [("c", o 9)]
+def v : SValuation := val a []
+
+/-- Another strand wrote 7 where `s` is placed, which is `c`'s place. -/
+def a' : ArrivalAt cx := { arriveCx [("c", o 9)] [] [("s", "c")] with store := storeOf [("c", o 7)] }
+def v' : SValuation := val a' [("s1", u 7)]
+
+/-- Each node an act makes has a content of its type. -/
+def newTaken (st st' : Cx) (v : SValuation) : Bool :=
+  (st'.nodes.filter fun n => !st.has n.name).all fun n =>
+    (contentIn (evalAll cx v st') n.name).any fun h => typedHeld cx h n.ty
+
+/-- Each fact an act adds is true at the arrival after it. -/
+def newHold (st st' : Cx) (a : ArrivalAt cx) (v : SValuation) : Bool :=
+  st'.facts.all fun f => st.facts.any (·.id == f.id) ||
+    decideStated cx.toRelSetting (frameOf cx st' (evalAll cx v st') a.entry a.store a.history) f.stated
+
+#guard covers st a v
+#guard act.formedIn st && st.WellFormed
+#guard a'.place "s" == some (pl "c")
+#guard a'.store.get? (pl "c") == contentIn (evalAll cx v' st') "s1"
+#guard a'.store.roots.map (·.1) == a.store.roots.map (·.1)
+#guard constantsKept cx.toRelSetting a.store a'.store
+#guard newTaken st st' v' && st'.nodes.length == st.nodes.length + 2
+#guard storeTyped cx st' a'
+#guard newHold st st' a' v'
+#guard contentIn (evalAll cx v' st') "c0" == some (o 9)
+#guard contentBad st' a' v'
+
+end AtomicApart
+
 end StateCounter
