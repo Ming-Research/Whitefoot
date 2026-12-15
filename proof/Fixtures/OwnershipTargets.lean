@@ -280,40 +280,46 @@ def coversIn (tc : TypeCells T) (L : Lowered) : Nat × Nat :=
         (((an.pass.ins[j]?).bind id).map fun a => a.holders.flatMap fun h => coverIds h.targets).getD []
   (all.length, (all.filter fun e => !e.2.isEmpty).length)
 
-/-! ## A bound on the steps written below a reference variable -/
+/-! ## A bound on the written steps of an access -/
 
 /-- Whether the steps a static access writes below a reference variable are
 bounded from what the variable holds when the access is made (`boundedFrom`):
 the selection a record of the row bound it to, or the one it held on entry
-(`boundSoFar`), as `accessHeld` reads it. -/
+(`boundSoFar`), as `accessHeld` reads it. With `every`, also whether the steps
+of a written place rooted elsewhere are bounded from its root's selection
+(`rootSel`). -/
 def accessBounded (c : Ctx T) (val : Valuation) (st : Store) (act : ActId) (prior : List RowEvent)
-    (s : SAccess T) : Bool :=
+    (s : SAccess T) (every : Bool) : Bool :=
   match s.place with
   | none => true
   | some p =>
+    let direct : Bool :=
+      !every || ((rootSel st act p.root).map fun sel => boundedFrom c.tc val st sel p.steps).getD false
     match p.root, p.steps with
     | .binding r, .deref :: rest =>
-      if !c.body.isRef r then true else
+      if !c.body.isRef r then direct else
       let start : Option Sel :=
         match (boundSoFar act prior).lookup r with
         | some sel => sel
         | none => (st.root? (.binding act r)).bind Held.sel?
       (start.map fun sel => boundedFrom c.tc val st sel rest).getD false
-    | _, _ => true
+    | _, _ => direct
 
 /-- `accessBounded` of each access among a row's records, each with the
 records before it, against the static accesses in order. -/
-def accessesBoundedFrom (c : Ctx T) (val : Valuation) (st : Store) (act : ActId) :
+def accessesBoundedFrom (c : Ctx T) (val : Valuation) (st : Store) (act : ActId) (every : Bool) :
     List RowEvent → List RowEvent → List (SAccess T) → Bool
   | _, [], _ => true
-  | prior, .refBind r ts base :: es, ss => accessesBoundedFrom c val st act (prior ++ [.refBind r ts base]) es ss
+  | prior, .refBind r ts base :: es, ss =>
+    accessesBoundedFrom c val st act every (prior ++ [.refBind r ts base]) es ss
   | prior, .access a v :: es, s :: ss =>
-    accessBounded c val st act prior s && accessesBoundedFrom c val st act (prior ++ [.access a v]) es ss
+    accessBounded c val st act prior s every && accessesBoundedFrom c val st act every (prior ++ [.access a v]) es ss
   | _, .access _ _ :: _, [] => true
 
 /-- The steps of a run that make an access through a reference variable with
-a subscript or a range's end past the length of what it steps from. -/
-def unboundedSteps (L : Lowered) : List String :=
+a subscript or a range's end past the length of what it steps from; with
+`every`, an access at any written place. -/
+def unboundedSteps (L : Lowered) (every : Bool := false) : List String :=
   (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
     match rootFrame m with
     | none => none
@@ -321,7 +327,7 @@ def unboundedSteps (L : Lowered) : List String :=
       if !st.pending.isEmpty then none else
       match nodeAt? cells L.prog L.pr f.point.1 f.point.2, execRow st.reach (L.rowAt f.point f.act) m.store [] with
       | some (c, st0, node), .ok _ evs _ =>
-        if accessesBoundedFrom c (valOf vals f.act) m.store f.act [] evs (nodeAccesses c st0 node.evs) then none
+        if accessesBoundedFrom c (valOf vals f.act) m.store f.act every [] evs (nodeAccesses c st0 node.evs) then none
         else some s!"function {f.point.1} node {f.point.2}"
       | _, _ => none
 
@@ -520,6 +526,16 @@ def coversOf (name : String) : Nat × Nat :=
 #eval expectNone "run programs with an access through a reference variable past a length"
   (runPrograms.filterMap fun e =>
     let bad := unboundedSteps e.2
+    if bad.isEmpty then none else some s!"{e.1}: {bad}")
+
+#eval expectNone "accepted cases with an access whose written step is past a length"
+  (acceptedRuns.filterMap fun e =>
+    let bad := unboundedSteps e.2.1.low true
+    if bad.isEmpty then none else some s!"{e.1}: {bad}")
+
+#eval expectNone "run programs with an access whose written step is past a length"
+  (runPrograms.filterMap fun e =>
+    let bad := unboundedSteps e.2 true
     if bad.isEmpty then none else some s!"{e.1}: {bad}")
 
 /-- The number of findings of a kind over a run. -/
