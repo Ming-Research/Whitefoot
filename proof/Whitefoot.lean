@@ -118,6 +118,8 @@ import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
+import Whitefoot.Forget
+import Whitefoot.WalkClosure
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
