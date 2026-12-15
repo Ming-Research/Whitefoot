@@ -149,7 +149,7 @@ def partsRefused (p : Program) (t : Ty) : Bool :=
 def slotsOfBoxes : Program :=
   constructed [mainWith [callStmt "slots_new" [tyN "Box" [arrayW], cTerm (.num 4)] 800]]
 def boxedSlotsTy := Ty.prelude "Slots" [Ty.prelude "Box" [arrayU8]] [.lit 4]
-#guard accepted slotsOfBoxes
+#guard runProbe slotsOfBoxes == .accept
 #guard (mainTypes l3Fixture slotsOfBoxes).contains (boxedSlotsTy.toTyRef 0)
 #guard !(partsRefused slotsOfBoxes boxedSlotsTy)
 
@@ -166,7 +166,7 @@ def closedAdd : Program :=
   constructed [mainWith [callStmt "slots_new" [tyP "u8", cOp (.num 1) "+" (.num 2)] 800]]
 def openSum := Ty.prelude "Slots" [Ty.u8] [.op "+" (.lit 1) (.lit 2)]
 def folded := Ty.prelude "Slots" [Ty.u8] [.lit 3]
-#guard accepted closedAdd
+#guard runProbe closedAdd == .accept
 #guard (mainTypes l3Fixture closedAdd).contains (openSum.toTyRef 0)
 #guard AtInstance (root mainKey.fn) openSum == folded
 #guard !((mainTypes l3Fixture closedAdd).contains (folded.toTyRef 0))
@@ -190,7 +190,7 @@ def rDemand (boxed : Bool) : List Rejection :=
        [.int 8 false], cat 800 805⟩
   | none => [rej "missing declaration" default []]
 
-#guard accepted (resetProgram false)
+#guard runProbe (resetProgram false) == .accept
 #guard (mainTypes l3Fixture (resetProgram false)).contains
   ((Ty.prelude "Slots" [closedR] [.lit 1]).toTyRef 0)
 #guard (rDemand false).isEmpty
@@ -198,7 +198,7 @@ def rDemand (boxed : Bool) : List Rejection :=
 #guard layoutStepTys (rInv false) closedR == [closedR]
 #guard !(layoutCycles (rInv false) closedR 1 [] closedR).isEmpty
 #guard (decideLayoutCycle (rInv false) openR).isNone
-#guard accepted (resetProgram true)
+#guard runProbe (resetProgram true) == .accept
 #guard (rDemand true).isEmpty
 #guard (layoutStepTys (rInv true) (Ty.prelude "Box" [closedR])).isEmpty
 #guard (decideLayoutCycle (rInv true) closedR).isNone
