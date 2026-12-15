@@ -619,12 +619,21 @@ def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
   | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
   | _, _ => []
 
+/-- A location as a header's description takes it for a root it does not
+hold: a path as it is delivered, and a cover as the holder's own, at its
+anchor with the target identity `tgt` and no suffix [REF-1]. -/
+def Loc.asOwn (tgt : Nat × String) : Loc Ty → Loc Ty
+  | .cover a _ _ => .cover a tgt []
+  | l => l
+
 -- spec REF-1 825c18b1275706f1
 -- spec REF-1 a594dfbe717ecef5
 /-- One incoming location joined into a header's description of one
 reference variable, `tgt` naming the header and the variable. A shape already
 in the description keeps it; a location of a root the description does not
-hold adds the root; otherwise the alternatives of that root become one cover
+hold adds the root, a path as it is delivered and a cover as the holder's own
+(`Loc.asOwn`), since each rebound header holder has a target identity of its
+own [REF-1]; otherwise the alternatives of that root become one cover
 `R.**` whose known prefix is the longest common identical prefix of them and
 the incoming location, which an existing cover's prefix only shortens and
 further descent leaves as it is. A cover holds no nested `**`. -/
@@ -632,7 +641,7 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   if cur.contains l then cur else
   let r := l.root
   let same := cur.filter (·.root == r)
-  if same.isEmpty then cur ++ [l] else
+  if same.isEmpty then cur ++ [l.asOwn tgt] else
   let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
@@ -804,9 +813,11 @@ descriptions of one root in all. A round that changes a summary adds a
 variable, ends a validity, adds a root to a description, turns a root's shape
 into a cover once, or shortens a cover's prefix. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
-pass started from, a shape enters a summary only where a root is added, and a
-cover's prefix is a prefix of a shape it replaces, so no prefix is longer
-than `grow * (slots + 1)`. The procedure therefore ends without a pass count,
+pass started from, a shape enters a summary only where a root is added, a
+cover entering where a root is added keeps the anchor of the delivered cover,
+which is no longer than that location, and any other cover's prefix is a
+prefix of a shape it replaces, so no prefix is longer than
+`grow * (slots + 1)`. The procedure therefore ends without a pass count,
 timeout or budget that could decide a verdict. -/
 def summaryFuel (b : Body Ty) : Nat :=
   let evs := b.nodes.flatMap (·.evs)
