@@ -118,6 +118,9 @@ import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
+import Whitefoot.Forget
+import Whitefoot.ForgetProof
+import Whitefoot.WalkClosure
 import Whitefoot.WalkTests
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
@@ -213,6 +216,7 @@ import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
 import Whitefoot.OverlapCaseResults
+import Whitefoot.OverlapStall
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
@@ -407,6 +411,9 @@ at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`. For the same codes
 `SourceRowsProof.lean` proves that starts pass only values and that sites
 list no cells, settling both premises about accumulated cells.
+`OverlapStall.lean` compares executions when the first member loops.
+`WalkClosure.lean` covers every prefix using the step lemma of
+`ForgetProof.lean` to set aside internal events and strand step counts.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
