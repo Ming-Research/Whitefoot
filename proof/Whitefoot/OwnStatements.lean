@@ -299,17 +299,6 @@ def releaseEventsFormed : List (Ev Ty) → Bool
 def releaseInputsFormed (prog : Program Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => releaseEventsFormed node.evs
 
-/-- Stop before access `n`, retaining the original continuations up to
-that point. Executing this prefix with `execRow` gives the store in
-which the operand is taken, even after writes in the same row. -/
-def Row.beforeAccess {P : Type} (point : P) : Nat → Row P → Row P
-  | 0, _ => .finish (.goto point)
-  | n + 1, .read p k => .read p fun v => beforeAccess point n (k v)
-  | n + 1, .consume p k mark => .consume p (fun v => beforeAccess point n (k v)) mark
-  | n + 1, .write p v next => .write p v (beforeAccess point n next)
-  | n + 1, .claim p u k => .claim p u fun v => beforeAccess point n (k v)
-  | _ + 1, row => row
-
 /-- Match the concrete indices to the written field steps down the
 actual value. Two variants can have identical payload types. -/
 def movePathMatches (tc : TypeCells Ty) : Ty → Owned → List (StepR Ty) → Path → Bool
@@ -670,9 +659,21 @@ def NoReferenceInValues : Prop :=
       ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
+/-- Resolve the base and read its length in the same store, just before
+the final page formation [REF-4]. -/
+def pageBaseLen {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (input : AState Ty) (evs : List (Ev Ty)) (base : RPlace Ty) :
+    Option (Place × Nat) := do
+  let pre := capturesThrough c val act before input evs.dropLast
+  let s ← before pre.accesses
+  let .one q ← resolveFormation c val s act pre.refs base | none
+  let n ← wordAt s q Layout.len
+  return (q, n)
+
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
-captured extent `[k * B, min((k + 1) * B, len))`. -/
+captured extent `[k * B, min((k + 1) * B, len))`. The page's base is the
+one selected after the preceding bindings and descriptor writes of the node. -/
 def RangeLenIsDifference : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
@@ -682,7 +683,9 @@ def RangeLenIsDifference : Prop :=
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
         ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
-          lenOf R.tc (R.val m f) m.store f.act base = some n ∧
+          ((R.stateAt fn j).bind fun input =>
+            pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds

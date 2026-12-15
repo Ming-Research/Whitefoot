@@ -19,6 +19,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
+-- spec STATE-2 5ee7726ee894be6a
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -28,6 +29,7 @@ inductive FactSource where
   | row
   | branch
   | arm
+  | atomic
   | entry
   | formation
   | constant
@@ -39,8 +41,8 @@ inductive FactSource where
 
 /-- Every source, in the table's order. -/
 def FactSource.all : List FactSource :=
-  [.type, .measure, .row, .branch, .arm, .entry, .formation, .constant, .join, .header, .call,
-   .invariant]
+  [.type, .measure, .row, .branch, .arm, .atomic, .entry, .formation, .constant, .join, .header,
+   .call, .invariant]
 
 /-- A source as a report names it. -/
 def FactSource.text : FactSource → String
@@ -49,6 +51,7 @@ def FactSource.text : FactSource → String
   | .row => "an application of an operation table row"
   | .branch => "a branch's condition"
   | .arm => "a selection's arm"
+  | .atomic => "an atomic statement"
   | .entry => "a function's entry"
   | .formation => "a reference's formation"
   | .constant => "a read of a constant"

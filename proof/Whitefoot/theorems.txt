@@ -21,6 +21,7 @@ AllocationTotal L1 proved allocationTotal
 ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
+StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -182,8 +183,11 @@ RowLastBinding L4 open
 # #922 OwnProofs/RowInvalidation.lean, block D, part 5
 RowInvalidationSound L4 open
 
-# #923 OwnProofs/RowKept.lean, block D, part 6
+# #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
+
+# #1137 OwnProofs/RowHeldFit.lean, block D, part 6c
+RowHeldFit L4 open
 
 # Block D, part 3: GotoStepAgrees in OwnProofs/RowNext.lean, CreateStepAgrees
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
@@ -213,8 +217,15 @@ CallEntryAgrees L4 open
 ReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean
+# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
+# from the call proof's selection and separation obligations (#930).
+UpdateEntryApart L4 open
+# #1146 Earlier activations and their references and destinations
+WaitingStackOrder L4 open
+# #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
+WaitingDestApart L4 open
+# #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
 # #1147 OwnProofs/Aliasing.lean, using the segment law (#1083) and single-call coverage (#1148)
@@ -237,7 +248,7 @@ ResolveAgreesWithConcretize L4 open
 NoHoleObserved L4 open
 
 # OwnProofs/RangeLength.lean
-RangeLenIsDifference L4 open
+RangeLenIsDifference L4 proved rangeLenIsDifference
 
 # OwnProofs/DistinctReleases.lean
 DistinctReleases L4 proved distinctReleases
@@ -297,19 +308,18 @@ CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 NoLinearSelfHandle L12 proved noLinearSelfHandle
 
 # #824 ConcurrencyProof/FrameRows.lean
-FrameWritesRows L12 open
-FrameRecordsRows L12 open
 FrameRepeatsRows L12 open
 
 # #825 ConcurrencyProof/FrameObjects.lean
-FrameWritesObjects L12 open
-FrameRecordsObjects L12 open
 FrameRepeatsObjects L12 open
 
 # #826 ConcurrencyProof/FrameSites.lean
-FrameWritesSites L12 open
-FrameRecordsSites L12 open
 FrameRepeatsSites L12 open
+
+# #1197 ConcurrencyProof/FrameStep.lean, by the walk over every kind of step
+# (ConcurrencyProof/StepWalk.lean)
+FrameWrites L12 proved frameWrites
+FrameRecords L12 proved frameRecords
 
 # #827 ConcurrencyProof/Invariants.lean
 MembersJoinedByStarter L12 open
@@ -346,11 +356,9 @@ SerialMatchesInOrder L12 open
 TakenReordersToSerial L12 open
 LateStepsLeave L12 open
 
-# #822 ConcurrencyProof/Theorems.lean: the frame statements from their parts
-# (`frameWrites_of`, `frameRecords_of`, `frameRepeats_of`), and the three
-# simulation statements from the pieces (`ConcurrencyProof/Observables.lean`)
-FrameWrites L12 open
-FrameRecords L12 open
+# #822 ConcurrencyProof/Theorems.lean: the frame statement of reads from its
+# parts (`frameRepeats_of`), and the three simulation statements from the
+# pieces (`ConcurrencyProof/Observables.lean`)
 FrameRepeats L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
@@ -360,20 +368,39 @@ NonCompletingIteration L12 open
 # #1118 ConcurrencyProof/MemberPlaceFrame.lean
 MemberPlaceFrame L12 open
 # #1119 ConcurrencyProof/MemberLineage.lean
-MemberLineage L12 open
+MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 open
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
 MemberOrdinaryPlaces L12 open
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
-MemberObjectPlaces L12 open
+MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
-# #1033 ConcurrencyProof/MemberTransfer.lean
+# ConcurrencyProof/MemberRows.lean
+MemberRowTransfers L12 open
+# ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
-# #1034 ConcurrencyProof/MemberJoin.lean
+# #1127 ConcurrencyProof/JoinLaunch.lean
+MemberJoinLaunch L12 open
+# #1128 ConcurrencyProof/JoinAvailable.lean
+MemberJoinAvailable L12 open
+# #1129 ConcurrencyProof/JoinReduce.lean
+MemberJoinReduce L12 open
+# #1130 ConcurrencyProof/JoinReplay.lean
+MemberJoinReplay L12 open
+# #1131 ConcurrencyProof/JoinOrder.lean
+MemberJoinOrder L12 open
+# #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
-# #1035 ConcurrencyProof/MemberPrefixes.lean
+# Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
+MemberFactsRestrict L12 proved memberFactsRestrict
+MemberBirths L12 open
+MemberOtherSteps L12 open
+# #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
 # #822 supplies their proofs and registers the exact-type theorem.
@@ -451,3 +478,24 @@ FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
 ResultFactsSound L5 proved resultFactsSound
+
+# #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
+FirstCaseParses L14 proved firstCaseParses
+FirstCaseAccepted L14 proved firstCaseAccepted
+FirstCaseReachable L14 proved firstCaseReachable
+FirstCaseSafe L14 proved firstCaseSafe
+FirstCaseNoStall L14 proved firstCaseNoStall
+FirstCaseEnds L14 proved firstCaseEnds
+FirstCaseProgress L14 proved firstCaseProgress
+
+# #1197 WaitingChildKept.lean: the root context's steps keep the context waiting at its guard,
+# in the first case and in the relay case (RelayCase.lean)
+FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
+FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
+RelayWaitingChildKept L14 open
+RelayWaitingChildMet L14 proved relayWaitingChildMet
+
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+UnguardedDivisionStuck L14 proved unguardedDivisionStuck
+GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
+GuardedDivisionSafe L14 proved guardedDivisionSafe
