@@ -1,6 +1,6 @@
 # The first concurrent case in Lean
 
-[Overview](DESIGN.md) · [Proof plan](PROOF.md)
+[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Schedules](SCHEDULES.md)
 
 This record belongs to item #1172. It states, in Lean, what the first
 concurrent program, [bound_context_block_end.wf](../../../tests/programs/bound_context_block_end.wf),
@@ -121,17 +121,21 @@ points listed.
 
 ### Shared definitions the propositions take as given
 
-- **`Fair` is weaker than WAIT-2.** Item #1173 found a schedule in which a
-  begun statement with no guard never takes effect, while `Fair` holds at
-  every point. Item #1174 found the same. `FirstCaseProgress` takes `Fair`
+- **`Fair` is weaker than WAIT-2.** Finding 1 of [SCHEDULES.md](SCHEDULES.md#findings)
+  has a schedule in which a begun statement with no guard never takes
+  effect, while `Fair` holds at every point. Item #1174 found the same. `FirstCaseProgress` takes `Fair`
   as its premise. For this file a weaker premise only makes the claim
   stronger, and the file has no repeated contention: the root's statement
   is the only one that can take effect while the child's guard is false.
   So the claim is still expected to hold (source reading). Correcting
   `Fair` to WAIT-2's promise is outside this item.
-- **EXEC-7 admits orders no execution follows.** Both statements over all
+- **EXEC-7 admits orders no execution follows** (finding 2 of
+  [SCHEDULES.md](SCHEDULES.md#findings)). Both statements over all
   executions read `env.unordered`, and the reachability witnesses use the
-  empty environment. So no prescribed order enters the first case.
+  empty environment. So no prescribed order enters the first case. Which
+  orders EXEC-7 admits as inputs is outside this item.
+- **What reaching a legal wait means** (finding 3) is not exercised: no
+  statement of the file contends with another for its object.
 - **The entry's last return does not check for values left to release.**
   `FirstCaseProgress` requires the object's end of life before the end. The
   machine makes the end of life only when the object's last handle ends.
@@ -141,8 +145,9 @@ points listed.
 
 ## The three predictions compared
 
-Item #1173 ran hand-written scripts of the file on the interpreter. Item
-#1174 derived its behavior from the draft alone. This work derives the rows
+Item #1173 ran hand-written scripts of the file on the interpreter
+([SCHEDULES.md](SCHEDULES.md)). Item #1174 derived its behavior from the
+draft alone. This work derives the rows
 from the source.
 
 | Claim | This work | #1173 | #1174 |

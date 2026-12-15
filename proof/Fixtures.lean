@@ -4,6 +4,7 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.BoundContextSchedules
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.Relations

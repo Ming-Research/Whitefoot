@@ -4,8 +4,9 @@
 why some finite programs need interleaving, what Firn relies on and which
 claims still need checking. The [proof plan](PROOF.md#how-to-run-the-first-experiment)
 keeps the existing language features and tries the draft's single-object
-atomic rule. [FIRST-CASE.md](FIRST-CASE.md) states its first program in
-Lean and lists the premises that statement rests on. Use failed proofs and
+atomic rule. [The schedules record](SCHEDULES.md) runs its first program on
+the draft's interpreter, and [FIRST-CASE.md](FIRST-CASE.md) states it in
+Lean with the premises that statement rests on. Use failed proofs and
 counterexamples to improve the draft.
 The other designs below remain alternatives.
 
