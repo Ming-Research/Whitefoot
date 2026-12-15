@@ -509,7 +509,7 @@ def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActI
   let root : List Place :=
     match p.root with
     | .refParam x => [Place.binding act (entryName x)]
-    | .state h => [Place.binding act h]
+    | .state x => [Place.binding act x]
     | _ => []
   root ++ (List.range p.steps.length).flatMap fun n =>
     match concretize tc val s act (p.take n), p.steps[n]? with
