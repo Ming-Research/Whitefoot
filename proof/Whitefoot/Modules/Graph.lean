@@ -501,32 +501,17 @@ def stdModuleOf (p : Program) (comps : List String) : Option (List String) :=
   let regs := registeredIn (p.graphAt p.stdRoot)
   ((List.range (comps.length + 1)).reverse.map (comps.take ·)).find? regs.contains
 
-/-- Every call a statement writes, in written order: an expression's call
-and a binder list's or an expression statement's. -/
-def StmtW.calls (s : StmtW) : List CallW :=
-  let ofExpr : ExprW → List CallW := fun
-    | .call c => [c]
-    | _ => []
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ => ofExpr e
-  | .letList _ c | .call c => [c]
-  | .ret es => es.flatMap ofExpr
-  | .ifS e _ _ | .matchS e _ => ofExpr e
-  | _ => []
-
-/-- The calls a declaration's body writes, each with the statement it is in. -/
-def DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
-  (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
+def Callee.path? : Callee → Option Path
+  | .func q _ _ => some q
+  | _ => none
 
 def UseKind.path? : UseKind → Option Path
   | .path _ q => some q
   | _ => none
 
-/-- The paths an item writes: an alias's path and the callee each call of a
-body writes, as written, before typing fills the view's calls. -/
 def ItemView.paths : ItemView → List Path
   | .aliasItem a => [a.path]
-  | .decl d => d.writtenCalls.map fun (_, c) => c.callee
+  | .decl d => d.calls.filterMap fun c => c.callee.path?
   | .heap _ => []
 
 /-- Every path a record writes: its uses, aliases and callees. -/

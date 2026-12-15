@@ -767,21 +767,17 @@ every scope included, and at module level; it succeeds with exactly one
 visible candidate of an admitted class. A label's candidates are the
 labels of its function, and it succeeds with the one on the nearest
 enclosing loop, past inner loops. A qualified path is part L13's
-`resolvePath`, MOD-5 judging a missing path and the role judging the
-classes of a declaration found there. The lookup fixes only the
+`resolvePath`, MOD-5 judging its failure. The lookup fixes only the
 declaration the use names; the type and bound of what it names are judged
 later. -/
 def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
-    let targets := u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
-    let ts := targets.flatMap
+    let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
       fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
-    | _ =>
-      if targets.isEmpty then .error .qualified
-      else .error (.absent ((targets.flatMap (targetClasses sc.pr sc.l3)).filter (·.domain == u.domain)))
+    | _ => .error .qualified
   | some name =>
     let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point
