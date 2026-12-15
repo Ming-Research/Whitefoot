@@ -62,7 +62,6 @@ def endsAfterBoth (p : Nat) (m : Machine Pt) : Bool :=
 
 /-! ## The kernel's walk and what it proves of every environment -/
 
-set_option maxHeartbeats 4000000 in
 /-- Every interleaving of `blockEnd` under the empty environment with every
 order open, evaluated by the kernel. -/
 theorem blockEnd_walk :
