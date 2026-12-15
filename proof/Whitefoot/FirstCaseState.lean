@@ -26,8 +26,10 @@ symbolic code by the same rules:
   each contract is empty and no relation is read (L7);
 * the operation table's rows (L5): `firstCaseParams.operation`'s values, the
   comparison and truth rows by their names, and the exact `+`;
-* the one derivation (L9): it derives nothing, so no fact enters by a
-  derivation, and the theory step finds nothing contradictory.
+* the one derivation (L9): it derives only that a comparison of two integer
+  constants holds where it is true of their values, which a counted loop's
+  header asks of its endpoints [STATE-5], and the theory step finds nothing
+  contradictory.
 -/
 
 namespace Kernel
@@ -133,8 +135,26 @@ def firstCaseStateSetting : StateSetting :=
     theoryContra := fun _ => false
     theorySup := fun _ _ => none }
 
-/-- The one derivation of the first case's states: it derives nothing. -/
-def firstCaseDerives : State firstCaseStateSetting → Obligation → Bool := fun _ _ => false
+/-- The integer a term of a state is where it is a constant: a literal, or
+the name of a value that is one. -/
+def constantOf {σ : StateSetting} (st : State σ) : Term → Option Int
+  | .lit _ _ z => some z
+  | .name x =>
+    match st.termOf x with
+    | .lit _ _ z => some z
+    | _ => none
+  | _ => none
+
+/-- The one derivation of the first case's states: that a comparison of two
+integer constants holds where it is true of their values [REL-1], as a
+counted loop's header asks of its endpoints [STATE-5]; it derives nothing
+else. -/
+def firstCaseDerives (st : State firstCaseStateSetting) : Obligation → Bool
+  | .holds _ _ (.rel (.cmp op a b)) _ =>
+    match constantOf st a, constantOf st b with
+    | some x, some y => op.eval x y
+    | _, _ => false
+  | _ => false
 
 /-! ## Typing -/
 
