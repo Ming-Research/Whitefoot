@@ -5,6 +5,7 @@ import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.BoundContextSchedules
+import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
