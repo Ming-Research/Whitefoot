@@ -1364,6 +1364,7 @@ theorem ov_nodup_one (hL : LawfulSubscripts tc) {q : Place} {a : StepR Ty} {t : 
     have hnc : ovLenSlot a = true → n ≤ c := fun hb => hoa.2 hb q rfl n hh c hd
     exact ov_slotPlaces_nodup hL hinj q hh c (ov_offs_lt hnc (ov_okN_one hoa hd)) (ov_ovOffs_nodup n c a)
 
+omit [DecidableEq Ty] in
 /-- A successful segment extent lies below the capacity in the descriptor
 read by the step. Both the descriptor and the type cell read the same word. -/
 theorem ov_segment_lt (hL : LawfulCells tc) {q : Place} {v : Owned} {t : Ty} {n hh c i a b : Nat}
@@ -2384,6 +2385,7 @@ theorem ov_apart_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a 
         rw [ov_step_base (.inl hb) he] at hxp
         have hl := (ov_covers_iff.mp hxp).2.length_le
         simp [Place.below] at hl
+        omega
 
 /-- Bounds following the selection itself, without reconstructing a root. -/
 def OkFrom (tc : TypeCells Ty) (val : Valuation) (st : Store) : Option Sel → List (StepR Ty) → Prop
@@ -2399,6 +2401,7 @@ theorem ov_okFrom {r : SRoot} {pa ss : List (StepR Ty)} (h : OkAlong tc val st a
     rw [ov_conc_snoc] at ht
     exact ⟨h.1, ht⟩
 
+omit [DecidableEq Ty] in
 theorem ov_step_segment_val {i j : Sym} (h : val i = val j) (o : Option Sel) (t : Ty) :
     ovStep tc val st o (.segment t i) = ovStep tc val st o (.segment t j) := by
   cases o with

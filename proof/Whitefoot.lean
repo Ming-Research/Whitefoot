@@ -246,6 +246,7 @@ import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext

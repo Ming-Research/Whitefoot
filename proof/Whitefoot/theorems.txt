@@ -218,7 +218,7 @@ TargetIdentitiesOwn L4 open
 EdgeKeepsSharing L4 open
 StartShares L4 open
 # Part 5c3, OwnProofs/SuffixOverlap.lean
-SuffixJudgmentSound L4 open
+SuffixJudgmentSound L4 proved suffixJudgmentSound
 # Part 5c4, OwnProofs/RowShares.lean
 SharedTargetsApart L4 open
 RowKeepsSharing L4 open
