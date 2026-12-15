@@ -2177,8 +2177,10 @@ def runInSignature : DeclView :=
 
 /-- `interface K { fn get() -> r: S<Run<u8>> pure; }`. -/
 def runInMember : DeclView :=
-  ifaceView "K" [{ name := "get", sig := { results := [{ name := "r", ty := sOfRun }], row := [.lit "pure"] },
-    site := cat 20 25 }] (cat 18 19)
+  ifaceView "K"
+    [{ name := "get", site := cat 20 25,
+       sig := { results := [{ name := "r", ty := sOfRun }], row := [.lit "pure"] } }]
+    (cat 18 19)
 
 /-- `const c: S<Run<u8>> = unit;`. -/
 def runInConst : DeclView := constItem "c" sOfRun [.unitLit] (cat 30 40)
