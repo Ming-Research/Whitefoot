@@ -131,22 +131,22 @@ def stateText (c : SrcCode firstCaseStateSetting) (q : SPt) : String :=
     s!"{repr q}: roots {st.roots}; facts {st.facts.map fun f => s!"{f.id} [{f.source.text}] {statedText f.stated} cond {f.cond.length}"}; nodes {st.nodes.map nodeText}"
 
 /-- The point of a function at a position and phase. -/
-def at_ (fn : String) (pos : List Nat) (phase : Nat := 0) : SPt := { fn, pos, phase }
+def ptAt (fn : String) (pos : List Nat) (phase : Nat := 0) : SPt := { fn, pos, phase }
 
 #eval stamp (stateText firstCaseSym { fn := "main", pos := [1], tag := "header" })
-#eval stamp (stateText firstCaseSym (at_ "main" [1] 2))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 0]))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 1]))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 2]))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 2, 0, 0]))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 2] 7))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 2] 8))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 1] 5))
-#eval stamp (stateText firstCaseSym (at_ "main" [1, 0, 1] 6))
-#eval stamp (stateText firstCaseSym (at_ "main" [2]))
-#eval stamp (stateText firstCaseSym (at_ "wait_until_set" [0, 0, 0]))
-#eval stamp (stateText firstCaseSym (at_ "wait_until_set" [0] 7))
-#eval stamp (stateText firstCaseSym (at_ "wait_until_set" [0] 8))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1] 2))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 0]))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 1]))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 2]))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 2, 0, 0]))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 2] 7))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 2] 8))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 1] 5))
+#eval stamp (stateText firstCaseSym (ptAt "main" [1, 0, 1] 6))
+#eval stamp (stateText firstCaseSym (ptAt "main" [2]))
+#eval stamp (stateText firstCaseSym (ptAt "wait_until_set" [0, 0, 0]))
+#eval stamp (stateText firstCaseSym (ptAt "wait_until_set" [0] 7))
+#eval stamp (stateText firstCaseSym (ptAt "wait_until_set" [0] 8))
 
 /-- The guarded variant's symbolic code. -/
 def guardedSym : SrcCode firstCaseStateSetting := (specOf guardedDivisionCode.source).sym
@@ -154,10 +154,10 @@ def guardedSym : SrcCode firstCaseStateSetting := (specOf guardedDivisionCode.so
 /-- The unguarded variant's symbolic code. -/
 def unguardedSym : SrcCode firstCaseStateSetting := (specOf unguardedDivisionCode.source).sym
 
-#eval stamp s!"guarded division's state at the block: {stateText guardedSym (at_ "wait_until_set" [0, 0, 0])}"
-#eval stamp s!"guarded division's state after the set: {stateText guardedSym (at_ "wait_until_set" [0] 7)}"
-#eval stamp s!"unguarded division's state at the block: {stateText unguardedSym (at_ "wait_until_set" [0, 0, 0])}"
-#eval stamp s!"guarded division's edge into the end: {((guardedSym.table.lookup (at_ "wait_until_set" [0] 7)).map fun i => match i with
+#eval stamp s!"guarded division's state at the block: {stateText guardedSym (ptAt "wait_until_set" [0, 0, 0])}"
+#eval stamp s!"guarded division's state after the set: {stateText guardedSym (ptAt "wait_until_set" [0] 7)}"
+#eval stamp s!"unguarded division's state at the block: {stateText unguardedSym (ptAt "wait_until_set" [0, 0, 0])}"
+#eval stamp s!"guarded division's edge into the end: {((guardedSym.table.lookup (ptAt "wait_until_set" [0] 7)).map fun i => match i with
   | .step p acts => s!"{repr p} {acts.map actText}"
   | _ => "not a step").getD "none"}"
 #eval stamp s!"guarded division's native problems along every step of the first strand: {(problemsFirst guardedDivisionCode).length}; unguarded: {(problemsFirst unguardedDivisionCode).map fun p => s!"{p.point.pos} {p.point.phase} {p.text}"}"

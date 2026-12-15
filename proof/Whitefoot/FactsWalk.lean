@@ -167,7 +167,7 @@ def FactsWalkCovered : Prop :=
   ∀ (σ : StateSetting) (C : Type) [Code C SourcePt] (F : FactsSpec σ) (c : C) (e₀ : Env)
     (node : Machine SourcePt → Bool) (n : Nat),
     (∀ x, node x = true → envFree c x = true) → factsWalk F c e₀.unordered node n = true →
-    ∀ env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of
+    ∀ env : Env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of
 
 /-! ## What a true facts walk proves -/
 
@@ -250,7 +250,7 @@ list, read from the records after that machine's step. -/
 theorem mem_readyArrivals_of {σ : StateSetting} {hist : Array Event → σ.History}
     {referent : String → Option String} {l : List (Machine P)} {x : P × ArrivalAt σ}
     (h : x ∈ readyArrivals σ hist joinOf preds referent l) :
-    ∃ i m s f, l[i]? = some m ∧ (s, f) ∈ readyOf m ∧
+    ∃ (i : Nat) (m : Machine P) (s : StrandId) (f : Frame P), l[i]? = some m ∧ (s, f) ∈ readyOf m ∧
       x = (f.point, arrivalRead σ hist referent (arrivalRecords joinOf preds l)[i]? s f m) := by
   unfold readyArrivals at h
   obtain ⟨i, _, hx⟩ := List.mem_flatMap.mp h
