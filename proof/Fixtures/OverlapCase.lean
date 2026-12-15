@@ -270,9 +270,10 @@ def forcedAlike (src : Source) : Bool :=
 
 The kernel walks every interleaving of the case's code under the choice that
 overlaps nothing and under the one that takes the site, with the test
-`walk_safe_choice` reads at each machine: no strand reads an input or is
-stuck, and every strand that reads the choice reads it at `([], 0)`. Every
-environment chooses one of the two there. -/
+`walk_safe_choice` reads at each machine: no strand reads an input, is
+stuck or takes more than one host effect, and every strand that reads the
+choice reads it at `([], 0)`. Every environment chooses one of the two
+there. -/
 
 /-- Every interleaving of the case's code under the choice that overlaps
 nothing, with every order open, passes `checkedAt` and ends within 20
@@ -297,10 +298,10 @@ theorem overlapCase_never_stuck (env : Env) :
       ∀ s why, stepStrand overlapCaseCode env.unordered m s ≠ .stop (.stuck why) := by
   cases h : env.overlap [] 0 with
   | false =>
-    exact (walk_safe_choice overlapCase_walk_inOrder checkedAt_parts env
+    exact (walk_safe_choice overlapCase_walk_inOrder checkedAt_parts rfl env
       (show env.overlap [] 0 = false from h)).1
   | true =>
-    exact (walk_safe_choice overlapCase_walk_taken checkedAt_parts env
+    exact (walk_safe_choice overlapCase_walk_taken checkedAt_parts rfl env
       (show env.overlap [] 0 = true from h)).1
 
 #standard_axioms_only OverlapCaseProbe.overlapCase_walk_inOrder OverlapCaseProbe.overlapCase_walk_taken

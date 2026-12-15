@@ -292,9 +292,11 @@ theorem Executing.ret {results : List Owned}
     generalize hw : writePairs _ _ _ _ = wr at run
     cases wr with
     | error =>
+      dsimp only at run
       repeat' split at run
       all_goals cases run
     | ok w =>
+      dsimp only at run
       have eq : n = commit (w.setStrand (resumeWith st (g :: gs))) eff := by
         repeat' split at run
         all_goals first

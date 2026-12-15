@@ -135,9 +135,9 @@ def twoWrites : Script := ⟨[
     fun a => .finish (.overlap
       [((1, 0), [("r", .ref (v a "A")), ("x", .owned (u8 1))]),
        ((1, 0), [("r", .ref (v a "B")), ("x", .owned (u8 2))])] [] (0, 3)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun a => .read (v a "x") fun x => Probe.Concurrency.writeThrough a x (1, 1),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Every interleaving of `twoWrites` under the choice that takes its site,
@@ -162,10 +162,10 @@ theorem twoWrites_never_stuck (env : Env) :
       ∀ s why, stepStrand twoWrites env.unordered m s ≠ .stop (.stuck why) := by
   cases h : env.overlap [] 0 with
   | false =>
-    exact (walk_safe_choice twoWrites_walk_inOrder checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_inOrder checkedAt_parts rfl env
       (show env.overlap [] 0 = false from h)).1
   | true =>
-    exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts rfl env
       (show env.overlap [] 0 = true from h)).1
 
 #standard_axioms_only Probe.Walk.twoWrites_walk_taken Probe.Walk.twoWrites_walk_inOrder

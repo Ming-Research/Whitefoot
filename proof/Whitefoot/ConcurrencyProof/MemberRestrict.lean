@@ -531,8 +531,8 @@ private theorem Progress.mark (h : Progress a m) : Progress a (m.markHost a.trac
 
 private theorem Progress.termination (h : Progress a m) (v : Held) :
     Progress a { m with ended := some v, endedByHost := true,
-      trace := if m.record then m.trace.push
-        { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
+                        trace := if m.record then m.trace.push
+                          { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
   · show a.trace.toList <+: (if m.record then m.trace.push _ else m.trace).toList
     split

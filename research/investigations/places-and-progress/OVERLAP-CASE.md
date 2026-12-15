@@ -277,7 +277,7 @@ Part 1 added the case to the corpus with three compiler tests that pin its
 ledger and its controls' (`compiler/src/driver/tests/overlap_first_case.rs`);
 the derivation of sites from the judgment
 (`proof/Whitefoot/SourceSites.lean`); the lemma of finding 5
-(`walk_unordered_choice` and `walk_safe_choice` of
+(`reaches_choice` and `walk_safe_choice` of
 `proof/Whitefoot/WalkChoice.lean`), with its use on a hand-written code with a site
 (`twoWrites_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
 (`proof/Whitefoot/OverlapCase.lean`), each a row `L14 open` of
@@ -332,8 +332,8 @@ and some machine has the second member completed).
 | Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
 | A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
-| Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
-| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken`, whose test at each machine is `checkedAt` | proved |
+| Every execution under an environment that chooses alike at the walked site reaches a machine the walk reaches, or the host's termination of one, the walk's environment naming no termination | `reaches_choice`, `walk_safe_choice` | proved |
+| The case's walks meet that lemma's hypotheses: no row reads an input, no step takes more than one host effect, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken`, whose test at each machine is `checkedAt` | proved |
 
 The rows run with the first concurrent case's stand-ins
 ([FIRST-CASE.md](FIRST-CASE.md#values-that-stand-in-for-later-parts)), and

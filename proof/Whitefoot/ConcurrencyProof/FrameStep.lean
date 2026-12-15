@@ -1427,8 +1427,8 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
 relation reads. -/
 theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
     Rel s a { m with ended := some v, endedByHost := true,
-      trace := if m.record then m.trace.push
-        { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
+                     trace := if m.record then m.trace.push
+                       { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine h.extend [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }] ?_
     (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
@@ -1439,7 +1439,8 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
 
 theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
   mark := fun h => h.mark
-  produced := fun _ h hs => h.set hs (StepWalk.found_id hs) (.of_eq rfl)
+  produced := fun {_ _ x md} _ h hs =>
+    h.set (st := { x with mode := md }) hs (StepWalk.found_id hs) (.of_eq rfl)
   hostEnded := fun h => h.hostEnded _
 
 /-- A step of any source from a machine that keeps the invariant changes only
