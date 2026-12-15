@@ -216,6 +216,7 @@ import Whitefoot.OverlapCaseResults
 import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
+import Whitefoot.SourceRowsProof
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
@@ -401,7 +402,9 @@ case under both choices and of its source in order in
 what its executions do proved from them in `OverlapCaseResults.lean`; its
 acceptance, its site, its two controls' refusal and two premises of part L12
 at its code are proved under `OverlapCaseProof/`, those premises for every
-code with sites from a source in `SourceSitesProof.lean`.
+code with sites from a source in `SourceSitesProof.lean`. For the same codes
+`SourceRowsProof.lean` proves that starts pass only values and that sites
+list no cells, settling both premises about accumulated cells.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
