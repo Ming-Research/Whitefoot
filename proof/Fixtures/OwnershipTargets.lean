@@ -578,12 +578,13 @@ def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindin
 
 #eval expectEq "ringCall: verdict" (runVerdict ringCall) ([], [], none, some 0)
 #eval expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
-  (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 0
+  (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
 
 #eval expectEq "run programs 1 to 8: cover and pair counts"
-  ((runPrograms.take 8).map fun e => (kindCounts e.2).drop 4) []
-#eval expectEq "run programs 9 to 16: cover and pair counts"
-  ((runPrograms.drop 8).map fun e => (kindCounts e.2).drop 4) []
+  ((runPrograms.take 8).map fun e => (kindCounts e.2).drop 4)
+  [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [0, 0], [0, 0], [5, 0]]
+#eval expectNone "run programs 9 to 16 that reach a reference variable reading below a target identity"
+  ((runPrograms.drop 8).filterMap fun e => if (kindCounts e.2).drop 4 == [0, 0] then none else some e.1)
 
 #eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
   (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)

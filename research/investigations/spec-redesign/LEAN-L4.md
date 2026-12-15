@@ -2010,11 +2010,13 @@ rests on it.
 ### Block D's part 5c: what a target identity stands for (#1140)
 
 Item 1140's research, of 2026-12-15. Its checks are
-`proof/Fixtures/OwnershipTargets.lean`, which the `proof` check ran first on
+`proof/Fixtures/OwnershipTargets.lean`, which the `proof` check ran on
 commit `a3729ae86`
-([run 49543882337](https://github.com/Ming-Research/Whitefoot/actions/runs/49543882337));
-the numbers below are that run's. Nothing here is proved in Lean; what is a
-proposal says so.
+([run 49543882337](https://github.com/Ming-Research/Whitefoot/actions/runs/49543882337))
+and, with the programs' counts and `ringCall`, on `fc9bc2f81`
+([run 49592256526](https://github.com/Ming-Research/Whitefoot/actions/runs/49592256526));
+the values below are those two runs'. Nothing here is proved in Lean; what is
+a proposal says so.
 
 The fact tried. Beside a run, the fixture keeps for each activation a map from
 target identities to selections (`Tgts`): when a frame arrives at a loop head,
@@ -2043,15 +2045,31 @@ own variables with no suffix. So a head can take its identities anew without
 changing what any other location reads below.
 
 What the runs gave. No accepted case of the transcribed corpus reaches a frame
-with a cover that reads below a target, so those runs say nothing; the
-programs of `runPrograms` do, loops that rebind a cursor and calls made inside
-them. In each of them the fact holds at every frame, no suffix step is past a
-length, no two locations of one identity that the judgment keeps apart select
-overlapping places, and each run is of an accepted program, realized
-throughout, with no statement of the harness failing. A reference variable of
-`writeThroughCover` reads below a cover's identity at 7 frames of its run's
-machines, and `freshTarget` and `ringWithin` reach frames where two reference
-variables read below one identity, the case part 5b takes as a premise.
+with a reference variable that reads below a target identity, so those runs
+say nothing of the fact. The sixteen programs of `runPrograms` are each
+accepted, realized throughout and ended with status 0, with no statement of
+the harness failing, and in each the fact holds at every frame of every
+machine, no suffix step is past a length, and no two locations of one identity
+that the judgment keeps apart select overlapping places. Six of them reach
+such a reference variable; the counts are of frames at which one reads below
+an identity, and of ordered pairs of variables that read below one identity,
+the case part 5b takes as a premise:
+
+| Program | Reads below an identity | Pairs of one identity |
+| --- | --- | --- |
+| `writeThroughCover` | 7 | 0 |
+| `freshTarget` | 39 | 20 |
+| `joinedTarget` | 27 | 6 |
+| `ringWithin` | 17 | 8 |
+| `ringCall` | 25 | 16 |
+| `resliced` | 5 | 0 |
+
+`ringCall` is `ringWithin` with a call between the formation of `y` and the
+assignment: 8 of its 16 pairs are at the call's resume node, where its frame
+waits while the callee writes through its own reference parameter. The other
+ten programs, those of `OwnershipTesting.lean` with calls among them, reach
+no such reference variable, so no program here has a waiting frame whose
+suffix walks a storage the callee writes.
 
 A subscript past a ring's length, below a cover. `ringLoop formed written`
 rebinds `x` between two rings of two slots, forms `y = &x^[formed].0`, assigns
@@ -2070,24 +2088,30 @@ premise bounds a subscript in a cover's suffix; `accessHeld` and
 `formationStep` bounds only a range formed again below a range's elements. The
 fact above holds at every frame of `ringPastLen`'s run (a reference variable
 reads below a cover's identity 17 times, two do 8 times), so the invariant
-does not exclude the instance: the bound is owed by the access. `unboundedSteps` is that bound as a check of a step,
-each step written below a reference variable taken from what the variable
-holds then and bounded by the `len` it steps from; it fails at `ringPastLen`'s
-node 7 and at no step of an accepted case or of `runPrograms`.
+does not exclude the instance: the bound is owed by the access.
+`unboundedSteps` is that bound as a check of a step, each step written below a
+reference variable taken from what the variable holds then and bounded by the
+`len` it steps from; it fails at `ringPastLen`'s node 7 and at no step of an
+accepted case or of `runPrograms`. Asked of every written step of an access,
+below a reference variable or not, it fails at no step of them either.
 `ringFormedPastLen`'s access is bounded and its formation is not: the fact's
 suffix bound fails for `y` at nodes 7 to 10.
 
-Proposed, not made here: `accessHeld` and `resolveFormation` take a step below
-a reference variable only where it is bounded so, as `Loc.boundedAt` asks of a
-path's steps [OP-4, REF-4]. It changes definitions parts 5b and 6b prove
-against, so it is the first part of the split item 1140's question `split`
-puts to the owner.
+Proposed, not made here: `accessHeld` takes each written step of an access
+only where it is bounded so, and a formation likewise, as `Loc.boundedAt` asks
+of a path's steps [OP-4, REF-4]. The branch of item 927 at `217b5dfac`, not
+merged, has that bound for a formation's subscript and range steps
+(`formationStep`), and leaves `accessHeld` with `selStep`. It changes
+definitions parts 5b and 6b prove against, so it is the first part of the
+split item 1140's question `split` puts to the owner.
 
 Proposed, read from the definitions. The map cannot be a clause of the
 boolean `frameAgrees`: `EdgeKeepsAgreement` holds its two states in one store,
-and the map differs across an edge into a head. The fact is a predicate of its
-own beside `frameAgrees` with the map quantified in each frame, kept by the
-same induction as `AllAgree`. Within a row an access below a reference
+and the map differs across an edge into a head. The fact is a predicate
+beside `frameAgrees` with the map quantified in each frame, kept by the same
+induction as `AllAgree`; whether the blocks' statements conclude it with
+their frames' agreement or item 1140 proves it kept by statements of its own
+is item 1140's question `placement`. Within a row an access below a reference
 variable is resolved in the store the row started from (`accessHeld`) and a
 formation in the store its event starts in (`captureSelection`), and the
 variable an access is written through need not be valid after the node, so
