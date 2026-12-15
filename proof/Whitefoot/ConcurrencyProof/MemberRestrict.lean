@@ -834,6 +834,18 @@ theorem stepsAppendToTheTrace : StepsAppendToTheTrace := by
   intro C P _ c env m n s reach ok
   exact (((initial c).path reach).current.step ok).trace
 
+/-- The trace of a machine an execution reaches is a prefix of the trace of
+every machine reached from it. -/
+theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    m.trace.toList <+: n.trace.toList := by
+  revert start
+  induction path with
+  | refl m => intro _; exact List.prefix_refl _
+  | step m m' m'' s h _ ih =>
+    intro start
+    exact (stepsAppendToTheTrace _ _ c env m m' s start h).trans (ih (start.tail h))
+
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
   intro C P Q _ c env J V den T m facts u path

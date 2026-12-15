@@ -75,8 +75,7 @@ def lineOf (l : String) : Option Nat := firstCaseLines.findIdx? (· == l)
 -- every machine passes.
 #guard walk unguardedDivisionCode ({} : Env).unordered (envFree unguardedDivisionCode)
   (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start unguardedDivisionCode)
-#guard !walk unguardedDivisionCode ({} : Env).unordered
-  (fun m => envFree unguardedDivisionCode m && noneStuck unguardedDivisionCode ({} : Env).unordered m)
+#guard !walk unguardedDivisionCode ({} : Env).unordered (checked unguardedDivisionCode)
   (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start unguardedDivisionCode)
 
 end FirstCaseDivisionProbe

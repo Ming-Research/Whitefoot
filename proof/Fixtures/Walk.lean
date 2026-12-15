@@ -37,11 +37,6 @@ def exitCode (m : Machine Pt) : Option Int :=
   | some (.owned (.agg _ _ (.full (.int _ _ k) .nil))) => some k
   | _ => none
 
-/-- The test at each machine: no strand's next step reads the environment,
-and no strand is stuck with every order open (`noneStuck`, `WalkSafe.lean`). -/
-def checked (c : Script) (m : Machine Pt) : Bool :=
-  envFree c m && noneStuck c ({} : Env).unordered m
-
 /-- How far the shared state has got: 1 once it has held 1, then 2 once it
 has held 2. -/
 def phase (p : Nat) (m : Machine Pt) : Nat :=
@@ -63,22 +58,11 @@ theorem blockEnd_walk :
       (Machine.start blockEnd) = true := by
   decide +kernel
 
-theorem checked_envFree : ∀ m, checked blockEnd m = true → envFree blockEnd m = true := by
-  intro m h
-  simp only [checked, Bool.and_eq_true] at h
-  exact h.1
-
-theorem checked_parts :
-    ∀ m, checked blockEnd m = true →
-      envFree blockEnd m = true ∧ noneStuck blockEnd ({} : Env).unordered m = true := by
-  intro m h
-  simpa only [checked, Bool.and_eq_true] using h
-
 /-- The walk is true under every environment with every order open. -/
 theorem blockEnd_walk_every (env : Env) :
     walk blockEnd env.unordered (checked blockEnd) phase endsAfterBoth 40 0
       (Machine.start blockEnd) = true := by
-  rw [walk_unordered_envFree (env₂ := ({} : Env)) checked_envFree]
+  rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (checked_parts x hx).1]
   exact blockEnd_walk
 
 /-- Every machine an execution reaches passes `checked`. -/
@@ -123,10 +107,9 @@ theorem blockEnd_safe (env : Env) :
         ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m') :=
   walk_safe blockEnd_walk checked_parts env
 
-#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.checked_envFree
-  Probe.Walk.blockEnd_walk_every Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both
-  Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_ends Probe.Walk.checked_parts
-  Probe.Walk.blockEnd_safe
+#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_walk_every
+  Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded
+  Probe.Walk.blockEnd_ends Probe.Walk.blockEnd_safe
 
 /-! ## Walks that are false -/
 
