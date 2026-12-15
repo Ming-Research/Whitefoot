@@ -175,9 +175,13 @@ def NoHeapReportUsesHeap : Prop :=
   ∀ (pr : Params) (p : Program) (e : DeclRef) (r : Rejection), noHeapReport pr p e = some r →
     ∃ x ∈ closure pr p e, usesHeapOnOwn pr p x.1 = true ∧ r.site = declSite p x.1.fn
 
-/-- The program with its own graph's entries replaced. -/
+/-- Replace the entries of the program's own graph [MOD-9]. A source
+bundle has no graph of its own and starts at `main` [PROG-3]. -/
 def withEntries (p : Program) (es : List EntryDecl) : Program :=
-  { p with graphs := p.graphs.map fun x => if x.1 == p.ownRoot then (x.1, { x.2 with entries := es }) else x }
+  match p.main with
+  | .bundle _ => p
+  | .graph r =>
+    { p with graphs := p.graphs.map fun x => if x.1 == r then (x.1, { x.2 with entries := es }) else x }
 
 /-- Each program supplies its own instance checks. Composition reads the
 reports of the two runs, while the supplying chapter can compare visits

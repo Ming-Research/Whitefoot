@@ -351,7 +351,7 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-private abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -364,7 +364,7 @@ and an interface application forwards the binders of the one in-scope
 introduction it names, in order. A type holds no function argument, so a
 function argument, written or a binding's entry, elaborates to nothing
 here; FN-2 and FN-3 judge it where its call writes it. -/
-private def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
+def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
     (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool) :
     Nat → Nat → TyW → ItemElab (List TArg × TyW)
   | _, 0, ts => pure ([], ts)
@@ -420,7 +420,7 @@ private def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
 /-- An interface header has only type and const positions [FN-3].
 Function arguments would disappear from the type projection, so check
 for them at the top level before reading the projected list. -/
-private def suppliesFunction (sc : NameScope) : TyW → Bool
+def suppliesFunction (sc : NameScope) : TyW → Bool
   | .fnArg _ _ :: _ => true
   | .name q _ :: _ =>
     match groupTarget sc none sc.d.site q with
@@ -444,7 +444,7 @@ Only publish a list matching the declared interface. Thus each reference
 contributes at most its written header width, even on a rejected chain.
 The binding's own check still sees its arguments and diagnoses the first
 mismatch at the declaration that wrote it. -/
-private def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
+def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
     if let some xs := (← get).lookup r then return xs
@@ -624,7 +624,7 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
 /-- One written argument can supply zero or more positions. A failed
 lookup keeps its resolution report. A malformed group or a failed
 binding is diagnosed at its own use or declaration. -/
-private def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
+def expandItem (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
     Except (Option Rejection) (List XArg) := do
   match t with
   | [.const k] => return [.c (← elabConst sc pt site k)]
