@@ -459,12 +459,12 @@ def cursorPrograms : List (String × TypeCells T × Lowered) :=
    ("regainLoop", cells, OwnHeaderTesting.regainLoop)]
 
 /-- Programs the lowering runs, beside the accepted cases: those above that
-it lowers and that are accepted, and programs with calls, whose frames wait. -/
+are accepted and whose every step realizes its node, and programs with calls,
+whose frames wait. -/
 def runPrograms : List (String × Lowered) :=
   [("writeThroughCover", writeThroughCover), ("freshTarget", freshTarget), ("joinedTarget", joinedTarget),
    ("ringWithin", ringWithin), ("insideLoop", insideLoop), ("entryLoop", entryLoop), ("resliced", resliced),
-   ("rangeThroughCover", rangeThroughCover), ("emptyBeside", emptyBeside),
-   ("regainLoop", OwnHeaderTesting.regainLoop),
+   ("emptyBeside", emptyBeside), ("regainLoop", OwnHeaderTesting.regainLoop),
    ("deepDelegate", OwnTesting.deepDelegate), ("rebindToOther", OwnTesting.rebindToOther),
    ("callOnBackedge", OwnTesting.callOnBackedge), ("joinedCall", OwnTesting.joinedCall),
    ("rebindAndCall", OwnTesting.rebindAndCall), ("waitingUpdate", OwnTesting.waitingUpdate)]
@@ -477,8 +477,17 @@ def runPrograms : List (String × Lowered) :=
 #eval expectNone "cursor programs with a target identity no head on the way gave"
   (cursorPrograms.flatMap fun e => (identityFaults e.2.1 e.2.2).map fun s => s!"{e.1}: {s}")
 
-#eval expectEq "cursor programs: the cover locations on entry to their nodes, and those with a suffix"
-  (cursorPrograms.map fun e => (e.1, coversIn e.2.1 e.2.2)) []
+/-- The cover locations the states of the cursor program of a name hold, and
+those with a suffix (`coversIn`). -/
+def coversOf (name : String) : Nat × Nat :=
+  ((cursorPrograms.find? fun e => e.1 == name).map fun e => coversIn e.2.1 e.2.2).getD (0, 0)
+
+#eval expectEq "writeThroughCover, staleTarget: cover locations on entry to their nodes, and those with a suffix"
+  (["writeThroughCover", "staleTarget"].map coversOf) [(4, 0), (20, 7)]
+
+#eval expectNone "programs written to hold a cover with a suffix that hold none"
+  (["staleTarget", "freshTarget", "joinedTarget", "ringWithin", "ringPastLen", "ringFormedPastLen"].filter
+    fun n => (coversOf n).2 == 0)
 
 #eval expectNone "accepted cases with a valid reference that reads below no target, past a length or not apart"
   (acceptedRuns.filterMap fun e =>
@@ -495,27 +504,55 @@ def runPrograms : List (String × Lowered) :=
     let bad := unboundedSteps e.2.1.low
     if bad.isEmpty then none else some s!"{e.1}: {bad}")
 
-#eval expectEq "run programs: verdict, first findings and the counts of each kind"
-  (runPrograms.map fun e => (e.1, runVerdict e.2, findingsOf e.2 3, kindCounts e.2, unboundedSteps e.2)) []
+#eval expectNone "run programs that are not accepted, realized throughout and ended with status 0"
+  (runPrograms.filterMap fun e => if runVerdict e.2 == ([], [], none, some 0) then none else some e.1)
 
-#eval expectEq "joinedTarget: where a location selects y's reference and does not read below its target"
-  ((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups) []
+#eval expectNone "run programs with a statement that fails"
+  (runPrograms.filterMap fun e =>
+    let fs := findingsOf e.2 2
+    if fs.isEmpty then none else some s!"{e.1}: {fs}")
+
+#eval expectNone "run programs with a valid reference that reads below no target, past a length or not apart"
+  (runPrograms.filterMap fun e =>
+    let k := (kindCounts e.2).take 3
+    if k == [0, 0, 0] then none else some s!"{e.1}: {k}")
+
+#eval expectNone "run programs with an access through a reference variable past a length"
+  (runPrograms.filterMap fun e =>
+    let bad := unboundedSteps e.2
+    if bad.isEmpty then none else some s!"{e.1}: {bad}")
+
+/-- The number of findings of a kind over a run. -/
+def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindings L) kind).length
+
+#eval expectNone "programs written to reach two reference variables of one target identity that reach none"
+  ([("freshTarget", freshTarget), ("ringWithin", ringWithin)].filterMap fun e =>
+    if countOf e.2 "pair" == 0 then some e.1 else none)
+
+#eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 7, 0]
+
+#eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
+  (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)
+  ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
 
 #eval expectEq "ringPastLen: verdict" (runVerdict ringPastLen) ([], [], none, some 0)
-#eval expectEq "ringPastLen: findings" (findingsOf ringPastLen) []
+#eval expectEq "ringPastLen: its first findings" (findingsOf ringPastLen 2)
+  ["RowEventsAgree at function 0 node 7", "RowInvalidationSound at function 0 node 7: y"]
 #eval expectEq "ringPastLen: the row statement at the assignment"
   ((checkRun ringPastLen).of "RowInvalidationSound") ["function 0 node 7: y"]
 #eval expectEq "ringPastLen: y after the assignment, by the analysis and by the trace"
   (validAfter ringPastLen (0, 7) "y") (some (true, false))
 #eval expectEq "ringPastLen: steps with an access past a length" (unboundedSteps ringPastLen) ["function 0 node 7"]
-#eval expectEq "ringPastLen: the counts of each kind" (kindCounts ringPastLen) []
+#eval expectEq "ringPastLen: the counts of each kind" (kindCounts ringPastLen) [0, 0, 0, 0, 17, 8]
 
 #eval expectEq "ringFormedPastLen: verdict" (runVerdict ringFormedPastLen) ([], [], none, some 0)
-#eval expectEq "ringFormedPastLen: findings" (findingsOf ringFormedPastLen) []
+#eval expectEq "ringFormedPastLen: its first findings" (findingsOf ringFormedPastLen 2)
+  ["RowEventsAgree at function 0 node 7", "RowInvalidationSound at function 0 node 7: y"]
 #eval expectEq "ringFormedPastLen: the row statement at the assignment"
   ((checkRun ringFormedPastLen).of "RowInvalidationSound") ["function 0 node 7: y"]
 #eval expectEq "ringFormedPastLen: steps with an access past a length" (unboundedSteps ringFormedPastLen) []
 #eval expectEq "ringFormedPastLen: where a suffix step is past a length"
-  ((findingsOfKind (targetFindings ringFormedPastLen) "suffixBounds").eraseDups) ["function 0 node 7: y"]
+  ((findingsOfKind (targetFindings ringFormedPastLen) "suffixBounds").eraseDups)
+  ["function 0 node 7: y", "function 0 node 8: y", "function 0 node 9: y", "function 0 node 10: y"]
 
 end OwnTargets

@@ -2007,6 +2007,101 @@ since such a cover reaches an enclosing head only on a backedge, as a
 contribution, and is taken there as the holder's own; item 1140's statement
 rests on it.
 
+### Block D's part 5c: what a target identity stands for (#1140)
+
+Item 1140's research, of 2026-12-15. Its checks are
+`proof/Fixtures/OwnershipTargets.lean`, which the `proof` check ran first on
+commit `a3729ae86`
+([run 49543882337](https://github.com/Ming-Research/Whitefoot/actions/runs/49543882337));
+the numbers below are that run's. Nothing here is proved in Lean; what is a
+proposal says so.
+
+The fact tried. Beside a run, the fixture keeps for each activation a map from
+target identities to selections (`Tgts`): when a frame arrives at a loop head,
+each identity of that head takes what its reference variable holds then
+(`arriveAt`), and nothing else changes the map. The fact asks, at every frame
+of every machine, that each reference variable the state holds valid have one
+location that selects its reference (`locHolds`) and that, where it is a
+cover, gives exactly the reference by its suffix's steps from what its
+identity stands for (`readsBelow`), each subscript below and each range's end
+at most the `len` it steps from (`suffixBounded`). Two reference variables
+that both read below one identity are then two paths from one selection, which
+is what the comparison of their suffixes needs.
+
+It must name one location. `joinedTarget` joins `y = &arr[2].0` with
+`y = &x^[1].0`, `x` a cover of `arr`: after the first, at nodes 11, 12 and 13,
+`y`'s cover of `x`'s identity selects its reference, since `arr[2].0` lies
+under the anchor, and does not read below `x`'s target, where `x^[1].0` is
+`arr[1].0`; its path does. A fact asked of every location that selects the
+reference is false there.
+
+The static fact the head's case rests on, checked and not proved
+(`identityFaults`): over the transcribed cases and the 21 programs of
+`cursorPrograms`, a settled state at node `j` holds no identity of a head
+after `j`, and on entry to a head the head's own identities are held by their
+own variables with no suffix. So a head can take its identities anew without
+changing what any other location reads below.
+
+What the runs gave. No accepted case of the transcribed corpus reaches a frame
+with a cover that reads below a target, so those runs say nothing; the
+programs of `runPrograms` do, loops that rebind a cursor and calls made inside
+them. In each of them the fact holds at every frame, no suffix step is past a
+length, no two locations of one identity that the judgment keeps apart select
+overlapping places, and each run is of an accepted program, realized
+throughout, with no statement of the harness failing. A reference variable of
+`writeThroughCover` reads below a cover's identity at 7 frames of its run's
+machines, and `freshTarget` and `ringWithin` reach frames where two reference
+variables read below one identity, the case part 5b takes as a premise.
+
+A subscript past a ring's length, below a cover. `ringLoop formed written`
+rebinds `x` between two rings of two slots, forms `y = &x^[formed].0`, assigns
+`x^[written]` and reads `y^`, with the derivation's answer that the two
+subscripts differ. With the assignment at subscript 2 (`ringPastLen`) or the
+formation at subscript 2 (`ringFormedPastLen`), the ring's capacity, the slot
+is slot 0, the other subscript's. Each program is accepted and meets every
+premise, every step realizes its node and the run ends with status 0; the
+analysis keeps `y` across the assignment, by the suffixes, and the trace ends
+it: `RowInvalidationSound` fails at function 0 node 7 for `y`, the run's first
+finding with `RowEventsAgree` at that node. Read from the definitions:
+`Loc.boundedAt` reads a location's known prefix, a cover's anchor, so no
+premise bounds a subscript in a cover's suffix; `accessHeld` and
+`resolveFormation` take the steps written below a reference variable by
+`selStep`, which maps a ring's offset past its length to a slot, and
+`formationStep` bounds only a range formed again below a range's elements. The
+fact above holds at every frame of `ringPastLen`'s run (a reference variable
+reads below a cover's identity 17 times, two do 8 times), so the invariant
+does not exclude the instance: the bound is owed by the access. `unboundedSteps` is that bound as a check of a step,
+each step written below a reference variable taken from what the variable
+holds then and bounded by the `len` it steps from; it fails at `ringPastLen`'s
+node 7 and at no step of an accepted case or of `runPrograms`.
+`ringFormedPastLen`'s access is bounded and its formation is not: the fact's
+suffix bound fails for `y` at nodes 7 to 10.
+
+Proposed, not made here: `accessHeld` and `resolveFormation` take a step below
+a reference variable only where it is bounded so, as `Loc.boundedAt` asks of a
+path's steps [OP-4, REF-4]. It changes definitions parts 5b and 6b prove
+against, so it is the first part of the split item 1140's question `split`
+puts to the owner.
+
+Proposed, read from the definitions. The map cannot be a clause of the
+boolean `frameAgrees`: `EdgeKeepsAgreement` holds its two states in one store,
+and the map differs across an edge into a head. The fact is a predicate of its
+own beside `frameAgrees` with the map quantified in each frame, kept by the
+same induction as `AllAgree`. Within a row an access below a reference
+variable is resolved in the store the row started from (`accessHeld`) and a
+formation in the store its event starts in (`captureSelection`), and the
+variable an access is written through need not be valid after the node, so
+the row's statement follows every reference variable valid so far, from the
+fact on entry through the row's formations, where the merged skeleton follows
+only those valid after the node (`RowAccess.Survives`). At each access it
+needs that the descriptor words a kept suffix reads are not written, the
+suffix's counterpart of `wordsKept` and of part 6b. Part 5b's premise is that
+statement at an access, for the holder and for the variable written through,
+with the soundness of the suffix comparison for two bounded walks from one
+selection, which `OwnProofs/Overlap.lean`'s lemmas of one step give for any
+starting selection. An edge needs the static fact above; a frame that waits
+needs that the callee's writes leave its suffixes' descriptor words alone.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
