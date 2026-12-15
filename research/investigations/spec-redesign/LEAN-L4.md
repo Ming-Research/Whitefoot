@@ -2134,12 +2134,14 @@ the lemma that gives a caller's protection of its valid references at a call
 for each location of a reference variable that selects its reference
 (`locHolds`), the judgment's answer for that location against an argument's
 location gives the machine's places apart, and nothing on that branch supplies
-it yet. For two covers of one target identity that is the case above, and it
-is asked there of each location alone, the form `joinedTarget` shows false of
-a location that reads below no target; from the judgment's answers for all of
-a reference variable's locations it follows as at an access, through the one
-that reads below its target. So the fact is needed where a call's argument is
-judged against the caller's references, as well as at a row's accesses.
+it yet. For two covers of one target identity that is the case above. It is
+asked there of each location alone, and `joinedTarget` has a location that
+selects a reference and reads below no target, of which the comparison of
+suffixes says nothing; no run here tried that hypothesis. From the judgment's
+answers for all of a reference variable's locations the places apart follow
+as at an access, through the location that reads below its target. So the
+fact is needed where a call's argument is judged against the caller's
+references, as well as at a row's accesses.
 
 ### Block E's corrections (#818)
 
