@@ -25,6 +25,10 @@ The construct table's rows run on the draft model's machine, with operation valu
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
 
+### decision lean-model-states-starvation-freedom-apart-from-weak-fairness
+The Lean model keeps `Fair` as weak fairness and states `StarvationFree` apart, the conditional rest of WAIT-2's promise for begun statements; a theorem that needs the promise takes both.
+- rejected: an agent proposed correcting `Fair` to WAIT-2's whole promise; the owner rejected it, because conclusions that hold under wider schedules should stand on their own, and the rest should show that they depend on starvation freedom.
+
 ### decision lean-parts-read-unmodeled-chapters-through-an-interface
 The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
