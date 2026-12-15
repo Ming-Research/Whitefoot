@@ -414,7 +414,7 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P} (hseq : 
     (hj : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (hk : R.nodeOf n = some (fn, k))
     (he : k ∈ node.succ ∨ node.back = some k) (ho : R.outAt fn j = some out)
-    (top : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames m'.store) b f.act [] [] out = true)
+    (top : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames) b f.act [] [] out = true)
     (rest : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) : R.AllAgree m' := by
   obtain ⟨_, record, here, only⟩ := create_after hseq fromStep hp hm hfr res
   obtain ⟨reached, agree, hs, step⟩ := fromStep
@@ -834,23 +834,20 @@ theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : O
   intro name he
   simp [Body.placeTy, he] at ht
 
-theorem formation_roots (hseq : prog.sequential = true) (ht : callsTyped tc prog = true)
-    (hb : prog[fn]? = some b) :
+theorem formation_roots (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot OffState e := by
   intro nd hn e he
   have h := typed_event ht hb nd hn e he
   cases e <;> try exact True.intro
-  case atomicBegin =>
-    exact absurd (Program.sequential_mem hseq (List.mem_of_getElem? hb) hn he) (by simp [Ev.concurrent])
   all_goals
     simp only [evTyped] at h
     split at h <;> first | contradiction | exact typed_root (b := b) (tc := tc) (by assumption)
 
-theorem typed_input (hseq : prog.sequential = true) (hc : accepted tc pr prog = true)
-    (hf : programFormed tc pr prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+theorem typed_input (hc : accepted tc pr prog = true) (hf : programFormed tc pr prog = true)
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input)) (hj : j < b.nodes.length) :
     Joins.Good OffState input := by
-  obtain ⟨_, pass⟩ := final_pass_for hc hf hb (by simp [OffState]) (formation_roots hseq ht hb)
+  obtain ⟨_, pass⟩ := final_pass_for hc hf hb (by simp [OffState]) (formation_roots ht hb)
   rw [(pass.atNode hj).before] at hi
   exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
 
@@ -992,12 +989,11 @@ theorem passed_roots {e : Ev Ty} (h : evTyped tc prog fn b e = true) : PassedRoo
 def Checked (c : Ctx Ty) (evs : List (Ev Ty)) : Prop :=
   ∀ e ∈ evs, (e.referentFormed c = true ∧ FormationRoot OffState e) ∧ PassedRoots e
 
-theorem checked_at (hseq : prog.sequential = true) (hf : programFormed tc pr prog = true)
-    (ht : callsTyped tc prog = true)
+theorem checked_at (hf : programFormed tc pr prog = true) (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
     Checked (ctxAt tc (pr fn) b j) node.evs := by
   intro e he
-  have forms := bindings_formed hf hb (by simp [OffState]) (formation_roots hseq ht hb)
+  have forms := bindings_formed hf hb (by simp [OffState]) (formation_roots ht hb)
   have form := forms.2 j (List.getElem?_eq_some_iff.mp hn).1
   rw [hn] at form
   exact ⟨form e he,
@@ -1232,7 +1228,7 @@ theorem Tracked.passes (h : Tracked o v t) (check : Checked c evs) (hg : Joins.G
 
 /-- The induction hypothesis supplies the strand's empty write holding.
 Once the records are accounted for, the call store is tracked too. -/
-theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+theorem origins_at {R : Realized C P Ty}
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (m : Machine P) (safe : Safe m) : OriginsAt R m := by
   intro s st f store es ctl run res o h
@@ -1242,8 +1238,8 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
   obtain ⟨ctx, a, nd, here, acts, leaves⟩ := stepRealizes_ok rz
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some here
   have ht := real.2.2.2.1
-  have hg := typed_input hseq real.1 real.2.1 ht hb hi (List.getElem?_eq_some_iff.mp hn).1
-  have check := checked_at hseq real.2.1 ht hb hn
+  have hg := typed_input real.1 real.2.1 ht hb hi (List.getElem?_eq_some_iff.mp hn).1
+  have check := checked_at real.2.1 ht hb hn
   simp only [stepActs, Bool.and_eq_true] at acts
   have hl := stepLeaves_parts leaves
   suffices records : Records o es by
@@ -1262,13 +1258,7 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
       · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
         obtain ⟨hd, hr⟩ := check.bound hg hb l hl
         exact h.formation hd (by rw [known_root]; exact hr) hit
-    · rcases Bool.or_eq_true_iff.mp ht with ht | ht
-      · exact h.transferBind check hg ht
-      · exfalso
-        obtain ⟨x, q, g, hlast, _⟩ := atomicBindMatches_root ht
-        have := Program.sequential_mem hseq (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
-          (Ev.mem_of_getLast? hlast)
-        simp [Ev.concurrent] at this
+    · exact h.transferBind check hg ht
   | access acc x =>
     intro claim
     have hx := List.all_eq_true.mp acts.1.1.1 _ he
@@ -1280,8 +1270,8 @@ typed formation, a call argument or a value already read from the store. -/
 theorem origins {R : Realized C P Ty} (hseq : R.prog.sequential = true)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
   intro m s st f store es ctl run
-  have safe := safe_reached (R := R) hseq real (origins_at (R := R) hseq real) run.1
-  exact origins_at (R := R) hseq real m safe s st f store es ctl run
+  have safe := safe_reached (R := R) hseq real (origins_at (R := R) real) run.1
+  exact origins_at (R := R) real m safe s st f store es ctl run
 
 /-! ## Static effect of the handle write -/
 
@@ -1393,14 +1383,14 @@ theorem share_output {src : Src Ty} {stateTy : Ty}
     rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
     exact ⟨(useLeaves c (passEvents c input evs.dropLast).1 src.leaves).1, rfl⟩
 
-theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P)} {store : Store}
-    {src : Src Ty} {stateTy : Ty} (hseq : R.prog.sequential = true)
+theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P)}
+    {src : Src Ty} {stateTy : Ty}
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) input node.evs = true)
     (he : node.evs.getLast? = some (.share name src stateTy))
     (hi : R.stateAt fn j = some input) (ho : R.outAt fn j = some out) :
-    ∃ ty, Destination R.tc (R.rootTy (f :: callers) store) b out f.act name ty := by
+    ∃ ty, Destination R.tc (R.rootTy (f :: callers)) b out f.act name ty := by
   have ht := real.2.2.2.1
   have hm : Ev.share name src stateTy ∈ node.evs := by rw [last_event he]; simp
   have typed := typed_event ht hb node (List.mem_of_getElem? hn) _ hm
@@ -1414,7 +1404,7 @@ theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P
       obtain ⟨ty, mode⟩ := pair
       simp [Body.isOwn, eq] at own
       subst mode
-      exact ⟨ty, rfl, by simp only [evTyped, eq, Bool.and_eq_true] at typed; exact typed.1⟩
+      exact ⟨ty, rfl, by simpa [evTyped, eq] using typed⟩
   have lawful : LawfulCells R.tc := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
     exact law
@@ -1430,8 +1420,8 @@ theorem destination {R : Realized C P Ty} {f : Frame P} {callers : List (Frame P
     have eqi := Option.some.inj (Option.some.inj ((pass.atNode hj).before.symm.trans hinput))
     have eqo := Option.some.inj (ho.symm.trans hout)
     simpa only [output, eqi, hn, Option.getD_some] using eqo
-  obtain ⟨good, st, hw⟩ := share_output (checked_at hseq real.2.1 ht hb hn)
-    (typed_input hseq real.1 real.2.1 ht hb hinput hj) he eq
+  obtain ⟨good, st, hw⟩ := share_output (checked_at real.2.1 ht hb hn)
+    (typed_input real.1 real.2.1 ht hb hinput hj) he eq
   refine ⟨ty, hd, ?_, handle, declared_name real.2.2.2.2.2.2.2.2.1 hb hd, ?_, ?_⟩
   · simp [Realized.rootTy, stackRootTy, point, hb, hd]
   · rw [hw]
@@ -2035,12 +2025,12 @@ theorem installed_at (wf : ReachableWellFormed) {R : Realized C P Ty} (hseq : R.
 end Creation
 
 open Creation in
-/-- `CreateStepAgrees` for one sequential program: a
+/-- `CreateStepAgrees` for one program that starts and joins no strand: a
 shared creation keeps the running frame after both writes. The row and the
 waiting frames enter through their own obligations, and the bound on object
 identities through the reachable machine's well-formedness. The run's one
-strand (`reached_shape`) is what the proof reads, so of a program that is
-not sequential the statement stays open. -/
+strand (`reached_shape`) is what the proof reads, so of a program that
+starts or joins a strand the statement stays open. -/
 theorem createStepAgrees_of_obligations
     (row : RowEventsAgree) (suspended : SuspendedFramesAgree)
     (waiting : CreateKeepsSuspended) (wf : ReachableWellFormed)
@@ -2085,14 +2075,14 @@ theorem createStepAgrees_of_obligations
   subst a'
   have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
     (ordinary form last) state out hag res
-  obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) (store := store) hseq real point hb hn form last state out
+  obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) real point hb hn form last state out
   rw [← hfr] at dest
   have outside : passedRefsOutside store f.act = true := by
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at after
     exact after.1.2.2.1
   obtain ⟨install, trace⟩ := installed_at wf hseq hf run hfr res dest.user outside
   refine finish hseq hf hp hm hfr res point hb hn next edge out ?_ kept
-  rw [trace, Realized.rootTy_store hseq st.frames m'.store store]
+  rw [trace]
   exact install.agrees dest after _ _
 
 end Kernel

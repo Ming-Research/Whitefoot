@@ -392,7 +392,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
   have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
     cases hr : d.m.record <;>
       simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
-  have typed : holderTyped d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act h = true := by
+  have typed : holderTyped d.R.tc d.m.store (d.R.rootTy d.st.frames) d.b d.f.act h = true := by
     have agree := d.agrees
     unfold frameAgrees refsTyped at agree
     simp only [Bool.and_eq_true, List.all_eq_true] at agree

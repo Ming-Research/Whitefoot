@@ -474,7 +474,6 @@ def Allowed (allow : String → Prop) (r : SRoot) := ∀ x, r = .binding x → a
 a formation. Joins and loop summaries retain those roots. -/
 def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
   | .formRef _ p | .formRange _ p .. | .selectRef p .. => allow p.root
-  | .atomicBegin x .. => allow (.state x)
   | _ => True
 
 def Paths (allow : SRoot → Prop) (xs : List (Loc Ty)) :=
@@ -754,13 +753,6 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne => exact (ha.write _ _).bind _
-  | handle => exact (ha.write _ _).bind _
-  | atomicBegin x hp gd =>
-    simp only [evStep]
-    refine ha.bindRef x fun l hl => ?_
-    rw [List.mem_singleton.mp hl]
-    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2⟩
-  | atomicEnd => exact ha.invalidate _ _ _
   | formRef x p =>
     exact ha.form x he.1 he.2
   | formRange x p lo hi =>

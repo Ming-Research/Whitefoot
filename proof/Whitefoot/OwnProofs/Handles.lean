@@ -466,7 +466,7 @@ the concurrency proof uses the handle count. -/
 def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
 /-- The scope and return part proves both clauses on the row result, of a
-sequential program. -/
+program that starts and joins no strand. -/
 def ScopeAndReturn : Prop :=
   R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
@@ -492,12 +492,12 @@ def TerminalHandles : Prop :=
 
 end Realized
 
-/-- `ReleasedExactlyOnce` for one sequential program:
+/-- `ReleasedExactlyOnce` for one program that starts and joins no strand:
 the trace proof joined to the three remaining obligations. Block Z can
 supply the frame hypothesis by applying `allAgree_of_reached` to the same
 step obligations used for `FramesAgree`. The trace proof and the three
 obligations read the run's one strand (`Program.sequential`), so of a
-program that is not sequential the statement stays open. -/
+program that starts or joins a strand the statement stays open. -/
 theorem releasedExactlyOnce_of_obligations
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)

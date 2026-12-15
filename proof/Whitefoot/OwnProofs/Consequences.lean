@@ -100,7 +100,7 @@ state on entry to its node, with no place exempt. -/
 theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
   obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
@@ -509,13 +509,10 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold refBindsMatch at hrb
   rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩
-  · rcases Bool.or_eq_true_iff.mp hx with hx | hx
-    · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hx
-      rename_i a x
-      have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hx).1
-      exact ⟨x, by rw [he]⟩
-    · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root hx
-      exact ⟨x, he⟩
+  · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hx
+    rename_i a x
+    have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hx).1
+    exact ⟨x, by rw [he]⟩
 
 end
 

@@ -289,7 +289,7 @@ variable {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
 private theorem running_agrees (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames) b f.act [] [] a = true := by
   obtain ⟨_, hend, hs, hp, _, rest, he⟩ := run
   have stack := (frames m hr).2 hend s st hs
   rw [hp, he] at stack
@@ -312,7 +312,7 @@ private theorem agree_after (row : RowEventsAgree) (frames : R.ReachableFrames)
     let o := afterEvents (ctxAt R.tc (R.pr fn) b j) a node.evs
     fitsIn R.tc store b f.act ctl.pendingDest.toList o = true ∧
     ownersLive store b f.act ctl.pendingDest.toList ctl.releasedPlaces o = true ∧
-    refsTyped R.tc store (R.rootTy st.frames store) b f.act o = true := by
+    refsTyped R.tc store (R.rootTy st.frames) b f.act o = true := by
   obtain ⟨ex, hp⟩ := Joins.final_pass hr.1.1 hr.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hj
   have hrec := hp.atNode lt
@@ -487,7 +487,7 @@ private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
 
 private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
-    (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
+    (ht : typedAt tc store (stackRootTy prog nodeOf frames) t p = true) : Ordinary p.root := by
   intro act x hx
   unfold typedAt at ht
   rw [hx] at ht
@@ -508,7 +508,7 @@ private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
 
 private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
-    (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
     (hq : q ∈ heldTargets store (.binding act (entryName x))) : Ordinary q.root := by
   unfold heldTargets at hq
@@ -540,7 +540,7 @@ private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
 reach a reserved root only if the static location names it directly. -/
 private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
-    (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
+    (ht : refsTyped tc store (stackRootTy prog nodeOf frames) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place}
     (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val store act l p = true) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
@@ -655,7 +655,7 @@ the row, so the typing of entry targets must hold in that store. -/
 private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b store f.act) {o : AState Ty}
-    (ht : refsTyped R.tc store (R.rootTy st.frames store) b f.act o = true)
+    (ht : refsTyped R.tc store (R.rootTy st.frames) b f.act o = true)
     {pre : List (Ev Ty)} {p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (he : node.evs = pre ++ [.update p callee args ws]) {d : Place}
     (hd : (resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p).any
@@ -925,7 +925,7 @@ private theorem access_event (c : Ctx Ty) {k : Nat} {es : List (Ev Ty)} {z : SAc
 private theorem recorded_write {dest : Option Place} (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (entries : Entries b m.store f.act)
-    (ht : refsTyped R.tc m.store (R.rootTy st.frames m.store) b f.act a = true)
+    (ht : refsTyped R.tc m.store (R.rootTy st.frames) b f.act a = true)
     (hm : accessesMatch R.tc (R.val m f) m.store f.act dest (RowEvent.accesses evs)
       (nodeAccesses (ctxAt R.tc (R.pr fn) b j) a node.evs) = true)
     {acc : Access} (hac : acc ∈ RowEvent.accesses evs) (hw : acc.kind = .write) :
@@ -1645,7 +1645,7 @@ private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer 
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     (entries : Entries b store f.act)
-    (ht : node.transfers = false → refsTyped R.tc store (R.rootTy st.frames store) b f.act
+    (ht : node.transfers = false → refsTyped R.tc store (R.rootTy st.frames) b f.act
       (afterEvents (ctxAt R.tc (R.pr fn) b j) a node.evs) = true)
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs
       store f.act ctl = true) : Route R fn b node ctl := by

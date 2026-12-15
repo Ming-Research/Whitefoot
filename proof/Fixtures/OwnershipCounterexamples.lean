@@ -38,7 +38,7 @@ The sections of block E (#818) run the transcribed lowering with no patch.
 Where a clause of `stepRealizes` refused that faithful lowering (`resliced`),
 the section checks that every step now realizes its node. Where another
 block's correction already excludes an instance, the section checks every
-other premise and that this one is false (`tempRef`), or,
+other premise and that this one is false (`stateOutlives`, `tempRef`), or,
 for block D's premise on captured symbols, which came after them, keeps the
 instance's own checks and adds that the premise is false of the run
 (`recaptured`, `capturedThenOwed`, `staleAlias`).
@@ -2420,7 +2420,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     | some a =>
       let ty := stackRootTy L.prog (fun p => some p) ((m.strands.head?.map (·.frames)).getD [])
       some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res,
-        frameAgrees cells val m.store m.trace (ty m.store) b f.act [] [] a)
+        frameAgrees cells val m.store m.trace ty b f.act [] [] a)
     | none => none
   | _, _ => none
 
@@ -3467,8 +3467,8 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
         let val := valOf vals f.act
         let rel := pendingPlaces st.pending
         let ty := stackRootTy L.prog (fun p => some p) st.frames
-        some (frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel o,
-          frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel a)
+        some (frameAgrees cells val m.store m.trace ty b f.act [] rel o,
+          frameAgrees cells val m.store m.trace ty b f.act [] rel a)
       | _, _ => none
     | none => none
   | _, _ => none
@@ -3477,13 +3477,13 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
 entry to its node, under a valuation, but at the places whose releases its
 strand owes. -/
 def rootAgrees (L : Lowered) (m : Machine Pt) (val : ActId → Valuation)
-    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog (fun p => some p)) : Bool :=
+    (ty : List (Frame Pt) → Root → Option T := stackRootTy L.prog (fun p => some p)) : Bool :=
   match rootFrame m with
   | some (st, f) =>
     match L.prog[f.point.1]? with
     | some b =>
       match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
-      | some a => frameAgrees cells (val f.act) m.store m.trace (ty st.frames m.store) b f.act [] (pendingPlaces st.pending) a
+      | some a => frameAgrees cells (val f.act) m.store m.trace (ty st.frames) b f.act [] (pendingPlaces st.pending) a
       | none => false
     | none => false
   | none => false
@@ -3503,7 +3503,7 @@ def machinesFrom (L : Lowered) : Nat → Machine Pt → Vals → List (Machine P
 number of steps the strand owes there, and whether the frame agrees with the
 analysis's state on entry to its node. -/
 def trailAt (L : Lowered) (pt : Pt)
-    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog (fun p => some p)) : List (Nat × Bool) :=
+    (ty : List (Frame Pt) → Root → Option T := stackRootTy L.prog (fun p => some p)) : List (Nat × Bool) :=
   (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
     match rootFrame m with
     | some (st, f) => if f.point == pt then some (st.pending.length, rootAgrees L m (valOf vals) ty) else none
@@ -3683,6 +3683,47 @@ def bindingFormed (e : Ev T) : Bool :=
 #guard bindingFormed (.formRange "s" (via "r") 0 1)
 #guard bindingFormed (.selectRef (via "r" [.field 0]) 0 [("s", 0)])
 
+/-! ## A reference to an object's state that outlives the handle's scope
+
+`OwedStepAgrees` and `StaticValidityIsRefValid`. `r = &h.state` is accepted
+outside an atomic statement, and the scope exit of `h` ends no reference whose
+root is the state its handle names (`staticRel.rootIs`). The steps the strand
+then owes release the handle, end the object's life and release its state:
+the frame agrees after the scope exit and not from the first owed step on.
+Every premise holds but the typing of formations (`callsTyped`), part L4's
+block G's correction (#820): an object's state has no type in this model
+(`Body.placeTy`), so the formation is not typed. A model that gives an
+object's state a type, as atomic statements will need, meets this program
+again, and the last guard then fails. The frame invariant's typed positions,
+which block F's part 1 (#819) added, refuse `r` at every machine, since its
+place has no declared type; the trail of block E's defect is read with the
+state given the type `u64` the share declares (`stateAsU64`). -/
+
+/-- A shared object `h`, `r` naming its state, then `h` leaves scope. -/
+def stateOutlives : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("h", "Shared", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.share "h" (.leaf (lit (u 7))) "u64"] [2],
+        nd [.formRef "r" ⟨.state "h", []⟩] [3],
+        nd [.scopeExit [["h"]]] [4],
+        nd [.scopeExit [["x", "r"]]] [5],
+        nd [retStatus 0] []] }] }
+
+#guard premisesButTyping stateOutlives && stateOutlives.prog.all (·.edgesFormed)
+#guard realizedThroughout (checkRun stateOutlives)
+/-- The roots' types of the strand, with an object's state given `u64`. -/
+def stateAsU64 (frames : List (Frame Pt)) (r : Root) : Option T :=
+  match r with
+  | .state _ => some "u64"
+  | r => stackRootTy stateOutlives.prog (fun p => some p) frames r
+
+#guard trailAt stateOutlives (0, 4) stateAsU64 == [(1, true), (1, false), (1, false), (0, false)]
+#guard (trailAt stateOutlives (0, 4)).head? == some (1, false)
+#guard (checkRun stateOutlives).of "StaticValidityIsRefValid" == ["function 0 node 4: r"]
+#guard !callsTyped cells stateOutlives.prog
+
 /-! ## A reference to the temporary an assignment displaces its old value into
 
 `OwedStepAgrees` and `StaticValidityIsRefValid`. `r = &$old0` names the
@@ -3712,11 +3753,10 @@ def tempRef : Lowered :=
 #guard realizedThroughout (checkRun tempRef)
 /-- The roots' types of the strand, with the displaced-value temporary given
 `Box<u64>`. -/
-def oldAsBox (frames : List (Frame Pt)) (store : Store) (r : Root) : Option T :=
+def oldAsBox (frames : List (Frame Pt)) (r : Root) : Option T :=
   match r with
-  | .binding _ x =>
-    if x == tempName "old" 0 then some "Box<u64>" else stackRootTy tempRef.prog (fun p => some p) frames store r
-  | r => stackRootTy tempRef.prog (fun p => some p) frames store r
+  | .binding _ x => if x == tempName "old" 0 then some "Box<u64>" else stackRootTy tempRef.prog (fun p => some p) frames r
+  | r => stackRootTy tempRef.prog (fun p => some p) frames r
 
 #guard trailAt tempRef (0, 3) oldAsBox == [(1, true), (0, false)]
 #guard (trailAt tempRef (0, 3)).head? == some (1, false)
@@ -3916,22 +3956,21 @@ others holding (`missesOnly`), or a clause that now holds; where another
 block's correction excludes the instance, the section checks that
 (`vacantArg`). -/
 
-/-- The declared type of a root of the strand's frames `frames` in store
-`store` (`stackRootTy`). -/
-def frameTypes (L : Lowered) (frames : List (Frame Pt)) (store : Store) : Root → Option T :=
-  stackRootTy L.prog (fun p => some p) frames store
+/-- The declared type of a root that is an own-mode binding of a frame of the
+strand's frames `frames` (`stackRootTy`). -/
+def frameTypes (L : Lowered) (frames : List (Frame Pt)) : Root → Option T :=
+  stackRootTy L.prog (fun p => some p) frames
 
 /-- At the first step at `pt`, whether the running frame agrees with the
 analysis's state on entry to its node under the valuation `val` of its
 activation, in the machine's store with `edit` applied to it, the roots'
 types given by `ty` of the strand's frames. -/
 def agreesWith (L : Lowered) (pt : Pt) (val : ActId → Valuation) (edit : ActId → Store → Store)
-    (ty : List (Frame Pt) → Store → Root → Option T) : Bool :=
+    (ty : List (Frame Pt) → Root → Option T) : Bool :=
   match stepAt L pt, L.prog[pt.1]? with
   | some (m, f, _), some b =>
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
-    | some a, some st =>
-      frameAgrees cells (val f.act) (edit f.act m.store) m.trace (ty st.frames (edit f.act m.store)) b f.act [] [] a
+    | some a, some st => frameAgrees cells (val f.act) (edit f.act m.store) m.trace (ty st.frames) b f.act [] [] a
     | _, _ => false
   | _, _ => false
 
@@ -4317,7 +4356,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
     locHolds cells id mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
-  return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames s) b f.act h)
+  return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames) b f.act h)
 
 #guard premisesHold (armThenRead eitherWindow) && realizedThroughout (checkRun (armThenRead eitherWindow))
 #guard armSelection (armThenRead eitherWindow) == some (true, true)
@@ -4733,8 +4772,8 @@ def pToB (act : ActId) (s : Store) : Store :=
 
 /-- The roots' types of the strand, with `main`'s `b` given `f`'s parameter's
 type, `Slots<u64>`. -/
-def bAsU64 (frames : List (Frame Pt)) (store : Store) : Root → Option T := fun r =>
-  if r == .binding ([], 0) "b" then some "Slots<u64>" else frameTypes emptyWindows frames store r
+def bAsU64 (frames : List (Frame Pt)) : Root → Option T := fun r =>
+  if r == .binding ([], 0) "b" then some "Slots<u64>" else frameTypes emptyWindows frames r
 
 /- At `f`'s entry, the frame agrees. With `p` and its entry target rewritten
 to `main`'s `b`, an empty window, which fits `Slots<u64>` as well as its own
@@ -4754,7 +4793,7 @@ rewritten to a path `main`'s `y` has no part at. -/
     | some st, some a =>
       let ty := frameTypes delegatePair.low st.frames
       let broken := m.store.setRoot (.binding f.act (entryName "q")) (some (.ref ⟨.binding ([], 0) "y", [9, 9]⟩))
-      refsTyped cells m.store (ty m.store) b f.act a && !refsTyped cells broken (ty m.store) b f.act a
+      refsTyped cells m.store ty b f.act a && !refsTyped cells broken ty b f.act a
     | _, _ => false
   | _, _ => false)
 
@@ -4768,7 +4807,7 @@ def typedWaitChecks (L : Lowered) (m : Machine Pt) : List String :=
       match L.prog[h.point.1]? with
       | some b =>
         match ((analyzeBody cells (L.pr h.point.1) b).pass.ins[h.point.2]?).bind id with
-        | some a => if refsTyped cells m.store (frameTypes L st.frames m.store) b h.act a then none else some s!"typed: {here}"
+        | some a => if refsTyped cells m.store (frameTypes L st.frames) b h.act a then none else some s!"typed: {here}"
         | none => some s!"no state: {here}"
       | none => some s!"no body: {here}"
     let waits := (st.frames.zip (st.frames.drop 1)).filterMap fun (above, g) =>

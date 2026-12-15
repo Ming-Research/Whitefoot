@@ -4,7 +4,7 @@ import Whitefoot.OwnProofs.Store
 /-!
 # Part L4, block F, part 1 (#819): the steps a realized run does not take
 
-`OtherStepsAgree` of a sequential program
+`OtherStepsAgree` of a program that starts and joins no strand
 (`otherStepsAgree_of_sequential`). A realized run of such a program has one
 strand, in the mode that runs rows, each of its frames at a point of a node
 (`reached_shape`, `OwnProofs/Strands.lean`): at the nodes of such a program
@@ -30,7 +30,7 @@ what each proves and may take as a premise.
 
 namespace Kernel
 
-/-- Of a sequential program, every step that is neither
+/-- Of a program that starts and joins no strand, every step that is neither
 a step a strand owes nor a row step ending with a control keeps the
 invariant: there is none. The strand that steps is the run's one strand,
 which runs rows (`reached_shape`); with no step owed its step is its row step
