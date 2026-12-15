@@ -4980,6 +4980,27 @@ state on entry to the begin's node (`FrameAgrees atomic`):
    transcription, and not of the further handle against a body whose further
    handle binds another name.
 
+**Statements closed on every path.** The form as first written judged the end
+only by the scope exit after it, so two programs met every decidable premise
+of the relation and still had walks that were not clean (`proof` check of
+`e24e5b737`, run 49647975972, `Fixtures/OwnershipAtomicTesting.lean`): an end
+naming a reference variable other than the open statement's binding, after
+which the machine had completed the statement and released the object while
+the analysis held the open statement's binding valid; and a callee that
+returned with its statement begun, after which its caller's statement on the
+object never took effect (no strand has a step). SHARE-3 completes the
+statement whose block ends, SHARE-2 ends the binding's scope on every edge
+that ends the block, and the construct table gives no code for an edge that
+leaves the block before its end (`leavingAtomic`). `Body.atomicsClosed` now
+asks, in one pass in source order, that a begin be reached with no statement
+open, an end with its own statement open, and a return or a transfer with
+none open, and that the edges meeting at a node, forward or back, leave one
+statement open. Both programs are refused by it alone, being accepted and
+typed with walks that are not clean; so are a statement begun inside another,
+an arm that ends the statement joining one that does not, and a backedge that
+leaves a statement open at its loop's head, each refused by its own part of
+the pass; a block with a branch and a loop inside it walks clean.
+
 The transcription's assignments end their node with a scope exit that leaves
 no scope, which releases the value the assignment displaced, as every fixture
 of chapter 7 writes an assignment; without it, `stepRealizes` refuses the

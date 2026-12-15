@@ -947,6 +947,53 @@ def Node.exitsAlone (node : Node Ty) (x : String) : Bool :=
   | [.scopeExit scopes] => scopes.flatten.contains x
   | _ => false
 
+/-- The atomic statement open after an event, given the one open before it,
+or `none` where the event cannot stand there: a begin opens its statement
+where none is open, an end completes the open statement, whose binding it
+names [SHARE-3], and a return or a transfer leaves the activation where none
+is open. SHARE-2 ends the binding's scope on every edge that ends the block,
+and the construct table gives no code for an edge that leaves a block before
+its end (`leavingAtomic`). -/
+def Ev.openAfter (o : Option String) : Ev Ty → Option (Option String)
+  | .atomicBegin x _ _ => if o.isNone then some (some x) else none
+  | .atomicEnd x => if o == some x then some none else none
+  | .ret .. | .transfer .. => if o.isNone then some none else none
+  | _ => some o
+
+/-- The atomic statement open after a node's events, given the one open on
+entry, or `none` where an event cannot stand (`Ev.openAfter`). -/
+def Node.openAfter (node : Node Ty) (o : Option String) : Option (Option String) :=
+  node.evs.foldlM (fun o e => Ev.openAfter o e) o
+
+/-- The atomic statement open on entry to each node, in one pass in source
+order: none at the entry node, and at another node what the first of its
+forward predecessors that is reached leaves open; `none` at a node no such
+predecessor reaches. -/
+def Body.opensOnEntry (b : Body Ty) : List (Option (Option String)) :=
+  (List.range b.nodes.length).foldl (fun acc j =>
+    let into : Option (Option String) :=
+      if j == 0 then some none
+      else ((preds b j).filterMap fun i =>
+        ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
+    acc ++ [into]) []
+
+/-- Whether a body's atomic statements are closed as the construct table's
+blocks are, on every path: a begin is reached with no statement open, an end
+with its own statement open, and a return or a transfer with none open
+(`Ev.openAfter`); the forward predecessors of a node that are reached leave
+one statement open, and each backedge leaves open what enters its loop's
+head. So every path from a begin reaches its statement's end before another
+begin, the end of another statement or the activation's exit, and an end
+completes the statement whose binding it names [SHARE-2, SHARE-3]. -/
+def Body.atomicsClosed (b : Body Ty) : Bool :=
+  let ins := b.opensOnEntry
+  let outAt := fun (i : Nat) => ((ins[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
+  let leaves := fun (o : Option String) (i : Nat) => ((ins[i]?).bind id).isNone || outAt i == some o
+  (List.range b.nodes.length).all fun j =>
+    match (ins[j]?).bind id with
+    | none => true
+    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
+
 /-- Whether a body's atomic statements have the form the construct table gives
 them. No place an event names or a guard reads is rooted at an object's state:
 a source reaches the state only through the statement's binding, whose path
@@ -957,7 +1004,9 @@ stands in a node of its own, on no backedge, each of whose successors is a
 node of the one scope exit that ends the binding; and a scope exit that ends
 the binding stands alone in a node reached only from the statement's end: the
 end, which ends every reference rooted at the state (`evStep`), comes before
-the binding leaves scope, in the construct table's order. -/
+the binding leaves scope, in the construct table's order. Every path closes
+each statement it begins before it begins another or leaves the activation
+(`Body.atomicsClosed`). -/
 def Body.atomicsFormed (b : Body Ty) : Bool :=
   let binders := b.atomicBinders
   decide binders.Nodup &&
@@ -968,6 +1017,7 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
         | .state _ => false
         | _ => true) &&
       (e.boundRefs.all fun x => !binders.contains x)) &&
+    b.atomicsClosed &&
     (List.range b.nodes.length).all fun j =>
       match b.nodes[j]? with
       | none => true
