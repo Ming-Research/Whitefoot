@@ -277,15 +277,19 @@ def FirstCaseSafe : Prop :=
   ∀ env, SafeRuns firstCaseCode env
 
 /-- Every fair execution of the first case with every order of its inputs
-open and no exhaustion (`env.unordered`) ends with status 0, and its trace
-holds the events of `firstCaseOrder` in that order [WAIT-2, WAIT-3, SHARE-3,
-EXEC-2]. The end of life of the shared object before the end says that every
-handle of it ended first. The first case makes no host call, so no host
-outcome ends it early. -/
+open and no exhaustion (`env.unordered`) passes a machine whose shared
+object's state holds 1 and a later one whose state holds 2, then ends with
+status 0, and its trace holds the events of `firstCaseOrder` in that order
+[WAIT-2, WAIT-3, SHARE-3, EXEC-2]. An atomic statement's event carries no
+value, so the values are read from the stores. The end of life of the shared
+object before the end says that every handle of it ended first. The first
+case makes no host call, so no host outcome ends it early. -/
 def FirstCaseProgress : Prop :=
   ∀ (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StrandId),
     ms 0 = Machine.start firstCaseCode → Fair firstCaseCode env.unordered ms sched →
-    ∃ n, (ms n).ended = some (.owned (exitStatusValue 0)) ∧
+    ∃ (i j n : Nat) (o : ObjId), i < j ∧ j < n ∧
+      StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
+      (ms n).ended = some (.owned (exitStatusValue 0)) ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
 
 /-- The facts the first case's states owe at each arrival, for a symbolic

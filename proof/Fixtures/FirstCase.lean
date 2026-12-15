@@ -1,4 +1,5 @@
 import Fixtures.Provisional
+import Fixtures.SourceStates
 
 /-!
 # Probes of the first concurrent case
@@ -10,12 +11,14 @@ claim of it in one execution each: the literal tree is the judgment's; the
 starting call's row starts a context whose result goes to `pending`; the
 join WAIT-3 places sits after the root context's atomic statement and
 before the counted loop's update; the execution ends with status 0 after the
-events in their order; both schedules of `FirstCaseReachable` are reached;
+events in their order, its stores holding 1 and later 2 in the shared state;
+both schedules of `FirstCaseReachable` are reached;
 a code that differs only in joining before the root context's atomic
 statement stops with both contexts waiting; the views pass the first case
 and refuse the case whose callee does not wait; the arrivals `arrivalsOf`
 reads are the points each context passes through, as the construct table's
-rows give them; the code that reads each position off the tree has the
+rows give them, with the entry store, the edge each join took and the place
+of each root read by hand from the machines; the code that reads each position off the tree has the
 rows of the runner's memo-backed code; and the row at the starting call and
 the start within five steps are what the kernel's theorems of
 `Whitefoot/FirstCaseProbe.lean` evaluate. Three more programs show joins
@@ -157,6 +160,23 @@ def stateIs (m : Machine SourcePt) (o : ObjId) (n : Int) : Bool :=
   | some o => stateIs m o 1 && !(m.trace.toList.any (isAtomicEffectOf [0]))
   | none => false
 
+/-- Whether some machine of an execution has the state of the object the
+started context's atomic statement names holding 1, a later one 2, and a
+still later machine ends the execution: the values `FirstCaseProgress` reads
+from the stores, as no event carries them. -/
+def oneThenTwo (ms : List (Machine SourcePt)) : Bool :=
+  match ms.findSome? (atAtomic · [0]) with
+  | some o =>
+    let idx := (List.range ms.length).zip ms
+    idx.any fun (i, mi) => stateIs mi o 1 && idx.any fun (j, mj) =>
+      decide (i < j) && stateIs mj o 2 && idx.any fun (n, mn) => decide (j < n) && mn.ended.isSome
+  | none => false
+
+-- The root context writes 1 and the started context then writes 2 before
+-- the end; the same machines in reverse order do not.
+#guard oneThenTwo firstMachines
+#guard !oneThenTwo firstMachines.reverse
+
 /-- The first case's code with its join moved before the root context's
 atomic statement: the statement's point joins `pending` and then goes on to
 the statement's row, and the join point WAIT-3 places only goes on. -/
@@ -212,6 +232,47 @@ def childPoints : List SourcePt :=
 #guard arrivedPoints firstMachines [] == mainPoints
 #guard arrivedPoints firstMachines [0] == childPoints
 #guard arrivedPoints firstMachines [] != mainPoints.eraseIdx 3
+
+/-- The counted loop's header as a join, named `header`. -/
+def headerJoin (p : SourcePt) : Option String :=
+  if p == sp "main" [1] 2 then some "header" else none
+
+/-- The header's predecessors in a given order. -/
+def headerPreds (order : List SourcePt) (p : SourcePt) : List SourcePt :=
+  if p == sp "main" [1] 2 then order else []
+
+/-- The header's predecessors as its edges come: the preheader, then the
+update. -/
+def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
+
+/-- What `arrivalsOf` reads of the first case's execution, under the
+fragment's state setting, whose history is `Unit`. -/
+def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds firstMachines
+
+/-- Whether two stores hold the same roots and activations. -/
+def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
+
+-- The header's two arrivals took the edge from the preheader, then the one
+-- from the update; with the predecessors listed the other way the indices
+-- swap.
+#guard ((firstArrivals (headerPreds preheaderThenUpdate)).filter (·.1 == sp "main" [1] 2)).map (·.2.took "header") ==
+  [some 0, some 1]
+#guard ((firstArrivals (headerPreds [sp "main" [1] 3, sp "main" [1]])).filter (·.1 == sp "main" [1] 2)).map
+  (·.2.took "header") == [some 1, some 0]
+
+-- Each arrival of the started context's activation has as its entry the
+-- store of the machine where that context first exists, read from the
+-- machines apart from `arrivalsOf`; at a later arrival the store differs
+-- from it; and its root `cell` is the activation's binding.
+#guard match firstMachines.find? (fun m => (m.strand? [0]).isSome) with
+  | some m0 =>
+    let child := (firstArrivals (headerPreds preheaderThenUpdate)).filter (·.1.fn == "wait_until_set")
+    child.length == childPoints.length &&
+      child.all (fun (_, a) => sameStore a.entry m0.store) &&
+      child.any (fun (_, a) => !sameStore a.store a.entry) &&
+      child.all fun (_, a) => a.place "cell" == some (Place.binding ([0], 0) "cell")
+  | none => false
 
 /-- The control a row ends with, by its constructor, and the point it goes
 to. -/

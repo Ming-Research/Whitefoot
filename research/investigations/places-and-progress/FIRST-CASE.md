@@ -61,7 +61,7 @@ Each is a closed `Prop` with an `open` row of part L14 in
 | `FirstCaseAccepted` | The bytes parse, GIVE-1 finds no failure, and WAIT-3, SHARE-2 and SHARE-1 reject nothing in the views read from the tree. |
 | `FirstCaseReachable` | Two machines are reachable with every order open. In the first, the child waits at its guard while the state is 0 and the root has not completed. In the second, the state is 1 and the child waits at its statement before it takes effect. |
 | `FirstCaseSafe` | `SafeRuns` holds for every `env`: no reachable machine under `env.unordered` has a stuck strand or a race. |
-| `FirstCaseProgress` | Every `Fair` execution under `env.unordered` ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. |
+| `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
 `FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
 reading and its join points as parameters. It says that every arrival
@@ -74,8 +74,14 @@ brings a strand's running frame to a point with no release left to run on
 the way. It reads the store there and the store at the activation's first
 arrival. The history comes from `hist`, and each root is the activation's
 binding. Each join records the predecessor it was reached from. The runner's
-state monitor takes its arrivals from `stepArrivals`, the per-step function
-that `arrivalsOf` is built on.
+state monitor takes from `stepArrivals`, the per-step function that
+`arrivalsOf` is built on, which steps are arrivals. It records each
+activation's entry store and the point an arrival came from as it runs,
+because recomputing them over the whole prefix at each of its ten million
+arrivals would be quadratic. A fixture checks that `arrivalsOf` gives the
+same entry store, the same edge at the counted loop's header and the
+activation's binding for each root, against values read by hand from the
+first case's machines.
 
 ## Premises
 
@@ -154,7 +160,7 @@ from the source.
 | --- | --- | --- | --- |
 | Verdict | the modeled judgments accept it (run; chapter 12 proved) | — | accepted (source reading) |
 | Join | derived after the root's atomic statement, before the loop's update | placed there by hand | at the loop body's end, WAIT-3 sentence 5 |
-| Events | start; root sets 1; child sets 2; child's handle ends; join; object's end of life; end | values 0, 1, 2; status 0 | start before the child; root's effect before the child's; child done before the join |
+| Events and values | start; root sets 1; child sets 2 (read from the stores); child's handle ends; join; object's end of life; end | values 0, 1, 2; status 0 | start before the child; root's effect before the child's; child done before the join |
 | Schedules | both occur in the interpreter's execution | both | both reachable |
 | Join moved before the root's write | stops, root at the join and child at its guard | legal waits in every interleaving | legal waits, EXEC-8 |
 | Status | 0 | 0 | 0 |
@@ -191,6 +197,8 @@ This review was written 1 h 42 min after the three items started, at
 | The early join stops with both contexts waiting | run |
 | Joins elsewhere: two starts joined at the statement naming both; a start in a value initializer's arm joined before its delivery; [wait3-pos-join-before-the-using-statement](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf) exiting with 6 | run |
 | The arrivals of the execution equal the points the rows give, read by hand | run |
+| `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
+| The shared state holds 1 and later 2 before the end | run |
 | `FirstCaseSafe`, `FirstCaseProgress` | open |
 | `FirstCaseFactsWith` | open, waits for L8 |
 
