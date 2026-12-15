@@ -368,7 +368,18 @@ The shared files imported by `Interface.lean` divide the remaining work.
   and `elabItems` reads each declaration's own token list. A use of
   `B` can therefore read `A : I<Option<u8>>` through `B : I<A>`.
   Siblings share the result by declaration identity within that
-  elaboration. `BindingUses` checks the spelling before expansion.
+  elaboration. `Expands.binding` requires the binding's arguments to
+  fill its interface's written header, one type or const position per
+  parameter (`interfacePositions`), and its entries to name the members
+  in order. `bindingItems` checks those conditions before caching the type
+  and const positions. A binding with two arguments for one parameter
+  keeps its own FN-3 diagnostic. Later references cannot duplicate
+  that invalid list. The separate cycle traversal records each reached
+  name once, even when several edges reach it in the same round.
+  `expandArgs` distinguishes a complete empty list from a failed child.
+  Only a complete list supports a parent count or kind judgment under
+  DIAG-4. `EncodingFaithful` requires that list for every successful
+  expansion. `BindingUses` checks the spelling before expansion.
   An applied binding name such as `A<2>` owes FN-3 condition 3 at that
   occurrence, even if A alone would supply the expected arguments.
   `BindingEntries` requires every selected function's lookup report
@@ -551,41 +562,108 @@ must exercise the same required answers before and after the change.
 
 ### Reports for rejected binding uses
 
-#505 merges the shared statements with the model its review read at
+#505 merged the shared statements with the model its review read at
 `26b6983e4`. Two answers of that model, both on programs FN-3 already
-rejects, belong to #1210, which depends on #505.
+rejects, were left to #1210.
 
 1. A binding whose own list disagrees with its interface header still
-   supplies that list to later declarations. Take a one-parameter
+   supplied that list to later declarations. Take a one-parameter
    interface `I` with `A : I<u8>`, `B : I<A, A>`, `C : I<B, B>` and
-   `D : I<C, C>`. B alone owes FN-3 condition 3. The guard requiring
-   that uses of `B`, `C` and `D` do not elaborate failed. The review
-   read `bindingItems` as copying a list of twice the length at each
-   level. No run measured that length.
+   `D : I<C, C>`. B alone owes FN-3 condition 3. On the model of main
+   `d51f20cbb`, B, C and D expanded to 2, 4 and 8 positions, doubling
+   with each declaration (a temporary guard of `512ce1c93`,
+   [run](https://github.com/Ming-Research/Whitefoot/actions/runs/49611097234)).
+   The cycle walk `bindingReach` kept a name once for each edge that
+   reached it, so its list also multiplied in each round.
 2. An applied binding name inside another argument, as in
-   `f::<Tag<A<2>>>()`, owes FN-3 condition 3 at `A<2>`. The guards
-   requiring that report alone failed for the enclosing call and the
-   enclosing binding. The review read the extra report as FN-2
-   condition 1 at `f`, formed from the empty list left by the failed
-   child. DIAG-4 excludes a parent rejection inferred from an
-   unfinished child.
+   `f::<Tag<A<2>>>()`, owes FN-3 condition 3 at `A<2>`. The enclosing
+   call, binding and initializer constructor each added a report of
+   their own, formed from the list left short by the failed child.
+   A raw function argument `fn f::<Tag<A<2>>>` also gave more than the
+   inner report; the code reads the extra one as FN-3 condition 6 on
+   the short list. DIAG-4 excludes a parent rejection inferred from
+   an unfinished child.
 
-The guards of `fc3aef4c3`, `802c34e4c` and `e6b3a6f57` state the
-required answers. The proof check of `e6b3a6f57` failed at lines 733,
-736, 777 and 779 of `Fixtures/TypeInterface.lean`, among others
-([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018945835)).
-`5e325b765` passed `proof` and `static`
-([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49018948251)).
-It checks a binding against its header before caching its positions and
-has `expandArgs` give no list for an unfinished child. It also restates
-`Expands.binding` and `EncodingFaithful` in `TypeProof/Expansion.lean`:
-under the relation #505 merges, a binding with a wrong list still has
-a derivation, so the encoder must expand it. No review has read that
-repair. `2fb9eccad` reverts the repair and `f1de30b2f` the three
-commits of guards, so #505 merges none of the four. They stay in its
-branch history, and #1210 restores them by reverting those two
-commits. #1050 proves `EncodingFaithful` against
-the relation #1210 leaves.
+#1210 restored the guards of `fc3aef4c3`, `802c34e4c` and `e6b3a6f57`
+(`85c1cb756`) and the repair `5e325b765` (`c182d29c9`), which #505 had
+reverted. On main's model eight of those guards failed, at lines 733,
+736, 781, 783, 785, 789, 812 and 814 of `512ce1c93`'s
+`Fixtures/TypeInterface.lean` (same run). With the repair, `proof` and
+`static` passed
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49611102613)).
+The guard `rawUse` for the raw function argument failed on main's model
+at its own line
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49614494599))
+and passed with the repair
+([run](https://github.com/Ming-Research/Whitefoot/actions/runs/49614491639)).
+A guard on the repaired model requires that B, C and D expand to no
+list and A to one position.
+
+The repair publishes a binding's positions only when they fill its
+interface's header, so each reference contributes at most the header's
+width. `expandArgs` gives no list when any written item fails, and
+every parent judgment that reads the list skips it then. The relation
+`Expands.binding` is restated to match, and `EncodingFaithful` requires
+a complete list with no rejection for every derivation.
+
+Two open statements read this change, one in each direction.
+
+- No report implies an expansion. The first conjuncts of
+  `ApplicationChecks` and `BindingApplication`, and the second of
+  `InitializerChecks`, need a derivation for each written list of a
+  program with `ArgumentsPass`. Each way `expandItem` or `bindingItems`
+  gives no list is excluded by a conjunct of `ArgumentsPass`:
+  - an applied binding name, and an interface application that names
+    no introduction: FN-3 condition 3 in `applicationFaults`, which
+    reads every token of every root, call arguments, raw arguments and
+    initializer constructors included;
+  - a function parameter written with arguments: FN-3 condition 6 in
+    `rawArgFaults`;
+  - a binding whose list misses its header, supplies a function
+    position, or names entries out of order or missing:
+    `bindingFaults` (conditions 3 to 5) on its declaration;
+  - a binding entry whose function or arguments fail:
+    `entryArgumentFaults` and `entryFaults`;
+  - a cycle, where `bindingItems` runs out of declarations:
+    `bindingCycleFaults`;
+  - an unqualified lookup that fails: its resolution report;
+  - a qualified one, which has no chapter 6 report:
+    `ArgumentNamesResolved` and `InitializersResolved`.
+  A token list the grammar cannot give, such as one `takeItems` cannot
+  split, is not a parsed program.
+- A derivation implies a complete list. The third conjunct of
+  `EncodingFaithful` needs each condition `expandItem` and
+  `bindingItems` check to follow from a premise of `Expands`. Four
+  conditions were written differently:
+  - The site: `bindingItems` reads at the binding's site and
+    `Expands.binding` at its first argument's. `lookup` reads no site
+    (`Names.lean`), so a lookup, and every elaboration built on
+    lookups, succeeds at both or at neither.
+  - The header: `Expands.binding` compared with the expanded header
+    (`header dst`), `bindingItems` with the written one. An interface
+    header holding a group or a function parameter told them apart,
+    so both now read `interfacePositions` (`1396fe047`).
+  - The interface's scope: `BindingTarget` requires it, and
+    `bindingItems` now does too.
+  - `suppliesFunction` and the fuel: an item that supplies a function
+    position gives an argument of kind `fn`, which no position of
+    `interfacePositions` takes. A derivation is finite, so it enters
+    each binding at most once along a path, and `declCount` bounds the
+    number of bindings.
+
+  One difference remains. A binding entry's function is found by
+  `lookup` in `bindingArgs` and by `Modules.resolveFn` in
+  `Expands.function`. The difference predates #1210, since the old
+  `bindingArgs` dropped an entry whose lookup failed. #1050 proves
+  `EncodingFaithful` against the relation #1210 leaves and needs the
+  two to agree on a resolved entry.
+
+The draft states that an interface header holds no group and no
+function parameter (FN-3), but no rejection condition judges it, and
+`gparam` admits both. A binding of such an interface publishes no
+positions in the model while `bindingFaults` accepts it, so
+`ApplicationChecks` fails for a use of it until the draft gives that
+header a rejection.
 
 ## Cost of visiting instances
 
