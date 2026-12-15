@@ -10,7 +10,7 @@ two ends of a written arc need to belong to the bound unit.
 namespace Kernel
 namespace L3.WrittenCycles
 
-open Modules (ModId DeclRef DeclView FileId Site Params Reaches DependsOn)
+open Modules (ModId DeclRef DeclView FileId Site Params DependsOn)
 
 variable {p : Modules.Program} {m n k : ModId} {pr : Params} {f : FileId}
   {dom : Modules.Domain} {name : String} {d : DeclView} {q : Modules.Path}
@@ -39,7 +39,7 @@ private theorem resolve_name_decl {x : String}
   · split at h
     · cases h
       simp [Modules.Program.mayName]
-    · split at h <;> contradiction
+    · split at h <;> cases h
 
 private theorem resolve_path_decl
     (h : Modules.resolvePath pr p m f dom q = some (.decl (.decl n name) d)) :
@@ -68,10 +68,10 @@ private theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : Decl
 
 /-- Permit any number of changes of record, including none. -/
 private def Along (p : Modules.Program) (m n : ModId) : Prop :=
-  m = n ∨ Reaches (DependsOn p) m n
+  m = n ∨ Modules.Reaches (DependsOn p) m n
 
-private theorem join_rows (h : Reaches (DependsOn p) m n) (g : Reaches (DependsOn p) n k) :
-    Reaches (DependsOn p) m k := by
+private theorem join_rows (h : Modules.Reaches (DependsOn p) m n)
+    (g : Modules.Reaches (DependsOn p) n k) : Modules.Reaches (DependsOn p) m k := by
   induction h with
   | step e => exact .trans e g
   | trans e _ ih => exact .trans e (ih g)
@@ -202,7 +202,7 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
       split
       · trivial
       · exact type_of_ref (lookup_ref res hl)
-    all_goals exact True.intro
+    all_goals first | exact True.intro | split <;> exact True.intro
   · split
     · split
       · rename_i hl
@@ -211,7 +211,7 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
         · rename_i hf
           exact prelude_type (List.mem_of_find?_eq_some hf)
         · trivial
-      all_goals exact True.intro
+      all_goals first | exact True.intro | split <;> exact True.intro
     · split
       · split <;> exact True.intro
       · rename_i hl
@@ -221,7 +221,8 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
         · trivial
       · trivial
       · trivial
-      · split <;> exact True.intro
+      · repeat' split
+        all_goals exact True.intro
 
 /-! ## The arguments an expansion writes
 
@@ -281,7 +282,8 @@ private theorem forwards_named (sc : NameScope) (gi : Nat) (g : Modules.Generic)
     split <;> constructor
   · intro a ha
     obtain ⟨⟨j, name⟩, _, h⟩ := List.mem_filterMap.mp ha
-    split at h <;> cases h
+    repeat' split at h
+    all_goals cases h
     constructor
 
 private theorem atom_named {t : Ty} (ht : ∀ i ts cs, t ≠ .named i ts cs)
@@ -346,6 +348,7 @@ private theorem substitute_named (hx : ArgsFrom p m xs) (ha : Named p m a) :
     exact .function hr (substitute_list_named ih hs)
   all_goals first
     | (unfold actual at h; exact hx b (List.mem_filter.mp (List.mem_of_getElem? h)).1)
+    | (intros; contradiction)
     | (cases h; constructor)
 
 private theorem item_named (res : LookupExtendsResolve) {w : Modules.TyW}
@@ -401,7 +404,7 @@ private theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.de
 
 /-! ## Which modules were checked by graph formation -/
 
-open Modules (DirId Frame walkLoop graphFormation registeredIn stdClose stdFormation boundUnit BoundUnit)
+open Modules (DirId walkLoop graphFormation registeredIn stdClose stdFormation boundUnit BoundUnit)
 
 private theorem bind_ok {α β : Type} {x : Modules.Formed α} {g : α → Modules.Formed β} {y : β}
     (h : (x >>= g) = .ok y) : ∃ a, x = .ok a ∧ g a = .ok y := by
@@ -414,7 +417,7 @@ private theorem pure_ok {α : Type} {x y : α} (h : (pure x : Modules.Formed α)
   cases h
   rfl
 
-private theorem walk_keeps {fuel : Nat} {stack : List Frame} {w w' : Modules.Walk} {d : DirId}
+private theorem walk_keeps {fuel : Nat} {stack : List Modules.Frame} {w w' : Modules.Walk} {d : DirId}
     (h : walkLoop p fuel stack w = .ok w') (hd : d ∈ w.order) : d ∈ w'.order := by
   induction fuel generalizing stack w with
   | zero =>
@@ -427,7 +430,7 @@ private theorem walk_keeps {fuel : Nat} {stack : List Frame} {w w' : Modules.Wal
       cases h
       exact hd
     | cons f stack =>
-      rw [walkLoop] at h
+      simp only [walkLoop] at h
       repeat' split at h
       all_goals first
         | contradiction
@@ -438,6 +441,7 @@ private theorem root_in_order {root : DirId} {w : Modules.Walk} (h : graphFormat
     root ∈ w.order := by
   unfold graphFormation at h
   obtain ⟨v, hv, he⟩ := bind_ok h
+  dsimp only at he
   split at he <;> cases he
   unfold Modules.walk at hv
   obtain ⟨_, _, hw⟩ := bind_ok hv
@@ -495,11 +499,11 @@ private theorem unit_registered (hu : boundUnit p = .ok u) (hm : m ∈ p.unitMod
       · rename_i eq
         simp [eq] at hm
       · rename_i ne
-        simp only [ne, ↓reduceIte] at hm
+        simp only [ne] at hm
         exact std_registered hs hm
 
 private theorem no_cycle (acyclic : Modules.AcceptedGraphAcyclic) (hr : Registered p m) :
-    ¬ Reaches (DependsOn p) m m := by
+    ¬ Modules.Reaches (DependsOn p) m m := by
   obtain ⟨root, w, hg, hd, hc⟩ := hr
   exact acyclic p root w hg m.pkg hd m.path hc
 
