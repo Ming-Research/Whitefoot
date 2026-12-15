@@ -1,0 +1,169 @@
+import Fixtures.ConcurrencyLemmas
+import Fixtures.OverlapCase
+
+/-!
+# The two trees' statements on the first case of automatic overlap
+
+Part L12's statements that #918 (an overlap's results are the in-order ones)
+and #1031 (a taken member is never stuck) prove for every code each have a
+form in `ConcurrencyPremises.lean` and `ConcurrencyLemmas.lean` that decides
+it on any code. Each `#guard` here runs such a form on `overlapCaseCode`,
+the code of `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
+with the site its judgment derives, and fails the build where the form is
+false. The environments are the choice that overlaps nothing (`{}`), the one
+that takes the site (`overlapTaken`), and the two with orders that name the
+end of the execution, the case's one host effect (`endsIn`): the statements
+about finals take orders that cover them (`OrdersCover`), and under orders
+all open no final is covered. The views' places are read by `sitePlace?`,
+which is the denotation `siteDenotes` the statements read
+(`sitePlace_eq_some_iff`).
+
+The case has no object, no pending step, no member that starts a site of its
+own and no accumulated cell, so the forms of the statements about those
+decide nothing here; the first guards show it.
+`research/investigations/places-and-progress/OVERLAP-CASE.md` gives each
+statement of the two trees with whether the case reaches it and the form
+that decides it.
+-/
+
+namespace OverlapCaseTrees
+
+open Kernel Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
+  Probe.ConcurrencyLemmas
+
+/-- A code's sites as the forms read them: its views, and the place each
+view's place stands for. -/
+def sitesFor (c : SiteCode) : SitesOf SitePlace := { view := c.views, place := sitePlace? }
+
+/-- The case's sites. -/
+def caseSites : SitesOf SitePlace := sitesFor overlapCaseCode
+
+/-- Orders that name the case's one host effect, the end of the execution,
+under the choice `taken` at every site. -/
+def endsIn (taken : Bool) : Env :=
+  { inputs := { hostOrder := [[]], firstEnd := [[]] }, overlap := fun _ _ => taken }
+
+/-! ## What the executions reach
+
+Under both choices: no strand is stuck and no trace races; no machine has
+an object or a strand with a pending step, so no step is of the class
+objects; every member is the root's, so no member starts a site of its own
+and none waits at a join; the taken choice takes the site. -/
+
+#guard Probe.Determinism.safe overlapCaseCode ({} : Env).unordered 20
+#guard Probe.Determinism.safe overlapCaseCode overlapTaken.unordered 20
+#guard (machinesOf overlapCaseCode {}).all fun m => m.objects.isEmpty
+#guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.objects.isEmpty
+#guard (machinesOf overlapCaseCode {}).all fun m => m.strands.all (·.pending.isEmpty)
+#guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.strands.all (·.pending.isEmpty)
+#guard (machinesOf overlapCaseCode {}).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
+#guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m => m.members.any (·.2.taken)
+#guard (classesOf overlapCaseCode overlapTaken).contains .rows
+#guard (classesOf overlapCaseCode overlapTaken).contains .sites
+#guard !(classesOf overlapCaseCode overlapTaken).contains .objects
+#guard !(classesOf overlapCaseCode {}).contains .objects
+
+/-! ## The frame statements and the invariants
+
+`FrameWrites`, `FrameRecords` (#1197), `MembersJoinedByStarter`,
+`HolderPrefixesMembers`, `ReferencesStayInContext` and `HeldObjectsLive`
+(#827), with the premises `RowsStayLocalIn` and `HandlesCountedIn` they
+take, at every machine. -/
+
+#guard framesAndInvariants overlapCaseCode {}
+#guard framesAndInvariants overlapCaseCode overlapTaken
+
+/-! ## The exchange (#918, #832)
+
+`StepsExchangeDiamond`, `StepsExchange`, `AlikeRespectsSteps` and
+`FrameRepeats` (#824-#826) at every state under every order open, with
+pairs of independent steps and of repeated reads to compare, and
+`OrdersReadBack` on every schedule. -/
+
+#guard exchangesHold overlapCaseCode {} 20
+#guard exchangesHold overlapCaseCode overlapTaken 20
+#guard independentPairs overlapCaseCode overlapTaken.unordered 20 != 0
+#guard repeatPairs overlapCaseCode overlapTaken.unordered 20 != 0
+#guard readBackHolds overlapCaseCode {} 14
+#guard readBackHolds overlapCaseCode overlapTaken 14
+
+/-! ## The premises of the simulation statements
+
+`SitesFaithfulIn` at the choice, `RowsStayLocalIn`, `HandlesCountedIn` and
+the cells' part of `CellsLawfulIn` at every machine, and `CoveredIn` at every
+final, under each environment. With views whose places stand for nothing, no
+member's access is covered. -/
+
+#guard premisesHold overlapCaseCode.judges caseSites overlapCaseCode {}
+#guard premisesHold overlapCaseCode.judges caseSites overlapCaseCode overlapTaken
+#guard premisesHold overlapCaseCode.judges caseSites overlapCaseCode (endsIn true)
+#guard premisesHold overlapCaseCode.judges caseSites overlapCaseCode (endsIn false)
+
+/-- Sites whose places stand for nothing: no access of a member is covered. -/
+def noPlaces : SitesOf SitePlace := { caseSites with place := fun _ _ _ _ => none }
+
+#guard !premisesHold overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
+
+/-! ## The simulation (#918, #833, #834)
+
+`TakenReordersToSerial`, `LateStepsLeave` (with no late step, every member
+having completed) and `SerialMatchesInOrder` (b), with the conclusions of
+`PermissionKeepsInOrder` (b) and `HostEffectsFollowSharedState`, at every
+final of the taken choice; `SerialMatchesInOrder` (a), with
+`PermissionKeepsInOrder` (a), at every final that overlaps nothing.
+`NonCompletingIteration` has no instance: every final has every member
+completed. -/
+
+#guard piecesHold overlapCaseCode.judges caseSites overlapCaseCode (endsIn true)
+#guard inOrderMatched overlapCaseCode (endsIn true)
+#guard inOrderMatched overlapCaseCode (endsIn false)
+
+-- The control whose later call's argument reads what the earlier call
+-- writes, with the site forced on it: the forms hold, since the two trees
+-- compare one code under its two choices and both evaluate the arguments at
+-- the site's row, while the result is not the source's (finding 1; #1231).
+#guard piecesHold (OverlapCaseProbe.forced operandReadSource).judges
+  (sitesFor (OverlapCaseProbe.forced operandReadSource)) (OverlapCaseProbe.forced operandReadSource)
+  (endsIn true)
+-- The control whose calls write one binding, forced: its finals race, so
+-- none meets the premises.
+#guard !piecesHold (OverlapCaseProbe.forced sameBindingSource).judges
+  (sitesFor (OverlapCaseProbe.forced sameBindingSource)) (OverlapCaseProbe.forced sameBindingSource)
+  (endsIn true)
+
+/-! ## Taken members (#1031)
+
+`ObligationsSound` and `TakenMemberStepsDefined` (#917) under both choices;
+with views whose places stand for nothing, the obligations are not sound. -/
+
+#guard obligationsSoundB overlapCaseCode.judges caseSites overlapCaseCode overlapTaken
+#guard obligationsSoundB overlapCaseCode.judges caseSites overlapCaseCode {}
+#guard takenMembersDefined overlapCaseCode.judges caseSites overlapCaseCode overlapTaken
+#guard !obligationsSoundB overlapCaseCode.judges noPlaces overlapCaseCode overlapTaken
+
+/-! `MemberPlaceFrame` (#1118) at every machine under both choices. The
+control pairs a machine with a successor whose `left` was set to another
+value by no event: the form is false of it. -/
+
+#guard (machinesOf overlapCaseCode overlapTaken).all (placeFrameAt overlapCaseCode overlapTaken)
+#guard (machinesOf overlapCaseCode {}).all (placeFrameAt overlapCaseCode {})
+
+/-- A successor of `m` with `left` set to 7, which no event of the step
+names. -/
+def leftChanged (m : Machine SourcePt) : Machine SourcePt :=
+  { m with store := m.store.setRoot overlapCaseLeft.root (some (.owned (.int 64 false 7))) }
+
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
+  (stepsFrom overlapCaseCode overlapTaken m).any fun (_, m') =>
+    (m'.store.root? overlapCaseLeft.root).isSome && !placeFrameStep m (leftChanged m')
+
+/-! A position of every taken member at every machine of every execution
+(`MemberPrefixesMatch` #1035, with `MemberPlacesStable`'s agreement #1032,
+which `MemberPlaceSources` #1120 and `MemberOrdinaryPlaces` #1121 compose to),
+with pairs to compare. -/
+
+#guard membersMatched overlapCaseCode overlapTaken 20
+#guard matchedPairs overlapCaseCode overlapTaken 20 != 0
+
+end OverlapCaseTrees
