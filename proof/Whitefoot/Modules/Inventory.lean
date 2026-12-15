@@ -195,7 +195,7 @@ the variant. -/
 def aliasTarget (p : Program) (m : ModId) (f : FileId) (a : AliasView) : AliasResult :=
   match aliasHome p m a with
   | none =>
-    if (p.rootPackage m.pkg a.path.root).isNone then
+    if (p.recordRoot m a.path.root).isNone then
       .fails "the path is rooted at neither pkg, std nor a name the graph binds"
     else .fails "the path names no registered module"
   | some (n, slot) =>
@@ -249,7 +249,7 @@ def aliasCollision (pr : Params) (p : Program) (m : ModId) (f : FileId) (earlier
     some "the alias collides with a prelude declaration"
   else if (p.view f).locals.any (fun (n, dom) => n == a.name && doms.contains dom) then
     some "a local declaration would shadow the alias"
-  else if !a.upper && ((p.graphAt m.pkg).bindings.any (·.name == a.name)) then
+  else if !a.upper && !p.isBundleModule m && (p.graphAt m.pkg).bindings.any (·.name == a.name) then
     some "the alias's spelling is a name its package's graph binds"
   else none
 

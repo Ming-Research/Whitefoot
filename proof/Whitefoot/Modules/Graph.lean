@@ -202,6 +202,12 @@ def Program.rootPackage (p : Program) (d : DirId) : Root → Option DirId
   | .ident n => p.boundPackage d n
   | .here => none
 
+/-- A bundle's synthetic package has no graph bindings, even when the
+host has a graph at the directory used for its root. -/
+def Program.recordRoot (p : Program) (m : ModId) : Root → Option DirId
+  | .ident n => if p.isBundleModule m then none else p.boundPackage m.pkg n
+  | r => p.rootPackage m.pkg r
+
 /-- The module a graph path written in the package at `d` names. -/
 def Program.pathModule (p : Program) (d : DirId) (q : Path) : Option ModId :=
   (p.rootPackage d q.root).map fun t => ⟨t, q.comps⟩
@@ -504,7 +510,7 @@ inductive AliasSlot where
 
 /-- Locate the interface from the graph before reading its declarations. -/
 def aliasHome (p : Program) (m : ModId) (a : AliasView) : Option (ModId × AliasSlot) := do
-  let d ← p.rootPackage m.pkg a.path.root
+  let d ← p.recordRoot m a.path.root
   let cs := a.path.comps
   let whole : ModId := ⟨d, cs⟩
   let outer : ModId := ⟨d, cs.dropLast⟩
@@ -544,12 +550,12 @@ def prefixModule (p : Program) (m : ModId) (f : FileId) (root : Root) (comps : L
     (match aliasModule p m f n with
      | some a => registeredOr p ⟨a.pkg, a.path ++ comps⟩
      | none =>
-       match p.boundPackage m.pkg n with
+       match p.recordRoot m (.ident n) with
        | some d => registeredOr p ⟨d, comps⟩
        | none => .unbound n)
   | .here => .unbound ""
   | r =>
-    match p.rootPackage m.pkg r with
+    match p.recordRoot m r with
     | some d => registeredOr p ⟨d, comps⟩
     | none => .unbound ""
 
