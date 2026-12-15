@@ -423,14 +423,28 @@ The fourth part is this item's, and nothing it reads is still to merge:
   valuation whose places and join choices are the arrival's;
 - a walk of any source program whose carry keeps the previous machine, the
   arrival records (by `arrivalsInto`, the step `arrivalRecords` takes), each
-  activation's witness and one flag, false once a ready strand of a machine
-  fails `checkCovers`. The walk's `node` sees no carry and its `carry` sees
-  only the new machine (`Walk.lean`), so the check is in the carry and the
-  leaf reads the flag. A true walk gives `CoveredRuns` under every
-  `env.unordered`: every execution extends to a path that ends where no
-  strand has a step (`walk_ends`), whose leaf read the flag (`walk_final`);
-- the first case's walk by the kernel, then `FirstCaseFacts`,
-  `FirstCaseArrivalsCovered` and `FirstCaseGuardFactHeld`;
+  activation's witness and the problems found so far, each with its point,
+  its strand and whether the strand arrived at that step. The walk's `node`
+  sees no carry and its `carry` sees only the new machine (`Walk.lean`), so
+  the check is in the carry and the leaf tests that no problem was found.
+  On a clean run the list stays empty, so the kernel pays nothing for it; on
+  a wrong code it says where the check failed. The fixture's
+  per-execution `walkCovers` becomes the same step folded along one
+  execution, read at its arrivals. A true walk gives `CoveredRuns` under
+  every `env.unordered`: every execution extends to a path that ends where
+  no strand has a step (`walk_ends`), whose leaf found no problem
+  (`walk_final`);
+- the first case's walk by the kernel, then `FirstCaseFacts` and
+  `FirstCaseArrivalsCovered`;
+- the states compared with #1174's prediction
+  ([PREDICTION.md](PREDICTION.md), "Facts at each actual arrival"): at each
+  point it names, the state holds the fact or the root's version it
+  predicts, and some execution reaches a strand ready there (`anyWithin`,
+  `WalkTests.lean`); and no state holds what it says must not hold, the
+  object's state after either atomic statement ends or `pending` between
+  the start and the join. `FirstCaseFacts` holds of states with no facts as
+  well, so this is what shows the states are not empty, from an oracle the
+  code did not write;
 - the division as judged: the typing stand-ins of `FirstCaseState.lean`,
   which now read `firstCaseSource` by name, become functions of a source
   and its parameters, so that the two division variants get their symbolic
