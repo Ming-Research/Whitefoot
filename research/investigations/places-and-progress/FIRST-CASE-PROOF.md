@@ -297,7 +297,14 @@ unless a measurement is named; none is proved yet.
 The four parts are the items #1194 (the walk), #1195 (safety), #1196
 (progress) and #1197 (the frame lemma). The first batch was #1192
 (acceptance) and #1193 (the two schedules, merged as PR814, with
-`StepsAppendToTheTrace` proved for any code).
+`StepsAppendToTheTrace` proved for any code). #1195 and #1196 merged their
+general lemmas (PR816: the race check by events and the race of a prefix;
+PR815: where a fair execution ends), and the steps that use the walk on the
+first case are the items #1201 (safety) and #1200 (progress). A third batch
+is one item, #1204: the variant with `2_u64 / value^` in the started
+context's block, on the machine, where the guarded one never sticks and the
+unguarded one reaches a division by 0 (measurement 1). What the judgment
+says of that division stays with the facts.
 
 ### The walk (any code; main's definitions only)
 
