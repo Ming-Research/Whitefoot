@@ -20,11 +20,14 @@ def pairDecl : DeclView :=
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "a", ty := tyN "T", site := cat 16 18 }] }
 
+/-- The construction `Pair<u8>(a: 1u8)`. -/
+def pairCall : CallW :=
+  { callW (here "Pair") (cat 800 820) [("a", lit "1" "u8" (cat 805 810))] with bare := [tyP "u8"] }
+
 /-- `let p = Pair<u8>(a: 1u8); let Pair(a: x) = move p;` in `main`. -/
 def pairMain : DeclView :=
   mainView
-    [stmt (.letE "p" (.call { callee := here "Pair", bare := [tyP "u8"],
-        args := [("a", lit "1" "u8" (cat 805 810))], site := cat 800 820 })) (cat 800 821),
+    [stmt (.letE "p" (.call pairCall)) (cat 800 821),
      stmt (.letDestr (here "Pair") [] [("a", "x")] false (place "p" (cat 840 841)) true) (cat 830 842),
      exitWith "0" (cat 900 930)] (cat 780 790)
 
