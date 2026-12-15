@@ -258,6 +258,7 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
@@ -333,6 +334,7 @@ import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Instances
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

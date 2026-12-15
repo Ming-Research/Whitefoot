@@ -133,10 +133,6 @@ def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :
 def entryItem (e : Modules.BindEntry) : TyW :=
   .fnArg e.fn e.targs.length :: e.targs.flatten
 
-def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
-  ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
-    scopeOf sc r i = some dst
-
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.
