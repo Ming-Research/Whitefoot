@@ -340,7 +340,10 @@ No check exercises a read of a measure, a selection's arm, a read of a
 constant or a payload binder's referent. The first case's states
 (`FirstCaseStates.lean`) exercise a counted binder's edges, an atomic
 statement's state and a write through its binding, an object's creation and
-share, a starting call and its join, and a root's scope end.
+share, a starting call and its join, a declared call's result, and a root's
+scope end; its guards first held in the `proof` check of fast workflow run
+49542656621 (commit `182b1eb99`). There the kernel also evaluates a state of
+the started context's code (`decide +kernel`).
 
 ### A fault the runs catch
 
