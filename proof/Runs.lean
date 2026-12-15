@@ -1134,6 +1134,9 @@ def firstCaseProblems : List String := Id.run do
   let unplaced := (watchMachines (firstCaseOf firstCaseSym fun _ => none) firstWatchedMachines).cover.failures.toList
   unless FirstCaseStates.foundAt unplaced "" "^ does not hold" do
     ps := ps ++ [s!"the first case with no referent placement: the monitor reports no failure at a referent root: {unplaced}"]
+  if let some why := disagreement unplaced
+      (FirstCaseStates.walkCovers firstCaseSym FirstCaseProbe.firstMachines fun _ => none) then
+    ps := ps ++ [s!"the first case with no referent placement: {why}"]
   -- The witness keeps the content of the object's state root's version,
   -- a version with no cases, in its table of those and not among the values
   -- of its own.
