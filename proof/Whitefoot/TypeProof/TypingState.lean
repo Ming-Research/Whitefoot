@@ -558,7 +558,7 @@ private theorem listKeys (i : Nat) (scope : List Nat) (xs : List String) (ms : L
   | cons x xs ih =>
     cases ms with
     | nil => simp
-    | cons m ms => exact List.Sublist.cons₂ _ (ih ms)
+    | cons m ms => exact List.Sublist.cons_cons _ (ih ms)
 
 private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
     {f : String × String → Option (Key × LocalTy)}
@@ -574,7 +574,7 @@ private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
     | none => exact List.Sublist.cons _ ih
     | some v =>
       simp only [List.map_cons, h fld b v eq]
-      exact List.Sublist.cons₂ _ ih
+      exact List.Sublist.cons_cons _ ih
 
 set_option maxHeartbeats 500000 in
 private theorem destrKeys {cx i scope site q bare bs rest src} :
@@ -673,13 +673,14 @@ private theorem matchKeys {cx i scope e arms} :
     exact sub
   unfold matchTy
   try simp only [bind_pure]
-  repeat' first | with_reducible apply addsArms | add_step
-  intro a acc
-  unfold armKeys
-  cases a.head
-  all_goals repeat' first | with_reducible apply addsFields | add_step
-  intro fld b prior
-  repeat' add_step
+  repeat' first
+    | (with_reducible apply addsArms
+       intro a acc
+       unfold armKeys
+       cases a.head)
+    | (with_reducible apply addsFields
+       intro fld b prior)
+    | add_step
 
 /-! ## The statement pass
 
