@@ -1,4 +1,5 @@
 import Fixtures.OverlapCase
+import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
 
 /-!
@@ -42,15 +43,20 @@ def forgetAgrees (c : SiteCode) (e : Env) (m : Machine SourcePt) : Bool :=
 #guard stallCode?.any fun c => closes c overlapTaken.unordered (fun _ => true) 2000
 #guard stallCode?.any fun c => closes c ({} : Env).unordered (fun _ => true) 2000
 
--- How many, bracketed.
-#guard stallCode?.any fun c => (closureSize c overlapTaken).all (· ≤ 25)
-#guard stallCode?.any fun c => (closureSize c overlapTaken).all (· ≤ 50)
-#guard stallCode?.any fun c => (closureSize c overlapTaken).all (· ≤ 100)
-#guard stallCode?.any fun c => (closureSize c overlapTaken).all (· ≤ 200)
-#guard stallCode?.any fun c => (closureSize c overlapTaken).all (· ≤ 500)
-#guard stallCode?.any fun c => (closureSize c {}).all (· ≤ 10)
-#guard stallCode?.any fun c => (closureSize c {}).all (· ≤ 20)
-#guard stallCode?.any fun c => (closureSize c {}).all (· ≤ 50)
-#guard stallCode?.any fun c => (closureSize c {}).all (· ≤ 200)
+-- The same computations pin the sizes for the kernel walks.
+#guard stallCode?.any fun c => closureSize c overlapTaken == some 14
+#guard stallCode?.any fun c => closureSize c {} == some 6
+
+-- Exhaustion can distinguish the same strand after a single step.
+-- The original machine stops and the one with the counts reset steps.
+#guard stallCode?.any fun c =>
+  let env : Env := { exhaust := fun _ n => decide (1 ≤ n) }
+  (stepBy c env (Machine.start c) []).any fun m =>
+    match (stepStrand c env m []).map Machine.forget,
+          (stepStrand c env m.forget []).map Machine.forget with
+    | .stop .exhausted, .next .. => true
+    | _, _ => false
+
+#standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
 
 end OverlapStallProbe

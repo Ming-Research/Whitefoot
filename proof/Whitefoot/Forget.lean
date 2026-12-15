@@ -41,4 +41,26 @@ def StrandStep.map (f : Machine P → Machine P) : StrandStep P → StrandStep P
   | .completed => .completed
   | .absent => .absent
 
+/-- With no exhaustion a strand takes the same step after forgetting, up
+to forgetting in the result. This includes the kind of stop and the list
+of effects the inputs order. -/
+def StepsIgnoreTraceAndCounts : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId),
+    (∀ x n, env.exhaust x n = false) →
+    (stepStrand c env m.forget s).map Machine.forget =
+      (stepStrand c env m s).map Machine.forget
+
+theorem Machine.forget_strand? (m : Machine P) (s : StrandId) :
+    m.forget.strand? s = (m.strand? s).map Strand.unstep := by
+  unfold Machine.strand? Machine.forget
+  rw [List.find?_map] <;> rfl
+
+theorem Machine.history_forget (m : Machine P) : history m.forget.trace = history m.trace := by
+  simp [Machine.forget, history, List.filter_filter]
+
+theorem Machine.forget_forget (m : Machine P) : m.forget.forget = m.forget := by
+  have same : (Strand.unstep (P := P)) ∘ Strand.unstep = Strand.unstep := rfl
+  simp only [Machine.forget, List.map_map, same, history, List.toList_toArray, List.filter_filter,
+    Bool.and_self]
+
 end Kernel
