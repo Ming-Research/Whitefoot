@@ -456,9 +456,9 @@ against the host's production of an outcome:
   such an execution, and both forms of `OverlapCaseKeepsInOrder` too: the
   host may terminate one that has taken the site after the later call wrote
   `right` and before the earlier call wrote `left`, a store no in-order
-  execution holds. Corrected, as the owner chose on 2026-12-15: the four take
-  `m.endedByHost = false` of the machine they are given, and the other three
-  keep their text; `OverlapCaseHostHistory` covers the terminations. The
+  execution holds. Corrected, as the architect chose for the owner on
+  2026-12-15: the four take `m.endedByHost = false` of the machine they are
+  given, and the other three keep their text; `OverlapCaseHostHistory` covers the terminations. The
   walks still run under environments that name no termination;
   `notTerminates_of_end` and `reaches_lift` (`WalkTests.lean`) carry a walk's
   executions to every environment an end the host did not make shows does

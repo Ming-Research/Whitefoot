@@ -666,7 +666,7 @@ def releaseSites : Sites :=
 -- fail; the premise the corrected statements and pieces take, that the host
 -- has not terminated the execution, excludes every final of both.
 #guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
-    ms.any fun m => membersCompleteB m && !simulationAt localWrite terminatedLocal m 40) == some true
+    ms.any fun m => membersCompleteTest m && !simulationAt localWrite terminatedLocal m 40) == some true
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => !simulationAt twoHosts terminatedHosts m 40) == some true
 #guard [(localWrite, terminatedLocal), (twoHosts, terminatedHosts)].all fun (c, env) =>

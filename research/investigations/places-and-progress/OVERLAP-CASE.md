@@ -396,10 +396,10 @@ run) and both forms of `OverlapCaseKeepsInOrder`: the host may terminate an
 execution that has taken the site after the later call wrote 5 to `right`
 and before the earlier call wrote `left`, a store no execution of the source
 in order holds (`OverlapCaseOverlapShows`). So the store at a termination is
-not in general a store some in-order execution passes through. The owner
-chose, on 2026-12-15, that these four speak only of executions the host did
-not end, as the first case's do ([FIRST-CASE.md](FIRST-CASE.md)), and that
-the other three keep their text; `OverlapCaseHostHistory` speaks of every
+not in general a store some in-order execution passes through. The
+architect chose for the owner, on 2026-12-15, that these four speak only of
+executions the host did not end, as the first case's do
+([FIRST-CASE.md](FIRST-CASE.md)), and that the other three keep their text; `OverlapCaseHostHistory` speaks of every
 execution, the host's terminations included, whose end and history are those
 of the host's termination of the source in order at its start.
 

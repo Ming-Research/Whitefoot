@@ -72,10 +72,14 @@ partial def treeExpr : Tree → Lean.Expr
   | .node p kids =>
     Lean.mkApp2 (Lean.mkConst ``Tree.node) (Lean.mkStrLit p) (listExpr (Lean.mkConst ``Tree) (kids.map treeExpr))
 
+/-- The term of a truth value. -/
+def boolExpr (b : Bool) : Lean.Expr :=
+  if b then Lean.mkConst ``Bool.true else Lean.mkConst ``Bool.false
+
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
-  Lean.mkApp4 (Lean.mkConst ``SourceFn.mk) (Lean.mkStrLit f.name) (stringsExpr f.params) (stringsExpr f.results)
-    (listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr))
+  Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
@@ -84,11 +88,12 @@ def sourceExpr (s : Source) : Lean.Expr :=
   let named := Lean.mkApp2 (Lean.mkConst ``Prod [Lean.levelZero, Lean.levelZero]) str strs
   let variants := Lean.mkApp (Lean.mkConst ``List [Lean.levelZero]) named
   let namedExpr := fun (x : String × List String) => pairExpr str strs (Lean.mkStrLit x.1) (stringsExpr x.2)
-  Lean.mkApp4 (Lean.mkConst ``Source.mk) (listExpr named (s.aliases.map namedExpr))
-    (listExpr (Lean.mkConst ``SourceFn) (s.fns.map fnExpr))
-    (listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.levelZero, Lean.levelZero]) str variants)
-      (s.enums.map fun e => pairExpr str variants (Lean.mkStrLit e.1) (listExpr named (e.2.map namedExpr))))
-    (listExpr named (s.structs.map namedExpr))
+  Lean.mkAppN (Lean.mkConst ``Source.mk) #[listExpr named (s.aliases.map namedExpr),
+    listExpr (Lean.mkConst ``SourceFn) (s.fns.map fnExpr),
+    listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.levelZero, Lean.levelZero]) str variants)
+      (s.enums.map fun e => pairExpr str variants (Lean.mkStrLit e.1) (listExpr named (e.2.map namedExpr))),
+    listExpr named (s.structs.map namedExpr),
+    listExpr (Lean.mkConst ``Tree) (s.decls.map treeExpr)]
 
 open Lean Elab Term in
 /-- The source a text derives, as a term: part L2's front end runs on the text when this file is
@@ -247,10 +252,11 @@ def real : Realization FTy SourcePt where
 /-! ## Rows by reduction -/
 
 theorem rowAt_code (pt : SourcePt) (act : ActId) :
-    Code.rowAt code pt act = sourceRowWith (fun q _ => q) prm src ∅ pt act := rfl
+    Code.rowAt code pt act = sourceRowWith (fun q _ => q) prm src (Memo.info (∅ : Memo)) pt act := rfl
 
-/-- With no position data computed ahead, a statement's is `posInfo`'s, whose lookup reduces. -/
-theorem info_empty (f : SourceFn) (pos : SPos) : Memo.info (∅ : Memo) f pos = posInfo f pos := by
+/-- With no position data computed ahead, the memo's lookup is `posInfo`, which reduces. -/
+theorem info_empty : Memo.info (∅ : Memo) = posInfo := by
+  funext f pos
   first
     | simp [Memo.info]
     | (unfold Memo.info; simp)
@@ -258,7 +264,7 @@ theorem info_empty (f : SourceFn) (pos : SPos) : Memo.info (∅ : Memo) f pos = 
 /-- Rewrite the row at a point of `code` so that its statement and its scope are looked up by
 `posInfo`. -/
 macro "unmemo" : tactic =>
-  `(tactic| (rw [rowAt_code]; unfold sourceRowWith; simp only [info_empty, Memo.pointScope]))
+  `(tactic| (rw [rowAt_code, info_empty]; unfold sourceRowWith))
 
 open Lean Meta Elab Tactic in
 /-- Put the row a `RowEnds` or `ReachesWith` goal is about, its last argument, in weak head
