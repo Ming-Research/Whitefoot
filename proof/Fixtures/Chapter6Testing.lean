@@ -915,4 +915,103 @@ def importedName (name : String) (viaApp : Bool) : Program :=
 #guard !anyCond7 (importedName "A" true) rootMod
 #guard !anyCond7 (importedName "B" true) rootMod
 
+/-! ## Nested function actuals (#1281)
+
+An entry's execution closure holds every instance its checked body reaches,
+each the concrete instance the call selects; an instance's body calls the
+function-kind actuals it names (MOD-17, spec/next/kernel-spec.md:651-652),
+and a function actual is itself an instance with its own type, const and
+function arguments (FN-2). So a function reached only as a function actual's
+own function argument is in the closure, and under a `no_heap` entry its
+heap use is MOD-17's, with the call path through every instance between. -/
+
+/-- `fn() -> result: u8 pure`: `boxed`'s signature, and every function
+parameter's and member's below. -/
+def u8FnSig : FnSigW := { results := [{ name := "result", ty := tyP "u8" }], row := [.lit "pure"] }
+
+/-- `fn work() -> result: u8 pure` as a function parameter. -/
+def u8Formal (name : String) : Generic := { name, kind := "fn", fnSig := some u8FnSig }
+
+/-- `fn name<gs>() -> result: u8 pure { return c; }`, in `main.wf` at `a`. -/
+def returnsCall (name : String) (gs : List Generic) (c : CallW) (a : Nat) : DeclView :=
+  fnDef name rootMain a (a + 1) [stmt (.ret [.call c]) (mainAt (a + 2) (a + 9))] { u8Sig with generics := gs }
+
+/-- `fn name<gs, fn work>() -> result: u8 pure { return work(); }`. -/
+def applyDef (name : String) (a : Nat) (gs : List Generic := []) : DeclView :=
+  returnsCall name (gs ++ [u8Formal "work"]) (callW (here "work") (mainAt (a + 3) (a + 8))) a
+
+/-- `fn plain() -> result: u8 pure { return 0_u8; }`, which uses no heap. -/
+def plainDef : DeclView := fnDef "plain" rootMain 30 31 [retAtom (lit "0" "u8" (mainAt 33 36)) (mainAt 32 37)]
+
+/-- A program whose entry `small` states `no_heap`: `boxed` (which allocates),
+`plain`, the given declarations, and `main`, whose body is
+`let code = c; return exit_status(code: code);`. -/
+def nestedProgram (decls : List DeclView) (c : CallW) : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 4, exitFnAlias rootMain 5 9, .decl (boxedDef "boxed" 10 11 12),
+        .decl plainDef] ++ decls.map .decl ++
+        [.decl (mainDef rootMain 400 401
+          [letCall "code" c (mainAt 402 420), exitWithBinder "code" (mainAt 421 440) (mainAt 430 434)])] }),
+     (rootIface, rootInterface rootIface)]
+
+/-- `main` calls `outer::<fn inner::<fn leaf>>()`. -/
+def rawNested (leaf : String) : Program :=
+  nestedProgram [applyDef "inner" 100, applyDef "outer" 120]
+    (callW (here "outer") (mainAt 403 419) [] [[.fnArg (here "inner") 1, .fnArg (here leaf) 0]])
+
+/-- `interface I { fn run() -> result: u8 pure; }`,
+`binding B : I { run = inner::<fn boxed>; }` and `outer2<interface I>`,
+whose body returns `I::run()`; `main` calls `outer2::<B>()`. -/
+def entryNested : Program :=
+  nestedProgram
+    [ifaceView "I" [{ name := "run", sig := u8FnSig, site := mainAt 52 58 }] (mainAt 50 51),
+     bindingView "B" "I" [] [{ member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]],
+       site := mainAt 62 80 }] (mainAt 60 61),
+     applyDef "inner" 100,
+     returnsCall "outer2" [{ name := "I", kind := "interface", group := some (here "I") }]
+       (callW (here "I") (mainAt 143 150) (member := some "run")) 140]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN "B"])
+
+/-- `fwd<fn w>`, whose body returns `outer::<fn inner::<fn w>>()`; `main`
+calls `fwd::<fn boxed>()`. -/
+def forwardedNested : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     returnsCall "fwd" [u8Formal "w"]
+       (callW (here "outer") (mainAt 163 180) [] [[.fnArg (here "inner") 1, .fnArg (here "w") 0]]) 160]
+    (callW (here "fwd") (mainAt 403 419) [] [[.fnArg (here "boxed") 0]])
+
+/-- `inner2<T, fn work>` and `fwd2<T, fn w>`, whose body returns
+`outer::<fn inner2::<T, fn w>>()`; `main` calls `fwd2::<u8, fn boxed>()`. -/
+def typedNested : Program :=
+  nestedProgram
+    [applyDef "inner2" 100 [{ name := "T" }], applyDef "outer" 120,
+     returnsCall "fwd2" [{ name := "T" }, u8Formal "w"]
+       (callW (here "outer") (mainAt 163 180) []
+         [[.fnArg (here "inner2") 2, .name (here "T") 0, .fnArg (here "w") 0]]) 160]
+    (callW (here "fwd2") (mainAt 403 419) [] [tyP "u8", [.fnArg (here "boxed") 0]])
+
+/-- The MOD-17 probe of a program: the call path from the entry to `boxed`. -/
+def heapPath (id : String) (p : Program) (path : List String) : Probe :=
+  { id, kind := .reject, rule := some "MOD-17", payload := some path, program := some p, inManifest := false }
+
+/-- The instances of `main`'s execution closure. -/
+def closureOfMain (p : Program) : List Inst :=
+  (closure fixtureParams (p.typed fixtureParams l3Fixture) (.decl rootMod "main")).map (·.1)
+
+-- G1: `boxed`, a function actual's own function argument, is called by
+-- `inner`'s instance, which `outer` calls through its function parameter.
+#guard (heapPath "raw" (rawNested "boxed") ["main", "outer", "inner", "boxed"]).agrees
+-- G2: the same when a binding's entry writes the nested argument.
+#guard (heapPath "entry" entryNested ["main", "outer2", "inner", "boxed"]).agrees
+-- G3: the same when the nested argument is `fwd`'s function parameter.
+#guard (heapPath "forwarded" forwardedNested ["main", "fwd", "outer", "inner", "boxed"]).agrees
+-- G5: the same when the nested actual also takes `fwd2`'s type parameter.
+#guard (heapPath "typed" typedNested ["main", "fwd2", "outer", "inner2", "boxed"]).agrees
+-- G4: with no heap the program is accepted, and `plain` is in the closure
+-- beside `inner`.
+#guard runProbe (rawNested "plain") == .accept
+#guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "plain")
+#guard (closureOfMain (rawNested "plain")).any (·.fn == .decl rootMod "inner")
+
 end Kernel.Modules.Fixtures.Chapter6Testing
