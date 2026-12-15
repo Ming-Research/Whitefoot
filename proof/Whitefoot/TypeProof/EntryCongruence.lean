@@ -402,7 +402,8 @@ private theorem bindingArgsEq (r : DeclRef) (b : DeclView) :
   simp only [bindingArgs, scopeOfEq, scProgram, countEq, bindingItemsEq]
   cases scopeOf sc r b with
   | none => rfl
-  | some s => simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, lookupEq, argsEq]
+  | some s =>
+    simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, fnTarget, lookupEq, argsEq]
 
 private theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
