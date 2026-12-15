@@ -1034,7 +1034,7 @@ theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
 
 /-- A resolved path can select different slots after a descriptor write.
 Its steps keep the root, and a parameter root keeps its entry target. -/
-theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Resolved l)
+theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Joins.Resolved l)
     (hr : OffState l.known.root)
     (hl : locHolds tc val (formationStore u v act l.known.root) act l ts base = true) :
     Away o ts base := by
@@ -1100,7 +1100,7 @@ theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Join
         unfold argLocHolds at ok
         obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
         have hd := (Bool.and_eq_true_iff.mp path).1
-        have resolved : Resolved l := by
+        have resolved : Joins.Resolved l := by
           intro step hs eq
           subst step
           simp [RPlace.hasDeref] at hd
@@ -1312,7 +1312,7 @@ theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
 
 /-- A cover of this binding could include proper descendants. Every
 nonempty resolved path into it already has positive depth. -/
-theorem survives {l : Loc Ty} (hr : Resolved l) (hn : l.known.root = .binding name)
+theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .binding name)
     (hs : mayProperPrefix c.tc c.proves (.path (wholeOf name)) l = false) :
     l = .path (wholeOf name) := by
   cases l with
@@ -1365,7 +1365,7 @@ structure Destination (tc : TypeCells Ty) (rootTy : Root → Option Ty) (b : Bod
   user : machineName name = false
   live : name ∈ out.live
   paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
-    Resolved l ∧ OffState l.known.root ∧ (l.known.root = .binding name → l = .path (wholeOf name))
+    Joins.Resolved l ∧ OffState l.known.root ∧ (l.known.root = .binding name → l = .path (wholeOf name))
 
 theorem share_output {src : Src Ty} {stateTy : Ty}
     (check : Checked c evs) (hg : Joins.Good OffState input)
@@ -1654,7 +1654,7 @@ theorem bounded {p : RPlace Ty} (hs : OffState p.root) (hn : p.root ≠ .binding
   | none => rfl
   | some step => cases step <;> simp only [Query.holds, len]
 
-theorem location {l : Loc Ty} (hr : Resolved l) (hs : OffState l.known.root)
+theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.root)
     (he : l.known.root = .binding name → l = .path (wholeOf name))
     (hl : locHolds tc val u act l ts base = true) :
     locHolds tc val v act l ts base = true ∧ Protected o act name ts base := by

@@ -1640,7 +1640,8 @@ private theorem not_tail (tails : HasTail node → TailFacts b node) {e : Ev Ty}
     (he : node.evs.getLast? = some e) (hn : (isTail e || isExit e) = false) : ¬HasTail node :=
   fun ht => Bool.false_ne_true (hn.symm.trans ((tails ht).last e he))
 
-private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
+private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer R.prog = true)
+    (hr : R.Reached m)
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
     (entries : Entries b store f.act)
@@ -1648,6 +1649,14 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       (afterEvents (ctxAt R.tc (R.pr fn) b j) a node.evs) = true)
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs
       store f.act ctl = true) : Route R fn b node ctl := by
+  have hnc : ctl.concurrent = false := by
+    cases hcon : ctl.concurrent with
+    | false => rfl
+    | true =>
+      obtain ⟨e, he, hce⟩ := controlMatches_concurrent hc hcon
+      have := Program.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
+      rw [hce] at this
+      cases this
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := hr.1
   have tails := tail_facts hg typed hb hj
   have hs := event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
@@ -1715,7 +1724,9 @@ private theorem route (hg : tailCallsTransfer R.prog = true) (hr : R.Reached m)
       intro act y hy
       exact (Root.binding.inj hy).2 ▸ hw
     · contradiction
-  all_goals contradiction
+  all_goals first
+    | contradiction
+    | simp [Control.concurrent] at hnc
 
 /-- The same row facts are used before committing a control and in
 preservation by a step which can commit it. -/
@@ -1730,8 +1741,8 @@ private structure RowFacts (R : Realized C P Ty) (m : Machine P) (f : Frame P)
   bindings : RowBindings m.store store f.act b node
   route : Route R fn b node ctl
 
-private theorem row_facts (row : RowEventsAgree) (frames : R.ReachableFrames)
-    (hg : tailCallsTransfer R.prog = true)
+private theorem row_facts (hseq : R.prog.sequential = true) (row : RowEventsAgree)
+    (frames : R.ReachableFrames) (hg : tailCallsTransfer R.prog = true)
     (hr : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
@@ -1755,7 +1766,7 @@ private theorem row_facts (row : RowEventsAgree) (frames : R.ReachableFrames)
   rw [he] at active
   have post := (active.row hn hb bindings).entries f (.head _) fn j b hn hb
   exact ⟨b, node, a, hb, hj, ha, hf, hc, bindings,
-    route (st := st) hg hr hb hj ha hf post
+    route (st := st) hseq hg hr hb hj ha hf post
       (fun hnt => (agree_after row frames hr run hn hb hj ha hres hnt).2.2) hc⟩
 
 /-! ## Pending releases and lifecycle writes -/
@@ -2093,7 +2104,7 @@ private theorem valid_reached (hseq : R.prog.sequential = true) (wf : ReachableW
       | stuck why => simp [hfr, hex] at hss
       | ok store evs ctl =>
         simp only [hfr, hex] at hss
-        obtain ⟨b, node, a, facts⟩ := row_facts row frames hg reached run hn stack hex
+        obtain ⟨b, node, a, facts⟩ := row_facts hseq row frames hg reached run hn stack hex
         rw [hfr] at stack
         have active := stack.active.row hn facts.body facts.bindings
         obtain ⟨hstore, horig, hstr⟩ := after_row y st.id store evs
@@ -2130,7 +2141,7 @@ theorem scopeAndReturn {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized
   have hg := Bool.and_eq_true_iff.mp graph
   have tails := (Bool.and_eq_true_iff.mp hg.1).2
   have stack := (valid_reached hseq wf row frames tails hr run.2.1 st hsts).2.2
-  obtain ⟨b, node, a, facts⟩ := row_facts row frames tails hr run hn stack result
+  obtain ⟨b, node, a, facts⟩ := row_facts hseq row frames tails hr run hn stack result
   constructor
   · intro ends rel n he
     subst ctl
