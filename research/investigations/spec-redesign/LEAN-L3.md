@@ -105,7 +105,7 @@ from `b73ca3205` are unchanged.
 | TypesTesting 123 | No release work at 1 | Both 1 and 2 give work. The keys coincide. Following `holdingStepTys` at the actual arguments gives false and true. Testing the substituted expression for zero gives true and false. |
 | Chapter6 1465 | FN-6 refuses a type argument with a free const index | The literal and parameter both pass. The trial descent into all const arguments also separates a nested product containing the parameter from a literal. |
 | Chapter6 2063 | TYPE-2 condition 4 at the field of `Reset<T>` containing `Reset<u8>` | The model accepts. The child returns to itself. The open parent does not. Putting a box around the child admits the declaration. |
-| Chapter6 2134 | Read back `Array<u8, 2 - 1>` from the instance | The nested read gives `none`. The same operation alone reads back unchanged. |
+| Chapter6 2134 | Read back `Array<u8, 2 - 1>` from the instance | The nested read gave `none` while the operation alone read back unchanged. After #1057 both read back unchanged. |
 | Chapter6 2147 | FN-2 requires the one const argument of a source nominal | The arity test allows omission. A supplied argument passes too. Only the three dual-capacity forms have the corresponding runtime spelling. |
 | Chapter6 2176 | The execution closure reaches the function passed to the inner call | With two functions that each call their formal, the closure reaches the inner function and misses its actual. Both programs pass the model. With one level it reaches the actual. |
 
@@ -162,9 +162,11 @@ loss of information.
   file. This tests the unconditional interface theorem on records, without
   claiming the source projection would produce that site.
 
-The closure gap also crosses the module boundary. `Chapter6.lean` reads
-only literals and parameters for consts inside a type, discards leftover
-tokens in `instanceArgs` and does no instance checks on a failed decode.
+The closure gap also crosses the module boundary. In `Chapter6.lean`,
+#1057 made `Ty.ofTyRef` read each nested const with `CArg.ofTyRef`,
+including names and operations. `instanceArgs` now rejects a type or
+const argument with tokens left over. `chapter6InstanceCheck` still
+performs no instance checks on a failed decode.
 `Declarations.lean` (354–417) skips function arguments while elaborating
 a nominal. FN-3 identifies an instance by its expanded arguments, including
 the functions. In `Modules/Composition.lean` (198–261) a function reference
@@ -290,7 +292,9 @@ The split puts all common definitions and statements in #505.
 Each file below is under `proof/Whitefoot/TypeProof/`. The last column
 names the sources of premises by piece number. Use only the needed
 statements from #505 as hypotheses, even if the other proof has merged.
-Within L3, pieces 2–21 depend only on #505. Piece 14 (#1062) also
+Within L3, pieces 2–21 use the shared statements of #505. Pieces 2 and
+14 need the instance reader repair in 9a. A reference to piece 9 in the
+premises column covers its two parts. Piece 14 (#1062) also
 depends on the expansion cost study (#1088). Its chosen direction
 leaves the numerical boundary open. The shared statements and the
 proofs of finiteness and coverage can proceed independently of that
@@ -310,7 +314,8 @@ statements of parts 13a to 13e.
 | 6 #1054 | `Placement.lean` | `PlacementHoldsInInstances`, `PlacementDecides`, `PlaceFaultReached` | 3, 4 |
 | 7 #1055 | `Values.lean` | `EqValueIsIdentity`, `ReleaseCellCovers` | None |
 | 8 #1056 | `Constants.lean` | `ConstEvalTyped` and `InterfaceConstantsTyped` for the initial environment | None |
-| 9 #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback`, `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
+| 9a #1057 | `ConstArgs.lean` | `ConstArgInRange`, `ConstArgSymbolicIdentity`, `ConstReadback` and the instance reader repair | None |
+| 9b follow-up | `ConstArgs.lean` | `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | `BinderTypeFunctional`, `AssignStoresOnce`, `TypingFillsView`, `NoReferenceStored`, `TypedViewSources` for calls, concrete type roots and `EntryViewsIndependent` | 2, 5, 9, 10 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -406,7 +411,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   arguments for FN-3 condition 6. The same `argumentReports` supplies
   `ArgumentsPass` and `moduleStaged`. A complete application can still
   fail CONST-1.
-- #1057 proves `ConstArgumentSources` in `Sources.lean`. `ConstLookups`
+- Piece 9b follows #1057 and proves `ConstArgumentSources`, stated in
+  `Sources.lean`. `ConstLookups`
   requires a resolution report for either missing operand independently
   of argument formation. `SuppliesConst` follows a direct token, forwarded
   binder or binding in its own scope. FN-3 acyclicity bounds the path to
