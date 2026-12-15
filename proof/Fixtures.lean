@@ -11,8 +11,8 @@ import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
 import Fixtures.FactsProbeBase
-import Fixtures.FactsProbeWalkNative
-import Fixtures.FactsProbeWalk
+import Fixtures.FactsProbeGuardedWalk
+import Fixtures.FactsProbeCarry
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
