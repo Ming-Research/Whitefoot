@@ -344,6 +344,7 @@ import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Calls

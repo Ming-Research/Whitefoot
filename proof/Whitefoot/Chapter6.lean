@@ -165,11 +165,41 @@ def fnPlaces (cx : TCtx) : FnPlaces :=
     match paramMT cx.sc x with
     | .owned t => some (t, ValuePlace.result)
     | _ => none) ++
-  cx.locals.filterMap fun ((_, pt), lt) =>
+  cx.locals.filterMap fun ((_, pt, _), lt) =>
     match lt.mt, pt with
     | .owned t, none => some (t, ValuePlace.valueParam)
     | .owned t, some _ => some (t, ValuePlace.binding)
     | _, _ => none
+
+/-! ## The values a body evaluates [MOD-17] -/
+
+/-- The type of a value an expression or an atom gives, if it is owned. -/
+def ownedTypeOf : Option MT → List Ty
+  | some (.owned t) => [t]
+  | _ => []
+
+/-- The types of the owned results a call gives. -/
+def ownedResultTypes (rs : Option (List MT)) : List Ty :=
+  (rs.getD []).filterMap MT.ownedTy?
+
+/-- The types of the owned values statement `i` evaluates: each expression
+it writes and each atom of one, and each result of each call it writes. -/
+def stmtValueTypes (cx : TCtx) (i : Nat) (stmt : StmtW) : List Ty :=
+  (stmt.exprs.flatMap fun e =>
+    ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1 ++
+      e.atoms.flatMap fun a => ownedTypeOf (Id.run ((atomTy cx (some i) a).run {})).1) ++
+  stmt.calls.flatMap fun c => ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
+
+/-- The types of a function's parameters, its results and every value its
+body evaluates, binds or releases, owned ones only: those of `fnPlaces`,
+then each statement's in written order. A reference holds no storage of its
+own [TYPE-8]. -/
+def valueTypes (cx : TCtx) : List Ty :=
+  (fnPlaces cx).map Prod.fst ++
+    (List.range cx.sc.d.stmts.length).flatMap fun i =>
+      match cx.sc.d.stmts[i]? with
+      | some stmt => stmtValueTypes cx i stmt
+      | none => []
 
 /-- TYPE-9's questions of a declaration, each with the site of the type it
 asks of: its fields' types at a field or a payload field, and its
@@ -573,10 +603,11 @@ def isWrittenType (t : TyW) : Bool :=
 -- spec TYPE-5 60482e857a13aa07
 /-- A declaration with the view fields typing gives filled in, and the uses
 whose owner typing gives: every type it writes, each type argument
-included; for a function with a body, the calls its body writes, each callee
-with its written arguments, and the types of its parameters, results and
-every binding of its body; and the field selections, constructions and
-destructurings its body writes. -/
+included; for a function, whether or not its body has statements, the calls
+its body writes, each callee with its written arguments, and the types of its
+parameters, its results and every value its body evaluates, binds or releases
+(`valueTypes`); and the field selections, constructions and destructurings its
+body writes. -/
 def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId)
     (d : DeclView) : DeclView × List Modules.Use :=
   let sc := NameScope.of pr l3 p m f d
@@ -586,22 +617,12 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     else match elabTy sc pt site t with
       | .ok ty => ty.withArgs.map fun x => (x.toTyRef nt, site)
       | .error _ => [])
-  if d.kind != .func || d.stmts.isEmpty then ({ d with written }, [])
-  else
-    let (st, cx) := typeDeclState sc inv
+  if d.kind = .func then
+    let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
-    let literals := (indexed d.stmts).flatMap fun (i, s) =>
-      (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-        | .lit _ sfx site => if sfx.isEmpty then none else (elabTy sc (some i) site sfx).toOption
-        | _ => none
-    let types := (d.header.results.map fun x => (elabTy! sc none x.ty).toTyRef nt) ++
-      (cx.locals.filterMap fun (_, lt) =>
-        match lt.mt with
-        | .owned t => some (t.toTyRef nt)
-        | _ => none) ++
-      literals.map (·.toTyRef nt)
-    ({ d with calls, types := Modules.dedup types, written }, st.uses)
+    ({ d with calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written }, typing.1.uses)
+  else ({ d with written }, [])
 
 /-- A program with every module's typing-given view fields filled in. -/
 def Modules.Program.typed (pr : Modules.Params) (l3 : L3Params) (p : Program) : Program :=
