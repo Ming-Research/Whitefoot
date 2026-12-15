@@ -702,7 +702,7 @@ private theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
       | error => rfl
       | ok x =>
         cases x with
-        | local => rfl
+        | «local» => rfl
         | target dst _ => cases dst <;> rfl
   have left := term c.left
   unfold elabConst
@@ -751,6 +751,7 @@ private theorem items_site (lr : LookupByRoleOnly)
         rw [elabItems.eq_def binding sc pt s, elabItems.eq_def binding sc pt t]
         cases tok with
         | const c =>
+          dsimp only
           apply same_bind
           · have eq := const_site lr sc pt s t c
             cases x : elabConst sc pt s c <;> cases y : elabConst sc pt t c <;>
@@ -759,10 +760,12 @@ private theorem items_site (lr : LookupByRoleOnly)
           · intro a
             exact same_bind (ih _ _ _) (fun _ => same _)
         | prim kw =>
+          dsimp only
           cases primTy kw
           · exact same _
           · exact same_bind (ih _ _ _) (fun _ => same _)
         | run =>
+          dsimp only
           apply same_bind (ih _ _ _)
           rintro ⟨es, r⟩
           exact same_bind (ih _ _ _) (fun _ => same _)
@@ -833,6 +836,81 @@ private theorem ordinary_name (ea : ExpandedArguments) {sc : NameScope} {s : Sit
   apply mem_typeParts
   rw [← types]
   exact List.mem_cons_self
+
+private theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
+    (ok : ((a >>= b).run []).map Prod.fst = .ok y) :
+    ∃ v memo, ((b v).run memo).map Prod.fst = .ok y := by
+  change ((a.run [] >>= fun x => (b x.1).run x.2).map Prod.fst) = .ok y at ok
+  cases h : a.run [] with
+  | error => rw [h] at ok; cases ok
+  | ok pair =>
+    rw [h] at ok
+    exact ⟨pair.1, pair.2, ok⟩
+
+private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)) : False := by
+  unfold primTy at eq
+  obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp eq
+  split at e <;> contradiction
+
+/-- A nominal field starts with a name of a target, and is not one of
+the two run spellings whose wrapper referentBody removes. -/
+private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
+    (read : elabTy sc none s w = .ok (.named id ts cs)) :
+    ∃ q k rest dst cls, w = .name q k :: rest ∧
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentBody sc none s w = w := by
+  have arg : elabArgs sc none s false 1 w = .ok ([.ty (.named id ts cs)], []) := by
+    unfold elabTy at read
+    split at read <;> cases read
+    assumption
+  let P := ∃ q k rest dst cls, w = Modules.WTok.name q k :: rest ∧
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentBody sc none s w = w
+  suffices ∀ binding : DeclRef → DeclView → ItemElab (List TArg),
+      ((elabItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
+        .ok ([.ty (.named id ts cs)], []) → P by
+    unfold elabArgs at arg
+    exact this _ arg
+  intro binding ok
+  unfold P
+  cases w with
+  | nil => cases ok
+  | cons tok rest =>
+    rw [elabItems.eq_def] at ok
+    cases tok <;> dsimp only at ok
+    case const c =>
+      split at ok <;> cases ok
+    case prim kw =>
+      cases hp : primTy kw <;> rw [hp] at ok
+      · cases ok
+      · cases ok
+        exact (primitive hp).elim
+    case fnArg =>
+      split at ok <;> cases ok
+    case run =>
+      obtain ⟨⟨es, tail⟩, memo, out⟩ := bind_result ok
+      change ((match es with
+        | [.ty e] => pure ([TArg.ty (.run false e)], tail)
+        | _ => throw none : ItemElab (List TArg × TyW)).run memo).map Prod.fst = _ at out
+      split at out <;> cases out
+    case name q k =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at ok
+      cases e : lookup sc (typeNameUse q none s) <;> rw [e] at ok
+      · cases ok
+      rename_i found
+      obtain ⟨⟨as, tail⟩, memo, out⟩ := bind_result ok
+      change Except.ok ([TArg.ty (namedTy found as sc)], tail) =
+        (Except.ok ([TArg.ty (.named id ts cs)], []) : Except (Option Modules.Rejection) _) at out
+      simp only [Except.ok.injEq, Prod.mk.injEq, List.cons.injEq, TArg.ty.injEq] at out
+      cases found with
+      | «local» => cases out.1.1
+      | target dst cls =>
+        refine ⟨q, k, rest, dst, cls, rfl, e, ?_⟩
+        unfold referentBody
+        split <;> try rfl
+        rw [e]
+        split
+        · have type := out.1.1
+          simp_all [namedTy]
+        · rfl
 
 /-! ## Written fields -/
 
