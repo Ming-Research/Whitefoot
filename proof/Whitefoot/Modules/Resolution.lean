@@ -147,9 +147,9 @@ def mod5 (p : Program) (m : ModId) : List Rejection :=
 def mod10StdPrefix (p : Program) (m : ModId) : List Rejection :=
   if m.pkg != p.stdRoot then []
   else (p.recordsOf m).flatMap fun f =>
-    ((p.view f).paths.filter (·.root == .std)).map fun q =>
-      rej "MOD-10" ((((p.view f).uses.find? (fun u => u.kind.path? == some q)).map (·.site)).getD default)
-        [q.text, "a std prefix in a standard library record"]
+    let occurrences := (p.view f).pathSites.filter (·.1.root == .std)
+    (dedup occurrences).map fun (q, s) =>
+      rej "MOD-10" s [q.text, "a std prefix in a standard library record"]
 
 /-! ## Qualified paths in value positions -/
 

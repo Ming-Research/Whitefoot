@@ -156,6 +156,17 @@ def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
     atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
     d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
 
+private def rawIn (pt : Point) (s : Site) :
+    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
+  | [] => []
+  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
+  | _ :: rest => rawIn pt s rest
+
+def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
+  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
+  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
+    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
+
 end L3
 end Kernel
 
@@ -191,11 +202,40 @@ def DeclView.paths (d : DeclView) : List Path :=
 def RecordView.references (r : RecordView) : List Path :=
   r.uses.filterMap (fun u => u.kind.path?) ++ r.decls.flatMap DeclView.paths
 
-/-- MOD-10 forbids a std prefix in either role in a library record. -/
-def RecordView.paths (r : RecordView) : List Path :=
-  r.uses.filterMap (fun u => u.kind.path?) ++ r.items.flatMap fun
-    | .aliasItem a => [a.path]
-    | .decl d => d.paths
+private def Use.pathSite? (u : Use) : Option (Path × Site) :=
+  u.kind.path?.map (·, u.site)
+
+private def CallW.writesPath (c : CallW) (q : Path) : Bool :=
+  c.callee == q || c.targs.any fun ts => ts.any fun t => t.path? == some q
+
+/-- MOD-10 uses the same two token indices as typing. The application
+roots include binding heads, constructors, bare calls and destructurings.
+Their synthetic function heads are located on the call or entry itself.
+A template alone has only its call site. Where the written call is present,
+its raw tokens retain the individual function argument spans. -/
+def DeclView.pathSites (d : DeclView) : List (Path × Site) :=
+  let calls := d.writtenCalls
+  let templates := d.calls.flatMap fun c =>
+    c.callee.paths.filterMap fun q =>
+      if calls.any (fun w => w.2.site == c.site && w.2.writesPath q) then none
+      else some (q, c.site)
+  let names := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
+    (indexed ts).filterMap fun (j, t) =>
+      match t with
+      | .name q _ => some (q, (d.sitesAt root j parent).argument)
+      | _ => none
+  templates ++
+    (calls.filterMap fun (_, c) => if c.bare.isEmpty then some (c.callee, c.site) else none) ++
+    d.entries.map (fun e => (e.fn, e.site)) ++
+    d.header.generics.filterMap (fun g => g.group.map (·, d.site)) ++
+    d.clientNames.filterMap (fun u => u.1.pathSite?) ++ names ++
+    (L3.rawTokens d).map (fun (_, s, q, _, _) => (q, s))
+
+/-- Keep each occurrence with its own source coordinate in either role. -/
+def RecordView.pathSites (r : RecordView) : List (Path × Site) :=
+  r.uses.filterMap Use.pathSite? ++ r.items.flatMap fun
+    | .aliasItem a => [(a.path, a.site)]
+    | .decl d => d.pathSites
     | .heap _ => []
 
 end Kernel.Modules
