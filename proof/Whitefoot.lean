@@ -118,6 +118,7 @@ import Whitefoot.FairEnd
 import Whitefoot.Walk
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
+import Whitefoot.WalkTests
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -208,6 +209,8 @@ import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
+import Whitefoot.OverlapCaseWalk
+import Whitefoot.OverlapCaseResults
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -379,7 +382,10 @@ statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose
 `walk_safe_choice` carries a walk under one choice at a site to every
-environment that chooses alike there.
+environment that chooses alike there, the walks of every interleaving of the
+case under both choices and of its source in order in
+`OverlapCaseWalk.lean`, with the tests of machines of `WalkTests.lean`, and
+what its executions do proved from them in `OverlapCaseResults.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
