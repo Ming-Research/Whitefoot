@@ -184,9 +184,11 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
       | .error e => .error e
       | .ok (m, q) => .ok (m, p ++ q)
 
--- spec EXEC-2 d992e6fb53cef45d
+-- spec EXEC-2 9e7de7b46a976671
 /-- An object's end of life, a step of its own after the end of its last
-handle: when that end was a close of a shared object, the close receives the
+handle, which the strand whose step ended that handle takes from its
+`pending` list before its next row (`stepStrand`), so a step that ends the
+last handles of two objects leaves both ends of life to that strand: when that end was a close of a shared object, the close receives the
 state, which moves to the close's place and belongs to its caller; otherwise
 the object's state or value is released once, by the release step it owes,
 which walks it as its creation said.

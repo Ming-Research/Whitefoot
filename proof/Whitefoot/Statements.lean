@@ -56,10 +56,19 @@ def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
     m.ends ≤ env.inputs.firstEnd.length ∧
     ∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → ob.ended ≤ (env.inputs.handleEndOrder o).length
 
+-- spec EXEC-7 557087f5cf53010c
 /-- The environment with every order of the inputs left open and a trusted
 base that reports no exhaustion: an execution under it may take any step a
 strand has. The outcomes the host produces, the input values and the walk of
-a release stay. -/
+a release stay.
+
+The orders of an execution are read from it: under this environment no
+strand waits for its place in a list, and the order of each kind of effect
+is the order in which its trace takes them. A run under a prescribed list
+that stops with the list not used up, as `blockedByOrder` in
+`Fixtures/Determinism.lean` does, is a device of the model and no execution;
+prescribed orders serve only to compare two executions that received the
+same inputs (`InputsDetermineContexts`). -/
 def Env.unordered (env : Env) : Env :=
   { env with
     inputs := { env.inputs with hostOrder := [], sharedOrder := [],
