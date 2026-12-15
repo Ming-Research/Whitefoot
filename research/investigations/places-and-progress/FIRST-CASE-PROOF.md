@@ -95,4 +95,84 @@ does not read the trace and a way to tell two machines apart without
 comparing the functions they hold. Under 120 s the method is taken, and the
 walks are split over modules that build at once.
 
-**Result.** Not run yet.
+**Result.** Not in yet: the run of commit `43deeae00` was asked for and its
+result is not recorded here.
+
+## Parts that can start on main's definitions
+
+Two parts need no definition that main lacks, and neither reads the other.
+
+### Acceptance from the source
+
+- **Proves** `FirstCaseParses` and `FirstCaseAccepted` as
+  [FirstCase.lean](../../../proof/Whitefoot/FirstCase.lean) states them, and
+  by the kernel the facts that are still runs in
+  [FIRST-CASE.md](FIRST-CASE.md): GIVE-1 finds no failure; the only join of
+  the code is the point after the root context's atomic statement; that
+  point joins `pending` and goes on to the scope exit and the loop's update.
+- **Uses, unchanged:** `judgeRecord`, the literals `firstCaseBytes`,
+  `firstCaseItems` and `firstCaseTree`, `giveFailures`, `sourceRejections`
+  with `firstCase_views_pass`, and the two general theorems
+  `recognitionExact` and `grammarUnambiguous`, both proved in
+  [theorems.txt](../../../proof/Whitefoot/theorems.txt).
+- **Route.** `workedExampleCanonical_of` in
+  [Worked.lean](../../../proof/Whitefoot/SyntaxProof/Worked.lean) proves the
+  same claim of the specification's worked example: the kernel checks raw
+  formation of each candidate segment, each token and each item's shape on
+  literals; `rhsRests_sound` and the completeness half of `RecognitionExact`
+  make the recognizer derive the items; `GrammarUnambiguous` makes its tree
+  the literal; `judgeRecord_pass` joins them. The lemmas that name the
+  worked example's literal are about 200 lines. The first case is smaller:
+  701 bytes against 1148, two items against six, and one word at column
+  zero, `fn`, so one case split where the example has three. The part states
+  that chain once over a literal and its kernel-checked facts and uses it for
+  both programs, so nothing is copied.
+- **Wrong results that must fail.** `refusedCase_views_reject` already
+  refuses the WAIT-3 case. A fixture guard checks that a tree with one
+  production changed is not what the judgment derives.
+
+### The two schedules, as two executions
+
+- **The fault.** `FirstCaseReachable` asks for a machine where the child is
+  at its statement with the state 0, and one where it is at its statement
+  with the state 1 before its effect. One execution, in which the child
+  begins first and the root then writes, has both machines, and the fixture
+  finds both in the one list `firstMachines`.
+- **Restated.** The machine records the step at which a statement begins
+  (`EvKind.atomicBegin`), so the proposition can speak of that step:
+  1. a reachable machine whose trace holds the child's begin and no effect
+     of the root's statement, the child at its statement, the state 0 and
+     the root not completed;
+  2. a reachable machine whose trace holds the root's effect and no begin of
+     the child, the state 1, and whose next step of the child begins its
+     statement with the state still 1;
+  3. no execution passes through a machine of each kind: of two machines of
+     which the second is reached from the first, one is not of the first
+     kind while the other is of the second.
+- **Uses, unchanged:** `Reaches`, `stepBy`, `Machine.start`, `AtAtomic`,
+  `StateHolds` and the events. The proposition itself changes, in
+  `FirstCase.lean`.
+- **New general lemmas,** for any code: a list of strands whose steps are
+  all defined reaches the machine it ends in; and a step only adds events to
+  the trace, so the trace of a machine is a prefix of the trace of every
+  machine reached from it. Main has no proved theorem of the second:
+  `EventsStayWithTheirStrand` is open, and `Trace` of
+  [Locality.lean](../../../proof/Whitefoot/ConcurrencyProof/MemberLineage/Locality.lean)
+  is stated under that proof's own premises. Clause 3 follows from it alone.
+- **Proof of 1 and 2.** Two schedules written out, each followed by the
+  kernel. The kernel followed a whole execution in 0.6 s in measurement 1.
+- **Wrong results that must fail.** Each schedule fails the other clause's
+  check, as a fixture guard; the two guards that find both machines in
+  `firstMachines` go.
+- **The record.** The rows of [FIRST-CASE.md](FIRST-CASE.md) that class both
+  schedules as a run "in that execution" are corrected with it.
+
+## What the other parts wait for
+
+| Part | Waits for |
+| --- | --- |
+| Safety of every execution, every handle ended before the end, no stop with every strand waiting, progress under `Fair` | measurement 2's result, which chooses between the kernel's walk and the closure of 48 states; then four general theorems that are the part's shared definitions: the walk covers every reachable machine, a step that reads no host outcome, input or overlap choice is the same under every environment, a fair execution of a finite walk reaches one of its ends, and the race check by events agrees with `races` |
+| The facts at each arrival | a corrected proposition. `Describes` cannot hold of two strands as main defines it: `ActTaken` equates whole stores, and measurement 1 found the root context's binding changed between the child's arrivals and the child's bindings in the root context's arrivals. `arrivalsOf` gives every root the activation's binding, so the state of an atomic statement's object has no place. The library also has no symbolic code of a `Source`, no `StateSetting` and no `derives`: [LEAN-L8.md](../spec-redesign/LEAN-L8.md) and [LEAN-L9.md](../spec-redesign/LEAN-L9.md) say no item covers them |
+| The guarded division, accepted and refused | the same symbolic code and derivation, and the operation table's obligation of `/` read in a state: part L5 judges it with a function from a relation, not with a state of part L8 |
+| That no arrival is left out | a definition of an arrival that does not come from `stepArrivals`, written with the corrected proposition |
+| The lemma that a step of one strand keeps another's frames and handles | its statement over the machine, and its use in the facts' proof, which the corrected proposition fixes |
