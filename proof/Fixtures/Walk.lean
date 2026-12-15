@@ -113,53 +113,72 @@ theorem blockEnd_safe (env : Env) :
 
 /-! ## A code with an overlap site: one walk under each choice
 
-`localWrite` (`Concurrency.lean`) reaches one overlap site, whose two members
-write the two parts of `A` through references. Its rows read no input, and
-only the root context's first site reads the implementation's choice, at the
-key `([], 0)`. The kernel walks every interleaving under the choice that takes
-the site and under the one that overlaps nothing; `walk_safe_choice` carries
-each walk to every environment that chooses alike at that key, and every
-environment chooses one of the two there. -/
+`twoWrites` reaches one overlap site, whose two members each write a binding
+of the root's activation through a reference, as the first case of automatic
+overlap does (`OverlapCase.lean`). Its rows read no input, and only the root
+context's first site reads the implementation's choice, at the key `([], 0)`.
+The kernel walks every interleaving under the choice that takes the site and
+under the one that overlaps nothing; `walk_safe_choice` (`WalkChoice.lean`)
+carries each walk to every environment that chooses alike at that key, and
+every environment chooses one of the two there. -/
 
-open Probe.Concurrency in
-/-- Every interleaving of `localWrite` under the choice that takes its site,
+/-- The root binds `A` and `B`, overlaps two members, each writing one of
+them through a reference, and exits with status 0. -/
+def twoWrites : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .write (v a "B") (.owned (u8 0)) (.finish (.goto (0, 2))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "A")), ("x", .owned (u8 1))]),
+       ((1, 0), [("r", .ref (v a "B")), ("x", .owned (u8 2))])] [] (0, 3)),
+    fun _ => .finish (.ret (some (statusOwned 0))) ],
+  [ fun a => .read (v a "x") fun x => Probe.Concurrency.writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Every interleaving of `twoWrites` under the choice that takes its site,
 with every order open. -/
-theorem localWrite_walk_taken :
-    walk localWrite takeAll.unordered (checkedAt localWrite takeAll ([], 0)) (fun _ _ => ())
-      (fun _ _ => true) 20 () (Machine.start localWrite) = true := by
+theorem twoWrites_walk_taken :
+    walk twoWrites Probe.Concurrency.takeAll.unordered
+      (checkedAt twoWrites Probe.Concurrency.takeAll ([], 0)) (fun _ _ => ())
+      (fun _ _ => true) 20 () (Machine.start twoWrites) = true := by
   decide +kernel
 
-open Probe.Concurrency in
-/-- Every interleaving of `localWrite` under the choice that overlaps
+/-- Every interleaving of `twoWrites` under the choice that overlaps
 nothing, with every order open. -/
-theorem localWrite_walk_inOrder :
-    walk localWrite ({} : Env).unordered (checkedAt localWrite {} ([], 0)) (fun _ _ => ())
-      (fun _ _ => true) 20 () (Machine.start localWrite) = true := by
+theorem twoWrites_walk_inOrder :
+    walk twoWrites ({} : Env).unordered (checkedAt twoWrites {} ([], 0)) (fun _ _ => ())
+      (fun _ _ => true) 20 () (Machine.start twoWrites) = true := by
   decide +kernel
 
-open Probe.Concurrency in
 /-- Under every environment with every order open, whether or not it takes
-`localWrite`'s site, no machine an execution reaches has a stuck strand. -/
-theorem localWrite_never_stuck (env : Env) :
-    ∀ m, Reaches localWrite env.unordered (Machine.start localWrite) m →
-      ∀ s why, stepStrand localWrite env.unordered m s ≠ .stop (.stuck why) := by
+`twoWrites`'s site, no machine an execution reaches has a stuck strand. -/
+theorem twoWrites_never_stuck (env : Env) :
+    ∀ m, Reaches twoWrites env.unordered (Machine.start twoWrites) m →
+      ∀ s why, stepStrand twoWrites env.unordered m s ≠ .stop (.stuck why) := by
   cases h : env.overlap [] 0 with
   | false =>
-    exact (walk_safe_choice localWrite_walk_inOrder checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_inOrder checkedAt_parts env
       (show env.overlap [] 0 = false from h)).1
   | true =>
-    exact (walk_safe_choice localWrite_walk_taken checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts env
       (show env.overlap [] 0 = true from h)).1
 
-#standard_axioms_only Probe.Walk.localWrite_walk_taken Probe.Walk.localWrite_walk_inOrder
-  Probe.Walk.localWrite_never_stuck
+#standard_axioms_only Probe.Walk.twoWrites_walk_taken Probe.Walk.twoWrites_walk_inOrder
+  Probe.Walk.twoWrites_never_stuck
+
+-- Both choices end with status 0, the members' writes in `A` and `B`.
+#guard [Probe.Concurrency.takeAll, ({} : Env)].all fun e =>
+  match run twoWrites e with
+  | .ended (.owned s) m =>
+    s == statusOwned 0 && m.store.get? (v ([], 0) "A") == some (.owned (u8 1)) &&
+      m.store.get? (v ([], 0) "B") == some (.owned (u8 2))
+  | _ => false
 
 -- The walk under the choice that takes the site is false when its test
 -- refuses a strand that reads the choice, so the site is reached and read.
-#guard !walk Probe.Concurrency.localWrite Probe.Concurrency.takeAll.unordered
-  (fun m => checkedAt Probe.Concurrency.localWrite Probe.Concurrency.takeAll ([], 0) m &&
-    choiceAt Probe.Concurrency.localWrite ([], 1) m)
-  (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start Probe.Concurrency.localWrite)
+#guard !walk twoWrites Probe.Concurrency.takeAll.unordered
+  (fun m => checkedAt twoWrites Probe.Concurrency.takeAll ([], 0) m && choiceAt twoWrites ([], 1) m)
+  (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start twoWrites)
 
 /-! ## Walks that are false -/
 

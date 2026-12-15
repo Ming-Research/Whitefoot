@@ -279,7 +279,7 @@ the derivation of sites from the judgment
 (`proof/Whitefoot/SourceSites.lean`); the lemma of finding 5
 (`walk_unordered_choice` and `walk_safe_choice` of
 `proof/Whitefoot/WalkChoice.lean`), with its use on a hand-written code with a site
-(`localWrite_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
+(`twoWrites_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
 (`proof/Whitefoot/OverlapCase.lean`), each a row `L14 open` of
 `proof/Whitefoot/theorems.txt` with a run of its own in
 `proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
