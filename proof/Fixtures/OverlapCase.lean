@@ -1,8 +1,5 @@
-import Fixtures.FirstCaseCorners
-import Fixtures.BoundContextSchedules
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
-import Whitefoot.OverlapStall
 
 /-!
 # Runs of the first case of automatic overlap
@@ -23,9 +20,7 @@ which the judgment refuses, gives results the source executed in order does
 not, by the test of an end the walks of the case read (`endsAlike`). The
 forced site of the control whose calls write one binding ends alike its
 source in order where it overlaps nothing, and not where it overlaps, so
-that test tells an overlap's result from another program's. The variant
-whose first call never returns, which item #1229 compares, gets its site
-from the same judgment and runs on the same rows.
+that test tells an overlap's result from another program's.
 -/
 
 namespace OverlapCaseProbe
@@ -123,26 +118,5 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
 #guard anyWithin (forced operandReadSource) overlapTaken.unordered
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
-
-/-! ## The variant whose first call never returns -/
-
-/-- The variant's code with the sites the judgment derives. -/
-def stallCode? : Option SiteCode :=
-  (FirstCaseCorners.codeFor (FirstCaseCorners.textOf overlapStallLines) overlapCaseParams).map siteCodeOf
-
-/-- Whether every machine within `n` steps of `m` passes `p`. -/
-def allWithin {C P : Type} [Code C P] (c : C) (env : Env) (p : Machine P → Bool) : Nat → Machine P → Bool
-  | 0, m => p m
-  | n + 1, m => p m && (nextMachines c env m).all (allWithin c env p n)
-
--- The judgment derives the variant one site, the run of its two calls.
-#guard (stallCode?.map (·.sites)) == some [{ fn := "main", first := [2], count := 2 }]
-
--- Under the choice that takes the site, no machine within 12 steps has a
--- stuck strand, and one has the second member, strand [1], completed.
-#guard stallCode?.any fun c =>
-  allWithin c overlapTaken.unordered (noneStuck c overlapTaken.unordered) 12 (Machine.start c)
-#guard stallCode?.any fun c =>
-  anyWithin c overlapTaken.unordered (fun m => (m.strand? [1]).any (·.completed)) 12 (Machine.start c)
 
 end OverlapCaseProbe

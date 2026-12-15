@@ -48,7 +48,7 @@ def OverlapStallSites : Prop :=
   sitesOf overlapCaseParams overlapStallSource = overlapStallSites
 
 /-- The two declarations and the point of the run of calls in `main`. -/
-def throughSite : List SourcePt :=
+def overlapStallEntryPoints : List SourcePt :=
   [0, 1, 2].map fun i => { fn := "main", pos := [i] }
 
 /-- The root is live. When running its own entry activation it has reached
@@ -56,7 +56,7 @@ at most the site. In order the member frames sit above the saved resume
 point of `main`. With the site taken the root waits in `joining`. -/
 def StarterHeld (m : Machine SourcePt) : Prop :=
   ∃ st f fs, m.strand? [] = some st ∧ st.completed = false ∧ st.frames = f :: fs ∧
-    (st.mode = .run → f.act = ([], 0) → f.point ∈ throughSite)
+    (st.mode = .run → f.act = ([], 0) → f.point ∈ overlapStallEntryPoints)
 
 /-- At every prefix under either choice there is no end [EXEC-8], no host
 event [EXEC-7] and no stuck strand. Some strand can step and the starter
@@ -100,7 +100,7 @@ def starterHeld (m : Machine SourcePt) : Bool :=
       | [] => false
       | f :: _ =>
         match st.mode with
-        | .run => decide (f.act = ([], 0) → f.point ∈ throughSite)
+        | .run => decide (f.act = ([], 0) → f.point ∈ overlapStallEntryPoints)
         | _ => true
 
 private theorem starterHeld_of_forget {m : Machine SourcePt} (h : starterHeld m.forget = true) :
@@ -189,8 +189,9 @@ theorem overlapStallLaterMemberRuns : OverlapStallLaterMemberRuns := by
   · intro env m hr
     have ht := (closes_reaches stall_inOrder stallNode_checked
       (env := env.inOrder) rfl hr).1
-    simp only [stallNode, Bool.and_eq_true, decide_eq_true_eq] at ht
-    obtain ⟨_, _, _, _, _, hright⟩ := ht
+    unfold stallNode at ht
+    have hfacts := of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ht).2).2
+    obtain ⟨_, _, _, hright⟩ := hfacts
     exact hright rfl
 
 end Kernel

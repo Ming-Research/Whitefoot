@@ -1,55 +1,61 @@
-import Fixtures.OverlapCase
-import Whitefoot.ForgetProof
-import Whitefoot.WalkClosure
+import Fixtures.BoundContextSchedules
+import Whitefoot.OverlapStall
+import Whitefoot.WalkTests
 
 /-!
-# Runs of the variant whose first member never returns
+# Controls for the first overlap case with a looping member
 
-Probes of the machines the variant's executions reach with their traces and
-counts of steps set aside.
+The returning case reaches the sum while the entry is still running.
+Use it to check the starter test and to distinguish a failed test from
+an incomplete traversal. A separate control exercises exhaustion, the
+one read of a strand's step count.
 -/
 
 namespace OverlapStallProbe
 
-open Kernel OverlapCaseProbe
+open Kernel
 
-/-- How many machines `closureOf` gathers under `e` with every order open, if
-it closes within 2000. -/
-def closureSize (c : SiteCode) (e : Env) : Option Nat :=
-  match closureOf c e.unordered (fun _ => true) 2000 with
-  | .closed S => some S.length
-  | _ => none
+-- The literal tree used by the kernel is the judgment's tree of these lines.
+#guard match judgeRecord .source (linesBytes overlapStallLines) with
+  | .derived t _ => Tree.same t (.node "program" (CTree.toTreeList overlapStallItems))
+  | _ => false
 
-/-- Whether a step from a machine and from it with its trace and counts set
-aside give alike results, compared by `Machine.sameB` once both are set
-aside. -/
-def forgetAgrees (c : SiteCode) (e : Env) (m : Machine SourcePt) : Bool :=
-  m.strands.all fun st =>
-    match stepBy c e m.forget st.id, stepBy c e m st.id with
-    | some x, some y => x.forget.sameB y.forget
-    | none, none => true
-    | _, _ => false
+-- Check the sizes of the two sets reported for the looping variant.
+def gathers (e : Env) (size : Nat) : Bool :=
+  match closureOf overlapStallCode e.unordered (fun _ => true) size with
+  | .closed ms => ms.length == size
+  | _ => false
 
--- Within 14 steps under both choices, a step from each machine and from it
--- with its trace and counts set aside agree.
-#guard stallCode?.any fun c =>
-  allWithin c overlapTaken.unordered (forgetAgrees c overlapTaken.unordered) 14 (Machine.start c)
-#guard stallCode?.any fun c =>
-  allWithin c ({} : Env).unordered (forgetAgrees c ({} : Env).unordered) 14 (Machine.start c)
+#guard gathers {} 6
+#guard gathers overlapTaken 14
 
--- The gathered machines are finitely many under both choices, and closed.
-#guard stallCode?.any fun c => (closureSize c overlapTaken).isSome
-#guard stallCode?.any fun c => (closureSize c {}).isSome
-#guard stallCode?.any fun c => closes c overlapTaken.unordered (fun _ => true) 2000
-#guard stallCode?.any fun c => closes c ({} : Env).unordered (fun _ => true) 2000
+/-- The entry is about to compute the sum after the two calls. -/
+def pastJoin (m : Machine SourcePt) : Bool :=
+  m.ended.isNone && !starterHeld m &&
+    (m.strand? []).any fun st =>
+      match st.mode, st.frames with
+      | .run, f :: _ => decide (f.act = ([], 0) ∧ f.point = { fn := "main", pos := [4] })
+      | _, _ => false
 
--- The same computations pin the sizes for the kernel walks.
-#guard stallCode?.any fun c => closureSize c overlapTaken == some 14
-#guard stallCode?.any fun c => closureSize c {} == some 6
+/-- A walk without projection reaches the sum. The closure rejects that
+point, and with the same fuel it closes when the test always passes. -/
+def detectsReturn (e : Env) : Bool :=
+  let c := overlapCaseCode
+  let env := e.unordered
+  let fuel := 46
+  anyWithin c env pastJoin 20 (Machine.start c) &&
+    (match closureOf c env starterHeld fuel with
+     | .failed m => pastJoin m
+     | _ => false) &&
+    closes c env (fun _ => true) fuel
+
+#guard detectsReturn {}
+#guard detectsReturn overlapTaken
 
 -- Exhaustion can distinguish the same strand after a single step.
 -- The original machine stops and the one with the counts reset steps.
-#guard stallCode?.any fun c =>
+#guard
+  let c := overlapStallCode
   let env : Env := { exhaust := fun _ n => decide (1 ≤ n) }
   (stepBy c env (Machine.start c) []).any fun m =>
     match (stepStrand c env m []).map Machine.forget,
