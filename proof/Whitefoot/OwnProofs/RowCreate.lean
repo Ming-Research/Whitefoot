@@ -741,7 +741,10 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
   · refine ⟨rfl, ?_, ?_⟩
     · simp [Machine.start, Strand.writes, Strand.reach, StrandReach.writeHolding, Jobs]
     · intro o _
-      exact ⟨rfl, by simp [Machine.start, Store.root?]⟩
+      refine ⟨Machine.start_root?_state _ _ o, ?_⟩
+      intro r x ts hx ht
+      obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
+      simp [Held.targets] at ht
   intro x y s path h step
   obtain ⟨z, eff, hs⟩ := stepBy_next step
   have eq : y = commit z eff := by

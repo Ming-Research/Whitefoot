@@ -504,7 +504,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   row := by
     intro a r code t evs ctl y h _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
-  set := fun h _ _ owes _ _ => h.set owes
+  set := fun h _ _ owes _ _ _ => h.set owes
   emit := fun h q => h.emit _ _ (quiet q)
   ended := fun h => h.finish _
   drop := fun h => h.store _
