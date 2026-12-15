@@ -41,7 +41,7 @@ theorem otherStepsAgree_of_sequential {C P Ty : Type} [Code C P] [DecidableEq Ty
     (hfrom : R.StepFrom m s st m') (hpend : st.pending = [])
     (hrow : ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
         R.result m st f = .ok store evs ctl)) : R.AllAgree m' := by
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep⟩ := hfrom
+  obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep, _⟩ := hfrom
   obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hreach
   have hstx := RunShape.strand_eq hsts hst
   subst hstx
