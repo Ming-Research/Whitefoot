@@ -9,13 +9,15 @@ program that the root context's steps keep a started context waiting at its
 atomic statement, and that its write of the state makes that guard true. The
 tests here decide, at one machine, what a walk of every interleaving checks
 at each machine it passes (`childKeptAt`) and what one schedule checks at the
-step it reaches (`metAt`). `WaitingChildKept.lean` turns them into the
-statements: the started context's record by `FrameRecords`, its bindings by
-`FrameWrites` with the footprint test `inFootprintB`, which the walk decides
-for each binding either store holds.
+step it reaches (`metAt`), each through its test of one step
+(`childKeptStep`, `metStep`), which the fixtures also run on steps changed to
+fail it. `WaitingChildKept.lean` turns them into the statements: the started
+context's record by `FrameRecords`, its bindings by `FrameWrites` with the
+footprint test `inFootprintB`, which the walk decides for each binding either
+store holds.
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine, for part L14's first case.
+machinery over part L1's machine, for part L14's programs.
 -/
 
 namespace Kernel
@@ -38,6 +40,22 @@ def writesStateB (es : List Event) (o : ObjId) : Bool :=
     | .access a => a.writes && a.place.root == .state o
     | _ => false
 
+/-- The test of one step of the root context from `m` to `m'` while the
+started context, with frames `fs`, waits at its atomic statement on `o`: the
+step leaves the bindings of those frames' activations out of its footprint,
+and where it writes the state of `o` the guard goes from false to true. -/
+def childKeptStep (m m' : Machine P) (fs : List (Frame P)) (o : ObjId) : Bool :=
+  bindingsApart m m' fs &&
+    (!writesStateB (stepEvents m m') o ||
+      (guardValue m [0] == some false && guardValue m' [0] == some true))
+
+/-- The test of the step a schedule reaches: the started context has `k`
+frames, and the root context's step from `m` to `m'` writes the state of `o`
+and makes the guard true from false. -/
+def metStep (m m' : Machine P) (fs : List (Frame P)) (o : ObjId) (k : Nat) : Bool :=
+  fs.length == k && writesStateB (stepEvents m m') o &&
+    guardValue m [0] == some false && guardValue m' [0] == some true
+
 /-- The test at one machine of a walk: where the started context `[0]` waits
 at its atomic statement on `o` and the root context `[]` steps, under the
 empty environment with every order open, the step leaves the bindings of the
@@ -49,10 +67,7 @@ def childKeptAt [Code C P] (c : C) (m : Machine P) : Bool :=
     match ch.mode with
     | .atomic o _ _ _ =>
       match stepBy c ({} : Env).unordered m [] with
-      | some m' =>
-        bindingsApart m m' ch.frames &&
-          (!writesStateB (stepEvents m m') o ||
-            (guardValue m [0] == some false && guardValue m' [0] == some true))
+      | some m' => childKeptStep m m' ch.frames o
       | none => true
     | _ => true
   | none => true
@@ -67,9 +82,7 @@ def metAt [Code C P] (c : C) (env : Env) (k : Nat) (m : Machine P) : Bool :=
     match ch.mode with
     | .atomic o _ _ _ =>
       match stepBy c env m [] with
-      | some m' =>
-        ch.frames.length == k && writesStateB (stepEvents m m') o &&
-          guardValue m [0] == some false && guardValue m' [0] == some true
+      | some m' => metStep m m' ch.frames o k
       | none => false
     | _ => false
   | none => false

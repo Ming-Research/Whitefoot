@@ -85,7 +85,7 @@ theorem waitingChildKept_of_walk [Code C P] {c : C} {node : Machine P → Bool}
   obtain ⟨ch, hd, seen, next, hch, hmode⟩ := hat
   have step' : stepBy c ({} : Env).unordered m [] = some m' :=
     (stepBy_envFree (env₁ := ({} : Env)) (env₂ := env) free []).trans step
-  simp only [childKeptAt, hch, hmode, step', Bool.and_eq_true] at kept
+  simp only [childKeptAt, childKeptStep, hch, hmode, step', Bool.and_eq_true] at kept
   obtain ⟨apart, guard⟩ := kept
   refine ⟨?_, ?_, ?_⟩
   · apply Classical.byContradiction
@@ -121,7 +121,7 @@ theorem waitingChildMet_of [Code C P] {c : C} {env : Env} {k : Nat} {pre : List 
       · rename_i o hd seen next hmode
         split at hm
         · rename_i m' hstep
-          simp only [Bool.and_eq_true, beq_iff_eq] at hm
+          simp only [metStep, Bool.and_eq_true, beq_iff_eq] at hm
           obtain ⟨⟨⟨hlen, hw⟩, hg⟩, hg'⟩ := hm
           exact ⟨m, m', o, stepsAlong_reaches pre _ _ hp, ⟨ch, hd, seen, next, hch, hmode⟩, hstep,
             writesStateB_iff.mp hw, hg, hg', ch, hch, hlen⟩

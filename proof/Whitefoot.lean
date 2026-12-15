@@ -192,6 +192,8 @@ import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSafety
 import Whitefoot.WaitingChild
 import Whitefoot.WaitingChildKept
+import Whitefoot.RelayCase
+import Whitefoot.RelayWalk
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
