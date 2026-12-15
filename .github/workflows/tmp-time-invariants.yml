@@ -8,12 +8,13 @@ name: tmp-time-invariants
 # the full check, which fails while it exists.
 on:
   push:
-    branches: [work-1300-26e0fade]
-    paths: [.github/workflows/tmp-time-invariants.yml]
+    branches: ['wf-try/work-1300-26e0fade/**', 'work-1300-26e0fade']
 permissions:
   contents: read
 jobs:
   time:
+    # Only for a pushed commit whose message asks for it.
+    if: contains(github.event.head_commit.message, 'time-invariants')
     name: time ${{ matrix.n }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
