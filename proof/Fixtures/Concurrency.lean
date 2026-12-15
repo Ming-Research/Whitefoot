@@ -421,10 +421,6 @@ def secondSiteOnly : Env :=
 Each instance below is one the statements of `Concurrency.lean` leave out by
 a premise or a condition, with the machine's behavior that makes it needed. -/
 
-/-- Whether every member a machine reached has returned (`MembersReturned`). -/
-def membersReturnedB (m : Machine P) : Bool :=
-  m.strands.all fun st => st.frames.all fun f => m.members.all fun (y, _) => !y.isPrefixOf f.origin
-
 /-- `PermissionKeepsInOrder` (a) decided over one instance's interleavings:
 every final that overlaps nothing and in which every member returned is a
 final of the choice `env` makes, with the same store, end and history, and
