@@ -242,8 +242,8 @@ carry out as an operation, such as `std::process::exit_status`, is a call
 its own. `Act.row` is used only for the operation table's rows. A match, a
 value initializer, a delivery, a propagation, a result list, a
 destructuring, a field place, a construction with fields, a whole-statement
-starting call and a return that joins started contexts (phase 9) have no
-edge.
+starting call, a return that joins started contexts (phase 9) and an atomic
+statement whose guard calls a declared function have no edge.
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has

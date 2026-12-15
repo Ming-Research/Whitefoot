@@ -172,7 +172,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | _, _ => []
         | none, none, some _ => []
         | none, none, none =>
-          match exprActs prm src rd σ.truth fuel (nm "value") e with
+          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
           | some (acts, v) => edge 0 next (acts ++ bind v) none none []
           | none => []
       | _, _, _ => []
@@ -189,7 +189,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
             | some ws, holder => callEdge 0 next dc ws none holder
             | none, _ => []
         | none =>
-          match exprActs prm src rd σ.truth fuel (nm "value") e with
+          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
           | some (acts, v) =>
             match targetActs rd fuel (nm "written") v p with
             | some ws => edge 0 next (acts ++ ws) none none []
@@ -211,7 +211,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         | none =>
           if (spawnOf prm src (.node "expr" [c])).isSome then []
           else
-            match exprActs prm src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
+            match exprActs prm sp src rd σ.truth fuel (nm "value") (.node "expr" [c]) with
             | some (acts, _) => edge 0 next acts none none []
             | none => []
       | [] => []
@@ -228,7 +228,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | none =>
             if released.isEmpty then []
             else
-              match exprActs prm src rd σ.truth fuel (nm "value") e with
+              match exprActs prm sp src rd σ.truth fuel (nm "value") e with
               | some (acts, _) => edge 0 returned (acts ++ released) none none []
               | none => []
         | _ => []
@@ -246,7 +246,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
               callEdge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next) dc
                 [.branch (nm0 "result") false (nm "false")] (some false) none
         | none =>
-          match exprActs prm src rd σ.truth fuel (nm "condition") c with
+          match exprActs prm sp src rd σ.truth fuel (nm "condition") c with
           | some (acts, v) => branches acts v blocks
           | none => []
       | none => []
@@ -316,7 +316,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
             names := (x, binder) :: rd.names, refs := (binder, state) :: rd.refs,
             exprTy := sp.exprTy f (pt.pos ++ [0, 0]) }
         let guard : Option (List (Act σ)) := match atomicGuard? s with
-          | some g => (exprActs prm src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
+          | some g => (exprActs prm sp src inner σ.truth fuel (nm "guard") g).map fun (gs, c) =>
               gs ++ [.branch c true (nm "guard holds")]
           | none => some []
         match placeActs rd (nm "handle") fuel target, tys, guard with

@@ -24,7 +24,8 @@ statement's edges, a moved handle not consumed, and a starting call's result
 bound where it starts and not at its join. Shape checks then read the
 states: the guard's fact over the object's state, the scope ends, the
 counted loop's header and its update, the join points and predecessors, and
-a declared call's result as a value of its own.
+a declared call's result as a value of its own; and an atomic statement
+whose guard is a declared call has no edge.
 -/
 
 namespace FirstCaseStates

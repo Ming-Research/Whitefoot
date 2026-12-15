@@ -187,9 +187,11 @@ the state, named `name`, with the value's name, in the order `withExpr` makes
 its steps: an atom; an infix operation over its two atoms; a truth
 application or an operation row's call over its atoms by position; a
 construction without fields. A truth application's result is a truth value
-of type `truth`. -/
-def exprActs {σ : StateSetting} (prm : Params) (src : Source) (rd : ActReads σ) (truth : σ.Ty) (fuel : Nat)
-    (name : String) (e : Tree) : Option (List (Act σ) × String) :=
+of type `truth`. A call of a function a declaration names is a call, whose
+result is a value of its own [CALL-6], and has no acts here, even where the
+rows carry it out as an operation (`declaredCall?`). -/
+def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
+    (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
   let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
   let operands := fun (as : List Tree) =>
     (as.zipIdx).mapM fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a
@@ -205,10 +207,12 @@ def exprActs {σ : StateSetting} (prm : Params) (src : Source) (rd : ActReads σ
     pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf (spelled row) []) (parts.map (·.2)) truth], name)
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
-    | .operation row => do
-      let parts ← operands ((callArgs ck).map (·.2))
-      let ty ← rd.exprTy e
-      pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf row (callTargs ck)) (parts.map (·.2)) ty], name)
+    | .operation row =>
+      if (sp.declared row).isSome then none
+      else do
+        let parts ← operands ((callArgs ck).map (·.2))
+        let ty ← rd.exprTy e
+        pure (parts.flatMap (·.1) ++ [.row name (rowKeyOf row (callTargs ck)) (parts.map (·.2)) ty], name)
     | .construction tag [] => do
       let ty ← rd.exprTy e
       pure ([.lit name (Owned.agg false tag (Parts.ofList [])) ty], name)
