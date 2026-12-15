@@ -438,7 +438,14 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     apply Ready.place
     apply (leaves c a args).2 h p
     exact List.mem_filterMap.mpr ⟨l, hl, by cases l <;> exact he⟩
-  | storeRef | scopeExit | transfer | join | joinOne => simp [Ev.places] at hp
+  | handle x q =>
+    obtain rfl := List.mem_singleton.mp hp
+    exact (access (by simpa [evStep] using h)).place
+  | atomicBegin x q gd =>
+    obtain rfl := List.mem_singleton.mp hp
+    simp only [evStep, List.append_eq_nil_iff] at h
+    exact (access (by simpa using h.1)).place
+  | storeRef | scopeExit | transfer | join | joinOne | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -584,6 +591,13 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
   | read | test | storeRef | branch | transfer | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
   | joinOne x => exact h.write c (wholeOf x)
+  | handle x _ => exact h.write c (wholeOf x)
+  | atomicBegin x q gd =>
+    simp only [evStep]
+    apply h.bindRef
+    simp only [evTyped] at ht
+    split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+  | atomicEnd x => exact h.restrict ((Restricts.refl a).invalidate c _ _)
   | formRef x p =>
     apply h.form
     simp only [evTyped] at ht
