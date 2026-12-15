@@ -96,6 +96,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     elem := slotType inv
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
+    state := stateType inv
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
