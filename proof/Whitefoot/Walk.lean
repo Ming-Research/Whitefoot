@@ -478,11 +478,11 @@ def readsInputs (c : C) (m : Machine P) (s : StrandId) : Bool :=
 def inputFree (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st => !readsInputs c m st.id
 
-/-- The key at which the next step of `st` reads the implementation's choice,
-when the row at its running frame ends with an overlap site: that frame's
+/-- The key at which the row at the running frame of `st` reads the
+implementation's choice, when it ends with an overlap site: that frame's
 origin, and how many sites that origin reached before, counted in the machine
 the row's accesses leave, as `rowStep` hands it to `applyControl`. -/
-def choiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × Nat) :=
+def rowChoiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × Nat) :=
   match st.frames with
   | [] => none
   | f :: _ =>
@@ -492,6 +492,17 @@ def choiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × Nat)
         (RowEvent.accesses evs)
       some (f.origin, (m1.counts f.origin).sites)
     | _ => none
+
+/-- The key at which strand `st`'s next step reads the implementation's
+choice: its row's key (`rowChoiceKey`) when that step executes the row, the
+execution not having ended and the strand having not completed, owing no
+pending step and running; none otherwise. A strand that took a site's
+permission waits at the site's row for its members to join, and executes no
+row there again. -/
+def choiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × Nat) :=
+  if m.ended.isNone && !st.completed && st.pending.isEmpty &&
+      (match st.mode with | .run => true | _ => false) then rowChoiceKey c m st
+  else none
 
 theorem applyControl_overlap {e₁ e₂ : Env} {m : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ms : List (P × List (String × Held))} {cells : List Cell} {next : P}
@@ -503,7 +514,7 @@ theorem applyControl_overlap {e₁ e₂ : Env} {m : Machine P} {st : Strand P} {
 
 theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
     (hin : rowReadsInputs c m st = false)
-    (hk : ∀ k, choiceKey c m st = some k → e₁.overlap k.1 k.2 = e₂.overlap k.1 k.2) :
+    (hk : ∀ k, rowChoiceKey c m st = some k → e₁.overlap k.1 k.2 = e₂.overlap k.1 k.2) :
     rowStep c e₁ m st = rowStep c e₂ m st := by
   cases hf : st.frames with
   | nil => simp [rowStep, hf]
@@ -519,7 +530,7 @@ theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
         | overlap ms cells next =>
           have hkey := hk (f.origin, (((({ m with store } : Machine P).emit st.id
             (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).counts f.origin).sites)
-            (by simp only [choiceKey, hf, hr] <;> rfl)
+            (by simp only [rowChoiceKey, hf, hr] <;> rfl)
           exact applyControl_overlap hkey
         | hostNow _ _ => simp [rowReadsInputs, hf, hr, Control.readsInputs] at hin
         | input _ _ => simp [rowReadsInputs, hf, hr, Control.readsInputs] at hin
@@ -549,9 +560,11 @@ theorem stepStrand_choice {env₁ env₂ : Env} {m : Machine P} {s : StrandId}
           | run =>
             have hrow : rowReadsInputs c m st = false := by
               simpa [readsInputs, he, hst, hc, hp, hm] using hin
+            have hkey : choiceKey c m st = rowChoiceKey c m st := by
+              simp [choiceKey, he, hc, hp, hm]
             simp only [stepStrand, he, hst, hc, hp, hm, exhausted_unordered, Bool.false_eq_true,
               ite_false]
-            exact rowStep_choice hrow (hk st hst)
+            exact rowStep_choice hrow fun k h => hk st hst k (by rw [hkey]; exact h)
           | joining _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
           | host _ _ => simp [readsInputs, he, hst, hc, hp, hm] at hin
           | atomic _ _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
