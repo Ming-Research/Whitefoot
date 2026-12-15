@@ -113,10 +113,8 @@ one whose state holds 2, then ends with status 0, its trace holding the
 events of `firstCaseOrder` in order. -/
 theorem firstCaseProgress : FirstCaseProgress := by
   intro env ms sched h0 hf
-  have hw : walk firstCaseCode env.unordered (envFree firstCaseCode) firstCasePhase
-      firstCaseEndsWell firstCaseWalkSteps 0 (ms 0) = true := by
-    rw [h0]
-    exact firstCase_walk_every env
+  have hw := firstCase_walk_every env
+  rw [← h0] at hw
   obtain ⟨N, _, hstay, hleaf⟩ := walk_fair hw hf
   obtain ⟨hend, horder, hphase⟩ := firstCaseEndsWell_progress hleaf
   obtain ⟨hstep, _⟩ := hf
