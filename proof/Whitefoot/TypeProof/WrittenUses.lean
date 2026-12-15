@@ -110,99 +110,75 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     rw [ih₁ left, ih₂ right]
   | const _ _ _ _ _ hc =>
     cases headExpansion other with
-    | const =>
-      rename_i hc'
+    | const _ hc' =>
       cases hc.symm.trans hc'; rfl
-    | atom =>
-      rename_i ht _ _
+    | atom _ _ _ ht _ _ =>
       exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
   | atom _ _ _ _ _ _ hn ht ha hp =>
     cases headExpansion other with
     | const => exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
-    | atom =>
-      rename_i ht' _ hp'
+    | atom _ _ _ ht' _ hp' =>
       cases ht.symm.trans ht'
       rw [Option.some.inj ((atom_readback ha hp).symm.trans (atom_readback ha hp'))]
-    | nominal =>
-      rename_i ht' _
+    | nominal _ _ _ _ _ _ _ _ _ _ ht' _ =>
       exact (ha _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
     | formal | function => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | binding =>
-      rename_i hg _ _ _ _
+    | binding _ _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | group =>
-      rename_i hg _ _
+    | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
   | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
     cases headExpansion other with
-    | atom =>
-      rename_i ht' ha _
+    | atom _ _ _ ht' ha _ =>
       exact (ha _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
-    | nominal =>
-      rename_i hw' ht' hx
+    | nominal _ _ _ _ _ _ hw' ht' hx =>
       cases hw.symm.trans hw'
       cases ht.symm.trans ht'
       rw [ih hx]
-    | binding =>
-      rename_i hg _ _ _ _
+    | binding _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases hn.symm.trans hg
-    | group =>
-      rename_i hg _ _
+    | group _ _ _ _ _ hg _ _ =>
       cases hn.symm.trans hg
   | formal _ _ _ _ _ hj =>
     cases headExpansion other with
-    | atom =>
-      rename_i ht _ _
+    | atom _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal =>
-      rename_i hj'
+    | formal _ hj' =>
       cases hj.symm.trans hj'; rfl
-    | function =>
-      rename_i hn _ _ _
+    | function _ _ _ hn _ _ _ =>
       cases hj.symm.trans hn
   | function _ _ _ _ _ _ _ _ _ hn hr hw _ ih =>
     cases headExpansion other with
-    | atom =>
-      rename_i ht _ _
+    | atom _ _ _ ht _ _ =>
       exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ ht).elim
-    | formal =>
-      rename_i hj
+    | formal _ hj =>
       cases hn.symm.trans hj
-    | function =>
-      rename_i hr' hw' hx
+    | function _ _ _ _ hr' hw' hx =>
       cases hr.symm.trans hr'
       cases hw.symm.trans hw'
       rw [ih hx]
   | binding _ _ _ _ _ _ _ _ _ _ _ _ hg hb hw _ _ _ _ _ ih₁ ih₂ =>
     cases headExpansion other with
-    | atom =>
-      rename_i hn _ _ _
+    | atom _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal =>
-      rename_i hn _ _ _
+    | nominal _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
-    | binding =>
-      rename_i hg' hb' hw' hx he
+    | binding _ _ _ _ _ _ _ hg' hb' hw' hx he =>
       cases hg.symm.trans hg'
       cases hb.symm.trans hb'
       cases hw.symm.trans hw'
       rw [ih₁ hx, ih₂ he]
-    | group =>
-      rename_i hg' _ _
+    | group _ _ _ _ _ hg' _ _ =>
       cases hg.symm.trans hg'
   | group _ _ _ _ _ _ _ _ _ _ _ hg hw hi =>
     cases headExpansion other with
-    | atom =>
-      rename_i hn _ _ _
+    | atom _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal =>
-      rename_i hn _ _ _
+    | nominal _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
-    | binding =>
-      rename_i hg' _ _ _ _
+    | binding _ _ _ _ _ _ _ hg' _ _ _ _ =>
       cases hg.symm.trans hg'
-    | group =>
-      rename_i hg' hw' hi'
+    | group _ _ _ _ _ hg' hw' hi' =>
       cases hg.symm.trans hg'
       cases hw.symm.trans hw'
       cases hi.symm.trans hi'
@@ -227,7 +203,7 @@ private theorem Covered.finite {α : Type} {P : α → Prop} (h : Covered P) : F
       obtain ⟨ys, nd, mem⟩ := ih
       by_cases add : P a ∧ a ∉ ys
       · refine ⟨a :: ys, List.nodup_cons.mpr ⟨add.2, nd⟩, fun x => ?_⟩
-        rw [List.mem_cons, mem, List.mem_cons]
+        simp only [List.mem_cons, mem]
         exact ⟨fun | .inl e => ⟨.inl e, e.symm ▸ add.1⟩
                    | .inr h => ⟨.inr h.1, h.2⟩,
                fun ⟨h, hp⟩ => h.imp_right (fun hl => ⟨hl, hp⟩)⟩
@@ -287,6 +263,7 @@ private theorem targetsCovered (sc : NameScope) (i : Nat) (c : Modules.CallW) :
   have mem {k : Nat} {name : String} (hk : (fnBinders sc)[k]? = some name) :
       Argument.fnParam k ∈ positions :=
     List.mem_map.mpr ⟨k, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1, rfl⟩
+  change Covered (fun a => TargetOf sc i c a)
   simp only [TargetOf]
   cases (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {})).1 with
   | none => exact ⟨[], fun _ h => h.elim⟩
@@ -341,12 +318,11 @@ private theorem membersCovered (sc : NameScope) :
     let g ← gs[i]?
     let (_, isc) ← groupScope sc g
     return (forwards sc i g, isc)
-  unfold MemberUse
-  apply Covered.atSite
-  refine collect groups (fun p a => ∃ mem ∈ p.2.d.members,
+  let items (p : List Argument × NameScope) (a : Argument) := ∃ mem ∈ p.2.d.members,
     ∃ w b, w ∈ signatureTypes mem.sig ∧ ItemAt p.2 none mem.site w b ∧
-      substitute p.1 b = some a) ?_ ?_
-  · rintro ⟨args, isc⟩
+      substitute p.1 b = some a
+  have each : ∀ p, Covered (items p) := by
+    rintro ⟨args, isc⟩
     refine collect isc.d.members (fun mem a => ∃ w b, w ∈ signatureTypes mem.sig ∧
       ItemAt isc none mem.site w b ∧ substitute args b = some a) ?_ (fun _ h => h)
     intro mem
@@ -359,10 +335,12 @@ private theorem membersCovered (sc : NameScope) :
       exact List.mem_filterMap.mpr ⟨b, hb b hm, hs⟩
     · rintro a ⟨w, b, hw, hb, hs⟩
       exact ⟨w, hw, b, hb, hs⟩
-  · rintro a ⟨i, g, hg, r, isc, hs, rest⟩
-    refine ⟨(forwards sc i g, isc), List.mem_filterMap.mpr ⟨i, ?_, ?_⟩, rest⟩
-    · exact List.mem_range.mpr (List.getElem?_eq_some_iff.mp hg).1
-    · simp [gs, hg, hs]
+  refine collect groups (fun p x => x.1 = sc.d.site ∧ items p x.2)
+    (fun p => (each p).atSite _) ?_
+  rintro x ⟨site, i, g, hg, r, isc, hs, rest⟩
+  refine ⟨(forwards sc i g, isc), List.mem_filterMap.mpr ⟨i, ?_, ?_⟩, site, rest⟩
+  · exact List.mem_range.mpr (List.getElem?_eq_some_iff.mp hg).1
+  · simp [gs, hg, hs]
 
 private theorem constructionsCovered (sc : NameScope) :
     Covered (fun x : Site × Argument => ∃ id xs, Construction sc x.1 id xs ∧ x.2 = .nominal id xs) := by
