@@ -35,4 +35,31 @@ def firstCaseAfter : Nat → Machine SourcePt → Machine SourcePt
     | some m' => firstCaseAfter n m'
     | none => m
 
+/-- Chapter 12's judgments give the first case no rejection. -/
+theorem firstCase_views_pass :
+    sourceRejections firstCaseParams firstCaseSource firstCaseTyping = [] := by
+  decide +kernel
+
+/-- The first case holds one starting call, bound by a binding statement. -/
+theorem firstCase_one_start :
+    (startingCallsOf firstCaseParams firstCaseSource firstCaseTyping).map (·.place) = [.bindingRhs] := by
+  decide +kernel
+
+/-- The case whose callee does not wait is refused, by WAIT-3 alone. -/
+theorem refusedCase_views_reject :
+    (sourceRejections firstCaseParams refusedCaseSource firstCaseTyping).map (·.rule) = ["WAIT-3"] := by
+  decide +kernel
+
+/-- The row at the starting call starts a context whose result goes to
+`pending`. -/
+theorem firstCase_start_row :
+    firstCaseStartDest = some (some (Place.binding ([], 0) (binderName "pending" [1, 0, 1]))) := by
+  decide +kernel
+
+/-- Five steps from the start, the root context has started the context of
+`wait_until_set`. -/
+theorem firstCase_starts :
+    ((firstCaseAfter 5 (Machine.start firstCaseCode)).trace.toList.any fun e => e.kind == .start [0]) = true := by
+  decide +kernel
+
 end Kernel
