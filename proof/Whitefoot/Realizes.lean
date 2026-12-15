@@ -173,6 +173,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .update _ _ args _ => args.flatMap fun
     | .own l => leafSiblings c l
     | .ref _ => []
+  | .start _ args _ => args.flatMap (leafSiblings c)
   | _ => []
 
 /-- Whether an atomic update's first argument consumes its target: it does
@@ -254,6 +255,9 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
           [⟨.write, [bindingLoc x], false, none⟩, ⟨.write, [bindingLoc (entryName x)], false, none⟩]
         | some (x, _, _) => [⟨.write, [bindingLoc x], false, none⟩]
         | none => [⟨.write, [], false, none⟩]
+  | .start _ args _ => args.flatMap (leafAccesses c st)
+  | .join => []
+  | .joinOne _ => []
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
 in the state its predecessors leave. -/
@@ -285,16 +289,29 @@ def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc 
 
 /-- Whether an event ends its node's step with a control of its own: a scope
 exit, a return, a call that is not a self-tail transfer, an atomic update, a
-shared object's creation, a transfer, or a branch or variant test choosing
-the successor. -/
+shared object's creation, a transfer, a branch or variant test choosing
+the successor, a starting call, or a join. -/
 def Ev.endsStep : Ev Ty → Bool
   | .scopeExit _ | .ret .. | .update .. | .share .. | .transfer .. | .branch _ | .test .. => true
+  | .start .. | .join | .joinOne _ => true
   | .call _ _ _ _ tail => !tail
   | _ => false
 
 /-- Whether an event is a self transfer. -/
 def Ev.isTransfer : Ev Ty → Bool
   | .transfer .. => true
+  | _ => false
+
+/-- Whether an event is its node's only event: a self transfer, or a join. A
+strand that joins waits at the join's node after its row's step, so its frame
+is judged against the node's entry state while it waits. -/
+def Ev.standsAlone : Ev Ty → Bool
+  | .transfer .. | .join | .joinOne _ => true
+  | _ => false
+
+/-- Whether an event starts or joins a strand [WAIT-3]. -/
+def Ev.concurrent : Ev Ty → Bool
+  | .start .. | .join | .joinOne _ => true
   | _ => false
 
 /-- The callee and the substituted written paths of an event that calls a
@@ -318,6 +335,7 @@ def Ev.operands : Ev Ty → List (Leaf Ty)
   | .ret (some s) _ => s.leaves
   | .select l .. | .destructure l .. => [l]
   | .call _ args .. | .update _ _ args _ => ownOperands args
+  | .start _ args _ => args
   | _ => []
 
 /-- Whether an operand names a reference variable with no referent step. A
@@ -339,8 +357,8 @@ def RPlace.wholeBinding (p : RPlace Ty) : Option String :=
 
 /-- The bindings an event writes whole with a value: an initialization's, a
 creation's and an end take's binding, the binders of an own-place selection or
-a destructuring, a call's destination, and a target of an assignment, an
-exchange or an atomic update written with no step. A formation, a selection
+a destructuring, a call's destination, a joined binding, and a target of an
+assignment, an exchange or an atomic update written with no step. A formation, a selection
 through a reference and a transfer write a reference variable's binding with
 a reference; no other event writes a binding whole. -/
 def Ev.valueWrites : Ev Ty → List String
@@ -349,6 +367,7 @@ def Ev.valueWrites : Ev Ty → List String
   | .call _ _ _ (some d) _ => [d]
   | .assign p _ | .update p _ _ _ => p.wholeBinding.toList
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
+  | .joinOne x => [x]
   | _ => []
 
 /-- A place that binds a reference may have a referent step only through
@@ -378,7 +397,11 @@ transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
 it and no event of the transfer's node leaves a value or an owner behind for
-the next activation's entry. -/
+the next activation's entry. A join is its node's only event too
+(`Ev.standsAlone`): the strand waits at the join's node after the node's
+step until the joined strands complete [WAIT-3], and while it waits its frame
+is judged against the state on entry to the node, so no event of the node
+may leave a value there before the join. -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
@@ -387,7 +410,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
-    (!evs.any Ev.isTransfer || evs.length == 1) &&
+    (!evs.any Ev.standsAlone || evs.length == 1) &&
     evs.all (Ev.referentFormed c) &&
     st.live.all c.body.isOwn
 
@@ -506,6 +529,9 @@ def Ev.names : Ev Ty → List String
   | .scopeExit scopes => scopes.flatten
   | .branch p => p.root.name?.toList
   | .transfer _ _ => []
+  | .start _ args dest => args.flatMap Leaf.names ++ dest.toList
+  | .join => []
+  | .joinOne x => [x]
 
 /-- Whether no name a body of the program declares, reads a captured symbol
 from or names in an event is a name the machine gives a binding of its own
@@ -637,7 +663,12 @@ or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8]; and a creation's
 binding of a type that holds a handle, the type of the handle a creation
 gives [EXEC-2]. An end take names its window and implicitly selects
-the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. -/
+the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. A starting
+call passes one argument for each parameter of its callee, every one a value
+parameter; its binding, for a binding statement, is an own-mode binding of
+its callee's result type; and, as a whole statement, its callee's result type
+has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
+part L6's. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .call f args _ dest tail =>
     match prog[f]? with
@@ -682,6 +713,19 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | .share x _ _ =>
     match b.decl? x with
     | some (tx, _) => tc.handle tx
+    | none => false
+  | .start f args dest =>
+    match prog[f]? with
+    | some cb =>
+      args.length == cb.params.length && cb.params.all (·.2.2 == .own) &&
+        (match dest, cb.result with
+         | some d, some r =>
+           (match b.decl? d with
+            | some (t, .own) => t == r
+            | _ => false)
+         | some _, none => false
+         | none, some r => tc.drop r
+         | none, none => true)
     | none => false
   | _ => true
 
@@ -825,8 +869,9 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 /-- Whether every result a control writes lands on a place that owns
 nothing, which part L2's construct table owes, since realization does not
 judge which values a step overwrites: the binding a sharing writes its handle
-to, and the destination of a call that is no self-tail call, is not live
-before the event or is of a primitive type; and an update's target, which its
+to, the destination of a call that is no self-tail call, and the binding a
+join writes a joined strand's result to, is not live before the event or is
+of a primitive type; and an update's target, which its
 callee's return writes, is consumed by its first argument (`targetConsumed`)
 or is of a primitive type. -/
 def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
@@ -838,6 +883,7 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     match e with
     | .share x _ _ => !st.live.contains x || primitive x
     | .call _ _ _ (some d) false => !st.live.contains d || primitive d
+    | .joinOne x => !st.live.contains x || primitive x
     | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
     | _ => true
 
@@ -1058,7 +1104,10 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
 /-- The control a node's events end with, going on at a successor of the
 node or at the loop head its backedge returns to; a call binds the names
 `Body.boundNames` gives, and a return carries a value exactly where its
-node's returns one. -/
+node's returns one. A starting call starts a strand at its callee's entry,
+binding the callee's parameters and naming its binding, if any, as the place
+the joined result goes to; a join of every started strand, or of the one
+whose result goes to a binding, joins there [WAIT-3]. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
@@ -1092,6 +1141,23 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
     (match evs.getLast? with
      | some (.share x _ t) =>
        w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
+     | _ => false)
+  | .start entry args dest n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.start f _ d) =>
+       nodeOf entry == some (f, 0) && args.map (·.1) == ((prog[f]?).map Body.boundNames).getD [] &&
+         dest == d.map (Place.binding act) && next n
+     | _ => false)
+  | .join n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some .join => next n
+     | _ => false)
+  | .joinOne dest n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.joinOne x) => dest == Place.binding act x && next n
      | _ => false)
   | .goto n =>
     rels.isEmpty &&
@@ -1599,7 +1665,9 @@ def updateMatches (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (
 the arguments it passes are its event's
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
-target is the reference it takes (`entryArgsMatch`). -/
+target is the reference it takes (`entryArgsMatch`); and whether a starting
+call passes the strand it starts an owned value of each parameter's type's
+shape, one for each, every parameter being a value parameter [WAIT-3]. -/
 def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (store : Store) (act : ActId)
     (st0 : AState Ty) (evs : List (Ev Ty)) (rows : List RowEvent) (ctl : Control P) : Bool :=
   let sa := stateBeforeLast c st0 evs
@@ -1618,6 +1686,8 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
          argsMatch c val store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | .call .., _ => false
+  | .start _ args _ _, some (.start f eargs _) =>
+    argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
   | _, last => (last.bind Ev.callee).isNone
 
 /-- Whether, after a step whose node ends with a self transfer, each reference
@@ -1635,11 +1705,13 @@ def entryHeld (c : Ctx Ty) (store : Store) (act : ActId) (evs : List (Ev Ty)) : 
 
 /-- The places a step's control leaves to be written by a later step: a
 call's destinations, which its callee's return writes, an update's target,
-which holds the target's value only once the update commits, and a creation's
-handle binding. -/
+which holds the target's value only once the update commits, a creation's
+handle binding, and the binding of a join of one strand, which the join's
+step writes [WAIT-3]. -/
 def Control.pendingDest {P : Type} : Control P → List Place
   | .call _ _ dests _ => dests
   | .create _ _ _ dest _ => [dest]
+  | .joinOne dest _ => [dest]
   | _ => []
 
 /-- Whether the place `q` holds an owned value of type `t`'s shape, but at
@@ -1841,6 +1913,21 @@ def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s 
   Reaches c env (Machine.start c) m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧
     st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
+/-- Whether a step of frame `f` of machine `m` that ends with a join of every
+strand the frame started joins none whose result goes to a binding: a strand
+a binding statement started is joined at the join [WAIT-3] places for its
+binding (`Control.joinOne`), and a join of every strand writes each joined
+result to the binding its strand names (`joinResults`), where the analysis
+holds that binding dead. It is read of the machine, which records where each
+strand's result goes (`Strand.resultTo`). -/
+def joinsTakeUnboundStarts {P : Type} (m : Machine P) (f : Frame P) : RowResult P → Bool
+  | .ok _ _ (.join _) => f.children.all fun i => ((m.strand? i).bind (·.resultTo)).isNone
+  | _ => true
+
+/-- Whether no body of a program starts or joins a strand (`Ev.concurrent`). -/
+def Program.sequential (prog : Program Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => !node.evs.any Ev.concurrent
+
 /-- Whether the entry function takes no parameter. The machine starts the
 entry with no binding (`Machine.start`), so the statements of this part speak
 of such an entry; an entry that takes arguments [PROG-3] is covered once the
@@ -1958,9 +2045,10 @@ L5 and L6 named in their doc comments. Calls bind distinct names and source
 names avoid the machine's bindings (`namesFormed`). The program neither writes a
 measure nor takes a reference to one (`measuresKept`). Its entry is node 0 of
 the entry function, which takes no parameter (`entryTakesNothing`).
-Every step of a running frame
-realizes the frame's node under the valuation `val` gives the run's captured
-symbols there, every creation carries its type's walk
+Every step of a running frame, of whichever strand, realizes the frame's node
+under the valuation `val` gives the run's captured symbols there and, where it
+joins every strand its frame started, joins none a binding statement started
+(`joinsTakeUnboundStarts`), every creation carries its type's walk
 (`CreationsWalkTheirType`), each step keeps the values of the captured
 symbols the frames' agreement reads (`CapturesKept`), and the type cells it
 is judged under are lawful (`LawfulCells`). The valuation is given with the
@@ -1978,7 +2066,8 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the

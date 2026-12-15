@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Strands
 
 /-!
 # The frame invariant of part L4 and its induction
@@ -19,9 +19,10 @@ and protects its valid references, dead bindings and reserved destinations
 kind of step a realized run takes, each a statement of its own that a block
 of the proofs proves: the start (`StartAgrees`), a step a strand owes after
 a scope exit (`OwedStepAgrees`), a row step that goes on at a node, leaves
-scopes, creates a shared object, calls or returns, the steps a realized
-run does not take or that change nothing (`OtherStepsAgree`), and a step of
-the host (`HostStepsAgree`). Lean checks
+scopes, creates a shared object, calls, returns, starts a strand
+(`StartStepAgrees`) or joins (`JoinStepAgrees`), the other steps: the step of
+a strand that joins, and those that give no machine (`OtherStepsAgree`), and a
+step of the host (`HostStepsAgree`). Lean checks
 that the kinds are all the steps there are. The obligations read four
 statements that hold between them: a row's events take agreement with the
 state on entry to the node to agreement with the state after it
@@ -1253,11 +1254,36 @@ def ReturnAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.ret r) → R.AllAgree m'
 
-/-- Block F, part 1 (#819): every other step keeps the invariant. A realized
-run has one strand, in the mode that runs rows (its controls start, join and
-overlap nothing, and reach no host or atomic statement, `reached_shape`), and
-a step of a strand with no frame or whose row is not defined gives no
-machine. -/
+/-- A realized row step that starts a strand keeps the invariant: the
+starting frame goes on at its node's successor, its arguments moved or copied
+into the started strand, whose one frame agrees with the state on entry to
+its function [WAIT-3]. -/
+def StartStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs (.start entry args dest n) → R.AllAgree m'
+
+/-- A realized row step that joins every strand its frame started, or the one
+whose result goes to a binding, keeps the invariant: the strand waits at the
+join's node, whose only event is the join (`nodeFormed`), its frame judged
+against the state on entry to the node [WAIT-3]. -/
+def JoinStepAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
+    (ctl : Control P),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+    R.result m st f = .ok store evs ctl → ((∃ n, ctl = .join n) ∨ ∃ d n, ctl = .joinOne d n) →
+    R.AllAgree m'
+
+/-- Block F, part 1 (#819): every other step keeps the invariant: a step of
+a strand in the mode that joins, which writes each joined strand's result to
+its binding and ends the joined strands' first activations [WAIT-3]; and a
+step of a strand with no frame or whose row is not defined, which gives no
+machine. A realized run reaches no host or atomic statement and no overlap
+site: `controlMatches` admits no control that does (`reached_strands`,
+`OwnProofs/Strands.lean`). -/
 def OtherStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P),
@@ -1284,12 +1310,12 @@ def HostStepsAgree : Prop :=
 /-- The invariant holds of every machine of a realized run, by induction on
 the run from its start: each step is of one kind, and that kind's
 obligation keeps the invariant. A step of the host is `HostStepsAgree`'s. A
-row step's control is one a realized step ends with
-(`stepRealizes_realizable`). -/
+row step's control is one a realized step ends with, or one that starts or
+joins a strand (`stepRealizes_controls`). -/
 theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
-    (hHost : HostStepsAgree)
+    (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hHost : HostStepsAgree)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AllAgree m := by
   obtain ⟨hreal, hproves, hreach, hconst⟩ := hp
@@ -1319,19 +1345,26 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         have hres' := hres
         unfold Realized.result at hres'
         rw [hres'] at hrz
-        have hk := stepRealizes_realizable hrz
+        have hk := stepRealizes_controls hrz
         cases ctl with
         | goto n => exact hGoto C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres
         | scopeExit es rs n =>
           exact hExit C P Ty R m₁ m₂ s st f callers store evs es rs n hfrom hpend hmode hfr hres
-        | call entry args dest resume =>
-          exact hCall C P Ty R m₁ m₂ s st f callers store evs entry args dest resume hfrom hpend hmode hfr hres
+        | call entry args dests resume =>
+          exact hCall C P Ty R m₁ m₂ s st f callers store evs entry args dests resume hfrom hpend hmode hfr hres
         | ret r => exact hRet C P Ty R m₁ m₂ s st f callers store evs r hfrom hpend hmode hfr hres
         | create k w v d n =>
           cases k with
           | shared => exact hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres
-          | _ => simp [Control.realizable] at hk
-        | _ => simp [Control.realizable] at hk
+          | _ => simp [Control.realizable, Control.concurrent] at hk
+        | start entry args dest n =>
+          exact hStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n hfrom hpend hmode hfr hres
+        | join n =>
+          exact hJoinStep C P Ty R m₁ m₂ s st f callers store evs _ hfrom hpend hmode hfr hres (.inl ⟨n, rfl⟩)
+        | joinOne d n =>
+          exact hJoinStep C P Ty R m₁ m₂ s st f callers store evs _ hfrom hpend hmode hfr hres
+            (.inr ⟨d, n, rfl⟩)
+        | _ => simp [Control.realizable, Control.concurrent] at hk
       · exact hOther C P Ty R m₁ m₂ s st hfrom hpend hrow
     · exact hOwed C P Ty R m₁ m₂ s st hfrom hpend
 
@@ -1340,9 +1373,9 @@ whose extra trace premises the induction does not need. -/
 theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
-    (hHost : HostStepsAgree) : FramesAgree := by
+    (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hHost : HostStepsAgree) : FramesAgree := by
   intro C P Ty _ _ R m hp
-  exact allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hHost R m
+  exact allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep hHost R m
     (Realized.reached_of_premises hp)
 
 end Kernel

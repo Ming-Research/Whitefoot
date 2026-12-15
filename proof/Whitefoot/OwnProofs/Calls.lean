@@ -4,19 +4,24 @@ import Whitefoot.OwnProofs.Store
 /-!
 # Part L4, block F, part 1 (#819): the steps a realized run does not take
 
-The proofs of `OtherStepsAgree` and `HostStepsAgree`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. A realized
-run has one strand, in the mode that runs rows, each of its frames at a point
-of a node (`reached_shape`, `OwnProofs/Common.lean`): `controlMatches` admits
-only `goto`, `scopeExit`, `call`, `ret` and the creation of a shared object,
-so no step starts, joins or overlaps a context, or reaches a host or atomic
-statement. So a step that is neither a step the strand owes nor a row step
-that ends with a control is a row step of a strand with no frame or whose row
-is not defined, which gives no machine. The host's production of an outcome
-needs a strand that waits on the host, which a realized run has none of, and
-its termination ends the execution, after which the invariant asks only that
-the machine keep its trace.
+`OtherStepsAgree` of a program that starts and joins no strand
+(`otherStepsAgree_of_sequential`), and `HostStepsAgree` of every program
+(`hostStepsAgree`), each a theorem of namespace `Kernel` whose type is the
+statement, listed in `Whitefoot/theorems.txt` under this file. A realized run
+of a program that starts and joins no strand has one strand, in the mode
+that runs rows, each of its frames at a point of a node (`reached_shape`,
+`OwnProofs/Strands.lean`): at the nodes of such a program `controlMatches`
+admits only `goto`, `scopeExit`, `call`, `ret` and the creation of a shared
+object (`stepRealizes_realizable`), so no step starts, joins or overlaps a
+context, or reaches a host or atomic statement. So a step that is neither a
+step the strand owes nor a row step that ends with a control is a row step of
+a strand with no frame or whose row is not defined, which gives no machine.
+Of a program that starts a strand, `OtherStepsAgree` speaks of the step of a
+strand that joins, which this proof leaves open. Every strand of a machine
+any realized run reaches runs rows or waits at a join (`reached_strands`), so
+the host produces no outcome in it (`produceStep` needs a strand that waits
+on the host), and its termination ends the execution, after which the
+invariant asks only that the machine keep its trace.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
 Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
@@ -32,15 +37,19 @@ what each proves and may take as a premise.
 
 namespace Kernel
 
-/-- Every step that is neither a step a strand owes nor a row step ending
-with a control keeps the invariant: there is none. The strand that steps is
-the run's one strand, which runs rows (`reached_shape`); with no step owed its
-step is its row step (`stepStrand_row`), which gives no machine for a strand
-with no frame or a row that is not defined. -/
-theorem otherStepsAgree : OtherStepsAgree := by
-  intro C P Ty _ _ R m m' s st hfrom hpend hrow
+/-- Of a program that starts and joins no strand, every step that is neither
+a step a strand owes nor a row step ending with a control keeps the
+invariant: there is none. The strand that steps is the run's one strand,
+which runs rows (`reached_shape`); with no step owed its step is its row step
+(`stepStrand_row`), which gives no machine for a strand with no frame or a
+row that is not defined. -/
+theorem otherStepsAgree_of_sequential {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hseq : R.prog.sequential = true) {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (hfrom : R.StepFrom m s st m') (hpend : st.pending = [])
+    (hrow : ¬ (st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
+        R.result m st f = .ok store evs ctl)) : R.AllAgree m' := by
   obtain ⟨⟨hreal, _, hreach, _⟩, _, hst, hstep⟩ := hfrom
-  obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hreach
+  obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hreach
   have hstx := RunShape.strand_eq hsts hst
   subst hstx
   exfalso
@@ -61,18 +70,17 @@ theorem otherStepsAgree : OtherStepsAgree := by
     | stuck why => simp [hfr, hex] at hss
     | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
 
-/-- Every step of the host keeps the invariant. A realized run's one strand
-runs rows (`reached_shape`), so the host produces no outcome in it
-(`produceStep` needs a strand that waits on the host); the termination ends
-the execution and keeps the trace's recording, so the invariant asks nothing
-more of the machine after it. -/
+/-- Every step of the host keeps the invariant. Every strand of a machine a
+realized run reaches runs rows or waits at a join (`reached_strands`), so the
+host produces no outcome in it (`produceStep` needs a strand that waits on the
+host); the termination ends the execution and keeps the trace's recording, so
+the invariant asks nothing more of the machine after it. -/
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src hreached hq hsrc hstep
   obtain ⟨hreal, _, hr, _⟩ := hreached
-  obtain ⟨x, hsts, hxm, _⟩ := reached_shape hreal hr
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => exact (RunShape.no_production hsts hxm hstep).elim
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands hreal hr) hstep).elim
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
     refine ⟨hrec.trans hq.1, ?_⟩
