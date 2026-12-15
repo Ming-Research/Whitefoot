@@ -4243,7 +4243,7 @@ def coveredElement (redirect restore : Bool) : Lowered :=
   let assignments : List (Ev T) := [.assign (via "r") (.leaf (lit (u 1)))] ++
     (if restore then [.assign (via "r") (.leaf (lit (u 0)))] else [])
   { prog := [{
-      locals := [("w", "Rings", .own), ("more", "bool", .own), ("s", "u64", .ref), ("r", "u64", .ref)],
+      locals := [("w", "RingPair", .own), ("more", "bool", .own), ("s", "u64", .ref), ("r", "u64", .ref)],
       nodes := [
         nd [.init "w" (.leaf (lit (strct [storage 2 2 0 [some (u 3), some (u 4)],
           storage 2 2 0 [some (u 1), some (u 2)]])))] [1],

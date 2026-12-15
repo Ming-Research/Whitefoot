@@ -606,7 +606,7 @@ stored `head` and `cap`, or the element of a range at that offset; a range its
 elements from `lo` up to `hi`; a page the elements of its extent
 `[k * B, min((k + 1) * B, len))` from the `len` read at formation, a
 contiguous range of page k's initialized elements; `all` every element, in
-segment order; a segment the offsets its extent gives; and a window's named
+segment order, the element total `cap` of a run of segments; a segment the offsets its extent gives; and a window's named
 part the slots `partOffsets` gives. A referent step through a binding that
 holds a reference selects what the reference holds, its place or its
 elements, as [REF-1] replaces it by the path the variable names; so a question
@@ -635,7 +635,7 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
       let b := tc.pageSize t
       .elems q (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
   | .one q, .segAll t =>
-    (descriptor st q).map fun (n, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (offsets 0 n))
+    (descriptor st q).map fun (_, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (offsets 0 c))
   | .one q, .segment t i =>
     match st.get? q, descriptor st q with
     | some (.owned v), some (_, h, c) =>
@@ -664,6 +664,11 @@ def concretizesB (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId
 def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (q : Place) : Prop :=
   concretizesB tc val st act l q = true
+
+/-- The length of a selected storage or of a range's captured elements. -/
+def Sel.len? (st : Store) : Sel → Option Nat
+  | .one q => wordAt st q Layout.len
+  | .elems _ es => some es.length
 
 /-- The `len` of the storage or range a place selects. -/
 def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : RPlace Ty) :
@@ -731,6 +736,21 @@ def StepR.syms : StepR Ty → List Sym
   | .range _ lo hi => [lo, hi]
   | _ => []
 
+/-- Whether parts hold only integer words. -/
+def Parts.wordsOnly : Parts → Bool
+  | .nil => true
+  | .full (.int ..) rest => rest.wordsOnly
+  | _ => false
+
+/-- Whether the parts after a storage value's slots are those of its type:
+none, for a storage whose `len` is at most its `cap`, which a type with no
+window stores equal; or, for a run of segments, whose `len` counts segments
+and `cap` elements, one aggregate of words, its boundaries [OP-13]. -/
+def afterSlots (tc : TypeCells Ty) (t : Ty) (len cap : Int) : Parts → Bool
+  | .nil => !tc.segmented t && (tc.window t || len == cap)
+  | .full (.agg _ _ bounds) .nil => tc.segmented t && bounds.wordsOnly
+  | _ => false
+
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0
 -- spec WIN-1 a507234dfc3a8b6e
@@ -739,16 +759,18 @@ slots `free` names, which may hold anything or nothing: of its `cap` logical
 slots, the initialized storage is exactly the `len` from `head`, so `len` is
 at most `cap`, each at the slot the subscript cell gives, and every other slot
 holds no value. A type with no window stores `cap = len`, so each of its `len`
-slots holds a value. The shape is the whole state of the window: no slot
-carries a tag, and a slot at a logical offset below `len` always holds a
-value. -/
+slots holds a value. A run of segments holds an element in each of its `cap`
+slots (`filledEnd`), and its boundaries after them (`afterSlots`). The shape
+is the whole state of the window: no slot carries a tag, and a slot at a
+logical offset below `len` always holds a value. -/
 def windowShapedExcept (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) : Bool :=
   match v with
   | .agg _ _ (.full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head)
-      (.full (.agg _ _ slots) .nil)))) =>
+      (.full (.agg _ _ slots) rest)))) =>
     let sub := tc.subscript t
-    let filled := (offsets 0 len.toNat).map (sub.slot head.toNat cap.toNat)
-    decide (slots.length = cap.toNat) && decide (len.toNat ≤ cap.toNat) && (tc.window t || len == cap) &&
+    let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map (sub.slot head.toNat cap.toNat)
+    decide (slots.length = cap.toNat) && decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
+      afterSlots tc t len cap rest &&
       (List.range cap.toNat).all fun j =>
         free j ||
         match slots.get? j with
@@ -824,7 +846,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          let sl := pathsUnder ps Layout.slots
          windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
            (match parts with
-            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) .nil))) => slotsFitF (fitsF tc n e) sl 0 slots
+            | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
             | _ => false)
        | none =>
          match tc.variants t with
