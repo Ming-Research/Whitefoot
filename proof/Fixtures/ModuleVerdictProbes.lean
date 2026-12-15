@@ -71,16 +71,14 @@ def tallyId : Kernel.DeclId := .program vectorMod "Tally"
 def hasTally (p : Program) : Bool :=
   ((Inventory.ofProgram fixtureParams l3Fixture p).find? tallyId).isSome
 
--- (a) The typed program selects `std::collections::vector` through the call
--- typing fills in; the program itself, whose view lists no use, does not.
--- Every module judgment passes, yet the program's own inventory lacks
--- `Tally`, which `Holder`'s field names: `Declarations` (`Applied`) fails.
+-- (a) With the bound unit read from the calls the body writes, the program
+-- and its typed program select the same modules, and the inventory holds
+-- `Tally` (trial repair).
 #guard judgedClean (touching false)
-#guard (touching false).unitModules == [bundleModule]
-#guard ((touching false).typed fixtureParams l3Fixture).unitModules.contains vectorMod
+#guard (touching false).unitModules == ((touching false).typed fixtureParams l3Fixture).unitModules
+#guard (touching false).unitModules.contains vectorMod
 #guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [])
-#guard !hasTally (touching false)
-#guard hasTally ((touching false).typed fixtureParams l3Fixture)
+#guard hasTally (touching false)
 
 -- With each written path listed as a use, both programs select the module
 -- and the inventory holds `Tally`.
@@ -106,10 +104,21 @@ def fieldOnly : Program :=
 #guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
 #guard !hasTally fieldOnly
 
--- An accepted conformance probe whose view lists no use selects fewer
--- modules before typing than after.
+-- An accepted conformance probe whose view lists no use now selects the
+-- same modules before typing and after.
 #guard (eqBound.program.map fun p =>
-  decide (p.unitModules.length < (p.typed fixtureParams l3Fixture).unitModules.length)) == some true
+  p.unitModules == (p.typed fixtureParams l3Fixture).unitModules) == some true
+
+/-- Chapter 6's judgments give the typed program the rejections they give
+the program, on every module of its bound unit, and the bound units agree. -/
+def judgmentsAgree (p : Program) : Bool :=
+  let q := p.typed fixtureParams l3Fixture
+  q.untyped.records == p.records && boundUnit q == boundUnit p &&
+  (Kernel.chapter6Judgments fixtureParams l3Fixture).all fun j =>
+    q.unitModules.all fun m => j.judge q m == j.judge p m
+
+#guard judgmentsAgree (touching false) && judgmentsAgree (touching true) && judgmentsAgree fieldOnly
+#guard chapter6Probes.all fun pr => pr.program.all judgmentsAgree
 
 def missingPath : Path := pkgP ["nothere", "Gone"]
 
@@ -176,7 +185,9 @@ def bindingResolves (iface : Bool) : Bool :=
   | _ => false
 
 #guard judgedClean (bindingToShape true bindingPath) && bindingResolves true
-#guard judgedClean (bindingToShape false bindingPath)
+#guard !judgedClean (bindingToShape false bindingPath)
+#guard (moduleStaged fixtureParams l3Fixture (bindingToShape false bindingPath) bundleModule).any
+  fun (st, r) => st == .resolution && r.rule == "FN-3" && r.payload.head? == some "condition 1"
 #guard !bindingResolves false
 #guard (moduleStaged fixtureParams l3Fixture (bindingToShape false (here "Shape")) bundleModule).any
   fun (st, r) => st == .resolution && r.rule == "FN-3"

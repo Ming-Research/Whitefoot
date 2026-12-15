@@ -16,25 +16,6 @@ namespace Kernel
 open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
   TyW WTok ConstW CTerm Target DeclRef Sig MemberView BindEntry STok Generic indexed)
 
-/-! ## The calls a body writes -/
-
-/-- Every call a statement writes, in written order: an expression's call
-and a binder list's or an expression statement's. -/
-def Modules.StmtW.calls (s : StmtW) : List CallW :=
-  let ofExpr : ExprW → List CallW := fun
-    | .call c => [c]
-    | _ => []
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ => ofExpr e
-  | .letList _ c | .call c => [c]
-  | .ret es => es.flatMap ofExpr
-  | .ifS e _ _ | .matchS e _ => ofExpr e
-  | _ => []
-
-/-- The calls a declaration's body writes, each with the statement it is in. -/
-def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
-  (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
-
 /-! ## CONST-1 -/
 
 -- spec CONST-1 4a66afa32ec8f36c
