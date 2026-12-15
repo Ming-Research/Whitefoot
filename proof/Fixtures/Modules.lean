@@ -1013,4 +1013,57 @@ def exitStatusRef : TyRef := prim "std::process::ExitStatus"
 #guard ((forwardVisibility.typed fixtureParams l3Fixture).view aFile).uses ==
   [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234, useAt aFile (.field (.decl rootMod "Point") "x") 263 266]
 
+/-! ## The standard library's graph is judged as every package's
+
+MOD-10 judges the standard library's graph by the rules of chapter 5, as
+every package's. A program that selects standard library modules has that
+graph formed too: one whose rows depend on each other, or that binds a
+package, is refused, after the program's own graph. Part L3's finiteness of
+instances rests on it: FN-6 judges each module's own recursion, so a cycle
+of modules would hide a recursion that forms ever more instances. -/
+
+def stdBundleFile : FileId := ([], "std-rows.wf")
+
+/-- A standard library of the modules `rows` registers, with their
+dependencies, and a bundle that names `std::a::g` and `std::b::h`. -/
+def stdRowsBundle (rows : List (List String × List (List String))) (bindings : List Binding := []) : Program :=
+  { host := { dirs := stdDir :: rows.map (fun r => stdDir ++ r.1),
+              files := (stdDir, "modules.wfg") :: rows.map (fun r => (stdDir ++ r.1, "module.wfm")) },
+    stdRoot := stdDir,
+    graphs := [(stdDir, { bindings, rows := rows.map fun r =>
+      { path := ⟨.pkg, r.1⟩, deps := r.2.map (fun d => (Path.mk .pkg d, (default : Site))), site := default } })],
+    records := [(stdBundleFile, { items := [
+      .aliasItem { name := "g", upper := false, path := stdP ["a", "g"], site := ⟨stdBundleFile, 0, 20⟩ },
+      .aliasItem { name := "h", upper := false, path := stdP ["b", "h"], site := ⟨stdBundleFile, 21, 41⟩ }] })],
+    main := .bundle [stdBundleFile] }
+
+def unitRule : Formed BoundUnit → Option String
+  | .reject r => some r.rule
+  | _ => none
+
+def unitModulesOf : Formed BoundUnit → List ModId
+  | .ok u => u.modules
+  | _ => []
+
+-- Rows that depend on each other: `pkg::a: [pkg::b]; pkg::b: [pkg::a];`.
+#guard unitRule (boundUnit (stdRowsBundle [(["a"], [["b"]]), (["b"], [["a"]])])) == some "MOD-1"
+-- A standard library graph that binds a package.
+#guard unitRule (boundUnit (stdRowsBundle [(["a"], []), (["b"], [["a"]])]
+  [{ name := "other", location := "../other", site := default }])) == some "MOD-10"
+-- The same rows in order form, and both modules are selected.
+#guard unitModulesOf (boundUnit (stdRowsBundle [(["a"], []), (["b"], [["a"]])])) ==
+  [⟨[], []⟩, ⟨stdDir, ["a"]⟩, ⟨stdDir, ["b"]⟩]
+
+/-- A module program whose own entry names an unregistered module and whose
+row lists `std::a`, over the standard library of `stdRowsBundle`. -/
+def ownFirst : Program :=
+  let std := stdRowsBundle [(["a"], [["b"]]), (["b"], [["a"]])]
+  { std with
+    host := { dirs := [] :: std.host.dirs, files := ([], "modules.wfg") :: ([], "module.wfm") :: std.host.files },
+    graphs := ([], { rows := [row [] [stdP ["a"]]], entries := [entryOf "main" ["nowhere", "main"] false] }) :: std.graphs,
+    records := [], main := .graph [] }
+
+-- The program's own graph is judged before the standard library's.
+#guard unitRule (boundUnit ownFirst) == some "MOD-9"
+
 end Kernel.Modules.Fixtures
