@@ -7,7 +7,7 @@ import Whitefoot.TypeProof.Sources
 The coverage claim of `ConstArgumentSources` ranges over arbitrary record
 views, including views the parser never forms. The first seven examples
 check sufficient conditions for `L3.ArgumentsPass` and compare the slots
-with the written tokens, headers and expansions. The last pair isolates
+with the written tokens, headers and expansions. A further pair isolates
 the two lookups of a binding's interface without that premise (#1261).
 -/
 
@@ -253,4 +253,96 @@ private def bindingWidths (l3 : Kernel.L3Params) : Option (Nat × Nat) :=
 #guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
   r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
 
+/-! ## Direct, forwarded and repeated bound arguments of one application -/
+
+namespace Complete
+
+open Kernel.L3
+
+private def wide : DeclView :=
+  ifaceView "I" [] (cat 2 9) [{ name := "n", kind := "const", ty := tyP "u16" }]
+
+private def large : ConstW := { left := .num 256 }
+private def bound := bindingView "B" "I" [[.const large]] [] (cat 10 19)
+
+private def pack : DeclView :=
+  { kind := .struct, name := "Pack", generic := true, site := cat 20 29,
+    header := { generics := ["a", "b", "c", "d"].map fun n =>
+      { name := n, kind := "const", ty := tyP "u8" } } }
+
+private def introI : Generic :=
+  { name := "I", kind := "interface", group := some (here "I"), binders := ["m"] }
+
+private def forwarded : List TyW := [[.const { left := .name "m" }]]
+private def items : List TyW := [[.const one], tyN "I" forwarded, tyN "B", tyN "B"]
+
+private def owner : DeclView :=
+  { kind := .struct, name := "Owner", generic := true, site := cat 30 80,
+    header := { generics := [introI] },
+    fields := [{ name := "x", ty := tyN "Pack" items, site := cat 40 70 }],
+    argumentSites := [((0, 3), { argument := cat 50 51 }), ((0, 4), { argument := cat 54 55 }),
+                      ((0, 5), { argument := cat 57 58 })] }
+
+private def program : Program :=
+  { host := stdHost, stdRoot := stdDir, graphs := [], main := .bundle [constructedFile],
+    records := [(constructedFile, { items := [.decl wide, .decl bound, .decl pack, .decl owner] })] }
+
+private def scope (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture program Kernel.bundleModule constructedFile d
+
+private def ref (n : String) : DeclRef := .decl Kernel.bundleModule n
+
+example : ConstApplication (scope owner) 0 0 none (cat 40 70) .typeName (here "Pack") items :=
+  ⟨_, [], items.flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
+example : ConstHeadAgrees (scope owner) none (cat 40 70) .typeName (here "Pack") :=
+  ⟨.decl (ref "Pack") pack, .nominalType, rfl, rfl⟩
+
+private theorem bindingInput {rest : List TyW}
+    (h : ConstInputs (scope owner) none (constDeclarations program) rest) :
+    ConstInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
+  exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
+    (args := [[.const large]]) (before := [(constructedFile, wide)])
+    (after := [(constructedFile, pack), (constructedFile, owner)])
+    rfl ⟨.absent [.binding], rfl⟩ rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
+    (.ordinary (by intros; contradiction) .nil) h
+
+example : ConstInputs (scope owner) none (constDeclarations program) items := by
+  refine .ordinary (by intros; contradiction) ?_
+  refine .forward (q := here "I") (r := ref "I") (iface := wide) (gi := 0)
+    (g := introI) (args := forwarded) rfl ⟨.absent [.interface], rfl⟩ rfl rfl ?_
+    (bindingInput (bindingInput .nil))
+  intro n hn _
+  have eq : n = "m" := List.mem_singleton.mp hn
+  subst n
+  exact ⟨(scope owner).locals.headD default, rfl⟩
+
+private theorem bindingExpansion :
+    Expands (scope owner) none (cat 40 70) [tyN "B"] [.constant (.lit 256)] :=
+  .binding _ _ _ (here "B") (ref "B") bound (scope bound) (here "I") [[.const large]]
+    (scope wide) [.constant (.lit 256)] [] rfl rfl rfl ⟨ref "I", wide, rfl, rfl⟩
+    (.const _ _ _ large _ rfl) rfl rfl (.nil _ _ _)
+
+example : Expands (scope owner) none (cat 40 70) items
+    [.constant (.lit 1), .constant (.param 0), .constant (.lit 256), .constant (.lit 256)] :=
+  .append _ _ _ _ _ [.constant (.lit 1)] [.constant (.param 0), .constant (.lit 256), .constant (.lit 256)]
+    (.const _ _ _ one _ rfl)
+    (.append _ _ _ _ _ [.constant (.param 0)] [.constant (.lit 256), .constant (.lit 256)]
+      (.group _ _ _ (here "I") 1 forwarded.flatten forwarded (ref "I") wide 0 introI rfl rfl rfl)
+      (.append _ _ _ _ _ [.constant (.lit 256)] [.constant (.lit 256)] bindingExpansion bindingExpansion))
+
+-- The two uses share the writer and its origin but have different tokens,
+-- receiving positions and diagnostic sites. The binding's u16 accepts 256.
+#guard (bound.constSlots (scope bound)).map (fun a => (a.receiver, a.faults)) ==
+  [(some (Kernel.Ty.int 16 false), [])]
+#guard (owner.constSlots (scope owner)).map
+    (fun a => (a.position, a.token, a.source.d.name, a.origin, a.receiver)) ==
+  [(0, 1, "Owner", (0, 1), some Kernel.Ty.u8), (1, 3, "Owner", (0, 3), some Kernel.Ty.u8),
+   (2, 4, "B", (0, 1), some Kernel.Ty.u8), (3, 5, "B", (0, 1), some Kernel.Ty.u8)]
+#guard (owner.constSlots (scope owner)).flatMap Kernel.ConstSlot.faults ==
+  [(.semantic, Kernel.condRej "CONST-1" 3 (cat 50 51) ["m", "u16", "u8"]),
+   (.semantic, Kernel.condRej "CONST-1" 4 (cat 54 55) ["256", "256", "u8"]),
+   (.semantic, Kernel.condRej "CONST-1" 4 (cat 57 58) ["256", "256", "u8"])]
+
+end Complete
 end Kernel.Modules.Fixtures.ConstSources
