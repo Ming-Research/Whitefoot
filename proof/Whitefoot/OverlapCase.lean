@@ -17,13 +17,24 @@ two calls, and that two controls, the same program with both calls writing
 that the views of that site are separated and its every choice permitted;
 and, of every execution of its code with that site, under every
 environment, whether the environment takes the site or not: that no strand
-is stuck and no race occurs, that every execution can end and ends with
-status 0, that its final machines are those of the source executed in
-order, statement by statement, with the same stores, ends and external
-history, and the converse; that every machine it reaches has the external
-history of a machine the in-order execution reaches; that both members
-return; and that the overlap shows, some machine holding 5 in `right` while
-`left` still holds 0, which no in-order machine holds.
+is stuck and no race occurs, that every execution can end, and ends with
+status 0 where the host does not terminate it, that its final machines the
+host did not end are those of the source executed in order, statement by
+statement, with the same stores, ends and external history, and the
+converse; that every machine it reaches has the external history of a
+machine the in-order execution reaches; that both members return where the
+host does not terminate the execution; and that the overlap shows, some
+machine holding 5 in `right` while `left` still holds 0, which no in-order
+machine holds.
+
+The host may terminate an execution at any step, with a status of its own
+[HOST-2]. The statements of an end, of the final machines and of the members
+say nothing of an execution it terminates: there the status is the host's,
+the members may not have run, and the store need not be one the source in
+order reaches, since the host may terminate an execution that has taken the
+site after the later call's write and before the earlier call's. The
+statement of the external history speaks of every execution, the terminated
+ones included.
 
 The choice these statements speak of is the one at the site of the two
 calls. PAR-1 also permits the program's two `let` statements to overlap each
@@ -198,12 +209,16 @@ def OverlapCaseSafe : Prop :=
       ∃ m', Reaches overlapCaseCode env.unordered m m' ∧ Final overlapCaseCode env.unordered m'
 
 /-- Every execution of the case's code with its site, under any environment
-with every order open, that reaches a machine at which no strand steps has
-ended there with status 0 [EXEC-8]. -/
+with every order open, that reaches a machine at which no source steps, and
+that the host did not end by terminating it, has ended there with status 0
+[EXEC-8]. It says nothing of an execution the host terminates: the host may
+terminate it at any point, and the status it ends with is the host's
+[HOST-2]. -/
 def OverlapCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
-      Final overlapCaseCode env.unordered m → m.ended = some (.owned (exitStatusValue 0))
+      Final overlapCaseCode env.unordered m → m.endedByHost = false →
+        m.ended = some (.owned (exitStatusValue 0))
 
 /-- Two final machines show alike: the same value at every root, the same
 end, and the same external history as an execution that overlaps nothing
@@ -215,34 +230,39 @@ def FinalsAlike (m m' : Machine SourcePt) : Prop :=
 /-- The first statement about the case's results, the lead block of
 "Overlap permission" and [PAR-1] of this program: taking its site changes no
 observable. Under any environment with every order open, each final machine
-of the case's code with its site is matched by a final machine of the source
-executed in order, statement by statement (`overlapCasePlainCode`), with the
-same store, end and external history (`FinalsAlike`), and each final machine
-of the in-order execution by one of the code with its site. -/
+of the case's code with its site that the host did not end is matched by a
+final machine of the source executed in order, statement by statement
+(`overlapCasePlainCode`), with the same store, end and external history
+(`FinalsAlike`), and each final machine of the in-order execution that the
+host did not end by one of the code with its site. It says nothing of an
+execution the host terminates (`OverlapCaseHostHistory` does): the host may
+terminate one that has taken the site between the two calls' writes, whose
+store no execution of the source in order holds. -/
 def OverlapCaseKeepsInOrder : Prop :=
   ∀ env : Env,
     (∀ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
-      Final overlapCaseCode env.unordered m →
+      Final overlapCaseCode env.unordered m → m.endedByHost = false →
       ∃ m₀, Reaches overlapCasePlainCode env.unordered (Machine.start overlapCasePlainCode) m₀ ∧
         Final overlapCasePlainCode env.unordered m₀ ∧ FinalsAlike m m₀) ∧
     (∀ m₀, Reaches overlapCasePlainCode env.unordered (Machine.start overlapCasePlainCode) m₀ →
-      Final overlapCasePlainCode env.unordered m₀ →
+      Final overlapCasePlainCode env.unordered m₀ → m₀.endedByHost = false →
       ∃ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m ∧
         Final overlapCaseCode env.unordered m ∧ FinalsAlike m m₀)
 
 /-- The first statement in the form of `PermissionKeepsInOrder`, which
 compares one code under two choices: each final machine of the case's code
-under any environment is matched by a final machine of the same code under
-that environment's choice that overlaps nothing (`Env.inOrder`), and the
-converse. -/
+under any environment that the host did not end is matched by a final
+machine of the same code under that environment's choice that overlaps
+nothing (`Env.inOrder`), and the converse. Like `OverlapCaseKeepsInOrder`,
+it says nothing of an execution the host terminates. -/
 def OverlapCaseKeepsInOrderOneCode : Prop :=
   ∀ env : Env,
     (∀ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
-      Final overlapCaseCode env.unordered m →
+      Final overlapCaseCode env.unordered m → m.endedByHost = false →
       ∃ m₀, Reaches overlapCaseCode env.inOrder.unordered (Machine.start overlapCaseCode) m₀ ∧
         Final overlapCaseCode env.inOrder.unordered m₀ ∧ FinalsAlike m m₀) ∧
     (∀ m₀, Reaches overlapCaseCode env.inOrder.unordered (Machine.start overlapCaseCode) m₀ →
-      Final overlapCaseCode env.inOrder.unordered m₀ →
+      Final overlapCaseCode env.inOrder.unordered m₀ → m₀.endedByHost = false →
       ∃ m, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m ∧
         Final overlapCaseCode env.unordered m ∧ FinalsAlike m m₀)
 
@@ -251,7 +271,9 @@ every prefix [HOST-1]: every machine the case's code with its site reaches,
 under any environment with every order open, final or not, has the end and
 the external history of a machine the source executed in order reaches.
 The case's only host event is the end of the execution, so this says that
-nothing reaches the host before the end and the end is the in-order one. -/
+nothing reaches the host before the end and the end is the in-order one, or
+the host's termination, which ends an execution of the source in order
+alike. -/
 def OverlapCaseHostHistory : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
@@ -259,13 +281,14 @@ def OverlapCaseHostHistory : Prop :=
         m₀.ended = m.ended ∧ (history m₀.trace).map Event.proj = (history m.trace).map Event.proj
 
 /-- Both members of the case's site return: at every final machine of its
-code with its site, under any environment with every order open, every
-member of a site whose permission was taken has completed
-(`MembersComplete`). -/
+code with its site that the host did not end, under any environment with
+every order open, every member of a site whose permission was taken has
+completed (`MembersComplete`). It says nothing of an execution the host
+terminates, which it may do before either member has run [HOST-2]. -/
 def OverlapCaseMembersReturn : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
-      Final overlapCaseCode env.unordered m → MembersComplete m
+      Final overlapCaseCode env.unordered m → m.endedByHost = false → MembersComplete m
 
 /-- A machine holds 5 in `right` while `left` still holds 0: the later
 call's write has taken effect before the earlier call's. -/

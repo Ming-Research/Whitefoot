@@ -307,11 +307,11 @@ does not show that the kernel finishes a walk.
 | `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 open` | #1227 | a guard at the places of the site's views only: where the judgment proves two members' places separate, the bindings they stand for do not overlap. The statement quantifies over every place, which no run covers |
 | `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 open` | #1227 | a guard at the three kinds of key the views tell apart (the root's site, a key past its sites, another origin); that these cover every key is a source reading of `SiteCode.views` |
 | `OverlapCaseSafe` | `OverlapCaseSafe L14 proved overlapCaseSafe` | #1228, proved | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; by the kernel, the walk under each choice with `walk_safe_choice`'s test (`overlapCase_walk_inOrder`, `overlapCase_walk_taken`), and from the two, for every environment, that no reachable machine has a stuck strand (`overlapCase_never_stuck`, a part of the statement) |
-| `OverlapCaseEnds` | `OverlapCaseEnds L14 proved overlapCaseEnds` | #1228, proved | the two walks: every final machine has ended with status 0 |
-| `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder` | #1228, proved | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
-| `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode` | #1228, proved | the two walks, whose finals are all alike the same in-order end |
-| `OverlapCaseHostHistory` | `OverlapCaseHostHistory L14 proved overlapCaseHostHistory` | #1228, proved | the two walks: before the end every history is empty, and the end and its history are the in-order end's |
-| `OverlapCaseMembersReturn` | `OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn` | #1228, proved | the two walks: every final machine has every taken member completed |
+| `OverlapCaseEnds` | `OverlapCaseEnds L14 proved overlapCaseEnds` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has ended with status 0 |
+| `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 proved overlapCaseKeepsInOrder` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
+| `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode` | #1228, proved; of executions the host did not end since #494 | the two walks, whose finals are all alike the same in-order end |
+| `OverlapCaseHostHistory` | `OverlapCaseHostHistory L14 proved overlapCaseHostHistory` | #1228, proved; of every execution, the host's terminations included, since #494 | the two walks: before the end every history is empty, and the end and its history are the in-order end's |
+| `OverlapCaseMembersReturn` | `OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn` | #1228, proved; of executions the host did not end since #494 | the two walks: every final machine has every taken member completed |
 | `OverlapCaseOverlapShows` | `OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows` | #1228, proved | two guards to 20 steps: some machine under the choice that takes the site holds 5 in `right` and 0 in `left`, and no machine of the code without a site does under the choice that overlaps nothing; that it reads no choice at all is inferred from its rows, which build no site |
 
 The run column of the rows #1228 proved says what part 1 ran; #1228 removed
@@ -337,6 +337,7 @@ and some machine has the second member completed).
 | A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
 | Every execution under an environment that chooses alike at the walked site reaches a machine the walk reaches, or the host's termination of one, the walk's environment naming no termination | `reaches_choice`, `walk_safe_choice` | proved |
 | The case's walks meet that lemma's hypotheses: no row reads an input, no step takes more than one host effect, and a site row reads only the key `([], 0)` | the kernel's walks `overlapCase_walk_inOrder` and `overlapCase_walk_taken` (`proof/Whitefoot/OverlapCaseWalk.lean`), whose test at each machine includes `checkedAt` | proved |
+| An execution the host did not end, but that ended, ran under an environment that does not terminate before the end, and under such an environment every execution of a walk is one | `notTerminates_of_end`, `reaches_lift` (`proof/Whitefoot/WalkTests.lean`), with the walks' test `hostAtEnd`: no host effect before the end, one at the step that ends | proved |
 
 The rows run with the first concurrent case's stand-ins
 ([FIRST-CASE.md](FIRST-CASE.md#values-that-stand-in-for-later-parts)), and
@@ -374,6 +375,38 @@ machine to an end it reaches, as `firstCaseSafe` does. The tests and their
 soundness lemmas that hold of any code, `sameStoreTest`,
 `membersCompleteTest`, `endsAlike` and `anyWithin`, are in
 `proof/Whitefoot/WalkTests.lean`.
+
+### The host's termination (#494)
+
+#494 gave the machine the host's termination of the execution [HOST-2]: the
+environment names after how many host effects the host terminates, and with
+what status, possibly before any. The case makes no host effect before its
+end, so under an environment that names 0 the host may terminate it at any
+step. Four of the seven statements were then false: `OverlapCaseEnds` (the
+status is the host's), `OverlapCaseMembersReturn` (neither member need have
+run) and both forms of `OverlapCaseKeepsInOrder`: the host may terminate an
+execution that has taken the site after the later call wrote 5 to `right`
+and before the earlier call wrote `left`, a store no execution of the source
+in order holds (`OverlapCaseOverlapShows`). So the store at a termination is
+not in general a store some in-order execution passes through. The owner
+chose, on 2026-12-15, that these four speak only of executions the host did
+not end, as the first case's do ([FIRST-CASE.md](FIRST-CASE.md)), and that
+the other three keep their text; `OverlapCaseHostHistory` speaks of every
+execution, the host's terminations included, whose end and history are those
+of the host's termination of the source in order at its start.
+
+The walks still run under environments that name no termination, and test at
+each machine also that no strand's next step takes a host effect unless it
+ends the execution, and that one takes it (`hostAtEnd`), and, for the code
+with its site, that the host has not ended it. An execution that ends
+without the host ending it took that one host effect at the first place of
+the order of host effects, so its environment does not terminate there
+(`notTerminates_of_end`); under such an environment every execution of a walk
+is an execution (`reaches_lift`), which gives each code an end alike the
+in-order end. A machine an execution reaches is a walked one or the host's
+termination of one (`walk_safe_choice`), which has taken no host effect and
+holds no host event, so it ends alike the host's termination of the start of
+the source in order (`terminateStep_alike`).
 
 The fixture `proof/Fixtures/OverlapCase.lean` keeps a control of the end
 test. With the site forced onto the control whose calls both write `left`,

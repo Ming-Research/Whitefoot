@@ -449,6 +449,21 @@ against the host's production of an outcome:
   termination changes and keep their form. The limit is recorded in the
   three statements' doc comments and in
   [FIRST-CASE.md](../places-and-progress/FIRST-CASE.md#the-propositions).
+- L14's first case of automatic overlap, merged in the same way: the case
+  makes no host effect before its end, so an environment may terminate it
+  at any step. `OverlapCaseEnds` and `OverlapCaseMembersReturn` were false of
+  such an execution, and both forms of `OverlapCaseKeepsInOrder` too: the
+  host may terminate one that has taken the site after the later call wrote
+  `right` and before the earlier call wrote `left`, a store no in-order
+  execution holds. Corrected, as the owner chose on 2026-12-15: the four take
+  `m.endedByHost = false` of the machine they are given, and the other three
+  keep their text; `OverlapCaseHostHistory` covers the terminations. The
+  walks still run under environments that name no termination;
+  `notTerminates_of_end` and `reaches_lift` (`WalkTests.lean`) carry a walk's
+  executions to every environment an end the host did not make shows does
+  not terminate before it. The limit is recorded in the four statements' doc
+  comments and in
+  [OVERLAP-CASE.md](../places-and-progress/OVERLAP-CASE.md#the-hosts-termination-494).
 
 ## Readings of the text
 
