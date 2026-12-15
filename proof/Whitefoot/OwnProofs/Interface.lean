@@ -377,6 +377,7 @@ theorem stackRootTy_store {P : Type} {prog : Program Ty} {nodeOf : P → Option 
   cases r with
   | state o =>
     unfold stackRootTy
+    show List.findSome? _ frames = List.findSome? _ frames
     congr 1
     funext h
     cases hp : (nodeOf h.point).bind fun (fn, _) => prog[fn]? with
@@ -548,7 +549,7 @@ namespace Realized
 def outAt (R : Realized C P Ty) (fn j : Nat) : Option (AState Ty) :=
   (R.analysis fn).bind fun an => (an.pass.outs[j]?).bind id
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- The analysis's state after the events of node `j` of function `fn`, read
 from its pass. -/
 theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty}
@@ -562,7 +563,7 @@ the stack `frames`, or the state an atomic statement of one holds, in store
 def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- In a program that runs no atomic statement, the declared types of a
 stack's roots do not depend on the store (`stackRootTy_store`). -/
 theorem rootTy_store {R : Realized C P Ty} (hseq : R.prog.sequential = true) (frames : List (Frame P))
