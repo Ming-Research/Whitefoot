@@ -15,7 +15,9 @@ kernel can follow:
   steps (`Final`) and stays there, and the steps it took up to each turn
   (`takenSteps`) are a path from the first machine to that turn's machine;
 - `fair_of_reaches_final`: an execution that follows its schedule and reaches
-  a machine at which no strand steps is fair.
+  a machine at which no strand steps is fair; `fair_firstSteps` reads it of
+  the execution that gives each turn to the first strand that can step, so a
+  statement over fair executions can be shown to hold of at least one.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over L1's machine, which part L14's first case uses for its
@@ -181,5 +183,77 @@ theorem fair_of_reaches_final {c : C} {env : Env} {ms : Nat → Machine P}
   have hnone : (stepBy c env (ms N) s).isNone = true := by simp [hN s]
   rw [stays (max n N) (Nat.le_max_right n N)]
   exact hnone
+
+/-- A strand a machine does not have takes no step. -/
+theorem stepBy_none_of_absent {c : C} {env : Env} {m : Machine P} {s : StrandId}
+    (hs : m.strand? s = none) : stepBy c env m s = none := by
+  unfold stepBy stepStrand
+  cases m.ended <;> simp [hs]
+
+/-- A machine at which no strand it has takes a step is one at which no strand
+steps. -/
+theorem final_of_all_isNone {c : C} {env : Env} {m : Machine P}
+    (h : (m.strands.all fun st => (stepBy c env m st.id).isNone) = true) : Final c env m := by
+  intro s
+  cases hs : m.strand? s with
+  | none => exact stepBy_none_of_absent hs
+  | some st =>
+    have hf : m.strands.find? (·.id == s) = some st := hs
+    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
+    have hid : st.id = s := by simpa using List.find?_some hf
+    have hall := List.all_eq_true.mp h st hmem
+    simp only [hid] at hall
+    simpa using hall
+
+/-- The first strand of `m` whose step `stepBy` allows, else the root
+context. -/
+def firstStepper (c : C) (env : Env) (m : Machine P) : StrandId :=
+  match m.strands.find? (fun st => (stepBy c env m st.id).isSome) with
+  | some st => st.id
+  | none => []
+
+/-- The machine after a turn that gives the first strand that can step its
+step. -/
+def stepFirst (c : C) (env : Env) (m : Machine P) : Machine P :=
+  (stepBy c env m (firstStepper c env m)).getD m
+
+/-- The machine after `n` such turns from `m`; it stays where no strand
+steps. -/
+def firstSteps (c : C) (env : Env) : Nat → Machine P → Machine P
+  | 0, m => m
+  | n + 1, m =>
+    match stepBy c env m (firstStepper c env m) with
+    | some m' => firstSteps c env n m'
+    | none => m
+
+/-- Each turn of `firstSteps` is a turn of `stepFirst` after the turns before
+it. -/
+theorem firstSteps_succ (c : C) (env : Env) (n : Nat) :
+    ∀ m : Machine P, firstSteps c env (n + 1) m = stepFirst c env (firstSteps c env n m) := by
+  induction n with
+  | zero =>
+    intro m
+    cases h : stepBy c env m (firstStepper c env m) <;> simp [firstSteps, stepFirst, h]
+  | succ n ih =>
+    intro m
+    cases h : stepBy c env m (firstStepper c env m) with
+    | none =>
+      have e1 : firstSteps c env (n + 1 + 1) m = m := by simp [firstSteps, h]
+      have e2 : firstSteps c env (n + 1) m = m := by simp [firstSteps, h]
+      rw [e1, e2]
+      simp [stepFirst, h]
+    | some m' =>
+      have e1 : firstSteps c env (n + 1 + 1) m = firstSteps c env (n + 1) m' := by
+        simp [firstSteps, h]
+      have e2 : firstSteps c env (n + 1) m = firstSteps c env n m' := by simp [firstSteps, h]
+      rw [e1, e2]
+      exact ih m'
+
+/-- The execution that gives each turn to the first strand that can step is
+fair once it reaches a machine at which no strand steps. -/
+theorem fair_firstSteps (c : C) (env : Env) (m : Machine P) (N : Nat)
+    (hN : Final c env (firstSteps c env N m)) :
+    Fair c env (fun n => firstSteps c env n m) (fun n => firstStepper c env (firstSteps c env n m)) :=
+  fair_of_reaches_final (N := N) (fun n => firstSteps_succ c env n m) hN
 
 end Kernel

@@ -176,6 +176,7 @@ import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.FirstCaseSchedules
+import Whitefoot.FirstCaseProgress
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -310,7 +311,7 @@ statement, stated first of one program, `tests/programs/bound_context_block_end.
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean`, with the proof of its two
 schedules in `FirstCaseSchedules.lean`, and `FairEnd.lean`'s facts of where a
-fair execution ends, which its progress reads.
+fair execution ends, which its progress reads in `FirstCaseProgress.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

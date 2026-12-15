@@ -432,24 +432,13 @@ theorem fair_of_final {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P
 
 /-- A strand a machine does not have takes no step. -/
 theorem stepBy_of_absent {c : Script} {env : Env} {m : Machine Pt} {s : StrandId}
-    (hs : m.strand? s = none) : stepBy c env m s = none := by
-  unfold stepBy stepStrand
-  cases m.ended <;> simp [hs]
+    (hs : m.strand? s = none) : stepBy c env m s = none :=
+  stepBy_none_of_absent hs
 
 /-- `isFinal` decides `Final`. -/
 theorem final_of_isFinal {c : Script} {env : Env} {m : Machine Pt}
-    (h : isFinal c env m = true) : Final c env m := by
-  intro s
-  cases hs : m.strand? s with
-  | none => exact stepBy_of_absent hs
-  | some st =>
-    have hf : m.strands.find? (·.id == s) = some st := hs
-    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
-    have hid : st.id = s := by simpa using List.find?_some hf
-    have h' : m.strands.all (fun st => (stepBy c env m st.id).isNone) = true := h
-    have hall := List.all_eq_true.mp h' st hmem
-    simp only [hid] at hall
-    simpa using hall
+    (h : isFinal c env m = true) : Final c env m :=
+  final_of_all_isNone h
 
 /-! ## The join deferred to the function's exit -/
 
