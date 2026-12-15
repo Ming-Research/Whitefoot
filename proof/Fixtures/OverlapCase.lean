@@ -9,58 +9,35 @@ import Whitefoot.WalkChoice
 `Whitefoot/OverlapCase.lean` states, of
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`, its
 acceptance, the site the judgment of [PAR-1] derives for it and for two
-controls, and what every execution of its code with that site does; items
-#1227 to #1230 prove the statements. Until then each has a run here: the
-judgment's result, or the machine's every interleaving under the choice that
-takes the site and under the one that overlaps nothing, evaluated natively.
+controls, and what every execution of its code with that site does. The
+statements of acceptance, sites and permission are proved under
+`Whitefoot/OverlapCaseProof/`. Each statement about executions has a run
+here until item #1228 proves it: the machine's every interleaving under the
+choice that takes the site and under the one that overlaps nothing,
+evaluated natively.
 
-The checks that the runs can fail: the views the judgment reads are the
-reads and writes each statement makes, its arguments' included; a site
-forced onto either control, which the judgment refuses, gives results the
-source executed in order does not; and the walk's tests at each machine of
-the case's code hold, which `walk_safe_choice` needs to carry each walk to
-every environment. The kernel walks the code under each choice with that
-test, and `walk_safe_choice` carries the two walks to every environment;
-item #1228's walks, which add the statements' tests, replace these three
-theorems. The variant whose first call
-never returns, which item #1229 compares, gets its site from the same
-judgment and runs on the same rows.
+The checks here that the runs can fail, beyond what the proved statements
+say: the views the judgment reads are the reads and writes each statement
+makes, its arguments' included; a site forced onto either control, which
+the judgment refuses, gives results the source executed in order does not;
+and the walk's tests at each machine of the case's code hold, which
+`walk_safe_choice` needs to carry each walk to every environment. The
+kernel walks the code under each choice with that test, and
+`walk_safe_choice` carries the two walks to every environment; item #1228's
+walks, which add the statements' tests, replace these three theorems. The
+variant whose first call never returns, which item #1229 compares, gets its
+site from the same judgment and runs on the same rows.
 -/
 
 namespace OverlapCaseProbe
 
 open Kernel
 
-/-! ## The literals and the judgments -/
-
--- The literal bytes are the lines', and the literal trees are the trees the
--- model's judgment derives from the lines' bytes.
-#guard overlapCaseBytes == linesBytes overlapCaseLines
-#guard match judgeRecord .source overlapCaseBytes with
-  | .derived t _ => Tree.same t overlapCaseTree
-  | _ => false
-#guard match judgeRecord .source (linesBytes sameBindingLines) with
-  | .derived t _ => Tree.same t (.node "program" (CTree.toTreeList sameBindingItems))
-  | _ => false
-#guard match judgeRecord .source (linesBytes operandReadLines) with
-  | .derived t _ => Tree.same t (.node "program" (CTree.toTreeList operandReadItems))
-  | _ => false
+/-! ## The controls and the views -/
 
 -- Each control differs from the case only at its calls' lines.
 #guard ((overlapCaseLines.zip sameBindingLines).filter fun (a, b) => a != b).length == 1
 #guard ((overlapCaseLines.zip operandReadLines).filter fun (a, b) => a != b).length == 2
-
--- `OverlapCaseAccepted`, as a judgment: no delivery GIVE-1 refuses and no
--- rejection of chapter 12's views.
-#guard giveFailures overlapCaseTree == [] &&
-  sourceRejections overlapCaseParams overlapCaseSource firstCaseTyping == []
-
--- `OverlapCaseSites`, `OverlapCaseSameBindingRefused` and
--- `OverlapCaseOperandReadRefused`: the judgment derives the one site of the
--- case's two calls, and none for either control.
-#guard sitesOf overlapCaseParams overlapCaseSource == overlapCaseSites
-#guard sitesOf overlapCaseParams sameBindingSource == []
-#guard sitesOf overlapCaseParams operandReadSource == []
 
 /-- The views of the run of a source's two calls of `main`, at index 2 and 3
 of its body. -/
@@ -82,11 +59,6 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
   [([{ use := .write, place := boundAt "right" 1 }], true),
    ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
--- `OverlapCasePermitted`: the judgment permits the run of the two calls.
-#guard match callViews overlapCaseSource with
-  | some ms => (SiteView.run (ms.map (·.1))).permits (judgesOf ms)
-  | none => false
-
 -- The views are what each statement reads and writes, with the stand-in
 -- proving their obligations: the case's calls write `left` and `right`
 -- through their callee's row, each with no other access, and the second
@@ -106,29 +78,6 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 -- scalar.
 #guard (callViews overlapCaseSource).all fun ms =>
   ms.all fun (x, _) => !x.mayWait && !x.leaves && x.calls.isEmpty
-
--- `OverlapCasePermittedChoice` at each kind of key the code's views tell
--- apart: the root's site, a key past its sites, and another origin.
-#guard [(([] : List Nat), 0), ([], 1), ([0], 0)].all fun (o, n) =>
-  (overlapCaseCode.views o n).permits overlapCaseCode.judges
-
-/-- Whether two places of a view stand for bindings of the root's first
-activation that do not overlap (`siteDenotes`); false for any other place. -/
-def viewPlacesApart : SitePlace → SitePlace → Bool
-  | ⟨.binding r, []⟩, ⟨.binding r', []⟩ => !(Place.binding ([], 0) r).overlaps (Place.binding ([], 0) r')
-  | _, _ => false
-
-/-- The places of a site's members' views, each with its member's index. -/
-def memberPlaces (ms : List (Member SitePlace × Bool)) : List (Nat × SitePlace) :=
-  ((List.range ms.length).zip ms).flatMap fun (k, (x, _)) =>
-    x.accesses.filterMap fun a => a.place.map fun p => (k, p)
-
--- `OverlapCaseSeparationSound` at the places of the site's views: where the
--- judgment proves two members' places separate, the bindings of the root's
--- first activation they stand for do not overlap.
-#guard (callViews overlapCaseSource).any fun ms =>
-  (memberPlaces ms).all fun (k, p) => (memberPlaces ms).all fun (k', q) =>
-    k == k' || overlapCaseCode.judges.separate p q != .proved || viewPlacesApart p q
 
 /-! ## Every interleaving under both choices -/
 

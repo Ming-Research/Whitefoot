@@ -31,12 +31,18 @@ other, and its second `let` statement to overlap the first call; the
 machine holds in a site only calls, so no site here holds a statement that
 is no call, and those overlaps are outside these statements.
 
-Each statement is open here and has a run of its own
-(`Fixtures/OverlapCase.lean`); items #1227 to #1230 prove them.
-`research/investigations/places-and-progress/OVERLAP-CASE.md` lists each with
-the item that proves it and its evidence. The program's tree, and the
-controls', are literals, computed once from the bytes by the model's own
-judgment (`lit%`), as the first concurrent case's is (`FirstCase.lean`);
+The statements of acceptance, of the sites and of the permission are proved
+under `OverlapCaseProof/`: `Parses.lean` proves the case's parse and
+acceptance, its site, its permission and both controls' refusal, and
+`Choice.lean` the two premises of part L12 at its code, from their forms for
+every code with sites from a source (`SourceSitesProof.lean`). The
+statements about its executions are open here, each with a run of its own
+(`Fixtures/OverlapCase.lean`), until item #1228 proves them.
+`research/investigations/places-and-progress/OVERLAP-CASE.md` lists each
+statement with the item that proves it and its evidence. The program's
+tree, and the controls', are literals, computed once from the bytes by the
+model's own judgment (`lit%`), as the first concurrent case's is
+(`FirstCase.lean`), and so are their bytes;
 `lake exe runs` compares the literal bytes with the file and the literal
 tree with the judgment's tree, and runs the code under both choices to its
 status. The site the statements name is a literal too, `overlapCaseSites`,
@@ -87,6 +93,12 @@ def operandReadLines : List String :=
 
 /-- The case's bytes, as a literal. -/
 def overlapCaseBytes : Bytes := nats% linesBytes overlapCaseLines
+
+/-- The first control's bytes, as a literal. -/
+def sameBindingBytes : Bytes := nats% linesBytes sameBindingLines
+
+/-- The second control's bytes, as a literal. -/
+def operandReadBytes : Bytes := nats% linesBytes operandReadLines
 
 /-- The items of the case's derivation tree, as a literal. -/
 def overlapCaseItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes overlapCaseLines))

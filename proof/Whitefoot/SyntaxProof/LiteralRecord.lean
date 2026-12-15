@@ -22,8 +22,9 @@ that FIRST set (`research/investigations/spec-redesign/LEAN-L2.md`, "What
 the kernel evaluates"). With the segments passing, the recognizer derives
 each segment and the whole record (`RecognitionExact`), and the tree it
 gives is the literal one (`GrammarUnambiguous`). The worked example
-(`Worked.lean`) and the two programs of the first concurrent case
-(`FirstCaseProof/Parses.lean`) are such records.
+(`Worked.lean`), the two programs of the first concurrent case
+(`FirstCaseProof/Parses.lean`) and the first overlap case with its two
+controls (`OverlapCaseProof/Parses.lean`) are such records.
 -/
 
 namespace Kernel
