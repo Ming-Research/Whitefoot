@@ -318,7 +318,7 @@ theorem stepStrand_unordered {env₁ env₂ : Env} {m : Machine P} {s : StrandId
             have hrow : rowReadsEnv c m st = false := by
               simpa [readsEnv, he, hst, hc, hp, hm] using h
             simp only [stepStrand, he, hst, hc, hp, hm, exhausted_unordered, Bool.false_eq_true,
-              if_false]
+              ite_false]
             exact rowStep_env hrow
           | joining _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
           | host _ _ => simp [readsEnv, he, hst, hc, hp, hm] at h
@@ -342,6 +342,13 @@ theorem stepStrand_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c 
     have hid : st.id = s := by simpa using List.find?_some hf
     rw [← hid]
     exact readsEnv_of_envFree h (List.mem_of_find?_eq_some hf)
+
+theorem filterMap_congr_mem {β γ : Type} {f g : β → Option γ} {l : List β}
+    (h : ∀ x ∈ l, f x = g x) : l.filterMap f = l.filterMap g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.filterMap_cons, h x (by simp), ih fun y hy => h y (by simp [hy])]
 
 theorem stepBy_of_stepStrand {env₁ env₂ : Env} {m : Machine P} {s : StrandId}
     (h : stepStrand c env₁.unordered m s = stepStrand c env₂.unordered m s) :
@@ -371,7 +378,7 @@ theorem walk_unordered {env₁ env₂ : Env} {n : Nat} {a : α} {m : Machine P}
     | true =>
       have hnext : nextMachines c env₁.unordered m = nextMachines c env₂.unordered m := by
         unfold nextMachines
-        exact List.filterMap_congr fun st hst => stepBy_unordered (h m hn st hst)
+        exact filterMap_congr_mem fun st hst => stepBy_unordered (h m hn st hst)
       rw [walk_succ, walk_succ, hnext]
       simp only [ih]
 
