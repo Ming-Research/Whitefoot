@@ -176,6 +176,13 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
        induction l with
        | nil => exact .finish _ (by intro _ _ _ _ _ h; cases h)
        | cons _ _ ih => exact .consume _ _ fun _ => fin_writesRow _ _ ih)
+    | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
+        split <;> first
+          | exact .finish _ (by intro _ _ _ _ _ h; cases h)
+          | exact .outside _
+          | (split <;> first
+              | exact .write _ _ _ (.finish _ (by intro _ _ _ _ _ h; cases h))
+              | exact .outside _)
 
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/
