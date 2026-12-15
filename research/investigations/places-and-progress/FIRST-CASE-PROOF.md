@@ -383,50 +383,69 @@ The owner chose the proposition that speaks of each machine: at every
 machine of every execution, the state the rules give the point of each
 strand about to execute a row covers the store there, read through that
 strand's own bindings and, inside an atomic statement, its object's state.
-Main at `69735dfaa` has the walk (`Walk.lean`), the first case's one walk
-(`FirstCaseWalk.lean`), its safety, ends and progress, its acceptance, and
-the division variant on the machine. What the facts still need is in three
-parts that read main only, and a fourth that joins them.
+The facts were split into three parts that read main only and a fourth that
+joins them. The three have merged:
 
-- **Arrivals and the proposition, for any code.** `Ready`: a strand that has
-  not completed, owes no pending step, is in mode `run` and has a running
-  frame, in a machine that has not ended. It does not mention
-  `stepArrivals`. The arrival read for a ready strand of a machine of an
-  execution: the machine's store; the entry store and the join edges
-  `arrivalsOf` gives the activation's latest arrival, from the list read from
-  its start; and places that give a root that is a reference's referent the
-  place the reference in its binding names, and every other root its
-  binding. The proposition that every such arrival of every execution is
-  covered by its point's state. Two theorems: each arrival `arrivalSteps`
-  reads from the start is a ready strand of its machine, and each ready
-  strand arrived at its point at a step since which its record is
-  unchanged. Guards on the list as `Execution` gives it, with measurement
-  3's readings.
-- **The cover check is sound, for any setting.** `checkCovers` reporting no
-  problem under a valuation whose places and edges are the arrival's gives
-  `CoversUnder`.
-- **The rules for the first case's constructs.** A symbolic code over
-  `Source` in the library, extended from the fixture's
-  (`Fixtures/SourceStates.lean`, whose module doc says the library's code
-  replaces it) to the counted loop, the atomic statement, the starting call,
-  the join and the calls of the prelude the first case makes; with it, for
-  each edge of the machine, how an arrival over it sets the witness (the
-  join input, the header's own values, a call's result), as the fixture's
-  `Arrive` does; and a setting whose theory step finds nothing
-  contradictory, which is sound and gives weaker states.
-- **The first case's facts and the division as judged** (this item, after
-  the three): the witness of `Runs.lean`'s state monitor, which follows one
-  strand, carried along the walk for each activation; one kernel walk; then
-  the closed propositions and the two judgments of the division. The
-  kernel's cost of the cover check at each machine is not known: the
-  smallest sample, one path, is timed first, and if the whole walk is too
-  dear the check is made at each arrival and carried to the later machines
-  by the frame lemma (#1197).
+- **Arrivals and the proposition, for any code** (#1213, PR832):
+  `Ready`, `readyOf`, `readyArrivals` and `CoveredRuns` in
+  [ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean), with
+  `ArrivalReady`, `ReadySinceArrival` and `ArrivalsCovered` proved. The
+  arrivals are read from the start in one pass (`arrivalRecords`), and a
+  root that stands for what a reference points to is placed where it points
+  (`placesAt`).
+- **The cover check is sound, for any setting** (#1214, PR826):
+  `checkCovers_sound` and `checkCovers_covers` in
+  [CoverCheck.lean](../../../proof/Whitefoot/CoverCheck.lean).
+- **The rules for the first case's constructs** (#1215, PR833): the
+  symbolic code of a `Source` (`srcCode`, `StateSourceCode.lean`), with the
+  counted loop, the atomic statement, the starting call, the join and the
+  prelude's calls; each edge's `Arrive.owns`; the scope end `Act.leave`, by
+  the draft's new STATE-3 line "A root that leaves scope [REF-2] has no
+  version in the state from then on"; and the first case's code, setting and
+  derivation, `firstCaseSym`, `firstCaseStateSetting` and `firstCaseDerives`
+  ([FirstCaseState.lean](../../../proof/Whitefoot/FirstCaseState.lean)).
+  `Fixtures/FirstCaseStates.lean` decides STATE-1 natively at every arrival
+  of two executions (`walkCovers`) and holds seven wrong codes that each fail
+  where they should.
+
+The frame lemma (#1197, PR822) has merged too: `FrameWrites`,
+`FrameRecords`, `FirstCaseWaitingChildKept` and `FirstCaseWaitingChildMet`
+are proved; on the relay program `RelayWaitingChildMet` is proved and
+`RelayWaitingChildKept` rests on the native walk of its 104 628 machines,
+as #1197's criterion chose.
+
+The fourth part is this item's, and nothing it reads is still to merge:
+
+- the witness the fixture's `walkCovers` builds (`Wit`, `witnessOver`)
+  moves to the library, so the kernel walk and the fixture read one copy.
+  The witness bears on whether the walk passes, not on what a true walk
+  proves: `Covers` is `∃ v, CoversUnder`, and `checkCovers_covers` takes any
+  valuation whose places and join choices are the arrival's;
+- a walk of any source program whose carry keeps the previous machine, the
+  arrival records (by `arrivalsInto`, the step `arrivalRecords` takes), each
+  activation's witness and one flag, false once a ready strand of a machine
+  fails `checkCovers`. The walk's `node` sees no carry and its `carry` sees
+  only the new machine (`Walk.lean`), so the check is in the carry and the
+  leaf reads the flag. A true walk gives `CoveredRuns` under every
+  `env.unordered`: every execution extends to a path that ends where no
+  strand has a step (`walk_ends`), whose leaf read the flag (`walk_final`);
+- the first case's walk by the kernel, then `FirstCaseFacts`,
+  `FirstCaseArrivalsCovered` and `FirstCaseGuardFactHeld`;
+- the division as judged: the typing stand-ins of `FirstCaseState.lean`,
+  which now read `firstCaseSource` by name, become functions of a source
+  and its parameters, so that the two division variants get their symbolic
+  code by the same rules; then the guarded judgment, one more walk, and the
+  unguarded refusal, one path;
+- the composition, `FirstCaseWhole`.
+
+Before the whole walk, the cover checks along one path are timed, as
+measurement 4 of this record, whose question and criterion are written here
+before it runs.
 
 ## What the facts wait for
 
-| Part | Waits for |
-| --- | --- |
-| The facts at each arrival | a corrected proposition. `Describes` cannot hold of two strands as main defines it: `ActTaken` equates whole stores, and measurement 1 found the root context's binding changed between the child's arrivals and the child's bindings in the root context's arrivals. `arrivalsOf` gives every root the activation's binding, so the state of an atomic statement's object has no place. The library also has no symbolic code of a `Source`, no `StateSetting` and no `derives`: [LEAN-L8.md](../spec-redesign/LEAN-L8.md) and [LEAN-L9.md](../spec-redesign/LEAN-L9.md) say no item covers them |
-| The guarded division, accepted and refused | the same symbolic code and derivation, and the operation table's obligation of `/` read in a state: part L5 judges it with a function from a relation, not with a state of part L8 |
-| That no arrival is left out | a definition of an arrival that does not come from `stepArrivals`, written with the corrected proposition |
+Nothing that is not on main. What is still unknown is the kernel's cost of
+the cover check at each machine, and how the occurrence of
+`/` that OP-17 judges is read from the division variant's state: part L5
+judges an occurrence (`Occurrence`, with `derive` and `hasFact`), and no
+function yet reads one from a state of part L8.
