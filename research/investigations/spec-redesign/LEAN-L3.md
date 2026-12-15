@@ -581,8 +581,10 @@ has `expandArgs` give no list for an unfinished child. It also restates
 `Expands.binding` and `EncodingFaithful` in `TypeProof/Expansion.lean`:
 under the relation #505 merges, a binding with a wrong list still has
 a derivation, so the encoder must expand it. No review has read that
-repair. The four commits are left out of what #505 merges and stay in
-its branch history for #1210. #1050 proves `EncodingFaithful` against
+repair. `2fb9eccad` reverts the repair and `f1de30b2f` the three
+commits of guards, so #505 merges none of the four. They stay in its
+branch history, and #1210 restores them by reverting those two
+commits. #1050 proves `EncodingFaithful` against
 the relation #1210 leaves.
 
 ## Cost of visiting instances
