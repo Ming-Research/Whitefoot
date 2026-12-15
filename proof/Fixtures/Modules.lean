@@ -1066,4 +1066,29 @@ def ownFirst : Program :=
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
 
+/-! ## Probe, reverted next: a bundle's selection of the standard library -/
+
+def probeFile : FileId := ([], "probe.wf")
+def probeX : FileId := (stdDir ++ ["x"], "module.wfm")
+
+def probeProgram : Program :=
+  { host := { dirs := [stdDir, stdDir ++ ["x"]], files := [(stdDir, "modules.wfg"), (stdDir ++ ["x"], "module.wfm")] },
+    stdRoot := stdDir, graphs := [(stdDir, { rows := [{ path := ⟨.pkg, ["x"]⟩, deps := [], site := default }] })],
+    records := [(probeFile, { items := [.decl (mainView [stmt (.ret [.call (callW (stdP ["x", "f"]) ⟨probeFile, 0, 10⟩)])
+                    ⟨probeFile, 0, 10⟩] ⟨probeFile, 0, 20⟩)] }),
+                (probeX, { items := [.decl { kind := .func, name := "f", isPublic := true, site := ⟨probeX, 0, 0⟩ }] })],
+    main := .bundle [probeFile] }
+
+-- (b) The raw bundle selects no standard library module, while its call resolves into `std::x`.
+#guard unitModulesOf (boundUnit probeProgram) == [⟨[], []⟩]
+#guard resolveFn fixtureParams probeProgram ⟨[], []⟩ probeFile (stdP ["x", "f"]) == some (.decl ⟨stdDir, ["x"]⟩ "f")
+-- The typed bundle, whose calls typing filled, selects `std::x`.
+#guard unitModulesOf (boundUnit (probeProgram.typed fixtureParams l3Fixture)) == [⟨[], []⟩, ⟨stdDir, ["x"]⟩]
+
+-- (d) With modules `x` and `x::f` registered, the path `std::x::f` selects `x::f`.
+#guard stdModuleOf { probeProgram with
+  graphs := [(stdDir, { rows := [{ path := ⟨.pkg, ["x"]⟩, deps := [], site := default },
+                                 { path := ⟨.pkg, ["x", "f"]⟩, deps := [], site := default }] })] } ["x", "f"] ==
+  some ["x", "f"]
+
 end Kernel.Modules.Fixtures
