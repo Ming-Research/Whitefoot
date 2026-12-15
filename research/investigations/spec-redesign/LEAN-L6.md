@@ -426,6 +426,21 @@ against the host's production of an outcome:
   `HandlesCountedIn.terminate` proves this step preserves the live objects'
   counts. See [block H](LEAN-L4.md#block-hs-parts) for the comparison with
   an entry returning the same handle.
+- L14's first case, merged after the machine had the host's steps on this
+  branch: `FirstCaseEnds`, `FirstCaseProgress` and the second clause of
+  `GuardedDivisionSafe` concluded status 0 at every final machine, or at
+  the end of every fair execution, for every environment, and an environment
+  may terminate the execution at its first step with status 7. Corrected,
+  as the owner chose: they take `m.endedByHost = false` (`FirstCaseProgress`
+  at every machine of the execution), so each says the execution ends with
+  status 0 or the host terminates it. `Env.unordered`, which other parts'
+  statements read, is unchanged. The walk follows every source under the
+  empty environment, and `reaches_empty` and `path_empty` (`WalkSafe.lean`)
+  show that another environment adds at most the termination as the last
+  step. The other statements of the first case conclude nothing the
+  termination changes and keep their form. The limit is recorded in the
+  three statements' doc comments and in
+  [FIRST-CASE.md](../places-and-progress/FIRST-CASE.md#the-propositions).
 
 ## Readings of the text
 
