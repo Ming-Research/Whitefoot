@@ -194,6 +194,6 @@ nor the draft.
   Completion and progress of the source program are settled since: every
   fair execution of the program derived from its source, under every
   environment, ends with status 0 after the shared state held 1 and then 2
-  (`firstCaseProgress`, commit `11a1cc81b`, `proof` check of fast workflow
-  run 49503418365; [the first case's record](FIRST-CASE.md#evidence-on-2026-12-15)).
+  (`firstCaseProgress`, commit `b21bbbb21`, `proof` check of fast workflow
+  run 49507579401; [the first case's record](FIRST-CASE.md#evidence-on-2026-12-15)).
   Its safety for every execution stays open.
