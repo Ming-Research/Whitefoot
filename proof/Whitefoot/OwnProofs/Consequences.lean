@@ -407,7 +407,7 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   generalize hnr : nodeReleases c a node.evs = r at hcm
   obtain ⟨rels, ends'⟩ := r
   simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
