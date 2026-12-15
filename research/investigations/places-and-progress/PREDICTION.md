@@ -194,8 +194,26 @@ overseer on 12-15 as clarifications that change no behaviour.
   - What it adds: the strand that ended the last handle takes it, before its next step of a construct table row.
   - Example: one release that ends the last handles of two objects leaves both ends of life to that strand, before its next row (`pendingStep`).
 - **WAIT-3, the block-end join comes first.** A block-end join comes before the releases of that block's scope exit. The lowering does the same (`await_point` in `compiler/src/lowering/rewrite/expand/contexts.rs`: "at the block's end, ahead of the releases its block owes").
+  - Example: a bound start whose result has release work, joined at the block's end because no later statement names it.
+
+    ```
+    fn hand_back(cell: Shared<u64>) -> result: Shared<u64> pure waits {
+      return cell;
+    }
+
+    for @once (index in 0_u64..1_u64) {
+      let handle = shared_share::<u64>(shared: &cell);
+      let pending = spawn hand_back(cell: move handle);
+      atomic value = &cell {
+        set value^ = 1_u64;
+      }
+    }
+    ```
+
+    With the join first, `pending` holds the returned handle from the join on, and the scope exit's release of `pending` ends that handle. With the release first, `pending` would hold no value when it is released, a release EXEC-5 does not define, and the handle the join then delivers would have no owner left to end it.
 - **EXEC-8, when the entry's return ends the execution.** It ends the execution when it reaches the return sink, after the joins and releases it owes. In this program `cell`'s release, and O's end of life, come before the end. `exit_now` still ends the execution at its context end event.
 - **Appendix B, the exit code.** A status `exit_status(code)` returns reports `code` as the process's exit code, whether the entry returns it or `exit_now` ends the execution with it.
+  - Example: an entry that ends with `return exit_status(code: 3_u8);` exits with code 3. A started context that holds `exit: ProcessExit` and calls `exit_now(exit: &exit, status: exit_status(code: 3_u8))` before the entry returns also makes the process exit with code 3. Before the sentence, only `exit_status`'s doc string said what code a status reports, and nothing in the draft's prose tied either way of ending to that code.
 
 ## What has no new sentence
 
