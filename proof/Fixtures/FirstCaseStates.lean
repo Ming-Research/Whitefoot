@@ -1,4 +1,5 @@
 import Fixtures.FirstCase
+import Whitefoot.RootPlaces
 
 /-!
 # The first concurrent case's states at its arrivals
@@ -115,13 +116,12 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List String :=
           | [x] => (witnessOver st w x a.place a.store, [])
           | [] => (w, [s!"{here}: no edge of the symbolic code from {w.last.pos}, phase {w.last.phase}"])
           | _ => (w, [s!"{here}: more than one edge from {w.last.pos}, phase {w.last.phase}"])
-      let params := ((firstCaseSource.fn? dst.fn).map fun (f : SourceFn) => f.params).getD []
+      let fn := firstCaseSource.fn? dst.fn
+      let params := (fn.map fun (f : SourceFn) => f.params).getD []
+      let refParams := (fn.map fun (f : SourceFn) => f.refParams).getD []
       let base : String → Option Owned := fun x =>
-        match params.find? (entryVerName · == x) with
-        | some q =>
-          match a.entry.get? (Place.binding act q) with
-          | some (.owned o) => some o
-          | _ => none
+        match entryBaseOf a.entry act params refParams x with
+        | some o => some o
         | none => w.base.lookup x
       let v : SValuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
       let r := checkCovers σ1 st a v fun _ => ""
