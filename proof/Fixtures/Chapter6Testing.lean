@@ -772,8 +772,12 @@ private def expectRunRejection (p : Program) (d : DeclView) (site : Site)
   let reports := (argFaults p d).filter (·.2.rule == "TYPE-8")
   let locations := reports.map fun (stage, r) => (stage, r.site, r.payload)
   unless rejects && locations == [(.semantic, site, expected)] do
+    let actual := match verdict with
+      | .accept => "accepted"
+      | .reject r => s!"rejected by {r.rule} with {reprStr r.payload}"
+      | .input why => s!"input failure {why}"
     throw <| IO.userError
-      s!"expected one TYPE-8 rejection for {reprStr expected}\nverdict: {reprStr verdict}\nreports: {reprStr reports}"
+      s!"expected one TYPE-8 rejection with {reprStr expected}, got {actual}\nreports: {reprStr reports}"
 
 -- `f::<S<Run<u8>>>()` writes `Run<u8>` once, as a type argument: one TYPE-8
 -- report at the call, not one from each walk that reads the call.
