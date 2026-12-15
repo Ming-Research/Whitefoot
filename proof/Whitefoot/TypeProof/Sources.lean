@@ -122,7 +122,7 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
       ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
         j < d.tparams.length + d.cparams ∧ ty = Ty.u64
     else ∃ sig name, sc.l3.prelSig n = some sig ∧
-      (expandParams sc sig.generics)[j]? = some (XParam.c name ty)
+      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics)[j]? = some (XParam.c name ty)
   -- MOD-4 permits an alias of a variant only for a nongeneric enum.
   | some (.variant ..) | some (.module _) | none => False
 

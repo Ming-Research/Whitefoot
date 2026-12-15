@@ -291,8 +291,8 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
                      else .ownedValue }
           | none => none
-      | .target (.decl _ d) _ =>
-        some { mt := .owned (elabTy! cx.sc none d.constTy), root := .constItem, writable := false }
+      | .target (.decl (.decl m n) _) .namedConst =>
+        (namedConstTy cx.sc m n).map fun t => { mt := .owned t, root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -749,7 +749,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
   | some (.prelude n) =>
     match cx.sc.l3.prelSig n with
     | some sig =>
-      let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
+      let psc := preludeScope cx.sc.pr cx.sc.l3 n sig
       let ps := expandParams psc sig.generics
       let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
       if !kindsAgree ps xs then
@@ -974,14 +974,30 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
   | _ => pure ()
   pure out
 
+/-- A destructuring takes its type and const arguments from the place.
+The constructor name fixes only the nominal identity [TYPE-5, OWN-13]. -/
+def destructureOperand (id : DeclId) (site : Site) (actual : MT) : TM (Option Ty) := do
+  match actual with
+  | .owned (.named d ts cs) =>
+    if d = id then return some (.named d ts cs)
+  | .ref (.one (.named d _ _)) =>
+    if d = id then
+      emit .semantic (condRej "TYPE-7" 1 site [actual.text])
+      return none
+  | .owned (.run pg e) =>
+    emit .semantic (condRej "TYPE-7" 2 site [(Ty.run pg e).text])
+    return none
+  | _ => pure ()
+  emit .semantic (condRej "TYPE-5" 4 site [s!"own {id.text}", actual.text])
+  return none
+
 -- spec TYPE-2 ebb5caa725a2283f
-/-- A struct destructuring: its type name names a struct, never an opaque
-one; its binders take their fields' declared types after substitution, with
-owned mode. -/
-def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path) (bare : List TyW)
+/-- The named struct must be transparent. Each binder gets the declared
+field type at the operand's arguments, with owned mode. -/
+def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
-  let _ ← placeTy cx (some i) src false
+  let operand ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
   match lookup cx.sc use with
@@ -1001,11 +1017,12 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let some (ts, cs) ← writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
+        let some pl := operand | return []
+        let some ty ← destructureOperand id src.site pl.mt | return []
         pure (binds.filterMap fun (fld, b) =>
-          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) =>
-            ((b, some i, .block scope), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
+          (fieldOf cx.inv ty fld).map fun (ft, _, _) =>
+            ((b, some i, .block scope), ({ mt := .owned ft } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 
@@ -1075,8 +1092,8 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .letList xs c =>
       let ms ← binderListTy cx pt xs c
       cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt, .block s.scope), { mt }) }
-    | .letDestr q bare binds rest src _ =>
-      let ls ← destrTy cx i s.scope s.site q bare binds rest src
+    | .letDestr q _ binds rest src _ =>
+      let ls ← destrTy cx i s.scope s.site q binds rest src
       cx := { cx with locals := cx.locals ++ ls }
     | .assign target e rootLive => assignTy cx pt target e rootLive
     | .call c =>
