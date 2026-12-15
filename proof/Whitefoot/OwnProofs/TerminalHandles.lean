@@ -94,8 +94,9 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
 /-! ## Roots and work still owed
 
 All frames run at the root origin. A state can hold handles of smaller
-numbers only. Its own handle count can reach zero while its end of life
-or the ensuing release of the entire state is still in the queue. -/
+numbers only, and a named constant holds none (`Code.consts_static`). Its
+own handle count can reach zero while its end of life or the ensuing release
+of the entire state is still in the queue. -/
 
 private def Owed (ps : List Pending) (o : ObjId) : Prop :=
   .endOfLife o none ∈ ps ∨ ∃ w, Pending.release ⟨.state o, []⟩ w ∈ ps
@@ -107,6 +108,7 @@ private def AtRoot (live : ObjId → Prop) (fs : List (Frame P)) (r : Root) (v :
   match r with
   | .binding a _ => a ∈ fs.map Frame.act
   | .state q => live q ∧ Below q.2 v.handleList
+  | .constant _ => Below 0 v.handleList
   | _ => False
 
 private structure Roots (live : ObjId → Prop) (fs : List (Frame P)) (s : Store) : Prop where
@@ -586,7 +588,9 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
       intro x hx
       cases hx
       cases r <;> try exact old
-      exact ⟨old.1, set_at _ old.2 (by simp) hu⟩
+      all_goals first
+        | exact ⟨old.1, set_at _ old.2 (by simp) hu⟩
+        | exact set_at _ old (by simp) hu
 
 private theorem Safe.release {p : Place} {walk : Owned → List ObjId}
     (h : Safe m fs (.release p walk :: ps)) (he : release walk m [] p = .ok (m', more)) :
@@ -688,6 +692,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
       | state q =>
         refine ⟨q, hr.2 o hm, ?_⟩
         exact hr.1.resolve_right (by simp [Owed])
+      | constant _ => exact False.elim (Nat.not_lt_zero _ (hr o hm))
       | _ => exact False.elim hr
   intro o
   change t.outstanding o = 0
@@ -909,7 +914,7 @@ private theorem Safe.no_race (h : Safe m fs ps) : ¬ Race m.trace := by
   simp [Race, races, none]
 
 private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hr : RowsKeepHandles R) (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x)
+    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x)
     (prem : R.premises m) {s : StrandId} {st : Strand P} {f : Frame P}
     (hc : Clean st) (hp : st.pending = []) (hf : st.frames = f :: fs)
     (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs) [])
@@ -943,7 +948,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have cc : Clean ({st with id := [], frames := f :: fs, steps := st.steps + 1} : Strand P) :=
       ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
     simp only [hc.id] at he
-    exact control hy cc hp (stepRealizes_realizable hrz) (by rw [fields.2]; exact hb₂)
+    exact control hy cc hp (stepRealizes_realizable hseq hrz) (by rw [fields.2]; exact hb₂)
       (by rw [fields.1]; exact ha) he
 
 private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m eff) := by
@@ -953,14 +958,21 @@ private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m ef
   · exact Or.inr ⟨hd, he⟩
 
 private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (wf : ReachableWellFormed) (hr : RowsKeepHandles R)
+    (hseq : R.prog.sequential = true) (wf : ReachableWellFormed) (hr : RowsKeepHandles R)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
   obtain ⟨real, proves, path, _, _, consts⟩ := prem
   refine reaches_invariant Inv ?_ ?_ path
   · let st : Strand P := {id := [], frames := [{point := Code.entry R.code, act := ([], 0), origin := []}]}
     have hc : Clean st := ⟨rfl, rfl, rfl, rfl, rfl⟩
     refine Or.inl ⟨st, rfl, hc, rfl, ⟨st, rfl, hc⟩, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
-    all_goals simp [Machine.start, Machine.obj?, st, Unreceived, Below, storeHandles]
+    all_goals try simp only [storeHandles_start]
+    all_goals first
+      | (intro r v hv
+         obtain ⟨x, w, hx, rfl, rfl⟩ := Machine.start_root_mem hv
+         show Below 0 (Held.owned w).handleList
+         intro o ho
+         simp [Held.handleList, Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem hx)] at ho)
+      | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
   · intro x y s pathx inv step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
     have eq : y = commit z eff := by
@@ -990,9 +1002,9 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           have premx : R.premises x := ⟨real, proves, pathx,
-            (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts⟩
+            (ReleaseTrace.of_reaches (R := R) wf hseq real pathx).1, h.no_race, consts⟩
           rw [hp, hf] at h
-          exact row hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
+          exact row hseq hr owners premx hc hp hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
     · simp [hend] at finished
 
 end Terminal
@@ -1001,8 +1013,8 @@ end Terminal
 status carries none. The other parts supply the return and count facts. -/
 theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
     R.TerminalHandles := by
-  intro wf _ _ _ rows _ _ owners m prem trace count ended status o
-  rcases Terminal.reached wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
+  intro hseq wf _ _ _ rows _ _ owners m prem trace count ended status o
+  rcases Terminal.reached hseq wf rows owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
     have unique := (wf C P R.code R.env m path).2.1

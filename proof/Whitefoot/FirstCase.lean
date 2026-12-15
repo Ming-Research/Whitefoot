@@ -391,16 +391,70 @@ def FirstCaseProgress : Prop :=
       (ms n).ended = some (.owned (exitStatusValue 0)) ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
 
+/-- The value of the guard of strand `s`'s begun atomic statement at `m`: its
+test on the state then and on the words it has read, as `atomicStep` takes
+it; `none` where the strand is at no atomic statement or the test is not
+defined. -/
+def guardValue {P : Type} (m : Machine P) (s : StrandId) : Option Bool :=
+  match m.strand? s with
+  | some st =>
+    match st.mode with
+    | .atomic o h seen _ =>
+      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      | .ok (b, _) => some b
+      | .error _ => none
+    | _ => none
+  | none => none
+
+/-- Across every step of the root context `[]` of an execution of `c`, in any
+order of its inputs, a started context `[0]` that waits at its atomic
+statement on `o` keeps its record, and every binding of each of its frames'
+activations keeps its value; where the step writes or consumes the state of
+`o`, the guard of that statement goes from false to true. -/
+def WaitingChildKept {C P : Type} [Code C P] (c : C) : Prop :=
+  ∀ (env : Env) (m m' : Machine P) (o : ObjId),
+    Reaches c env.unordered (Machine.start c) m → AtAtomic m [0] o →
+    stepBy c env.unordered m [] = some m' →
+    m'.strand? [0] = m.strand? [0] ∧
+    (∀ ch, m.strand? [0] = some ch → ∀ f ∈ ch.frames, ∀ name,
+      m'.store.root? (.binding f.act name) = m.store.root? (.binding f.act name)) ∧
+    ((∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.root = .state o) →
+      guardValue m [0] = some false ∧ guardValue m' [0] = some true)
+
+/-- An execution of `c` under `env` reaches such a step: the started context
+`[0]`, with `k` frames, waits at its atomic statement on `o` with its guard
+false, and the root context's step writes the state of `o` and makes the
+guard true. -/
+def WaitingChildMet {C P : Type} [Code C P] (c : C) (env : Env) (k : Nat) : Prop :=
+  ∃ (m m' : Machine P) (o : ObjId),
+    Reaches c env (Machine.start c) m ∧ AtAtomic m [0] o ∧ stepBy c env m [] = some m' ∧
+    (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.root = .state o) ∧
+    guardValue m [0] = some false ∧ guardValue m' [0] = some true ∧
+    ∃ ch, m.strand? [0] = some ch ∧ ch.frames.length = k
+
+/-- `WaitingChildKept` of the first case: its root context's steps keep the
+context it started, waiting at its guard, and its write of the shared state
+makes that guard true. -/
+def FirstCaseWaitingChildKept : Prop := WaitingChildKept firstCaseCode
+
+/-- `WaitingChildMet` of the first case: one execution reaches the root
+context's write while the started context, in its one frame, waits at its
+guard. -/
+def FirstCaseWaitingChildMet : Prop := WaitingChildMet firstCaseCode firstCaseEnv 1
+
 /-- The facts the first case's states owe at each arrival, for a symbolic
 code `sym` of its source with points `SourcePt`, its history read `hist`, its
-join points and their predecessors: every arrival of every execution meets
-the state part L8 derives for its point [STATE-1]. It becomes the closed
-`FirstCaseFacts` once part L8 gives the symbolic code of a `Source` (#762),
-which fixes `sym`, `hist`, `joinOf` and `preds`. -/
+join points and their predecessors, and the binding that holds the reference
+each referent root stands for (`referent`, read by `placesAt`): every arrival
+of every execution, read from its start (`fromStart`), meets the state part
+L8 derives for its point [STATE-1]. It becomes the closed `FirstCaseFacts`
+once part L8 gives the symbolic code of a `Source` (#762), which fixes `sym`,
+`hist`, `joinOf`, `preds` and `referent`. -/
 def FirstCaseFactsWith (σ : StateSetting) {C : Type} [SymCode C SourcePt σ] (sym : C)
     (hist : Array Event → σ.History) (derives : State σ → Obligation → Bool)
-    (joinOf : SourcePt → Option String) (preds : SourcePt → List SourcePt) : Prop :=
+    (joinOf : SourcePt → Option String) (preds : SourcePt → List SourcePt)
+    (referent : String → Option String) : Prop :=
   ∀ env, NoExhaustion env →
-    Describes σ sym firstCaseCode env derives (arrivalsOf σ hist joinOf preds)
+    Describes σ sym firstCaseCode env derives fun ms => arrivalsOf σ hist joinOf preds referent (fromStart ms)
 
 end Kernel

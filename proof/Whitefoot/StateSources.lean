@@ -492,6 +492,14 @@ def atomicEntry (st : State σ) (root ver : String) (ty : σ.Ty) (site : String)
     st.addFact s!"{site} invariant {i}" []
       (s.toValues { name := fun y => if y == binder then some value else none }) .atomic) st
 
+-- spec STATE-3 c439e6559372cdb0
+/-- A root that leaves scope [REF-2]: from then on the state gives it no
+version, and no name reads it. Its versions and values stay nodes, and every
+fact about them stays, since facts name values and not places. -/
+def leave (st : State σ) (root : String) : State σ :=
+  { st with roots := st.roots.filter (·.1 != root), known := st.known.filter (·.1 != root),
+            names := st.names.filter (·.2 != root) }
+
 -- spec STATE-2 639220da223d1438
 /-- A local invariant at its point, once its relation is derived [REL-6]:
 its relation alone, its certificate's steps adding nothing [PRF-1]. -/
@@ -510,10 +518,11 @@ a source of STATE-2: a literal, the read of a place, a row's application, a
 measure's read, a constant's read and a value of its own enter as values;
 a reference's formation, a payload binder's referent, a binding's coming to
 exist, a write of a place and a write through a reference change roots; a
-branch's edge and a selection's arm add their facts; and the entry of an
+branch's edge and a selection's arm add their facts; the entry of an
 atomic statement's block gives the statement's state a root of its own, with
-the invariants its type carries. Each names what it
-makes, so a point's states name the same values every time. -/
+the invariants its type carries; and a root that leaves scope leaves the
+state. Each names what it makes, so a point's states name the same values
+every time. -/
 inductive Act (σ : StateSetting) where
   | lit (name : String) (v : Owned) (ty : σ.Ty)
   | read (name root : String) (path : SPath)
@@ -530,6 +539,7 @@ inductive Act (σ : StateSetting) where
   | arm (s : String) (arms : List ArmPattern) (k : Nat) (site : String)
   | atomic (root ver : String) (ty : σ.Ty) (site : String)
   | binder (x upper : String) (inside : Bool) (site : String)
+  | leave (root : String)
 
 namespace State
 
@@ -563,6 +573,7 @@ def perform (st : State σ) : Act σ → State σ
   | .arm s arms k site => st.arm s arms k site
   | .atomic root ver ty site => st.atomicEntry root ver ty site
   | .binder x upper inside site => st.binderEdge x upper inside site
+  | .leave root => st.leave root
 
 /-- Steps' transfers, in order. -/
 def applyAll (st : State σ) (acts : List (Act σ)) : State σ :=

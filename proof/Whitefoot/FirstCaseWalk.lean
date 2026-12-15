@@ -1,17 +1,23 @@
 import Whitefoot.FirstCase
 import Whitefoot.WalkSafe
 import Whitefoot.RaceByEvents
+import Whitefoot.WaitingChild
 
 /-!
 # The walk of every interleaving of the first concurrent case
 
 The kernel follows every interleaving of `firstCaseCode` from its start under
 the empty environment with every order open (`walk`, `Walk.lean`), by
-`decide +kernel` (`firstCase_walk`), once for the first case's safety and its
-progress.
+`decide +kernel` (`firstCase_walk`), once for the first case's safety, its
+progress and what a step of the root context keeps of the context it
+started.
 
 - At each machine it tests that no strand's next step reads the environment
-  and no strand is stuck (`checked`, `WalkSafe.lean`).
+  and no strand is stuck (`checked`, `WalkSafe.lean`), and that where the
+  started context waits at its atomic statement the root context's step
+  leaves that context's bindings out of its footprint and, where it writes
+  the shared state, makes the guard true from false (`childKeptAt`,
+  `WaitingChild.lean`); `firstCaseNode` is the two.
 - Along each sequence of steps it carries how far the shared object's state
   has got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2
   after that.
@@ -26,7 +32,8 @@ progress.
 `FirstCaseSafety.lean` carries the walk to every environment with
 `walk_safe` and turns it into the first case's safety statements;
 `FirstCaseProgress.lean` carries it with `walk_unordered_envFree`
-(`firstCase_walk_every`) and turns it into the progress. Each proof reads the
+(`firstCase_walk_every`) and turns it into the progress;
+`WaitingChildKept.lean` turns it into `FirstCaseWaitingChildKept`. Each proof reads the
 test where no strand has a step only through a lemma that projects its own
 conjuncts (`firstCaseEndsWell_safety`, `firstCaseEndsWell_progress`), so a
 test added for one leaves the other's proof unchanged.
@@ -63,6 +70,25 @@ def firstCaseEndsWell (p : Nat) (m : Machine SourcePt) : Bool :=
   decide (m.ended = some (.owned (exitStatusValue 0))) && lifeEndsBeforeEnd m.trace.toList &&
     !racesE m.trace.toList && eventsInOrder m.trace.toList firstCaseOrder && decide (p = 2)
 
+/-- The test at each machine: `checked`, and that a step of the root context
+keeps the started context that waits at its guard (`childKeptAt`). -/
+def firstCaseNode (m : Machine SourcePt) : Bool :=
+  checked firstCaseCode m && childKeptAt firstCaseCode m
+
+/-- What the test at each machine gives `walk_safe`. -/
+theorem firstCaseNode_parts : ∀ x, firstCaseNode x = true →
+    envFree firstCaseCode x = true ∧ noneStuck firstCaseCode ({} : Env).unordered x = true := by
+  intro x hx
+  simp only [firstCaseNode, Bool.and_eq_true] at hx
+  exact checked_parts x hx.1
+
+/-- What the test at each machine gives `WaitingChildKept`. -/
+theorem firstCaseNode_kept : ∀ x, firstCaseNode x = true →
+    envFree firstCaseCode x = true ∧ childKeptAt firstCaseCode x = true := by
+  intro x hx
+  simp only [firstCaseNode, Bool.and_eq_true] at hx
+  exact ⟨(checked_parts x hx.1).1, hx.2⟩
+
 /-- The number of steps the walk is given. The longest execution takes 28
 (`research/investigations/places-and-progress/FIRST-CASE.md`). -/
 def firstCaseWalkSteps : Nat := 40
@@ -90,20 +116,20 @@ theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩
 
 /-- Every interleaving of the first case, under the empty environment with
-every order open, passes `checked` at each machine and `firstCaseEndsWell`
-with its phase where no strand has a step, and none takes
+every order open, passes `firstCaseNode` at each machine and
+`firstCaseEndsWell` with its phase where no strand has a step, and none takes
 `firstCaseWalkSteps` steps. -/
 theorem firstCase_walk :
-    walk firstCaseCode ({} : Env).unordered (checked firstCaseCode) firstCasePhase
+    walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
   decide +kernel
 
 /-- The walk is true under every environment with every order open. -/
 theorem firstCase_walk_every (env : Env) :
-    walk firstCaseCode env.unordered (checked firstCaseCode) firstCasePhase
+    walk firstCaseCode env.unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
-  rw [walk_unordered_envFree (c := firstCaseCode) (node := checked firstCaseCode)
-    (env₂ := ({} : Env)) fun x hx => (checked_parts x hx).1]
+  rw [walk_unordered_envFree (c := firstCaseCode) (node := firstCaseNode)
+    (env₂ := ({} : Env)) fun x hx => (firstCaseNode_parts x hx).1]
   exact firstCase_walk
 
 end Kernel

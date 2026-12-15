@@ -76,24 +76,70 @@ Each is a closed `Prop` with a row of part L14 in
 | `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
 `FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
-reading and its join points as parameters. It says that every arrival
-`arrivalsOf` reads from an execution is covered [STATE-1]. Once L8 derives
-the symbolic code of a `Source` (#762), it becomes the closed
-`FirstCaseFacts`, the sixth proposition.
+reading, its join points and the binding each referent root's reference is
+held in as parameters. It says that every arrival `arrivalsOf` reads from an
+execution is covered [STATE-1]. Part L8 now gives the symbolic code of a
+`Source` (`srcCode`, `Whitefoot/StateSourceCode.lean`), and `firstCaseSym`
+(`Whitefoot/FirstCaseState.lean`) is the first case's, its join points
+`firstCaseSym.joinOf`, their predecessors `firstCaseSym.preds`, and its
+referent roots' bindings `referentBinding` (`Whitefoot/StateSource.lean`).
+Its points are `SPt`, which add to the rows' points the points the walk
+passes without a step, so closing `FirstCaseFacts`, the sixth proposition,
+reads each arrival at `SPt.of` its point.
 
-`arrivalsOf` is defined from the machines alone. An arrival is a step that
-brings a strand's running frame to a point with no release left to run on
-the way. It reads the store there and the store at the activation's first
-arrival. The history comes from `hist`, and each root is the activation's
-binding. Each join records the predecessor it was reached from. The runner's
-state monitor takes from `stepArrivals`, the per-step function that
-`arrivalsOf` is built on, which steps are arrivals. It records each
-activation's entry store and the point an arrival came from as it runs,
-because recomputing them over the whole prefix at each of its ten million
-arrivals would be quadratic. A fixture checks that `arrivalsOf` gives the
-same entry store, the same edge at the counted loop's header and the
-activation's binding for each root, against values read by hand from the
-first case's machines.
+`arrivalsOf` is defined from the machines alone, read from the execution's
+start. `Execution` lists the machines newest first, and every statement
+reads them through `fromStart`, the one place the list is reversed. An
+arrival is a step that brings a strand's running frame to a point with no
+release left to run on the way. It reads the store there and the store at
+the activation's first arrival. The history comes from `hist`. Each root
+is placed by `placesAt`: a root that stands for what a reference of the
+activation refers to, a reference parameter's referent or the state an
+atomic statement's handle reaches, is where the binding `referent` names
+for it refers; any other root is the activation's binding of its name.
+Each join records the predecessor it was reached from. The library reads
+the entry stores and the join edges in one pass over the machines,
+`arrivalRecords`, keyed by strand and activation. The runner's state
+monitor (`Runs.lean`) takes from `stepArrivals`, the per-step function
+that `arrivalsOf` is built on, which steps are arrivals, and keeps its own
+entry stores and latest points as it runs, since a fragment's run has
+millions of steps and its machines are not kept; it decides STATE-1 at
+each arrival in the same pass, under any state setting. For the first case
+it takes the strand that stepped from the step itself, places a root that
+stands for what a reference refers to by `placesAt` and `referentBinding`,
+and keeps a version with no cases apart from the values of its own in its
+witness, as `witnessOver` does. Over both schedules it decides every
+arrival the library reads from the execution and reports the failure
+positions the independent walk of `FirstCaseStates.lean` reports on each of
+the fixture's wrong codes. Fixtures check, against values read by hand from the first
+case's machines, that `arrivalsOf` gives the same entry stores and the
+same edges at the counted loop's header, both from the machines in their
+run order and from the list as `Execution` holds it, read through
+`fromStart`; that a root standing for what the atomic statement's binder
+refers to is placed at the object's state, which holds 1 at the started
+context's block entry; and that every other root is its binding.
+
+Item #1213 states the same coverage machine by machine, for any code
+([ReadyArrivals.lean](../../../proof/Whitefoot/ReadyArrivals.lean)). A
+strand of a machine is `Ready` when the execution has not ended and the
+strand has not completed, owes no release or end of life, and is in the
+mode that executes its running frame's row. `CoveredRuns` says that at
+every machine of every execution each ready strand, read as an arrival at
+its frame's point from `arrivalRecords` (`readyArrivals`), is covered by
+the state derived for that point. Three statements, proved in
+[ReadyArrivalsProof.lean](../../../proof/Whitefoot/ReadyArrivalsProof.lean),
+say that this reading leaves no arrival out and adds none:
+`ArrivalReady`, each arrival is a ready strand of the machine it arrives
+in; `ReadySinceArrival`, each ready strand arrived at its frame at some
+step since which its record has not changed, a repeated arrival counting;
+and `ArrivalsCovered`, where `CoveredRuns` holds every arrival `arrivalsOf`
+reads is covered. The second rests on two facts of part L1's machine,
+proved by an instance of the step walk of its own,
+[OwnStep.lean](../../../proof/Whitefoot/ConcurrencyProof/OwnStep.lean):
+a strand's step leaves its record as it was or advances its count of steps
+and keeps it framed (`ownStep`), and the strands of a reached machine have
+distinct ids (`strandIds_nodup`, the first conjunct of the open
+`ReachableWellFormed`).
 
 ## Premises
 
@@ -154,6 +200,8 @@ points listed.
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
+| `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, `Shared<T>` for an object `shared_new::<T>` or `shared_share::<T>` makes, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives nothing and the theory step finds nothing contradictory | OP-17, DER-1 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -163,7 +211,7 @@ points listed.
 | The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
 | Ownership with `spawn` and atomic events | chapter 9 | L4. Its event view `Ev` has neither, and `reached_shape` holds of one strand only. |
 | Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
-| Facts at each point | chapter 11 | L8 (#762) |
+| Facts at each point over every execution | chapter 11 | L8: its states are `firstCaseSym`'s; `FirstCaseFacts` is not proved |
 
 The rows also leave one construct unmodeled. A `break`, `continue`,
 delivery, return or propagation inside an atomic block leaves the block,
@@ -190,9 +238,40 @@ take the same `leavesBlock` and `returnWith` as a return does.
   every interleaving; see `FirstCaseProgress` in the table below). That at
   least one execution of the file is `Fair` is proved
   (`firstCase_fair_exists`), so the statement does not hold for want of a
-  fair execution. Correcting
-  `Fair` to WAIT-2's promise is item #1180's, as
-  [PREDICTION.md](PREDICTION.md#divergences-found) records.
+  fair execution.
+  - Since #1180, `Fair` stays as it was, as weak fairness. The model states
+    the rest of WAIT-2's promise for a begun statement as `StarvationFree`
+    (`Interpreter.lean`), conditional on WAIT-2's premise (`ReachesWaits`).
+    The promise is the two together, and a progress statement that needs it,
+    such as one under contention or a join that waits on a contended
+    statement, takes both as premises.
+    [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
+    proves, on the contention script whose rounds are atomic statements
+    alone, an execution that is `Fair`, meets the premise and is not
+    `StarvationFree` (`contention_fair_not_starvationFree`), and another that
+    is all three (`contention_served_fair_starvationFree`; commit
+    `362ef8710`, `proof` check of fast workflow run 49538933791).
+  - Every statement that names `Fair` needs weak fairness alone, and none
+    takes `StarvationFree`. Three take `Fair` as a premise:
+    `fair_ends_where_bounded` (`FairEnd.lean`), `walk_fair` (`Walk.lean`) and
+    `FirstCaseProgress` (`FirstCase.lean`), each over code whose every path
+    of steps is bounded. Four conclude that an execution is `Fair`:
+    `fair_of_reaches_final` and `fair_firstSteps` (`FairEnd.lean`),
+    `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
+    (`Fixtures/BoundContextSchedules.lean`).
+  - The runtime is trusted, without proof, to keep WAIT-2's progress line,
+    which promises progress only while every strand keeps reaching its
+    completion or a legal wait. `Fair` is required of every execution, so a
+    statement under `Fair` is backed by the runtime's promise only on
+    executions where that premise holds. It holds of every fair execution of
+    the first case (`firstCase_reachesWaits` in
+    [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean)):
+    each ends (`firstCaseProgress`), and `ReachesWaits` counts an execution's
+    end as reached, since no strand steps after it
+    (`reachesWaits_of_ended`, `FairEnd.lean`). The end must count, as the
+    return of the entry leaves the root's strand neither completed nor at a
+    wait (`returned_reachesWaits` and `returned_root_runs` in
+    `Fixtures/Starvation.lean`).
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
   [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
   from the execution, and `Env.unordered` carries that sentence. Both
@@ -271,7 +350,7 @@ This review was written 1 h 42 min after the three items started, at
 | `FirstCaseNoStall`, `FirstCaseEnds` | proved (`firstCaseNoStall`, `firstCaseEnds`, same run and walk) |
 | `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`; first proved on commit `11a1cc81b`, run 49503418365, by a walk of its own tests, then with them folded into #1201's walk): at each machine no strand's next step reads the environment or is stuck (`checked`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end, besides #1201's tests ([below](#the-walk-of-every-interleaving)), the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
 | The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the first case's test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
-| `FirstCaseFactsWith` | open, waits for L8 |
+| `FirstCaseFactsWith` | open; at every arrival of two executions, the one `run` picks (the first schedule) and one through the second schedule, `firstCaseSym`'s state covers the arrival under the witness its edges give, read from the stores (`Fixtures/FirstCaseStates.lean`), with six controls that each break one rule and fail where it matters (commit `182b1eb99`, `proof` check of fast workflow run 49542656621) |
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
 | The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
@@ -379,6 +458,91 @@ with every order open, to 40 steps.
   kernel's time. With the progress tests folded into the walk, the whole
   fast `proof` job took 211 s (commit `b21bbbb21`, run 49507579401); the
   same caveat holds.
+
+### The waiting context across the root context's steps (#1197)
+
+Item #1197 proves two frame statements of part L12 for every program, then
+uses them on the first case and checks the same use on a second program.
+
+- **The general lemmas.** `FrameRecords` and `FrameWrites`
+  (`ConcurrencyLemmas.lean`) are proved by `frameRecords` and `frameWrites`
+  in [FrameStep.lean](../../../proof/Whitefoot/ConcurrencyProof/FrameStep.lean).
+  A step of one strand changes no other strand's record but those it starts,
+  no object's record but those its events name, and what a place holds only
+  under a place one of its events writes or consumes, or in a binding of an
+  activation it begins or ends. Both rest on one walk over every kind of step,
+  [StepWalk.lean](../../../proof/Whitefoot/ConcurrencyProof/StepWalk.lean),
+  which `MemberRestrict.lean` now shares for its own facts and for
+  `StepsAppendToTheTrace`. The relation it carries holds of every reachable
+  machine through an invariant (`FrameStep.Inv`): every binding that holds a
+  value belongs to an existing activation, and every activation, strand and
+  frame lies in an origin its parent's count of starts covers, so an
+  activation a call, a start or a member begins is new.
+- **The first case.** `FirstCaseWaitingChildKept`
+  ([WaitingChildKept.lean](../../../proof/Whitefoot/WaitingChildKept.lean)):
+  across every step of the root context while the started context waits at
+  its atomic statement, that context's record is unchanged (`frameRecords`),
+  every binding of its frames' activations keeps its value (`frameWrites`,
+  through `inFootprintB_iff` and the walk's test `bindingsApart`), and a step
+  that writes the shared state makes the guard true from false. The walk of
+  every interleaving runs that test at each machine (`childKeptAt`, folded
+  into `firstCaseNode`, so the kernel still follows the interleavings once).
+  `FirstCaseWaitingChildMet` shows the situation is reached: the first
+  schedule, the child's step that begins its statement, then steps of the
+  root context reach its write of the state while the guard is false, and
+  the write makes it true.
+- **Controls** ([Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean)).
+  On the step the met schedule reaches, the walk's test of one step
+  (`childKeptStep`) passes, and fails on the same step with one more event
+  that writes a binding of the waiting context's activation, and on the same
+  step with the state unchanged, where the guard stays false.
+
+#### The relay program: question and criterion, written before measuring
+
+The second program is
+[share-pos-guard-progress-through-relay.wf](../../../tests/conformance/cases/share-pos-guard-progress-through-relay.wf),
+which #1175's research chose: the started context waits in `consume` above
+`relay`'s frame and holds handles of two objects, while the root context
+writes `cell`'s state from inside `run`.
+
+- **Question.** Can the kernel walk every interleaving of the relay program,
+  testing `childKeptAt` at each machine, within the cost a proof build can
+  carry on every run?
+- **Comparison.** A temporary probe first counts natively the machines that
+  walk passes and its longest execution. Where the count is at most 20 000
+  machines, the probe times the kernel's check of the walk (`decide
+  +kernel`) by elaborating the theorem and reading the clock around it, as
+  #1175's measurement 2 did; above that it skips the kernel, so that the
+  fast `proof` job stays within its time limit. One run of the fast `proof`
+  check reports the numbers; the probe is removed after it.
+- **Criterion.** The kernel walk is taken if its check takes at most 60 s.
+  Otherwise, or if the probe skips it, the evidence for the relay is the
+  native walk, a fixture `#guard`, of class run.
+
+#### The relay program: what the probe gave
+
+- **Numbers.** The probe ran once (commit `d58b2aba7`, `proof` check of
+  fast workflow run 49520282694, then removed): the walk passes 104 628
+  machines, 40 times the first case's 2595, and its longest execution takes
+  45 steps. The native count and walk took 1161 ms together, and the walk is
+  true. The count is past 20 000, so the probe did not run the kernel.
+- **Decision.** By the criterion, the relay's evidence for
+  `RelayWaitingChildKept` is the native walk, class run: `#guard relayWalkB`
+  in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
+  `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
+  the native evaluation is the one step the kernel does not check, and the
+  statement stays open in `theorems.txt`.
+- **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
+  kernel): six steps of the root context, three of the started context and
+  two of the root context reach the root context's write of `cell`'s state,
+  with the started context in `consume` above `relay` and its guard false;
+  the write makes it true. The fixture also checks that the started context's
+  running activation holds handles of both objects there, and the two
+  controls fail on the relay's step as on the first case's.
+- **The first case's walk.** With `childKeptAt` folded in, the whole fast
+  `proof` job took 218 s (commit `93af4ecad`, run 49518756996), against
+  211 s before (commit `b21bbbb21`); the caveat about restored builds above
+  holds, so this bounds the added test only loosely.
 
 ## What other items use of this work
 

@@ -38,7 +38,7 @@ structure Subscript where
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type; `window` says whether the row gives both `len`
+storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
 and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
 whose state is a root of its own [OWN-15]; `primitive` says whether a place of
 the type has no place under it [TYPE-1]; `releaseAction` says whether the
@@ -82,13 +82,42 @@ def Layout.head : Nat := 2
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
 
+/-- The `len` a storage value stores, its part 0 [WIN-1]. -/
+def storedLen : Owned → Option Nat
+  | .agg _ _ (.full (.int _ _ n) _) => some n.toNat
+  | _ => none
+
+namespace L3
+
+/-- Logical element offsets of segment i [OP-13]. A zero length still
+occupies one position in the list. -/
+def extent : List Nat → Nat → Option (Nat × Nat)
+  | [], _ => none
+  | n :: _, 0 => some (0, n)
+  | n :: ns, i + 1 => (extent ns i).map fun (a, b) => (n + a, n + b)
+
+/-- OP-13 fixes boundaries independently of the elements. Hide the slot
+part before reading lengths, so an edit below it cannot change the
+reader's input. A value without that part already exposes no slots. -/
+def segmentMetadata (v : Owned) : Owned :=
+  (v.setAt [Layout.slots] none).getD v
+
+/-- Read the boundaries only when they account for the whole element run. -/
+def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :
+    Option (Nat × Nat) := do
+  let ns ← lengths (segmentMetadata v)
+  let total ← storedLen v
+  if ns.sum == total then extent ns i else none
+
+end L3
+
 variable {Ty : Type}
 
 -- spec OWN-15 658d358f0d396390
 -- spec OWN-15 30bfaafc3b80d927
 /-- The types the steps below a place of type `t` select, one step down: a
-struct's fields, every variant's payload fields, and a storage shape's element
-type. A handle's type selects none: the step to the object's state reaches a
+struct's fields, every variant's payload fields, a storage shape's element
+type or a map's entry type. A handle's type selects none: the step to the object's state reaches a
 root of its own [EXEC-2], so no handle owns the value its object holds. A
 reference variable holds no storage, so no type here is a reference's. The
 owned parts of a type are it and, at any depth, these. -/

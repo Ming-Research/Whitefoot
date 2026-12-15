@@ -201,7 +201,7 @@ instance check, on the program whose typing-given view fields chapter 6
 fills. -/
 def runProbe (p : Program) : Verdict :=
   check fixtureParams (selectFor p) (Kernel.chapter6Judgments fixtureParams l3Fixture)
-    (Kernel.chapter6InstanceCheck fixtureParams l3Fixture) fixtureSupplied (p.typed fixtureParams l3Fixture)
+    (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied (p.typed fixtureParams l3Fixture)
 
 inductive ProbeKind where
   | accept

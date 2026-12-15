@@ -117,8 +117,8 @@ and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
 may have written the state since then, and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3]; every
-other act changes nothing, and each value it makes has a content, the
-step's row being defined there. -/
+other act, a root's leaving scope among them, changes nothing, and each value
+it makes has a content, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w _ =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
@@ -273,7 +273,9 @@ step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
 `ExitDerivedGivesReturn` the postconditions at each return from a function
 whose body the program gives, from the callee's exit arrival that
 `StepStaysCovered` covers, carried from the callee's entry and exit stores
-to the caller's. -/
+to the caller's. `arrivals` receives the execution's machines as `Execution`
+lists them, newest first, and reads them from its start through `fromStart`
+(`Arrivals.lean`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=

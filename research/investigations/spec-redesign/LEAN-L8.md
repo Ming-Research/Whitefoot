@@ -2,13 +2,15 @@
 
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
-`proof/Whitefoot/coverage.txt` gives to this part. The part is seven files
+`proof/Whitefoot/coverage.txt` gives to this part. The part is ten files
 of the library `Whitefoot`: `StateSetting.lean`, `State.lean`,
-`StateSources.lean`, `StateJoin.lean`, `StateCall.lean`, `StateCode.lean` and
-`StateStatements.lean`. Its fixtures are `proof/Fixtures/States.lean`,
-`SourceStates.lean` and `IntervalTheory.lean`, and `proof/Runs.lean` decides
-STATE-1 during the runs of the fragment's cases on part L2's construct-table
-rows. This note records how
+`StateSources.lean`, `StateJoin.lean`, `StateCall.lean`, `StateCode.lean`,
+`StateStatements.lean`, and the symbolic code of a source,
+`StateSource.lean`, `StateSourceEdges.lean` and `StateSourceCode.lean`. Its
+fixtures are `proof/Fixtures/States.lean`, `SourceStates.lean`,
+`FirstCaseStates.lean` and `IntervalTheory.lean`, and `proof/Runs.lean`
+decides STATE-1 during the runs of the fragment's cases on part L2's
+construct-table rows. This note records how
 the part meets the other parts, the readings it makes where the text leaves
 a choice, and what its checks cover. It serves the item that proves the
 part's statements and the parts that fill its setting. It is a design
@@ -81,14 +83,15 @@ the theory step's suprema (`theorySup`).
   machine: every arrival of every execution is a `SymRun`. No statement of
   L8 takes it, and `StateLaws` has no field for it. The construct table's
   parts give only its steps: each machine row taken from an arrival is its
-  symbolic step's acts. L2 gives the rows but no `SymCode` over its
-  `Source`. Until a part gives one, `Fixtures/SourceStates.lean` stands in
-  for it in the runs: a `SymCode` over L2's `Source` whose edges are those
-  `sourceRowWith` takes, with the provisional rows of `Provisional.lean` for
-  L5's. The part that gives the library's symbolic code over L2's `Source`,
-  with L5's operation rows, and proves its steps faithful to the rows (the
-  construct table's half of `Describes`) replaces it; no item covers that
-  part yet.
+  symbolic step's acts. L8 gives the `SymCode` of L2's `Source`
+  (`srcCode`, `StateSourceCode.lean`): its edges are those `sourceRowWith`
+  takes (`symEdgesOf`, `StateSourceEdges.lean`), and what typing, the
+  declarations and the relations give it comes in as `SourceStateParams`
+  (`StateSource.lean`). The fragment's runs instantiate it from the
+  fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
+  stand-ins read from its tree (`FirstCaseState.lean`). No statement proves
+  its steps faithful to the rows (the construct table's half of
+  `Describes`).
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -188,6 +191,27 @@ state, is where the obligations are derived: the exit's state names no
 result binder, and a parameter the body set reads its new version there,
 while a postcondition reads it at entry (the probe `ExitView`).
 
+`ReadyArrivals.lean` states STATE-1's coverage machine by machine, for any
+code. A strand is `Ready` at a machine when the execution has not ended and
+the strand has not completed, owes no release or end of life, and is in the
+mode that executes its running frame's row; `readyOf` lists those strands
+and lists exactly them where the strands' ids are distinct (`readyOf_iff`).
+`readyArrivals` reads each ready strand of each machine of an execution as
+an arrival at its frame's point, and `CoveredRuns` says that the state
+derived for that point covers each, a point with no state covering none.
+It and `arrivalsOf` read an execution's machines from its start through
+`fromStart`, `Execution` listing them newest first, take each activation's
+entry store and the edges its joins took from one pass over the machines,
+`arrivalRecords`, keyed by strand and activation, and place a root that
+stands for what a reference refers to where that reference points
+(`placesAt`). `ReadyArrivalsProof.lean` proves three closed statements,
+listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
+machine; `ReadySinceArrival`, each ready strand arrived at its frame at
+some step and its record has not changed since, a repeated arrival
+counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
+`arrivalsOf` reads is covered. The statements import no proof file, so a
+statement that reads them needs none of part L12's proofs.
+
 ## What the checks cover
 
 ### The probes
@@ -205,26 +229,85 @@ neither), and a routed postcondition's state at an exit (`exitState`: the
 returned value on its route, each binder at its payload field, and a state
 reading the binders from swapped fields not describing the frame).
 
+### The symbolic code of a source
+
+`srcCode` gives a source, read from its derivation tree (`readSource`), a
+`SymCode` whose points are the rows' points (`SourcePt`), with the points
+the walk passes without a step, and whose edges are those `sourceRowWith`
+takes, production by production, each edge's acts in the order the row
+makes its steps:
+- `let` of a value, of a declared call's result, of an object `shared_new`
+  creates or `shared_share` shares (a value of its own), and of a starting
+  call, whose arguments the start evaluates and whose result its join point
+  (phase 5) binds as a value of its own;
+- `set` of a binding, of an element and through a reference whose referent
+  root the code knows: a reference parameter's `x^`, or an atomic
+  statement's state;
+- an expression statement, a conditional, an ordinary loop, `break`,
+  `continue` and an invariant statement;
+- a return of any expression whose activation goes on to phase 4, with the
+  consumption of each value it releases;
+- a counted loop: the preheader enters the header (phase 2) with the
+  captures and the binder declared; the header's two edges carry the
+  binder's facts (`Act.binder`); the update (phase 3), a next-header input,
+  writes the binder the `+` row's result, so `Counted.next` is the binder's
+  own root;
+- an atomic statement: the edge into its block reads the handle, gives the
+  state a root of its own (`Act.atomic`), forms the binding's reference to
+  it and adds the guard's fact; a `set` through the binding writes through
+  the reference; the block's end (phase 7) ends the state's scope.
+
+A call of a declared function, a function of the source or one the rows
+carry out as an operation, such as `std::process::exit_status`, is a call
+[CALL-6]: its arguments' acts, then its continuation, its result a value of
+its own. `Act.row` is used only for the operation table's rows. A match, a
+value initializer, a delivery, a propagation, a result list, a
+destructuring, a field place, a construction with fields, a whole-statement
+starting call, a return that joins started contexts (phase 9) and an atomic
+statement whose guard calls a declared function have no edge.
+
+After an edge's other acts, each root that leaves scope on it leaves the
+state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has
+no version in the state from then on": each binding in scope at the edge's
+source and not at its target (`leavingRoots`), and an atomic statement's
+state on the edge that ends its block, which SHARE-2 says leaves scope there.
+A return leaves nothing: the exit's state keeps the parameters. Without the
+scope end, a state after an atomic statement would keep the object's state
+with the content the statement wrote, which another strand may since have
+written (`Fixtures/FirstCaseStates.lean`, the first control).
+
+Each edge also says how an arrival over it sets the valuation (`Arrive`):
+the join input it is, the header it passes, the call's result, and each
+other value of its own and version with no cases it makes with the root
+whose place then holds it (`owns`): an object's handle, a starting call's
+result, an atomic statement's state, a header's versions and a counted
+binder. A root that stands for what a reference refers to is named
+`x^` after the binding `x` that holds the reference, so `referentBinding`
+gives `arrivalsOf` the `referent` that `placesAt` reads.
+
 ### The runs of the fragment over L2's rows
 
-`SourceStates.lean` gives each case's source, read from its derivation tree
-(`readSource`), a `SymCode` whose points are the rows' points (`SourcePt`)
-and whose edges are those `sourceRowWith` takes, production by production,
-each edge's acts in the order the row makes its steps. Its setting extends
-L7's `fragmentSetting` (`FragmentRelations.lean`) to a `StateSetting`.
+`SourceStates.lean` instantiates `srcCode` for each case's source: typing by
+`FnInfo`'s binding types and `exprTy`, the declared functions the source's
+functions of one result and `exit_status`, and the relations by
+`fnRelations`. Its setting extends L7's `fragmentSetting`
+(`FragmentRelations.lean`) to a `StateSetting`.
 `Runs.lean` runs every run and accept case of `proof/fragment-cases.txt` on
 the rows, whatever relations it writes, and decides STATE-1 at every arrival.
 The valuation is a witness the run gives: each parameter's value at its
 activation's entry for its entry version, each call's returned value and
 each header version's content in the current iteration for the values of
-their own, and the input each join last took. STATE-1 says some valuation
+their own, the content of each other version with no cases an edge it took
+made (`base`, which the first case's object state needs), and the input
+each join last took. A root that stands for what a reference refers to is
+placed where the reference points (`placesAt`), and the monitor reads the
+state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
 decided at that point, under the same witness, is decided by that decision.
 An arrival over a pair of points the symbolic code has no edge for fails the
-case, so a construct the rows execute and `SourceStates.lean` does not give
-(its module doc lists them: a counted loop, a match, a value initializer and
-others no case of the fragment uses) would show as a failure. The stage
+case, so a construct the rows execute and the symbolic code does not give
+(listed above) would show as a failure. The stage
 prints how many cases the monitor ran beside the run and accept cases run,
 and fails where they differ.
 
@@ -266,6 +349,15 @@ The facts it evaluated, by STATE-2's row:
 These are the counts the old fragment's monitor gave on the same cases, but
 for one arrival more, from the five `form7-*` cases main added to the list.
 
+`Runs.lean` records the monitor's totals over the fragment's cases (cases,
+arrivals, repeats, contents and facts by kind) as `fragmentMonitorTotals`,
+read off the monitor before it was made generic (run 49612885503, then run
+49614389568 passing with them), and requires them after it (run
+49614395299); it also requires that the arrivals the monitor decides equal
+the arrivals the machine reports in the same run. It then runs the monitor
+over the first case's two schedules and over wrong codes of its states, and
+compares it with the independent walk of `FirstCaseStates.lean`.
+
 Why each zero is zero:
 - **Write through a reference, a reference's formation.** The fragment has
   no references.
@@ -281,7 +373,15 @@ Why each zero is zero:
 Of these, the probes of `States.lean` exercise a reference's formation and a
 write through a reference (S2 and the call whose effect row writes a path).
 No check exercises a read of a measure, a selection's arm, a read of a
-constant, a payload binder's referent or a counted binder's edge.
+constant or a payload binder's referent. The first case's states
+(`FirstCaseStates.lean`) exercise a counted binder's edges, an atomic
+statement's state and a write through its binding, an object's creation and
+share, a starting call and its join, a declared call's result, and a root's
+scope end; its guards first held in the `proof` check of fast workflow run
+49542656621 (commit `182b1eb99`). There the kernel also evaluates a state of
+the started context's code (`decide +kernel`): its elaboration and kernel
+check took 366 ms (a probe on commit `7d9cc50ca`, fast workflow run
+49545409170, removed by the commit after it).
 
 ### A fault the runs catch
 

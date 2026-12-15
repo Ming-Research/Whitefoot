@@ -39,7 +39,7 @@ def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
 /-- An entry's composition, when the program's bound unit forms. -/
 def composesOf (p : Program) (e : EntryDecl) : Option (Option Rejection) :=
   match boundUnit p with
-  | .ok u => some (composes fixtureParams (selectFor p) [] (fun _ _ => []) fixtureSupplied p u e)
+  | .ok u => some (composes fixtureParams (selectFor p) [] (perFunction (fun _ _ => [])) fixtureSupplied p u e)
   | _ => none
 
 /-! ## Pair 1: another module's implementation record -/

@@ -5,13 +5,18 @@ import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.BoundContextSchedules
+import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
+import Fixtures.FirstCaseStates
+import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
 import Fixtures.FirstCaseDivision
+import Fixtures.OverlapCase
+import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.IntervalTheory
@@ -44,6 +49,7 @@ import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.Chapter6
 import Fixtures.Chapter6Testing
+import Fixtures.TypeInterface
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
@@ -53,6 +59,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.LoweringWalks
+import Fixtures.OwnershipStrands
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
