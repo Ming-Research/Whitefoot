@@ -129,6 +129,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
+import Whitefoot.RootPlaces
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
@@ -235,6 +236,7 @@ import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
