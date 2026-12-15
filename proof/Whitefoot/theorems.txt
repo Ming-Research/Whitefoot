@@ -21,6 +21,7 @@ AllocationTotal L1 proved allocationTotal
 ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
+StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -370,7 +371,7 @@ NonCompletingIteration L12 open
 # #1118 ConcurrencyProof/MemberPlaceFrame.lean
 MemberPlaceFrame L12 open
 # #1119 ConcurrencyProof/MemberLineage.lean
-MemberLineage L12 open
+MemberLineage L12 proved memberLineage
 # #1120 ConcurrencyProof/MemberPlaceSources.lean
 MemberPlaceSources L12 open
 # #1121 ConcurrencyProof/MemberOrdinaryPlaces.lean
@@ -379,7 +380,11 @@ MemberOrdinaryPlaces L12 open
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
 MemberPlacesStable L12 open
-# #1033 ConcurrencyProof/MemberTransfer.lean
+# ConcurrencyProof/MemberRows.lean
+MemberRowTransfers L12 open
+# ConcurrencyProof/MemberPending.lean
+MemberPendingTransfers L12 open
+# #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
 # #1127 ConcurrencyProof/JoinLaunch.lean
 MemberJoinLaunch L12 open
@@ -476,3 +481,17 @@ FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
 ResultFactsSound L5 proved resultFactsSound
+
+# #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
+FirstCaseParses L14 proved firstCaseParses
+FirstCaseAccepted L14 proved firstCaseAccepted
+FirstCaseReachable L14 proved firstCaseReachable
+FirstCaseSafe L14 proved firstCaseSafe
+FirstCaseNoStall L14 proved firstCaseNoStall
+FirstCaseEnds L14 proved firstCaseEnds
+FirstCaseProgress L14 proved firstCaseProgress
+
+# #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
+UnguardedDivisionStuck L14 proved unguardedDivisionStuck
+GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
+GuardedDivisionSafe L14 proved guardedDivisionSafe

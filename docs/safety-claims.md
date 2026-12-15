@@ -150,7 +150,7 @@ Parts marked "Not counted" are other projects, the machine's own, or a program's
 
 ## Reproducing
 
-Prerequisites are those of the README's *Try it*: Rust stable, clang, `make`, `perl` and `python3`. From a clone:
+Prerequisites are those of the README's *Try it*: rustup with the [pinned Rust nightly](../rust-toolchain.toml), clang, `make`, `perl` and `python3`. From a clone:
 
 ```sh
 # once: fetch the locked dependencies, since the run below is offline

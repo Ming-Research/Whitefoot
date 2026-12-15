@@ -41,7 +41,7 @@ Rejection: none.
 An operation's classification is fixed by its row of the operation table [OP-17] and the obligations attached to it, never by a call site.
 Rejection: none.
 
-[EFF-4] An execution ends by its own source only at the return of its entry [PROG-3] or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
+[EFF-4] An execution ends by its own source only when the return of its entry [PROG-3] ends it as [EXEC-8] states or at a context's end event [HOST-2], and neither is taken because a proof or a check failed: accepted source has no writer-reachable abort, exception, unwinding edge or runtime proof fallback.
 Rejection: none.
 
 [META-2] No rule's meaning depends on the context around what it judges, and no rule supplies a default.
@@ -64,7 +64,7 @@ The value of a reference variable is a path [REF-1], and in one execution a refe
 A handle is a value that names one object: a shared object, whose root is its state; a frozen object, whose root is its value; or a one-word cell.
 The creation of an object is a step of its own: it makes an object distinct from every object that exists, moves the value it receives into the object's root, and gives one handle to the object; a share gives a further handle to the object its argument names.
 A handle ends when it is consumed, by a close or by its release [EXEC-6]. An atomic statement on an object counts as one handle of it from the step that begins the statement until the step that completes it, and its completion ends that handle. The handles of one object end in one total order, an input of the execution [EXEC-7].
-The end of the last handle of an object is followed by the object's end of life, a step of its own: when that last end is a close of a shared object, the close receives the state, which then belongs to its caller; otherwise the object's state or value is released once [EXEC-6].
+The end of the last handle of an object is followed by the object's end of life, a step of its own, which the strand whose step ended that last handle takes before its next step of a construct table row: when that last end is a close of a shared object, the close receives the state, which then belongs to its caller; otherwise the object's state or value is released once [EXEC-6].
 The admitted accesses govern the steps of construct table rows only; the creation and the end of life of an object are steps of this rule.
 Rejection: none.
 
@@ -81,6 +81,7 @@ Rejection: none.
 [WAIT-2] A strand is a sequence of steps that executes one step at a time, in the order its constructs define: each context is a strand, the entry [PROG-3] executing in the root context and each start [WAIT-3] beginning one further context, which executes the started call; and each member of a run of statements, or of the iterations of a counted loop, that an implementation overlaps under [PAR-1, PAR-2] is a strand, the members starting together after the step before the run and joined before the step after it.
 A call that does not start a context executes in its caller's strand, in order, and the steps of different strands interleave.
 A strand waits legally at a host call until the host has produced its outcome [HOST-2], at an atomic statement until the statement takes effect [SHARE-3], and at a join until the strand it joins has completed.
+A strand reaches a legal wait at each waiting host call, atomic statement and join it begins, also where that wait ends at once.
 An overlapped member accesses, for each cell it accumulates [PAR-4], a copy of its own, a binding new to that member: for an operation accumulation the copy starts at the row's accumulation identity [OP-17] and the join combines the members' copies into the cell in member order; for a mark the copy records whether the member marked the cell, starting unmarked, and the join writes the mark to each cell some member marked and to no other.
 While every strand, from every point of its execution, reaches in finitely many steps its completion or a legal wait, each strand that does not wait, or waits for a host outcome that has been produced or for a strand that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its object's state and in the one-word cells it reads [SHARE-3] at every point from some point on, eventually takes effect.
 No overlapped strand contains a waiting call [PAR-1, PAR-2], so an overlapped strand never waits for the host.
@@ -96,13 +97,14 @@ Where a program's releases are and on which edges they execute is [STOR-3] and [
 Rejection: none.
 
 [EXEC-7] The inputs of an execution are exactly: the outcome the host produces for each host call [HOST-2]; which of several outstanding host operations has its outcome produced first, and how the host effects of different strands interleave; the one total order of shared effects [SHARE-3]; the order in which the handles of each object end [EXEC-2]; which of several ends of the execution executes first [EXEC-8]; and each value a row of the operation table or a declaration of appendix A or B states to be an input of the execution.
+Each order among these inputs is the order in which an execution's effects of that kind take place, read from that execution: a list that no execution of the program, with the other inputs, takes those effects in is the order of no execution, and no strand waits for its place in such a list, a strand waiting only as [WAIT-2] states.
 The interleaving of steps that are neither host effects nor shared effects is not an input, and where a strand executes, and whether two strands execute at the same time, are not observable.
 The observable behavior of an execution is its external history of host execution events [HOST-2] and the way it ends [EXEC-8].
 Of a program no execution of which has a race [EXEC-4] or a stuck strand [EXEC-8], two executions that receive the same inputs in the same order and meet no resource exhaustion [SCOPE-3] have the same observable behavior and execute every context alike: the steps of each context in one are a prefix of its steps in the other, and the same where the context completed in both.
 Rejection: none.
 
 [EXEC-8] A strand that has not completed and takes no further step is in exactly one of four stops: it waits legally [WAIT-2]; it has met resource exhaustion [SCOPE-3]; its execution has ended; or it is stuck, which is every other case, its next step not being defined [EXEC-5].
-An execution ends at the return of its entry [PROG-3], at a context's end event or at the host's termination of it [HOST-2], with the status the end carries, which the build reports as it reports a status the entry returns: no strand takes a step after it, so no join, release or other scope exit executes, every host operation whose outcome was produced keeps the effect it took, and an outstanding host operation has taken effect wholly, in part or not at all. When several contexts end the execution, the first end to execute ends it.
+An execution ends when its entry's return reaches the function's return sink, after the joins and releases that return owes [PROG-3, GRAM-13, WAIT-3], at a context's end event or at the host's termination of it [HOST-2], with the status the end carries, which the build reports as it reports a status the entry returns: no strand takes a step after it, so no join, release or other scope exit executes, every host operation whose outcome was produced keeps the effect it took, and an outstanding host operation has taken effect wholly, in part or not at all. When several contexts end the execution, the first end to execute ends it.
 An execution in which every strand that has not completed waits for an atomic statement whose guard is false or for another strand, and no host operation is outstanding, takes no further step and does not complete; an implementation may stop it with a report, which is not a program outcome [SCOPE-3].
 Rejection: none.
 
@@ -1927,6 +1929,7 @@ Rejection: none.
 - A write through a reference whose value is several paths [REF-1] gives each target's root such a new version under the condition that selects that target, and its old version under the others.
 - A write removes no fact: a fact about a value of an old version stays a fact about that value, and the one derivation opens a version's cases where a problem reaches a read of it [DER-1].
 - A constant's root [CONST-2] holds at every point the one version its declaration gives.
+- At each arrival at an atomic statement [SHARE-2], the state of its object is a root of its own, as a reference parameter's referent is at a function's entry [STATE-6], known along no path: a fact from before the statement, about an earlier statement on that object among them, stays a fact about the values it names and none about this version, which the guard and the block's entry read.
 - The referent of a payload binder that a selection binds through a reference [OWN-13] is the read of the scrutinee's version along the scrutinee's path followed by the arm's payload step.
 Rejection: none.
 
@@ -1943,6 +1946,7 @@ Rejection: none.
 | an application of an operation table row | the step that applies it | the row's result facts at its operands [OP-17] |
 | a branch's condition [GRAM-6] | each edge the branch takes | on the edge its condition's value selects as true, the relation that value states, and on the other edge that relation's negation: the result of a comparison row states its comparison, of a domain query row its domain atom [REL-1], and of a truth row that row's combination of the relations its operands state, and any other value states the variant atom that it holds the true variant |
 | a selection's arm | the edge that enters the arm | its scrutinee's value holds the arm's variant or equals the arm's literal; for an arm that names neither, it holds no variant and equals no literal that an earlier arm names |
+| an atomic statement [SHARE-2] | the entry of its block | the relation its guard's value states, as a branch's condition states it on its true edge, and each invariant the type of its object's state carries [INV-2], over the version [STATE-3] gives that state there |
 | a function's entry | the body's entry | each requirement of the function [REL-3], the type invariants its parameters carry among them [INV-2], in the order REL-3's rows give |
 | a reference's formation | the step that forms it | the length of the reference it forms is the extent its formation captures [REF-4] |
 | a read of a constant | the read | the value lies between the least and the greatest integer that the constant's declaration gives at the positions the read may select [CONST-2] |
@@ -2098,7 +2102,7 @@ Rejection: none.
 A starting call is a call whose construct-table row starts a strand in its control column [GRAM-13]. It stands as a whole statement or as the whole right-hand side of a binding statement; its callee may wait [WAIT-1]; every parameter of its callee is a value parameter; and, as a whole statement, its callee's result type has the drop property [TYPE-12].
 Executing it evaluates its arguments in the starting strand, moving or copying each into the call, starts a strand that executes the call, and continues the starting strand with the next statement.
 The started strand's accesses are the storage its arguments moved or copied into it and, for a binding statement, the binding, so no member of the starting strand overlaps it, and its host effects follow [HOST-1].
-The starting strand joins the started one, a wait [WAIT-2] that completes when the started strand has completed: for a whole statement, when the activation that executed the call leaves by any edge, the started strand having released the call's result; for a binding statement, at the beginning of the first later statement of the binding statement's block that names the binding or contains an edge leaving that block, and otherwise at that block's end, the binding holding the call's result from the join on.
+The starting strand joins the started one, a wait [WAIT-2] that completes when the started strand has completed: for a whole statement, when the activation that executed the call leaves by any edge, the started strand having released the call's result; for a binding statement, at the beginning of the first later statement of the binding statement's block that names the binding or contains an edge leaving that block, and otherwise at that block's end, before the releases of that block's scope exit [STOR-3], the binding holding the call's result from the join on.
 An execution that ends [EXEC-8] before the started strand completes leaves the join uncompleted, and that end is no abort [EFF-4].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [WAIT-3] at the call, payload the failed condition and its repair.

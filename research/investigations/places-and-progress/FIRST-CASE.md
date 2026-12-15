@@ -1,0 +1,391 @@
+# The first concurrent case in Lean
+
+[Overview](DESIGN.md) · [Proof plan](PROOF.md) · [Schedules](SCHEDULES.md) · [Prediction](PREDICTION.md)
+
+This record belongs to item #1172. It states, in Lean, what the first
+concurrent program, [bound_context_block_end.wf](../../../tests/programs/bound_context_block_end.wf),
+should satisfy, and lists the premises the statement still rests on. The
+statement is [FirstCase.lean](../../../proof/Whitefoot/FirstCase.lean). The
+kernel's checks are in [FirstCaseProbe.lean](../../../proof/Whitefoot/FirstCaseProbe.lean).
+The proofs of `FirstCaseParses` and `FirstCaseAccepted`, and the kernel's
+theorems of where the join is, are under [FirstCaseProof/](../../../proof/Whitefoot/FirstCaseProof/)
+(item #1192). The two schedules, their kernel checks and the proof of
+`FirstCaseReachable` are in [FirstCaseSchedules.lean](../../../proof/Whitefoot/FirstCaseSchedules.lean)
+(item #1193). [Fixtures/FirstCase.lean](../../../proof/Fixtures/FirstCase.lean)
+runs what no theorem states natively: one execution's event order and
+values, the early join, the arrivals, the memo-backed rows and three more
+programs. [Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean)
+runs the same derivation on other source forms. Item #1175 proves the other
+propositions. The draft is `spec/next/` at main `5e92af0d4`.
+
+## One program, one reading
+
+The file's bytes are a literal, `firstCaseBytes`. `lake exe runs` compares
+them with the file on every proof check. The derivation tree is a literal
+too, `firstCaseTree`. `firstCaseParses` proves that the bytes derive it, and
+the runner compares it with the tree the model's judgment derives. Both the views the judgments read and the
+rows the machine runs read `firstCaseSource`, which is `readSource` of that
+tree. As the owner chose, the reading is the one the construct rows already
+used, not part L13's record view. Item #762 moves both to the record view
+once that view has `spawn` and atomic statements.
+
+Execution uses one code, `firstCaseCode`. Its rows look up each statement
+position through `posInfo`, which the kernel can reduce. The runner's own
+code uses a hash-map memo instead, and a fixture checks that the two codes
+give rows of the same shape at every point of the file. There is one start
+state (`Machine.start`), one step relation (`stepBy`, through `Reaches` and
+`Fair`) and one set of events (`EvKind`).
+
+The rows derive the starting call, its join and the atomic statements from
+the source. No join in `firstCaseCode` is written by hand.
+
+- `let x = spawn f(…)` starts a context whose result goes to `x`. A `spawn`
+  that stands as a whole statement starts one with no result.
+- The join of a bound call stands where WAIT-3 puts it: at the start of the
+  first later statement of its block that names the binding or has an edge
+  leaving the block, else at the block's end. A return, a propagation, a
+  `break` or `continue` of an enclosing loop and a delivery out of the block
+  all count as leaving edges, resolved as the rows resolve them. The joins
+  of one site are made in the order of their starts.
+- A function that starts a call as a whole statement joins every context it
+  started before each return.
+- An atomic statement reads its handle, binds the reference and begins. Its
+  guard is the statement's test. The end of its block completes it.
+
+In this file the join of `pending` comes after the root context's atomic
+statement and before the counted loop's update. The compiler's lowering
+test `an_unused_bound_context_awaits_after_the_atomic_statement_at_block_end`
+expects the same place.
+
+## The propositions
+
+Each is a closed `Prop` with a row of part L14 in
+[theorems.txt](../../../proof/Whitefoot/theorems.txt). The rows of
+`FirstCaseParses`, `FirstCaseAccepted`, `FirstCaseReachable`,
+`FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds` are `proved`, and
+`FirstCaseProgress` is `open`.
+
+| Proposition | What it says |
+| --- | --- |
+| `FirstCaseParses` | The bytes derive `firstCaseTree` [GRAM-1, GRAM-2]. |
+| `FirstCaseAccepted` | The bytes parse, GIVE-1 finds no failure, and WAIT-3, SHARE-2 and SHARE-1 reject nothing in the views read from the tree. |
+| `FirstCaseReachable` | Two schedules are reachable with every order open, and no execution passes both. In the first, the child's step that begins its atomic statement leaves the state at 0 with the root's statement not yet in effect, and the child's next step waits there. In the second, the root's statement has taken effect before that step, and the state is 1 before it and after it. In every order of the inputs no machine comes after a step of each kind. The proof of that last part rests on `StepsAppendToTheTrace` (part L1): each step of an execution only appends to the trace. |
+| `FirstCaseSafe` | `SafeRuns` holds for every `env`: no reachable machine under `env.unordered` has a stuck strand or a race. |
+| `FirstCaseNoStall` | For every `env`, no reachable machine under `env.unordered` is an `AllWait` stop: no strand steps, the execution has not ended, and every strand that has not completed waits for an atomic statement or for another strand, at least one of them [EXEC-8]. It says nothing of strands that wait on one another while another still steps. |
+| `FirstCaseEnds` | For every `env`, every reachable machine under `env.unordered` at which no strand steps has ended with status 0, and its trace has the shared object's end of life after every end of a handle of it and before the end (`lifeEndsBeforeEnd`). |
+| `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
+
+`FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
+reading and its join points as parameters. It says that every arrival
+`arrivalsOf` reads from an execution is covered [STATE-1]. Once L8 derives
+the symbolic code of a `Source` (#762), it becomes the closed
+`FirstCaseFacts`, the sixth proposition.
+
+`arrivalsOf` is defined from the machines alone. An arrival is a step that
+brings a strand's running frame to a point with no release left to run on
+the way. It reads the store there and the store at the activation's first
+arrival. The history comes from `hist`, and each root is the activation's
+binding. Each join records the predecessor it was reached from. The runner's
+state monitor takes from `stepArrivals`, the per-step function that
+`arrivalsOf` is built on, which steps are arrivals. It records each
+activation's entry store and the point an arrival came from as it runs,
+because recomputing them over the whole prefix at each of its ten million
+arrivals would be quadratic. A fixture checks that `arrivalsOf` gives the
+same entry store, the same edge at the counted loop's header and the
+activation's binding for each root, against values read by hand from the
+first case's machines.
+
+## Premises
+
+### What the first case settles
+
+| Premise | How it is settled | Class |
+| --- | --- | --- |
+| The literal bytes are the file's | `lake exe runs` | run |
+| The bytes derive the literal tree, and GIVE-1 finds no failure in it | `firstCaseParses`, `firstCase_give` | proved |
+| Judgment and execution read one program | by definition: both read `firstCaseSource` | definition |
+| Starts, joins and atomic statements come from the source | the rows above; the theorems below for the join | proved for the join; otherwise run |
+| The row at the starting call starts a context for `pending` | `firstCase_start_row` | proved |
+| The machine starts the context within five steps | `firstCase_starts` | proved |
+| Chapter 12's views pass the file and refuse [wait3-neg-callee-does-not-wait](../../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf) with WAIT-3 | `firstCase_views_pass`, `refusedCase_views_reject` | proved |
+| The refused case's bytes derive the tree the views refuse | `refusedCaseParses` | proved |
+| The atomic statement completes into an edge to the join point of `pending` | `firstCase_atomic_edge` | proved |
+| The join point joins `pending`, and its edge ends the scope of `pending` and `handle` and goes to the counted loop's update | `firstCase_join_row` | proved |
+| That join is the only one of the code | `firstCase_join_scan`: over every statement position of both functions and phases 0 to 9, the only row whose first control, after the writes before it, joins is that join point's; `firstCase_no_whole_starts`: neither function starts a call as a whole statement | the two theorems proved; that together they cover every row is a source reading of `sourceRowWith` |
+| A tree with one production renamed and the same tokens is not derived | `firstCaseMut_item_refused`, `firstCaseMut_not_derived` | proved |
+| An activation joins its contexts before it leaves (item #494's `ChildrenJoinedBeforeLeave` on its unmerged branch) | implied for this code by `FirstCaseSafe`, which has no stuck step at all | source reading |
+
+The kernel proved each of these theorems with Lean's standard axioms only.
+The checks of data are `decide +kernel`; `firstCase_join_scan` runs under a
+heartbeat limit raised to 4,000,000, as part L2's table checks do, and the
+others under the default.
+
+The source reading behind the join's uniqueness: `sourceRowWith`
+(`proof/Whitefoot/Rows.lean`) makes a `joinOne` only in its arm for phase 5,
+whose row the scan reads at every position, and a `join` only in
+`returnWith`, when `startsWhole` holds of the function's body.
+`returnWith` is also reached behind a continuation, after a read of the
+returned value or a call, which the scan does not look into; no theorem
+states that the scan reads every row that can join. The scan reads the
+rows of the root context's first activation; an activation enters a row
+only through its places.
+
+The bytes derive the tree by the worked example's route. The facts the
+kernel checks of a literal record (`LitFacts` in
+[LiteralRecord.lean](../../../proof/Whitefoot/SyntaxProof/LiteralRecord.lean))
+are its tokens, its items as derivations of `item`, the lower words its
+lines begin with, and its segments for each choice of which of those words
+start one. From those facts, `RecognitionExact` and `GrammarUnambiguous`
+give the derivation. The worked example, this file and the refused case
+are three such records. This file's only column-zero word is `fn`, so it
+has two choices where the worked example has eight.
+
+### Values that stand in for later parts
+
+Each is a field of `firstCaseParams` or `firstCaseTyping`. Once its part
+exists, the value that part gives must be shown equal to this one at the
+points listed.
+
+| Value | Stand-in | Rule | Owner | Points used |
+| --- | --- | --- | --- | --- |
+| `operation` | part L5's `tableOperation` with the canonical NaN rule, plus the row of `std::process::exit_status` | OP-17, HOST-1 | L5; the host row with the appendices' declarations | guard `!=` at `wait_until_set [0]`; `main [2]` |
+| `callee` | functions of the source by name; `shared_new` creates a shared object; `shared_share` makes a further handle; `exit_status` is an operation | EXEC-2 | L13 (#762), the prelude (#766) | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
+| `release` | the return of `wait_until_set` releases `cell`, and the return of `main` releases `cell`, each with the handle walk | STOR-3 | L4 `releaseParam` over #762's body | `wait_until_set [1]`, `main [2]` |
+| `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
+| `step`, `outcome` | refuse | — | L4, L6 | none |
+| `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
+
+### Judgments the model does not yet run on a source
+
+| Judgment | Rules | Owner |
+| --- | --- | --- |
+| Typing of the source | chapter 6 | L3 (#762) |
+| The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
+| Ownership with `spawn` and atomic events | chapter 9 | L4. Its event view `Ev` has neither, and `reached_shape` holds of one strand only. |
+| Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
+| Facts at each point | chapter 11 | L8 (#762) |
+
+The rows also leave one construct unmodeled. A `break`, `continue`,
+delivery, return or propagation inside an atomic block leaves the block,
+and the statement must complete on that edge [SHARE-2, SHARE-3, GIVE-1]. The
+rows end such an edge outside the model, with its reason, and a fixture
+checks this for a break, a delivery and a return. The first case's blocks
+end only at their ends, so its statement does not need this.
+
+No fixture runs a propagated failure. The stand-in refuses the `outcome`
+parameter that part L6 gives [ERR-3], so the join before a propagation that
+leaves a starting call's block, the joins before a propagated return, and a
+propagation out of an atomic block are read from the rows' code alone. They
+take the same `leavesBlock` and `returnWith` as a return does.
+
+### Shared definitions the propositions take as given
+
+- **`Fair` is weaker than WAIT-2.** Finding 1 of [SCHEDULES.md](SCHEDULES.md#findings)
+  has a schedule in which a begun statement with no guard never takes
+  effect, while `Fair` holds at every point. Item #1174 found the same. `FirstCaseProgress` takes `Fair`
+  as its premise. For this file a weaker premise only makes the claim
+  stronger, and the file has no repeated contention: the root's statement
+  is the only one that can take effect while the child's guard is false.
+  The claim is proved under `Fair` (`firstCaseProgress`, by the walk of
+  every interleaving; see `FirstCaseProgress` in the table below). That at
+  least one execution of the file is `Fair` is proved
+  (`firstCase_fair_exists`), so the statement does not hold for want of a
+  fair execution. Correcting
+  `Fair` to WAIT-2's promise is item #1180's, as
+  [PREDICTION.md](PREDICTION.md#divergences-found) records.
+- **EXEC-7 admitted orders no execution follows** (finding 2 of
+  [SCHEDULES.md](SCHEDULES.md#findings)). The draft now reads each order
+  from the execution, and `Env.unordered` carries that sentence. Both
+  statements over all executions read `env.unordered`, and the reachability
+  witnesses use the empty environment. So no prescribed order enters the
+  first case.
+- **What reaching a legal wait means** (finding 3) is now stated by WAIT-2:
+  a strand reaches one at each wait it begins, also one that ends at once.
+  The file does not exercise it: no statement of the file contends with
+  another for its object.
+- **The entry's last return does not check for values left to release.**
+  `FirstCaseProgress` requires the object's end of life before the end. The
+  machine makes the end of life only when the object's last handle ends.
+- **No obligation of this file uses a fact.** Leaving out an arrival that a
+  used fact needs cannot fail here. Item #1174 proposes a variant with
+  `2_u64 / value^` in the child's block for `FirstCaseFacts`. Item #1204
+  built that variant, with and without the child's guard, and proved what
+  the machine does with each ([below](#the-division-variants)). Which of the
+  two the checker accepts is still open.
+
+## The three predictions compared
+
+Item #1173 ran hand-written scripts of the file on the interpreter
+([SCHEDULES.md](SCHEDULES.md)). Item #1174 derived its behavior from the
+draft alone ([PREDICTION.md](PREDICTION.md)). This work derives the rows
+from the source.
+
+| Claim | This work | #1173 | #1174 |
+| --- | --- | --- | --- |
+| Verdict | the modeled judgments accept it (`firstCaseAccepted`, proved) | — | accepted (source reading) |
+| Join | derived after the root's atomic statement, before the loop's update | placed there by hand | at the loop body's end, WAIT-3 sentence 5 |
+| Events and values | start; root sets 1; child sets 2 (read from the stores); child's handle ends; join; object's end of life; end | values 0, 1, 2; status 0 | start before the child; root's effect before the child's; child done before the join |
+| Schedules | both occur in the interpreter's execution | both | both reachable |
+| Join moved before the root's write | stops, root at the join and child at its guard | legal waits in every interleaving | legal waits, EXEC-8 |
+| Status | 0 | 0 | 0 |
+
+The three agree on every claim. Item #1174 also notes that the model
+completes the root's statement before the child's takes effect. The trace
+above shows that order too.
+
+Two findings of #1174 bear on the language, not on this file:
+
+- A `spawn`ed call's postcondition reaches its starter before the join. The
+  owner chose that it holds only after the join, in #1174's question
+  `spawn_facts`.
+- The draft did not list the guard as a fact at the block's entry, nor say
+  what a statement's binding knows of the state at entry. It now does, by
+  STATE-2's row for an atomic statement and a bullet of STATE-3
+  ([PREDICTION.md](PREDICTION.md#the-drafts-added-sentences-and-their-examples)).
+
+## Evidence on 2026-12-15
+
+This review was written 1 h 42 min after the three items started, at
+04:01 UTC. It comes before the planned four hours because #1174's
+`spawn_facts` finding is a counterexample to the language's safety.
+
+| Result | Class |
+| --- | --- |
+| The file's bytes equal the literal | run |
+| `FirstCaseParses` | proved on 2026-12-15 (`firstCaseParses`, by the worked example's route through `LitFacts`; commit `ec849a0a9`, `proof` check of fast workflow run 49488449945). The review's "open: #1175" was before item #1192 took it |
+| Chapter 12's views pass the file and refuse the WAIT-3 case | proved; the refused case's bytes derive the refused tree, proved on 2026-12-15 (`refusedCaseParses`, same run) |
+| GIVE-1 finds no failure | proved on 2026-12-15 (`firstCase_give`, same run); the review had it run |
+| `FirstCaseAccepted` | proved on 2026-12-15 (`firstCaseAccepted`, same run) |
+| The row at the starting call; the start within five steps | proved |
+| Join site, its edge and its scope exit | proved on 2026-12-15 (`firstCase_atomic_edge`, `firstCase_join_row`, same run); the review had them run |
+| The only join of the code | the scan and the absence of whole-statement starts proved on 2026-12-15 (`firstCase_join_scan`, `firstCase_no_whole_starts`, same run); that they cover every row is a source reading |
+| Status 0 and the event order | status 0 at every end, and the object's end of life after the ends of its handles and before the end, proved (`firstCaseEnds`, #1201); status 0 and the whole order of `firstCaseOrder` proved on 2026-12-15 for every fair execution under every environment (`firstCaseProgress`, commit `b21bbbb21`, `proof` check of fast workflow run 49507579401; see the `FirstCaseProgress` row); the review had it run, one execution |
+| Both schedules | proved on 2026-12-15, 07:00 UTC (`firstCaseReachable`, commit `af6ccd152`, `proof` check of fast workflow run 49484971288); each schedule fails the other's check, also proved. The review's "run, in that execution" was one execution that met both of the statement's earlier, weaker conditions |
+| The early join stops with both contexts waiting | run, with the join moved by hand in the rows (`Fixtures/FirstCase.lean`); for the variant whose join the rows derive from its source, proved: one execution reaches an `AllWait` stop (`earlyJoin_stalls`, `Fixtures/FirstCaseSafety.lean`, #1201), and every interleaving stops with both contexts waiting (`earlyJoin_stops_walk`; see the early-join row below) |
+| Joins elsewhere: two starts joined at the statement naming both; a start in a value initializer's arm joined before its delivery; [wait3-pos-join-before-the-using-statement](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf) exiting with 6 | run |
+| Other source forms: later statements whose edges stay in or leave the starting call's block; whole-statement starts of two conformance cases, exiting as their manifest entries say; atomic blocks left at their end or by `continue`; chapter 12's views on 16 cases against their verdicts, a starting call in a contract clause among them | run |
+| The arrivals of the execution equal the points the rows give, read by hand | run |
+| `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
+| The shared state holds 1 and later 2 before the end | proved on 2026-12-15 for every fair execution under every environment (`firstCaseProgress`, commit `b21bbbb21`, `proof` check of fast workflow run 49507579401; see the `FirstCaseProgress` row); the review had it run |
+| `FirstCaseSafe` | proved (`firstCaseSafe`, #1201, commit `610aa6f2a`, `proof` check of fast workflow run 49502007033), from one walk of every interleaving ([below](#the-walk-of-every-interleaving)) |
+| `FirstCaseNoStall`, `FirstCaseEnds` | proved (`firstCaseNoStall`, `firstCaseEnds`, same run and walk) |
+| `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`; first proved on commit `11a1cc81b`, run 49503418365, by a walk of its own tests, then with them folded into #1201's walk): at each machine no strand's next step reads the environment or is stuck (`checked`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end, besides #1201's tests ([below](#the-walk-of-every-interleaving)), the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
+| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the first case's test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
+| `FirstCaseFactsWith` | open, waits for L8 |
+| The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
+| The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
+| The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
+| The first case's script, under every environment: no stuck strand, every end with status 0 after the state held 1 and then 2, and an end reachable from every machine | proved (`blockEnd_safe`, `Fixtures/Walk.lean`, by the same `walk_safe`) |
+
+The machine had every construct the file needs; no step was missing. The
+fixture guards failed on commit `b58f5f423` of this item's branch, which
+restores the rows from before the derivation. The join guards among them
+are now kernel theorems. The fixture guards that still read the rows are
+the execution, arrival and corner guards.
+
+### The division variants
+
+Item #1204 wrote two variants of the file in
+[FirstCaseDivision.lean](../../../proof/Whitefoot/FirstCaseDivision.lean).
+In both, the child's block sets the state to `2_u64 / value^`; one keeps the
+guard `value^ != 0_u64` and the other drops it. Each is built from the
+file's lines with those lines replaced, and its tree is a literal the
+model's own judgment derives. A fixture guard checks both.
+
+- **Unguarded.** The root context's five steps start the child. The child's
+  next two steps begin its statement and take effect, the state still 0.
+  Its next step, the division, is stuck with "the domain of /'s row does not
+  hold at its operands". The proof uses only the schedule lemmas that were
+  already on main (`stepsAlong_reaches`, `FirstCaseSchedules.lean`).
+- **Guarded.** On that schedule, the child's step that begins its statement
+  leaves it waiting at its guard, and the next step is not stuck. A walk
+  proves the rest. The kernel follows every interleaving under the empty
+  environment with every order open. It tests at each machine that no
+  strand's next step reads the environment or is stuck (`envFree`,
+  `noneStuck`), and at each end that the status is 0.
+  [WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)'s `walk_safe`
+  carries the result to every environment. It holds of any code and chains
+  five theorems of `Walk.lean` (item #1194): `walk_unordered_envFree`,
+  `walk_reaches`, `stepStrand_envFree`, `walk_final` and `walk_ends`.
+- **The same interface on two programs.** `walk_safe` was applied whole,
+  all three of its conclusions, first to the first case's script
+  (`blockEnd_safe`) and then to the guarded variant. This is the check that the batch rule of 12-15 asks for: the walk
+  and its theorems are used on the first case first, then through the same
+  interface on another program.
+- **Controls.** The same walk run on the unguarded variant is false with its
+  stuck test and true with that test left out. #1175's measurement 1 counted
+  2595 machines of the guarded variant, none stuck, and 2599 of the
+  unguarded one, four stuck. That is #1175's record `FIRST-CASE-PROOF.md`,
+  commit `a8716b8d7` on that item's branch.
+- **Time.** The whole `proof` job took 141 s on the commit with the
+  schedule proofs alone (fast workflow run 49497548600). It took 168 s on
+  the commit that adds the walk and `walk_safe` (run 49498725952). Which
+  Lean builds each run restored is not recorded here, so the 27 s between
+  them bounds nothing. It is near the 20.5 s #1175 measured for a walk of the
+  first case with heavier tests, but the walk module's own time is not in
+  the records the engine keeps.
+
+### The walk of every interleaving
+
+Item #1201 proved `FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds`
+from one walk ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean)),
+and item #1200 added the tests of `FirstCaseProgress` to the same walk, so
+the kernel follows the interleavings once for both. It follows every
+interleaving of `firstCaseCode` from its start, under the empty environment
+with every order open, to 40 steps.
+
+- **At each machine** it tests `checked`
+  ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
+  step reads the environment, and none is stuck.
+- **Along each sequence of steps** it carries how far the shared state has
+  got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2.
+- **At each machine where no strand has a step** it tests
+  `firstCaseEndsWell`: the execution ended with status 0;
+  `lifeEndsBeforeEnd` holds of its trace; `racesE`
+  ([RaceByEvents.lean](../../../proof/Whitefoot/RaceByEvents.lean)) finds no
+  race in it; its trace holds `firstCaseOrder` in order; and the phase is 2.
+  The safety reads the first three through `firstCaseEndsWell_safety`, the
+  progress the status, the order and the phase through
+  `firstCaseEndsWell_progress`.
+- **To every environment.** `walk_safe` carries the walk to every
+  environment with every order open. It gives that no reachable machine has
+  a stuck strand, that every end passes `firstCaseEndsWell`, and that from
+  every reachable machine some execution ends. The progress carries it with
+  `walk_unordered_envFree` and then `walk_fair` (`Walk.lean`).
+- **Races.** A race of a reachable machine's trace would be a race of the
+  trace of an end reached from it (`prefix_of_reaches`, now public beside
+  `stepsAppendToTheTrace`, and `race_of_prefix`), which `racesE` would find
+  (`racesE_of_races`).
+- **`FirstCaseNoStall`** follows from `FirstCaseEnds`: an `AllWait` machine
+  has no step and has not ended.
+- **Controls** ([Fixtures/FirstCaseSafety.lean](../../../proof/Fixtures/FirstCaseSafety.lean)).
+  The kernel proves that the early join reaches an `AllWait` stop
+  (`earlyJoin_stalls`, its axioms checked in that file). The same walk of
+  the early join is false, and true with a test at the end that only the
+  stop where both contexts wait passes (`earlyJoin_progress_walk_false`,
+  `earlyJoin_stops_walk`, kernel theorems of
+  [Fixtures/FirstCaseProgress.lean](../../../proof/Fixtures/FirstCaseProgress.lean)
+  that replaced #1201's native guards of the same walks). `lifeEndsBeforeEnd` holds of the first case's execution
+  and fails with the end of life dropped, moved before the handles' ends, or
+  with the end moved before it.
+- **Time.** The whole fast `proof` job took 216 s (commit `cf60e476f`, run
+  49501231911, which failed in a fixture after the walk's module built) and
+  213 s (commit `610aa6f2a`, run 49502007033). #1204's last fast `proof`
+  jobs took 141 to 168 s. Which Lean builds each run restored is not
+  recorded here, so the difference bounds the walk's cost only loosely; the
+  walk module's own time is not in the records the engine keeps.
+  Measurement 2 of #1175's record `FIRST-CASE-PROOF.md` (on that item's
+  branch) put the same tests, in two walks, at 20.5 s and 43.2 s of the
+  kernel's time. With the progress tests folded into the walk, the whole
+  fast `proof` job took 211 s (commit `b21bbbb21`, run 49507579401); the
+  same caveat holds.
+
+## What other items use of this work
+
+| Item | Uses | Dependency |
+| --- | --- | --- |
+| #1175 | the seven propositions, `firstCaseCode`, `arrivalsOf` and these premises | yes |
+| #766 | replaces the stand-ins for `shared_new` and `shared_share` | yes |
+| #762 | moves the views and rows to the record view, and closes `FirstCaseFacts` with L8 | inherits the views |
+| #494 | its `ChildrenJoinedBeforeLeave`; whichever merges second reconciles `Rows.lean` | none |
+| #824 to #834, #777 | nothing | none: their statements hold over any code, and this work adds no constructor of `Control`, `Mode` or `EvKind` |
