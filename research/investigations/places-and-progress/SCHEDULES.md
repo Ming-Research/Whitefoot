@@ -105,3 +105,85 @@ exactly these two waits. With a ring of 9 the program ends with status 0.
 **Transcription.** The probes write the ring as its length alone, the only
 part its guards read. They write each loop with an explicit index, a header
 that reads it, and an increment, so the back edge shows in the trace.
+
+## Results
+
+Every probe ran in the `proof` check of commit `87580e589` (fast workflow
+run 49451314506; the whole `proof` job took 75 s). Each `#guard` named below
+holds there. Every expectation above held, and no probe contradicted the
+draft or the expectations.
+
+| Case | What the probe shows | Class |
+| --- | --- | --- |
+| Join position | The scripts put the join where WAIT-3 puts it | Source reading |
+| Schedule 1 | The child steps whenever it can. At one machine it waits at its statement while the cell holds 0 and the parent can step. The cell then holds 0, 1, 2, the child's statement takes effect after the parent's, and the run ends with status 0 | Run |
+| Schedule 2 | The parent steps whenever it can. Its statement takes effect before the child's begins, the child never waits, the cell holds 0, 1, 2, and the run ends with status 0 | Run |
+| Every interleaving | Every final machine ends with status 0, and in each the join precedes the loop's last header test | Run, over all interleavings (`explore`) |
+| Early join | Every interleaving stops with the root waiting at the join and the child at its guard. No strand has a step, and every strand waits legally. Both shared orders give the same stop | Run |
+| Early join is fair | A final machine repeated for ever is a `Fair` execution under every schedule (`fair_of_final`). That the early-join machine is final is the run above. Together they give a fair execution whose join never completes | The implication is Lean-proved; its premise for this machine is a run |
+| Late join | With the join at the loop body's end every interleaving exits with 2. With the join deferred to the exit, the interleavings exit with 1 and with 2, and the join comes after the loop's last header test | Run, over all interleavings |
+| Orders | blockEnd: "parent, child" ends with status 0, and "child, parent" is barred, the parent's step defined but out of turn. readAfter with the join in place: only "write, child, read" ends (with 2), and the two other orders are barred. The barred stop and the early join's stop are told apart both ways | Run; the table covers every execution only through `InputsDetermineContexts`, which is open |
+| Contention | In both variants, over at least five whole rounds of A, B's statement can take effect at some machine and cannot at a later one in every round. B never takes effect, and from the second round on each round starts in the same machine apart from counters no step reads | Run over a finite prefix |
+| Full queue | Every interleaving stops with the root waiting at the loop's join, the producer at its guard with 8 items, the consumer never started, and every strand waiting legally. With room for 9 items the program ends with status 0 | Run, over all interleavings |
+| Axioms | `fair_of_final`, `stepBy_of_absent` and `final_of_isFinal` use no axiom beyond Lean's standard three. A `native_decide` control shows the check fails on a proof that does | Lean-checked |
+
+The exhaustive results (`explore` over every interleaving) rest on no
+premise beyond the transcription. Only the order tables' claim to cover
+every execution rests on `InputsDetermineContexts`, which
+[`theorems.txt`](../../../proof/Whitefoot/theorems.txt) lists as open. The
+tables do not need that claim to show that some orders are barred.
+
+## Findings
+
+These go to the item that states the top proposition and its shared
+interface (#1172), as the owner chose. This work changes neither the model
+nor the draft.
+
+1. **`Fair` is weaker than WAIT-2.** The witness is the contention script
+   whose rounds include a waiting host call. A therefore reaches a legal wait
+   in every round, so WAIT-2's premise holds, and WAIT-2 promises that B's
+   statement, which has begun and has no guard, eventually takes effect.
+   The machine has a schedule under which B never takes effect while
+   `Fair`'s clause holds at every point: B can step only while A does not
+   hold the object, and it loses that ability again before its turn. The
+   periodicity probe makes this a run result. That the infinite execution
+   satisfies `Fair` is argued from the period and not proved. A progress
+   statement that takes `Fair` as its premise would therefore not state
+   WAIT-2's promise.
+2. **EXEC-7 admits orders no execution follows.** In the barred rows every
+   strand the order names exists and has begun its statement. A false guard
+   is what bars the order: the parent's statement has begun and has no
+   guard, WAIT-2 promises it takes effect, and the input forbids it. This
+   adds to the earlier witness of section 3 of
+   [`Fixtures/Determinism.lean`](../../../proof/Fixtures/Determinism.lean),
+   where the order names a strand that does not exist. A reading that admits
+   only followable orders as inputs removes the conflict. So does a reading
+   in which WAIT-2's promise is conditional on the order.
+3. **What reaching a legal wait means.** The witness is the contention script
+   whose rounds are atomic statements alone. If a statement that begins and
+   at once takes effect counts as reaching a legal wait, WAIT-2's premise
+   holds and B must take effect. If it does not, A reaches no wait and WAIT-2
+   promises nothing. The draft's wording does not decide which reading
+   holds.
+
+## Review after the first evidence
+
+- **Were the two schedules shown?** Yes, both, from the script of the
+  source program, with the cell's successive values and the final status.
+  No step was missing: the machine had every construct the scripts needed.
+- **What did the controls and the progress condition give?**
+  - The early join stops in legal waits under every interleaving and every
+    order.
+  - The late join reads 1 as well as 2.
+  - The full queue stops as EXEC-8 admits, and the control with room for 9
+    items completes.
+  - The orders tell a barred input from a deadlock.
+  - For progress, the interpreter's `Fair` admits starvation that WAIT-2
+    excludes (finding 1).
+- **What is each result?** Each result is classed in the table above. Still
+  open:
+  - safety, completion and progress of the source program for every
+    execution derived from its source rather than from a transcribed script;
+  - `InputsDetermineContexts`;
+  - a proof that the contention execution is `Fair`;
+  - the readings in findings 2 and 3.
