@@ -127,6 +127,7 @@ structure FootAccess (Q : Type) where
   use : Use
   place : Option Q
   own : Bool := false
+  deriving DecidableEq, Repr
 
 -- spec PAR-1 44ff073201bbe715
 -- spec PAR-1 5b667647bb999256
@@ -142,6 +143,7 @@ structure Member (Q : Type) where
   mayWait : Bool := false
   calls : List BNode := []
   leaves : Bool := false
+  deriving DecidableEq, Repr
 
 -- spec PAR-3 6ffb4e78cbb1dabc
 /-- A counted loop that carries a separation certificate: its iteration, the

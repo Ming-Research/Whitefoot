@@ -9,6 +9,7 @@ import Fixtures.OwnershipCases
 import Fixtures.Probes
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
+import Whitefoot.OverlapCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
@@ -1046,6 +1047,26 @@ def main : IO UInt32 := do
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
   | _ => problems := problems.push s!"{relayFile}: relayCode does not end with a status"
+  -- The first case of automatic overlap (`Whitefoot/OverlapCase.lean`): the
+  -- same comparisons of bytes and tree, and its code with its site ends with
+  -- status 0 under the choice that overlaps nothing and under the one that
+  -- takes the site.
+  let overlapFile := "../tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf"
+  let overlapFileBytes := (← IO.FS.readBinFile overlapFile).toList.map (·.toNat)
+  if overlapFileBytes != overlapCaseBytes then
+    problems := problems.push s!"{overlapFile}: its bytes are not those of overlapCaseLines (Whitefoot/OverlapCase.lean)"
+  match judgeRecord .source overlapFileBytes with
+  | .derived tree _ =>
+    unless Tree.same tree overlapCaseTree do
+      problems := problems.push s!"{overlapFile}: its derivation tree is not overlapCaseTree (Whitefoot/OverlapCase.lean)"
+  | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
+  for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
+    match Kernel.run overlapCaseCode env with
+    | .ended (.owned v) _ =>
+      if v == exitStatusValue 0 then
+        IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
+      else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
+    | _ => problems := problems.push s!"{overlapFile}: overlapCaseCode does not end {choice} with a status"
   if problems.isEmpty then
     return 0
   -- Piped standard output is buffered and standard error is not: flushing

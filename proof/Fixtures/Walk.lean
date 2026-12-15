@@ -111,6 +111,56 @@ theorem blockEnd_safe (env : Env) :
   Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded
   Probe.Walk.blockEnd_ends Probe.Walk.blockEnd_safe
 
+/-! ## A code with an overlap site: one walk under each choice
+
+`localWrite` (`Concurrency.lean`) reaches one overlap site, whose two members
+write the two parts of `A` through references. Its rows read no input, and
+only the root context's first site reads the implementation's choice, at the
+key `([], 0)`. The kernel walks every interleaving under the choice that takes
+the site and under the one that overlaps nothing; `walk_safe_choice` carries
+each walk to every environment that chooses alike at that key, and every
+environment chooses one of the two there. -/
+
+open Probe.Concurrency in
+/-- Every interleaving of `localWrite` under the choice that takes its site,
+with every order open. -/
+theorem localWrite_walk_taken :
+    walk localWrite takeAll.unordered (checkedAt localWrite takeAll ([], 0)) (fun _ _ => ())
+      (fun _ _ => true) 20 () (Machine.start localWrite) = true := by
+  decide +kernel
+
+open Probe.Concurrency in
+/-- Every interleaving of `localWrite` under the choice that overlaps
+nothing, with every order open. -/
+theorem localWrite_walk_inOrder :
+    walk localWrite ({} : Env).unordered (checkedAt localWrite {} ([], 0)) (fun _ _ => ())
+      (fun _ _ => true) 20 () (Machine.start localWrite) = true := by
+  decide +kernel
+
+open Probe.Concurrency in
+/-- Under every environment with every order open, whether or not it takes
+`localWrite`'s site, no machine an execution reaches has a stuck strand. -/
+theorem localWrite_never_stuck (env : Env) :
+    ∀ m, Reaches localWrite env.unordered (Machine.start localWrite) m →
+      ∀ s why, stepStrand localWrite env.unordered m s ≠ .stop (.stuck why) := by
+  cases h : env.overlap [] 0 with
+  | false =>
+    exact (walk_safe_choice localWrite_walk_inOrder checkedAt_parts env
+      (show env.overlap [] 0 = false from h)).1
+  | true =>
+    exact (walk_safe_choice localWrite_walk_taken checkedAt_parts env
+      (show env.overlap [] 0 = true from h)).1
+
+#standard_axioms_only Probe.Walk.localWrite_walk_taken Probe.Walk.localWrite_walk_inOrder
+  Probe.Walk.localWrite_never_stuck
+
+-- The walk under the choice that takes the site is false when its test
+-- refuses a strand that reads the choice, so the site is reached and read.
+#guard !walk Probe.Concurrency.localWrite Probe.Concurrency.takeAll.unordered
+  (fun m => checkedAt Probe.Concurrency.localWrite Probe.Concurrency.takeAll ([], 0) m &&
+    choiceAt Probe.Concurrency.localWrite ([], 1) m)
+  (fun _ _ => ()) (fun _ _ => true) 20 () (Machine.start Probe.Concurrency.localWrite)
+
 /-! ## Walks that are false -/
 
 /-- The steps of the longest execution from `m`, if each takes fewer than

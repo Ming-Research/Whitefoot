@@ -6,9 +6,11 @@ This record belongs to item #1220. The item asks for one real program with
 an automatic overlap, two members that write disjoint places, carried in
 Lean from the acceptance judgment through the machine to its top-level
 conclusions, as [FIRST-CASE.md](FIRST-CASE.md) did for the first concurrent
-program. This is the research before the plan, on 2026-12-15, against main
-`f1b778535`. Nothing here is proved on main yet: each line says whether it
-was run in CI, read from the source, or inferred.
+program. The sections up to [What the owner chose](#what-the-owner-chose)
+are the research before the plan, on 2026-12-15, against main `f1b778535`;
+[The statements of part 1](#the-statements-of-part-1) records what the
+first part of the work added. Each line says whether it was run in CI,
+proved, read from the source, or inferred.
 
 ## The candidate program
 
@@ -31,10 +33,12 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-It is not in the repository yet. The corpus has one positive case of PAR-1,
+Part 1 added it to the corpus as
+[par1-pos-two-calls-write-two-bindings.wf](../../../tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf).
+Before it the corpus had one positive case of PAR-1 that runs,
 [par1-pos-a-view-argument-is-a-footprint-on-its-origin.wf](../../../tests/conformance/cases/par1-pos-a-view-argument-is-a-footprint-on-its-origin.wf).
 The table compares the two against what the Lean rows
-(`proof/Whitefoot/Rows.lean`) run today.
+(`proof/Whitefoot/Rows.lean`) ran at the time of the research.
 
 | | The candidate above | The corpus case |
 | --- | --- | --- |
@@ -181,8 +185,9 @@ whole statement: for each node, the own accesses of the construct-table row
 its form selects (`constructTable` and `TableAccess.footprint` of
 `proof/Whitefoot/Constructs.lean`), then the callee's row; a node the
 derivation does not resolve gives an access with no place, which overlaps
-every place. No such derivation is written yet, so what the model's
-judgment says of the two controls is inferred.
+every place. Part 1 wrote that derivation (`nodeAccesses` of
+`proof/Whitefoot/SourceSites.lean`); what it says of the two controls is in
+[the statement table](#the-statements-of-part-1).
 
 ## The whole ledgers
 
@@ -257,16 +262,83 @@ item's work does the first:
 5. the general statements of part L12 and the statements of the trees of
    #918 and #1031, decided and where possible proved on the candidate.
 
+The parts after the first are items #1227 (acceptance and permission),
+#1228 (the walks, statements 1 and 2), #1229 (a member that does not
+return), #1230 (the general statements on the candidate) and #1231 (a
+site's argument evaluation and the in-order execution, finding 1 in
+general). The same day the owner also chose to keep the program as it is:
+the statements speak of the choice at the site of its two calls, and the
+overlaps PAR-1 permits of its `let` statements
+([the whole ledgers](#the-whole-ledgers)) are outside them.
+
+## The statements of part 1
+
+Part 1 added the case to the corpus with three compiler tests that pin its
+ledger and its controls' (`compiler/src/driver/tests/overlap_first_case.rs`);
+the derivation of sites from the judgment
+(`proof/Whitefoot/SourceSites.lean`); the lemma of finding 5
+(`walk_unordered_choice` of `Walk.lean`, `walk_safe_choice` of
+`WalkSafe.lean`), with its use on a hand-written code with a site
+(`localWrite_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
+(`proof/Whitefoot/OverlapCase.lean`), each a row `L14 open` of
+`proof/Whitefoot/theorems.txt` with a run of its own in
+`proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
+walks every interleaving of the code with its site natively, to 20 steps,
+under the choice that takes the site and under the one that overlaps
+nothing; `walk_unordered_choice` is what carries the two walks to every
+environment, which #1228 does.
+
+| Statement | Row | Proved by | Run |
+| --- | --- | --- | --- |
+| `OverlapCaseParses` | `OverlapCaseParses L14 open` | #1227 | `lake exe runs` compares the file's bytes with the literal and the judgment's tree with the literal tree; the fixture's guards do the same for both controls |
+| `OverlapCaseAccepted` | `OverlapCaseAccepted L14 open` | #1227 | a guard: GIVE-1 finds no failure and chapter 12's views reject nothing |
+| `OverlapCaseSites` | `OverlapCaseSites L14 open` | #1227 | a guard: `sitesOf` of the case is the literal site |
+| `OverlapCasePermitted` | `OverlapCasePermitted L14 open` | #1227 | a guard: the run of the two calls' views is permitted; another that the views are exactly one write of `left` and one of `right` |
+| `OverlapCaseSameBindingRefused` | `OverlapCaseSameBindingRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; a site forced onto it does not end as the source in order does |
+| `OverlapCaseOperandReadRefused` | `OverlapCaseOperandReadRefused L14 open` | #1227 | a guard: `sitesOf` of the control is empty; the later call's views are exactly a write of `left` and a read of `right`; a site forced onto it ends with 0 in `left`, where the source in order leaves 1 |
+| `OverlapCaseSeparationSound` | `OverlapCaseSeparationSound L14 open` | #1227 | a guard at the places of the site's views only: where the judgment proves two members' places separate, the bindings they stand for do not overlap. The statement quantifies over every place, which no run covers |
+| `OverlapCasePermittedChoice` | `OverlapCasePermittedChoice L14 open` | #1227 | a guard at the three kinds of key the views tell apart (the root's site, a key past its sites, another origin); that these cover every key is a source reading of `SiteCode.views` |
+| `OverlapCaseSafe` | `OverlapCaseSafe L14 open` | #1228 | the two walks: no strand stuck and no race at any machine, every interleaving ends within 20 steps; under the choice that overlaps nothing also by the kernel (`overlapCase_walk_inOrder`) |
+| `OverlapCaseEnds` | `OverlapCaseEnds L14 open` | #1228 | the two walks: every final machine has ended with status 0 |
+| `OverlapCaseKeepsInOrder` | `OverlapCaseKeepsInOrder L14 open` | #1228 | the two walks: every final machine has the store, end and projected history of the source's in-order end; the walk of the code without a site: every execution ends there |
+| `OverlapCaseKeepsInOrderOneCode` | `OverlapCaseKeepsInOrderOneCode L14 open` | #1228 | the two walks, whose finals are all alike the same in-order end |
+| `OverlapCaseHostHistory` | `OverlapCaseHostHistory L14 open` | #1228 | the two walks: before the end every history is empty, and the end and its history are the in-order end's |
+| `OverlapCaseMembersReturn` | `OverlapCaseMembersReturn L14 open` | #1228 | the two walks: every final machine has every taken member completed |
+| `OverlapCaseOverlapShows` | `OverlapCaseOverlapShows L14 open` | #1228 | two guards to 20 steps: some machine under the choice that takes the site holds 5 in `right` and 0 in `left`, and no machine of the code without a site does under the choice that overlaps nothing; that it reads no choice at all is inferred from its rows, which build no site |
+
+#1230 reads `OverlapCaseSeparationSound` and `OverlapCasePermittedChoice`
+as the premises of part L12's statements at this code. #1229 states the
+variant's statements in its own work; part 1 runs the variant on the same
+judgment and rows (two guards: its one site is the run of `spin` and
+`store`, and to 12 steps under the choice that takes it no strand is stuck
+and some machine has the second member completed).
+
+### Premises
+
+| Premise | How it is settled | Class |
+| --- | --- | --- |
+| The literal bytes are the file's | `lake exe runs` | run |
+| Judgment and execution read one program | by definition: both read `overlapCaseSource` | definition |
+| The literal site is the one the judgment derives | `OverlapCaseSites` | run; #1227 proves it |
+| A member's views are what its statement reads and writes, its arguments' evaluation and its callee's effect row at its actuals included | the rules of `nodeAccesses` over the construct table (`Constructs.lean`); the guards on both programs' views | source reading and run |
+| Two places are compared only by the path judgment of `Places.lean` | `siteSeparate` calls `overlapsR` | source reading |
+| A site's row evaluates every member's arguments before any member runs | the statements compare with the code without a site (finding 1) | run; the general case is #1231 |
+| A callee's body does only what its effect row says | not judged on a source; the walks run the bodies | run; waits for #494 |
+| Two environments that choose alike at the walked sites walk alike | `walk_unordered_choice`, `walk_safe_choice` | proved |
+| The case's walks meet that lemma's hypotheses: no row reads an input, and a site row reads only the key `([], 0)` | two guards over both walks | run |
+
+The rows run with the first concurrent case's stand-ins
+([FIRST-CASE.md](FIRST-CASE.md#values-that-stand-in-for-later-parts)), and
+the judgment with three of its own, each named in its doc comment in
+`SourceSites.lean`: a call's obligations are proved when its callee has no
+contract and no argument selects a step (part L9); its boundary nodes are
+none when every parameter and result type of its callee is a scalar
+(part L3); and every type's cells are empty, so `overlapsR` answers from the
+roots and paths alone.
+
 ## Inferred, to confirm in the work
 
-- The lemma of finding 5 follows `stepStrand_unordered` case by case; no
-  proof is written.
 - The lemma of finding 3 is new; its size is not known. The step function's
   cases are walked once in `ConcurrencyProof/StepWalk.lean`, for a relation
   between one step's start and its result, not between two machines, and
   the statement of part L1 nearest to it, `SameRespectsSteps`, is open.
-- The views of the candidate's two calls can be read from its tree, the
-  callee's effect row included; no derivation is written. The path judgment
-  they are compared by exists: `judge` of `proof/Whitefoot/Places.lean`
-  answers disjoint for two paths without steps rooted at two bindings
-  (source reading of `rootsApart` and `rootsApartFor`).
