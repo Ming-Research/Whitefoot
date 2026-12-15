@@ -707,7 +707,7 @@ def boundary (moving : Bool) (v : Owned) : Nat :=
   if moving && decide (v.at? [Layout.slots, 0] = some (u 1)) then 0 else 1
 
 def extent (moving : Bool) (v : Owned) (i : Nat) : Option (Nat × Nat) :=
-  if storedLen v = some 2 then
+  if storedTotal v = some 2 then
     match i with
     | 0 => some (0, boundary moving v)
     | 1 => some (boundary moving v, 2)
@@ -732,9 +732,9 @@ boundary changes between writes. -/
 private theorem extentBound (moving : Bool) (t : T) (_ : (table moving).segmented t = true)
     (v : Owned) (i a b : Nat) (_ : windowShaped (table moving) t v = true)
     (h : (table moving).segmentExtent t v i = some (a, b)) :
-    ∃ n, storedLen v = some n ∧ a ≤ b ∧ b ≤ n := by
+    ∃ n, storedTotal v = some n ∧ a ≤ b ∧ b ≤ n := by
   change extent moving v i = some (a, b) at h
-  by_cases hn : storedLen v = some 2
+  by_cases hn : storedTotal v = some 2
   · have hc : boundary moving v ≤ 1 := by unfold boundary; split <;> decide
     refine ⟨2, hn, ?_⟩
     cases i with
@@ -745,7 +745,7 @@ private theorem extentBound (moving : Bool) (t : T) (_ : (table moving).segmente
 /-- The fixture lowering has no segment step. Supply the call's reference
 read and the range passed at that read, identical under both tables. -/
 def program : Lowered :=
-  let run := boxed (full [u 0, u 0])
+  let run := boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])
   let arg := via "cur" [.segment "Segments<u64>" 0]
   let store := fun n => Ev.assign (via "p" [.index "Range<u64>" 0]) (.leaf (lit (u n)))
   let writer : Body T := {
@@ -823,24 +823,27 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
 #eval expectEq "segment bound on anchor, then excluding a segment in the suffix"
   ([false, true].map bounds) [some (true, false), some (true, false)]
 
-private theorem lenFromFirst (heap : Bool) (tag : Nat) (ps : Parts) :
-    storedLen (.agg heap tag ps) =
-      match ps.get? 0 with
+private theorem totalFromSecond (heap : Bool) (tag : Nat) (ps : Parts) :
+    storedTotal (.agg heap tag ps) =
+      match ps.get? 1 with
       | some (some (.int _ _ n)) => some n.toNat
       | _ => none := by
   cases ps with
-  | full x _ => cases x <;> rfl
+  | full x r =>
+    cases r with
+    | full y _ => cases y <;> rfl
+    | _ => rfl
   | _ => rfl
 
-private theorem lenKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
-    (h : v.setAt (Layout.slots :: j :: s) w = some v') : storedLen v = storedLen v' := by
+private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
+    (h : v.setAt (Layout.slots :: j :: s) w = some v') : storedTotal v = storedTotal v' := by
   cases v with
   | agg heap tag ps =>
     rw [Owned.setAt] at h
     split at h <;> try contradiction
     split at h <;> try contradiction
     obtain ⟨ps', hs, rfl⟩ := WinFacts.map_some h
-    rw [lenFromFirst, lenFromFirst, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide)]
+    rw [totalFromSecond, totalFromSecond, WinFacts.get?_set?_ne _ _ _ _ 1 hs (by decide)]
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by
@@ -857,7 +860,7 @@ private theorem fixedLawful : LawfulCells (table false) := by
     refine ⟨rfl, extentBound false t ht, ?_⟩
     intro v v' j s w h i
     change extent false v i = extent false v' i
-    simp [extent, boundary, lenKept h]
+    simp [extent, boundary, totalKept h]
   · intro _ _
     rfl
 
@@ -865,11 +868,14 @@ private theorem fixedLawful : LawfulCells (table false) := by
 the segment the caller selects. -/
 private theorem movingNotLawful : ¬ LawfulCells (table true) := by
   intro h
-  have store : (full [u 0, u 0]).setAt [Layout.slots, 0] (some (u 1)) = some (full [u 1, u 0]) := by
-    simp [full, storage, Layout.slots, Parts.ofList, Owned.setAt, Parts.get?, Parts.set?]
+  have store : (segmentRunOf 2 [0, 1, 2] [u 0, u 0]).setAt [Layout.slots, 0] (some (u 1)) =
+      some (segmentRunOf 2 [0, 1, 2] [u 1, u 0]) := by
+    simp [segmentRunOf, Layout.slots, Parts.ofList, Owned.setAt, Parts.get?, Parts.set?]
   have bad := h.segmentExtent_setAt "Segments<u64>" (by decide) store 0
-  change extent true (full [u 0, u 0]) 0 = extent true (full [u 1, u 0]) 0 at bad
-  simp [extent, storedLen, boundary, full, storage, Layout.slots, Parts.ofList, Owned.at?, Parts.get?, u] at bad
+  change extent true (segmentRunOf 2 [0, 1, 2] [u 0, u 0]) 0 =
+    extent true (segmentRunOf 2 [0, 1, 2] [u 1, u 0]) 0 at bad
+  simp [extent, storedTotal, boundary, segmentRunOf, Layout.slots, Parts.ofList, Owned.at?, Parts.get?,
+    u] at bad
 
 #eval expectEq "unstable cell loses coverage only after changing the first element"
   (witnesses true) (some (true, false))
