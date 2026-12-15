@@ -148,7 +148,9 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       Expands sc pt site (x :: xs) (ys ++ zs)
   | const (sc pt site c a) : elabConst sc pt site c = .ok a →
       Expands sc pt site [[.const c]] [.constant a]
-  | atom (sc pt site w t a) : elabTy sc pt site w = .ok t →
+  | atom (sc pt site w t a) :
+      (∀ q n rest, w = .name q n :: rest → groupTarget sc pt site q = none) →
+      elabTy sc pt site w = .ok t →
       (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
       Expands sc pt site [w] [a]
   | nominal (sc pt site q n) (rest : TyW) (items d ts cs args) :

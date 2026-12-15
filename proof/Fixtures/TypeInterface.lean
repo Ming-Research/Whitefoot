@@ -968,42 +968,11 @@ private def sameModule := bundleProgram constructedFile { items := [.decl iface,
 private def scope (d : DeclView) :=
   NameScope.of fixtureParams l3Fixture sameModule bundleModule constructedFile d
 
-private def aliased : Program :=
-  moduleProgram [[], ["data"]] [constructedFile, rootIface, graphFile, dataIface]
-    (dataGraph [pkgP ["data"], stdP ["process"]])
-    [(dataIface, { items := [.decl { iface with isPublic := true, site := ⟨dataIface, 2, 9⟩ },
-      .decl { binding with isPublic := true, site := ⟨dataIface, 10, 19⟩ }] }),
-     (rootIface, rootInterface rootIface),
-     (constructedFile, { items := caseAliases (cat 0 1) (cat 1 2) ++
-       [pathAlias "B" true ["data", "B"] constructedFile 2 3, .decl caller,
-        .decl (mainView [exitWith "0" (cat 50 75)] (cat 40 49))] })]
-
-private def report (p : Program) (m : ModId) :=
-  (type6Inventory fixtureParams l3Fixture p m, moduleStaged fixtureParams l3Fixture p m)
-private def readings (p : Program) (m : ModId) :=
-  let sc := NameScope.of fixtureParams l3Fixture p m constructedFile caller
-  let group := match groupTarget sc none caller.site (here "B") with
-    | some (.binding r _) => some r
-    | _ => none
-  (group, (elabTy sc none caller.site (tyN "B")).toOption)
-
-#eval ("same module", readings sameModule bundleModule, report sameModule bundleModule)
-#eval ("alias", readings aliased rootMod, report aliased rootMod, report aliased dataMod, runProbe aliased)
-
 set_option maxRecDepth 4096 in
 example :
     groupTarget (scope caller) none caller.site (here "B") = some (.binding (.decl bundleModule "B") binding) ∧
     elabTy (scope caller) none caller.site (tyN "B") = .ok (.param 0) :=
   ⟨rfl, rfl⟩
-
-set_option maxRecDepth 4096 in
-example : ∃ xs ys, Expands (scope caller) none caller.site [tyN "B"] xs ∧
-    Expands (scope caller) none caller.site [tyN "B"] ys ∧ xs ≠ ys := by
-  refine ⟨[.typeParam 0], [], ?_, ?_, by simp⟩
-  · exact .atom _ _ _ _ (.param 0) _ rfl (by intro _ _ _ h; cases h) rfl
-  · exact .binding _ _ _ (here "B") (.decl bundleModule "B") binding (scope binding)
-      (here "I") [] (scope iface) [] [] rfl rfl rfl
-      ⟨.decl bundleModule "I", iface, rfl, rfl⟩ (.nil _ _ _) rfl rfl (.nil _ _ _)
 
 end GroupArgument
 

@@ -475,6 +475,20 @@ def elabTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Except (Optio
   | .ok _ => .error none
   | .error e => .error e
 
+-- A const produces a constant item. A function token can only be
+-- consumed inside an argument list. Neither elaborates as a type.
+theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
+    elabTy sc pt s [.const c] ≠ .ok t := by
+  simp only [elabTy, elabArgs, elabItems]
+  cases elabConst sc pt s c <;> intro h <;> cases h
+
+theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+    (n : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n :: rest) ≠ .ok t := by
+  simp only [elabTy, elabArgs, elabItems, List.length_cons]
+  cases takeItems (rest.length + 1 + 1) n rest with
+  | none => intro h; cases h
+  | some pair => cases pair; intro h; cases h
+
 /-- A written type's elaboration where its lookups have already been judged:
 the unit type when it does not elaborate. -/
 def elabTy! (sc : NameScope) (pt : Point) (t : TyW) : Ty :=
