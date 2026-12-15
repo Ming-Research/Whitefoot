@@ -58,10 +58,12 @@ site, and under the one that overlaps nothing? Criterion, the relay's
 
 ## What the probes gave
 
-Three temporary probes ran in CI and were removed. The first is commit
+Four temporary probes ran in CI and were removed. The first is commit
 `3c95de9a1` of this item's branch (fast workflow run 49531485340), the
 second commit `0ecf6a048` (run 49532713483), the third commit `7ce5f592a`
-(run 49536812949), on [the variant below](#the-variant-whose-first-member-never-returns).
+(run 49536812949), on [the variant below](#the-variant-whose-first-member-never-returns),
+the fourth commit `bc4717e10` (run 49538289721), on
+[the two controls below](#two-controls-the-judgment-must-refuse).
 
 - **The compiler** (three tests of `compiler/src/driver/tests.rs`, all
   passed): the candidate compiles, its ledger holds the line above, and the
@@ -152,6 +154,33 @@ it, both passed: the compiler accepts it, and its ledger holds
 function with `return unit;` written after the loop is rejected under FN-1
 (`UnreachableStatement`, the probe's other two tests), so the body ends
 with the loop. Nothing of it has run on the Lean rows.
+
+## Two controls the judgment must refuse
+
+Both are the candidate with its two calls changed, and the compiler accepts
+both and denies their pair (the fourth probe; two tests passed, and a third
+printed the lines):
+
+- both calls write one binding, `store(slot: &left, value: 3_u64);
+  store(slot: &left, value: 5_u64);`:
+  `PAR denied      twin.wf:9  pair(store, store)  condition 1: the write of s1 overlaps the write of s2 at &left vs &left`;
+- the later call's value operand reads the binding the earlier call writes,
+  `store(slot: &right, value: 1_u64); store(slot: &left, value: right);`:
+  `PAR denied      twin.wf:9  pair(store, store)  condition 1: the write of s1 overlaps the operand read of s2 at &right vs right`.
+
+The second is the one finding 1 makes necessary. A member's accesses are
+its rows' parallel-footprint column, its own operand evaluations included,
+and its calls' effect rows (PAR-1). A derivation that read only the callee's
+row would see a write of `right` and a write of `left`, find them disjoint
+and form a site, and the site, which evaluates every member's operands
+before any member runs, would store the old value of `right` in `left`
+where the source stores 1. So the views of the first case are read from the
+whole statement: for each node, the own accesses of the construct-table row
+its form selects (`constructTable` and `TableAccess.footprint` of
+`proof/Whitefoot/Constructs.lean`), then the callee's row; a node the
+derivation does not resolve gives an access with no place, which overlaps
+every place. No such derivation is written yet, so what the model's
+judgment says of the two controls is inferred.
 
 ## What the owner chose
 
