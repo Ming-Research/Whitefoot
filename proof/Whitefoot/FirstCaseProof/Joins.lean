@@ -102,13 +102,17 @@ theorem firstCase_join_row :
 set_option maxHeartbeats 4000000 in
 /-- Over every statement position of both functions of the first case and
 phases 0 to 9, the only point whose row's first control joins is the join
-point of `pending`. -/
+point of `pending`. That this scan and `firstCase_no_whole_starts` together
+cover every row that can join is a reading of `sourceRowWith`, which no
+theorem states (the module's doc). -/
 theorem firstCase_join_scan : firstCaseJoinPoints = [{ fn := "main", pos := [1, 0, 1], phase := 5 }] := by
   decide +kernel
 
 /-- The first case's functions are `wait_until_set` and `main`, and neither
 starts a call as a whole statement, so no return joins every context its
-activation started [WAIT-3]. -/
+activation started [WAIT-3]. That a `join` is made only where `startsWhole`
+holds is a reading of `sourceRowWith`, which no theorem states (the
+module's doc). -/
 theorem firstCase_no_whole_starts :
     firstCaseSource.fns.map (fun f => (f.name, startsWhole f.body)) = [("wait_until_set", false), ("main", false)] := by
   decide +kernel
