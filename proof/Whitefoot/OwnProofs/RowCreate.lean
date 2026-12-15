@@ -632,13 +632,15 @@ def Passes (o : ObjId) : Control P → Prop
   | .call _ args .. => ∀ x ∈ args, Avoids o x.2
   | _ => True
 
-/-- What is needed of reference formation and argument passing at a row.
-Only the store on entry is used for locating the source of each reference. -/
-def Origins (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
+/-- Track the row's records from its input and its call arguments from
+the store after those records have been made. -/
+def OriginsAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
     (es : List RowEvent) (ctl : Control P),
     RunningFrame R.code R.env m s st f → R.result m st f = .ok store es ctl →
     ∀ o, Tracked o m.store m.trace → Records o es ∧ Passes o ctl
+
+def Origins (R : Realized C P Ty) : Prop := ∀ m, OriginsAt R m
 
 theorem Safe.call (h : Safe m) (s : StrandId) (act : ActId) (args : List (String × Held))
     (ha : ∀ o, Absent o m → ∀ x ∈ args, Avoids o x.2) :
@@ -712,7 +714,7 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
 
 omit [DecidableEq Ty] in
 theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P}
-    {store : Store} {es : List RowEvent} {ctl : Control P} (origins : Origins R)
+    {store : Store} {es : List RowEvent} {ctl : Control P} (origins : OriginsAt R m)
     (hr : RunningFrame R.code R.env m s st f) (hw : st.writes = [])
     (run : R.result m st f = .ok store es ctl) :
     Safe (m.afterRow st.id store es) ∧ ∀ o, Absent o (m.afterRow st.id store es) → Passes o ctl := by
@@ -722,17 +724,18 @@ theorem Safe.row (h : Safe m) {R : Realized C P Ty} {st : Strand P} {f : Frame P
     refine ⟨rfl, h.strands, ?_⟩
     intro o ho
     have ht := h.tracked o ho
-    exact ht.row hw run (origins _ _ _ _ _ _ _ hr run o ht).1
+    exact ht.row hw run (origins _ _ _ _ _ _ hr run o ht).1
   obtain ⟨hc, keep⟩ := hs.claims (RowEvent.accesses es)
   refine ⟨hc, ?_⟩
   intro o ho
   have h₁ := keep o ho
   have h₀ : Absent o m := by
     simpa only [m₁, Machine.emit, h.record, ↓reduceIte, Absent] using h₁
-  exact (origins _ _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
+  exact (origins _ _ _ _ _ _ hr run o (h.tracked o h₀)).2
 
 theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env R.tc R.pr R.prog
-    R.nodeOf R.val) (origins : Origins R) (reach : Reaches R.code R.env (Machine.start R.code) m) :
+    R.nodeOf R.val) (origins : ∀ x, Safe x → OriginsAt R x)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) :
     Safe m := by
   refine reaches_invariant Safe ?_ ?_ reach
   · refine ⟨rfl, ?_, ?_⟩
@@ -774,7 +777,7 @@ theorem safe_reached {R : Realized C P Ty} (real : RealizesProgram R.code R.env 
       | ok store es ctl =>
         rw [run] at rz
         simp only [hf, run] at hs
-        obtain ⟨after, passed⟩ := h.row (R := R) origins hr hw run
+        obtain ⟨after, passed⟩ := h.row (R := R) (origins x h) hr hw run
         exact after.control (st := {st with steps := st.steps + 1, frames := f :: fs})
           hw hp (stepRealizes_realizable rz) passed hs
 
@@ -785,7 +788,7 @@ theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (origins : 
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) :
     Tracked (f.origin, (m.counts f.origin).creations) store (m.afterRow s store es).trace := by
-  have h := safe_reached real origins run.1
+  have h := safe_reached (R := R) real (fun x _ => origins x) run.1
   have hw := (h.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
   let o : ObjId := (f.origin, (m.counts f.origin).creations)
   have absent : Absent o m := fun ob hmem =>
@@ -917,12 +920,9 @@ theorem Tracked.location (h : Tracked o u t) {l : Loc Ty} (hr : OffState l.known
     h.steps (tc := tc) (val := val) (h.root (act := act) hr) l.known.steps
   exact ⟨fun q hq => hs q (.inl (he.1 q hq)), fun q hq => hs q (he.2 q hq)⟩
 
-theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.root)
-    (hg : Joins.Good OffState input)
-    (ha : (resolve input p).any (fun l => locHolds tc val u act l ts base) = true) :
-    Away o ts base := by
-  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp ha
-  apply h.location _ hs
+theorem argument_root {p : RPlace Ty} (hp : OffState p.root)
+    (hg : Joins.Good OffState input) {l : Loc Ty} (hl : l ∈ resolve input p) :
+    OffState l.known.root := by
   unfold resolve at hl
   split at hl
   · split at hl
@@ -934,6 +934,13 @@ theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.ro
       exact hp
   · rw [List.mem_singleton.mp hl]
     exact hp
+
+theorem Tracked.argument (h : Tracked o u t) {p : RPlace Ty} (hp : OffState p.root)
+    (hg : Joins.Good OffState input)
+    (ha : (resolve input p).any (fun l => locHolds tc val u act l ts base) = true) :
+    Away o ts base := by
+  obtain ⟨l, hl, hs⟩ := List.any_eq_true.mp ha
+  exact h.location (argument_root hp hg hl) hs
 
 variable {evs : List (Ev Ty)} {args : List (Arg Ty)} {rows : List RowEvent}
 
@@ -991,22 +998,50 @@ theorem Checked.step {e : Ev Ty} (h : Checked c evs) (he : e ∈ evs) (hg : Join
 theorem Checked.rest {e : Ev Ty} (h : Checked c (e :: evs)) : Checked c evs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input) {x : String} {ls : List (Loc Ty)}
-    (hb : boundTargets c x input evs = some ls) : Paths OffState ls := by
-  induction evs generalizing input with
-  | nil => cases hb
+theorem Checked.captures (h : Checked c evs) {s : CaptureState Ty}
+    (hg : Joins.Good OffState s.input)
+    (prior : ∀ cap ∈ s.rev, Paths OffState cap.targets) {before : Nat → Option Store} :
+    ∀ cap ∈ (evs.foldl (captureEvent c val act before) s).rev, Paths OffState cap.targets := by
+  induction evs generalizing s with
+  | nil => exact prior
   | cons e es ih =>
     have hg' := h.step List.mem_cons_self hg
-    simp only [boundTargets] at hb
-    split at hb
-    · rename_i ys hy
-      cases hb
-      exact ih h.rest hg' hy
-    · split at hb
-      · obtain ⟨g, he, eq⟩ := Option.map_eq_some_iff.mp hb
-        rw [← eq]
-        exact hg'.holders.paths g (List.mem_of_find?_eq_some he)
-      · cases hb
+    rw [List.foldl_cons]
+    refine ih h.rest (s := captureEvent c val act before s e) hg' ?_
+    intro cap hb
+    simp only [captureEvent, List.mem_append, List.mem_reverse] at hb
+    rcases hb with here | old
+    · obtain ⟨x, _, rfl⟩ := List.mem_map.mp here
+      cases he : (evStep c s.input e).1.holders.find? (·.name == x) with
+      | none => simp [he, Paths]
+      | some g =>
+        simpa [he] using hg'.holders.paths g (List.mem_of_find?_eq_some he)
+    · exact prior cap old
+
+theorem Checked.bound (h : Checked c evs) (hg : Joins.Good OffState input)
+    {before : Nat → Option Store} {cap : RefCapture Ty}
+    (hb : cap ∈ nodeCaptures c val act before input evs) : Paths OffState cap.targets := by
+  exact h.captures (s := ⟨input, 0, 0, []⟩) (val := val) (act := act) (before := before)
+    hg (by simp) cap (List.mem_reverse.mp hb)
+
+/-- A resolved path can select different slots after a descriptor write.
+Its steps keep the root, and a parameter root keeps its entry target. -/
+theorem Tracked.formation (h : Tracked o u t) {l : Loc Ty} (hd : Resolved l)
+    (hr : OffState l.known.root)
+    (hl : locHolds tc val (formationStore u v act l.known.root) act l ts base = true) :
+    Away o ts base := by
+  have he := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
+  have hs := enclose_prefix (tc := tc) (v := val) (st := formationStore u v act l.known.root)
+    l.known.steps (rootSel (formationStore u v act l.known.root) act l.known.root) hd he
+  have same : rootSel (formationStore u v act l.known.root) act l.known.root =
+      rootSel u act l.known.root := by
+    cases eq : l.known.root with
+    | state x => exact (hr x eq).elim
+    | refParam x => simp [formationStore, rootSel, Store.root?_setRoot_self]
+    | binding | constant => rfl
+  rw [same] at hs
+  have roots := h.root (act := act) hr
+  exact ⟨fun q hq => roots q (.inl (hs.1 q hq)), fun q hq => roots q (hs.2 q hq)⟩
 
 theorem Checked.tail (h : Checked c evs) (hg : Joins.Good OffState input) {sa : AState Ty}
     (ht : tailCallArgs c input evs = some (sa, args)) : Joins.Good OffState sa ∧ ArgRoots args := by
@@ -1040,37 +1075,42 @@ theorem Checked.last {e : Ev Ty} (h : Checked c evs) (hg : Joins.Good OffState i
   intro a ha x hx
   exact h.step (by rw [eq]; exact List.mem_append_left _ hx) ha
 
-theorem Tracked.bound (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
+theorem Tracked.transferBind (h : Tracked o u t) (hc : Checked c evs) (hg : Joins.Good OffState input)
     {accs : List Access} {r : Root}
-    (hm : refBindMatches c val u act input evs accs r ts base = true) : Away o ts base := by
-  cases r <;> simp only [refBindMatches, Bool.false_eq_true] at hm
+    (hm : transferBindMatches c val u v act input evs accs r ts base = true) : Away o ts base := by
+  cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at hm
   have hs := (Bool.and_eq_true_iff.mp hm).2
-  split at hs
-  · rename_i ls hb
-    obtain ⟨l, hl, ht⟩ := List.any_eq_true.mp hs
-    exact h.location (by rw [known_root]; exact (hc.bound hg hb l hl).2) ht
-  · rcases Bool.or_eq_true_iff.mp hs with tail | copied
-    · split at tail
-      · rename_i sa as he
-        obtain ⟨g, hr⟩ := hc.tail hg he
-        obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
-        have hi := (Bool.and_eq_true_iff.mp hit).2
-        split at hi
-        · rename_i p hp
-          exact h.argument (hr p (List.mem_of_getElem? hp)) g hi
-        · contradiction
-      · contradiction
-    · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
+  rcases Bool.or_eq_true_iff.mp hs with tail | copied
+  · split at tail
+    · rename_i sa as he
+      obtain ⟨g, hr⟩ := hc.tail hg he
+      obtain ⟨i, _, hit⟩ := List.any_eq_true.mp tail
       have hi := (Bool.and_eq_true_iff.mp hit).2
       split at hi
-      · rename_i x hx
-        simp only [Bool.and_eq_true, beq_iff_eq] at hi
-        rw [← hi.2]
-        exact h.at_place hx ts hi.1
+      · rename_i p hp
+        obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp hi
+        unfold argLocHolds at ok
+        obtain ⟨path, held⟩ := Bool.and_eq_true_iff.mp ok
+        have hd := (Bool.and_eq_true_iff.mp path).1
+        have resolved : Resolved l := by
+          intro step hs eq
+          subst step
+          simp [RPlace.hasDeref] at hd
+          exact hd hs
+        exact h.formation resolved (argument_root (hr p (List.mem_of_getElem? hp)) g hl) held
       · contradiction
+    · contradiction
+  · obtain ⟨acc, _, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp copied).2
+    have hi := (Bool.and_eq_true_iff.mp hit).2
+    split at hi
+    · rename_i x hx
+      simp only [Bool.and_eq_true, beq_iff_eq] at hi
+      rw [← hi.2]
+      exact h.at_place hx ts hi.1
+    · contradiction
 
 theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (ha : ArgRoots args)
-    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u v act input tys args xs = true) :
+    {tys : List Ty} {xs : List Held} (hm : argsMatch c val u act input tys args xs = true) :
     ∀ x ∈ xs, Avoids o x := by
   induction args generalizing tys xs with
   | nil => cases tys <;> cases xs <;> simp [argsMatch] at hm ⊢
@@ -1093,7 +1133,10 @@ theorem Tracked.arguments (h : Tracked o u t) (hg : Joins.Good OffState input) (
           refine List.forall_mem_cons.mpr ⟨?_, ih hr rest⟩
           intro ts ht
           simp only [ht] at ref
-          exact h.argument (ha p List.mem_cons_self) hg (Bool.and_eq_true_iff.mp ref).2
+          apply h.argument (tc := c.tc) (val := val) (act := act) (ha p List.mem_cons_self) hg
+          obtain ⟨l, hl, ok⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ref).2
+          unfold argLocHolds at ok
+          exact List.any_eq_true.mpr ⟨l, hl, (Bool.and_eq_true_iff.mp ok).2⟩
 
 theorem entry_copies {xs ys : List Held}
     (len : xs.length = ys.length) (same : (xs.zip ys).all (fun (a, b) => a.sameRef b) = true)
@@ -1137,10 +1180,10 @@ theorem entries {xs : List (String × Held)} (he : entryArgsMatch b xs = true)
   · exact hs _ (List.mem_map.mpr ⟨x, hl, rfl⟩)
   · exact tail _ (List.mem_map.mpr ⟨x, hr, rfl⟩)
 
-theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.Good OffState input)
+theorem Tracked.passes (h : Tracked o v t) (check : Checked c evs) (hg : Joins.Good OffState input)
     {nodeOf : P → Option (Nat × Nat)} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val input evs v act ctl = true)
-    (hm : callArgsMatch c prog val u v act input evs rows ctl = true) : Passes o ctl := by
+    (hm : callArgsMatch c prog val v act input evs rows ctl = true) : Passes o ctl := by
   cases ctl <;> try exact True.intro
   rename_i entry xs dest resume
   unfold controlMatches at hc
@@ -1175,11 +1218,12 @@ theorem Tracked.passes (h : Tracked o u t) (check : Checked c evs) (hg : Joins.G
       · contradiction
   · contradiction
 
-/-- References in row events and in parameter bindings originate in a
-typed formation, a call argument or a value already read from the store. -/
-theorem origins {R : Realized C P Ty}
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
-  intro m s st f store es ctl run res o h
+/-- The induction hypothesis supplies the strand's empty write holding.
+Once the records are accounted for, the call store is tracked too. -/
+theorem origins_at {R : Realized C P Ty}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (m : Machine P) (safe : Safe m) : OriginsAt R m := by
+  intro s st f store es ctl run res o h
   obtain ⟨fn, j, _, rz⟩ := realizes_at real run
   unfold Realized.result at res
   rw [res] at rz
@@ -1190,19 +1234,36 @@ theorem origins {R : Realized C P Ty}
   have check := checked_at real.2.1 ht hb hn
   simp only [stepActs, Bool.and_eq_true] at acts
   have hl := stepLeaves_parts leaves
-  refine ⟨?_, h.passes check hg acts.2 hl.2.2.1⟩
+  suffices records : Records o es by
+    have hw := (safe.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
+    have after := h.row (s := s) (a := m.originOf s) hw res records
+    exact ⟨records, after.passes check hg acts.2 hl.2.2.1⟩
   intro e he
   cases e with
-  | refBind r qs base =>
-    obtain ⟨n, hm⟩ := refBindsMatch_record hl.1 he
-    have hc : Checked (ctxAt R.tc (R.pr fn) b j) (nd.evs.take n) :=
-      fun e he => check e (List.mem_of_mem_take he)
-    exact h.bound hc hg hm
+  | refBind r qs b =>
+    have hr := hl.1
+    unfold refBindsMatch at hr
+    rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hr).2 he with ⟨cap, hb, _, hm⟩ | ht
+    · unfold RefCapture.matchesRecord at hm
+      split at hm
+      · contradiction
+      · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hm).1
+        obtain ⟨hd, hr⟩ := check.bound hg hb l hl
+        exact h.formation hd (by rw [known_root]; exact hr) hit
+    · exact h.transferBind check hg ht
   | access acc x =>
     intro claim
     have hx := List.all_eq_true.mp acts.1.1.1 _ he
     simp [claim] at hx
     simpa using hx.1
+
+/-- References in row events and in parameter bindings originate in a
+typed formation, a call argument or a value already read from the store. -/
+theorem origins {R : Realized C P Ty}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : Origins R := by
+  intro m s st f store es ctl run
+  have safe := safe_reached (R := R) real (origins_at (R := R) real) run.1
+  exact origins_at (R := R) real m safe s st f store es ctl run
 
 /-! ## Static effect of the handle write -/
 

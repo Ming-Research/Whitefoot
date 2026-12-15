@@ -185,17 +185,27 @@ design-ready:
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
+# These three suites have their own temporary directories, locks and
+# records. Let them wait for their child processes while the other checks
+# run. Make waits for both recipes and propagates either failure.
+.PHONY: _repository-tools _repository-files
 repository-invariants:
+	@$(MAKE) --no-print-directory -j2 _repository-tools _repository-files
+
+_repository-tools:
+	@sh .github/test-run-check.sh
+	@sh .github/host-toolchain.sh --self-test
+	@bash .github/test-proof-check.sh
+
+_repository-files:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
 	@$(PY) .github/measure-firn.py --self-test
-	@sh .github/test-run-check.sh
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
-	@sh .github/host-toolchain.sh --self-test
 	@sh .github/test-gate-matrix.sh
 	@sh .github/merge-base.sh --self-test
 	@sh .github/test-merge-base.sh
@@ -206,7 +216,6 @@ repository-invariants:
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/junit.py --self-test
 	@perl .github/proof-summary.pl --self-test
-	@bash .github/test-proof-check.sh
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test
@@ -241,10 +250,10 @@ repository-invariants:
 		exit 1; \
 	fi
 
-# The test of .github/fast-state.sh, which keeps the fast workflow's build of
-# each work on the 14900K. It is a stage of its own, so that its time is
-# budgeted apart from repository-invariants'.
+# Check the input times for hosted builds and the per-work builds on the
+# local machine. This stage has its own time budget.
 test-fast-state:
+	@$(PY) .github/actions/fast-cache/test_input_times.py
 	@bash .github/test-fast-state.sh
 
 # The test of .github/change-scope.sh, which decides whether sanitizers.yml
