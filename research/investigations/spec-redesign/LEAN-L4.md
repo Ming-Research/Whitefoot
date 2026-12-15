@@ -4922,3 +4922,60 @@ every realized run. By the build and the axiom check.
 `AtomicEndStepAgrees` are new open rows, premises of
 `framesAgree_of_obligations`. `OtherStepsAgree` now also speaks of the steps of
 a strand whose statement has begun and not taken effect.
+
+**A starting call's handles.** `RowsKeepHandles` compares the handles a
+row's store holds, with those its control carries, against the handles before
+the row (`Control.carriedHandles`, `OwnStatements.lean`), and #1221 left a
+starting call's arguments out of what a control carries. The first case's
+start of `wait_until_set` moves its handle into the started strand, and the
+walk reported `RowsKeepHandles` at that start (`proof` check of `81880ee4a`);
+`carriedHandles` now counts a starting call's arguments as a call's, and the
+finding is gone (`proof` check of `6c277b281`). No proof read the start's
+case: the count's proofs rule out every control a sequential run does not
+take.
+
+**What the fixtures showed.** `Fixtures/OwnershipAtomic.lean`, with the
+lowering's rows for the three events and `checkWalk` judging a strand whose
+statement has begun and not taken effect by its frames' agreement with the
+state on entry to the begin's node (`FrameAgrees atomic`):
+
+1. The first case, transcribed in the construct table's order with the
+   table's binding names, is accepted, has the program's form and typing,
+   and has no finding on any interleaving, each ending with status 0. The walk
+   meets a machine with a strand waiting at an atomic statement, one with two
+   strands that have not completed and one with a strand holding the object,
+   along more than one interleaving.
+2. The state root's witness, a block that moves its handle into another
+   binding and then writes the state through its binding, is accepted with no
+   finding.
+3. A begin's node that also initializes a binding of a type with release work
+   is refused by `nodeFormed`, and accepted otherwise; the walk's only
+   findings are the waiting strand's (`FrameAgrees atomic`). So a begin
+   stands alone in its node.
+4. An end followed by another event before its binding's scope exit, and the
+   binding's scope exit before the end, are refused by `atomicsFormed`; so is
+   a formation into the statement's binding, and a formation whose place is
+   written rooted at a state.
+5. A lowering whose further handle writes another binding is refused by
+   `stepRealizes` at that node.
+6. A statement's binding declared with another type than the state's, and a
+   creation whose value is not of its handle's state type, are refused by
+   `callsTyped`, and accepted and formed otherwise; without the typing, the
+   walk reports a frame finding.
+7. A reference formed to the state in the block and used after the binding's
+   scope exit is refused by the analysis at the use.
+8. A block that passes its handle to a function that releases it, so that the
+   statement holds the object's last handle and its end ends the object's life
+   before the binding leaves scope, is accepted with no finding.
+9. `controlMatches` holds of the further handle, the begin, the end and the
+   binding's scope exit the construct table's rows of the first case end with
+   (`main` at `[1, 0, 0]`, `[1, 0, 2]`, phase 7 and phase 8), against the
+   transcription, and not of the further handle against a body whose further
+   handle binds another name.
+
+The transcription's assignments end their node with a scope exit that leaves
+no scope, which releases the value the assignment displaced, as every fixture
+of chapter 7 writes an assignment; without it, `stepRealizes` refuses the
+node, since its control leaves the displaced value's release undone
+(`proof` check of `81880ee4a`). Confirmed by the `proof` check of
+`6c277b281`.
