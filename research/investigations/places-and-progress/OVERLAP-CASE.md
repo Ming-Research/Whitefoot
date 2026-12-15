@@ -505,10 +505,10 @@ Two controls, both forced sites the judgment refuses:
 | `SeparationSound`, `PermittedChoice` | every code with sites from a source, every environment | proved (#1227: `siteCode_separationSound`, `overlapCasePermittedChoice`); a form that reads a view's place reads `sitePlace?`, which `sitePlace_eq_some_iff` proves equal to `siteDenotes`, the bridge part 2's soundness lemmas cross |
 | `Good` (`SafeRuns` and a reached machine) | every environment | proved (#1228: `overlapCaseSafe`) |
 | `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
-| `Final`, `MembersComplete` at finals | every environment | proved (#1228: `overlapCaseEnds`, `overlapCaseMembersReturn`) |
-| `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | a test at the walk's leaves, under a named environment |
-| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `MembersReturned`, `¬ Race` at a final | run at every machine; the kernel walks the forms (`fa87b7208`) | soundness lemmas from each form to its `Prop`, which none has yet, and kernel walks under named environments |
-| `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | the same, with walks of each member's runs alone; `Fixtures/MemberTransfer.lean` proves `MemberFacts` of a hand-written code this way |
+| `Final`, `MembersComplete` at finals | every environment | proved (#1228: `overlapCaseEnds`, `overlapCaseMembersReturn`) for finals with every order open; for finals under any orders and no exhaustion, `MembersComplete` and `MembersReturned` proved (#1259: `overlapCaseTakenFinals`, `overlapCaseInOrderFinals`) |
+| `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | proved under orders that name one host effect and one end (#1259: `overlapCaseOrdersCover`) |
+| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `MembersReturned`, `¬ Race` at a final | run at every machine; the kernel walks the forms (`fa87b7208`) | proved under every environment (#1259: `overlapCaseStepsFaithful`, `overlapCaseTakenFaithful`, which reads `¬ Race` from `overlapCaseSafe`) |
+| `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
 | `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only `siteMembers` gives an overlap control, and it lists no cells. |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
@@ -579,6 +579,122 @@ and the standard axioms check, and the static check. Two temporary commits
 inverted each control: `49a5bc962` (fast run 49637880029) on the scripts and
 `efd0328a8` (fast run 49637875261) on the case; each inverted guard failed
 the build, and no other did.
+
+## The per-machine premises (#1259)
+
+#1259 proves the premise table's per-machine rows on the case: eight closed
+statements of part L14 in `proof/Whitefoot/OverlapCasePremises.lean`, each
+over every environment, and part L1's `OpenOrdersAllowEveryStep`, which the
+route needs (`proof/Whitefoot/OpenOrders.lean`).
+
+| Statement | What it says of the case |
+| --- | --- |
+| `OverlapCaseStepsFaithful` | every reached machine is `StepsFaithful` with the case's judges, views and `siteDenotes` |
+| `OverlapCaseCellsLawful` | `CellsLawfulIn` at every machine |
+| `OverlapCaseObligationsSound` | `ObligationsSound` at every machine |
+| `OverlapCaseInOrderFinals` | with no exhaustion, a final machine under `env.inOrder` has every member returned |
+| `OverlapCaseTakenFinals` | with no exhaustion, a final machine under any orders has every taken member completed and every member returned |
+| `OverlapCaseOrdersCover` | orders naming one host effect and one end cover every reached machine |
+| `OverlapCaseMemberFacts` | `MemberFacts` at every reached machine, with no exhaustion |
+| `OverlapCaseTakenFaithful` | `TakenFaithful` at every reached machine its orders cover, with no exhaustion |
+
+`proof/Whitefoot/OverlapCaseTrees.lean` applies `PermissionKeepsInOrder` and
+`SerialMatchesInOrder` (each direction), `TakenReordersToSerial`,
+`LateStepsLeave` and `TakenMemberStepsDefined` to the case. Each theorem takes
+the statement, `NoExhaustion env` and, where the statement takes it,
+`OrdersCover env m`, and nothing else of the case. #1260 merged during the
+work, so `StartArgsAreValues` and `CellsAccumulate` come from
+`siteCode_startArgsAreValues` and `siteCode_cellsAccumulate` instead of
+hypotheses.
+
+### The route
+
+- The forms moved from the fixtures into `proof/Whitefoot/PremiseForms.lean`,
+  each defined once; the fixtures read the library's. Each has a lemma in
+  `PremiseFormsProof.lean`: the form true at a machine gives its `Prop`
+  there.
+- `PremiseWalk.lean` takes a walk under one environment `e₀` with every
+  order open whose test at each machine is `premisesAt`. It carries the walk
+  to every environment that chooses as `e₀` does at the walk's one key
+  (`PremisesWalked`), with its orders or with every order open. The bridge
+  is `openOrdersAllowEveryStep` with `walk_unordered_choice`.
+- A member's run alone needs no walk of its own. `rootChoosesAt` asks that
+  only the root strand reads the choice, and no member is the root. So a
+  member's step under `env.solo` is its step under `env` with every order
+  open, and the machines of its run alone are machines of the walk
+  (`PremisesWalked.solo`). The plan's fallback, nested walks of each
+  member's runs, was not needed.
+- A final machine under orders that block a step is handled by
+  `doneOrInnerStepB`. At each machine either every taken member has
+  completed and every member returned, or some strand has a step whose
+  effects are all inner. No order blocks such a step, so under no
+  environment without exhaustion is that machine final (`stepBy_some_of_inner`,
+  `not_final_of_inner`). Every machine of both walks passes it: the case has
+  no machine where an order holds back a member that has not completed.
+- `OverlapCasePremisesWalk.lean` has the kernel walk the case under the
+  choice that overlaps nothing and the one that takes the site, by
+  `decide +kernel`, with `premisesAt` and `ordersWithin 0 1 1` at each
+  machine.
+
+### The forms changed
+
+Made exact, where the fixtures' forms only approximated their `Prop`:
+
+- `siteChecks` tried members below 8 and cells below the listed count
+  plus 4. It now checks every member of a run's view and every cell a use of
+  the view names (`SiteView.cellsNamed`), and `SiteView.acc_none` proves
+  that no other cell accumulates.
+- `localB` read every entry of the store's roots. It now reads a binding as
+  the store does, by its first entry (`Store.root?`).
+- `readHandles?` took a handle from every read with no claim. It now takes
+  one only from a read `ReadIn` names, with no claim and no update mark
+  (`readFound`, `readSourceB`).
+
+Stronger than their `Prop`, each named in its doc:
+
+- `siteChecks` fails a loop or certified view that lists a cell: the place a
+  loop's iteration stands for at every iteration is no finite check.
+- `noCellsAt` (no site lists a cell) stands for `CellsLawfulIn` and for the
+  cells of `MemberFacts.sites`.
+- `resourcesB` (no root holds a handle, no strand owes a step) stands for
+  `MemberResources`.
+- `readsNoInput` (no strand waits for a host outcome or runs a row that
+  reads one) makes `receivesValue` independent of the environment.
+- `ordersWithin` bounds the counts of ordered effects for `OrdersCover`.
+
+New: `rootChoosesAt`, `copyNamesAt` (`CopyNamesApart`), `soloRowsAt`
+(`SoloRow` of every strand that is not the root's), `membersReturnedB`,
+`innerStepB`, `doneOrInnerStepB` and `premisesAt`, which joins them.
+
+### Controls
+
+`proof/Fixtures/PremiseForms.lean` runs `premisesAt` at every machine of the
+case under both choices. It shows it false with views whose places stand
+for nothing. For each new form it gives an instance where the form is false;
+for each exactness change, an instance the earlier form passed and the exact
+one refuses, with a companion the exact one passes. The fixtures' existing
+guards, the `noPlaces` controls among them, still pass on the library's
+forms.
+
+### Runs
+
+Fast runs of the proof check, the job's time as the engine read it (the
+whole job, its rebuild of the modules a change touches included):
+
+| Commit | What it held | Fast run | Proof job |
+| --- | --- | --- | --- |
+| `e5b80324c` | the probe: the forms walked by the kernel under both choices | 49647095134 | passed, 112 s |
+| `b1bb3ec2a` | `OpenOrdersAllowEveryStep` proved | 49647098401 | passed, 204 s |
+| `5ef6a7295` | the forms, lemmas, walks and statements | 49656541096 | failed in `PremiseFormsProof.lean`, 350 s |
+| `625acf952` | fixed, main with #1260 merged | 49659112244 | passed, 321 s; static passed, 102 s |
+| `9448d2d83` | temporary: every guard of `Fixtures/PremiseForms.lean` inverted | INVERSION_RUN | INVERSION_RESULT |
+
+The ten latest passing proof jobs of other works the engine records took
+222 s to 523 s. The engine keeps the job's time, not its stages', so the
+walks' own cost against the stage budgets was not read; a fast check lists
+an overrun without failing. The change is 2 206 lines added and 218 removed under
+`proof/`, against the 1 100 inferred above. The forms' soundness lemmas
+(`PremiseFormsProof.lean`, 817 lines) are most of the difference.
 
 ## Inferred, to confirm in the work
 
