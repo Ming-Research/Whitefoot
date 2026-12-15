@@ -58,8 +58,9 @@ def accessPieces (L : Lowered) (j : Nat)
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   let ss := nodeAccesses c a node.evs
   let before := stores L m
-  return (accessesHeld c id m.store before f.act rows ss,
-    accessesMatch c.tc id m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss)
+  let val := ownAt L (0, j)
+  return (accessesHeld c val m.store before f.act rows ss,
+    accessesMatch c.tc val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss)
 
 /-- Read every access in the store the step starts from, as before #1142. -/
 def entryPieces (L : Lowered) (j : Nat) : Option (Bool × Bool) :=
