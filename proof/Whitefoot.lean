@@ -174,6 +174,7 @@ import Whitefoot.ConcurrencyProof.JoinReplay
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.FirstCaseSchedules
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -306,7 +307,8 @@ concurrency and overlap permission, with the statements its proofs share in
 packages, module verdicts and composition; part L14 chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
-whose arrivals are those of `Arrivals.lean`.
+whose arrivals are those of `Arrivals.lean`, with the proof of its two
+schedules in `FirstCaseSchedules.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
