@@ -1,5 +1,6 @@
 import Fixtures.Concurrency
 import Fixtures.Determinism
+import Whitefoot.FairEnd
 
 /-!
 # Schedules of the first concurrent program
@@ -423,12 +424,11 @@ def endsWith (ms : List (Machine Pt)) (n : Int) : Bool :=
 /-- A machine at which no strand has a step, repeated for ever, is a fair
 execution under every schedule: no strand can ever step, so none is owed a
 turn. So the early join's final machine, which never completes its join, is
-an execution `Fair` admits. -/
+an execution `Fair` admits. It is the case of `fair_of_reaches_final`
+(`FairEnd.lean`) that is final from its first turn. -/
 theorem fair_of_final {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
-    (h : Final c env m) (sched : Nat → StrandId) : Fair c env (fun _ => m) sched := by
-  refine ⟨fun n => ?_, fun n s hs => ?_⟩
-  · simp [h (sched n)]
-  · simp [h s] at hs
+    (h : Final c env m) (sched : Nat → StrandId) : Fair c env (fun _ => m) sched :=
+  fair_of_reaches_final (N := 0) (fun n => by simp [h (sched n)]) h
 
 /-- A strand a machine does not have takes no step. -/
 theorem stepBy_of_absent {c : Script} {env : Env} {m : Machine Pt} {s : StrandId}
