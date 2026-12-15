@@ -1054,6 +1054,16 @@ def unitModulesOf : Formed BoundUnit → List ModId
 #guard unitModulesOf (boundUnit (stdRowsBundle [(["a"], []), (["b"], [["a"]])])) ==
   [⟨[], []⟩, ⟨stdDir, ["a"]⟩, ⟨stdDir, ["b"]⟩]
 
+-- Only the last row is named. Its two predecessors must be discovered
+-- in reverse order and returned in registration order.
+def chainBundle : Program :=
+  let p := stdRowsBundle [(["base"], []), (["unused"], []), (["mid"], [["base"]]), (["end"], [["mid"]])]
+  let a : AliasView := { name := "lib", upper := false, path := stdP ["end"], site := default }
+  { p with records := [(stdBundleFile, { items := [.aliasItem a] })] }
+
+#guard unitModulesOf (boundUnit chainBundle) ==
+  [⟨[], []⟩, ⟨stdDir, ["base"]⟩, ⟨stdDir, ["mid"]⟩, ⟨stdDir, ["end"]⟩]
+
 /-- A module program whose own entry names an unregistered module and whose
 row lists `std::a`, over the standard library of `stdRowsBundle`. -/
 def ownFirst : Program :=
@@ -1119,6 +1129,8 @@ def collision := bundle [body (callW target site)] true
 #guard unitModulesOf (boundUnit (collision.typed fixtureParams l3Fixture)) == expected
 def childAlias : AliasView := { name := "child", upper := false, path := target, site }
 def aliasOnly := bundle [.aliasItem childAlias] true
+-- Reinterpreting the header as a call would select the parent instead.
+#guard resolveFn fixtureParams aliasOnly ⟨[], []⟩ stdBundleFile target == some (.decl x "f")
 #guard match aliasTarget aliasOnly ⟨[], []⟩ stdBundleFile childAlias with
   | .target (.module m) => m == ⟨stdDir, ["x", "f"]⟩
   | _ => false
@@ -1136,6 +1148,15 @@ def throughAlias : Program :=
 #guard resolveFn fixtureParams throughAlias ⟨[], []⟩ stdBundleFile ⟨.ident "lib", ["y", "g"]⟩ ==
   some (.decl ⟨stdDir, ["x", "y"]⟩ "g")
 #guard unitModulesOf (boundUnit throughAlias) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
+
+def viaBinding : Program :=
+  let a : AliasView := { name := "lib", upper := false, path := stdP ["x"], site }
+  let b := { chosen with entries := [{ member := "run", fn := ⟨.ident "lib", ["y", "g"]⟩, site }] }
+  let c := body (callW (here "apply") site [] [[.name (here "Box") 1, .name (here "Chosen") 0]])
+  { throughAlias with records := (stdBundleFile, { items := [.aliasItem a, .decl b, c] }) ::
+    throughAlias.records.tail }
+
+#guard unitModulesOf (boundUnit viaBinding) == [⟨[], []⟩, x, ⟨stdDir, ["x", "y"]⟩]
 
 -- The record view admits the same spelling in different domains.
 -- Resolve binding entries in the record of the binding, whose alias
