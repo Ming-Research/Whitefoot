@@ -95,6 +95,13 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 #guard (callViews overlapCaseSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some caseViews
 #guard (callViews operandReadSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some operandReadViews
 
+-- A node outside the atom's and the call's forms keeps the use its own row
+-- gives and loses only its place: a `place` row's read stays a read, an
+-- `ordinary_let_rhs` row's write a write.
+#guard [Tree.node "place" [], .node "ordinary_let_rhs" []].map
+    (treeAccesses overlapCaseParams overlapCaseSource [] 1) ==
+  [[{ use := .read, place := none }], [{ use := .write, place := none }]]
+
 -- No member may wait, leaves its statement or reaches a type other than a
 -- scalar.
 #guard (callViews overlapCaseSource).all fun ms =>
