@@ -4952,6 +4952,19 @@ def newHold (st st' : Cx) (a : ArrivalAt cx) (v : SValuation) : Bool :=
 #guard newHold st st' a' v'
 #guard contentIn (evalAll cx v' st') "c0" == some (o 9)
 #guard contentBad st' a' v'
+-- `ActTaken` now asks that no root of the state reads under the object's
+-- store root (`StoreRootApart`), which fails here.
+#guard !storeRootApart st a (pl "c").root
+
+/-- The object's state at a store root of its own, where another strand
+wrote 7, `c` keeping 9. -/
+def aOwn : ArrivalAt cx := { arriveCx [("c", o 9)] with store := storeOf [("c", o 9), ("s", o 7)] }
+def vOwn : SValuation := val aOwn [("s1", u 7)]
+
+#guard storeRootApart st a (pl "s").root
+#guard aOwn.store.get? (pl "s") == contentIn (evalAll cx vOwn st') "s1"
+#guard storeTyped cx st' aOwn && newHold st st' aOwn vOwn
+#guard covers st' aOwn vOwn
 
 end AtomicApart
 

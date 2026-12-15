@@ -266,6 +266,19 @@ unused. This is stronger than the condition on writing an existing root. -/
 def FreshPlacement {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) : Prop :=
   ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → q.overlaps p = false
 
+/-- No root of a state reads under a store root: none is placed there, and
+no formal's capture selects a place there. An atomic statement's object
+state is such a store root at each arrival, since other strands may have
+written anything under it since the arrival before [STATE-3, SHARE-3]. -/
+def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Bool :=
+  st.roots.all fun (x, _) =>
+    (a.place x).all (·.root != r) &&
+      (st.formal? x).all fun d => (a.capture d).all fun h =>
+        (h.targets.getD [] ++ h.base.toList).all (·.root != r)
+
+def StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
+  storeRootApart st a r = true
+
 /-- L3 types the contents actually observed in the new store. No
 version equality is assumed. -/
 def storeTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Bool :=
@@ -464,7 +477,8 @@ where the store holds the constant at its root's place; the entry of an
 atomic statement's block places the state's root where the object's state is
 and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
-may have written the state since then, and the invariants it adds hold there,
+may have written the state since then, no other root of the state reading
+under the object's store root (`StoreRootApart`), and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3]; every
 other act, a root's leaving scope among them, changes nothing; and each node
 an act makes has a content, a value of its type, the step's row being
@@ -527,6 +541,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       (∀ q : Place, q.root ≠ p.root → a'.store.get? q = a.store.get? q) ∧
+      StoreRootApart st a p.root ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       NewNodesTaken σ st v (.atomic root ver ty site) ∧
       StoreTyped σ (st.perform (.atomic root ver ty site)) a' ∧
