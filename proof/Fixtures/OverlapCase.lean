@@ -119,4 +119,11 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
 
+-- Declining the site must evaluate the second argument after the first
+-- call. Taking this refused site must also allow that order of the accesses.
+#guard forcedAlike operandReadSource {}
+#guard anyWithin (forced operandReadSource) overlapTaken.unordered
+  (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 1))) 20
+  (Machine.start (forced operandReadSource))
+
 end OverlapCaseProbe
