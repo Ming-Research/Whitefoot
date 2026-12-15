@@ -863,6 +863,57 @@ types of parameters, results and every value a statement evaluates, the
 types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
 then holds of an unbound result too.
 
+### Successful roots (#1272)
+
+The question is whether the verdicts that `EntrySuccess` reads imply
+`Stored` and absence of a layout cycle for every `TypeRoot`. Check a
+value which no binding receives, a result supplied by the operation
+table and a field reached only after substitution. A root with a refused
+part, a nonliteral const argument after substitution, or a reachable
+returning layout path rules out the corresponding implication. The
+premises to check separately are module acceptance, the correspondence
+of the typed view and the coverage of the entry's requests.
+
+**Unbound results.** At `bd38e8caf`,
+[`proof` run 49672627814](https://github.com/Ming-Research/Whitefoot/actions/runs/49672627814)
+passed the guards in `proof/Fixtures/RootsProbe.lean`. They check L13's
+verdict with the function check, membership in the typed view and the
+refused placement. These are executable witnesses, not Lean proofs of
+the quantified encoder and view premises.
+
+| Expression in main | Owned type in the view | Refusal |
+| --- | --- | --- |
+| match on `None<Array<u8>>()` with no binders | `Option<Array<u8>>` | payload field |
+| `slots_new::<Array<u8>, 4>();` | `Slots<Array<u8>, 4>` | element |
+| `cvt::<Option<Array<u8>>>(x);` under the fixture table | `Option<Array<u8>>` | payload field |
+| `iadd(a, a);` with a supplied run result | run of bytes | every place |
+
+All four verdicts were accept. The first two use PRE-1's declarations
+(`spec/next/kernel-appendix.md`, lines 76–79 and 125). TYPE-9 judges the
+place of the type argument even when the enum holds no payload or the
+window is empty. The runtime-capacity array takes only cell content
+(TYPE-12). For any proposed place of the containing type, the same
+`placeStepTys` step followed by `PlaceReach.refl` disproves
+`PlacementHolds` (`Judgments.lean`). The types contain no program
+nominal. In `Chapter6.lean`, `valueTypes` includes those results but
+`type9Questions` and the instance placement check read only fields or
+`fnPlaces`. The instance check also skips placement for an empty
+argument vector. The check of a program nominal in `nominalFaults`
+cannot cover PRE-1's own forms.
+
+The last two cases test a different boundary. OP-17's conversions name
+two numeric types (`spec/next/kernel-spec.md`, lines 1465–1471).
+`Fixtures/Modules.lean` gives the last written type for a conversion.
+`L3Params.opResult` in `Names.lean` permits an arbitrary result, which
+`callTy` and the infix branch of `exprTy` take as owned. Neither example
+establishes that an actual OP-17 row gives such a result.
+
+**Layout controls.** In the same run, the field `Box<R<B, B>>` in
+`R<A, B>` and the field `Box<R<N + 0>>` in `R<const N: u64>` were
+refused by FN-6. With `P<T>` storing `T`, a field `P<G<T>>` in `G<T>`
+was refused by TYPE-2. This last path enters a parameter of the
+intermediate declaration, yet returns to the open instance of `G`.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed

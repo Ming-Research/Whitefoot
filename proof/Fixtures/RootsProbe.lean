@@ -1,19 +1,18 @@
+import Whitefoot.TypeProof.Interface
 import Fixtures.Chapter6Testing
 
 /-!
 # Research probe for #1272: type roots that take no place
 
-Each program below is accepted by the model's check, its entry `main` has no
+Each of the first four programs is accepted by the model's check, its entry `main` has no
 type argument and asks no nominal demand, and `main`'s typed view holds the
 type of a value its body evaluates and binds to nothing. Each guard states a
 fact the model gives now: the verdict, that the type is among the view's
 types, and that a type one step below it refuses the place it takes there, so
 `PlacementHolds` fails at every place and the type is not `Stored`.
 
-The draft rejects the first three programs by TYPE-9's instance clause
-(spec/next/kernel-spec.md:883, rejection at the written `targ`, line 888).
-The fourth shows that `SuccessfulRootsHold` quantifies over every operation
-table. This file is research evidence and is removed after its run.
+The first two applications owe TYPE-9 at the written argument. The last
+two test the operation table parameter. The conversion has no OP-17 row.
 -/
 
 namespace Kernel.Modules.Fixtures.RootsProbe
@@ -48,7 +47,7 @@ def refusedBelow (l3 : Kernel.L3Params) (p : Program) (t child : Ty) (place : Va
 
 /-! ## A construction of a prelude enum that is matched and never bound -/
 
-/-- `match None::<Array<u8>>() { None => {} Some => {} }` in `main`. -/
+/-- A match on `None<Array<u8>>()` in `main`. -/
 def noneArray : Program :=
   constructed [mainWith
     [stmt (.matchS (.call { callW (here "None") (cat 802 830) with bare := [arrayW] })
@@ -107,7 +106,7 @@ def addOfRun : Program :=
 
 A closed instance's layout cycle shows on an own instance when every argument
 a recursive component's field supplies is the caller's parameter at its
-position or a closed term [FN-6 line 1191]. Behind `Box`, whose cell is a
+position or a closed term [FN-6]. Behind `Box`, whose cell is a
 pair, a field's argument is judged by FN-6 alone. -/
 
 def genericStruct (name : String) (gs : List Generic) (fields : List (String × TyW)) (a : Nat) : ItemView :=
@@ -125,5 +124,83 @@ def genericStruct (name : String) (gs : List Generic) (fields : List (String × 
 -- a template outside the component shows on `G`'s own instance [TYPE-2].
 #guard rejectsBy (withMain [genericStruct "P" [{ name := "T" }] [("x", tyN "T")] 10,
   genericStruct "G" [{ name := "T" }] [("p", tyN "P" [tyN "G" [tyN "T"]])] 30]) "TYPE-2"
+
+/-! ## Additional probes of the premises of the three conclusions -/
+
+open Kernel.L3
+
+def mainKey : Inst := ⟨.decl bundleModule "main", [], []⟩
+
+def mainTypes (l3 : L3Params) (p : Program) : List TyRef :=
+  typesOf (p.typed fixtureParams l3) mainKey
+
+-- Try the actual places below a value lacking a binding, without assigning
+-- a new place to that value. TYPE-8 deals with runs separately.
+def partsRefused (p : Program) (t : Ty) : Bool :=
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let qs := (placeStepTys inv t).map fun (x, s) =>
+    (⟨.value x, s, .targ⟩ : PlaceQuestion)
+  ((judgeType9 inv qs).toRejection (cat 0 1)).any fun r => r.rule == "TYPE-9"
+
+#guard partsRefused noneArray (Ty.option arrayU8)
+#guard partsRefused slotsOfArrays slotsTy
+#guard partsRefused convertToOption (Ty.option arrayU8)
+
+def slotsOfBoxes : Program :=
+  constructed [mainWith [callStmt "slots_new" [tyN "Box" [arrayW], cTerm (.num 4)] 800]]
+def boxedSlotsTy := Ty.prelude "Slots" [Ty.prelude "Box" [arrayU8]] [.lit 4]
+#guard accepted slotsOfBoxes
+#guard (mainTypes l3Fixture slotsOfBoxes).contains (boxedSlotsTy.toTyRef 0)
+#guard !(partsRefused slotsOfBoxes boxedSlotsTy)
+
+-- A row can also supply a const operation the program never wrote.
+def nonliteral := Ty.prelude "Slots" [Ty.u8] [.op "/" (.lit 1) (.lit 0)]
+def badConst : L3Params := { l3Fixture with opResult := fun _ _ _ => some nonliteral }
+#guard runWith badConst addOfRun == .accept
+#guard (mainTypes badConst addOfRun).contains (nonliteral.toTyRef 0)
+#guard AtInstance (root mainKey.fn) nonliteral == nonliteral
+#guard decidePlacement (Inventory.ofProgram fixtureParams badConst addOfRun) nonliteral .result
+
+-- A legal written operation. Compare the two sides of ViewOf for main.
+def closedAdd : Program :=
+  constructed [mainWith [callStmt "slots_new" [tyP "u8", cOp (.num 1) "+" (.num 2)] 800]]
+def openSum := Ty.prelude "Slots" [Ty.u8] [.op "+" (.lit 1) (.lit 2)]
+def folded := Ty.prelude "Slots" [Ty.u8] [.lit 3]
+#guard accepted closedAdd
+#guard (mainTypes l3Fixture closedAdd).contains (openSum.toTyRef 0)
+#guard AtInstance (root mainKey.fn) openSum == folded
+#guard !((mainTypes l3Fixture closedAdd).contains (folded.toTyRef 0))
+
+-- FN-6 permits a closed argument on the self edge of R<T>. TYPE-2
+-- forbids the field at R<u8>. The path has one step to the repeating
+-- type from R<T>, followed by one step from R<u8> to itself.
+def resetProgram (boxed : Bool) : Program :=
+  let self := tyN "R" [tyP "u8"]
+  constructed [genericStruct "R" [{name := "T"}]
+      [("next", if boxed then tyN "Box" [self] else self)] 10,
+    mainWith [callStmt "slots_new" [self, cTerm (.num 1)] 800]]
+def closedR := Ty.named (.program bundleModule "R") [Ty.u8] []
+def openR := Ty.named (.program bundleModule "R") [.param 0] []
+def rInv (boxed : Bool) := Inventory.ofProgram fixtureParams l3Fixture (resetProgram boxed)
+def rDemand (boxed : Bool) : List Rejection :=
+  let p := resetProgram boxed
+  match (p.view constructedFile).decls.find? (·.name == "R") with
+  | some d => nominalFaults (rInv boxed)
+      ⟨NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d,
+       [.int 8 false], cat 800 805⟩
+  | none => [rej "missing declaration" default []]
+
+#guard accepted (resetProgram false)
+#guard (mainTypes l3Fixture (resetProgram false)).contains
+  ((Ty.prelude "Slots" [closedR] [.lit 1]).toTyRef 0)
+#guard (rDemand false).isEmpty
+#guard layoutStepTys (rInv false) openR == [closedR]
+#guard layoutStepTys (rInv false) closedR == [closedR]
+#guard !(layoutCycles (rInv false) closedR 1 [] closedR).isEmpty
+#guard (decideLayoutCycle (rInv false) openR).isNone
+#guard accepted (resetProgram true)
+#guard (rDemand true).isEmpty
+#guard (layoutStepTys (rInv true) (Ty.prelude "Box" [closedR])).isEmpty
+#guard (decideLayoutCycle (rInv true) closedR).isNone
 
 end Kernel.Modules.Fixtures.RootsProbe
