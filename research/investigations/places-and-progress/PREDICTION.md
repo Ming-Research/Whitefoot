@@ -143,7 +143,7 @@ The external history is then the one host call `exit_status` followed by the end
    - The Lean interpreter (`inTurn`, `stepBy`) follows a given order as an instruction. Given `[S, R]`, R's effect is held back, S's guard stays false, and the machine stops in a deadlock the program does not have ([the schedules record](SCHEDULES.md), finding 2).
    - `SafeRuns` uses `Env.unordered`, so the safety statements were unaffected.
    - Destination: this work, through EXEC-7's new sentence and its mark on `Env.unordered`.
-5. **The Lean `Fair` is weaker than WAIT-2's promise.** With two contexts taking turns on one object, a third begun statement may wait for ever under `Fair`, while WAIT-2 promises it takes effect ([the schedules record](SCHEDULES.md), finding 1). `Fair` is enough for this program (Lean proved: `firstCaseProgress` in [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean), from the kernel's walk of every interleaving; commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). Destination: #1180.
+5. **The Lean `Fair` is weaker than WAIT-2's promise.** With two contexts taking turns on one object, a third begun statement may wait for ever under `Fair`, while WAIT-2 promises it takes effect ([the schedules record](SCHEDULES.md), finding 1). `Fair` is enough for this program (Lean proved: `firstCaseProgress` in [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean), from the kernel's walk of every interleaving; commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). Destination: #1180, which kept `Fair` as weak fairness and stated the rest of the promise apart as `StarvationFree` ([the schedules record](SCHEDULES.md#review-after-the-first-evidence)).
 6. **The entry's final `return` checks no leftover value in the Lean machine.** `applyControl`'s `ret` case ends the execution without the release-work check other returns make. The top statement must assert that the four handles have ended and O's end of life has happened before the execution ends. Otherwise a translation that drops `cell`'s release would pass. Destination: #1172.
 7. **Unclear references in the draft.** None changes this program's result.
    - EXEC-2 did not say which strand takes an end of life.
@@ -189,7 +189,7 @@ overseer on 12-15 as clarifications that change no behaviour.
   - Example: [`poll_contexts.wf`](../../../tests/programs/poll_contexts.wf) polls an object with statements that take effect at once. The progress premise holds for it, and its producer must run. The CI test `a_context_polling_an_object_lets_the_producer_run_on_one_driver` checks this.
   - A loop of waiting host reads whose data is already there is the same case. A loop of host calls that do not wait reaches no wait, and WAIT-2 promises nothing around it.
   - The runtime matches: `wf_context_pass` in `compiler/src/backend/completion/bridge.c` counts every wait answered without suspending and yields after 64 when another context is ready.
-  - WAIT-2's progress line and the Lean `Fair` are unchanged; #1180 owns them.
+  - WAIT-2's progress line and the Lean `Fair` are unchanged here. #1180 later kept `Fair` as weak fairness and added `StarvationFree` beside it for the rest of that line's promise.
 - **EXEC-2, who takes an end of life.**
   - What it adds: the strand that ended the last handle takes it, before its next step of a construct table row.
   - Example: one release that ends the last handles of two objects leaves both ends of life to that strand, before its next row (`pendingStep`).

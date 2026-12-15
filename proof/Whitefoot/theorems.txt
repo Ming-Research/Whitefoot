@@ -505,3 +505,9 @@ RelayWaitingChildMet L14 proved relayWaitingChildMet
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero
 GuardedDivisionSafe L14 proved guardedDivisionSafe
+
+# #1213 ReadyArrivals.lean: an execution's arrivals are, machine by machine, the strands that
+# execute a row next, proved in ReadyArrivalsProof.lean
+ArrivalReady L8 proved arrival_ready
+ReadySinceArrival L8 proved ready_since_arrival
+ArrivalsCovered L8 proved covered_arrivals
