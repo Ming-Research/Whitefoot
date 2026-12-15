@@ -167,6 +167,8 @@ PartTypesFinite L3 open
 # Used by acceptedClosureEnds_of_parts for stability, including before instance success.
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
+# #1069 TypeProof/Cells.lean proves rowCellsLawful_of_bounds from
+# SlotMapInjective and ExtentBounds (#1067).
 RowCellsLawful L3 open
 ActualCellsLawful L3 open
 ActualEntryChecks L3 open

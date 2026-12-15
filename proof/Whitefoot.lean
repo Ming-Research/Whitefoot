@@ -329,6 +329,7 @@ import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 
 /-!
