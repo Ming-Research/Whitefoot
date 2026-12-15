@@ -44,10 +44,10 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.MemberSteps 
 
 /-- A row that writes a copy's name: defined, and not defined once its
 operands are checked against the copies' names. -/
-def writesCopy : Script := ⟨[[fun a => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.ret none))]]⟩
+def writesCopy : Script := ⟨[[fun a => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.ret []))]]⟩
 
 /-- The same row writing a binding that is no copy's. -/
-def writesOwn : Script := ⟨[[fun a => .write (v a "A") (.owned (u8 1)) (.finish (.ret none))]]⟩
+def writesOwn : Script := ⟨[[fun a => .write (v a "A") (.owned (u8 1)) (.finish (.ret []))]]⟩
 
 -- `copyNamesAt`
 #guard !copyNamesAt writesCopy (Machine.start writesCopy)
@@ -104,8 +104,8 @@ def siteChecksOf (sv : SiteView Path') (c : Script) : Bool :=
 /-- `n` members at a site that lists the cell `C`, marked. -/
 def launchCell (n : Nat) : Script := ⟨[
   [fun a => .finish (.overlap (List.replicate n ((1, 0), [])) [{ cell := v a "C", family := .mark (u8 1) }] (0, 1)),
-   fun _ => .finish (.ret none)],
-  [fun _ => .finish (.ret none)]
+   fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])]
 ]⟩
 
 /-- Nine members, the last of which marks cell 0 at the place `[q]` stands
