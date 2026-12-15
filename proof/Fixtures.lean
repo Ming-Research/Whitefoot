@@ -9,6 +9,7 @@ import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
+import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
@@ -46,6 +47,7 @@ import Fixtures.Modules
 import Fixtures.ModuleLocality
 import Fixtures.Chapter6
 import Fixtures.Chapter6Testing
+import Fixtures.TypeInterface
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors

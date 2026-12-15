@@ -410,10 +410,9 @@ structure StateTarget where
   roots : List String
 
 /-- An edge as the state monitor reads it: how an arrival over it may set
-the witness, each with the values of its own a header it passes gives and
-the root each is read from, and the point it arrives at. -/
+the witness, and the point it arrives at. -/
 structure Hop where
-  cands : List (Fixture.Arrive × List (String × String))
+  cands : List Arrive
   target : Option StateTarget
 
 /-- What the monitor knows of a case before it runs: its code, its
@@ -425,15 +424,8 @@ structure Case where
   fns : List Fixture.FnInfo
   rels : List (String × List Owed)
   count : Nat
-  targets : Std.HashMap Fixture.SPt StateTarget
+  targets : Std.HashMap SPt StateTarget
   hops : Std.HashMap (SourcePt × SourcePt) Hop
-
-/-- The values of its own a header an arrival passes gives, each with the
-root it is read from in the iteration the arrival begins. -/
-def ownsOf (x : Fixture.Arrive) : List (String × String) :=
-  match x.header with
-  | some h => (h.writes.map (·.1)).eraseDups.map fun r => (h.name ++ " " ++ r, r)
-  | none => []
 
 /-- Prepare a case's relations and states from its derivation tree. -/
 def Case.of (tree : Tree) : Case :=
@@ -442,7 +434,7 @@ def Case.of (tree : Tree) : Case :=
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
   let sym := Fixture.srcCode src fns
-  let targets : Std.HashMap Fixture.SPt StateTarget :=
+  let targets : Std.HashMap SPt StateTarget :=
     (Fixture.srcStates sym).toList.zipIdx.foldl (fun m ((q, st), i) =>
       m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
   { code := Fixture.codeOf src, fns,
@@ -450,7 +442,7 @@ def Case.of (tree : Tree) : Case :=
     count := owed.length,
     targets,
     hops := sym.arrivals.foldl (fun m ((s, d), xs) =>
-      m.insert (s, d) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of d]? }) {} }
+      m.insert (s, d) { cands := xs, target := targets[SPt.of d]? }) {} }
 
 /-- A case's code as the monitor runs it: the construct table's rows, each
 point a row goes to carrying what the walk to it passed (`sourceRowWith`), so
@@ -608,25 +600,25 @@ def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst 
     | _, _ => { last := dst }
   let (cv, w, target) : Cover × Witness × Option StateTarget :=
     match src with
-    | none => (cv, w, c.targets[Fixture.SPt.of dst]?)
+    | none => (cv, w, c.targets[SPt.of dst]?)
     | some p =>
       match c.hops[(p, dst)]? with
       | none =>
         (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
-          c.targets[Fixture.SPt.of dst]?)
+          c.targets[SPt.of dst]?)
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun (x, _) => x.branch == truth ()
+          | cands => cands.find? fun (x : Arrive) => x.branch == truth ()
         match chosen with
         | none =>
           (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
             hop.target)
-        | some (x, owns) =>
+        | some x =>
           let w := match x.join with
             | some (j, i) => w.setTook j i
             | none => w
-          let w := owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+          let w := x.owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
           let w := match x.result with
             | some n => w.setOwn n result
             | none => w

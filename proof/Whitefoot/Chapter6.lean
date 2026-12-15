@@ -296,37 +296,141 @@ definitions with their bodies, so typing reads every body. -/
 def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
   (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
 
-/-- The raw function arguments a declaration's calls write. -/
+/-- Every type a declaration writes, with the point that writes it and the
+site of the construct that writes it: its parameters' and results' types
+and its const parameters' types at the declaration, each field's at the
+field, a const item's at the item, and in its body each literal's suffix,
+each destructuring's type arguments and each call's type arguments. -/
+def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
+  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
+  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
+  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
+  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
+  (indexed d.stmts).flatMap (fun (i, s) =>
+    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
+      | _ => none) ++
+    match s.kind with
+    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
+    | _ => []) ++
+  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
+
+namespace L3
+
+def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
+  (sig.params ++ sig.results).map (·.ty)
+
+def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
+  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
+
+/-- Inspect raw tokens before group expansion. A binding entry has a
+callee of its own. Only the arguments it writes can contain raw tokens. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
+  d.writtenTypes ++ atSite d.site (formalTypes d) ++
+    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
+    d.entries.flatMap (fun e => atSite e.site e.targs) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
+
+private def rawIn (pt : Point) (s : Site) :
+    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
+  | [] => []
+  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
+  | _ :: rest => rawIn pt s rest
+
+def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
+  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
+  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
+    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
+
+end L3
+
+/-- FN-3 checks each raw function token at its own position, even
+inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
-  d.writtenCalls.flatMap fun (i, c) =>
-    (c.targs.flatMap fun t =>
-      match t with
-      | .fnArg q k :: targs => rawArgFaults sc (some i) c.site q k targs
-      | _ => []) ++ rawArgRefinement sc i c
+  ((L3.rawTokens d).flatMap fun (pt, site, q, k, rest) =>
+    rawArgFaults sc pt site q k rest) ++
+  d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
+
+/-- Only shapes with both a cell-content and an inline row can omit
+the final capacity argument [TYPE-12]. -/
+def hasRuntimeCapacity (id : DeclId) : Bool :=
+  (namedRow id []).any (·.placement == .cellContent) &&
+  (namedRow id [.lit 0]).any (·.storage.contains .inline)
+
+/-- Check one type's own arguments before elaboration separates type
+and const arguments and erases the function positions. -/
+private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
+    (q : Modules.Path) (items : List TyW) : Option Staged :=
+  let use := typeNameUse q pt site
+  match lookup sc use with
+  | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
+  | .ok found =>
+    let (xs, errors) := expandArgs sc pt site items
+    let (name, ps, runtime) := match namedTy found [] sc with
+      | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
+      | .run .. => (q.text, [XParam.ty "T" .none], false)
+      | _ => (q.text, [], false)
+    if !errors.isEmpty || kindsAgree ps xs ||
+        (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
+    else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
 
 -- spec FN-3 df847661210f258a
-/-- FN-3's condition 3 on each interface application an argument list
-writes, in a declaration's types, its calls' written arguments and a
-binding's application: one that names no in-scope introduction of its
-interface, at the call or the type that writes it. -/
+/-- Inspect every head in prefix order, including a type with no
+arguments. A binding and a constructor have their own rules at the root.
+Below them each nominal takes FN-2 and a forwarded group takes FN-3. -/
 def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
-  let written : List (Point × TyW × Site) :=
-    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-    d.fields.map (fun f => (none, f.ty, f.site)) ++
-    ((d.bindsTo.map (·.2)).getD []).map (fun t => (none, t, d.site)) ++
-    d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
-  written.flatMap fun (pt, t, site) =>
+  let headerCount := d.constHeader.length
+  (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
     (List.range t.length).filterMap fun j =>
       match t.drop j with
       | .name q k :: rest =>
+        -- The binding declares which interface it implements. Only
+        -- its arguments can forward an introduction.
+        if root == 0 && j == 0 && d.bindsTo.isSome then none else
         match groupTarget sc pt site q with
         | some (.iface r _) =>
           match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
           | some _ => none
           | none =>
             some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
-        | _ => none
+        | some (.binding ..) =>
+          if k == 0 then none else
+            some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
+              [q.text, "a binding name takes no arguments"])
+        | none =>
+          if j == 0 && root ≥ headerCount then none else
+          (takeItems (rest.length + 1) k rest).bind fun (items, _) =>
+            typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
+
+/-- A constructor in a cvalue has the same receiving declaration as
+a construction in a statement. Check the complete ordered argument
+kinds before projecting to the types and constants used by CONST-2. -/
+def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
+  let cx := TCtx.of sc inv
+  sc.d.initializerCalls.flatMap fun c =>
+    let (found, st) := Id.run ((resolveCallee cx none c).run {})
+    match found with
+    | some (.construct id _) =>
+      let (args, errors) := expandArgs sc none c.site c.bare
+      if !errors.isEmpty then errors.map fun r => (Modules.Stage.resolution, r)
+      else if kindsAgree (nominalParams sc c.callee none) args then []
+      else [(Modules.Stage.semantic, condRej "TYPE-5" 6 c.site
+        [id.text, s!"{c.bare.length} arguments after the name", "0 after `::`"])]
+    | _ => st.staged
+
+/-- Elaboration also encounters const names, with the entire enclosing
+item as its site. Use the occurrence-level resolution reports once in
+both the application premise and the module judgment. -/
+def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
+  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
+    sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
+    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv
+  let names := constResolution sc
+  (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
+    names.any fun (_, precise) => precise.payload == r.payload)) ++ names
 
 /-- Every rejection chapter 6's judgments give in a module's records, other
 than the inventory stage's, each with its stage. -/
@@ -336,11 +440,10 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
   let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
-    let consts := (d.constArgs sc).flatMap fun (c, ty, pt, site) => const1Faults sc c ty pt site
+    let consts := (d.constSlots sc).flatMap ConstSlot.faults
     let t9 := ((type9Questions sc cx).findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList.map
       fun r => (Modules.Stage.semantic, r)
-    st.staged ++ groupFaults sc d ++ applicationFaults sc d ++ bindingFaults sc d ++ entryFaults sc d ++
-      rawArgsOf sc d ++ consts ++ t9
+    argumentReports sc inv st.staged ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
@@ -389,7 +492,7 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
 /-- The conditions judged at a concrete instance of a function: each const
-argument of its body that names a const generic, evaluated with the
+argument of its expanded signature or body that names a const generic, evaluated with the
 instance's const arguments, under `const-reject` [CONST-1]; a const generic
 is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
@@ -403,14 +506,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let inv := Inventory.ofProgram pr l3 p
     let args := instanceArgs inv nt i.tys
     let consts := match args with
-      | some (_, ρ) =>
-        if !ρ.all CArg.isValue then []
-        else (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
-          if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) then
-            match elabConst sc pt site c with
-            | .ok a => const4Fault sc pt site ty c (a.subst ρ)
-            | .error _ => none
-          else none
+      | some (_, ρ) => if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
       | none => []
     -- TYPE-9 at the instance: each place the function's signature and typed
     -- body give a value of a type written with its parameters, read at the
@@ -496,40 +592,6 @@ def isWrittenType (t : TyW) : Bool :=
   match t.head? with
   | some (.prim _) | some (.name _ _) | some .run => true
   | _ => false
-
-/-- The atoms an expression writes. -/
-def Modules.ExprW.atoms : ExprW → List AtomW
-  | .atom a => [a]
-  | .infix _ l r _ => [l, r]
-  | .call c => c.args.map (·.2)
-
-/-- The expressions a statement writes. -/
-def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
-  match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
-  | .call c | .letList _ c => [.call c]
-  | .ret es => es
-  | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
-  | _ => []
-
-/-- Every type a declaration writes, with the point that writes it and the
-site of the construct that writes it: its parameters' and results' types
-and its const parameters' types at the declaration, each field's at the
-field, a const item's at the item, and in its body each literal's suffix,
-each destructuring's type arguments and each call's type arguments. -/
-def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
-  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
-  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
-  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
-  (indexed d.stmts).flatMap (fun (i, s) =>
-    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none) ++
-    match s.kind with
-    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
-    | _ => []) ++
-  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
 
 -- spec TYPE-5 60482e857a13aa07
 /-- A declaration with the view fields typing gives filled in, and the uses
