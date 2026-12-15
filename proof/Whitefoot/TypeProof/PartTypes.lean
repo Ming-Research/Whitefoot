@@ -99,12 +99,9 @@ private theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
   cases ds with
   | nil => rfl
   | cons a as =>
-    cases i with
-    | program | host => rfl
-    | prelude name =>
-      rw [List.map_cons]
-      unfold namedRow
-      split <;> first | rfl | (split <;> first | rfl | contradiction)
+    rw [List.map_cons]
+    unfold namedRow
+    split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
 
 /-- Only the fields case needs scope. All other nonempty cells take a
 prefix of the type arguments, possibly wrapping its elements in Option. -/
@@ -674,6 +671,54 @@ private theorem seed (ea : ExpandedArguments) (arity : Arity (Inventory.ofProgra
       obtain ⟨pos, _, rfl⟩ := List.mem_map.mp mem
       cases hk : pos.kind <;> rw [hk, Argument.formal] at nested <;> cases nested
   · rw [Ty.subst, (vars_subst ts cs).1, (vars_subst ts cs).2]
+
+/-! ## Written fields -/
+
+private theorem written_field {sc : NameScope} {f : Field}
+    (hf : f ∈ (elaborate sc sc.d).allFields) :
+    ∃ x : Modules.FieldView, WrittenItem sc none x.site x.ty ∧ f.ty = elabTy! sc none x.ty := by
+  have source : ∃ x ∈ sc.d.fields, f.ty = elabTy! sc none x.ty := by
+    simp only [Decl.allFields, elaborate, List.mem_append, List.mem_flatMap, List.mem_map,
+      List.mem_filter] at hf
+    rcases hf with ⟨x, ⟨hx, _⟩, rfl⟩ | ⟨v, ⟨name, _, rfl⟩, mem⟩
+    · exact ⟨x, hx, rfl⟩
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+      exact ⟨x, (List.mem_filter.mp hx).1, rfl⟩
+  obtain ⟨x, hx, eq⟩ := source
+  refine ⟨x, .inl ?_, eq⟩
+  have mem : ((none : Point), x.ty, x.site) ∈ sc.d.fields.map
+      (fun y => ((none : Point), y.ty, y.site)) := List.mem_map.mpr ⟨x, hx, rfl⟩
+  simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, mem, or_true, true_or]
+
+private theorem projected_fields (ea : ExpandedArguments) (formed : Formed pr l3 p)
+    (written : ∀ (sc : NameScope) (x : Modules.FieldView) (ys : List Argument),
+      Expands sc none x.site [referentBody sc none x.site x.ty] ys →
+      (∀ us ds, ownedStepTys (Inventory.ofProgram pr l3 p)
+        ((elabTy! sc none x.ty).subst us ds) = []) ∨
+        ∃ a ∈ ys, typePart a = some (elabTy! sc none x.ty))
+    {d : Decl} (h : Projected pr l3 p (.named (.program m name) ts cs))
+    (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d)
+    {f : Field} (hf : f ∈ d.allFields) :
+    Projected pr l3 p (f.ty.subst ts cs) ∨
+      ownedStepTys (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs) = [] := by
+  obtain ⟨xs, gen, prepared, rfl, rfl⟩ := projected_named h
+  obtain ⟨sc, src, rfl, kinds⟩ := prepared m name xs (.self _) d found
+  obtain ⟨x, item, eq⟩ := written_field hf
+  have checked : ApplicationChecks sc ∧ sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p := by
+    obtain ⟨mod, hm, file, decl, hd, _, _, rfl⟩ := src
+    exact ⟨(ea.1 pr l3 p mod hm (formed.2 mod hm).1).2 file decl hd, rfl, rfl, rfl⟩
+  obtain ⟨checks, prEq, l3Eq, pEq⟩ := checked
+  have full := checks.1 (by rw [prEq, l3Eq, pEq]; exact formed.2)
+  obtain ⟨ys, hy⟩ := full.1 none x.site x.ty item
+  rw [eq]
+  rcases written sc x ys hy with leaf | ⟨a, ha, part⟩
+  · exact .inr (leaf _ _)
+  have use : ArgumentUse sc x.site a := .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
+  have ready (v : Argument) (hv : v ∈ xs) : Ready pr l3 p v :=
+    fun i n us sub => prepared i n us (.nominal _ _ _ _ hv sub)
+  obtain ⟨b, hb, rb⟩ := instantiate ea formed.1 prEq l3Eq pEq kinds ready a (full.2.2.1 _ _ use)
+  refine .inl ⟨b, .field m name sc xs x.site a b src gen (.inr use) hb, rb, ?_⟩
+  rw [(ea.2.2.2.1 xs a b hb).2, part, Option.map_some]
 
 end PartTypes
 end Kernel.L3
