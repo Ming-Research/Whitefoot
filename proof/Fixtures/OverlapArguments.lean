@@ -1,4 +1,5 @@
 import Fixtures.ConcurrencyPremises
+import Fixtures.Provisional
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapStall
 import Whitefoot.Walk
@@ -168,6 +169,24 @@ def premises (c : SiteCode) (e : Env) : Bool :=
 #guard premises overlapCaseCode {}
 #guard premises overlapCaseCode overlapTaken
 
+-- The kernel must follow the enlarged walk with the original per-machine tests.
+example : premises overlapCaseCode overlapTaken = true := by decide +kernel
+
+def stallSize (env : Env) : Option Nat :=
+  match closureOf (Trial.mk overlapStallCode) env.unordered (fun _ => true) 50 with
+  | .closed ms => some ms.length
+  | _ => none
+
+#guard stallSize {} == some 7
+#guard (stallSize overlapTaken).isSome
+
+-- A four-step member call, body, callee return and member return.
+#guard (stepsAlong (Trial.mk overlapStallCode) overlapTaken.unordered
+    [[], [], [], [0], [0], [0], [1], [1], [1], [1]]
+    (Machine.start (Trial.mk overlapStallCode))).any fun m =>
+  (m.strand? [1]).any (·.completed) &&
+  m.store.get? overlapCaseRight == some (.owned (.int 64 false 5))
+
 -- The later call reads an independent binding. Its absence in the trace
 -- is meaningful even when the first member never returns.
 def delayed : SiteCode := siteCodeOf {
@@ -191,6 +210,47 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 #guard whileSpinning (Trial.mk delayed) {} (List.replicate 8 []) []
 #guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
+
+-- The stand-in for the boundary judgment knows only scalar types. Force
+-- the site to exercise a consumption of a type that lacks copy [OWN-16].
+def movingBase : SourceCodeK := {
+  params := Fixture.params
+  source := readSource (.node "program" (judgedItems (linesBytes [
+    "nocopy struct Token { number: u8; }",
+    "fn spin() -> result: unit pure { loop {} }",
+    "fn take(item: Token) -> result: unit pure { return unit; }",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let token = Token(number: 7_u8);",
+    "  spin();",
+    "  take(item: move token);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"
+  ]))) }
+
+def moving : SiteCode := ⟨movingBase, [{ fn := "main", first := [1], count := 2 }]⟩
+
+def consumption {C P : Type} [Code C P] (c : C) (e : Env) (ss : List StrandId)
+    (origins : List StrandId) : Bool :=
+  (stepsAlong c e.unordered ss (Machine.start c)).any fun m =>
+    let token := Place.binding ([], 0) (binderName "token" [0])
+    let events := m.trace.toList.filterMap fun ev =>
+      match ev.kind with
+      | .access a => if a.kind == .consume && a.place == token then some ev.origin else none
+      | _ => none
+    let value := Held.owned (.agg false 0 (.full (.int 8 false 7) .nil))
+    events == origins &&
+      if origins.isEmpty then m.store.get? token == some value
+      else (m.store.get? token).isNone &&
+        m.store.get? (Place.binding ([1], 1) "item") == some value
+
+#guard (siteCodeOf movingBase).sites.isEmpty
+#guard consumption movingBase {} [[], [], [], []] []
+#guard consumption moving {} [[], [], [], []] []
+#guard consumption moving overlapTaken [[], []] []
+#guard consumption moving overlapTaken [[], [], [1]] [[1]]
+#guard consumption (Trial.mk moving) {} [[], [], [], []] []
+#guard consumption (Trial.mk moving) overlapTaken [[], []] []
+#guard consumption (Trial.mk moving) overlapTaken [[], [], [1]] [[1]]
 
 -- A member received just the address of relay's parameter. The target,
 -- its owner and the binding supplying it are distinct from that frame.
@@ -221,6 +281,17 @@ def incoming := before original
 #guard !allowed incoming [.access { kind := .read, place := parameter, updateTarget := true } none] original
 #guard !allowed incoming (RowEvent.ofWrite { kind := .write, place := parameter } parameter unrelated ++
     [read parameter]) unrelated
+
+-- A reference written to the member's own binding cannot justify itself.
+def own := Place.binding child.act "local"
+#guard !allowed incoming (RowEvent.ofWrite { kind := .write, place := own } own unrelated ++
+    [read own]) unrelated
+#guard !allowed { incoming with members := [] } [read parameter] original
+#guard !rowSourcesB {} incoming strand child [read parameter]
+    (.overlap [((), [("x", original)])] [] ())
+#guard !rowSourcesB {} incoming strand child [read parameter]
+    (.start () [("x", original)] none ())
+#guard !allowed incoming [read parameter, read (Place.binding ([], 0) "x")] original
 
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }
