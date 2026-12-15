@@ -3,6 +3,7 @@ import Whitefoot.Walk
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSchedules
+import Whitefoot.RelayWalk
 
 /-!
 # A context waiting at its guard across the root context's steps
@@ -156,5 +157,32 @@ guard, which the write makes true. -/
 theorem firstCaseWaitingChildMet : FirstCaseWaitingChildMet := by
   obtain ⟨k, _, hk⟩ := List.any_eq_true.mp firstCase_metSchedule
   exact waitingChildMet_of hk
+
+/-! ## The relay case -/
+
+/-- The relay case's walk, where true, proves `RelayWaitingChildKept`. The
+kernel does not evaluate the walk, which passes 104 628 machines; a fixture
+runs it natively (`Fixtures/WaitingChild.lean`). -/
+theorem relayWaitingChildKept_of_walk (h : relayWalkB = true) : RelayWaitingChildKept :=
+  waitingChildKept_of_walk (c := relayCode) (node := relayNode) h fun x hx => by
+    simp only [relayNode, Bool.and_eq_true] at hx
+    exact hx
+
+/-- The schedule that reaches the root context's write while the started
+context waits in `consume` above `relay`: six steps of the root context,
+three of the started context, then two of the root context. -/
+def relayMetSchedule : List StrandId :=
+  List.replicate 6 [] ++ List.replicate 3 [0] ++ List.replicate 2 []
+
+theorem relay_metSchedule :
+    (stepsAlong relayCode firstCaseEnv relayMetSchedule (Machine.start relayCode)).any
+      (metAt relayCode firstCaseEnv 2) = true := by
+  decide +kernel
+
+/-- One execution of the relay case reaches the root context's write of the
+first object's state while the started context, in its two frames, waits at
+its guard, which the write makes true. -/
+theorem relayWaitingChildMet : RelayWaitingChildMet :=
+  waitingChildMet_of relay_metSchedule
 
 end Kernel

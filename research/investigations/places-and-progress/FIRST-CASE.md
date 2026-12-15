@@ -440,6 +440,31 @@ writes `cell`'s state from inside `run`.
   Otherwise, or if the probe skips it, the evidence for the relay is the
   native walk, a fixture `#guard`, of class run.
 
+#### The relay program: what the probe gave
+
+- **Numbers.** The probe ran once (commit `d58b2aba7`, `proof` check of
+  fast workflow run 49520282694, then removed): the walk passes 104 628
+  machines, 40 times the first case's 2595, and its longest execution takes
+  45 steps. The native count and walk took 1161 ms together, and the walk is
+  true. The count is past 20 000, so the probe did not run the kernel.
+- **Decision.** By the criterion, the relay's evidence for
+  `RelayWaitingChildKept` is the native walk, class run: `#guard relayWalkB`
+  in [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean).
+  `relayWaitingChildKept_of_walk` proves the statement from a true walk, so
+  the native evaluation is the one step the kernel does not check, and the
+  statement stays open in `theorems.txt`.
+- **Proved on the relay.** `RelayWaitingChildMet` (`relayWaitingChildMet`,
+  kernel): six steps of the root context, three of the started context and
+  two of the root context reach the root context's write of `cell`'s state,
+  with the started context in `consume` above `relay` and its guard false;
+  the write makes it true. The fixture also checks that the started context's
+  running activation holds handles of both objects there, and the two
+  controls fail on the relay's step as on the first case's.
+- **The first case's walk.** With `childKeptAt` folded in, the whole fast
+  `proof` job took 218 s (commit `93af4ecad`, run 49518756996), against
+  211 s before (commit `b21bbbb21`); the caveat about restored builds above
+  holds, so this bounds the added test only loosely.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |

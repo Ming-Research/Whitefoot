@@ -493,7 +493,7 @@ FirstCaseProgress L14 proved firstCaseProgress
 FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
 FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
 RelayWaitingChildKept L14 open
-RelayWaitingChildMet L14 open
+RelayWaitingChildMet L14 proved relayWaitingChildMet
 
 # #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
