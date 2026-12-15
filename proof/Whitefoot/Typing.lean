@@ -1121,6 +1121,13 @@ def referentFaults (inv : Inventory) (site : Site) : Ty → List Rejection
     else type8Faults inv "value parameter" site (.named d ts cs)
   | t => type8Faults inv "value parameter" site t
 
+/-- The forms whose Placement cell is `none` that a type writes as type
+arguments, at any depth: a nominal's arguments and a run's element. -/
+def argumentForms (inv : Inventory) : Ty → List Ty
+  | .named _ ts _ => noPlaceFormsList inv ts
+  | .run _ e => noPlaceForms inv e
+  | _ => []
+
 /-- The written types of a declaration's header and fields: each elaborated,
 its failed lookups emitted, and each judged by TYPE-8's positions and by
 FN-2's conditions 1 and 2. -/

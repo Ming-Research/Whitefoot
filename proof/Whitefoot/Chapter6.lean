@@ -353,6 +353,46 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
     rawArgFaults sc pt site q k rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
+-- spec TYPE-8 acc21b2701511f6b
+-- spec TYPE-8 7a5b27870c590870
+-- spec TYPE-8 616a256b916854d6
+/-- TYPE-8 at the type arguments of every item a declaration writes other
+than its header's and fields' types, which `headerFaults` judges: an item
+written as a type argument, a call's, a construction's, a destructuring's, a
+binding application's, an entry's or a raw function argument's at any depth,
+is judged whole; a type a function parameter's or a member's signature writes,
+or a const item's type, is judged below its top, where a form is a type
+argument. Each item is elaborated at its own point and judged at its site. An
+item that elaborates to no type, a const, a group or a function argument,
+holds no form of its own: a group's lists are judged where they are written,
+a function argument's items as raw function arguments' items, and a failed
+lookup is its own rule's. -/
+def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
+  let d := sc.d
+  let judge (forms : Ty → List Ty) (item : Point × TyW × Site) : List Staged :=
+    let (pt, w, site) := item
+    match elabTy sc pt site w with
+    | .ok t => (forms t).map fun u => (Modules.Stage.semantic, plainRej "TYPE-8" site [u.text, "type argument"])
+    | .error _ => []
+  let atSite (pt : Point) (s : Site) (items : List TyW) : List (Point × TyW × Site) :=
+    items.map fun w => (pt, w, s)
+  let whole : List (Point × TyW × Site) :=
+    d.writtenCalls.flatMap (fun (i, c) => atSite (some i) c.site (c.bare ++ c.targs)) ++
+    (indexed d.stmts).flatMap (fun (i, s) =>
+      match s.kind with
+      | .letDestr _ bare _ _ _ _ => atSite (some i) s.site bare
+      | _ => []) ++
+    atSite none d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    d.entries.flatMap (fun e => atSite none e.site e.targs) ++
+    d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
+    (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
+      atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
+  let below : List (Point × TyW × Site) :=
+    atSite none d.site (L3.formalTypes d) ++
+    d.members.flatMap (fun mem => atSite none mem.site (L3.signatureTypes mem.sig)) ++
+    (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
+  whole.flatMap (judge (noPlaceForms inv)) ++ below.flatMap (judge (argumentForms inv))
+
 /-- Only shapes with both a cell-content and an inline row can omit
 the final capacity argument [TYPE-12]. -/
 def hasRuntimeCapacity (id : DeclId) : Bool :=
@@ -428,7 +468,7 @@ both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
   let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
     sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
-    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv
+    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ typeArgumentFaults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names

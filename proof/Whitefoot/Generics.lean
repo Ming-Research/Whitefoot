@@ -441,12 +441,15 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 d1386dbbfa36515e
 -- spec FN-3 145cfc482123b1b7
 -- spec FN-3 58ee7fe88cf78683
+-- spec FN-3 5cb1c37f9afe0c0a
 /-- FN-3 on a declaration's generic list and on an interface's members: each
 bound's and group use's lookup; a group introduction writes one fresh binder
 for each of its interface's header parameters, none a literal or a concrete
 type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
-distinct names. -/
+distinct names; and an interface's header holds no group introduction and no
+function parameter, condition 8, at the interface, the site the view gives a
+generic list's parameter. -/
 def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let gens := d.header.generics.flatMap fun g =>
     let bound := match g.bound with
@@ -472,7 +475,13 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
   let members : List Staged := (indexed d.members).filterMap fun (k, mem) =>
     if (d.members.take k).any (·.name == mem.name) then some (Modules.Stage.semantic, condRej "FN-3" 2 mem.site [mem.name])
     else none
-  gens ++ members
+  let header : List Staged :=
+    if d.kind == .interface then
+      d.header.generics.filterMap fun g =>
+        if g.kind == "interface" || g.kind == "fn" then some (Modules.Stage.semantic, condRej "FN-3" 8 d.site [d.name, g.name])
+        else none
+    else []
+  gens ++ members ++ header
 
 -- spec FN-3 cd77466572724049
 -- spec FN-3 3974609e4cd6b4db
@@ -519,17 +528,19 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
             | none => []
     | .ok _ => []
 
--- spec FN-3 db962f41908c4ba6
+-- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
-arguments name. FN-3's condition 7 is a binding on a cycle of them. -/
+arguments and its entries' arguments name, as `bindingArgs` reads both.
+FN-3's condition 7 is a binding on a cycle of them. -/
 def bindingDeps (sc : NameScope) (d : DeclView) : List String :=
-  ((d.bindsTo.map (·.2)).getD []).flatMap fun t =>
+  let named (site : Site) (t : TyW) : List String :=
     t.filterMap fun
       | .name q 0 =>
-        match lookup sc (groupUse q none d.site) with
+        match lookup sc (groupUse q none site) with
         | .ok (.target (.decl _ b) _) => if b.kind == .binding then some b.name else none
         | _ => none
       | _ => none
+  ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++ d.entries.flatMap fun e => e.targs.flatMap (named e.site)
 
 /-- The bindings reached from a binding within `fuel` steps. -/
 def bindingReach (deps : String → List String) : Nat → List String → List String
