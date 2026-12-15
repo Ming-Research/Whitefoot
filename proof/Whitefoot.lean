@@ -8,6 +8,7 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
+import Whitefoot.RaceByEvents
 import Whitefoot.Grammar
 import Whitefoot.Lexer
 import Whitefoot.Literals
@@ -108,6 +109,7 @@ import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
 import Whitefoot.CarriedProofs
 import Whitefoot.StepShape
+import Whitefoot.ClosedWaits
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
 import Whitefoot.Determinism
@@ -311,4 +313,8 @@ whose arrivals are those of `Arrivals.lean`, with the proof of its two
 schedules in `FirstCaseSchedules.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
+Two files of proof machinery over L1's machine, which formalize no sentence,
+serve part L14's first case: `RaceByEvents.lean`, a check of races by
+events that misses none `races` finds, and the race of a prefix of a trace;
+and `ClosedWaits.lean`, a set of strands none of which ever leaves its wait.
 -/

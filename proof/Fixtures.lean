@@ -8,6 +8,7 @@ import Fixtures.BoundContextSchedules
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseCorners
+import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States
