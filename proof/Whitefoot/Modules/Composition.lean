@@ -218,8 +218,8 @@ def Inst.decEq : (a b : Inst) → Decidable (a = b)
 
 def Inst.decEqList : (a b : List Inst) → Decidable (a = b)
   | [], [] => isTrue rfl
-  | [], _ :: _ => isFalse (fun e => List.noConfusion e)
-  | _ :: _, [] => isFalse (fun e => List.noConfusion e)
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
   | a :: as, b :: bs =>
     match Inst.decEq a b, Inst.decEqList as bs with
     | isTrue h1, isTrue h2 => isTrue (by rw [h1, h2])

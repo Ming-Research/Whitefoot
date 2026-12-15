@@ -342,13 +342,13 @@ def FnArg.decEq : (a b : FnArg) → Decidable (a = b)
         | isFalse hf => isFalse (fun e => hf (FnArg.ref.inj e).2.2)
       else isFalse (fun e => ht (FnArg.ref.inj e).2.1)
     else isFalse (fun e => hr (FnArg.ref.inj e).1)
-  | .formal _, .ref .. => isFalse (fun e => FnArg.noConfusion e)
-  | .ref .., .formal _ => isFalse (fun e => FnArg.noConfusion e)
+  | .formal _, .ref .. => isFalse (fun e => nomatch e)
+  | .ref .., .formal _ => isFalse (fun e => nomatch e)
 
 def FnArg.decEqList : (a b : List FnArg) → Decidable (a = b)
   | [], [] => isTrue rfl
-  | [], _ :: _ => isFalse (fun e => List.noConfusion e)
-  | _ :: _, [] => isFalse (fun e => List.noConfusion e)
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
   | a :: as, b :: bs =>
     match FnArg.decEq a b, FnArg.decEqList as bs with
     | isTrue h1, isTrue h2 => isTrue (by rw [h1, h2])

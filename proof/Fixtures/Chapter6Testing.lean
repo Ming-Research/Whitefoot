@@ -964,10 +964,11 @@ def rawNested (leaf : String) : Program :=
 `binding B : I { run = inner::<fn boxed>; }` and `outer2<interface I>`,
 whose body returns `I::run()`; `main` calls `outer2::<B>()`. -/
 def entryNested : Program :=
+  let run : BindEntry :=
+    { member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]], site := mainAt 62 80 }
   nestedProgram
     [ifaceView "I" [{ name := "run", sig := u8FnSig, site := mainAt 52 58 }] (mainAt 50 51),
-     bindingView "B" "I" [] [{ member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]],
-       site := mainAt 62 80 }] (mainAt 60 61),
+     bindingView "B" "I" [] [run] (mainAt 60 61),
      applyDef "inner" 100,
      returnsCall "outer2" [{ name := "I", kind := "interface", group := some (here "I") }]
        (callW (here "I") (mainAt 143 150) (member := some "run")) 140]
