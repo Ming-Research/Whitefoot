@@ -142,6 +142,7 @@ LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
+AllCallTargetsSelected L3 proved allCallTargetsSelected
 # Joined by part 13f from the parts of #1061 below
 InstancesFinite L3 open
 AcceptedClosureEnds L3 open

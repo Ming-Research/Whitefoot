@@ -1,5 +1,5 @@
 import Whitefoot.Modules.ClosedWorld
-import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.SelectedArguments
 
 /-! # The record and module of a successful lookup
 
@@ -8,9 +8,9 @@ an argument read through a binding uses that record's alias header. -/
 
 namespace Kernel.L3.Selection
 
-open Modules (ModId DeclRef DeclView Site Path FileId BoundUnit Target Program Params)
+open Modules (ModId DeclRef DeclView Site FileId BoundUnit Target Program Params)
 
-variable {u : BoundUnit} {sc : NameScope} {q : Path} {p : Program} {m : ModId}
+variable {u : BoundUnit} {sc : NameScope} {q : Modules.Path} {p : Program} {m : ModId}
   {d : DeclView} {r : DeclRef} {f : FileId} {pt : Point} {s : Site}
 
 structure InUnit (u : BoundUnit) (sc : NameScope) : Prop where
@@ -22,10 +22,6 @@ structure InUnit (u : BoundUnit) (sc : NameScope) : Prop where
 theorem InUnit.reference (v : InUnit u sc) (h : q ∈ sc.d.paths) :
     q ∈ (sc.p.view sc.f).references :=
   List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨_, v.decl, h⟩))
-
-def Home (u : BoundUnit) : DeclRef → Prop
-  | .prel _ => True
-  | .decl n _ => n ∈ u.modules
 
 theorem InUnit.path (v : InUnit u sc) {dom : Modules.Domain} {t : Target}
     (hq : q ∈ sc.d.paths) (h : Modules.resolvePath sc.pr sc.p sc.m sc.f dom q = some t) :
@@ -83,7 +79,8 @@ theorem InUnit.look (v : InUnit u sc) {use : NameUse} {t : Target} {cls : DeclCl
     (h : lookup sc use = .ok (.target t cls)) : t.inUnit u.modules := by
   unfold lookup at h
   split at h
-  · split at h
+  · dsimp only at h
+    split at h
     next x he =>
       cases h
       have hm := List.mem_flatMap.mp (singleton_mem he)
@@ -94,11 +91,13 @@ theorem InUnit.look (v : InUnit u sc) {use : NameUse} {t : Target} {cls : DeclCl
       exact Modules.path_selected v.formed v.home v.file (hq.imp_right v.reference) hres
     · contradiction
   next name single =>
+    dsimp only at h
     split at h
     · split at h
       · contradiction
       · split at h <;> contradiction
-    · split at h
+    · try dsimp only at h
+      split at h
       next x he =>
         cases h
         have hm : Found.target t cls ∈ sc.candidates use := by rw [he]; simp
@@ -107,7 +106,8 @@ theorem InUnit.look (v : InUnit u sc) {use : NameUse} {t : Target} {cls : DeclCl
         · obtain ⟨l, _, eq⟩ := List.mem_map.mp hl
           contradiction
         · exact candidate v ht
-      · split at h <;> contradiction
+      · try dsimp only at h
+        split at h <;> contradiction
 
 theorem InUnit.declaration (v : InUnit u sc) {use : NameUse} {cls : DeclClass}
     (hq : use.path.root = .here ∨ use.path ∈ sc.d.paths)
@@ -120,11 +120,12 @@ theorem source {n : ModId} (h : declSource p r d = some (n, f)) (hr : Home u r) 
   cases r with
   | prel => contradiction
   | decl m name =>
-    unfold declSource at h
+    simp only [declSource] at h
     obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp h
-    cases eq
-    obtain ⟨d', hd', e⟩ := List.any_eq_true.mp (List.find?_some hg)
+    have mem := List.find?_some hg
+    obtain ⟨d', hd', e⟩ := List.any_eq_true.mp mem
     simp only [Bool.and_eq_true, decide_eq_true_eq] at e
+    cases eq
     exact ⟨hr, List.mem_of_find?_eq_some hg, e.2 ▸ hd'⟩
 
 theorem InUnit.scope (v : InUnit u sc) {src : NameScope} (hr : Home u r)
@@ -140,7 +141,7 @@ theorem InUnit.binding (v : InUnit u sc) (hq : q ∈ sc.d.paths)
   next ref b cls he =>
     split at h
     · cases h; exact v.declaration (Or.inr hq) he
-    · split at h <;> contradiction
+    · split at h <;> cases h
   · contradiction
 
 theorem InUnit.member (v : InUnit u sc) {g : Modules.Generic} {src : NameScope}
@@ -167,17 +168,18 @@ private theorem inventory_member {name : String} {accept : Modules.DeclKind → 
     {pr : Params} {l3 : L3Params} {src : NameScope}
     (hu : Modules.boundUnit p = .ok u) (hm : m ∈ u.modules)
     (h : inventoryScope pr l3 p m name accept = some src) : InUnit u src := by
-  unfold inventoryScope at h
-  simp only [Option.bind_eq_some_iff] at h
-  obtain ⟨⟨file, decl⟩, he, hsrc⟩ := h
-  change some (NameScope.of pr l3 p m file decl) = some src at hsrc
-  cases hsrc
-  have mem := List.mem_of_find?_eq_some he
-  unfold Modules.inventory at mem
-  obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
-  obtain ⟨d', hd, eq⟩ := List.mem_map.mp hmap
-  cases eq
-  exact ⟨hu, hm, hg, hd⟩
+  cases he : (Modules.inventory p m).find? (fun x => x.2.name == name && accept x.2.kind) with
+  | none => simp [inventoryScope, he] at h
+  | some pair =>
+    rcases pair with ⟨file, decl⟩
+    simp [inventoryScope, he] at h
+    subst src
+    have mem := List.mem_of_find?_eq_some he
+    unfold Modules.inventory at mem
+    obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
+    obtain ⟨d', hd, eq⟩ := List.mem_map.mp hmap
+    cases eq
+    exact ⟨hu, hm, hg, hd⟩
 
 theorem InUnit.constant (v : InUnit u sc) {src : NameScope}
     (h : (s, src) ∈ constantSources sc) : InUnit u src := by

@@ -328,11 +328,14 @@ import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.SelectedArguments
+import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
