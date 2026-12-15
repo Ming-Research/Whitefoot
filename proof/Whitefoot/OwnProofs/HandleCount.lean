@@ -101,6 +101,34 @@ private theorem walk_slots (ih : ∀ t v, fitsF tc n t v [] = true → Visits (w
     simp only [he, hv]
     exact (ih e v (slot_fit h hv) o).mpr hm
 
+/-- Words hold no handle. -/
+private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handles = []
+  | .nil, _ => rfl
+  | .full (.int ..) rest, h => by
+    simp only [Parts.wordsOnly] at h
+    simp [Parts.handles, Owned.handles, words_handles rest h] <;> rfl
+  | .vacant _, h => by simp [Parts.wordsOnly] at h
+  | .full (.float ..) _, h => by simp [Parts.wordsOnly] at h
+  | .full .unit _, h => by simp [Parts.wordsOnly] at h
+  | .full (.handle _) _, h => by simp [Parts.wordsOnly] at h
+  | .full (.agg ..) _, h => by simp [Parts.wordsOnly] at h
+
+/-- What follows a shaped storage's slots holds no handle: nothing, or a run
+of segments' boundaries. -/
+private theorem after_handles {t : Ty} {len cap : Int} :
+    ∀ rest : Parts, afterSlots tc t len cap rest = true → rest.handles = []
+  | .nil, _ => rfl
+  | .full (.agg _ _ bounds) .nil, h => by
+    simp only [afterSlots, Bool.and_eq_true] at h
+    simp [Parts.handles, Owned.handles, words_handles bounds h.2] <;> rfl
+  | .vacant _, h => by simp [afterSlots] at h
+  | .full (.int ..) _, h => by simp [afterSlots] at h
+  | .full (.float ..) _, h => by simp [afterSlots] at h
+  | .full .unit _, h => by simp [afterSlots] at h
+  | .full (.handle _) _, h => by simp [afterSlots] at h
+  | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
+  | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
+
 private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → Visits (walkF tc n t v) v := by
   induction n with
@@ -136,7 +164,8 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
         · rename_i heq
           cases heq
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-          simp only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
+          have hrest := after_handles _ hw.1.2
+          simp only [Parts.handles, Owned.handles, hrest, List.nil_append, List.append_nil]
           apply walk_slots ih hs
           intro i v hi hg
           have hm := List.all_eq_true.mp hw.2 i (List.mem_range.mpr (hw.1.1.1 ▸ hi))

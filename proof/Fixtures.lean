@@ -71,4 +71,5 @@ import Fixtures.MemberTransfer
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
+import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
