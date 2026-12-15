@@ -198,7 +198,7 @@ overseer on 12-15 as clarifications that change no behaviour.
 
     ```
     fn hand_back(cell: Shared<u64>) -> result: Shared<u64> pure waits {
-      return cell;
+      return move cell;
     }
 
     for @once (index in 0_u64..1_u64) {
