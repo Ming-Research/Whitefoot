@@ -969,14 +969,13 @@ def RowLastBinding : Prop :=
     BindsRoot (.binding d.f.act h.name) x.added →
     ∃ w, RowSelected d h x.after (x.prior ++ x.added) w
 
-/-! ### Part 5 (#922, #1139, #1140), survival in the analysis implies survival at this access -/
+/-! ### Part 5 (#922), survival in the analysis implies survival at this access -/
 
 /-- If the analysis keeps a holder valid, a matching access after its
 last binding invalidates neither a selected place nor its range path, and
 writes neither the holder's binding nor a place its selection is read at
-(`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10]. Item 1139 proves
-it, with the case of two covers of one target identity as a premise that
-item 1140 discharges. -/
+(`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10]. Item 922 proves
+it. -/
 def RowInvalidationSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →

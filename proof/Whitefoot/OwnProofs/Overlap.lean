@@ -2578,8 +2578,8 @@ theorem overlapSound : OverlapSound := by
     · split at hj
       · rename_i hap
         have h := hf _ hap
-        simp only [Query.holds, Bool.and_eq_true, List.all_eq_true] at h
-        have h₂ := h.1.1 a ha b hb
+        simp only [Query.holds, List.all_eq_true] at h
+        have h₂ := h a ha b hb
         simpa using h₂
       · cases hj
 

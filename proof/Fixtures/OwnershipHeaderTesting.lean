@@ -205,14 +205,9 @@ second on it holds the cover `root^.**`, and the inner backedge delivers
 first round's shape, which joins with the later location into a cover of
 the inner header's own (REF-1's "does not narrow the settled header"), and
 the write may then be a proper prefix of `k`'s target. Settling the inner
-loop again from its seed, with the outer summary as settled, adds the later
-location at a root the inner header does not hold for `k`, and the header
-takes a delivered cover there as `k`'s own, at its anchor with the inner
-header's identity and no suffix (`Loc.asOwn`) [REF-1]: the summaries are the
-settled ones, and the same read is refused. Before #922 the header added the
-location as delivered, under the outer header's identity, and under that
-pass nothing was refused (`research/investigations/spec-redesign/LEAN-L4.md`,
-block C's corrections). -/
+loop again from its seed, with the outer summary as settled, keeps only the
+later location; that is a fixed point of the same fold, and under it
+nothing is refused. -/
 
 def staleKey : Lowered := { prog := [{
     locals := [("root", "Box<Rec>", .own), ("x", "u64", .own), ("go", "bool", .own), ("again", "bool", .own),
@@ -252,7 +247,7 @@ def passRejections (po : PassOut T) : List String :=
 #guard staleSettled.2.2 && staleReseeded.2.2
 #eval expectEq "staleKey: the model's rejections" (rejectionsIn hcells staleKey) ["REF-2 at node 5"]
 #eval expectEq "staleKey: the rejections under the inner loop settled again from its seed"
-  (passRejections staleReseeded.1) ["REF-2 at node 5"]
-#guard staleReseeded.2.1 == staleSettled.2.1
+  (passRejections staleReseeded.1) []
+#guard staleReseeded.2.1 != staleSettled.2.1
 
 end OwnHeaderTesting

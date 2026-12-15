@@ -8,7 +8,6 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
-import Whitefoot.RaceByEvents
 import Whitefoot.Grammar
 import Whitefoot.Lexer
 import Whitefoot.Literals
@@ -81,8 +80,10 @@ import Whitefoot.SyntaxProof.WorkedRender
 import Whitefoot.SyntaxProof.WorkedGive
 import Whitefoot.SyntaxProof.WorkedSound
 import Whitefoot.SyntaxProof.WorkedToks
+import Whitefoot.SyntaxProof.WorkedStarts
+import Whitefoot.SyntaxProof.WorkedSplit
 import Whitefoot.SyntaxProof.WorkedCanon
-import Whitefoot.SyntaxProof.LiteralRecord
+import Whitefoot.SyntaxProof.WorkedDerive
 import Whitefoot.SyntaxProof.Worked
 import Whitefoot.SyntaxProof.Compose
 import Whitefoot.RelSetting
@@ -102,7 +103,6 @@ import Whitefoot.StateJoin
 import Whitefoot.StateCall
 import Whitefoot.StateCode
 import Whitefoot.StateStatements
-import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
@@ -111,9 +111,6 @@ import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
 import Whitefoot.Determinism
-import Whitefoot.FairEnd
-import Whitefoot.Walk
-import Whitefoot.WalkSafe
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -126,14 +123,6 @@ import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseProbe
-import Whitefoot.FirstCaseProof.Tokens
-import Whitefoot.FirstCaseProof.Items
-import Whitefoot.FirstCaseProof.Segments
-import Whitefoot.FirstCaseProof.Give
-import Whitefoot.FirstCaseProof.Refused
-import Whitefoot.FirstCaseProof.Parses
-import Whitefoot.FirstCaseProof.Joins
-import Whitefoot.FirstCaseProof.Mutant
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.ConcurrencyProof.FrameRows
@@ -184,20 +173,8 @@ import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.JoinReplay
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
-import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.FirstCaseSchedules
-import Whitefoot.FirstCaseProgress
-import Whitefoot.FirstCaseWalk
-import Whitefoot.FirstCaseSafety
-import Whitefoot.WaitingChild
-import Whitefoot.WaitingChildKept
-import Whitefoot.RelayCase
-import Whitefoot.RelayWalk
-import Whitefoot.FirstCaseDivision
-import Whitefoot.FirstCaseDivisionStuck
-import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -330,26 +307,8 @@ concurrency and overlap permission, with the statements its proofs share in
 packages, module verdicts and composition; part L14 chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
-whose arrivals are those of `Arrivals.lean`, with the kernel's checks of
-that program in `FirstCaseProbe.lean`, the proof of its two schedules in
-`FirstCaseSchedules.lean`, its other proofs under `FirstCaseProof/`,
-`FairEnd.lean`'s facts of where a fair execution ends, which its progress
-reads in `FirstCaseProgress.lean`, the walk of every interleaving in
-`Walk.lean`, which, when the kernel finds it true, proves its tests of every
-execution under its environment, and, with every order open and `envFree`
-among its tests, under every environment, and of every fair execution where
-it ends, with `WalkSafe.lean`'s `walk_safe`, which gathers what such a walk
-proves of stuck strands and ends; the kernel's walk of that program in
-`FirstCaseWalk.lean`, from which its safety, its ends and the absence of a
-stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
-`FirstCaseProgress.lean`; and two variants of that program whose started
-context divides by the shared state, with and without its atomic
-statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
-`FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
-`FirstCaseDivisionWalk.lean`.
+whose arrivals are those of `Arrivals.lean`, with the proof of its two
+schedules in `FirstCaseSchedules.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
-`RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
-sentence, serves part L14's first case: a check of races by events that
-misses none `races` finds, and the race of a prefix of a trace.
 -/

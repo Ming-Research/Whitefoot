@@ -1,6 +1,5 @@
 import Fixtures.Concurrency
 import Fixtures.Determinism
-import Whitefoot.FairEnd
 
 /-!
 # Schedules of the first concurrent program
@@ -424,21 +423,33 @@ def endsWith (ms : List (Machine Pt)) (n : Int) : Bool :=
 /-- A machine at which no strand has a step, repeated for ever, is a fair
 execution under every schedule: no strand can ever step, so none is owed a
 turn. So the early join's final machine, which never completes its join, is
-an execution `Fair` admits. It is the case of `fair_of_reaches_final`
-(`FairEnd.lean`) that is final from its first turn. -/
+an execution `Fair` admits. -/
 theorem fair_of_final {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
-    (h : Final c env m) (sched : Nat → StrandId) : Fair c env (fun _ => m) sched :=
-  fair_of_reaches_final (N := 0) (fun n => by simp [h (sched n)]) h
+    (h : Final c env m) (sched : Nat → StrandId) : Fair c env (fun _ => m) sched := by
+  refine ⟨fun n => ?_, fun n s hs => ?_⟩
+  · simp [h (sched n)]
+  · simp [h s] at hs
 
 /-- A strand a machine does not have takes no step. -/
 theorem stepBy_of_absent {c : Script} {env : Env} {m : Machine Pt} {s : StrandId}
-    (hs : m.strand? s = none) : stepBy c env m s = none :=
-  stepBy_none_of_absent hs
+    (hs : m.strand? s = none) : stepBy c env m s = none := by
+  unfold stepBy stepStrand
+  cases m.ended <;> simp [hs]
 
 /-- `isFinal` decides `Final`. -/
 theorem final_of_isFinal {c : Script} {env : Env} {m : Machine Pt}
-    (h : isFinal c env m = true) : Final c env m :=
-  final_of_all_isNone h
+    (h : isFinal c env m = true) : Final c env m := by
+  intro s
+  cases hs : m.strand? s with
+  | none => exact stepBy_of_absent hs
+  | some st =>
+    have hf : m.strands.find? (·.id == s) = some st := hs
+    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
+    have hid : st.id = s := by simpa using List.find?_some hf
+    have h' : m.strands.all (fun st => (stepBy c env m st.id).isNone) = true := h
+    have hall := List.all_eq_true.mp h' st hmem
+    simp only [hid] at hall
+    simpa using hall
 
 /-! ## The join deferred to the function's exit -/
 

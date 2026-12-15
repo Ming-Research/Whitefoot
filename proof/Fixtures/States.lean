@@ -184,11 +184,6 @@ def wrong : St := st.addFact "distinct" [] (.rel (.cmp .ne (n "c1") (n "c2"))) .
 #guard st.facts.any fun f => f.source == .call
 #guard factFails wrong a v && !contentFails wrong a v
 
-/-- The check reports no problem at this arrival, so by the check's
-soundness the state covers it; the wrong state above reports one. -/
-example : Covers stSetting st a :=
-  checkCovers_covers (v := v) (kind := fun _ => "") (by decide +kernel) rfl rfl
-
 end F2
 
 /-! ## F3: one instruction in two iterations

@@ -1,22 +1,19 @@
 import Whitefoot.SyntaxProof.WorkedData
 
 /-!
-# The functions the kernel checks of a literal record evaluate
+# The functions the worked example's kernel checks evaluate
 
-The kernel checks facts of a literal source record, the worked example's
-(`WorkedData.lean`) or a program's of the first concurrent case
-(`FirstCase.lean`), with these functions; `LiteralRecord.lean` proves from
-those facts that the record derives its literal tree. The model's functions
-read a token's text through `String.toList`, which the kernel cannot finish
-on a long text (`WorkedData.lean`), and read the grammar's terminal
-predicates and reserved words as constants, which the kernel evaluates again
-at each use (`research/investigations/spec-redesign/LEAN-L2.md`, "What the
-kernel evaluates"). The functions here are the same judgments over a
-token's characters, with the tables passed in; each is proved equal to the
-model's in `WorkedFacts.lean` or `WorkedToks.lean`, where the tables are the
-model's, and evaluated by the kernel with the literal tables. With them, the
-checker of derivation trees whose soundness `WorkedSound.lean` proves, and a
-literal record's diagnostic segments.
+The model's functions read a token's text through `String.toList`, which the
+kernel cannot finish on a long text (`WorkedData.lean`), and read the
+grammar's terminal predicates and reserved words as constants, which the
+kernel evaluates again at each use (`research/investigations/spec-redesign/
+LEAN-L2.md`, "What the kernel evaluates"). The functions here are the same
+judgments over a token's characters, with the tables passed in; each is
+proved equal to the model's in `WorkedFacts.lean` or `WorkedToks.lean`,
+where the tables are the model's, and evaluated by the kernel with the
+literal tables. With them, the checker of derivation trees whose soundness
+`WorkedSound.lean` proves, and the data of the example's diagnostic
+segments.
 -/
 
 namespace Kernel
@@ -103,18 +100,15 @@ def rhsRests (sat : CTok → Terminal → Bool) : Nat → Ebnf → List CTree �
     | .star x => ts :: (rhsRests sat f x ts).flatMap (rhsRests sat f (.star x))
     | .plus x => (rhsRests sat f x ts).flatMap (rhsRests sat f (.star x))
 
-/-! ## A literal record's diagnostic segments
+/-! ## The example's diagnostic segments
 
 A source record's segments start at its lines whose column-zero lower word
 the FIRST set of `item` holds [GRAM-2]. The kernel cannot compute that FIRST
-set, so a proof lists the lower words a record's lines begin with
-(`knownWords`) and takes every choice of which of them start a segment
-(`startChoices`). The record's start, its lines that begin with one of those
-words and its end cut it into chunks; a record's data gives their offsets
-(`offAt`), every range of chunks some choice makes a segment, and for each
-choice the chunk boundaries of its segments, and the kernel checks that the
-segments `segsBy` gives each choice are those. The items of a range of
-chunks are a run of the record's items (`runOf`). -/
+set, so the proof sorts the example's lines by the lower word they begin
+with (`wordClass`): none, `alias`, `enum` or `fn`, and takes every choice of
+which of the three words start a segment. The six lines that begin with
+those words cut the example into six chunks, one item to each; the items of
+a run of chunks are the run `runOf` of `exItems`. -/
 
 /-- The maximal lower word's bytes at the start of some bytes. -/
 def lowerBytesAt : Bytes → Option Bytes
@@ -127,43 +121,61 @@ def lineStarts : Nat → Bool → Bytes → List (Nat × Bytes)
   | _, _, [] => []
   | pos, ls, b :: rest => (if ls then [(pos, b :: rest)] else []) ++ lineStarts (pos + 1) (b == 0x0A) rest
 
-/-- Whether the lower word `v` starts a segment when each word of `ws` does
-as the flag of `c` at its place says; a word outside `ws` does not. -/
-def wordPick : List Bytes → List Bool → Bytes → Bool
-  | w :: ws, b :: c, v => if v = w then b else wordPick ws c v
-  | _, _, _ => false
+/-- The bytes of `alias`. -/
+def aliasB : Bytes := [97, 108, 105, 97, 115]
 
-/-- The line test a choice `c` over the words `ws` gives: a line starts a
-segment when it begins with a lower word the choice picks. -/
-def lineQ (ws : List Bytes) (c : List Bool) (bs : Bytes) : Bool :=
-  match lowerBytesAt bs with
-  | none => false
-  | some v => wordPick ws c v
+/-- The bytes of `enum`. -/
+def enumB : Bytes := [101, 110, 117, 109]
 
-/-- Whether a line begins with no lower word or with one of `ws`. -/
-def knownWords (ws : List Bytes) (bs : Bytes) : Bool :=
-  match lowerBytesAt bs with
-  | none => true
-  | some v => ws.any fun w => decide (v = w)
+/-- The bytes of `fn`. -/
+def fnB : Bytes := [102, 110]
 
-/-- The segments of a record whose starts are the lines `lineQ ws c`
-selects, formed as `segments` forms them. -/
-def segsBy (ws : List Bytes) (c : List Bool) (bs : Bytes) : List (Nat × Nat) :=
-  adjacent ((0 :: ((lineStarts 0 true bs).filter fun x => lineQ ws c x.2).map (·.1) ++ [bs.length]).eraseDups)
+/-- The lower word some bytes begin with: 1 for `alias`, 2 for `enum`, 3 for
+`fn`, 0 for none and 4 for any other. -/
+def wordClass (bs : Bytes) : Nat :=
+  if lowerBytesAt bs = some aliasB then 1
+  else if lowerBytesAt bs = some enumB then 2
+  else if lowerBytesAt bs = some fnB then 3
+  else if lowerBytesAt bs = none then 0
+  else 4
 
-/-- Every list of `n` flags. -/
-def startChoices : Nat → List (List Bool)
-  | 0 => [[]]
-  | n + 1 => (startChoices n).flatMap fun c => [false :: c, true :: c]
+/-- Whether a line of a word class starts a segment, when `alias`, `enum`
+and `fn` each start one or not. -/
+def qOf (a e f : Bool) : Nat → Bool
+  | 1 => a
+  | 2 => e
+  | 3 => f
+  | _ => false
 
-/-- The offset of chunk boundary `i` of a record whose boundaries are `offs`. -/
-def offAt (offs : List Nat) (i : Nat) : Nat := offs.getD i 0
+/-- The segment starts when `alias`, `enum` and `fn` each start a segment or
+not. -/
+def boundsAEF (a e f : Bool) : List Nat :=
+  (if a then [0, 45] else []) ++ (if e then [93] else []) ++ (if f then [136, 407, 712] else [])
 
-/-- The bytes of a record from offset `s` up to `e`. -/
-def sliceOf (bs : Bytes) (s e : Nat) : Bytes := (bs.drop s).take (e - s)
+/-- The segments those starts give the worked example. -/
+def segsFormula (a e f : Bool) : List (Nat × Nat) :=
+  adjacent ((0 :: boundsAEF a e f ++ [1148]).eraseDups)
 
-/-- The items from chunk `i` up to chunk `j`, one item to each chunk. -/
-def runOf (items : List CTree) (i j : Nat) : List CTree := (items.drop i).take (j - i)
+/-- The offsets of the six chunks and the record's end. -/
+def offs : List Nat := [0, 45, 93, 136, 407, 712, 1148]
+
+/-- The offset of a chunk boundary. -/
+def offAt (i : Nat) : Nat := offs.getD i 0
+
+/-- The bytes from chunk boundary `i` to chunk boundary `j`. -/
+def sliceAt (i j : Nat) : Bytes := (exBytes.drop (offAt i)).take (offAt j - offAt i)
+
+/-- The items from chunk `i` up to chunk `j`. -/
+def runOf (i j : Nat) : List CTree := (exItems.drop i).take (j - i)
+
+/-- The chunk boundaries of the segments when `alias`, `enum` and `fn` each
+start a segment or not. -/
+def cutOf (a e f : Bool) : List Nat :=
+  [0] ++ (if a then [1] else []) ++ (if e then [2] else []) ++ (if f then [3, 4, 5] else []) ++ [6]
+
+/-- Every pair of chunk boundaries that delimits a segment for some choice. -/
+def allRanges : List (Nat × Nat) :=
+  [(0, 1), (0, 2), (0, 3), (0, 6), (1, 2), (1, 3), (1, 6), (2, 3), (2, 6), (3, 4), (4, 5), (5, 6)]
 
 /-- Whether a token is the one a `CTok` stands for. -/
 def tokEq (u : Tok) (t : CTok) : Bool :=
