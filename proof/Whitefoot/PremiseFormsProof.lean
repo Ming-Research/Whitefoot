@@ -386,8 +386,7 @@ theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand 
   unfold rowSourcesB at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨hrecv, hvalid⟩, hhandles⟩, hlocal⟩ := h
-  have hloc : ∀ p ∈ RowEvent.places evs ++ ctl.places ++
-      ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs)),
+  have hloc : ∀ p ∈ RowEvent.places evs ++ ctl.places ++ ctl.passes.flatMap Held.places,
       LocalTo [m.store] f.act st.reach.redirect p :=
     fun p hp => localTo_of_localB (List.all_eq_true.mp hlocal p hp)
   unfold RowSources

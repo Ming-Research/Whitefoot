@@ -308,27 +308,6 @@ structure Operands (env : Env) (m : Machine P) (o : StrandId) (ctl : Control P) 
   places : ∀ p ∈ ctl.places, Local o p
   args : ∀ v ∈ ctl.passes, ∀ p ∈ v.places, Local o p
 
-/-- The pre-row invariant applies once to the source binding and again
-to its exact value, even when the binding and target have different owners. -/
-theorem Roots.passed {r : List (Place × Place)} {reads : List Access} {v : Held}
-    (roots : Roots s) (safe : Redirects a.1 r)
-    (sources : ∀ q ∈ v.sources s reads, LocalTo [s] a r q)
-    (hp : p ∈ v.places) : Local a.1 p := by
-  unfold Held.sources at sources
-  cases hx : reads.find? (forwardsRead s reads v) with
-  | none =>
-    rw [hx] at sources
-    exact roots.localTo safe (sources p hp)
-  | some x =>
-    rw [hx] at sources
-    have read := List.find?_some hx
-    unfold forwardsRead at read
-    have eq : s.root? x.place.root = some v :=
-      beq_iff_eq.mp (Bool.and_eq_true_iff.mp read).2
-    obtain ⟨b, n, atRoot, under⟩ := roots.lookup eq p hp
-    have fromBinding := roots.localTo safe (sources x.place List.mem_cons_self)
-    exact under.extend (fromBinding b n atRoot)
-
 theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     {ctl : Control P} {row : Row P}
     (roots : Roots m.store) (frame : f.act.1 = f.origin)
@@ -349,8 +328,7 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       exact roots.localTo safe (localAt p (by simp [hp]))
     · intro v hv p hp
       rw [← frame]
-      exact roots.passed (a := f.act) (reads := ctl.argumentReads m f evs) (v := v) safe
-        (fun q hq => localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))) hp
+      exact roots.localTo safe (localAt p (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hp⟩)))
   · have first : Quiet f.origin [] m { m with store := t } :=
       ⟨rfl, rfl, rfl, (rowStore valid atEvents run).2, .same rfl⟩
     refine first.trans ((Quiet.emit _ _ _ ?_).trans (Quiet.claims _ _))

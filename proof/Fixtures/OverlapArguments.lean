@@ -4,10 +4,12 @@ import Whitefoot.OverlapCase
 import Whitefoot.OverlapStall
 import Whitefoot.Walk
 
-/-! # A permitted pair forwarding the same reference
+/-! # Argument evaluation in members of a source site
 
-Both calls read the binding of `p` and pass its target `x`. The members
-must be able to account for both places in the store before their call.
+Both calls in the forwarding cases read the binding of `p` and pass
+its target `x`. The members must account for both places in the store
+before their call. A looping first member distinguishes an argument
+evaluated at launch from one evaluated when the second member runs.
 -/
 
 namespace OverlapArguments
@@ -57,6 +59,8 @@ def checkCalls {C P : Type} [Code C P] (c : C) (env : Env) (binding : Place)
 
 def eitherOrder (ids : List StrandId) : Bool := ids == [[0], [1]] || ids == [[1], [0]]
 
+-- Check delivery and locality separately so a missing call can be
+-- distinguished from a read attributed to the wrong origin.
 #guard checkCalls code.base {} operand (· == [[], []])
 #guard checkCalls code {} operand (fun _ => true)
 #guard checkCalls code overlapTaken operand (fun _ => true)
@@ -92,121 +96,6 @@ def parameter := Place.binding ([], 1) "p"
 #guard checkCalls nested {} parameter (· == [[0], [1]])
 #guard checkCalls nested overlapTaken parameter eitherOrder
 
-/-! ## Entry with the caller's binding addresses
-
-Run the source's call row in each member. The machine still supplies its
-own fresh activation, origin, current store and reach. -/
-
-structure Trial where
-  program : SiteCode
-
-abbrev Point := SourcePt × Option ActId
-
-def plain (p : SourcePt) (_ : List Passed) : Point := (p, none)
-
-def memberEntry (f : SourceFn) (caller : ActId) (pos : SPos) :
-    Option (Point × List (String × Held)) := do
-  let pi ← posInfo f pos
-  let names := pi.stmt.subtrees.filterMap fun
-    | .node "pbase" [.leaf x] => List.lookup x.text pi.scope
-    | _ => none
-  let args := names.eraseDups.map fun n => ("%arg." ++ n, Held.ref (Place.binding caller n))
-  return (({ fn := f.name, pos }, some caller), args)
-
-def launch (src : Source) (s : Site) (act : ActId) : Option (Control Point) := do
-  let f ← src.fn? s.fn
-  let entries ← s.positions.mapM (memberEntry f act)
-  let last ← s.positions.getLast?
-  let pi ← posInfo f last
-  let ((pos, phase), _) ← pi.next
-  return .overlap entries [] ({ fn := s.fn, pos, phase }, none)
-
-def lookup (p : SourcePt) (f : SourceFn) (pos : SPos) : Option PosInfo := do
-  let i ← posInfo f pos
-  if p.fn == f.name && p.pos == pos then
-    return { i with next := i.next.map fun _ => ((pos, 10), []) }
-  return i
-
-instance : Code Trial Point where
-  entry t := (t.program.base.source.entryPt, none)
-  rowAt t pt act :=
-    let c := t.program
-    let src := c.base.source
-    match pt with
-    | (p, some caller) => sourceRowWith plain c.base.params src (lookup p) p caller
-    | (p, none) =>
-      if p.phase == 10 then .finish (.ret none)
-      else match c.siteAt p with
-      | some s =>
-        match launch src s act with
-        | some ctl => .finish ctl
-        | none => .outside "missing member or continuation"
-      | none => sourceRowWith plain c.base.params src posInfo p act
-
--- Compare the trace with the checks on and off, so a missing call cannot
--- be mistaken for a locality failure.
-def memberTrace (t : Trial) (env : Env) (p : Place) (origins : List StrandId → Bool) : Bool :=
-  walk t env.unordered (fun _ => true) (fun _ _ => ())
-    (fun _ m => forwards m && origins (reads p m)) 20 () (Machine.start t)
-
-#guard memberTrace ⟨code⟩ {} operand (· == [[0], [1]])
-#guard memberTrace ⟨code⟩ overlapTaken operand eitherOrder
-#guard memberTrace ⟨nested⟩ {} parameter (· == [[0], [1]])
-#guard memberTrace ⟨nested⟩ overlapTaken parameter eitherOrder
-#guard checkCalls (Trial.mk code) {} operand (· == [[0], [1]])
-#guard checkCalls (Trial.mk code) overlapTaken operand eitherOrder
-#guard checkCalls (Trial.mk nested) {} parameter (· == [[0], [1]])
-#guard checkCalls (Trial.mk nested) overlapTaken parameter eitherOrder
-
-def premises (c : SiteCode) (e : Env) : Bool :=
-  let t := Trial.mk c
-  let s : SitesOf SitePlace := { view := c.views, place := sitePlace? }
-  walk t e.unordered (premisesAt t c.judges s e ([], 0)) (fun _ _ => ())
-    (fun _ m => m.ended == some (.owned (exitStatusValue 0))) 20 () (Machine.start t)
-
-#guard premises code {}
-#guard premises code overlapTaken
-#guard premises overlapCaseCode {}
-#guard premises overlapCaseCode overlapTaken
-
--- The kernel must follow the enlarged walk with the original per-machine tests.
-example : premises overlapCaseCode overlapTaken = true := by decide +kernel
-
-def conflictSite : Trial :=
-  ⟨⟨{ params := overlapCaseParams, source := operandReadSource }, overlapCaseSites⟩⟩
-
-def leftIs (n : Int) (m : Machine Point) : Bool :=
-  m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false n))
-
-#guard walk conflictSite ({} : Env).unordered (fun _ => true) (fun _ _ => ())
-    (fun _ m => leftIs 1 m) 20 () (Machine.start conflictSite)
-#guard walk conflictSite overlapTaken.unordered (fun _ => true) (fun _ _ => ())
-    (fun _ m => m.ended.isSome && races m.trace) 20 () (Machine.start conflictSite)
-#guard anyWithin conflictSite overlapTaken.unordered (leftIs 0) 20 (Machine.start conflictSite)
-#guard anyWithin conflictSite overlapTaken.unordered (leftIs 1) 20 (Machine.start conflictSite)
-
-def stallSize (env : Env) : Option Nat :=
-  match closureOf (Trial.mk overlapStallCode) env.unordered (fun _ => true) 80 with
-  | .closed ms => some ms.length
-  | _ => none
-
-#guard stallSize {} == some 7
-/-- info: some 52 -/
-#guard_msgs in
-#eval stallSize overlapTaken
-
-example : closes (Trial.mk overlapStallCode) overlapTaken.unordered
-    (fun m => checkedAt (Trial.mk overlapStallCode) overlapTaken ([], 0) m &&
-      m.ended.isNone && !(nextMachines (Trial.mk overlapStallCode) overlapTaken.unordered m).isEmpty)
-    52 = true := by decide +kernel
-
--- A four-step member call, body, callee return and member return.
-#guard (stepsAlong (Trial.mk overlapStallCode) overlapTaken.unordered
-    [[], [], [], [0], [0], [0], [1], [1], [1], [1]]
-    (Machine.start (Trial.mk overlapStallCode))).any fun m =>
-  (m.strand? [1]).any (·.completed) &&
-  m.store.get? overlapCaseRight == some (.owned (.int 64 false 5))
-
 -- The later call reads an independent binding. Its absence in the trace
 -- is meaningful even when the first member never returns.
 def delayed : SiteCode := siteCodeOf {
@@ -229,9 +118,6 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 #guard whileSpinning delayed {} (List.replicate 8 []) []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
-#guard whileSpinning (Trial.mk delayed) {} (List.replicate 8 []) []
-#guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0]] []
-#guard whileSpinning (Trial.mk delayed) overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
 
 -- The stand-in for the boundary judgment knows only scalar types. Force
 -- the site to exercise a consumption of a type that lacks copy [OWN-16].
@@ -270,9 +156,6 @@ def consumption {C P : Type} [Code C P] (c : C) (e : Env) (ss : List StrandId)
 #guard consumption moving {} [[], [], [], []] []
 #guard consumption moving overlapTaken [[], []] []
 #guard consumption moving overlapTaken [[], [], [1]] [[1]]
-#guard consumption (Trial.mk moving) {} [[], [], [], []] []
-#guard consumption (Trial.mk moving) overlapTaken [[], []] []
-#guard consumption (Trial.mk moving) overlapTaken [[], [], [1]] [[1]]
 
 -- A member received just the address of relay's parameter. The target,
 -- its owner and the binding supplying it are distinct from that frame.

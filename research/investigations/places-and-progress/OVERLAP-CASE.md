@@ -173,6 +173,89 @@ the row's own write. It must also derive the existing origin guarantee
 for every selected place from the pre-row invariant, including every
 element and the base of a range.
 
+### What the trials established
+
+The temporary `Trial` in `proof/Fixtures/OverlapArguments.lean` at
+`6788c05f8` ran the same source on the machine in
+[`Interpreter.lean`](../../../proof/Whitefoot/Interpreter.lean).
+Its site gave each member the statement position, the caller's activation
+and private references to the caller's bindings named by the statement.
+It obtained the names from the `pbase` nodes and the scope at the position.
+No value of a binding went into this list. Both choices launched the
+list in source order. The member executed the ordinary call row with the
+caller's activation for place selection, under the member's own origin.
+The position lookup redirected an existing successor to a member return.
+The callee's entry and the operand evaluator stayed the ordinary ones
+([`Rows.lean`](../../../proof/Whitefoot/Rows.lean), `sourceRowWith`).
+
+| Revision and fast proof run | Result of the comparison |
+| --- | --- |
+| `2ba59910c`, [49673435623](https://github.com/Ming-Research/Whitefoot/actions/runs/49673435623) | Both forwarding programs delivered `x` twice with the right read origins in the trial. Adding locality to the same four walks failed. Both walks checking the premises on the local forwarding case and both direct checks of valid reference sources failed too. |
+| `38a09e889`, [49673432017](https://github.com/Ming-Research/Whitefoot/actions/runs/49673432017) | Changed only the source check and its proofs. All eight failures above disappeared. The original three forced-site failures and four read-origin failures in the existing model remained. |
+| `5d8e196e7`, [49675009684](https://github.com/Ming-Research/Whitefoot/actions/runs/49675009684) | The trial passed the taken first case's kernel walk with `premisesAt` and the consumption checks. Gathering the looping variant under the taken choice did not finish within 50 states. |
+| `6788c05f8`, [49676210976](https://github.com/Ming-Research/Whitefoot/actions/runs/49676210976) | The trial gathered 7 states in order and 52 taken. The kernel checked closure at 52 with `checkedAt`, no end and a possible next step. The extended schedule completed the second member. All trial guards passed. The existing model failed the three forced-site, four read-origin, three delayed-read and three consumption guards. |
+
+Each run's `proof-build-cached-wide` exited 1. These are comparisons of
+individual guards and proofs in failing builds. The trial and its library
+changes were removed after the comparison. The source and locality
+controls remain for the implementation. The full looping statement also
+requires the starter and history checks in
+[`OverlapStall.lean`](../../../proof/Whitefoot/OverlapStall.lean).
+
+### Why the target has a source
+
+`LocalTo` in [`Concurrency.lean`](../../../proof/Whitefoot/Concurrency.lean)
+can establish that the member may read the caller's binding `p`. That
+binding cannot cover `x` because the roots differ. The trial changed
+the source required for a passed value in `RowSources`. For a call with
+no destination in the first activation of a recorded member, check for
+a plain read of a whole binding. Require the binding's first entry in
+the pre-row store (`Store.root?`) to hold the exact reference passed,
+and no write or consumption of that root anywhere in the row. For a
+range this compares the base and the entire ordered list of elements.
+The binding must pass the same `LocalTo` check as every other access.
+Without that evidence each selected place still needs its direct
+source. This rule grants no access to the target in the forwarding row.
+
+The proof at `38a09e889` is `Roots.passed` in
+`proof/Whitefoot/ConcurrencyProof/MemberLineage/Locality.lean`.
+`Roots.localTo` puts the binding's origin on the path to the member.
+`Roots.lookup` puts each selected place's origin on the path to the
+binding. Composition by `Local.extend` gives `rowQuiet` its original
+conclusion for every place the value selects. The check uses only
+the pre-row store. The premises for accesses, newly bound references,
+control destinations, handles and copies stay intact. Both the actual
+and isolated checks use `rowSourcesB` in
+[`PremiseForms.lean`](../../../proof/Whitefoot/PremiseForms.lean).
+The controls include a missing read, a read of an inaccessible binding
+holding the same reference, a changed target, a new reference supplied
+by the row itself and a changed range. The nested case checks locality
+and execution only. The source view's `siteDenotes` identifies bindings
+of the entry's first activation.
+
+### Choice and limits
+
+Keeping eager evaluation would save a call and a return per member.
+The delayed-read program shows what a proof of that option would have
+to account for even on a derived site. In run 49673435623, after eight
+steps in order the source and the trial had no read of the independent
+argument, while the existing site had a read by the starter. The first
+call loops. These are internal accesses. The comparison establishes no
+different observable result for a permitted program. The consumption
+control forces a site with a `nocopy` argument beyond the scalar boundary
+of the provisional judgment. The other forced site, refused for the
+read of `right`, left 1 in `left` in order in the trial. Taken, it
+admitted both 0 and 1 and every final had a race (run 49676210976).
+
+Evaluating in the member gives the source's operand order even in
+these controls. A general proof can compare the two call rows in the
+same arbitrary store, varying only their return continuation. It does
+not need an assumption that values survive intervening calls, that moves
+commute or that every member returns. The remaining work is to prove
+that comparison for the actual site dispatch and launch and to recheck
+the full walks. Equivalence of complete executions for arbitrary
+programs remains a separate question.
+
 ## The variant whose first member never returns
 
 ```
