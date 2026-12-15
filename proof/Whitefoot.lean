@@ -328,6 +328,7 @@ import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.SelectedNames
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
