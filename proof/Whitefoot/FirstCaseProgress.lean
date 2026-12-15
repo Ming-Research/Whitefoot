@@ -18,6 +18,9 @@ The statement does not hold for want of a fair execution: the execution that
 gives each turn to the first strand that can step reaches, within 40 turns, a
 machine at which no strand steps (the kernel evaluates it, `decide +kernel`),
 and `fair_firstSteps` (`FairEnd.lean`) makes it fair (`firstCase_fair_exists`).
+
+Every fair execution ends, so each meets WAIT-2's premise of progress
+(`firstCase_reachesWaits`), on which the runtime's progress promise rests.
 -/
 
 namespace Kernel
@@ -129,5 +132,17 @@ theorem firstCaseProgress : FirstCaseProgress := by
     exact hend
   · rw [hN]
     exact horder
+
+/-- WAIT-2's premise of progress holds of every fair execution of the first
+case under every environment with every order open: each ends
+(`firstCaseProgress`), and an execution that has ended meets the premise
+from then on (`reachesWaits_of_ended`). So `FirstCaseProgress`, a statement
+under `Fair`, is backed by the runtime's progress promise [WAIT-2]. -/
+theorem firstCase_reachesWaits (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StrandId)
+    (h0 : ms 0 = Machine.start firstCaseCode) (hf : Fair firstCaseCode env.unordered ms sched) :
+    ReachesWaits env.unordered ms := by
+  obtain ⟨_, _, n, _, _, _, _, _, hend, _⟩ := firstCaseProgress env ms sched h0 hf
+  obtain ⟨hstep, _⟩ := hf
+  exact reachesWaits_of_ended (N := n) hstep (by simp [hend])
 
 end Kernel

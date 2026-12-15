@@ -146,10 +146,12 @@ nor the draft.
    The machine has a schedule under which B never takes effect while
    `Fair`'s clause holds at every point: B can step only while A does not
    hold the object, and it loses that ability again before its turn. The
-   periodicity probe makes this a run result. That the infinite execution
-   satisfies `Fair` is argued from the period and not proved. A progress
-   statement that takes `Fair` as its premise would therefore not state
-   WAIT-2's promise.
+   periodicity probe made this a run result, and the infinite execution's
+   `Fair` was argued from the period. A progress statement that takes `Fair`
+   as its premise would therefore not state WAIT-2's promise. #1180 has
+   since proved it for the variant whose rounds are atomic statements alone,
+   and kept `Fair` as weak fairness beside the rest of the promise
+   ([the end of this record](#review-after-the-first-evidence)).
 2. **EXEC-7 admits orders no execution follows.** In the barred rows every
    strand the order names exists and has begun its statement. A false guard
    is what bars the order: the parent's statement has begun and has no
@@ -184,8 +186,7 @@ nor the draft.
   open:
   - safety, completion and progress of the source program for every
     execution derived from its source rather than from a transcribed script;
-  - `InputsDetermineContexts`;
-  - a proof that the contention execution is `Fair`.
+  - `InputsDetermineContexts`.
 
   The readings of findings 2 and 3 are settled since: the draft's EXEC-7 now
   admits as inputs only orders that an execution follows, and its WAIT-2
@@ -198,3 +199,19 @@ nor the draft.
   after the shared state held 1 and then 2 (`firstCaseProgress`, commit
   `b21bbbb21`, `proof` check of fast workflow run 49507579401;
   [the first case's record](FIRST-CASE.md#evidence-on-2026-12-15)).
+
+  Finding 1 is settled since by #1180. `Fair` stays as weak fairness, and
+  the model states the rest of WAIT-2's promise for a begun statement as
+  `StarvationFree`, conditional on WAIT-2's premise (`ReachesWaits`), both
+  in `Interpreter.lean`. On the contention script whose rounds are atomic
+  statements alone, [`Fixtures/Starvation.lean`](../../../proof/Fixtures/Starvation.lean)
+  proves for every turn, by Lean's kernel and induction on the rounds, that
+  the execution in which B begins and the root then takes every turn is
+  `Fair`, that every strand in it keeps reaching a legal wait, and that it
+  is not `StarvationFree` (`contention_fair_not_starvationFree`); and that
+  the execution in which B takes its turns until it completes is all three
+  (`contention_served_fair_starvationFree`; commit `362ef8710`, `proof`
+  check of fast workflow run 49538933791, and again after main's merge,
+  commit `9f2fe6703`, run 49540426739). That proof replaces the
+  periodicity probe of that variant; the probe of the variant with a
+  waiting host call stays.
