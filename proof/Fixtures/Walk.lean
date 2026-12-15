@@ -135,21 +135,21 @@ def longest (c : Script) (env : Env) : Nat → Machine Pt → Option Nat
   | some k =>
     walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth (k + 1) 0
         (Machine.start blockEnd) &&
-      walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth k 0
+      !walk blockEnd ({} : Env).unordered (checked blockEnd) phase endsAfterBoth k 0
         (Machine.start blockEnd)
   | none => false
 
 -- With the join moved before the root's write every execution stops with
 -- both contexts waiting, so no end passes the test at the end; with a test
 -- at the end that every machine passes the walk is true.
-#guard walk earlyJoin ({} : Env).unordered (checked earlyJoin) phase endsAfterBoth 40 0
+#guard !walk earlyJoin ({} : Env).unordered (checked earlyJoin) phase endsAfterBoth 40 0
   (Machine.start earlyJoin)
 #guard walk earlyJoin ({} : Env).unordered (checked earlyJoin) phase (fun _ _ => true) 40 0
   (Machine.start earlyJoin)
 
 -- A test that one machine an execution reaches fails, the shared state
 -- holding 1, makes the walk false.
-#guard walk blockEnd ({} : Env).unordered (fun m => checked blockEnd m && stateValue m != some 1)
+#guard !walk blockEnd ({} : Env).unordered (fun m => checked blockEnd m && stateValue m != some 1)
   phase endsAfterBoth 40 0 (Machine.start blockEnd)
 
 /-- A root that writes an input of the execution to a binding [EXEC-7], then
@@ -162,15 +162,15 @@ def takesInput : Script := ⟨[
 -- Its first step reads the environment: the start fails `envFree`, so a walk
 -- whose test includes it is false; with no test at each machine the walk is
 -- true.
-#guard envFree takesInput (Machine.start takesInput)
-#guard walk takesInput ({} : Env).unordered (envFree takesInput) (fun _ _ => ())
+#guard !envFree takesInput (Machine.start takesInput)
+#guard !walk takesInput ({} : Env).unordered (envFree takesInput) (fun _ _ => ())
   (fun _ _ => true) 10 () (Machine.start takesInput)
 #guard walk takesInput ({} : Env).unordered (fun _ => true) (fun _ _ => ())
   (fun _ _ => true) 10 () (Machine.start takesInput)
 
 -- Repeated contention never ends, so no number of steps bounds its
 -- executions: with no other test, the walk is false.
-#guard walk (contention false) ({} : Env).unordered (fun _ => true) (fun _ _ => ())
+#guard !walk (contention false) ({} : Env).unordered (fun _ => true) (fun _ _ => ())
   (fun _ _ => true) 40 () (Machine.start (contention false))
 
 end Probe.Walk
