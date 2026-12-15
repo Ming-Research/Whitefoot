@@ -666,6 +666,33 @@ the head's identity reads below a selection it no longer holds. -/
   ((findingsOfKind (targetFindings freshTarget (renew := false)) "EdgeKeepsSharing").head?)
   (some "function 0 node 14 to 8")
 
+/-! ## A captured subscript in a cover's suffix
+
+On edge 6 to 7 of `ringWithin`, `y = &x^[0].0` shares the target of `x`.
+Only the suffix of `y` names symbol 0. Giving it value 2 on arrival loses
+sharing because the ring has length 2. The step must also fail the premise
+that preserves the captured index [REF-1]. -/
+
+def ringSuffixMoved : Option (List Finding × List Finding) := do
+  let ms := machinesFrom ringWithin 400 (Machine.start ringWithin) []
+  let (head, vals) ← ms.find? fun (m, _) => stepsAt m (· == (0, 5))
+  let (_, h) ← rootFrame head
+  let G := arriveAt cells ringWithin head.store [] h
+  let m ← pick ringWithin {} head
+  guard (stepsAt m (· == (0, 6)))
+  let before := stepVals ringWithin m vals
+  let m' ← pick ringWithin {} m
+  let (_, f) ← rootFrame m'
+  guard (f.point == (0, 7))
+  let now := stepVals ringWithin m' before
+  let check := fun vs => capturesMoved ringWithin m' before vs [f.act] ++
+    edgeSharing cells ringWithin before vs G G m m'
+  return (check now, check (((f.act, 0), 2) :: now))
+
+#eval expectEq "ringWithin: edge 6 to 7 as run and with only the suffix subscript changed"
+  ringSuffixMoved (some ([], [("CapturesKept", "function 0 node 7: symbol 0"),
+    ("EdgeKeepsSharing", "function 0 node 6 to 7")]))
+
 /-! ## A subscript past a ring's length below a cover
 
 Each program is accepted and meets every premise part L6 discharges, and the
