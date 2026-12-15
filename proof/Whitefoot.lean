@@ -311,6 +311,7 @@ import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Subscripts
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -319,7 +320,8 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
 and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the
 types of chapter 6, the type property table, layout ceilings, value equality
-and const items, with its shared proof interface under `TypeProof/`;
+and const items, with its shared proof interface and the proofs of its
+statements, one file per piece, under `TypeProof/`;
 part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/` and its proofs, one file per
