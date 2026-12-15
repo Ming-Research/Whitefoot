@@ -186,9 +186,11 @@ take the same `leavesBlock` and `returnWith` as a return does.
   as its premise. For this file a weaker premise only makes the claim
   stronger, and the file has no repeated contention: the root's statement
   is the only one that can take effect while the child's guard is false.
-  So the claim is still expected to hold (source reading). That at least
-  one execution of the file is `Fair` is proved (`firstCase_fair_exists`),
-  so the statement cannot hold for want of a fair execution. Correcting
+  The claim is proved under `Fair` (`firstCaseProgress`, by the walk of
+  every interleaving; see `FirstCaseProgress` in the table below). That at
+  least one execution of the file is `Fair` is proved
+  (`firstCase_fair_exists`), so the statement does not hold for want of a
+  fair execution. Correcting
   `Fair` to WAIT-2's promise is item #1180's, as
   [PREDICTION.md](PREDICTION.md#divergences-found) records.
 - **EXEC-7 admitted orders no execution follows** (finding 2 of
@@ -257,18 +259,18 @@ This review was written 1 h 42 min after the three items started, at
 | The row at the starting call; the start within five steps | proved |
 | Join site, its edge and its scope exit | proved on 2026-12-15 (`firstCase_atomic_edge`, `firstCase_join_row`, same run); the review had them run |
 | The only join of the code | the scan and the absence of whole-statement starts proved on 2026-12-15 (`firstCase_join_scan`, `firstCase_no_whole_starts`, same run); that they cover every row is a source reading |
-| Status 0 and the event order | status 0 at every end, and the object's end of life after the ends of its handles and before the end, proved (`firstCaseEnds`, #1201); the whole order of `firstCaseOrder` run, one execution |
+| Status 0 and the event order | status 0 at every end, and the object's end of life after the ends of its handles and before the end, proved (`firstCaseEnds`, #1201); status 0 and the whole order of `firstCaseOrder` proved on 2026-12-15 for every fair execution under every environment (`firstCaseProgress`, commit `b21bbbb21`, `proof` check of fast workflow run 49507579401; see the `FirstCaseProgress` row); the review had it run, one execution |
 | Both schedules | proved on 2026-12-15, 07:00 UTC (`firstCaseReachable`, commit `af6ccd152`, `proof` check of fast workflow run 49484971288); each schedule fails the other's check, also proved. The review's "run, in that execution" was one execution that met both of the statement's earlier, weaker conditions |
-| The early join stops with both contexts waiting | proved (`earlyJoin_stalls`, `Fixtures/FirstCaseSafety.lean`, #1201): the execution that gives each turn to the first strand that can step reaches an `AllWait` stop |
+| The early join stops with both contexts waiting | run, with the join moved by hand in the rows (`Fixtures/FirstCase.lean`); for the variant whose join the rows derive from its source, proved: one execution reaches an `AllWait` stop (`earlyJoin_stalls`, `Fixtures/FirstCaseSafety.lean`, #1201), and every interleaving stops with both contexts waiting (`earlyJoin_stops_walk`; see the early-join row below) |
 | Joins elsewhere: two starts joined at the statement naming both; a start in a value initializer's arm joined before its delivery; [wait3-pos-join-before-the-using-statement](../../../tests/conformance/cases/wait3-pos-join-before-the-using-statement.wf) exiting with 6 | run |
 | Other source forms: later statements whose edges stay in or leave the starting call's block; whole-statement starts of two conformance cases, exiting as their manifest entries say; atomic blocks left at their end or by `continue`; chapter 12's views on 16 cases against their verdicts, a starting call in a contract clause among them | run |
 | The arrivals of the execution equal the points the rows give, read by hand | run |
 | `arrivalsOf`'s entry store, the edge the loop's header took and each root's place equal values read by hand from the machines | run |
-| The shared state holds 1 and later 2 before the end | run |
+| The shared state holds 1 and later 2 before the end | proved on 2026-12-15 for every fair execution under every environment (`firstCaseProgress`, commit `b21bbbb21`, `proof` check of fast workflow run 49507579401; see the `FirstCaseProgress` row); the review had it run |
 | `FirstCaseSafe` | proved (`firstCaseSafe`, #1201, commit `610aa6f2a`, `proof` check of fast workflow run 49502007033), from one walk of every interleaving ([below](#the-walk-of-every-interleaving)) |
 | `FirstCaseNoStall`, `FirstCaseEnds` | proved (`firstCaseNoStall`, `firstCaseEnds`, same run and walk) |
-| `FirstCaseProgress` | open (#1196). Proved on commit `a47ae9ecc` (`proof` check of fast workflow run 49489162521): a fair execution whose paths of steps are bounded reaches a machine at which no strand steps, and the steps it took are such a path (`fair_ends_where_bounded`, `FairEnd.lean`); the premise is met: the execution that gives each turn to the first strand that can step is fair (`firstCase_fair_exists`, `FirstCaseProgress.lean`). The walk of every interleaving that joins them waits for #1194 |
-| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | run (`Fixtures/FirstCaseProgress.lean`) |
+| `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`; first proved on commit `11a1cc81b`, run 49503418365, by a walk of its own tests, then with them folded into #1201's walk): at each machine no strand's next step reads the environment or is stuck (`checked`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end, besides #1201's tests ([below](#the-walk-of-every-interleaving)), the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
+| The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the first case's test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
 | `FirstCaseFactsWith` | open, waits for L8 |
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
@@ -326,21 +328,30 @@ model's own judgment derives. A fixture guard checks both.
 ### The walk of every interleaving
 
 Item #1201 proved `FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds`
-from one walk ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean)).
-The kernel follows every interleaving of `firstCaseCode` from its start,
-under the empty environment with every order open, to 40 steps.
+from one walk ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean)),
+and item #1200 added the tests of `FirstCaseProgress` to the same walk, so
+the kernel follows the interleavings once for both. It follows every
+interleaving of `firstCaseCode` from its start, under the empty environment
+with every order open, to 40 steps.
 
 - **At each machine** it tests `checked`
   ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
   step reads the environment, and none is stuck.
-- **At each machine where no strand has a step** it tests `endsSafely`: the
-  execution ended with status 0; `lifeEndsBeforeEnd` holds of its trace; and
-  `racesE` ([RaceByEvents.lean](../../../proof/Whitefoot/RaceByEvents.lean))
-  finds no race in it.
+- **Along each sequence of steps** it carries how far the shared state has
+  got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2.
+- **At each machine where no strand has a step** it tests
+  `firstCaseEndsWell`: the execution ended with status 0;
+  `lifeEndsBeforeEnd` holds of its trace; `racesE`
+  ([RaceByEvents.lean](../../../proof/Whitefoot/RaceByEvents.lean)) finds no
+  race in it; its trace holds `firstCaseOrder` in order; and the phase is 2.
+  The safety reads the first three through `firstCaseEndsWell_safety`, the
+  progress the status, the order and the phase through
+  `firstCaseEndsWell_progress`.
 - **To every environment.** `walk_safe` carries the walk to every
   environment with every order open. It gives that no reachable machine has
-  a stuck strand, that every end passes `endsSafely`, and that from every
-  reachable machine some execution ends.
+  a stuck strand, that every end passes `firstCaseEndsWell`, and that from
+  every reachable machine some execution ends. The progress carries it with
+  `walk_unordered_envFree` and then `walk_fair` (`Walk.lean`).
 - **Races.** A race of a reachable machine's trace would be a race of the
   trace of an end reached from it (`prefix_of_reaches`, now public beside
   `stepsAppendToTheTrace`, and `race_of_prefix`), which `racesE` would find
@@ -350,8 +361,11 @@ under the empty environment with every order open, to 40 steps.
 - **Controls** ([Fixtures/FirstCaseSafety.lean](../../../proof/Fixtures/FirstCaseSafety.lean)).
   The kernel proves that the early join reaches an `AllWait` stop
   (`earlyJoin_stalls`, its axioms checked in that file). The same walk of
-  the early join is false, and true with a test at the end that every
-  machine passes. `lifeEndsBeforeEnd` holds of the first case's execution
+  the early join is false, and true with a test at the end that only the
+  stop where both contexts wait passes (`earlyJoin_progress_walk_false`,
+  `earlyJoin_stops_walk`, kernel theorems of
+  [Fixtures/FirstCaseProgress.lean](../../../proof/Fixtures/FirstCaseProgress.lean)
+  that replaced #1201's native guards of the same walks). `lifeEndsBeforeEnd` holds of the first case's execution
   and fails with the end of life dropped, moved before the handles' ends, or
   with the end moved before it.
 - **Time.** The whole fast `proof` job took 216 s (commit `cf60e476f`, run
@@ -362,7 +376,9 @@ under the empty environment with every order open, to 40 steps.
   walk module's own time is not in the records the engine keeps.
   Measurement 2 of #1175's record `FIRST-CASE-PROOF.md` (on that item's
   branch) put the same tests, in two walks, at 20.5 s and 43.2 s of the
-  kernel's time.
+  kernel's time. With the progress tests folded into the walk, the whole
+  fast `proof` job took 211 s (commit `b21bbbb21`, run 49507579401); the
+  same caveat holds.
 
 ## What other items use of this work
 

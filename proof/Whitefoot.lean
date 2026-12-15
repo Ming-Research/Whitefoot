@@ -330,11 +330,12 @@ that program in `FirstCaseProbe.lean`, the proof of its two schedules in
 reads in `FirstCaseProgress.lean`, the walk of every interleaving in
 `Walk.lean`, which, when the kernel finds it true, proves its tests of every
 execution under its environment, and, with every order open and `envFree`
-among its tests, under every environment, with `WalkSafe.lean`'s
-`walk_safe`, which gathers what such a walk proves of stuck strands and ends;
-the kernel's walk of that program in `FirstCaseWalk.lean`, and its safety,
-its ends and the absence of a stop where all wait, proved from that walk in
-`FirstCaseSafety.lean`; and two variants of that program whose started
+among its tests, under every environment, and of every fair execution where
+it ends, with `WalkSafe.lean`'s `walk_safe`, which gathers what such a walk
+proves of stuck strands and ends; the kernel's walk of that program in
+`FirstCaseWalk.lean`, from which its safety, its ends and the absence of a
+stop where all wait are proved in `FirstCaseSafety.lean` and its progress in
+`FirstCaseProgress.lean`; and two variants of that program whose started
 context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
