@@ -316,12 +316,11 @@ The four parts are the items #1194 (the walk), #1195 (safety), #1196
 - **Every environment.** `SafeRuns` and `FirstCaseProgress` speak of
   `env.unordered` for every `env`, which keeps the host's outcomes, the input
   values and the overlap choice of `env`. The interpreter reads them at four
-  places of `Interpreter.lean` (lines 323, 378, 385, 522). Two routes give
-  the walk for every environment, and the part takes the first that holds:
-  the kernel follows the walk with the environment a variable, which ends
-  only if no step read it (a guess, not run); or a theorem that a step whose
-  row is no host call, input or overlap site is the same under two
-  environments, with the walk's test `usesEnv` of measurement 2.
+  places of `Interpreter.lean` (lines 323, 378, 385, 522). The part (#1194)
+  proves that a step whose row is no host call, input or overlap site is the
+  same under two environments, and gives the test of it a walk includes. The
+  other route, the kernel following the walk with the environment a
+  variable, was not measured (measurement 3).
 
 ### Safety (waits for the walk, and for the two schedules' lemma that a step only adds events)
 
