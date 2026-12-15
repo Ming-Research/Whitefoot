@@ -188,8 +188,8 @@ theorem lawfulB : LawfulCells tcB := by
     simp [tcB, suffixCells] at h
   · intro _ _
     refine ⟨rfl, ?_, ?_⟩
-    · intro v _ a b _ he
-      change extB v _ = some (a, b) at he
+    · intro v i a b _ he
+      change extB v i = some (a, b) at he
       unfold extB at he
       cases hn : storedTotal v with
       | none => simp [hn] at he
