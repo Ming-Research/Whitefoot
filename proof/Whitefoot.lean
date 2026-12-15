@@ -307,7 +307,9 @@ import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
 import Whitefoot.Modules.View
+import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph
+import Whitefoot.Modules.Selection
 import Whitefoot.Modules.Inventory
 import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
