@@ -325,6 +325,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Segments
+import Whitefoot.TypeProof.Instances
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
