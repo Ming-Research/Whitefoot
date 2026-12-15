@@ -2293,6 +2293,106 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
+/// Probe for item #1220, removed after one run: each test fails by design to
+/// print one program's whole permission ledger.
+const LEDGER_PROBE_CANDIDATE: &[u8] = b"fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
+  set slot^ = value;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = 0_u64;
+  let right = 0_u64;
+  store(slot: &left, value: 3_u64);
+  store(slot: &right, value: 5_u64);
+  let sum = left +wrap right;
+  if sum == 8_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+";
+
+const LEDGER_PROBE_SAME_BINDING: &[u8] = b"fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
+  set slot^ = value;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = 0_u64;
+  let right = 0_u64;
+  store(slot: &left, value: 3_u64);
+  store(slot: &left, value: 5_u64);
+  let sum = left +wrap right;
+  if sum == 8_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+";
+
+const LEDGER_PROBE_OPERAND_READ: &[u8] = b"fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
+  set slot^ = value;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = 0_u64;
+  let right = 0_u64;
+  store(slot: &right, value: 1_u64);
+  store(slot: &left, value: right);
+  let sum = left +wrap right;
+  if sum == 8_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+";
+
+const LEDGER_PROBE_STALL: &[u8] = b"fn spin(slot: &u64, value: u64) -> result: unit writes(slot) {
+  loop {
+    set slot^ = value;
+  }
+}
+
+fn store(slot: &u64, value: u64) -> result: unit writes(slot) {
+  set slot^ = value;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let left = 0_u64;
+  let right = 0_u64;
+  spin(slot: &left, value: 3_u64);
+  store(slot: &right, value: 5_u64);
+  let sum = left +wrap right;
+  if sum == 8_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+";
+
+#[test]
+fn ledger_probe_candidate() {
+    panic!("{:#?}", ledger_of("p.wf", LEDGER_PROBE_CANDIDATE));
+}
+
+#[test]
+fn ledger_probe_same_binding() {
+    panic!("{:#?}", ledger_of("p.wf", LEDGER_PROBE_SAME_BINDING));
+}
+
+#[test]
+fn ledger_probe_operand_read() {
+    panic!("{:#?}", ledger_of("p.wf", LEDGER_PROBE_OPERAND_READ));
+}
+
+#[test]
+fn ledger_probe_stall() {
+    panic!("{:#?}", ledger_of("p.wf", LEDGER_PROBE_STALL));
+}
+
 /// A counted loop that reduces under an exactly-associative integer
 /// operation is permitted, and the line names the operation the
 /// accumulator recombines under.
