@@ -218,6 +218,40 @@ theorem stepBy_none_of_absent {c : C} {env : Env} {m : Machine P} {s : StrandId}
   unfold stepBy stepStrand
   cases m.ended <;> simp [hs]
 
+/-- Whether no source of `m` steps: no strand it has, the host for none of
+them, and the host's termination not. -/
+def finalB (c : C) (env : Env) (m : Machine P) : Bool :=
+  (m.strands.all fun st =>
+      (stepAt c env m (.strand st.id)).isNone && (stepAt c env m (.host st.id)).isNone) &&
+    (stepAt c env m .terminate).isNone
+
+/-- `finalB` decides `Final`: a strand a machine does not have takes no step,
+and the host produces no outcome for it. -/
+theorem final_of_finalB {c : C} {env : Env} {m : Machine P} (h : finalB c env m = true) :
+    Final c env m := by
+  simp only [finalB, Bool.and_eq_true] at h
+  obtain ⟨hall, hterm⟩ := h
+  have each : ∀ s st, m.strand? s = some st →
+      (stepAt c env m (.strand s)).isNone = true ∧ (stepAt c env m (.host s)).isNone = true := by
+    intro s st hs
+    have hf : m.strands.find? (·.id == s) = some st := hs
+    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
+    have hid : st.id = s := by simpa using List.find?_some hf
+    have hst := List.all_eq_true.mp hall st hmem
+    rw [hid] at hst
+    simpa only [Bool.and_eq_true] using hst
+  intro src
+  cases src with
+  | terminate => simpa using hterm
+  | strand s =>
+    cases hs : m.strand? s with
+    | none => exact stepBy_none_of_absent hs
+    | some st => simpa using (each s st hs).1
+  | host s =>
+    cases hs : m.strand? s with
+    | none => simp [stepAt, produceStep, hs]
+    | some st => simpa using (each s st hs).2
+
 /-- The first strand of `m` whose step `stepBy` allows, else the root
 context. -/
 def firstStepper (c : C) (env : Env) (m : Machine P) : StepSource :=

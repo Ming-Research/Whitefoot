@@ -43,7 +43,7 @@ instance : Code Program Point where
     | .releaseA => .finish (.scopeExit [] [(A, Owned.handles)] .host)
     | .releaseH => .finish (.scopeExit [] [(H, Owned.handles)] .host)
     | .host => .finish (.hostNow (v act "R") .done)
-    | .done => .finish (.ret none)
+    | .done => .finish (.ret [])
 
 def code := Program.readers
 def env : Env :=
@@ -819,7 +819,7 @@ theorem Ready.facts {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     · intro _ h; cases h
     · intro _ _ _ h; cases h
   | @done m s =>
-    change RowResult.ok m.store [] (.ret none : Control Point) = .ok store evs ctl at h
+    change RowResult.ok m.store [] (.ret [] : Control Point) = .ok store evs ctl at h
     cases h
     refine ⟨rfl, ⟨rfl, rfl, no_handles _ _ _, trivial, ?_⟩, ?_, ?_, ?_⟩
     · intro _ h; cases h

@@ -60,7 +60,7 @@ theorem waits_of_waitsNotHost {P : Type} {x : StrandStep P} (h : waitsNotHost x 
 
 /-- `AllWait`, as a test the kernel can evaluate. -/
 def allWaitCheck {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Bool :=
-  (m.strands.all fun st => (stepBy c env m st.id).isNone) && m.ended.isNone &&
+  finalB c env m && m.ended.isNone &&
     (m.strands.any fun st => waitsNotHost (stepStrand c env m st.id)) &&
     (m.strands.all fun st => st.completed || waitsNotHost (stepStrand c env m st.id))
 
@@ -68,7 +68,7 @@ theorem allWait_of_check {C P : Type} [Code C P] {c : C} {env : Env} {m : Machin
     (h : allWaitCheck c env m = true) : AllWait c env m := by
   simp only [allWaitCheck, Bool.and_eq_true] at h
   obtain ⟨⟨⟨hfinal, hended⟩, hsome⟩, hall⟩ := h
-  refine ⟨final_of_all_isNone hfinal, by simpa using hended, ?_, ?_⟩
+  refine ⟨final_of_finalB hfinal, by simpa using hended, ?_, ?_⟩
   · obtain ⟨st, _, hw⟩ := List.any_eq_true.mp hsome
     obtain ⟨w, hne, he⟩ := waits_of_waitsNotHost hw
     exact ⟨st.id, w, hne, he⟩

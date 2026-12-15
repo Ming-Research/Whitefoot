@@ -95,7 +95,7 @@ def waitUntilSet : List (ActId → Row Pt) :=
   [ beginOn "cell" nonzero (1, 1),
     storeEnd "cell" 2 (1, 2),
     releaseHandle "cell" (1, 3),
-    fun _ => .finish (.ret (some .unit)) ]
+    fun _ => .finish (.ret [.unit]) ]
 
 /-- `main` of `bound_context_block_end.wf`. In the loop body the statement
 after `let pending = spawn …` neither names `pending` nor leaves the block,
@@ -112,7 +112,7 @@ def blockEnd : Script := ⟨[
     joinBinding "pending" (0, 8),
     loopStep (0, 2),
     releaseHandle "cell" (0, 10),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   waitUntilSet
 ]⟩
 
@@ -128,7 +128,7 @@ def earlyJoin : Script := ⟨[
     storeEnd "cell" 1 (0, 8),
     loopStep (0, 2),
     releaseHandle "cell" (0, 10),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   waitUntilSet
 ]⟩
 
@@ -185,21 +185,21 @@ def queue (cap : Int) : Script := ⟨[
     startWith "consumed" (2, 0) "queue" none (0, 9),
     fun _ => .finish (.join (0, 10)),
     releaseHandle "queue" (0, 11),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ setIndex 0 (1, 1),
     loopHead 9 (1, 2) (1, 5),
     beginOn "queue" (lengthBelow cap) (1, 3),
     adjustEnd "queue" 1 (1, 4),
     loopStep (1, 1),
     releaseHandle "queue" (1, 6),
-    fun _ => .finish (.ret (some .unit)) ],
+    fun _ => .finish (.ret [.unit]) ],
   [ setIndex 0 (2, 1),
     loopHead 9 (2, 2) (2, 5),
     beginOn "queue" nonempty (2, 3),
     adjustEnd "queue" (-1) (2, 4),
     loopStep (2, 1),
     releaseHandle "queue" (2, 6),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-! ## Repeated contention -/
@@ -217,7 +217,7 @@ def contention (hostWait : Bool) : Script := ⟨[
   [ beginOn "s" unguarded (1, 1),
     storeEnd "s" 2 (1, 2),
     releaseHandle "s" (1, 3),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-! ## What a machine shows -/
@@ -427,7 +427,7 @@ turn. So the early join's final machine, which never completes its join, is
 an execution `Fair` admits. It is the case of `fair_of_reaches_final`
 (`FairEnd.lean`) that is final from its first turn. -/
 theorem fair_of_final {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
-    (h : Final c env m) (sched : Nat → StrandId) : Fair c env (fun _ => m) sched :=
+    (h : Final c env m) (sched : Nat → StepSource) : Fair c env (fun _ => m) sched :=
   fair_of_reaches_final (N := 0) (fun n => by simp [h (sched n)]) h
 
 /-- A strand a machine does not have takes no step. -/
@@ -437,8 +437,30 @@ theorem stepBy_of_absent {c : Script} {env : Env} {m : Machine Pt} {s : StrandId
 
 /-- `isFinal` decides `Final`. -/
 theorem final_of_isFinal {c : Script} {env : Env} {m : Machine Pt}
-    (h : isFinal c env m = true) : Final c env m :=
-  final_of_all_isNone h
+    (h : isFinal c env m = true) : Final c env m := by
+  have hall := List.all_eq_true.mp h
+  have each : ∀ s st, m.strand? s = some st →
+      (stepAt c env m (.strand s)).isNone = true ∧ (stepAt c env m (.host s)).isNone = true := by
+    intro s st hs
+    have hf : m.strands.find? (·.id == s) = some st := hs
+    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
+    have hid : st.id = s := by simpa using List.find?_some hf
+    rw [← hid]
+    refine ⟨hall _ ?_, hall _ ?_⟩
+    all_goals
+      simp only [Probe.Determinism.sources, List.mem_append, List.mem_flatMap]
+      exact .inl ⟨st, hmem, by simp⟩
+  intro src
+  cases src with
+  | terminate => simpa using hall .terminate (by simp [Probe.Determinism.sources])
+  | strand s =>
+    cases hs : m.strand? s with
+    | none => exact stepBy_none_of_absent hs
+    | some st => simpa using (each s st hs).1
+  | host s =>
+    cases hs : m.strand? s with
+    | none => simp [stepAt, produceStep, hs]
+    | some st => simpa using (each s st hs).2
 
 /-! ## The join deferred to the function's exit -/
 

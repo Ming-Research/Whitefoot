@@ -453,7 +453,7 @@ execution that stays at the ended machine meets it, which the root's strand
 alone would not give. -/
 
 /-- A script whose root returns at once. -/
-def returns : Script := ⟨[[fun _ => .finish (.ret (some (statusOwned 0)))]]⟩
+def returns : Script := ⟨[[fun _ => .finish (.ret [statusOwned 0])]]⟩
 
 /-- The machine after that return. -/
 def returned : Machine Pt := stepOrStay returns env [] (Machine.start returns (record := false))
