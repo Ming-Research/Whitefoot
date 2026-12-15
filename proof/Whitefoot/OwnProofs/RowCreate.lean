@@ -434,8 +434,11 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P} (hseq : 
   subst k'
   have eqb := Option.some.inj (hb.symm.trans body)
   subst b'
-  have next := edgeKeepsAgreement C P Ty R fn j k b node out a' _ _ _ _ _ [] []
-    real.1 real.2.1 hb hn he ho input top
+  have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' g) m'.store f.act :=
+    (capturesKept_of_realizes real m m' s s s st z f g reach step hs (by rw [hfr]; exact List.mem_cons_self)
+      here rfl).1 callers rfl fn k b a' hk hb (Realized.ins_of_stateAt hb input)
+  have next := edgeKeepsAgreement C P Ty R fn j k b node out a' _ _ _ _ _ _ [] []
+    real.1 real.2.1 hb hn he ho input carried top
   have types : R.rootTy (g :: callers) = R.rootTy st.frames := by
     rw [hfr]
     exact stackRootTy_point hj hk
@@ -443,8 +446,7 @@ theorem finish {R : Realized C P Ty} {m m' : Machine P} {st : Strand P} (hseq : 
   rw [hp]
   change R.FrameAgreesAt m' (g :: callers) g [] [] ∧ R.SuspendedAgree m' (g :: callers) [] g callers
   constructor
-  · apply frameAgreesAt_of_valued (R := R) (f' := g) (rest := callers)
-      real reach step hs hfr here rfl rfl hk hb input
+  · refine ⟨fn, k, b, a', hk, hb, input, ?_⟩
     rw [types]
     exact next
   · apply (suspendedAgree_after (R := R) (f' := g) real reach step hs hfr here rfl
