@@ -34,7 +34,7 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas, `allAgree_of_reached` and `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 and nine more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
+| D | 817 and eleven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
@@ -72,11 +72,11 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Block D is about four thousand lines of Lean by item 817's count of its
 lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
 every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). It is proved in ten
+written at six places ("Block D's instances" below). It is proved in twelve
 parts, each an item: part 1 first, parts 2 and 3a together once it has
-merged, parts 4, 5 and 6a together once part 2 has merged, parts 3b and 3c
-together once part 3a has merged, and parts 6b and 6c together once part 6a
-has merged. Part 3 was one item, 920, until its research found the self
+merged, parts 4, 5a and 6a together once part 2 has merged, parts 3b and 3c
+together once part 3a has merged, parts 6b and 6c together once part 6a
+has merged, and parts 5b and 5c together once part 5a has merged. Part 3 was one item, 920, until its research found the self
 transfer's step false under the shared definitions ("The handoff at a self
 transfer and the two writes of a creation (#920)" below); the owner split it
 in three (item 920's question `split`, option 1), so that its corrections
@@ -84,7 +84,13 @@ reach main first. Part 6 was one item, 923, until its research found
 `RowSelectionKept`, and with it `RowEventsAgree`, false under the shared
 definitions ("What one access preserves (#923)" below); the architect split
 it in three for the owner (item 923's question `split`, option 1), so that
-its corrections reach main first and its two proofs are written at once. A
+its corrections reach main first and its two proofs are written at once.
+Part 5 was one item, 922, until its research found `RowInvalidationSound`
+false under the shared definitions ("Block D's part 5: the corrections of
+`RowInvalidationSound`'s instances (#922)" below); the architect split it in
+three for the owner (item 922's question `split`, option 1), so that its
+corrections reach main first, and the fact about a shared target identity
+its proof lacks is given the invariant beside that proof. A
 part reads a part that has merged through its lemmas, and one written beside
 it only through its statement as a premise.
 
@@ -96,9 +102,11 @@ it only through its statement as a premise.
 | 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4 (item 921), what a node's events establish | `OwnProofs/RowEstablished.lean` | `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, then `RowOwnersLive`, `RowEntriesApart`, `RowEntriesTyped`, `RowHeldWellFormed` (conjunct 9), `RowEntryHolder` and `RowLastBinding` | B's |
-| 5 (item 922), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access | B's, `OverlapSound` with its bounds read from the store |
+| 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
+| 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c's statement |
+| 5c (item 1140), a shared target identity | as its research settles | the frame invariant's fact of what each target identity stands for in a frame, which discharges part 5b's premise | as its research settles |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
-| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5 supplies `RowAccess.Keeps` at each use |
+| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -115,7 +123,7 @@ For each valid output holder, `rowSelected_at_finish` follows those prefixes
 whose suffix contains no binding of the holder. On entry, part 4 gives
 membership in the input holders and the input agreement gives the selection.
 At a last binding, part 4 supplies a new selection. At each later access the
-proof passes part 5's result (`RowAccess.Keeps`, `keepsAccess`) to part 6b.
+proof passes part 5b's result (`RowAccess.Keeps`, `keepsAccess`) to part 6b.
 `RowSelected` (`selectedIn`) keeps the same held value, targets, range base
 and static location, with bounds and existence in the current store,
 validity in the trace so far and the typed position at every prefix, and,
@@ -231,7 +239,8 @@ The corrections item 923 made. The architect answered its three questions
 for the owner on 2026-12-12: `split`, option 1, item 923 makes the
 corrections and merges first, and items 1136 (`RowSelectionKept`) and 1137
 (`RowHeldFit`) prove the two statements beside each other once it has;
-`who-proves-words`, option 1, part 5 (item 922) proves the new clause of
+`who-proves-words`, option 1, part 5 (item 922, since split: part 5b, item
+1139) proves the new clause of
 `RowAccess.Keeps`; `descriptor-words`, option 1, a reference to a
 descriptor word is outside the model.
 
@@ -257,7 +266,7 @@ descriptor word is outside the model.
    selection is read at in the store it is made in (`wordsKept`,
    `selectionReads`): the binding its location's root is read from, the
    descriptor words of each storage a step of the location's known prefix
-   reads, and a reference a referent step reads. Part 5 proves it with the
+   reads, and a reference a referent step reads. Part 5b proves it with the
    rest of the judgment's soundness, [TYPE-2]'s measures and [OP-10]'s end
    take included: among a node's events only an end take writes a
    descriptor word, and it ends every reference into its window
@@ -513,11 +522,15 @@ disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), the
 conservative judgment [REF-2] asks for. `ContentWriteKeepsValidity` speaks of
 a write and a reference on one root.
 
-The overlap judgment's question `Query.apart p q`, `judge`'s case for two
-different roots that `rootsApart` does not separate, and `Query.holds`' case
-are copied from item 494's branch (`work-494-26e0fade` at `c7ca51221`) byte
-for byte, following the owner's answer to that item's question
-`two-reference-parameters`. Part L6 answers `.apart` at a node of a function
+The overlap judgment's question `Query.apart p q` and `judge`'s case for two
+different roots that `rootsApart` does not separate are copied from item
+494's branch (`work-494-26e0fade` at `c7ca51221`) byte for byte, following
+the owner's answer to that item's question `two-reference-parameters`.
+`Query.holds`' case was copied too, and item 922 added two conjuncts to it:
+no place one side selects covers the base of a range the other selects
+(item 922's question `apart-base`, option 1; "Block D's part 5" below). Item
+494's branch takes them when it merges main, and its `RowApartSound` owes
+that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
 case is true by item 494's `RowApartSound`. That statement's premise
 `EntryReferentsApart` holds vacuously here, since the entry takes no
@@ -1077,10 +1090,11 @@ its seed whenever an earlier or an enclosing loop's summary changes holds
 nothing of an earlier round, and nothing bounds its rounds but a product over
 the loops around a head, exponential in their depth (decision
 checking-work-never-grows-exponentially). What a summary keeps of an earlier
-round is a location a backedge delivered then.
+round is a location a backedge delivered then, or the holder's own cover
+that location became.
 
-That changes a verdict against settling each loop from its seed.
-`staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`, the testing of
+Before item 922 that changed a verdict against settling each loop from its
+seed. `staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`, the testing of
 item 816): `r = &root^`; an outer loop whose body forms `k = &x` and holds
 an inner loop that replaces `r^.val`, reads `k^` and rebinds `k = &r^.key`,
 and then descends `r = &r^.next^`. In the first round the outer head holds
@@ -1090,12 +1104,20 @@ outer head holds the cover `root^.**`, and the inner backedge delivers the
 key of the cover's current target. The two join into a cover of the inner
 header's own, below which the write of `r^.val` may be a proper prefix of
 `k`'s target, and the read of `k^` is refused [REF-2]. With the settled
-summaries and the inner header's emptied, settling again gives a fixed point
-of the same fold that keeps only the later location and refuses nothing.
-The `proof` check passed on commit `753dd7159` (run 48143222509) and on
-`8674e6305` (run 48513279561), which build the guards that the model's
-rejections are exactly `REF-2 at node 5`, and that the summaries settled
-again from the emptied inner header differ and give no rejection. The model
+summaries and the inner header's emptied, settling again gave a fixed point
+of the same fold that kept only the later location, as delivered under the
+outer head's identity for `r`, and refused nothing. The `proof` check passed
+on commit `753dd7159` (run 48143222509) and on `8674e6305` (run
+48513279561), which build the guards that the model's rejections are exactly
+`REF-2 at node 5`, and that the summaries settled again from the emptied
+inner header differ and give no rejection. Item 922 changed `contribute` to
+take a delivered cover of a root the description does not hold as the
+holder's own ("Block D's part 5: the corrections of `RowInvalidationSound`'s
+instances (#922)" below): the pass settled again from the emptied inner
+header now refuses `REF-2 at node 5` too, and its summaries equal the
+settled ones (runs 49021937656 and 49529357481), so `staleKey` no longer
+tells the fold that only grows from settling each loop from its seed.
+Whether any program still tells the two apart was not examined. The model
 as it was before item 816 accepted `staleKey`: on main at `1421498f9` with the
 same file (commit `31c19c73c`, run 48513862924) the build failed with the
 model's rejections of `staleKey` empty. Its inner head took the first round's
@@ -1139,9 +1161,11 @@ the forward predecessors in that pass (the entry state's at node 0) and
 summary again. So each location an entering edge or a backedge delivers is in
 the head's description, or the description's one location of its root is a
 cover of `h` whose prefix is a prefix of the location's known steps
-(`contribute`): an entering location is joined into the description, and a
-backedge's location the description does not hold leaves the summary as it
-is, whose location of that root is joined into the description. A variable
+(`contribute`): an entering location is in the description as it entered,
+and a backedge's location the description does not hold leaves the summary
+as it is, whose location of that root is joined into the description: the
+delivered path, a cover of `h` at a delivered cover's anchor with no suffix,
+or the cover of a common prefix. A variable
 the head holds valid is valid on every entering edge and every backedge.
 
 What item 916 is to prove, as item 816's research left it; none of it is a
@@ -1179,17 +1203,19 @@ locations of at most `m` known steps, locations of at most `m + G`: only a
 formation, a range formation and an arm through a reference bind a variable
 (`evStep`), each to locations `resolve` gives. A header's summary holds at
 most `N` descriptions and each at most `R` roots; call a description's
-locations of one root a slot. A slot is absent, holds one location a backedge
+locations of one root a slot. A slot is absent, holds one path a backedge
 delivered, or is the header's one cover; `contribute` leaves a description as
-it is, fills an absent slot with the contributed location, turns a slot into
-the cover of a common prefix, or shortens the cover's prefix, and changes no
-other slot. The summaries'
+it is, fills an absent slot with the contributed location (a path as
+delivered, a cover as the header's own at the delivered anchor with no
+suffix), turns a slot into the cover of a common prefix, or shortens the
+cover's prefix, and changes no other slot. The summaries'
 locations have at most `G` times the number of filled slots known steps: a
 longer location than before fills a slot that was absent, and a cover's
-prefix is a prefix of a location its slot held. So every prefix is at most
+prefix is a prefix of a location its slot held or, where it filled an absent
+slot, of the delivered location. So every prefix is at most
 `K`, and the sum over the headers of `2` for an absent description, `1` for
 a valid one, and for each slot `K + 2` absent, `K + 1` holding a delivered
-location or the cover's prefix length, falls with every round that changes a
+path or the cover's prefix length, falls with every round that changes a
 summary. It starts at
 most `2 * H * N + T * (K + 2)`, which with the first round and the round
 that finds no change is the bound.
@@ -1841,6 +1867,145 @@ claim's update in its row access, and `stepActs` rejects a plain or range
 reference there. The trace still records just the access. The two changed
 assignments must fail at function 0 node 0 and the scalar assignment in
 the same row must still realize its node.
+
+### Block D's part 5: the corrections of `RowInvalidationSound`'s instances (#922)
+
+Item 922's research, on 2026-12-12, ran three programs against
+`RowInvalidationSound` as part 2 stated it, before any proof. Under the
+definitions as they then were, each met every premise `premisesHold` reads,
+every step of its run realized its node (`firstUnrealized` was `none`) and its
+run ended with status 0; after one row the frame did not agree with the state
+after its node (`RowEventsAgree`'s conclusion), because the analysis held a
+reference valid that the trace had ended. They are the last three sections
+before "The release list before any pending release" of
+`proof/Fixtures/OwnershipCounterexamples.lean`. The `proof` check ran them on
+commit `5345d871e` (GitHub Actions run 48994718568, the first two) and on
+commit `701a75f6a` (run 48997840151, all three), each run red only at a guard
+whose expected value the research had guessed and the run's message
+corrected, and ran every guard green on commit `55f375dd6` (run 48999350228),
+with no correction.
+
+| Instance | What runs | Why the statement failed | The correction |
+| --- | --- | --- | --- |
+| `writeCoverAnchor` | `cur` enters a loop as `&x.0` and is rebound to `&x.1`, so the head describes it by a cover anchored at `x`; `cur^ = ...` in the body. The code is patched: the write lands at `x`, not at `x.0` | `accessMatches` reads a cover by `concretizesB`, which accepts every place under the anchor, so the patched step makes its node's accesses. `mayProperPrefix` keeps `cur` across a write at its own target (equal identities, equal suffixes), and `x` is a proper prefix of `x.0` (`coverWriteCheck` gives `(true, false)`: the write is at `x`, the trace ends `cur`) | item 923's clause of realization: an access through a reference variable is at the place the variable holds when the step makes it (`accessHeld`, "What one access preserves (#923)" above), as `boundRefsHeld`, `tailArgsHeld` and `argsMatch` hold a formation and an argument; the patched step is the first that does not realize its node |
+| `emptyUnderWrite` | `main` calls `f(&x, &x)`; `f`'s row is `writes(p^)` alone; `f` forms `r = &q^[0..0]` and assigns `p^`. The code is the lowering's. The derivation answers `.apart p q[0..0]`, a pair no caller compared (`apartOffRowIn` is 1) | `Query.holds` of `.apart` asks only that the selected places do not overlap, which an empty range meets in every store, so `ProvesHolds` admits the answer. `mayProperPrefix` keeps `r` by it, and the write of `x`, the range's base, ends `r` (`rangePathEnds`; `validAfter` gives `(true, false)`) | item 922's: `Query.holds` of `.apart p q` also asks that no place `p` selects covers the base of the elements `q` selects, and the reverse (`Sel.base?`), which is `rangePathRel`'s proper prefix of a range's path. The answer's ground gives it, since every caller compared the row's entries as whole paths. The answer fails at function 1's machines, so the instance misses `ProvesHolds` |
+| `staleTarget` | `x` enters a loop as a range of `other`; each edge back rebinds it to `arr[0..2]` or `arr[1..3]`; the body assigns `x^[0]`, reads `y^` and forms `y = &x^[1].0` before `x` is rebound. The code is the lowering's, and the program is accepted | from the second round the head describes `x` under `arr` by a cover of identity `(8, "x")`. The edges back deliver `y` as that cover extended by `[1].0`; `y` had no location under `arr`, so `contribute` adds the location as delivered, and at the next arrival it still carries `x`'s identity, which now stands for another target. The assignment compares suffix `[0]` with `[1].0` as below one target and keeps `y`. In the third iteration `x` is `arr[1..3]` and `y` is `arr[1].0`: the write of `arr[1]` is a proper prefix of it. The findings begin `RowEventsAgree` at node 9, `FrameAgrees` at node 10 | item 922's: where the description holds no location of the delivered location's root, `contribute` adds a delivered path as it is and a delivered cover `.cover a _ _` as `.cover a tgt []`, the holder's own (`Loc.asOwn`); the model rejects the program with `REF-2 at node 10` |
+
+The architect answered item 922's two questions for the owner on
+2026-12-12. `split`, option 1: item 922 makes the shared corrections and
+merges first, item 1139 then proves `RowInvalidationSound` with the case of
+two references below one target identity as a premise, and item 1140 gives
+the invariant what that case needs, the two beside each other. `apart-base`,
+option 1: `.apart` speaks of a range's base, and the invariant gains no
+conjunct. Item 923 merged meanwhile (`4cd1c7b8f`) with the clause
+`writeCoverAnchor` needs, so item 922 makes the other two corrections and
+restates the three sections.
+
+`staleTarget` departed from no rule of the draft: [REF-1] joins a
+contribution that is no entering shape into `R.**` and gives each rebound
+header holder a distinct target identity, under which the write through `x`
+and `y`'s cover are unrelated and `y` ends [REF-2]. The model's `contribute`
+read "a reset can add a root" as adding the delivered location whatever it
+is. Item 1141 states the case in the draft's REF-1; whether the compiler's
+checker accepts the source of `staleTarget` was not run.
+
+The proofs that read the two definitions are `overlapSound`'s `.apart` case,
+which takes the first conjunct, and `contribute_has` and `Paths.add`, whose
+new case `Stable` gives with the anchor as its own prefix (`asOwn_stable`,
+`asOwn_paths`). Six runs of the `proof` check give the instances before and
+after the corrections. The first passed with the guards as the research
+wrote them, each of the next three runs' builds reported the errors listed
+and no other, and the last two passed.
+
+| Run | What was built | What the build reported |
+| --- | --- | --- |
+| 48999350228 | the branch at `55f375dd6`, before item 923 merged, with neither definition changed | every guard of the three sections as above: `firstUnrealized writeCoverAnchor` is `none`, `emptyUnderWrite`'s answer holds at every machine of function 1, and `rejectionsOf staleTarget` is `[]` |
+| 49020218916 | the branch at `c2a97aebb`, with item 923 merged and neither definition changed | `firstUnrealized writeCoverAnchor` is `some "function 0 node 4"`, where the section expected `none`; `staleTarget`'s first findings are `RowEventsAgree at function 0 node 9`, then `RowInvalidationSound at function 0 node 9: y`, the finding the harness's check of the row statements now gives (`rowFindings`) |
+| 49020221967 | the same with the two definitions changed and the proofs that read them repaired | `emptyUnderWrite`'s `.apart` answer holds at no machine of function 1; a check of every listed fact at every machine was too wide, since a bound listed for a function does not hold before its binding is initialized; `staleTarget` no longer meets the judged premises, since the model rejects it. `rejectionsOf staleTarget` is `["REF-2 at node 10"]`, and `y` at node 9 holds `.cover ⟨arr, []⟩ (8, "y") []` and no cover of identity `(8, "x")` |
+| 49020878183 | main at `7fa195695` with the same changes, the check narrowed to `.apart` answers, a program `emptyBeside`, and one theorem left unproved on purpose | the axiom check names the unproved theorem alone, so `contribute_has`, `Paths.add` and `overlapSound` are proved as repaired; two guards of `staleKey` (`proof/Fixtures/OwnershipHeaderTesting.lean`), below |
+| 49021937656 | the branch at `c90966e08` with the same two definitions and the three proofs repaired, the three sections' guards and `staleKey`'s two restated, `emptyBeside`, and the check of `.apart` answers over the accepted cases | the check passed: every guard below, the theorem table and the axiom check |
+| 49529357481 | the branch at `dfeabbc0d`, which holds main at `f4f438101` with item 1113's clauses of realization (call entry, resolved arguments and reference captures at formation), with the same changes | the check passed: the same guards with the same values, the theorem table and the axiom check |
+
+The guards after the corrections, each value different from the one the
+runs before them gave (48999350228 for the three sections, 48513279561 for
+`staleKey`). `firstUnrealized writeCoverAnchor` is `some "function 0 node 4"`,
+by item 923's clause, and `writeThroughCover`, the same program with the
+lowering's own code, still runs with status 0 and no finding.
+`emptyUnderWrite`'s `.apart` answer fails at five machines of function 1, at
+each of its four nodes (`apartFailing`), while `premisesHold` stays true and
+every step realizes its node: the instance misses `ProvesHolds`, which no
+judgment of the program decides. `rejectionsOf staleTarget` is
+`["REF-2 at node 10"]`, `y` at node 9 holds `.cover ⟨arr, []⟩ (8, "y") []`
+and no cover of identity `(8, "x")`, and `x` holds
+`.cover ⟨arr, []⟩ (8, "x") []`. `staleKey`'s pass settled again from the
+emptied inner header gives `["REF-2 at node 5"]`, and its summaries equal the
+settled ones. Item 1113's clauses of realization move none of these values
+(run 49529357481): `writeCoverAnchor`'s patched step is still the first that
+realizes no node, at function 0 node 4, every step of `emptyUnderWrite`,
+whose call passes `&x` twice, and of `emptyBeside` still realizes its node,
+and `emptyUnderWrite`'s frame still fails to agree after function 1 node 1.
+
+What else held in those runs. Every transcribed case keeps its recorded
+verdict and every accepted case's run has no finding (`disagreeing`,
+`unclean`). No accepted case lists an `.apart` answer that fails at a machine
+whose running frame is in the answer's function (`apartUnheld`); four cases
+list such answers, two each, and a guard names them (`exchangeTransfer`,
+`delegatePair`, `writeThenRead` and `narrowRowDelegate`), each of two
+reference parameters' places with no range step, so this shows no
+regression and not that callers establish the stronger meaning, which item
+494 owes. `emptyBeside` is `emptyUnderWrite` with two arrays and both
+parameters in the row: it is accepted, its answer is under the row's entries
+and holds at every machine, its run ends with status 0 and no finding, and
+the analysis and the trace both keep the empty range across the assignment.
+No other fixture's expectation changed.
+
+`staleKey` under the changed `contribute`. Its inner loop rebinds `k` to
+`&r^.key`, where `r` is the outer loop's cursor, so the inner backedge
+delivers `k` as a cover of the outer head's identity for `r` with the suffix
+`key`, under a root `k` did not hold at the inner head. As delivered, that
+location kept `k` across the write of `r^.val`, a sibling below one target,
+and the model's rejection came only from the first round's shape that the
+summary keeps ("What a header's summary holds" above). Taken as `k`'s own,
+it relates `k` to no target of `r`, so the write may be a proper prefix of
+it: the pass settled again from the emptied inner header now gives
+`REF-2 at node 5` too, and its summaries equal the settled ones. The model's
+verdict on `staleKey` does not change. The outer head's identity for `r` is
+not taken anew while the inner loop runs, so keeping such a location as
+delivered would be sound there; it is unsound where the identity is the
+header's own or an inner header's (`staleTarget`), and telling the two apart
+needs the loops' nesting in the fold. The same-root case of `contribute`
+already gives the holder's own cover whatever identity is delivered, and
+REF-1 says each rebound header holder has a distinct target identity, so the
+changed case follows it; which projections of an enclosing loop's cursor a
+header may keep is a question for the draft's rule (item 1141).
+
+Read from the definitions, not run. With the corrections, one case of the
+statement still has no proof from the invariant as it is written, and item
+1139 takes it as a premise: a write through one reference variable, judged
+against another variable's location of the same target identity by their
+suffixes (`mayProperPrefix`'s case of two covers). The comparison is sound
+where both are read below one target, the selection the identity's holder had
+on its last arrival at the head. Conjunct 2 of the invariant says of a cover
+only that the reference lies under its anchor (`locSelects`), for one
+location of the variable's list, so it relates no two variables. A statement
+that does needs a selection for each identity that every valid reference's
+location is read below, chosen anew at each arrival at a head, where the
+head's identities take what their holders hold. The store holds no such
+selection once the holder is rebound, and a range holder's is a list of
+elements that no place below it gives back. `EdgeKeepsAgreement` compares two
+states in one store, so a selection kept by the store or given with the code
+as the symbols' values are would not agree on both sides of an edge into a
+head; one the invariant asserts to exist for each state does. Every other
+case of the statement, two paths, a path against a cover, two covers of
+different identities, a consumption, a marked take and a range's base, reads
+only `OverlapSound`, the invariant's conjuncts 2, 8 and 9 and the corrected
+meaning of `.apart`.
+
+Read from the definitions, not proved: with the change a header's seed
+carries no cover of that header's identity or of a header inside its loop,
+since such a cover reaches an enclosing head only on a backedge, as a
+contribution, and is taken there as the holder's own; item 1140's statement
+rests on it.
 
 ### Block E's corrections (#818)
 
