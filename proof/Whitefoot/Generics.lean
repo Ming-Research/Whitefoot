@@ -85,7 +85,7 @@ def Modules.DeclView.sitesAt (d : DeclView) (root tok : Nat) (parent : Site) : M
 
 abbrev ConstRoot := Point × TyW × Site
 
-private def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
+def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
   (pt, head args.length :: args.flatten, s)
 
 /-- A binding supplies its application from root zero in its own record.
@@ -132,12 +132,12 @@ def Modules.DeclView.constRoots (d : DeclView) : List ConstRoot :=
 /-- One entry for each expanded position. Follow a binding by the
 position requested in its flat interface, without expanding a tree of
 other bindings. -/
-private inductive ConstStep where
+inductive ConstStep where
   | direct (tok : Nat) (c : ConstW)
   | binding (tok : Nat) (src : NameScope) (index : Nat)
   | other
 
-private def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : List ConstStep :=
+def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : List ConstStep :=
   let step (tok : Nat) (it : TyW) : List ConstStep :=
     match it with
     | [.const c] => [.direct tok c]
@@ -168,7 +168,7 @@ private def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
 An acyclic path visits at most the number of declarations. -/
-private def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
+def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
   | 0, _, _ => none
   | fuel + 1, src, j => do
     let (_, args) ← src.d.bindsTo
@@ -192,7 +192,7 @@ structure ConstSlot where
   value : ConstW
   receiver : Option Ty
 
-private def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
+def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
     (root head : Nat) (ps : List XParam) (items : List TyW) : List ConstSlot :=
   (indexed (constSteps sc pt (head + 1) items)).filterMap fun (j, step) =>
     let slot (tok : Nat) (src : NameScope) (origin : Nat × Nat) (point : Point) (c : ConstW) : ConstSlot :=
@@ -210,7 +210,7 @@ private def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
 /-- A nested group contributes positions to its parent. Its binders
 are checked against that header. A binding declaration's own interface
 application is a root and checks its arguments there too. -/
-private def slotsIn (sc : NameScope) (pt : Point) (site : Site) (root : Nat) : Nat → TyW → List ConstSlot
+def slotsIn (sc : NameScope) (pt : Point) (site : Site) (root : Nat) : Nat → TyW → List ConstSlot
   | _, [] => []
   | head, tok :: rest =>
     let here : List ConstSlot := match tok with
@@ -390,7 +390,7 @@ below zero among them, a zero divisor or a value outside P's range condition
 4, judged where it is written when it names no const generic, and otherwise
 at each instance. A named const that CONST-2 gives no value leaves the
 argument with none, and CONST-2 refuses that const. -/
-private def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
+def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
     (sites : Modules.ArgumentSites) : List Staged :=
   let site := sites.argument
   let terms := c.left :: (c.op.map (·.2.2)).toList
