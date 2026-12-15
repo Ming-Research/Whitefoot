@@ -65,7 +65,6 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCaseTrees
-import Fixtures.OverlapCaseTreesKernel
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
