@@ -573,7 +573,7 @@ private theorem binder_count {α : Type} {xs : List α} {f : α → XParam} {b :
   | nil => rfl
   | cons x xs ih =>
     simp only [List.map_cons, kind, List.filter_cons, List.count_cons]
-    cases h : Modules.isTypeId (b x) <;> simp only [h, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+    cases Modules.isTypeId (b x) <;> simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true,
       ↓reduceIte, List.length_cons, ih] <;> rfl
 
 private theorem count_indexed {α : Type} (xs : List α) (f : Nat × α → List XParam)
@@ -756,7 +756,7 @@ private theorem items_site (lr : LookupByRoleOnly)
           cases x : elabConst sc pt s c <;> cases y : elabConst sc pt t c <;>
             simp [x, y, Except.toOption] at eq <;> subst_vars
           · exact fun _ => rfl
-          · exact same_bind (ih _ _ _) (fun _ => same _)
+          · exact same_bind (same _) (fun _ => same_bind (ih _ _ _) (fun _ => same _))
         | prim kw =>
           dsimp only
           cases primTy kw
@@ -931,6 +931,19 @@ private def NominalSource (sc : NameScope) : Prop :=
     Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some dst ∧
       c ∈ targetClasses sc.pr sc.l3 dst
 
+private theorem nominal_source_of (sc : NameScope)
+    (extra : ∀ n, (sc.l3.prelExtra.filter fun x => x.1 == n && x.2.domain == .nominal) = []) :
+    NominalSource sc := by
+  intro n dst c mem
+  simp only [moduleCandidates, NameDomain.moduleDomains, extra, List.map_nil, List.append_nil] at mem
+  have orig := (candidate_mem _ _ [] mem).resolve_left (by simp)
+  obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp orig
+  obtain ⟨cl, hcl, he⟩ := List.mem_map.mp hc
+  cases he
+  obtain ⟨md, hm, found⟩ := List.mem_filterMap.mp ht
+  obtain rfl := List.mem_singleton.mp hm
+  exact ⟨found, (List.mem_filter.mp hcl).1⟩
+
 private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
   match q.single? with
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
@@ -995,7 +1008,7 @@ private theorem ordinary_target {sc : NameScope} (source : NominalSource sc)
         have atype : c ∈ [DeclClass.genericType, .nominalType] := type.2.2
         have agroup : cls ∈ [DeclClass.interface, .binding] := group.2.2
         cases hd : d.kind <;> simp [hd, kindClasses] at ct cg <;>
-          simp_all [kindClasses]
+          simp_all <;> rfl
       | _ => rfl
 
 private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
@@ -1079,7 +1092,7 @@ private theorem from_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly)
   refine all_parts formed.1 ?_ concrete.1
   intro m name us ds arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
-  refine ⟨root, ok, projected_cover formed.1 (projected_finite finite) ?_ ?_ gen, eq⟩
+  refine ⟨root, ok, projected_cover formed.1.1 (projected_finite finite) ?_ ?_ gen, eq⟩
   · exact fun _ _ _ h _ mem => projected_args h mem
   · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr sources formed h hd hf
 
