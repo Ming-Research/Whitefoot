@@ -625,7 +625,8 @@ keeps reaching its completion or a legal wait (`ReachesWaits`). Where that
 premise fails, as where a strand loops without waiting, `Fair` asks more than
 the specification promises. A statement that takes `Fair` as its premise
 therefore speaks of the runtime's executions where that premise holds, such
-as each execution of code whose every path of steps is bounded. -/
+as each execution of code whose every path of steps is bounded and in which
+no strand is stuck. -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
   (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
   ∀ n s, (stepBy c env (ms n) s).isSome →
@@ -677,16 +678,21 @@ some turn on, takes effect: at some later turn its strand is no longer at that
 statement, unless the execution has ended [EXEC-8] or met exhaustion
 [SCOPE-3] by then.
 
-WAIT-2's promise for a begun statement is `Fair` and `StarvationFree`
-together. Alone, `StarvationFree` holds of an execution that never gives a
-running strand a turn, since that strand fails the premise, so a statement
-about progress under contention takes both as its premises; `StarvationFree`
-is the part of the promise that `Fair` lacks. Like `Fair` it is what the
-model requires of a schedule, and the runtime keeping it is a responsibility
-of the trusted base that the model does not prove. A statement takes it as a
-premise only where it needs it: one that holds under weak fairness alone,
-such as each statement over `Fair` of a code whose every path of steps is
-bounded, does not take it. -/
+Unlike `Fair`, it is conditional: of an execution in which some strand stops
+reaching its completion or a legal wait it asks nothing, as WAIT-2 promises
+nothing there. WAIT-2's promise for a begun statement is `Fair` and
+`StarvationFree` together. Alone, `StarvationFree` holds of an execution
+that never gives a running strand a turn, since that strand fails the
+premise, so a statement about progress under contention takes both as its
+premises; `StarvationFree` is the part of the promise that `Fair` lacks. Like
+`Fair` it is what the model requires of a schedule, and the runtime keeping
+WAIT-2's promise is a responsibility of the trusted base that the model does
+not prove. A statement takes it as a premise only where it needs it: one that
+holds under weak fairness alone, such as each statement over `Fair` of code
+whose every path of steps is bounded, does not take it. The contention case
+of `Fixtures/Starvation.lean` has a fair execution that is not free of
+starvation and another that is
+(`contention_served_fair_starvationFree`). -/
 def StarvationFree (env : Env) (ms : Nat → Machine P) : Prop :=
   ReachesWaits ms →
     ∀ n s o h next, AtStatement (ms n) s o h next →
