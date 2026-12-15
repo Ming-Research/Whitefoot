@@ -83,8 +83,8 @@ The Lean model's bound unit forms the standard library's graph, as it forms ever
 
 ### decision the-lean-model-proves-call-target-selection
 The Lean model selects a bundle's standard library modules by resolving its written paths in their roles and proves `CallTargetsSelected` for L3.
-- replaced: taking `CallTargetsSelected` as a premise of `InstancesFinite` was on main until the architect changed it for the owner, because the safety theorem needs a proof that selection covers written uses and the types of constants they read.
-- rejected: an agent proposed correcting bundle selection while splitting the instance finiteness proof, and the architect rejected it for the owner, because moving typing helpers into the modules part and changing its model and fixtures would delay the split.
+- replaced: taking `CallTargetsSelected` as a premise of `InstancesFinite` was on main; the architect changed it for the owner, because the safety theorem needs a proof that selection covers written uses and the types of constants they read.
+- rejected: an agent proposed correcting bundle selection while splitting the instance finiteness proof; the architect rejected it for the owner, because moving typing helpers into the modules part and changing its model and fixtures would delay the split.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
