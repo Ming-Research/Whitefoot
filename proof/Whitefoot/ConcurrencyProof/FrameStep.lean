@@ -966,9 +966,8 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
         have miss : (o == o') = false := by simp [Ne.symm e]
         simp [List.find?, miss]
   · intro q hq
-    have hr' : q.root = k.root o := by
-      by_contra ne
-      exact hq (Store.get?_setRoot_other _ _ ne)
+    have hr' : q.root = k.root o :=
+      Classical.byContradiction fun ne => hq (Store.get?_setRoot_other _ _ ne)
     obtain ⟨ev, hev, hk⟩ := emitted_kind (m := N) (y := y)
       (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl) :
         EvKind.access { kind := .write, place := ⟨k.root o, []⟩ } ∈
@@ -1081,9 +1080,8 @@ theorem Rel.receive (h : Rel s a m) {root : Root} (nb : ∀ act name, root ≠ .
       (.inr (by rw [rootExists_setRoot]; exact placeExists_root ex))) ?_
   intro q hq
   by_cases same : t.get? q = (m.store.setRoot root none).get? q
-  · have hr : q.root = root := by
-      by_contra ne
-      exact hq (same.trans (Store.get?_setRoot_other _ _ ne))
+  · have hr : q.root = root :=
+      Classical.byContradiction fun ne => hq (same.trans (Store.get?_setRoot_other _ _ ne))
     exact ⟨_, List.mem_cons_self, rfl, by simp [Place.overlaps, Place.covers, hr, List.isPrefixOf]⟩
   · exact ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl), rfl, put_overlaps hput same⟩
 

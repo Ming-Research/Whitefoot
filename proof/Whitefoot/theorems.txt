@@ -488,6 +488,10 @@ FirstCaseNoStall L14 proved firstCaseNoStall
 FirstCaseEnds L14 proved firstCaseEnds
 FirstCaseProgress L14 proved firstCaseProgress
 
+# #1197 WaitingChildKept.lean: the root context's steps keep the context waiting at its guard
+FirstCaseWaitingChildKept L14 proved firstCaseWaitingChildKept
+FirstCaseWaitingChildMet L14 proved firstCaseWaitingChildMet
+
 # #1204 FirstCaseDivision.lean: the first case with a division in the started context's block
 UnguardedDivisionStuck L14 proved unguardedDivisionStuck
 GuardedDivisionWaitsAtZero L14 proved guardedDivisionWaitsAtZero

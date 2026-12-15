@@ -190,6 +190,8 @@ import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSafety
+import Whitefoot.WaitingChild
+import Whitefoot.WaitingChildKept
 import Whitefoot.FirstCaseDivision
 import Whitefoot.FirstCaseDivisionStuck
 import Whitefoot.FirstCaseDivisionWalk
