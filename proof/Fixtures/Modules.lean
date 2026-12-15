@@ -1146,11 +1146,15 @@ def bindingScope : NameScope :=
   let a : AliasView := { name := "run_x", upper := false, path := target, site }
   let b := { chosen with entries := [{ member := "run", fn := here "run_x", site }] }
   let p := bundle [.aliasItem a, .decl b]
-  let p' := { p with main := .bundle [first, stdBundleFile],
-              records := (first, { items := [.decl other] }) :: p.records }
+  let p' := { p with
+    main := .bundle [first, stdBundleFile]
+    records := (first, { items := [.decl other] }) :: p.records }
   NameScope.of fixtureParams l3Fixture p' ⟨[], []⟩ first other
 
 #guard (type6Inventory fixtureParams l3Fixture bindingScope.p bindingScope.m).isEmpty
+#guard match groupTarget bindingScope none site (here "Chosen") with
+  | some (.binding _ b) => b.site.file == stdBundleFile
+  | _ => false
 #guard match groupTarget bindingScope none site (here "Chosen") with
   | some (.binding r b) =>
     ((scopeOf bindingScope r b).map (·.f)) == some stdBundleFile
