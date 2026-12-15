@@ -5107,4 +5107,89 @@ def vOwn : SValuation := val aOwn [("s1", u 7)]
 
 end AtomicApart
 
+/-! ## A later allocation fills a root's missing version
+
+The store stays empty at the dangling root. The literal and the read of
+the other root both produce 7, independently of any new input. -/
+namespace MissingAllocation
+
+open MissingVersion
+
+def literal : Act stSetting := .lit "old" (u 7) u64
+def other : Act stSetting := .lit "other" (u 7) u64
+
+#guard literal.formedIn missing && other.formedIn missing
+#guard covered (missing.perform other) before (witness before [])
+#guard !missing.WellFormed || !literal.formedIn missing ||
+  covered (missing.perform literal) before (witness before [])
+
+def source : St := { good with names := [("r", "r")] }
+def dangling := source.setRoot "empty" "v old"
+def here := arrive [("r", o 7)]
+def input := witness here [("old", u 7)]
+
+def readCovered (st : St) : Bool :=
+  covered (st.valuesFor ["r"] (requests := some [])).1 here input
+
+#guard source.WellFormed && covered source here input && readCovered source
+#guard dangling.WellFormed && covered dangling here input
+#guard heldAt stSetting dangling here ["r"] && dangling.bindingsApart ["r"]
+#guard (dangling.valuesFor ["r"] (requests := some [])).2.inputs.isEmpty
+#guard !dangling.WellFormed || readCovered dangling
+
+end MissingAllocation
+
+/-! ## A branch expands a comparison over versions instead of values -/
+namespace BranchOperands
+
+def base : Cx := ({} : Cx).addNode "old" (.ver .base) u64
+def comparison (st : Cx) (x : String) :=
+  st.addNode "cmp" (.val (.row "<" [x, x])) T.bool
+def bad := comparison base "old"
+def good := comparison (base.readVer "v old" "old" []) "v old"
+def edge : Act cx := .branch "cmp" false "edge"
+
+#guard good.WellFormed && edge.formedIn good && (good.perform edge).WellFormed
+#guard bad.WellFormed && edge.formedIn bad
+#guard !bad.WellFormed || !edge.formedIn bad || (bad.perform edge).WellFormed
+
+end BranchOperands
+
+/-! ## The invariant of the object's type reads an unbound name -/
+namespace AtomicInvariant
+
+def bad : StateSetting :=
+  { cx with carriedClause := fun _ => ("w", .rel (.cmp .eq (n "free") (lit 0))) }
+def act : Act bad := .atomic "obj" "obj1" T.pair "site"
+def control : Act cx := .atomic "obj" "obj1" T.pair "site"
+
+#guard control.formedIn ({} : Cx) && (({} : Cx).perform control).WellFormed
+#guard (({} : Cx).perform control).facts.any (·.source == .atomic)
+#guard act.formedIn ({} : State bad)
+#guard !act.formedIn ({} : State bad) || (({} : State bad).perform act).WellFormed
+
+end AtomicInvariant
+
+/-! ## The fixture's predicate for a pair and its selected field -/
+namespace PairParts
+
+def bad : Owned := .agg false 0 (Parts.ofList [some (arrV [0]), some (u 2), some (u 0)])
+def loIsWord (w : Owned) : Bool :=
+  (w.at? [0]).all fun z => cxTyped z u64
+
+#guard cxTyped (pairV 1 2 0) T.pair && loIsWord (pairV 1 2 0)
+#guard cxTyped bad T.pair
+#guard (walkPath cx (fun _ => none) bad T.pair [.field "lo"]).any fun p =>
+  p.1 == [0] && asT p.2 == u64
+#guard !cxTyped bad T.pair || loIsWord bad
+
+def singleton (w : Owned) : Owned := .agg false 0 (Parts.ofList [some w])
+def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), some w])
+
+#guard cxTyped (singleton (pairV 1 2 0)) (T.arr T.pair) && cxTyped (branchWith (u 2)) T.insn
+#guard !cxTyped (singleton bad) (T.arr T.pair)
+#guard !cxTyped (branchWith (arrV [0])) T.insn
+
+end PairParts
+
 end StateCounter
