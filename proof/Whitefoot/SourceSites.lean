@@ -74,6 +74,10 @@ def footUse : AccessKind → Use
   | .read => .read
   | _ => .write
 
+/-- An own access of a node that names no place this file resolves: its
+use, and no place, so that it overlaps every place [PAR-1]. -/
+def unplaced (k : AccessKind) : List (FootAccess SitePlace) := [{ use := footUse k, place := none }]
+
 /-- The class of a callee, which selects among the rows of `call`; none for
 a callee that selects no row. -/
 def calleeClass? : Callee → Option CalleeClass
@@ -184,7 +188,10 @@ row only as the atom's last alternative, and the place a `move` consumes or a
 borrow names adds no row of its own. A call takes the row its callee's class
 selects and, when it calls a function of the source, that function's
 effect row at its actuals [EFF-5]. Any other node takes its own row's
-accesses, with no place, and its children's. `fuel` bounds the depth. -/
+accesses and its children's. The own accesses of a literal, a borrow, a call
+and any other node keep their use and have no place (`unplaced`); a node
+whose row gives no footprint gives a write with no place. `fuel` bounds the
+depth. -/
 def treeAccesses (prm : Params) (src : Source) (scope : List (String × String)) :
     Nat → Tree → List (FootAccess SitePlace)
   | 0, _ => [unresolvedWrite]
@@ -194,10 +201,10 @@ def treeAccesses (prm : Params) (src : Source) (scope : List (String × String))
     let inner := kids.flatMap (treeAccesses prm src scope fuel)
     if p == "atom" then
       match kids with
-      | [.leaf _] => kindsAt (ownKinds .function n) fun _ => [unresolvedWrite]
+      | [.leaf _] => kindsAt (ownKinds .function n) unplaced
       | [.leaf _, pl] => kindsAt (ownKinds .function n) fun k => placeAccess scope (footUse k) pl
       | [.node "borrow_expr" [b, pl]] =>
-        kindsAt (ownKinds .function (.node "borrow_expr" [b, pl])) (fun _ => [unresolvedWrite]) ++
+        kindsAt (ownKinds .function (.node "borrow_expr" [b, pl])) unplaced ++
           borrowAccess scope pl
       | [pl] =>
         if pl.prod == "place" then kindsAt (ownKinds .function pl) fun k => placeAccess scope (footUse k) pl
@@ -206,7 +213,7 @@ def treeAccesses (prm : Params) (src : Source) (scope : List (String × String))
     else if p == "call" then
       let callee := resolveCall prm src n
       let own := match calleeClass? callee with
-        | some cls => kindsAt (ownKinds cls n) fun _ => [unresolvedWrite]
+        | some cls => kindsAt (ownKinds cls n) unplaced
         | none => [unresolvedWrite]
       let row := match callee with
         | .function name =>
@@ -218,7 +225,7 @@ def treeAccesses (prm : Params) (src : Source) (scope : List (String × String))
     else
       match formOf n with
       | none => inner
-      | some _ => kindsAt (ownKinds .function n) (fun _ => [unresolvedWrite]) ++ inner
+      | some _ => kindsAt (ownKinds .function n) unplaced ++ inner
 
 /-- Whether a node of a statement takes a row whose control has an edge that
 leaves the statement other than by its normal continuation [GRAM-13]. -/
