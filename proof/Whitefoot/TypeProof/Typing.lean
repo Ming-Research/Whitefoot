@@ -32,12 +32,12 @@ private theorem getLast?_snoc {α : Type} (a : α) (l : List α) : (l ++ [a]).ge
 /-- An assignment's right side and base, then steps none of which is the
 store, then the store: one store, first the right side, last the store. -/
 private theorem assignShape (mid : List AssignStep) (h : AssignStep.store ∉ mid) :
-    ([AssignStep.rhs, .base] ++ mid ++ [.store]).count .store = 1 ∧
-    ([AssignStep.rhs, .base] ++ mid ++ [.store]).head? = some .rhs ∧
-    ([AssignStep.rhs, .base] ++ mid ++ [.store]).getLast? = some .store := by
+    ([AssignStep.rhs, AssignStep.base] ++ mid ++ [AssignStep.store]).count AssignStep.store = 1 ∧
+    ([AssignStep.rhs, AssignStep.base] ++ mid ++ [AssignStep.store]).head? = some AssignStep.rhs ∧
+    ([AssignStep.rhs, AssignStep.base] ++ mid ++ [AssignStep.store]).getLast? = some AssignStep.store := by
   refine ⟨?_, rfl, getLast?_snoc _ _⟩
   rw [List.count_append, List.count_append, List.count_eq_zero_of_not_mem h]
-  all_goals decide
+  simp
 
 theorem assignStoresOnce : AssignStoresOnce := by
   intro t
@@ -54,8 +54,9 @@ its callee as part L13 holds it, whether or not the body has a statement. -/
 theorem typingFillsView : TypingFillsView := by
   intro pr l3 inv p m f d hk
   simp only [typedDecl]
-  rw [if_pos hk]
-  all_goals rfl
+  split
+  · rfl
+  · contradiction
 
 /-! ## The value types of a declaration -/
 
