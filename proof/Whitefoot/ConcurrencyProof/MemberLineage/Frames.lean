@@ -150,14 +150,15 @@ theorem Executing.tail {entry : P} {args : List (String × Held)}
   · cases run
   split at run
   · cases run
-  let releases := rel.map fun (p, walk) => (st.reached p, walk)
-  let pending := releases.map fun (p, walk) => Pending.release p walk
-  refine r.enter (eff := eff) entry args f.dests fs (pending ++ [.drop f.act]) ?_
+  refine r.enter (eff := eff) entry args f.dests fs
+    ((running st).pending ++ ((rel.map fun (p, w) => ((running st).reached p, w)).map
+      fun (p, w) => Pending.release p w) ++ [Pending.drop f.act]) ?_
     r.stack.head.dest r.stack.tail ?_ run
   · intro d hd
     exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   · apply Queue.append
     · intro p hp
+      rw [show (running st).pending = [] from rfl, List.nil_append] at hp
       obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
       obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
       cases eq
@@ -230,18 +231,29 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     exact .pop r.stack.head.origin keep
   exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
 
-theorem Edit.complete (h : Sound m st) (result : List Owned) :
-    Edit m st { running st with
-      completed := true, frames := [],
-      result := if !st.resultTo.toList.isEmpty then result.head?.map Held.owned else none } := by
-  refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, ⟨h.result.1, ?_⟩,
+theorem Edit.complete (h : Sound m st) (res : Option Held)
+    (owned : ∀ v, res = some v → v.targets = none) :
+    Edit m st { running st with completed := true, frames := [], result := res } := by
+  refine ⟨⟨rfl, rfl, by simp, fun _ => rfl, rfl⟩, h.used, ⟨h.result.1, owned⟩,
     h.redirects, h.within, h.empty, ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
-  · intro v hv
-    split at hv
-    · obtain ⟨a, _, rfl⟩ := Option.map_eq_some_iff.mp hv
-      rfl
-    · cases hv
   all_goals simp [running, Queue]
+
+/-- The first of a return's results, as the completed strand keeps it, holds
+no reference. -/
+theorem firstOwned (results : List Owned) :
+    ∀ v, results.head?.map Held.owned = some v → v.targets = none := by
+  intro v hv
+  obtain ⟨a, _, rfl⟩ := Option.map_eq_some_iff.mp hv
+  rfl
+
+/-- The same where no destination may receive it. -/
+theorem firstOwnedIf (received : Bool) (results : List Owned) :
+    ∀ v, (if received = true then results.head?.map Held.owned else none) = some v →
+      v.targets = none := by
+  intro v hv
+  split at hv
+  · exact firstOwned results v hv
+  · cases hv
 
 theorem ownedPairs (ps : List Place) (vs : List Owned) :
     ∀ pair ∈ ps.zip (vs.map Held.owned), pair.2.targets = none := by
@@ -257,40 +269,34 @@ theorem ownedPairs (ps : List Place) (vs : List Owned) :
       · rfl
       · exact ih vs _ tail
 
-theorem Executing.ret {result : List Owned}
-    (r : Executing c env last m n u st f fs (.ret result)) (openEnd : last.ended = none)
-    (run : Yields n (applyControl env u (running st) f fs (.ret result) accs eff)) :
+theorem Executing.ret {results : List Owned}
+    (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
+    (run : Yields n (applyControl env u (running st) f fs (.ret results) accs eff)) :
     Advance c env last m n st.id := by
   simp only [applyControl] at run
-  split at run
-  · cases run
-  · split at run
-    · exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
-    · split at run
-      · cases run
-      · split at run
-        · cases run
-        · split at run
-          · cases run
-          · cases fs with
-            | nil => exact r.turn.quiet r.quiet (.complete r.turn.ok result) run
-            | cons g gs =>
-              dsimp only at run
-              generalize hw : writePairs _ _ _ _ = wr at run
-              cases wr with
-              | error => cases run
-              | ok w =>
-                refine r.pop (eff := eff) (w := w) ?_ run
-                change writePairs (popped u st.id f.act) st.id st.writes
-                  (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
-                   else []) = .ok w at hw
-                split at hw
-                · refine Quiet.writes (st := st) ?_ (ownedPairs f.dests result) hw
-                  intro p hp
-                  rw [r.origin]
-                  exact (r.stack.head.dest p hp).redirect r.safe
-                · rw [writePairs] at hw
-                  cases hw
-                  exact .refl _
+  cases fs with
+  | nil =>
+    repeat' (split at run <;> try (rename_i hc; simp at hc; done))
+    all_goals first
+      | (cases run; done)
+      | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
+      | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwned results)) run
+      | exact r.turn.quiet r.quiet (.complete r.turn.ok _ (firstOwnedIf _ results)) run
+      | exact r.turn.quiet r.quiet (.complete r.turn.ok none (fun _ h => by cases h)) run
+  | cons g gs =>
+    repeat' (split at run <;> try (rename_i hc; simp at hc; done))
+    all_goals first
+      | (cases run; done)
+      | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
+      | (rename_i w hw
+         refine r.pop (eff := eff) (w := w) ?_ run
+         first
+           | (refine Quiet.writes (st := st) ?_ (ownedPairs f.dests results) hw
+              intro p hp
+              rw [r.origin]
+              exact (r.stack.head.dest p hp).redirect r.safe)
+           | (rw [writePairs] at hw
+              cases hw
+              exact .refl _))
 
 end Kernel.Lineage

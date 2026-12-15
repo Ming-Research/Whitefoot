@@ -154,11 +154,11 @@ theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn 
             obtain ⟨target, _, value⟩ := d.ok.host _ _ _ _ _ mode
             split at run
             · cases run
-            · rename_i v given
+            · rename_i v
               split at run
               · rename_i a write
                 exact d.quiet (.trans (.emit m st.id [.hostResume k] (by simp [Kind]))
-                  (.write (.inl (target.redirect d.ok.safe)) (value v given) write))
+                  (.write (.inl (target.redirect d.ok.safe)) (value v rfl) write))
                   (.resume d.ok d.live pt) run
               · cases run
           · rename_i o header seen pt mode

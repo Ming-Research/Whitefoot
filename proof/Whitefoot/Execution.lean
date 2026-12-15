@@ -93,7 +93,7 @@ inductive EvKind where
   /-- The host terminates the execution with a status, at any point, also
   where no host call is outstanding; its source is the host. -/
   | hostTermination (status : Held)
-  deriving BEq
+  deriving DecidableEq
 
 /-- The event a row's record makes. -/
 def RowEvent.toEvKind : RowEvent → EvKind
@@ -116,7 +116,7 @@ structure Event where
   with the writes it makes through the call's arguments, or a termination
   [HOST-2, HOST-3]. -/
   byHost : Bool := false
-  deriving BEq
+  deriving DecidableEq
 
 /-- What makes a step: a strand; the host, producing the outcome of a
 strand's outstanding call; or the host, terminating the execution. Every step

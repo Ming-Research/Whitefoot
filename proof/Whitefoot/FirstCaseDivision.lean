@@ -19,8 +19,9 @@ division while the state it holds is 0 (`UnguardedDivisionStuck`, proved in
 context's step that begins its statement on that schedule leaves it waiting
 at its guard while the state is 0 (`GuardedDivisionWaitsAtZero`, proved
 there too); and no execution of the guarded variant, in any order of its
-inputs, has a stuck strand, each one that ends ends with status 0, and from
-every machine it reaches one ends (`GuardedDivisionSafe`, proved by a walk
+inputs, has a stuck strand, each one that ends and that the host did not
+terminate ends with status 0, and from every machine it reaches one ends
+(`GuardedDivisionSafe`, proved by a walk
 of every interleaving in `FirstCaseDivisionWalk.lean`). Whether the checker
 accepts either variant is chapter 11's judgment, which these statements do
 not read.
@@ -117,14 +118,18 @@ def GuardedDivisionWaitsAtZero : Prop :=
       stepStrand guardedDivisionCode firstCaseEnv.unordered m [0] = .stop (.waits (.atomic o))
 
 /-- No execution of the guarded variant, in any order of its inputs, has a
-stuck strand; every machine it reaches at which no strand steps has ended
-with status 0; and from every machine it reaches, some execution reaches a
-machine at which no strand steps. -/
+stuck strand; every machine it reaches at which no source steps, and that
+the host did not end by terminating the execution, has ended with status 0;
+and from every machine it reaches, some execution reaches a machine at which
+no source steps. The second clause says nothing of an execution the host
+terminates: the host may terminate it at any point, and the status it ends
+with is the host's [HOST-2]. -/
 def GuardedDivisionSafe : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches guardedDivisionCode env.unordered (Machine.start guardedDivisionCode) m →
       (∀ s why, stepStrand guardedDivisionCode env.unordered m s ≠ .stop (.stuck why)) ∧
-      (Final guardedDivisionCode env.unordered m → m.ended = some (.owned (exitStatusValue 0))) ∧
+      (Final guardedDivisionCode env.unordered m → m.endedByHost = false →
+        m.ended = some (.owned (exitStatusValue 0))) ∧
       ∃ m', Reaches guardedDivisionCode env.unordered m m' ∧ Final guardedDivisionCode env.unordered m'
 
 end Kernel

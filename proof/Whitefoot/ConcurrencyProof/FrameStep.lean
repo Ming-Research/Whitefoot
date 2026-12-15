@@ -1344,6 +1344,12 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         simp only [pendingStep, hr] at ok
         cases ok
         exact (h.life hr).set hs hid (.of_eq hfr)
+    | drop act =>
+      simp only [pendingStep] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
   row := fun h ok => h.row ok
   set := fun h hs hid _ fr _ _ => h.set hs hid fr
   emit := fun h _ => h.emit _ _
@@ -1391,11 +1397,62 @@ theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine
     intro x
     simp [Machine.counts, Machine.start]
 
+/-! ## The host's steps -/
+
+/-- The events of `m` from `a` on, marked as the host's. -/
+theorem stepEvents_mark {a m : Machine P} (pre : a.trace.toList <+: m.trace.toList) :
+    stepEvents a (m.markHost a.trace.size) = (stepEvents a m).map fun e => { e with byHost := true } := by
+  obtain ⟨es, eq⟩ := pre
+  unfold stepEvents
+  rw [Machine.markHost_append eq.symm, ← eq, ← Array.length_toList, List.drop_left, List.drop_left]
+
+/-- Marking the events since `a` as the host's keeps their kinds. -/
+theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
+  have ev := stepEvents_mark h.trace
+  obtain ⟨es, eq⟩ := h.trace
+  refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
+    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_⟩
+  · intro t ht hne
+    obtain ⟨none, e, he, hk⟩ := h.strands t ht hne
+    exact ⟨none, { e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, hk⟩
+  · intro o hne
+    obtain ⟨e, he, ho⟩ := h.objects o hne
+    exact ⟨{ e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, ho⟩
+  · intro q hne
+    rcases h.store q hne with ⟨e, he, x, hk, hw, ho⟩ | right
+    · exact .inl ⟨{ e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, x, hk, hw, ho⟩
+    · exact .inr right
+
+/-- The host's termination appends its event and changes nothing else the
+relation reads. -/
+theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
+    Rel s a { m with ended := some v, endedByHost := true,
+      trace := if m.record then m.trace.push
+        { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
+  refine h.extend [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }] ?_
+    (h.now.congr rfl rfl rfl rfl)
+    (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
+    (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
+    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
+  show (if m.record then m.trace.push _ else m.trace).toList = _
+  rw [if_pos h.now.record, Array.toList_push]
+
+theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
+  mark := fun h => h.mark
+  produced := fun _ h hs => h.set hs (StepWalk.found_id hs) (.of_eq rfl)
+  hostEnded := fun h => h.hostEnded _
+
+/-- A step of any source from a machine that keeps the invariant changes only
+what the relation allows. -/
+theorem stepAt_rel {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (h : Inv m) (step : stepAt c env m src = some m') : Rel src.concerns m m' :=
+  (frameWalk c env src.concerns).source (frameHost src.concerns) (Rel.refl h) step
+
 theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (path : Reaches c env m n) (h : Inv m) : Inv n := by
   induction path with
   | refl => exact h
-  | step m m' m'' s first _ ih => exact ih ((frameWalk c env s).step (Rel.refl h) first).now
+  | step m m' m'' src first _ ih => exact ih (stepAt_rel h first).now
 
 end FrameStep
 
@@ -1403,13 +1460,13 @@ open FrameStep in
 /-- A step changes only its own records and those it starts or names. -/
 theorem frameRecords : FrameRecords := by
   intro C P _ c env m m' s reach step
-  have h := (frameWalk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step
+  have h := stepAt_rel (inv_reaches reach (inv_start c)) step
   exact ⟨h.strands, h.objects, h.counts, h.members⟩
 
 open FrameStep in
 /-- A step changes what a place holds only under its footprint. -/
 theorem frameWrites : FrameWrites := by
   intro C P _ c env m m' s q reach step hq
-  exact ((frameWalk c env s).step (Rel.refl (inv_reaches reach (inv_start c))) step).store q hq
+  exact (stepAt_rel (inv_reaches reach (inv_start c)) step).store q hq
 
 end Kernel

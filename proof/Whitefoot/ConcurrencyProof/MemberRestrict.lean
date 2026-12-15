@@ -534,13 +534,13 @@ private theorem Progress.termination (h : Progress a m) (v : Held) :
       trace := if m.record then m.trace.push
         { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
-  · dsimp only
+  · show a.trace.toList <+: (if m.record then m.trace.push _ else m.trace).toList
     split
     · rw [Array.toList_push]
       exact h.trace.trans (List.prefix_append _ _)
     · exact h.trace
   · intro e he o r life
-    dsimp only at he
+    change e ∈ (if m.record then m.trace.push _ else m.trace).toList at he
     split at he
     · rw [Array.toList_push] at he
       rcases List.mem_append.mp he with old | new
@@ -594,6 +594,9 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   reduce := fun h ok => h.reduceAll ok
   results := fun h ok => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+
+/-- `Progress` is closed under what the host's steps compose. -/
+private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
   mark := fun h => h.mark
   produced := by
     intro a m x md here h hs
@@ -606,7 +609,7 @@ private theorem Progress.step (h : Progress a m) {s : StrandId} (ok : stepBy c e
 
 private theorem Progress.source (h : Progress a m) {src : StepSource} (ok : stepAt c env m src = some n) :
     Progress a n :=
-  h.trans ((progressWalk c env src.concerns).source h.current ok)
+  h.trans ((progressWalk c env src.concerns).source (progressHost src.concerns) h.current ok)
 
 private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
     Progress a n := by

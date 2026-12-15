@@ -104,7 +104,7 @@ theorem execution_reaches [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
   | i + 1, m', h => by
     obtain ⟨m, hm⟩ := prev_some h
     obtain ⟨s, hs⟩ := (execution_steps ex).2 i m m' hm h
-    exact (execution_reaches ex i m hm).tail hs
+    exact (execution_reaches ex i m hm).tail (s := .strand s) hs
 
 /-- A step from a machine whose execution has ended is none. -/
 theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : StrandId}
