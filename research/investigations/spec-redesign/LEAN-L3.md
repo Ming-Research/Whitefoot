@@ -781,7 +781,12 @@ Part 1, #1050 itself, corrected the model and the statements:
   function whose lists take one kind at each position at every depth the
   erasure keeps (`sameKinds`) and whose kept type parts are applied, up to
   `Argument.erase`, which drops the function arguments a nominal argument
-  writes. `CheckedNominals` compares its keys up to the same erasure.
+  writes. The depths the erasure keeps are the top-level list and each
+  function actual's own list, not a nominal's. Kinds must agree inside
+  function actuals because a type `u8` and an unvalued const `u8` write one
+  token; inside a nominal, `typePart` separates types from consts and
+  `Applied` fixes the split. `CheckedNominals` compares its keys up to the same
+  erasure.
 - In place of `expand ↔ Expands`, `EncodingFaithful` states that `Expands` is
   functional, which is all a consumer reads of an executable expansion, so the
   model keeps one, `expandArgs`. With P3 and P4 corrected the rules' premises
@@ -811,6 +816,11 @@ type arguments". On `dc3618d3b`, which holds them with the model before
 part 1, each refusing guard failed and each accepting one held, but for the
 member signature's guard, whose layout did not parse there
 ([run 49651382417](https://github.com/Ming-Research/Whitefoot/actions/runs/49651382417)).
+That guard failed alone on `d56da39ac`, which leaves member signatures out of
+the walk
+([run 49652901509](https://github.com/Ming-Research/Whitefoot/actions/runs/49652901509)),
+and every guard held on `a4218f61c`
+([run 49652904815](https://github.com/Ming-Research/Whitefoot/actions/runs/49652904815)).
 
 ## Cost of visiting instances
 
