@@ -337,9 +337,9 @@ theorem count_mono {f g : α → Bool} (h : ∀ z, f z = true → g z = true) (l
   | cons z l ih =>
     rw [List.countP_cons, List.countP_cons]
     by_cases hf : f z = true
-    · simp only [if_pos hf, if_pos (h z hf)]
+    · simp only [ite_eq_left hf, ite_eq_left (h z hf)]
       omega
-    · simp only [if_neg hf]
+    · simp only [ite_eq_right hf]
       split <;> omega
 
 theorem count_strict {f g : α → Bool} (h : ∀ z, f z = true → g z = true)
@@ -351,13 +351,13 @@ theorem count_strict {f g : α → Bool} (h : ∀ z, f z = true → g z = true)
     rw [List.countP_cons, List.countP_cons]
     rcases List.mem_cons.mp hx with rfl | hm
     · have hle := count_mono h l
-      simp only [if_neg hf, if_pos hg]
+      simp only [ite_eq_right hf, ite_eq_left hg]
       omega
     · have hlt := ih hm
       by_cases hz : f z = true
-      · simp only [if_pos hz, if_pos (h z hz)]
+      · simp only [ite_eq_left hz, ite_eq_left (h z hz)]
         omega
-      · simp only [if_neg hz]
+      · simp only [ite_eq_right hz]
         split <;> omega
 
 theorem rank_lt {l : List α} (hx : x ∈ l) (h : Walk edge x y) (g : ¬ Walk edge y x) :
@@ -453,7 +453,8 @@ theorem boundary_scope (hsel : SelectedHead p (.function r))
       rcases fd with ⟨f, decl⟩
       have hm : (f, decl) ∈ moduleDecls p m :=
         (List.mem_filter.mp (List.mem_of_find?_eq_some he)).1
-      have ht : (decl.name == n && decl.kind == .func) = true := List.find?_some he
+      have ht := List.find?_some he
+      change (decl.name == n && decl.kind == .func) = true at ht
       obtain ⟨hn, hk⟩ := Bool.and_eq_true_iff.mp ht
       have eq : NameScope.of pr l3 p m f decl = sc := by simpa [he] using hb
       exact ⟨m, hsel m n rfl, f, decl, hm, Or.inl (func_of_beq hk),
@@ -474,7 +475,8 @@ theorem definition_scope (hsel : SelectedHead p (.function r))
     subst m
     subst f
     subst decl
-    have ht : (d.name == name && d.kind == .func && d.body) = true := List.find?_some hfind
+    have ht := List.find?_some hfind
+    change (d.name == name && d.kind == .func && d.body) = true at ht
     simp only [Bool.and_eq_true, and_assoc] at ht
     have hm : (file, d) ∈ moduleDecls p n :=
       List.mem_flatMap.mpr ⟨file, (List.mem_filter.mp hfile).1,
@@ -742,11 +744,11 @@ theorem good_inferred {i : Instance} (hsel : CallTargetsSelected pr l3 p)
     (h : Good B (.function i.fn i.args)) (hi : Inferred pr l3 p i s b) : Good B b := by
   have hlocal := (h.2 (.function i.fn) i.args (.self _)).1 hsel
   cases hi with
-  | constant sc s source a hd hm ht =>
+  | constant sc _ source _ hd hm ht =>
     have hx := definition_scope hlocal hd
-    have hc : ConstantItem sc a := ⟨s, source, hm, ht⟩
-    exact good_root (B.root i.fn sc hx a (Or.inr (Or.inr hc)))
-      (fun sel m n ys hp => sel i.fn sc hx a m n ys (Or.inr hc) hp)
+    have hc : ConstantItem sc b := ⟨s, source, hm, ht⟩
+    exact good_root (B.root i.fn sc hx b (Or.inr (Or.inr hc)))
+      (fun sel m n ys hp => sel i.fn sc hx b m n ys (Or.inr hc) hp)
   | signature sc a b hb ht hs =>
     have hx := boundary_scope hlocal hb
     obtain ⟨s, hu⟩ := B.signature i.fn sc hx a ht
