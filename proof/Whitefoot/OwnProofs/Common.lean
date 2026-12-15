@@ -597,8 +597,8 @@ theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store
           · cases he; exact .inr here
           · exact ih rest he
 
-/-- The conjunct of `RealizesProgram` that keeps the captured symbols the
-frames' agreement reads (`CapturesKept`). -/
+/-- The conjunct of `RealizesProgram` that carries the captured symbols the
+frames' agreement reads across a step (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :

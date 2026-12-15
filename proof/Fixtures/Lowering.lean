@@ -87,6 +87,7 @@ def rows : List TRow := [
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
+  { name := "Rings", fields := ["Ring<u64>", "Ring<u64>"] },
   { name := "Ticket", drop := false, fields := ["u64"] },
   { name := "Token", fields := ["u64"] },
   { name := "Cell", fields := ["u64"] },
@@ -845,14 +846,19 @@ so far, the first values a search finds under which one of its locations does
 keeps its values. -/
 def arriveSyms (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn k : Nat) :
     Vals :=
-  match entryAt cells L fn k with
+  match L.prog[fn]? with
   | none => vals
-  | some (a, rb) =>
-    a.holders.foldl (fun vs g =>
-      if g.invalid.isSome || !rb.contains g.name || holderSelected cells (valOf vs act) m.store act g then vs else
-      match selectingAsg cells m vs act g with
-      | some asg => asg.foldl (fun vs (s, v) => ((act, s), v) :: vs.filter (·.1 != (act, s))) vs
-      | none => vs) vals
+  | some b =>
+    let rb := reboundAt b k
+    if rb.isEmpty then vals else
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[k]?).bind id with
+    | none => vals
+    | some a =>
+      a.holders.foldl (fun vs g =>
+        if g.invalid.isSome || !rb.contains g.name || holderSelected cells (valOf vs act) m.store act g then vs else
+        match selectingAsg cells m vs act g with
+        | some asg => asg.foldl (fun vs (s, v) => ((act, s), v) :: vs.filter (·.1 != (act, s))) vs
+        | none => vs) vals
 
 /-- The symbols every frame about to take a row step reads now, after each
 frame gives the identities of the loop head it is at, if it is at one, values

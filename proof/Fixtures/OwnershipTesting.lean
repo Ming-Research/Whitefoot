@@ -669,7 +669,8 @@ def updateChecks (L : Lowered) : Option Bool := do
   (some [(false, false)])
 
 /-- Pass cur^[0..hi] at the loop head's cover in rangeThroughCover.
-Membership below values alone cannot determine the order or the base. -/
+Membership below the cover's anchor alone cannot determine the order or the
+base. -/
 def rangeCall (hi : Nat) : Lowered :=
   let b := rangeThroughCover.prog.getD 0 {}
   let call := nd [.call 1 [.ref (via "cur" [.range "Range<u8>" 0 hi])] [] none false] [5]
@@ -1441,13 +1442,14 @@ example : updateWriteSelection (ctxAt cells (consumingField.pr 1) consumingCalle
 /-! ## Realizing a joined update, and a rebinding
 
 Observe the actual step separately from its verdict. All symbols in these
-rows are literals. Require the program premises and a completed execution
-even for the changed rows. -/
+rows are literals, or a loop head's identities, which the step is judged
+under as the run values them (`ownAt`). Require the program premises and a
+completed execution even for the changed rows. -/
 
 def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
-  return stepRealizes cells Sym.own L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
+  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) res
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 

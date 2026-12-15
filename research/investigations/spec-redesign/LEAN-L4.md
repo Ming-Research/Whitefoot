@@ -2034,9 +2034,9 @@ a `u64` place to `r: &Outer`, a slip of the probe.
 | `twoLoops`: `r = &o`, a loop that sets `r = &r^.0.0`, a second loop, then `o.0` assigned | the edge into the second head does not keep agreement; after the write `r` is valid by the analysis and not by the trace | `EdgeKeepsAgreement`, `StaticValidityIsRefValid` | from the second round a head's summary stands in place of what its entering edges give (`overrideHolders`), so the first loop's cover never reaches the second head [REF-1] | block C's (#816) |
 | `entryHead`: a loop whose head is node 0 and that rebinds a reference parameter | the backedge to node 0 does not keep agreement; the parameter is valid by the analysis and not by the trace at the return | `EdgeKeepsAgreement`, `StaticValidityIsRefValid`, `StartAgrees`' comment | `runPass` gives node 0 the entry state whatever its summary | block C's (#816) |
 | `leftInArm`: a branch whose true edge initializes `x: Box<u64>` and reaches the join with no scope exit | the return leaves `x`'s allocation in its activation (`ReleasedExactlyOnce`'s finding); the frames agree as the invariant stands | `ReleasedExactlyOnce`; `EdgeKeepsAgreement` once the invariant says a dead binding owns nothing (#821) | `joinLive` keeps the bindings in scope on every edge and judges only their liveness, so a binding live on one edge is silently neither in scope nor live at the join | block H's (#821) |
-| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`, false of the run at both of the formation's steps: `r` names the symbol on entry to the formation's node, and the run's valuation moves it from its own number to 0 at the first and from 0 to 1 at the second |
+| `recaptured`: `r = &y`, then a loop that forms `r = &x[i]` twice | at the formation's second step the frame does not agree | `FramesAgree` | the head's summary holds the formation's own symbol, which the formation reads again while `r` holds the element the last iteration selected; one valuation of a machine and a frame cannot give both values | block D's (#817) `CapturesKept`, false of the run at both of the formation's steps: `r` names the symbol on entry to the formation's node, and the run's valuation moves it from its own number to 0 at the first and from 0 to 1 at the second; then #1149: the head describes `r` as `y` or `x[ι]`, `ι` its opaque identity [REF-1], no valid reference names the formation's symbol, `ι` takes on each arrival the index of what `r` holds, and the run is clean |
 | `capturedThenOwed`: `r = &x[i]`, then `i = 1`, whose step owes a release | at the machine that owes the release the frame agrees under the run's valuation and not under one that gives the symbol `i`'s value there | every statement that concludes agreement at a machine that owes a step | `RealizesProgram` and `ProvesHolds` read the valuation at running frames only, whose strand owes nothing | block D's `CapturesKept`, which reads the first frame of a strand that owes a step too: the step into the machine owing the release keeps the symbol under the run's valuation and does not under the one that moves it there (`owedMoved`) |
-| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`, false of the run at the body's formation on its second step, which moves the symbol from 0 to 1 while `r` and `q` name it |
+| `staleAlias`: `r` carries `&x[i].0` around a loop; in the body `q = &r^`, then `r = &x[i].0` again, a write of `x[j]` with `i != j` true and proved there, and a read of `q^` | the analysis accepts the read; the trace has ended `q`; the frame does not agree from the write's node on, and the read's step does not realize its node, so no statement's premises hold of the run | the valuation premise; REF-1's opaque identity of a rebound index | the judgment separates `x[j]` from `q`'s `x[s].0` by a fact about the index read in the body, while `q` holds the element the last iteration selected | block D's `CapturesKept`, false of the run at the body's formation on its second step, which moves the symbol from 0 to 1 while `r` and `q` name it; then #1149: the head's summary names `x[ι].0`, `ι` its opaque identity [REF-1], the fact names the body's symbol and not `ι`, so the write ends `q` and the model rejects the read with REF-2 at node 11; with the read before the write (`staleAliasReadFirst`) the program is accepted and its run is clean |
 
 `proof/Fixtures/OwnershipCounterexamples.lean` holds a section for each of
 `backSucc`, `oneSided`, `exitedInLoop`, `resliced`, `stateOutlives` and
@@ -4411,8 +4411,8 @@ opaque identities REF-1 states, and what replaces `CapturesKept` so that the
 runs `recaptured` and `staleAlias` stop being left out by a false premise?
 This section records what was read, the trial builds and the design they
 support. The trial builds were exploratory: no criterion was written before
-them, and each conclusion is limited to what its run shows. The plan of #1149
-holds the work; nothing below is on main.
+them, and each conclusion is limited to what its run shows. They were taken
+back; what the work merged is the last subsection.
 
 ### What the model lacked
 
@@ -4579,3 +4579,41 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   which is stated of the analysis the join's functions build, and no branch of
   it was at hand to read. The guards of `OwnershipHeaderTesting.lean`, which
   check the summaries' rounds, are unchanged by the trial (run 49592224675).
+
+### What the work merged
+
+- `Sym` is a source occurrence or a header identity keyed by loop, holder,
+  root, the kinds of the steps down to the selector, and endpoint
+  (`proof/Whitefoot/Places.lean`), the plan's reading of the key while the
+  owner's answer to `identity_reading` is open.
+- `passInput` and `nextSummaries` convert, before the join, the entering
+  holders and each backedge's state of every variable `reboundAt` names
+  (`Holder.atHeader`, `AState.atHeader`); the join's functions and their
+  lemmas are as they were (`proof/Whitefoot/References.lean`).
+- `CapturesKept` relates the valuations before and after a step by
+  `CapturesCarried` for the first frame of a strand and for a frame a call
+  leaves waiting, and keeps every symbol of a frame waiting before and after
+  (`proof/Whitefoot/Realizes.lean`). `EdgeKeepsAgreement` takes both
+  valuations and that relation; its proof carries a rebound holder's witness
+  through the valuation `headerVal`, which gives each identity the value of the
+  symbol at its position (`locHolds_atHeader`), and every other holder's by the
+  kept symbols (`Transfer.agrees` in `proof/Whitefoot/OwnProofs/Joins.lean`).
+- The fixtures' run harness gives a head's identities, on a frame's arrival,
+  the first values below 5 under which a rebound variable's description
+  selects what it holds, where it does not already, and checks the three
+  clauses of `CapturesKept` (`arriveSyms`, `capturesMoved` in
+  `proof/Fixtures/Lowering.lean`). A check of one step reads occurrences as
+  their own numbers and identities as the run values them (`ownAt`).
+- The fixtures that built a cover from two alternatives differing only in
+  symbols now differ in shape with the run's values unchanged: a rebinding
+  through the variable itself (`rangeThroughCover`, `sliceAfterShortening`,
+  `sliceArgument`); in `staleTarget` the second rebinding is
+  `x = &arr[1..3][0..2]`, since the plan's `x = &x^[1..3]` would re-slice
+  `arr[1..3]` past its length in the third iteration; in `coveredElement` the
+  two formations are in the two rings of a value of the new fixture type
+  `Rings`, so that the head's cover is anchored at the root and reaches the
+  second ring's head word. Their facts state the first round's bound of the
+  head's path over the identities (`headRange`), and `coveredWrites`, whose
+  node ends with `cur = &a[0..2]`, states the backedge's bound of that path.
+  The guards that read a cover by its literal anchor in `staleTarget` read a
+  cover under `arr` with the target identity (`ownCover`).

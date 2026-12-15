@@ -710,9 +710,9 @@ with the state on entry to its node to the machine after the events, where
 it agrees with the state after the node, but at the place the step's control
 writes later (`Control.pendingDest`) and the places it releases
 (`Control.releasedPlaces`), under the valuation of the step's machine: the
-machine after the row is no machine a run reaches, and the captured symbols
-the agreement reads keep their values across the step (`CapturesKept`,
-`frameAgrees_of_capturesKept`). A transfer's node is left out: its row writes
+machine after the row is no machine a run reaches, and the step carries the
+valuation the agreement reads to the next machine's (`CapturesKept`,
+`frameAgrees_of_capturesKept`, `EdgeKeepsAgreement`). A transfer's node is left out: its row writes
 the parameters, which the state after the node holds dead, and its step goes
 on with the state on entry to the body (`entryState`), which no edge reaches,
 so `GotoStepAgrees` judges it against that state. -/
