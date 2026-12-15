@@ -21,6 +21,7 @@ AllocationTotal L1 proved allocationTotal
 ReachableWellFormed L1 open
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
+StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
@@ -484,6 +485,6 @@ ResultFactsSound L5 proved resultFactsSound
 # #1172 FirstCase.lean: the first concurrent case, tests/programs/bound_context_block_end.wf
 FirstCaseParses L14 proved firstCaseParses
 FirstCaseAccepted L14 proved firstCaseAccepted
-FirstCaseReachable L14 open
+FirstCaseReachable L14 proved firstCaseReachable
 FirstCaseSafe L14 open
 FirstCaseProgress L14 open
