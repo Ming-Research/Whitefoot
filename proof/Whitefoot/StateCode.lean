@@ -111,9 +111,14 @@ state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
 binding's coming to exist puts its value at its root's new place; a branch
 edge is taken where the condition's value is that truth; a selection's arm
-where its facts hold, and a counted binder's edge likewise; every other act
-changes nothing, and each value it makes has a content, the step's row
-being defined there. -/
+where its facts hold, and a counted binder's edge likewise; the entry of an
+atomic statement's block places the state's root where the object's state is
+and gives its new version what the store holds there, the store agreeing
+with the arrival before it outside that root, since other strands' statements
+may have written the state since then, and the invariants it adds hold there,
+which every edge that leaves a block on that object owes [REL-3]; every
+other act changes nothing, and each value it makes has a content, the
+step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w _ =>
     ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
@@ -135,6 +140,15 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       Holds σ.toRelSetting
         (frameOf σ (st.perform (.binder x upper inside site))
           (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
+  | .atomic root ver ty site =>
+    ∃ p, a'.place root = some p ∧
+      a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
+      a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
+      (∀ q : Place, q.root ≠ p.root → a'.store.get? q = a.store.get? q) ∧
+      ∀ fact ∈ (st.perform (.atomic root ver ty site)).facts, st.facts.all (·.id != fact.id) →
+        Holds σ.toRelSetting
+          (frameOf σ (st.perform (.atomic root ver ty site))
+            (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated
   | act =>
     a' = a ∧ ∀ n ∈ (st.perform act).nodes, st.has n.name = false →
       (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true

@@ -1,6 +1,6 @@
 # What a successful Lean proof would say
 
-[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md) · [Schedules](SCHEDULES.md) · [First case](FIRST-CASE.md)
+[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md) · [Schedules](SCHEDULES.md) · [Prediction](PREDICTION.md) · [First case](FIRST-CASE.md)
 
 This document separates an audit of the inspected draft from a proposed
 proof plan. Whitefoot base revision `fc02e246da112feb0686d8a7eaa121cb5a0d9f27`

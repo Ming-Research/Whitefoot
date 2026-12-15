@@ -36,7 +36,8 @@ the work-branch and merge boundary.
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
-  [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md).
+  [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md)
+  and [predicts that program's behaviour from the draft alone](investigations/places-and-progress/PREDICTION.md).
   It compares alternative bindings and execution models against current
   Whitefoot programs and Firn's needs.
 - [Prior compute-runtime bundle](investigations/compute-runtime/PRIOR-BUNDLE.md):
