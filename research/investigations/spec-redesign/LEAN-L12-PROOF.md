@@ -113,9 +113,10 @@ Block A made these corrections. `StepsFaithful` gathers the four facts an
 execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
 `RowsStayLocalIn`, and `HandlesCountedIn` at every machine it passed), and
 `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form that `proof/Fixtures/ConcurrencyPremises.lean`
-checks true of the accurate scripts at every machine an execution passes
-through, under both choices.
+it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
+with a soundness lemma in `PremiseFormsProof.lean`, that
+`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
+at every machine an execution passes through, under both choices.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an
