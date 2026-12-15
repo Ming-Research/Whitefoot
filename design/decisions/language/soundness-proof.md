@@ -189,6 +189,11 @@ The first overlap case's statements speak of the choice at the site of its two c
 - rejected: an agent proposed making the second `let` read the first binding, so that the compiler permits only the pair of calls; the architect rejected it for the owner, because the probes' results would no longer hold and the work would wait for another round of CI.
 - rejected: an agent proposed first letting a declaration or an assignment be a member of a site; the architect rejected it for the owner, because it is a new mechanism of unknown size that the two trees' proofs might follow, and the case and its later parts would wait for it.
 
+### decision first-overlap-case-general-statements-have-three-parts
+The check of the two trees' general statements on the first overlap case has three parts: deciders and tables, per-machine premises, and premises over every point.
+- rejected: an agent proposed one item doing the three parts in order; the architect rejected it for the owner, because the table for the re-cut would wait for over a thousand lines of proof, one review would check all three, and a blocked part would hold the others.
+- rejected: an agent proposed only the deciders and the tables, with the premises left to native runs; the architect rejected it for the owner, because the forms only approximate their propositions, so the premises would not be shown satisfiable, and proving them would need another item.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.

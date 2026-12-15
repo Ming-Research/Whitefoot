@@ -392,7 +392,7 @@ def twoStarts (c : Script) (sched : List StrandId) (y : StrandId) (family : Fami
       let a := u.store.get? p
       let b := v.store.get? p
       strandOptSame (u.strand? y) (v.strand? y) && u.trace == v.trace &&
-        sameStoreB (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
+        sameStoreTest (u.store.setRoot p.root none) (v.store.setRoot p.root none) &&
         match family, m.store.get? p with
         | .op identity combine, some (.owned z) =>
           heldSame (some (.owned z)) (some (.owned identity)) &&
@@ -562,7 +562,7 @@ def starts (c : Script) (sched : List StrandId) (y : StrandId) (cl : Cell) : Boo
           strandOptSame (u.strand? y) (t.strand? y) && u.trace == t.trace &&
           sameOrigins u t &&
           u.objects.isEmpty && t.objects.isEmpty && u.store.acts == t.store.acts &&
-          sameStoreB (u.store.setRoot p.root none) (t.store.setRoot p.root none) &&
+          sameStoreTest (u.store.setRoot p.root none) (t.store.setRoot p.root none) &&
           ((t.strand? y).any (soloLocations c takeAll.solo t)) &&
           ((u.trace.toList.drop m.trace.size).all fun e =>
             match e.kind with
@@ -610,7 +610,7 @@ unconditional storage agreement with each completed child holds. -/
       ids.all fun y =>
         (stepBy c takeAll.solo launch y).any fun u =>
           (u.strand? y).any (·.completed) && strandOptSame (m.strand? y) (u.strand? y) &&
-            m.store.acts == u.store.acts && sameStoreB m.store u.store &&
+            m.store.acts == u.store.acts && sameStoreTest m.store u.store &&
             sameOrigins m u
 
 /-- For the actual child write, compare reaching the source operand on
