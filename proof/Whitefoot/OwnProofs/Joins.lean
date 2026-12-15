@@ -1353,7 +1353,7 @@ theorem headerSteps_append (h : Nat) (g : String) (r : SRoot) :
   | pre, [], ts => by simp [headerSteps]
   | pre, s :: ss, ts => by
     simp only [List.cons_append, headerSteps, List.map_cons, headerSteps_append h g r (pre ++ [s.tag]) ss ts,
-      List.append_assoc, List.singleton_append]
+      List.append_assoc, List.nil_append]
 
 omit [DecidableEq Ty] in
 theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTag} {ss ts : List (StepR Ty)}
