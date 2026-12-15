@@ -501,4 +501,199 @@ spelling, and for a value the value and the range it leaves. CONST-2 (line
   | .reject r => r.rule == "CONST-1" && r.payload.any (fun s => (s.splitOn "u8").length > 1)
   | _ => false
 
+/-! ## FN-3 conditions 7 and 8, and TYPE-8 at type arguments
+
+FN-3 (spec/next/kernel-spec.md:1129) says an interface's header holds no group
+and no function parameter, which condition 8 (line 1150) rejects, and that the
+dependency graph of the bindings is acyclic (line 1138), condition 7 (line
+1149); a binding's name in any written argument list expands to its list
+(line 1137). TYPE-8 (lines 740-746) writes a form whose Placement cell is
+`none` only as a reference parameter's referent, and rejects it as a type
+argument at any depth, once, at the complete type that writes it. -/
+
+/-- `fn name<gs>(params) -> r: unit pure { body; return unit; }`, its header at
+`cat a (a + 1)`. -/
+def unitDecl (name : String) (gs : List Generic) (a : Nat) (body : List StmtW := [])
+    (params : List Param := []) : DeclView :=
+  fnView name { generics := gs, params, results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+    (body ++ [stmt (.ret [.atom (lit "unit" "" (cat (a + 22) (a + 26)))]) (cat (a + 21) (a + 27))]) (cat a (a + 1))
+
+/-- `fn() -> r: unit pure`, a function parameter's or a member's signature. -/
+def unitSig : FnSigW := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+
+/-- What chapter 6's argument judgments and typing give in the declaration
+`d` of the constructed program `p`. -/
+def argFaults (p : Program) (d : DeclView) : List Kernel.Staged :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
+  Kernel.argumentReports sc inv (Kernel.typeDecl sc inv).1
+
+/-- The TYPE-8 reports among those: their sites and payloads. -/
+def type8Reports (p : Program) (d : DeclView) : List (Site × List String) :=
+  ((argFaults p d).filter (·.2.rule == "TYPE-8")).map fun (_, r) => (r.site, r.payload)
+
+/-- `struct S<T> {}`. -/
+def sNominal : ItemView :=
+  .decl { kind := .struct, name := "S", site := cat 1 6, header := { generics := [{ name := "T" }] } }
+
+/-- `Run<u8>`, and `S<Run<u8>>`. -/
+def runU8 : TyW := tyN "Run" [tyP "u8"]
+def sRunU8 : TyW := tyN "S" [runU8]
+
+/-- The payload TYPE-8 gives `Run<u8>` written as a type argument. -/
+def runArgPayload : List String := ["Run<u8>", "type argument"]
+
+-- `f::<S<Run<u8>>>()` writes `Run<u8>` once, as a type argument: one TYPE-8
+-- report at the call, not one from each walk that reads the call.
+def runCallMain : DeclView := mainView [callStmt "f" [sRunU8] 800, exitWith "0" (cat 900 930)] (cat 780 790)
+#guard type8Reports (constructed [sNominal, .decl (unitDecl "f" [{ name := "T" }] 100), .decl runCallMain])
+    runCallMain == [(cat 800 805, runArgPayload)]
+
+-- The form written in a header parameter's type is judged once, by the
+-- header's judgment: the walk of type arguments does not judge it again.
+def runHeader : DeclView := unitDecl "k" [] 100 [] [{ name := "x", ty := sRunU8 }]
+#guard (type8Reports (constructed [sNominal, .decl runHeader]) runHeader).length == 1
+
+/-- `main`, which calls `h::<fn f::<fn g::<S<Run<u8>>>>>()`: the raw
+argument `fn f` at `cat 802 804`, and `fn g` inside it at `cat 806 808`. -/
+def nestedRawMain : DeclView :=
+  { mainView [callStmt "h" [[.fnArg (here "f") 1, .fnArg (here "g") 1] ++ sRunU8] 800, exitWith "0" (cat 900 930)]
+      (cat 780 790) with rawArgSites := [(0, cat 802 804), (1, cat 806 808)] }
+
+-- A raw function argument's arguments are type arguments at any depth: the
+-- form inside `fn g`, itself inside `fn f`, is refused once, at `fn g`.
+#guard type8Reports (constructed [sNominal, .decl (unitDecl "g" [{ name := "T" }] 100),
+    .decl (unitDecl "f" [{ name := "p", kind := "fn", fnSig := some unitSig }] 140),
+    .decl (unitDecl "h" [{ name := "q", kind := "fn", fnSig := some unitSig }] 180), .decl nestedRawMain])
+    nestedRawMain == [(cat 806 808, runArgPayload)]
+
+/-- `g<fn visit(x: &referent) -> r: unit pure>`. -/
+def refFormal (referent : TyW) : DeclView :=
+  unitDecl "g" [{ name := "visit", kind := "fn", fnSig := some { unitSig with
+    params := [{ name := "x", kind := "&", ty := referent }] } }] 100
+
+-- A reference parameter's referent in a function parameter's signature may be
+-- the form, but not hold it as a type argument: `&S<Run<u8>>` and
+-- `&Run<Run<u8>>` are refused at the declaration; `&[S<u8>]` is admitted.
+#guard type8Reports (constructed [sNominal, .decl (refFormal sRunU8)]) (refFormal sRunU8) ==
+  [(cat 100 101, runArgPayload)]
+#guard type8Reports (constructed [.decl (refFormal (tyN "Run" [runU8]))]) (refFormal (tyN "Run" [runU8])) ==
+  [(cat 100 101, runArgPayload)]
+#guard
+  let ref := refFormal (.run :: tyN "S" [tyP "u8"])
+  let p := constructed [sNominal, .decl ref, mainWith []]
+  accepted p && (type8Reports p ref).isEmpty
+
+/-- `interface K { fn get(x: &Run<Run<u8>>) -> r: unit pure; }`. -/
+def runRunMember : DeclView :=
+  ifaceView "K"
+    [{ name := "get", site := cat 120 125,
+       sig := { unitSig with params := [{ name := "x", kind := "&", ty := tyN "Run" [runU8] }] } }]
+    (cat 110 111)
+
+-- The same in a member's signature, refused at the member.
+#guard type8Reports (constructed [.decl runRunMember]) runRunMember == [(cat 120 125, runArgPayload)]
+
+/-- `fn k<T>() -> r: unit pure { f::<S<T>>(); return unit; }`. -/
+def paramArgument : DeclView := unitDecl "k" [{ name := "T" }] 200 [callStmt "f" [tyN "S" [tyN "T"]] 202]
+
+-- A type parameter as a nominal's argument is no such form.
+#guard
+  let p := constructed [sNominal, .decl (unitDecl "f" [{ name := "T" }] 100), .decl paramArgument, mainWith []]
+  accepted p && (type8Reports p paramArgument).isEmpty
+
+/-- `interface I<T> {}`, `interface J<T> {}`, `binding C : I<S<Run<u8>>> {}`
+and `binding D : J<C> {}`. -/
+def suppliedRun : DeclView := bindingView "D" "J" [tyN "C"] [] (cat 140 145)
+
+-- The form is refused at the binding whose application writes it, and not
+-- again at a binding that names that binding [DIAG-4].
+#guard
+  let c := bindingView "C" "I" [sRunU8] [] (cat 130 135)
+  let p := constructed [sNominal, .decl (ifaceView "I" [] (cat 110 111) [{ name := "T" }]),
+    .decl (ifaceView "J" [] (cat 120 121) [{ name := "T" }]), .decl c, .decl suppliedRun]
+  type8Reports p c == [(cat 130 135, runArgPayload)] && (type8Reports p suppliedRun).isEmpty
+
+/-- The FN-3 condition-8 reports of a module. -/
+def cond8 (p : Program) : List Rejection :=
+  ((Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
+    r.rule == "FN-3" && r.payload.head? == some "condition 8").map (·.2)
+
+-- `interface I<T, fn g, U>`: only the function parameter is refused, once,
+-- with the interface and the parameter in the payload.
+#guard cond8 (withMain [.decl (ifaceView "I" [] (cat 10 11)
+    [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSig }, { name := "U" }])]) ==
+  [Kernel.condRej "FN-3" 8 (cat 10 11) ["I", "g"]]
+
+-- Condition 8 is the interface's: a nominal's function parameter and a
+-- function's group introduction are admitted where they are written.
+#guard
+  let p := withMain [.decl (ifaceView "J" [] (cat 10 11)),
+    .decl { kind := .struct, name := "M", site := cat 20 21,
+            header := { generics := [{ name := "T" }, { name := "h", kind := "fn", fnSig := some unitSig }] } },
+    .decl (unitDecl "take" [{ name := "J", kind := "interface", group := some (here "J") }] 100)]
+  (cond8 p).isEmpty
+
+/-- Whether a module's judgments hold FN-3 condition 7 at `s` for `name`. -/
+def cond7At (p : Program) (m : ModId) (s : Site) (name : String) : Bool :=
+  (Kernel.moduleStaged fixtureParams l3Fixture p m).contains (Stage.semantic, Kernel.condRej "FN-3" 7 s [name])
+
+/-- Whether a module's judgments hold FN-3 condition 7 anywhere. -/
+def anyCond7 (p : Program) (m : ModId) : Bool :=
+  (Kernel.moduleStaged fixtureParams l3Fixture p m).any fun (_, r) =>
+    r.rule == "FN-3" && r.payload.head? == some "condition 7"
+
+/-- `interface I<T> { fn run() -> r: unit pure; }`, `pick<T, fn g>`, `leaf`,
+and two bindings: `A`, of `I<aArg>`, whose entry selects `pick::<aEntry>`,
+and `B`, of `I<u8>`, whose entry selects `pick::<bEntry>`. -/
+def twoBindings (aArg aEntry bEntry : TyW) : Program :=
+  withMain [.decl (ifaceView "I" [{ name := "run", sig := unitSig, site := cat 12 15 }] (cat 10 11) [{ name := "T" }]),
+    .decl (unitDecl "pick" [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSig }] 100),
+    .decl (unitDecl "leaf" [] 140),
+    .decl (bindingView "A" "I" [aArg] [{ member := "run", fn := here "pick", targs := [aEntry], site := cat 202 206 }]
+      (cat 200 201)),
+    .decl (bindingView "B" "I" [tyP "u8"] [{ member := "run", fn := here "pick", targs := [bEntry], site := cat 212 216 }]
+      (cat 210 211))]
+
+-- Two bindings that name each other in their entries' arguments are on one
+-- cycle, and so are two whose cycle passes through one application and one
+-- entry: condition 7 at each.
+#guard cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 200 201) "A" &&
+  cond7At (twoBindings (tyP "u8") (tyN "B") (tyN "A")) bundleModule (cat 210 211) "B"
+#guard cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 200 201) "A" &&
+  cond7At (twoBindings (tyN "B") (tyP "u8") (tyN "A")) bundleModule (cat 210 211) "B"
+-- With no path back, no binding is on a cycle.
+#guard !anyCond7 (twoBindings (tyP "u8") (tyN "B") (tyP "u8")) bundleModule
+
+/-- A module `data` that publishes `interface I<T> {}` and `binding B : I<u8> {}`,
+and a root module that declares `interface R { fn run() -> r: unit pure; }`,
+`interface Q<T> {}`, `pick<T>` and a binding `name`: of `Q<data::B>` when
+`viaApp`, else of `R` with the entry `run = pick::<data::B>`. -/
+def importedName (name : String) (viaApp : Bool) : Program :=
+  let dataB : TyW := [.name ⟨.ident "data", ["B"]⟩ 0]
+  let own : DeclView :=
+    if viaApp then { bindingView name "Q" [] [] ⟨rootMain, 60, 70⟩ with bindsTo := some (here "Q", [dataB]) }
+    else bindingView name "R" [] [{ member := "run", fn := here "pick", targs := [dataB], site := ⟨rootMain, 62, 68⟩ }]
+      ⟨rootMain, 60, 70⟩
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [.decl { ifaceView "I" [] ⟨dataIface, 0, 9⟩ [{ name := "T" }] with isPublic := true },
+        .decl { bindingView "B" "I" [tyP "u8"] [] ⟨dataIface, 10, 20⟩ with isPublic := true }] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+        [pathAlias "data" false ["data"] rootMain 2 3,
+         .decl (ifaceView "R" [{ name := "run", sig := unitSig, site := ⟨rootMain, 12, 15⟩ }] ⟨rootMain, 10, 11⟩),
+         .decl (ifaceView "Q" [] ⟨rootMain, 16, 17⟩ [{ name := "T" }]),
+         .decl { unitDecl "pick" [{ name := "T" }] 100 with site := ⟨rootMain, 20, 21⟩ },
+         .decl own,
+         .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 72, 75⟩)] }),
+     (rootIface, rootInterface rootIface)]
+
+-- An imported binding is its own declaration: a root binding that names
+-- `data::B` in its entry's or its application's arguments reaches `data::B`,
+-- which names nothing, so no binding is on a cycle, whatever the root
+-- binding's name.
+#guard !anyCond7 (importedName "A" false) rootMod
+#guard !anyCond7 (importedName "B" false) rootMod
+#guard !anyCond7 (importedName "A" true) rootMod
+#guard !anyCond7 (importedName "B" true) rootMod
+
 end Kernel.Modules.Fixtures.Chapter6Testing
