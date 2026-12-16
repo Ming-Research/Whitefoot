@@ -881,8 +881,8 @@ private theorem direct_batch (xs : List String) :
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    simpa [directWrites, bindingWrite] using
-      (congrArg (fun ys => SAccess.mk .write [bindingLoc x] false none :: ys) ih)
+    simp [directWrites, bindingWrite] at ih ⊢
+    exact ih
 
 private theorem direct_sym (b : Body Ty) (i : Sym) : directWrites (symRead b i) = [] := by
   unfold symRead
@@ -954,7 +954,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     simp only [evAccesses, direct_append, direct_leaves, direct_resolve, List.nil_append,
       show directWrites [⟨.write, _, false, some p⟩] = [] from rfl, List.append_nil] at h
     split at h
-    · simp [directWrites, bindingWrite] at h
+    · simp [directWrites] at h
       exact ⟨_, h, .old⟩
     · simp [directWrites] at h
   | formRef x p =>
@@ -1007,7 +1007,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     · simp [directWrites] at h
   | pop p x =>
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
-    simp [directWrites, wordRead, bindingWrite] at h
+    simp [directWrites, wordRead] at h
     exact ⟨x, h, .value (by simp [Ev.valueWrites])⟩
   | atomicBegin x p g =>
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
@@ -1018,7 +1018,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     simp [directWrites] at h
   | transfer => simp [Ev.isTransfer] at ordinary
   | _ =>
-    simp only [evAccesses, direct_append, direct_resolve, direct_leaves, direct_args,
+    simp only [evAccesses, direct_append, direct_resolve, direct_leaves,
       List.nil_append] at h
     simp [directWrites] at h
     all_goals first | contradiction | split at h <;> simp [directWrites] at h
@@ -1173,7 +1173,7 @@ private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName k
   rw [String.startsWith_string_iff]
   refine ⟨(kind ++ toString i).toList, ?_⟩
   change "$".toList ++ (kind ++ toString i).toList = (("$" ++ kind) ++ toString i).toList
-  simp [String.toList_append, List.append_assoc]
+  simp [String.toList_append]
 
 private theorem RowContext.direct_source (d : RowContext C P Ty) {e : Ev Ty} {k : Nat} {x : String}
     (he : e ∈ d.node.evs) (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (direct : DirectName e k x) :
@@ -1612,7 +1612,8 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
         | some y =>
           obtain ⟨name, sel⟩ := y
           have ne : x ≠ name := h (name, sel) rfl
-          simp [List.lookup, ne]
+          have miss : (x == name) = false := by simp [ne]
+          simp only [Option.toList_some, List.nil_append, List.lookup, miss]
       | cons y es ih =>
         obtain ⟨name, sel⟩ := y
         by_cases eq : x = name <;> simp [List.lookup, eq, ih]
@@ -1824,6 +1825,7 @@ private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b
       simp only [resolvePlaceWith, same x rfl]
   | _ => rfl
 
+omit [DecidableEq Ty] in
 private theorem capture_selection_place {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
     {now : Store} {e : Ev Ty} {x : String} {sel : Sel} {reads : List (Nat × Place)}
     (h : captureSelection c val act s (some now) e x = some (now, sel, reads)) :
@@ -1916,7 +1918,7 @@ private theorem RowContext.formation_checked (d : RowContext C P Ty) {pre post :
 
 end FormationSources
 
-theorem rowPrefixBindings : RowPrefixBindings := by
+private theorem rowPrefixBindingsProof : RowPrefixBindings := by
   intro C P Ty _ _ d
   refine ⟨d.source_records, ?_⟩
   intro pre s prior h
