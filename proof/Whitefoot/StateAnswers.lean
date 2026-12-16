@@ -135,9 +135,9 @@ variable {σ : StateSetting} {T : Type}
 to the binding the body reads the value from (`Body.syms`). A captured value
 no binding gives, a literal's or a loop header's identity, has none. -/
 def symTerm (b : Body T) (st : State σ) (i : Sym) : Option Term :=
-  match b.syms.find? (·.1 == i) with
-  | some (_, x) => (st.sourceNameOf x).map Term.name
-  | none => none
+  match i with
+  | .at _ => (b.syms.find? (·.1 == i)).bind fun (_, x) => (st.sourceNameOf x).map Term.name
+  | .header .. => none
 
 /-- The term of a resolved place's root at a state, with its type: a
 binding's source name, and a reference parameter's referent, read through
@@ -156,20 +156,30 @@ def rootTerm (st : State σ) : SRoot → Option (Term × σ.Ty)
     | _, _ => none
   | _ => none
 
-/-- The term of a resolved place's steps below a term of a type: each
-subscript its element, at its captured value's term. Any other step has no
-term here. -/
+/-- Each subscript below a base selects its element at the captured offset
+[OP-4]. A descriptor step names the type's measure [WIN-1, TYPE-12]. -/
 def stepsTerm (b : Body T) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
   | acc, [] => some acc
   | (t, ty), .index _ i :: rest =>
     match symTerm b st i, σ.element ty with
     | some it, some ety => stepsTerm b st (Term.index t it, ety) rest
     | _, _ => none
+  | (t, ty), .measure k :: rest =>
+    let m := if k == Layout.len then "len" else if k == Layout.cap then "cap" else "head"
+    if k ≤ Layout.head && σ.hasMeasure ty m then stepsTerm b st (.measure t m, σ.int 64 false) rest
+    else none
   | _, _ :: _ => none
 
-/-- The term of a resolved place at a state, with its type. -/
+/-- The term of a place at a state, with its type. In addition to resolved
+paths, `boundedIn` asks about the written place including its initial
+referent step [REF-1, OP-4]. -/
 def placeTerm (b : Body T) (st : State σ) (p : RPlace T) : Option (Term × σ.Ty) :=
-  (rootTerm st p.root).bind fun acc => stepsTerm b st acc p.steps
+  (rootTerm st p.root).bind fun (t, ty) =>
+    match p.root, p.steps with
+    | .binding x, .deref :: rest =>
+      if b.isRef x then (σ.referent ty).bind fun rt => stepsTerm b st (.deref t, rt) rest
+      else none
+    | _, _ => stepsTerm b st (t, ty) p.steps
 
 /-- The name `fixedLen` reads a type's `len` under, which no source name
 spells. -/
@@ -205,8 +215,11 @@ def lenObligation (σ : StateSetting) (op : Cmp) : Option Term → Option (Term 
 /-- The obligation a question of chapter 9's judgments is at a node, over
 the names its state reads: two captured values distinct [OWN-7], one below
 or at most another, and a subscript's offset below its base's `len`, or a
-range's end at most it [OP-4, REF-4]. A variant question and `apart` have
-none here: `apart` is part L6's `rowApart`. -/
+range's end at most it [OP-4, REF-4]. Only a value-independent equality in
+the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
+for the result, with no sample `Owned` value. Otherwise the comparison reads
+the measure of the actual base. A variant question and `apart` have no
+obligation here. Part L6's `rowApart` answers the latter. -/
 def Query.toObligation (b : Body T) (st : State σ) : Query T → Option Obligation
   | .ne x y => cmpObligation .ne (symTerm b st x) (symTerm b st y)
   | .lt x y => cmpObligation .lt (symTerm b st x) (symTerm b st y)

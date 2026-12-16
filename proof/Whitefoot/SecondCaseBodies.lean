@@ -52,24 +52,29 @@ def cZeros : Owned :=
   .agg false 0 (.full (cU64 4) (.full (cU64 4) (.full (cU64 0)
     (.full (.agg false 0 (Parts.ofList (List.replicate 4 (some (cU64 0))))) .nil))))
 
+/-- L4 reserves names beginning with `%` for the machine (`namesFormed`).
+The transcription gives the rows' hidden captures a distinct local name.
+Source bindings keep their names [FORM-3]. -/
+def localName (r : String) : String := if r.startsWith "%" then "local" ++ r else r
+
 /-- `main`'s bindings. -/
 def valuesM : String := binderName "values" [0]
 def sumM : String := binderName "sum" [2]
-def testM : String := "%test@[3]"
+def testM : String := localName (binderName "%test" [3])
 
 /-- `fill`'s bindings. -/
-def lowerF : String := binderName "%lower" [0]
-def upperF : String := binderName "%upper" [0]
+def lowerF : String := localName (binderName "%lower" [0])
+def upperF : String := localName (binderName "%upper" [0])
 def iF : String := binderName "i" [0, 0]
-def moreF : String := "%more@[0]"
+def moreF : String := localName (binderName "%more" [0])
 def vF : String := binderName "v" [0, 0, 0]
 
 /-- `total`'s bindings. -/
 def sumT : String := binderName "sum" [0]
-def lowerT : String := binderName "%lower" [1]
-def upperT : String := binderName "%upper" [1]
+def lowerT : String := localName (binderName "%lower" [1])
+def upperT : String := localName (binderName "%upper" [1])
 def iT : String := binderName "i" [1, 0]
-def moreT : String := "%more@[1]"
+def moreT : String := localName (binderName "%more" [1])
 def vT : String := binderName "v" [1, 0, 0]
 
 /-- The captured offset of `fill`'s subscript, read from its loop's binder. -/

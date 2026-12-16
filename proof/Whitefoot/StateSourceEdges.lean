@@ -68,6 +68,19 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Opt
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, branch, owns } : SymEdge σ)
 
+/-- A call that writes a whole root through a borrow made while evaluating
+its arguments gives the written version the root's content on return
+[CALL-6, STATE-3]. The formation has one unconditional target, at index 0
+in `State.writeThrough`. A write of a proper part has no whole root holding
+the written value. -/
+def wholeCallWrites {σ : StateSetting} (args : List (Act σ)) (info : CallInfo σ) : List (String × String) :=
+  (callWrites σ info).zipIdx.filterMap fun
+    | ((r, []), i) => args.findSome? fun
+      | .form name root [] _ _ =>
+        if name == r then some (State.writtenVersion (info.writeName i) 0, root) else none
+      | _ => none
+    | _ => none
+
 /-- The type a starting call's result has: its callee's declared result. -/
 def spawnResultTy {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (ck : List Tree) :
     Option σ.Ty :=
@@ -102,7 +115,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) =>
         edge k q acts (some { info, after }) b
-          (if dc.enters then [] else holder.toList.map fun r => (info.result, r))
+          (wholeCallWrites acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
       | none => []
     let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
       edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none (some true) [] ++

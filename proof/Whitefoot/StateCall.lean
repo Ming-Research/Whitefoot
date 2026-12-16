@@ -40,6 +40,10 @@ which part L4 judges. -/
 def callWrites (σ : StateSetting) (info : CallInfo σ) : List (String × SPath) :=
   (σ.rowWrites info.callee).filterMap fun (p, path) => (info.refs.lookup p).map fun r => (r, path)
 
+/-- The version name for a substituted write in the call's row [CALL-6]. -/
+def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : String :=
+  s!"{info.site} write {i}"
+
 /-- A postcondition as a fact: an unrouted one as it is, and a routed one
 holding where the result holds its variant. -/
 def routedFact (result : String) : Stated × Option String → Stated
@@ -64,7 +68,7 @@ nothing. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let before := st
   let st := (callWrites σ info).zipIdx.foldl (fun (st : State σ) ((r, path), i) =>
-    st.writeThrough (st.targetsOf st.nodes.length r) path .effect s!"{info.site} write {i}") st
+    st.writeThrough (st.targetsOf st.nodes.length r) path .effect (info.writeName i)) st
   let st := st.addValue info.result .own info.resultTy
   let refReads := info.refs.filterMap fun (p, r) => (before.singleTarget r).map fun t => (p, t)
   let (st, ds, es) := refReads.foldl (fun (acc : State σ × List (String × String) × List (String × String)) (p, t) =>

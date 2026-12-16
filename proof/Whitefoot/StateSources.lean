@@ -39,6 +39,13 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
     let st := st.addNode name (.val v) ty
     (typeFacts σ name ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{name}:type{i}" [] s .type) st
 
+/-- The offsets a path captures are values [STATE-3]. A repeated read may
+give an offset a new name without adding a node for it. -/
+def canonPath (st : State σ) (path : SPath) : SPath :=
+  path.map fun
+    | .index i => .index (st.canon i)
+    | s => s
+
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 9527736e58931a98
 /-- The read of a version along a path, named `name`. The read of a whole
@@ -46,10 +53,7 @@ version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
 again; a new read, being a read, gets its type's facts [STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
-  let path := path.map fun s =>
-    match s with
-    | .index i => .index (st.canon i)
-    | s => s
+  let path := st.canonPath path
   match path, st.node? ver with
   | [], some ⟨_, .ver (.value x), _⟩ => st.alias name x
   | _, some n =>
@@ -137,7 +141,7 @@ def formRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ex
     State σ :=
   match st.rootVer root with
   | some ver =>
-    let st := st.addValue name (.ref [{ cond := [], root, ver, path }]) ty
+    let st := st.addValue name (.ref [{ cond := [], root, ver, path := st.canonPath path }]) ty
     match extent with
     | some e => st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.measure (.deref (.name name)) "len") e)) .formation
     | none => st
@@ -566,9 +570,9 @@ def perform (st : State σ) : Act σ → State σ
   | .form name root path ty extent => st.formRef name root path ty extent
   | .payloadRef name s v f ty => st.payloadRef name s v f ty
   | .declare x root v ver => st.declare x root v ver
-  | .write root place w ver => st.write root place (st.canonWrite w) ver
+  | .write root place w ver => st.write root (st.canonPath place) (st.canonWrite w) ver
   | .through ref place w ver =>
-    st.writeThrough (st.targetsOf st.nodes.length ref) place (st.canonWrite w) ver
+    st.writeThrough (st.targetsOf st.nodes.length ref) (st.canonPath place) (st.canonWrite w) ver
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
   | .atomic root ver ty site => st.atomicEntry root ver ty site

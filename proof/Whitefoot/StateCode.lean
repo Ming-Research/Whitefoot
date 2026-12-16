@@ -91,7 +91,7 @@ def placeUnder (σ : StateSetting) (st : State σ) (v : SValuation) (root : Stri
       let memo := evalAll σ v st
       match contentIn memo ver, st.tyOf ver with
       | some (.owned w), some ty =>
-        (walkPath σ (intIn memo) w ty path).map fun (q, _) => ⟨p.root, p.path ++ q⟩
+        (walkPath σ (intIn memo) w ty (st.canonPath path)).map fun (q, _) => ⟨p.root, p.path ++ q⟩
       | _, _ => none
   | _, _ => none
 
@@ -121,11 +121,11 @@ other act, a root's leaving scope among them, changes nothing, and each value
 it makes has a content, the step's row being defined there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w _ =>
-    ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h w ∧
+    ∃ p h, placeUnder σ st v root place = some p ∧ WriteGives (evalAll σ v st) h (st.canonWrite w) ∧
       a.store.put p h = some a'.store ∧ a.sameBut a'
   | .through ref place w _ =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ v.holds t.cond = true ∧
-      placeUnder σ st v t.root (t.path ++ place) = some p ∧ WriteGives (evalAll σ v st) h w ∧
+      placeUnder σ st v t.root (t.path ++ place) = some p ∧ WriteGives (evalAll σ v st) h (st.canonWrite w) ∧
       a.store.put p h = some a'.store ∧ a.sameBut a'
   | .declare _ root x _ =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧

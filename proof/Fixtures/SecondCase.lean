@@ -44,7 +44,7 @@ def secondMachines : List (Machine SourcePt) :=
 
 /-- STATE-1 decided at every arrival of the execution. -/
 def coverProblems : List String :=
-  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseSource
+  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseCode
     secondCaseSym secondMachines referentBinding
 
 #eval show IO Unit from do
@@ -79,11 +79,11 @@ def heldAt {P : Type} [BEq P] (ms : List (Machine P)) (pt : P) (x : String) : Op
 
 open OwnFixture SecondCaseBody
 
-/-- The questions chapter 9's judgments of the transcription ask, that a
-derivation answers yes, by function: each subscript's offset below the
-array's `len` [OP-4]. -/
+/-- The subscript bounds [OP-4] in the written form read by
+`NoHoleObserved` and the resolved form on the reference parameter. -/
 def secondCaseFacts : List (Nat × Query String) :=
-  [(1, .ltLen iSymF ⟨.refParam "values", []⟩), (2, .ltLen iSymT ⟨.refParam "values", []⟩)]
+  [(1, iSymF), (2, iSymT)].flatMap fun (fn, i) =>
+    [(fn, .ltLen i (via "values")), (fn, .ltLen i ⟨.refParam "values", []⟩)]
 
 /-- The integers parts hold, in order. -/
 def partInts : Parts → List Int
@@ -187,6 +187,13 @@ def analysesAgree (pr : Nat → Nat → Query String → Bool) (facts : List (Na
 -- facts list.
 #guard accepted secondCaseCells secondCasePr secondCaseProg
 #guard analysesAgree secondCasePr secondCaseFacts
+#guard namesFormed secondCaseProg
+#guard programFormed secondCaseCells secondCasePr secondCaseProg
+#guard callsTyped secondCaseCells secondCaseProg
+#guard writesFromRows secondCaseProg
+#guard [(1, iSymF), (2, iSymT)].all fun (fn, i) =>
+  let p := cElem "values" i
+  boundedIn (secondCasePr fn 3) p && boundedIn (secondCaseLowered.pr fn 3) p
 
 -- `fill`'s subscript question is the obligation `i < 4`, the length its type
 -- fixes.
@@ -199,7 +206,7 @@ def analysesAgree (pr : Nat → Nat → Query String → Bool) (facts : List (Na
 
 /-- The questions each node asks, where its first event forms a subscript. -/
 def askedAt : List ((Nat × Nat) × List (Query String)) :=
-  [((1, 3), [.ltLen iSymF ⟨.refParam "values", []⟩]), ((2, 3), [.ltLen iSymT ⟨.refParam "values", []⟩])]
+  [1, 2].map fun fn => ((fn, 3), (secondCaseFacts.filter (·.1 == fn)).map (·.2))
 
 /-- At each machine of the lowered run, each ready frame at a node that asks
 a question, read as an arrival: the store, the store its activation began
@@ -213,13 +220,15 @@ def agreementChecks : List Bool :=
         let entry := ((loweredMachines.find? fun m' =>
           m'.strands.any fun s => s.frames.any (·.act == f.act)).map (·.store)).getD m.store
         let a : ArrivalAt secondCaseStateSetting :=
-          { store := m.store, entry, history := (), place := placesAt m.store f.act referentBinding,
+          { store := m.store, entry, history := (),
+            place := fun r => placesAt m.store f.act referentBinding (localName r),
             took := fun _ => none }
         let val : Valuation := fun s =>
           match b.syms.find? (·.1 == s) with
           | some (_, x) => natOf ((m.store.get? (Place.binding f.act x)).getD (.owned .unit))
           | none => s.own
-        some (queryAgreesAt secondCaseCells b st a val m.store f.act qs)
+        some (!qs.isEmpty && qs.all (secondCasePr f.point.1 f.point.2) &&
+          queryAgreesAt secondCaseCells b st a val m.store f.act qs)
       | _, _, _ => none
 
 -- Four iterations of each loop ask, and the obligations agree each time.
@@ -243,27 +252,30 @@ def agreementChecks : List Bool :=
 
 -- (1) Without `fill`'s requirement, part L4 refuses the transcription, at
 -- `fill`'s subscript.
-#guard accepted secondCaseCells (secondCasePrIn secondCaseUnboundStates) secondCaseProg
+#guard !accepted secondCaseCells (secondCasePrIn secondCaseUnboundStates) secondCaseProg
 #guard match secondCaseProg[1]? with
-  | some b => !((analyzeBody secondCaseCells (secondCasePrIn secondCaseUnboundStates 1) b).rejections.any (·.node == 3))
+  | some b => (analyzeBody secondCaseCells (secondCasePrIn secondCaseUnboundStates 1) b).rejections.any (·.node == 3)
   | none => false
 
 -- (2) A derivation that answers no refuses it there too.
-#guard accepted secondCaseCells (fun _ _ _ => false) secondCaseProg
+#guard !accepted secondCaseCells (fun _ _ _ => false) secondCaseProg
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
 -- rows' run stops at `fill`'s subscript, its fifth offset past the end.
-#guard (callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives).length == 0
+#guard match callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives with
+  | [⟨site, .holds .requirement 0 _ none, _⟩] => site == "[1].0 call"
+  | _ => false
 /-- The machines of the run of the variant passing 5. -/
 def overMachines : List (Machine SourcePt) :=
   FirstCaseProbe.picked secondCaseOverCode {} 2000 (Machine.start secondCaseOverCode)
-#eval show IO Unit from do
-  IO.println s!"over-count rejections: {(callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives).map (·.site)}"
-  if let some m := overMachines.getLast? then
-    if let .stop (.stuck why) := stepStrand secondCaseOverCode {} m [] then
-      IO.println s!"over-count stop: {repr ((readyOf m).map (·.2.point))} {why}"
 #guard match overMachines.getLast? with
-  | some m => m.ended.isSome
+  | some m =>
+    match readyOf m, stepStrand secondCaseOverCode {} m [] with
+    | [([], f)], .stop (.stuck why) =>
+      f.point == FirstCaseProbe.sp "fill" [0, 0, 1] &&
+      m.store.get? (Place.binding f.act iF) == some (.owned (cU64 4)) &&
+      why == whyWriteUndefined
+    | _, _ => false
   | none => false
 
 -- (4) A state with a fact the run does not meet, `fill`'s requirement read
@@ -280,9 +292,10 @@ def wrongSym : SrcCode secondCaseStateSetting :=
     secondCaseSource
 /-- STATE-1 decided at every arrival, under the wrong requirement. -/
 def wrongProblems : List String :=
-  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseSource
+  FirstCaseStates.walkCoversWith secondCaseStateSetting secondCaseDerives (fun _ => ()) secondCaseCode
     wrongSym secondMachines referentBinding
-#guard wrongProblems.isEmpty
+#guard FirstCaseStates.foundAt wrongProblems "fill at" "the fact entry requirement 0"
+#guard wrongProblems.all (·.startsWith "fill at")
 
 -- Compare deleting the entry fact with changing the bound it states.
 #eval show IO Unit from do
@@ -291,8 +304,9 @@ def wrongProblems : List String :=
   let visits := (arrivalSteps secondMachines).zip arrivals
   if let some ((sa, _), (dst, a)) := visits.find? (fun x => x.2.1.fn == "fill") then
     if let some st := secondCaseStates.lookup (SPt.of dst) then
-      let v : SValuation := { place := a.place, took := a.took, own := fun _ => none,
-        base := entryBaseOf a.entry sa.frame.act ["values", "count", "base"] ["values"] }
+      let v : SValuation :=
+        { place := a.place, took := a.took, own := fun _ => none,
+          base := entryBaseOf a.entry sa.frame.act ["values", "count", "base"] ["values"] }
       let smaller := { st with facts := st.facts.filter (·.id != "entry requirement 0") }
       let check := fun s => (checkCovers secondCaseStateSetting s a v (fun _ => "")).problems
       IO.println s!"fill entry facts {st.facts.length} -> {smaller.facts.length}, problems {check st} -> {check smaller}"
@@ -302,11 +316,11 @@ def wrongProblems : List String :=
 -- ends with status 1.
 /-- The lowered transcription with the wrong sum. -/
 def wrongSumLowered : Lowered := { secondCaseLowered with patch := secondCasePatches wrapAddOne }
-#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some (.owned (exitStatusValue 0))
+#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some (.owned (exitStatusValue 1))
 #guard heldAt (FirstCaseProbe.picked wrongSumLowered {} 600 (Machine.start wrongSumLowered)) (0, 4) sumM ==
-  some (.owned (.int 64 false 18))
+  some (.owned (.int 64 false 22))
 
 -- (6) Without the facts list's answer for `fill`, the analyses differ.
-#guard analysesAgree secondCasePr (secondCaseFacts.drop 1)
+#guard !analysesAgree secondCasePr (secondCaseFacts.drop 1)
 
 end SecondCaseRuns

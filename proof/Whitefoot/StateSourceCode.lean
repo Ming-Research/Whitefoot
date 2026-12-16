@@ -55,7 +55,8 @@ def passChain {σ : StateSetting} (inv : SPos → Option LocalInvariant) (base :
 source, which way a branch went, the join input it is, the header it passes,
 the call's result, which the callee's return gives, and each other value of
 its own it makes, a version with no cases among them, with the root whose
-place holds it once the edge is taken: an object's handle, a starting call's
+place holds it once the edge is taken: a whole root a call writes through
+a borrow, an object's handle, a starting call's
 result at its join, an atomic statement's state, a header's versions and a
 counted loop's binder. -/
 structure Arrive where
