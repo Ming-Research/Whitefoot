@@ -72,12 +72,14 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Block D is about four thousand lines of Lean by item 817's count of its
 lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
 every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty
+written at six places ("Block D's instances" below). The proof plan has twenty-three
 parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
 follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
-follows 5c3. Parts 5c4b, 5c4c and 5c4d proceed together after 5c4a.
-Part 5c4e joins the three. Part 5c5 follows once parts 5c2 and 5c4e,
+follows 5c3. Parts 5c4b, 5c4c and the corrections of 5c4d follow 5c4a.
+The three proofs of 5c4d can start together once its corrections merge.
+Part 5c4e joins 5c4b, 5c4c and the results of 5c4d. Part 5c5 follows
+once parts 5c2 and 5c4e,
 the items of block E's scope exit and block F's calls and waiting frames,
 and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
 `OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
@@ -106,8 +108,13 @@ architect split the row proof, part 5c4, in five for the owner (item 1236's
 question `split`, option 1). The examples in "What a row has to carry"
 below affect both the input to the comparison and the induction over a
 row. Publishing the corrected definitions and statements first lets the
-three local proofs proceed independently. A part uses a merged part's
-lemmas and takes a parallel part's statement as a premise.
+three local proofs proceed independently. The architect split part 5c4d
+in four for the owner (item 1337's question `split`, option 1). The
+binding and edit both depend on the type of the chosen location
+("Which addresses need a type at one edit?" below). One change to their
+shared condition and its existing proofs lets the binding, walk and
+access proofs use the same witness. A part uses a merged part's lemmas
+and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
@@ -125,8 +132,11 @@ lemmas and takes a parallel part's statement as a premise.
 | 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
 | 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | part 2's prefix and matching lemmas |
-| 5c4d, one edit | `OwnProofs/RowEdit.lean` | `RowBindingShares` extends one witness and `RowEditShares` retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
-| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b to 5c4d |
+| 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
+| 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
+| 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
+| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
+| 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b to 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -2889,9 +2899,12 @@ included, to a `SegmentSlotEdit` at that base. `replay_step` uses
 without referent steps given these local observations. It still needs
 the observations derived from the actual access.
 
-**Proposed proof boundary.** Check distinct names in one selection
-[GRAM-8, TYPE-6]. At each formation and access check newly written
-payload steps against the value in that snapshot [REF-1, REF-2].
+**Chosen conditions.** Check distinct names in one selection
+[GRAM-8, TYPE-6]. A later event can bind the name again. At each
+formation and access check newly written payload steps against the
+parent's variant in that snapshot [REF-1, REF-2]. Do this on the
+written operand. `stepsFrom` also uses `formationStep` to replay a
+captured suffix, which needs no fresh proof from the selecting arm.
 `payloadRejection` at formation and an answer at node entry alone do
 not inspect a write after another event. Checking a tag alone also
 leaves the record pair above unchanged. Carry physical address types
@@ -2916,11 +2929,35 @@ the known path. The known-path part must also hold for the witness
 given to `RowInvalidationSound` and `RowSelectionKept`, which have
 no map argument. None of these steps may assume either result.
 
-The two interfaces with the prefix proof are distinct. At a binding,
+Item 1337's `layout` answer (option 1) keeps the machine representation.
+A distinct storage constructor would separate the record and the window
+but would change construction, equality, access and release, and would
+still leave the two variants to distinguish at a fresh payload step.
+The cost of the typed witness is the transport through entry, joins
+and loop heads just described. These proofs belong with the correction.
+
+**Interfaces for the three proofs after item 1337.** At a binding,
 `RowContext.formations` gives the computed selection. Show that the
 store at the next boundary holds it by matching the source record to
 the whole-binding write at that position. A lookup in the last store
-would miss an earlier binding of the same name. At an edit,
+would miss an earlier binding of the same name. `RowBindingShares`
+must give the source, its ordered selection including the base, and
+the qualified witness together, even for a name bound again later.
+
+The proposed `RowEditWalk` isolates one `RowAdvance` with lawful cells.
+Give it the typed witness before the access, the physical kind and
+address of the edit, protection of the holder and root bindings, and
+the prefix tests on targets and the optional base. A length edit also
+needs exclusion of that window from the bases the walk uses. Derive
+`wordsKept`, both walks' `RowSelection.observations` (including slot
+confinement and equal segment extents), and the same witness afterwards
+under the same map. Factor out the known path so that parts 5b and 6b
+can use it without a map. The replay lemmas above consume observations
+inside this proof. The access proof must derive the protection tests.
+Adding them to realization or to the hypotheses of `RowEditShares`
+would leave a gap in the induction.
+
+At an edit,
 `RowAccess.factsAt` gives the operand through `boundSoFar` at the
 access. `RowComparison.operand` takes a shared state in that same
 store and an empty list of earlier bindings. Transport the actual
@@ -2937,9 +2974,13 @@ alone says nothing about equality of two bases when the range is
 empty. Use the comparison at the cut before the filled part for an
 apart answer and the depth bound of `RowComparison.above` for a
 holder at or above the window. The two accesses must be tied by
-`RowContext.endTake`. These are proof obligations for the proposed
-interface. The two entries in `Whitefoot/theorems.txt` remain open at
-the checked revision.
+`RowContext.endTake`. The access proof can take `RowEditWalk` as a
+premise to prove `RowEditShares`. Discharging it with the walk proof
+gives the statement `RowSharingInduction` consumes. None of the three
+proofs uses `RowInvalidationSound`, the row induction or survival to
+the end of the row. The table above describes the division of work.
+At the checked revision `RowBindingShares` and `RowEditShares` are
+open and the separate walk statement has yet to be added.
 
 ### Block E's corrections (#818)
 
