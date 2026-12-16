@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.SuffixOverlap
 
 /-!
@@ -75,11 +76,7 @@ private theorem distinct_of_nodup {es : List Place} (h : es.Nodup) : distinctPla
   | nil => rfl
   | cons e es ih =>
     obtain ⟨fresh, rest⟩ := List.nodup_cons.mp h
-    have absent : es.contains e = false := by
-      cases hc : es.contains e with
-      | false => rfl
-      | true => exact (fresh (List.contains_iff_mem.mp hc)).elim
-    simp [distinctPlaces, absent, ih rest]
+    simpa [distinctPlaces, ih rest] using fresh
 
 private theorem range_ok {r : Root} {b : Place} {es : List Place}
     (slots : SlotsOf b es) (distinct : es.Nodup) : rangeHeldOk (r, .range b es) = true := by
@@ -136,16 +133,19 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
 private theorem formation_checks (clean : formationRejection c a p = none) :
     namesPart p = false ∧ rangeRejection c a p = none ∧ selectorRejection c p = none := by
   unfold formationRejection at clean
-  split at clean <;> try contradiction
-  next =>
-    rename_i access
-    have parts : namesPart p = false := by
-      cases he : namesPart p with
-      | false => rfl
-      | true => simp [accessRejection, he] at access
-    split at clean <;> try contradiction
-    split at clean <;> try contradiction
-    exact ⟨parts, by assumption, clean⟩
+  cases hn : refToRefRejection c p <;> simp only [hn] at clean
+  case some => contradiction
+  cases ha : accessRejection c a p <;> simp only [ha] at clean
+  case some => contradiction
+  have parts : namesPart p = false := by
+    cases he : namesPart p with
+    | false => rfl
+    | true => simp [accessRejection, he] at ha
+  cases hp : payloadRejection c (resolve a p) p <;> simp only [hp] at clean
+  case some => contradiction
+  cases hr : rangeRejection c a p <;> simp only [hr] at clean
+  case some => contradiction
+  exact ⟨parts, rfl, clean⟩
 
 private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
     (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none) :
@@ -169,8 +169,9 @@ private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p
     simp [atStep, none] at range
   case page t i =>
     apply law.2.2.2.1 t
-    by_contra! h
-    simp [h] at selector
+    by_cases h : 0 < c.tc.pageSize t
+    · exact h
+    · simp [h] at selector
   case segment t i =>
     have h : c.tc.segmented t = true := by
       cases hs : c.tc.segmented t <;> simp_all
@@ -215,6 +216,134 @@ private theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
     · rename_i href
       exact direct (by simp [holderOf, hr, hs, href]) formed
   · exact direct (by unfold holderOf; split <;> simp_all) formed
+
+end
+
+private theorem entry_outside {s : Store} {act : ActId} {name : String}
+    (outside : passedRefsOutside s act = true) {ts : List Place} {base : Option Place}
+    (enclosed : Joins.Encloses (rootSel s act (.refParam name)) ts base) :
+    ts.all (outsideAct act) = true ∧ (base.all (outsideAct act)) = true := by
+  have both : ∀ q, Joins.UnderBase (rootSel s act (.refParam name)) q → outsideAct act q = true := by
+    intro q under
+    cases hs : s.root? (.binding act (entryName name)) with
+    | none =>
+      rcases under with ⟨p, mem, _⟩ | ⟨es, eq⟩ <;> simp [rootSel, hs, ovPlaces] at *
+    | some h =>
+      have ok := List.all_eq_true.mp outside _ (ov_root?_mem hs)
+      simp only [passedOutside, beq_self_eq_true, Bool.not_true, Bool.false_or, ov_isEntryName,
+        Bool.true_or, Bool.and_eq_true] at ok
+      rcases under with ⟨p, hp, covers⟩ | ⟨es, he⟩
+      · have mem : p ∈ h.targets.getD [] := by
+          cases h <;> simpa [rootSel, hs, ovPlaces, Sel.places, Held.targets] using hp
+        have hq := List.all_eq_true.mp ok.1 p mem
+        unfold outsideAct
+        rw [(ov_covers_iff.mp covers).1]
+        exact hq
+      · cases h <;> simp [rootSel, hs] at he
+        case range b ps =>
+          obtain ⟨rfl, _⟩ := he
+          exact ok.2
+  refine ⟨List.all_eq_true.mpr fun q hq => both q (.inl (enclosed.1 q hq)), ?_⟩
+  cases hb : base with
+  | none => rfl
+  | some q => exact both q (enclosed.2 _ hb)
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+
+private theorem node_at (d : RowContext C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
+  rfl
+
+private theorem event_access {x : RowAccess d} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
+    (at : x.atEvent pre e sa) : ∃ post, d.node.evs = pre ++ e :: post ∧
+    sa ∈ evAccesses d.context (pre.foldl (fun a ev => (evStep d.context a ev).1) d.input) pre.length e := by
+  obtain ⟨post, left, right, events, accesses, _⟩ := at
+  rw [← (d.capturePositions pre).2.2.1, accesses]
+  exact ⟨post, events, by simp⟩
+
+private theorem local_location {x : RowAccess d} {pre : List (Ev Ty)} {e : Ev Ty}
+    {sa : SAccess Ty} (at : x.atEvent pre e sa)
+    {name : String} (localRoot : x.access.place.root = .binding d.f.act name) :
+    ∃ l ∈ sa.locs, sa.kind = x.access.kind ∧ l.root = .binding name := by
+  have covered := nodeAccessesUnderRow (node_at d) d.reached.1.2.2.2.2.2.1
+  have allowed := List.all_eq_true.mp covered sa (List.mem_of_getElem? (x.static_at at))
+  have matchAccess := (x.positions.2 pre e sa at).2.1
+  simp only [accessMatches, Bool.and_eq_true] at matchAccess
+  obtain ⟨⟨⟨kind, _⟩, _⟩, locations⟩ := matchAccess
+  obtain ⟨l, mem, locHolds⟩ := List.any_eq_true.mp locations
+  have concrete := (Bool.and_eq_true_iff.mp locHolds).1
+  have hrow := List.all_eq_true.mp allowed l mem
+  have noDeref : ∀ s ∈ l.known.steps, s ≠ .deref := by
+    have h := (Bool.and_eq_true_iff.mp hrow).1
+    intro s hs eq
+    subst s
+    simp [RPlace.hasDeref] at h
+    exact h hs
+  let s := formationStore d.m.store x.before d.f.act l.known.root
+  have hsel : ∃ q ∈ selPlaces d.R.tc (d.R.val d.m d.f) s d.f.act l.known, q.covers x.access.place = true := by
+    cases l with
+    | path p => exact ⟨_, List.contains_iff_mem.mp concrete, ov_covers_refl _⟩
+    | cover => exact List.any_eq_true.mp concrete
+  obtain ⟨q, hq, cover⟩ := hsel
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  obtain ⟨r, hr, ancestor⟩ := ov_fold_covers_nd _ noDeref _ q hq
+  have actual : r.root = .binding d.f.act name :=
+    (ov_covers_iff.mp (ov_covers_trans ancestor cover)).1.symm.trans localRoot
+  rw [Joins.known_root] at hr
+  refine ⟨l, mem, (beq_iff_eq.mp kind).symm, ?_⟩
+  cases hl : l.root with
+  | binding binder =>
+    rw [hl] at hr
+    rw [ov_mem_one.mp hr] at actual
+    exact congrArg SRoot.binding (Root.binding.inj actual).2
+  | constant binder =>
+    rw [hl] at hr
+    rw [ov_mem_one.mp hr] at actual
+    cases actual
+  | state binder =>
+    simp only [hl, rootSel] at hr
+    split at hr
+    · rw [ov_mem_one.mp hr] at actual
+      cases actual
+    · exact (ov_mem_none hr).elim
+  | refParam binder =>
+    rw [hl] at hr
+    have hroot : rootSel (formationStore d.m.store x.before d.f.act (.refParam binder)) d.f.act (.refParam binder) =
+        rootSel d.m.store d.f.act (.refParam binder) := by
+      simp only [rootSel, formationStore, Store.root?_setRoot_self]
+    change r ∈ ovPlaces (rootSel s d.f.act (.refParam binder)) at hr
+    rw [show s = formationStore d.m.store x.before d.f.act (.refParam binder) by simp [s, Joins.known_root, hl], hroot] at hr
+    have allHeld := d.agrees
+    simp only [frameAgrees, Bool.and_eq_true] at allHeld
+    have outside := (Bool.and_eq_true_iff.mp allHeld.1.2.2).1
+    cases get : d.m.store.root? (.binding d.f.act (entryName binder)) with
+    | none => simp [rootSel, get, ovPlaces] at hr
+    | some v =>
+      have tm : r ∈ v.targets.getD [] := by
+        cases v <;> simpa [rootSel, get, ovPlaces, Held.targets, Sel.places] using hr
+      exact (ov_entry_outside outside binder get r tm name actual).elim
+
+private theorem not_entry {x : RowAccess d} (writes : x.access.writes = true) (name : String) :
+    x.access.place.root ≠ .binding d.f.act (entryName name) := by
+  intro eq
+  obtain ⟨pre, e, sa, at⟩ := x.positions.1
+  obtain ⟨post, events, mem⟩ := event_access at
+  obtain ⟨l, lmem, kind, root⟩ := local_location at eq
+  have allowed : sa.kind != .read := by simpa [kind, Access.writes] using writes
+  cases hs : sa.kind with
+  | write => exact (ReleaseOwners.ordinary_write_names d events mem hs lmem).1 name root
+  | consume => exact ReleaseOwners.ordinary_consume_names d events mem hs lmem name root
+  | read => simp [hs] at allowed
+
+private theorem after_cut (x : RowAccess d) :
+    d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
+  have append : RowEvent.accesses (x.prior ++ x.added) = RowEvent.accesses x.prior ++ [x.access] := by
+    rw [← x.advance.one_access]
+    exact List.filterMap_append
+  have he := (RowPrefix.step x.path x.advance).storeBefore
+  simpa only [append, List.length_append, List.length_singleton] using he
 
 end
 
