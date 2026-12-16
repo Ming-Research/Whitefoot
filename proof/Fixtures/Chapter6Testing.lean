@@ -1460,6 +1460,20 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
 
+-- Follow a callback through a second nominal, skipping any function
+-- positions inside the nominal. Different declarations and the two
+-- capacity forms can already be distinguished by the type projection.
+open Kernel.L3 in
+#guard
+  let left : Argument := .nominal (.prelude "Array") [.unit, .constant (.lit 1)]
+  let right : Argument := .nominal (.prelude "Array") [.constant (.lit 1), .unit]
+  let outer := fun x => Argument.function (fnOf "g") [.nominal (.prelude "Box") [x]]
+  !sameKinds [outer left] [outer right] &&
+    sameKinds [left] (arrayArgs [.unit]) &&
+    sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
+    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+      [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
+
 open Kernel.L3 in
 example : ¬ EncodingFaithful encoding := by
   intro law
@@ -1471,12 +1485,12 @@ example : ¬ EncodingFaithful encoding := by
     refine ⟨⟨{ isOpaque := true, tparams := [.none], cparams := 1, fields := [measureField "len"] },
       rfl, rfl, .inl rfl⟩, ?_⟩
     simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
-  let i : Instance := ⟨fnOf "f", arrayArgs [.unit, .constant (.lit 1)]⟩
-  let j : Instance := ⟨fnOf "f", arrayArgs [.constant (.lit 1), .unit]⟩
+  let i : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.unit, .constant (.lit 1)]⟩
+  let j : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.constant (.lit 1), .unit]⟩
   have good : ∀ t ∈ [Ty.named (.prelude "Array") [.unit] [.lit 1]], Applied inv t := by
     simpa using applied
   have same := (law.2.2.1 inv i j decls rfl rfl rfl rfl good good).mp rfl
-  have eq := congrArg Instance.args same
+  have eq := congrArg Kernel.L3.Instance.args same
   change arrayArgs [.unit, .constant (.lit 1)] = arrayArgs [.constant (.lit 1), .unit] at eq
   simp [arrayArgs] at eq
 
@@ -1536,7 +1550,8 @@ private theorem locatedBinding {p : Program} {m : ModId} {name : String} {b : De
   unfold declSource at src
   obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp src
   cases eq
-  obtain ⟨d, hd, same⟩ := List.any_eq_true.mp (List.find?_some hg)
+  have seen := List.find?_some hg
+  obtain ⟨d, hd, same⟩ := List.any_eq_true.mp seen
   simp only [Bool.and_eq_true, decide_eq_true_eq] at same
   have e := same.2
   subst d
