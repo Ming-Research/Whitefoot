@@ -1361,6 +1361,68 @@ def nestedTy := inLibrary { items := [.decl
     argumentSites := [((0, 1), { argument := atX 15 })] }] }
 #guard prefixSites nestedTy == [atX 15]
 
+-- A lowercase module component cannot stand for a variant's enum.
+def missingChild : AliasView :=
+  { name := "Bad", upper := true, path := stdP ["x", "missing", "Thing"], site }
+def missingAlias := bundle [.aliasItem missingChild]
+#guard unitModulesOf (boundUnit missingAlias) == [rootMod]
+#guard (mod4 fixtureParams missingAlias rootMod).map (·.rule) == ["MOD-4"]
+def signAlias : AliasView := { name := "Minus", upper := true, path := stdP ["x", "Sign", "Neg"], site }
+def variantAlias : Program :=
+  let p := bundle [.aliasItem signAlias]
+  let sign : DeclView := { kind := .enum, name := "Sign", isPublic := true, variants := ["Neg"],
+                           site := atX 10 }
+  { p with records := (x.interfaceFile, { items := [.decl sign] }) :: p.records.filter (·.1 != x.interfaceFile) }
+#guard unitModulesOf (boundUnit variantAlias) == expected
+#guard match aliasTarget variantAlias rootMod stdBundleFile signAlias with
+  | .target (.variant (.decl m "Sign") _ "Neg") => m == x
+  | _ => false
+
+-- The host's directory coordinates may start at the standard library.
+-- Its root module and a bundle's own module must remain distinct.
+def atLibraryRoot (r : RecordView) : Program :=
+  let libX : ModId := ⟨[], ["x"]⟩
+  let fn : DeclView := { kind := .func, name := "f", isPublic := true, doc := true,
+                         site := ⟨libX.interfaceFile, 0, 10⟩ }
+  { host := { dirs := [[], ["x"]], files := [graphFile, rootIface, libX.interfaceFile] }
+    stdRoot := []
+    graphs := [([], { rows := [row [] [], row ["x"] [pkgP []]] })]
+    records := [(stdBundleFile, r), (rootIface, {}), (libX.interfaceFile, { items := [.decl fn] })]
+    main := .bundle [stdBundleFile] }
+def rootUse := atLibraryRoot { uses := [{ kind := .path .callable target, site }] }
+def rootCall := atLibraryRoot { items := [body (callW target site)] }
+def libraryOrder (p : Program) : List ModId := [⟨p.ownRoot, []⟩, rootMod, ⟨[], ["x"]⟩]
+#guard rootUse.ownRoot != rootUse.stdRoot
+#guard unitModulesOf (boundUnit rootUse) == libraryOrder rootUse
+#guard unitModulesOf (boundUnit rootCall) == libraryOrder rootCall
+#guard resolveFn fixtureParams rootCall ⟨rootCall.ownRoot, []⟩ stdBundleFile target ==
+  some (.decl ⟨[], ["x"]⟩ "f")
+#guard rootCall.recordsOf rootMod == [rootIface]
+#guard (mod10StdPrefix rootUse ⟨rootUse.ownRoot, []⟩).isEmpty
+#guard unitModulesOf (boundUnit (atLibraryRoot {})) == [⟨rootUse.ownRoot, []⟩]
+#guard unitModulesOf (boundUnit (atLibraryRoot { items := [body (callW (pkgP ["x", "f"]) site)] })) ==
+  [⟨rootUse.ownRoot, []⟩]
+
+-- The path of an entry can have a narrower span than the entry.
+-- Root zero is the binding application, followed by the entry.
+def preciseEntry : DeclView :=
+  { chosen with
+    site := atX 10
+    entries := [{ member := "run", fn := target, site := ⟨x.interfaceFile, 20, 36⟩ }]
+    argumentSites := [((1, 0), { argument := atX 26 })] }
+#guard prefixSites (inLibrary { items := [.decl preciseEntry] }) == [atX 26]
+#guard prefixSites (inLibrary {
+  items := [.decl preciseEntry]
+  uses := [{ kind := .path .callable target, site := atX 26 }] }) == [atX 26]
+def preciseCall : Program :=
+  let enclosing : Site := ⟨x.interfaceFile, 40, 60⟩
+  let c := callW target enclosing [] [[.prim "u8"]]
+  inLibrary { items := [.decl
+    { fnView "f" {} [stmt (.call c) enclosing] (atX 10) with
+      argumentSites := [((0, 0), { argument := atX 42 })] }] }
+#guard prefixSites preciseCall == [atX 42]
+#guard prefixSites (preciseCall.typed fixtureParams l3Fixture) == [atX 42]
+
 end BundleSelection
 
 end Kernel.Modules.Fixtures
