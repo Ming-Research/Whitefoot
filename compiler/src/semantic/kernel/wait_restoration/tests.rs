@@ -465,6 +465,7 @@ fn a_start_transfers_an_obligation_only_with_the_same_object() {
         let protocol = Protocol {
             conditions: vec![integer_condition(Written::NotEqual, 0)],
             signatures: [(child.function.id, Signature { enters: vec![(0, 0)], ..Signature::default() })].into(),
+            ..Protocol::default()
         };
         let child_result = judge(child, &protocol).expect("the child signature is checked");
         assert!(child_result.is_empty(), "{child_result:?}");
