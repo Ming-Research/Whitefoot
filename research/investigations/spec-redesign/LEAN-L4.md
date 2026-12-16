@@ -3010,6 +3010,71 @@ the end of the row. The table above describes the division of work.
 At the checked revision `RowBindingShares` and `RowEditShares` are
 open and the separate walk statement has yet to be added.
 
+#### Which facts are available at the binding and at replay? (#1337)
+
+The [proof job on `4fbffb48f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49775031398/job/153343313151)
+checked the two probes below in
+[OwnershipTargets.lean](../../../proof/Fixtures/OwnershipTargets.lean).
+
+**A field of a temporarily ill-shaped parent.** `middlePair` uses one
+declared program. The second lowering changes only the first write to
+`x` at (0, 0). Both rows bind `r` to `x.0`, then replace `x` with
+the same pair. That replacement ends the reference. The cuts immediately
+before and after binding `r` are at one and two accesses respectively.
+The binding writes only `r`. No access reads the parent to resolve
+the field.
+
+| First value of x | Program premises, entry agreement and walk | Capture and resolution give x.0 | Shared immediately after binding | Physical type at formation and after binding | Final type and fit |
+| --- | --- | --- | --- | --- | --- |
+| Pair | pass | yes | yes | u64 | u64, pass |
+| Integer | pass | yes | yes | none | u64, pass |
+
+Both return 0. `rowWalk` checks the static premises, empty answers,
+constants, the symbol condition and realization on the walk from entry.
+The premise audit above applies with no loop, no creation and no
+reference parameter. The event prefix consists of the initialization.
+There is no incoming `r`, and `targetsShared` holds there with an empty
+map. `pairFormation` checks that the holder is valid at the next cut,
+its only location belongs to the source resolution, and the machine
+writes the expected reference. The replay of this prefix uses the same
+empty earlier bindings as the capture. These are executable checks of
+the instance. The proposed stronger binding theorem remains open.
+
+`selStep` appends a field offset even when `partTy` cannot read an
+aggregate parent. `fitsAfter` sees the restored pair. The correction
+therefore needs evidence for the written source in the snapshot of
+each formation, including one overwritten later. Check its physical
+route from the declared root using the actual parent values. Permit
+a vacant terminal slot. Expose the checked source and selection in
+`RowContext.formations`. The binding proof must still connect them to
+the recorded write and the location after the event.
+
+**A referent step in a local walk.** `referentWalks` supplies four
+locations directly to the local predicates. All select the same field
+and pass the target tests for a write at that field. With a trailing
+`deref` on the known path, `selectionReads` includes the field itself
+and `wordsKept` fails. A trailing `deref` in a cover suffix escapes
+that test, which reads only the known path. `argLocHolds` excludes both
+unresolved examples. These probes do not claim a formed program can
+produce either location.
+
+Require the two exclusions explicitly on the local walks. In
+`OwnProofs/Joins.lean`, `Resolved` currently speaks only of the
+known steps. Carry the corresponding suffix fact in the static
+`Paths` proof. `Ev.referentFormed` excludes a remaining referent step
+after resolution through a binding. Extension appends only the
+remaining steps, and a newly summarized cover has an empty suffix.
+Use `FinalPass.goodAt` and `Good.event` along the event prefix for
+the current holders, and `FinalPass.outGood` for a final survivor.
+This leaves `wordsKept` to be proved from the edit.
+
+**Which program premise rejects a duplicate?** `callsTyped` applies
+`evTyped` to the selection. `programFormed` is a separate conjunct
+of `RealizesProgram`. For the corrected negative fixture require
+`missesOnly L ["callsTyped"]` and check the event itself.
+`premisesMissed` alone omits the judgment, program form and argument
+apartness that `missesOnly` also checks.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
