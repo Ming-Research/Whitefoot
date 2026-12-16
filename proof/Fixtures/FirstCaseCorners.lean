@@ -16,6 +16,8 @@ source forms and compare it with what the draft specification states:
 - two joins at one block's end reached from a conditional's arm, a join
   named by a later starting call's argument, and a join at the end of an
   ordinary loop's body on each pass;
+- a join between two adjacent calls when the second call first names the
+  started call's result, with and without automatic overlap enabled;
 - the joins of starting calls written as whole statements at the return of
   their activation, on the conformance cases
   `wait3-pos-join-at-activation-exit` and `share-pos-guard-waits-for-starter`,
@@ -279,6 +281,36 @@ def rootEvent (k : EvKind) (e : Event) : Bool := e.strand == [] && e.kind == k
         | .start _ => true
         | _ => false).length == 2)
       "a join on each pass: the run does not start exactly two contexts"
+
+/-! ## A join between adjacent calls [WAIT-3] -/
+
+def joinBetweenCalls : String := textOf (giveBackLines ++ [
+  "fn observe(value: u8) -> result: unit pure { return unit; }",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let before = 1_u8;",
+  "  let pending = spawn give_back(x: 3_u8);",
+  "  observe(value: before);",
+  "  observe(value: pending);",
+  "  return std::process::exit_status(code: 19_u8);",
+  "}"])
+
+def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String :=
+  let reads := fun (name : String) (pos : SPos) (e : Event) =>
+    match e.kind with
+    | .access a => a.kind == .read && a.place == Place.binding ([], 0) (binderName name pos)
+    | _ => false
+  let steps := [reads "before" [0], rootEvent (.join [0]), reads "pending" [1]]
+  problem (endsWith (some o) 19) s!"{label}: {shown (some o)}" ++
+    problem (eventsInOrder (traceOf (some o)) steps) s!"{label}: expected a join between the argument reads"
+
+#eval expectNone "WAIT-3 join between adjacent calls" <|
+  match codeFor joinBetweenCalls Fixture.params with
+  | none => ["the text derives no tree"]
+  | some base =>
+    let code := siteCodeOf base
+    checkJoinBetweenCalls "ordinary source code" (Kernel.run base {} 100) ++
+      checkJoinBetweenCalls "site choice declined" (Kernel.run code {} 100) ++
+      checkJoinBetweenCalls "site choice taken" (Kernel.run code overlapTaken 100)
 
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
