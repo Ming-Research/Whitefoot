@@ -74,7 +74,7 @@ private def integerReceivers (sc : NameScope) : Bool :=
     | some ty => ty.intRange?.isSome
     | none => true
 
-def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
+def externalResults (pr : Modules.Params) (l3 : L3Params) (p : Program) : Bool :=
   let inv := Inventory.ofProgram pr l3 p
   p.unitModules.all fun m => (moduleDecls p m).all fun (f, d) =>
     let sc := NameScope.of pr l3 p m f d
@@ -615,7 +615,16 @@ private def supplier := Kernel.L3.SupplierProbe.externalResults fixtureParams l3
 
 private def withoutSig : Program := program (callW (here "apply") (cat 50 65) [] [symbolic])
 
+private def withHeader : Kernel.L3Params :=
+  { l3Fixture with prelSig := fun n => if n == "apply" then
+      some { generics := [{ name := "k", kind := "const", ty := tyP "u64" }],
+             results := unitSigW.results, row := unitSigW.row }
+    else l3Fixture.prelSig n }
+
 #guard source withoutSig
+#guard VerdictInputs.clean callableOnly withHeader withoutSig
+#guard Kernel.L3.SupplierProbe.externalResults callableOnly withHeader withoutSig
+#guard (slotsOf callableOnly withHeader withoutSig "f").map (·.receiver) == [some Kernel.Ty.u64]
 #guard (slotsOf callableOnly l3Fixture withoutSig "f").any fun a =>
   a.receiver.isNone && (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption == some (.param 0)
 #guard Kernel.L3.SupplierProbe.externalResults callableOnly l3Fixture withoutSig
