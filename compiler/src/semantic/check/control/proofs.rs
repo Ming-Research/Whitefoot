@@ -26,7 +26,7 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, Operand, Read, Root, Version};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -292,8 +292,20 @@ impl<'unit> Checker<'_, 'unit> {
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
             let values = self.form_atoms_in(site, &atoms);
-            let first_type = match values.as_ref().ok().and_then(|values| values.first()) {
+            // [PRF-2] A pending argument prevents reading the values, but
+            // the first argument's declared type still selects a name.
+            // Recover only its type, retaining the original PRF-1 failure.
+            let lookup = |operands: &[Operand]| match operands.first() {
                 Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+                _ => None,
+            };
+            let first_type = match &values {
+                Ok(operands) => lookup(operands),
+                Err(FormationFailure::Pending(_)) => {
+                    let context = CheckContext { pending_reads: None, ..*site.check_context };
+                    let type_site = RelationSite { check_context: &context, ..site };
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first))
+                }
                 _ => None,
             };
             WrittenPremise::Named {
