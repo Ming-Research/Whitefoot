@@ -192,8 +192,6 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
         | true =>
           simp only [hk, ↓reduceIte] at shape
           split at shape <;> try contradiction
-          rename_i eq
-          cases eq
           have hf := (Bool.and_eq_true_iff.mp shape).2
           simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
             using walk_keyed ih e o _ 0 hf

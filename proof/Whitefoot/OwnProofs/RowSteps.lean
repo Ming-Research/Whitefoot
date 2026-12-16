@@ -364,13 +364,11 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
         | true =>
           simp only [he, hk, ↓reduceIte] at body ⊢
           split at body <;> try contradiction
-          rename_i eq
-          cases eq
           have h := Bool.and_eq_true_iff.mp body
           exact Bool.and_eq_true_iff.mpr ⟨h.1, sparse_with_holes _ (ih e) _ _ 0 h.2⟩
         | false =>
           simp only [he, hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
-          simp only [hk, Bool.false_eq_true, ↓reduceIte]
+          simp only [Bool.false_eq_true, ↓reduceIte]
           refine Bool.and_eq_true_iff.mpr ⟨window_with_holes tc t _ _ body.1, ?_⟩
           have slots := body.2
           split at slots

@@ -1,7 +1,7 @@
 import Whitefoot.StateStatements
 import Whitefoot.RelSubstitution
 import Whitefoot.OwnProofs.Store
-import Whitefoot.OpProof.WindowFacts
+import Whitefoot.PartUpdates
 
 /-!
 # What part L8's proof pieces share
@@ -1698,60 +1698,8 @@ optional content. No other path changes if neither path prefixes the other. -/
 theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Owned),
     w.setAt (i :: rest) x = some w' →
     w'.at? (i :: rest) = x ∧ ∀ q : Path, ¬ (i :: rest) <+: q → ¬ q <+: (i :: rest) →
-      w'.at? q = w.at? q := by
-  intro rest
-  induction rest with
-  | nil =>
-    intro i w w' x h
-    cases w
-    case agg hp tg ps =>
-      simp only [Owned.setAt] at h
-      obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-      constructor
-      · rw [Owned.at?, WinFacts.get?_set?_self ps i x ps' hps]
-        cases x <;> rfl
-      · intro q h1 h2
-        cases q with
-        | nil => exact False.elim (h2 ⟨[i], rfl⟩)
-        | cons j tail =>
-          have hji : j ≠ i := by
-            intro he
-            subst j
-            exact h1 ⟨tail, rfl⟩
-          simp only [Owned.at?, WinFacts.get?_set?_ne ps i x ps' j hps hji]
-    all_goals simp [Owned.setAt] at h
-  | cons k ks ih =>
-    intro i w w' x h
-    cases w
-    case agg hp tg ps =>
-      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-          obtain ⟨hself, hapart⟩ := ih k child changed x hchanged
-          have hnew := WinFacts.get?_set?_self ps i (some changed) ps' hps
-          constructor
-          · simp only [Owned.at?, hnew, hself]
-          · intro q h1 h2
-            cases q with
-            | nil => exact False.elim (h2 ⟨i :: k :: ks, rfl⟩)
-            | cons j tail =>
-              by_cases he : j = i
-              · subst j
-                have htail : child.at? tail = changed.at? tail := by
-                  symm
-                  apply hapart
-                  · rintro ⟨s, hs⟩
-                    exact h1 ⟨s, by rw [List.cons_append, hs]⟩
-                  · rintro ⟨s, hs⟩
-                    exact h2 ⟨s, by rw [List.cons_append, hs]⟩
-                simp only [Owned.at?, hnew, hchild, htail]
-              · simp only [Owned.at?, WinFacts.get?_set?_ne ps i _ ps' j hps he]
-        next => cases h
-      next => cases h
-    all_goals simp [Owned.setAt] at h
+      w'.at? q = w.at? q :=
+  Owned.setAt_reads
 
 /-- Intra-root writes use precisely the part update used by a version.
 A successful non-root write cannot install a reference. -/
@@ -1866,6 +1814,14 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
           exact ⟨rfl, parts_set_length i ps ys (some changed) hy⟩
         next => cases h
       next => cases h
+  case keyed s =>
+    simp only [Owned.setAt] at h
+    repeat' split at h
+    all_goals
+      first
+      | contradiction
+      | obtain ⟨_, rfl, _⟩ := Sparse.set_spec h
+        exact ⟨rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
 /-- Inside a version, sibling separation is needed for the descriptor

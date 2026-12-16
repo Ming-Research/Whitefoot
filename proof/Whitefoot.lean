@@ -335,6 +335,7 @@ import Whitefoot.OpProof.Values
 import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
+import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Compose
 import Whitefoot.Interfaces

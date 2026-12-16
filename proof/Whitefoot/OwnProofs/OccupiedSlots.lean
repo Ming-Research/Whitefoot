@@ -162,8 +162,7 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
           have shape := h.2
           simp only [hk, ↓reduceIte] at shape
           split at shape <;> try contradiction
-          rename_i eq
-          cases eq <;> simp [Layout.len, Parts.get?] at hp
+          simp [Layout.len, Parts.get?] at hp
       have shape := h.2
       simp only [dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
       obtain ⟨hw, hs⟩ := shape
@@ -177,8 +176,7 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
         simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at hd
         rw [hd.1, hd.2.1, hd.2.2] at hw
         have bound := law.slot_lt t (by simp [he]) head cap i (Nat.lt_of_lt_of_le hi hw.1.1.2)
-        simp only [pathsUnder, List.filterMap_nil, show ([] : List Path).contains [] = false from rfl,
-          Bool.false_or] at hw
+        simp only [Bool.false_or] at hw
         obtain ⟨v, hget⟩ := slot_present bound hi hw.2
         refine ⟨v, n, ?_, slot_fit hs hget⟩
         have hslt := ov_get_below hv Layout.slots

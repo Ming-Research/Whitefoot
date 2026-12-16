@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.MemberLineage.Origins
-import Whitefoot.OpProof.WindowFacts
+import Whitefoot.PartUpdates
 
 /-! # A step changes only what it owns (#1197)
 
@@ -39,73 +39,14 @@ variable {P : Type}
 /-- Setting the value at a path leaves the value at every path neither under
 it nor above it. -/
 theorem at?_setAt_apart : ∀ (p : Path) (v : Owned) (w : Option Owned) (v' : Owned) (q : Path),
-    v.setAt p w = some v' → p.isPrefixOf q = false → q.isPrefixOf p = false → v'.at? q = v.at? q
-  | [], _, _, _, _, _, hpq, _ => by simp [List.isPrefixOf] at hpq
-  | [i], v, w, v', q, hs, hpq, hqp => by
-    cases v
-    case keyed s =>
-      obtain ⟨s', rfl, same⟩ := Sparse.set_spec (s := s) (i := i) (w := w) hs
-      cases q with
-      | nil => simp [List.isPrefixOf] at hqp
-      | cons j qr =>
-        have hj : j ≠ i := by
-          rintro rfl
-          simp [List.isPrefixOf] at hpq
-        simp only [Owned.at?, same, if_neg hj]
-    all_goals try solve | simp [Owned.setAt] at hs
-    rename_i hp tg ps
-    obtain ⟨ps', hps, rfl⟩ := WinFacts.setAt_one_agg hs
-    cases q with
-    | nil => simp [List.isPrefixOf] at hqp
-    | cons j qr =>
-      have hj : j ≠ i := by
-        rintro rfl
-        simp [List.isPrefixOf] at hpq
-      simp only [Owned.at?, WinFacts.get?_set?_ne ps i w ps' j hps hj]
-  | i :: r :: rs, v, w, v', q, hs, hpq, hqp => by
-    cases v with
-    | agg hp tg ps =>
-      cases hc : ps.get? i with
-      | none => simp [Owned.setAt, hc] at hs
-      | some c =>
-        cases c with
-        | none => simp [Owned.setAt, hc] at hs
-        | some c =>
-          cases hc' : c.setAt (r :: rs) w with
-          | none => simp [Owned.setAt, hc, hc'] at hs
-          | some c' =>
-            have hs' : (ps.set? i (some c')).map (Owned.agg hp tg) = some v' := by
-              simpa [Owned.setAt, hc, hc'] using hs
-            obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some hs'
-            cases q with
-            | nil => simp [List.isPrefixOf] at hqp
-            | cons j qr =>
-              by_cases hj : j = i
-              · subst hj
-                have e1 := WinFacts.get?_set?_self ps j (some c') ps' hps
-                simp only [Owned.at?, e1, hc]
-                exact at?_setAt_apart (r :: rs) c w c' qr hc'
-                  (by simpa [List.isPrefixOf] using hpq) (by simpa [List.isPrefixOf] using hqp)
-              · simp only [Owned.at?, WinFacts.get?_set?_ne ps i (some c') ps' j hps hj]
-    | keyed s =>
-      cases hc : s.get i with
-      | none => simp [Owned.setAt, hc] at hs
-      | some c =>
-        cases he : c.setAt (r :: rs) w with
-        | none => simp [Owned.setAt, hc, he] at hs
-        | some c' =>
-          have hs' : s.set? i (some c') = some v' := by simpa [Owned.setAt, hc, he] using hs
-          obtain ⟨s', rfl, same⟩ := Sparse.set_spec hs'
-          cases q with
-          | nil => simp [List.isPrefixOf] at hqp
-          | cons j qr =>
-            by_cases hj : j = i
-            · subst j
-              simp only [Owned.at?, same, if_pos rfl, hc]
-              exact at?_setAt_apart (r :: rs) c w c' qr he
-                (by simpa [List.isPrefixOf] using hpq) (by simpa [List.isPrefixOf] using hqp)
-            · simp only [Owned.at?, same, if_neg hj]
-    | _ => simp [Owned.setAt] at hs
+    v.setAt p w = some v' → p.isPrefixOf q = false → q.isPrefixOf p = false → v'.at? q = v.at? q := by
+  intro p v w v' q hs hpq hqp
+  cases p with
+  | nil => simp [List.isPrefixOf] at hpq
+  | cons i rest =>
+    apply (Owned.setAt_reads rest i v v' w hs).2 q
+    · exact fun h => Bool.eq_false_iff.mp hpq (List.isPrefixOf_iff_prefix.mpr h)
+    · exact fun h => Bool.eq_false_iff.mp hqp (List.isPrefixOf_iff_prefix.mpr h)
 
 theorem setRoot_acts (t : Store) (r : Root) (h : Option Held) : (t.setRoot r h).acts = t.acts := by
   cases h <;> rfl
