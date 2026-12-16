@@ -730,3 +730,31 @@ isolated walk and to case execution, and show a remaining memory risk
 for wide builds of this library layout on Xeon 6975P-C. The build times
 in both starts also exceeded their 290 s budget.
 [Complete stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49801247055/artifacts/17002528343)
+
+### Does unfolding the recognizer's choice account for the remaining peak?
+
+At `66dbfd70f` the merge of `3c47f87a2` has changed `simp` arguments
+in `Whitefoot.SyntaxProof.Select` since the repeat. Its `chooseArm_of`
+still unfolds `chooseArm` before generalizing the list of arms. The
+[earlier recognizer study](../spec-redesign/LEAN-L2.md) found that
+checking this definition against its body was expensive in a different
+proof. `RecognizeProof.chooseArm_eq_with` exposes the same function with
+the grammar's tables as an argument. A variable in place of the tables
+lets the proof inspect the list without computing the grammar.
+
+The shortfall in the repeated wide build was 1,878.01 MiB. First measure
+the complete Select module alone on one hosted machine with Lean's
+declaration profiler. Keep both arms' compiled imports identical, adding
+the existing recognizer lemmas to both scratch files. Change only the
+proof of `chooseArm_of`, first trying direct reduction with `delta` in
+place of `unfold`. If this does not suffice, apply the recognizer's
+equality and prove the result for an arbitrary table. Print the costly
+declarations, elapsed and CPU times, command exits and cgroup readings.
+Require the unchanged statement to elaborate and screen for at least
+2,048 MiB less peak with at most 20% more elapsed time. If the profile
+points elsewhere, investigate that cost before changing the model.
+
+This test isolates one possible cause. It cannot establish which other
+processes overlapped in either wide build. A production change must
+preserve the proof pieces' independence, and the cold and wide builds
+still need their full margin under ordinary parallelism.
