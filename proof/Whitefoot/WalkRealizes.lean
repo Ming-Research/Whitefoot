@@ -22,14 +22,18 @@ A walk of one code under the empty environment with every order open, whose
 test at each machine includes `envFree`, the record of the trace and
 `realizedAt`, gives the step clause of `RealizesProgram` under every
 environment (`stepClause_of_walk`): `reaches_unordered` opens the orders of an
-execution, `walk_unordered_envFree` carries the walk to every environment
-with every order open, and `walk_reaches` gives the test at the machine. With
+execution, under which every machine it reaches is one the walk reaches or
+the host's termination of one (`reaches_empty`); a frame runs only where the
+execution has not ended, so at a machine the walk reaches (`walk_live_node`),
+where `walk_reaches` gives the test. With
 the program's decidable premises, the creations' walks, lawful cells and
 `noReboundHolders` (`capturesKept_const`), it gives `RealizesProgram`
 (`realizes_of_walk`); with a test at each end that its trace has no race by
 `racesE`, a derivation that answers nothing and the named constants held at
 the start, it gives `RunPremises` at every machine an execution reaches
-(`runPremises_of_walk`), the race freedom as `firstCaseSafe` has it.
+(`runPremises_of_walk`), the race freedom as `firstCaseSafe` has it: the
+host's termination keeps the record (`terminate_record`) and adds to the
+trace at most its own event, which is no access.
 `nodeAtIns_eq` and `stepRealizes_eq_at` carry the test, which reads the
 states from the caller's list, to `stepRealizes`.
 
@@ -188,17 +192,34 @@ theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
   rw [hpend, hmode, hframes] at hs
   exact frameRealizedB_spec hins (f := f) hs
 
-/-- A true walk whose test at each machine includes `envFree`, the record
-of the trace and `realizedAt` is true under every environment with every
-order open (`walk_unordered_envFree`). -/
-theorem walk_every_of_envFree {node : Machine P → Bool} {carry : α → Machine P → α}
-    {leaf : α → Machine P → Bool} {n : Nat} {a : α} {ins : Nat → Body Ty → List (Option (AState Ty))}
+/-- The host's termination keeps whether the machine records its trace. -/
+theorem terminate_record {env : Env} {x m : Machine P} (h : stepAt c env x .terminate = some m) :
+    m.record = x.record := by
+  simp only [stepAt] at h
+  split at h
+  · unfold terminateStep at h
+    split at h
+    · split at h
+      · cases h
+        rfl
+      · cases h
+    · cases h
+  · cases h
+
+/-- Under every environment with every order open, a machine an execution
+reaches whose execution has not ended is one a true walk under the empty
+environment reaches, where its test at each machine includes `envFree`
+(`reaches_empty`): the host's termination of a machine ends the execution. -/
+theorem walk_live_node {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
-    (hnode : ∀ x, node x = true →
-      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
-    (env : Env) : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
-  rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (hnode x hx).1]
-  exact hw
+    (hfree : ∀ x, node x = true → envFree c x = true) {env : Env} {m : Machine P}
+    (hr : Reaches c env.unordered (Machine.start c) m) (hend : m.ended = none) : node m = true := by
+  rcases reaches_empty hw hfree hr with hm | ⟨_, _, ht⟩
+  · exact walk_reaches hw hm
+  · have he := (terminate_shape ht).1
+    rw [hend] at he
+    cases he
 
 /-- A true walk whose test at each machine includes `envFree`, the record of
 the trace and `realizedAt` gives the step clause of `RealizesProgram` under
@@ -215,7 +236,7 @@ theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  have hx := hnode m (walk_reaches (walk_every_of_envFree hw hnode env) (reaches_unordered hrun.1))
+  have hx := hnode m (walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered hrun.1) hrun.2.1)
   exact realizedAt_running hins hx.2.2 hrun
 
 /-- What `noReboundHolders` gives at one node: a reference variable the
@@ -286,21 +307,36 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     (hconst : constantsHeld tc prog (Machine.start c).store = true)
     (env : Env) (m : Machine P) (hr : Reaches c env (Machine.start c) m) :
     RunPremises c env tc pr prog nodeOf (fun _ _ => v) m := by
-  have hr' := reaches_unordered hr
-  have he := walk_every_of_envFree hw hnode env
-  refine ⟨hreal env, ?_, hr, (hnode m (walk_reaches he hr')).2.1, ?_, hconst⟩
-  · intro _ _ _ _ fn j _ _ q hq
-    rw [hpr fn j q] at hq
-    cases hq
-  · intro hrace
-    obtain ⟨n', hmn, hfn⟩ := walk_ends he hr'
-    obtain ⟨u, hu⟩ := reaches_iff_path.mp hr'
-    obtain ⟨w, hv⟩ := reaches_iff_path.mp hmn
-    have hl := walk_final he (Confluence.Path.append hu hv) hfn
+  have hfree : ∀ x, node x = true → envFree c x = true := fun x h => (hnode x h).1
+  -- A machine the walk reaches has no race: an end the walk reaches from it
+  -- has none, and its trace extends the machine's.
+  have walked : ∀ x, Reaches c ({} : Env).unordered (Machine.start c) x → ¬ Race x.trace := by
+    intro x hx hrace
+    obtain ⟨n', hxn, hfn⟩ := walk_ends hw hx
+    obtain ⟨u, hu⟩ := reaches_iff_path.mp hx
+    obtain ⟨w, hv⟩ := reaches_iff_path.mp hxn
+    have hl := walk_final hw (Confluence.Path.append hu hv) hfn
     have hclean := hleaf _ _ hl
-    have hn : Race n'.trace := race_of_prefix hrace (prefix_of_reaches hr' hmn)
+    have hn : Race n'.trace := race_of_prefix hrace (prefix_of_reaches hx hxn)
     have := racesE_of_races hn
     rw [hclean] at this
     cases this
+  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst⟩
+  · intro _ _ _ _ fn j _ _ q hq
+    rw [hpr fn j q] at hq
+    cases hq
+  · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
+    · exact (hnode m (walk_reaches hw hm)).2.1
+    · rw [terminate_record ht]
+      exact (hnode x (walk_reaches hw hx)).2.1
+  · intro hrace
+    rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
+    · exact walked m hm hrace
+    · obtain ⟨_, _, _, _, _, hv⟩ := terminate_shape ht
+      rcases hv with hv | hv
+      · rw [hv] at hrace
+        exact walked x hx (race_of_push hrace fun _ h => by cases h)
+      · rw [hv] at hrace
+        exact walked x hx hrace
 
 end Kernel
