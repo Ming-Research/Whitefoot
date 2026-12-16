@@ -449,8 +449,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   types (`typedDecl`), and #1270 supplies scoped elaboration through
   `ScopeTypes`. Parts 2 and 9 of 14.4 must prove `CheckedConsts` and
   `ReportedAt` in `Execution.lean` for functions and nominals. A member
-  uses the interface scope and the const values selected by FN-3 forwarding. An instance
-  fault keeps its template location and the separate MOD-8 request.
+  uses the interface scope and the const values selected by FN-3
+  forwarding. An instance fault keeps its template location and the
+  separate MOD-8 request.
   #1043 supplies these results to the actual checks.
 - `Sources.lean` gives #1051's `withRows` projection and #1271's
   `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
@@ -1368,6 +1369,28 @@ file with its own alias of the same spelling for a different negative
 constant. This distinguishes correct treatment of the input from a
 lookup that happens to find nothing in the original example.
 
+**Evaluation and the reported site.** At `2033d70ba`,
+`localConstQuestions`, `ConstSuccess` and `CheckedConsts` use the
+instantiation span for lookup. In `Names.lean`, `lookup` and
+`NameScope.candidates` use the lexical point, path, domain and admitted
+classes. For a failed lookup, `missRejection` reads the site for its
+diagnostic. Use `slot.source`, `slot.point` and `slot.sites.argument`
+for the symbolic test, elaboration and named const evaluation. This
+matches `ConstCoverage` and the `WrittenEvaluation` statement for #1318
+in #1272 at `e120afc30`. The proofs can use the same elaborated term
+and evaluation directly without a lemma changing the site.
+
+Continue to judge the symbolic expression on each instantiation with
+its forwarded values. In the instance path, call `const4Fault` at the
+argument and set only the resulting rejection's site to
+`slot.sites.instanceSite.getD slot.sites.argument` [CONST-1 condition 4].
+Keep the formation path and the operand sites of resolution errors.
+The guard in `Fixtures/TypeInterface.lean` at lines 563–578 distinguishes
+the argument at 17–22, the template's instantiation span at 16–23
+and the two requests at 40–50 and 80–90 [MOD-8]. Pair it with a case
+without a separate instantiation span. Changing the span alone must
+preserve the value or fault and both request locations.
+
 Keep the correspondence between failures and reports for every
 reachable instance. Require the positive evaluation conclusion on a
 literal input vector and prove that the condition holds for **every**
@@ -1449,8 +1472,11 @@ an already completed walk cannot assume that premise.
    of `expandArgs` has already lost function arguments inside a type.
    An inverse on the closure keys would lose the same information.
    Use the heads of `Expands`, the existing lookup and elaboration
-   operations and the written child lists. Prove exact membership for
-   calls, written uses, inferred items and field steps. The finite
+   operations and the written child lists. The [uniqueness proof](#written-uses-1275)
+   identifies the result of any two successful derivations. The reader
+   still needs to produce a result whenever a derivation exists.
+   Prove exact membership for calls, written uses, inferred items
+   and field steps. The finite
    covers of piece 13 only prove existence. For a binding, its own
    scope fixes the result independently of the caller. Share that
    result and justify the depth bound by distinct binding declarations
