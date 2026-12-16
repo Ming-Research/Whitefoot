@@ -130,7 +130,7 @@ so it is final. -/
 /-- The choice that declines the site, the host terminating after no host
 effect with status 7. -/
 def hostEndsInOrder : Env :=
-  ({ inputs := { termination := none } } : Env).inOrder
+  ({ inputs := { termination := some (0, .owned (exitStatusValue 7)) } } : Env).inOrder
 
 #guard anyWithin overlapCaseCode hostEndsInOrder.unordered
   (fun m => OverlapCaseProbe.endedByHost7 m && !membersReturnedB m) 20 (Machine.start overlapCaseCode)
