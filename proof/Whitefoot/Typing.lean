@@ -1116,7 +1116,7 @@ def headerTy (sc : NameScope) : List ((String × Point × ScopeKey) × LocalTy) 
 
 /-- The forms whose Placement cell is `none` that a type writes as type
 arguments, at any depth: a nominal's arguments and a run's element. -/
-private def argumentForms (inv : Inventory) : Ty → List Ty
+def argumentForms (inv : Inventory) : Ty → List Ty
   | .named _ ts _ => noPlaceFormsList inv ts
   | .run _ e => noPlaceForms inv e
   | _ => []
