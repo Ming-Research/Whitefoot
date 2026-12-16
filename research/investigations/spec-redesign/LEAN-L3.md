@@ -324,7 +324,7 @@ supply, so its row names piece 11 as a whole.
 | 9b follow-up | `ConstArgs.lean` | `ConstArgumentSources` for written arguments and their receivers | 2, 8 |
 | 10 #1058 | `Names.lean` | `LookupUnique`, `LookupByRoleOnly`, `LookupExtendsResolve`, `InventoryConditionsGiveOnce`, `InventoryOrderFree`, `InventorySources` for scope and unique lookup | 2 |
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
-| 11 #1267 | `TypingState.lean` | Part 2: `NoReferenceStored` and `BinderTypeFunctional` | None |
+| 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
@@ -937,13 +937,8 @@ Two statements hold as written.
 - `AssignStoresOnce`: `assignSteps` adds only `offset` and `referent`
   steps between `[.rhs, .base]` and `[.store]`, so a list computation
   proves it.
-- `NoReferenceStored`: `noPlaceForms` lists every `.run` form whatever the
-  row table says (`Declarations.lean`). A field type with no TYPE-8
-  rejection therefore holds no reference kind at any depth, and the proof
-  needs no statement of piece 3. It needs two more facts. Typing's state
-  only grows: in `Typing.lean`, `emit`, `note` and the two `constWrites`
-  updates append to it, and nothing else writes it. And the header faults
-  are emitted before the body is walked.
+- `TypingState.lean` proves `NoReferenceStored` with `noReferenceStored`
+  and the corrected `BinderTypeFunctional` with `binderTypeFunctional`.
 
 `TypedViewSources` needs more than pieces 2, 5, 9 and 10 give.
 `ScopeTypes` asks that each placement question typing asks holds
@@ -1110,14 +1105,39 @@ fields alone, which never leave the unit.
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
-| 13e | `PartTypesFromFields` | `ExpandedArguments`, `HeapProjection` | not taken: with no unit module the inventory holds only the prelude's and host modules' rows (`Declarations.lean` 701) | 400 to 700 lines |
+| 13e | `PartTypesFromFields` | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
 | 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 
 13f takes the finiteness of `Reachable`, of the inferred terms and of
 `Needed` as images and subsets of `Generated` (13c, 13d), and `Successors`
-from `successors_of_view`. 13e reads `ExpandedArguments`' commutation of
-`typePart` with substitution: an owned part of a concrete type is a field
-term substituted by the type's arguments, or a part of an argument.
+from `successors_of_view`.
+
+**Owned parts (#1278, part 13e).** `partTypesFromFields_of` uses
+`LookupByRoleOnly` to move successful elaboration from the inventory's
+default site to the field's written site. `ExpandedArguments` then relates
+the field to its expanded arguments and commutes `typePart` with substitution.
+For a program nominal with formal arguments, the projections of
+`FieldGenerated` cover the continuing paths, with one extra layer of
+`Option` for map entries. Terminal fields fit in the finite list of
+immediate children. The fixed prelude and host fields lead to arguments
+or leaves. After substitution a path can continue at a parameter inside
+its actual argument, whose parts are finite by structural induction.
+Only the root is required to be `Concrete`. The proof works with
+`Applied` for the induction and allows unevaluated const operations in parts.
+
+**A second target for a field name.** In `groupFieldScope` in
+`proof/Fixtures/Chapter6.lean`, the record aliases `Box` to the interface
+`G` and the holder introduces `G<T>`. Supply `("Box", .nominalType)` in
+`L3Params.prelExtra`, whose Lean type permits any declaration class.
+Previously `expandArgs` forwarded `T` for `Box<T>` under FN-3 while
+`elabTy` could read the field as the prelude type `Box<T>`. This breaks
+the correspondence between the field and its written use. The example
+concerns model inputs, without claiming that the program passes all checks.
+Under PRE-1 and TYPE-6, part L13 supplies nominal names and the extra
+table supplies constructors and built-in bounds. `moduleCandidates` now
+adds independent prelude candidates only in those two domains. The alias
+still forwards the group in argument position. In type position the only
+available class is interface, so TYPE-5 condition 1 rejects the name.
 
 ## Cost of visiting instances
 

@@ -261,6 +261,7 @@ import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
@@ -345,12 +346,16 @@ import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
+import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Finite
+import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.PartTypes
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
