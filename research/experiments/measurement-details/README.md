@@ -181,6 +181,23 @@ opt-in must publish the fixture's bytes. The other revised jobs must finish
 successfully with the three expected timing rows and no details archive. Check
 the engine-provided deadline separately on a real engine dispatch.
 
+[Hosted run 49773109303](https://github.com/Ming-Research/Whitefoot/actions/runs/49773109303)
+ran both versions with the same two minutes left before the supplied engine
+deadline. The old step uploaded details. The revised step warned and skipped
+publication. The job-first case also warned and skipped with time still left
+on the engine clock. Missing, malformed and out-of-range inputs each produced
+a warning. The default request skipped the publication steps. GitHub stopped
+the delayed test upload action at its step timeout, and the job warned and
+finished successfully. The requested case with ample time uploaded both
+artifacts through the pinned action.
+
+The [download job](https://github.com/Ming-Research/Whitefoot/actions/runs/49773109303/job/153337703971)
+checked all nine timing CSVs for the expected three sides, round, piece and
+metric. The only two details archives came from the old step and the requested
+case with ample time. Both held only `counts.tsv` with the expected 26 bytes.
+The hosted workflow supplied the deadline to test publication on both sides of
+the cutoff.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
