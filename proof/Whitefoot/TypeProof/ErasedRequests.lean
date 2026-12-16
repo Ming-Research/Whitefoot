@@ -310,7 +310,7 @@ private theorem atHead {zs : List Argument} (head : Head) (same : Option.map (er
     (substitute xs (head.term ys)).map singletonKey =
       (substitute zs (head.term ys)).map singletonKey := by
   cases hx : substituteList xs ys <;> cases hz : substituteList zs ys <;>
-    simp only [hx, hz, Option.map_none, Option.map_some, Option.some.injEq] at same
+    simp [hx, hz] at same
   · cases head <;> simp [Head.term, substitute, hx, hz]
   · cases head <;>
       simp [Head.term, substitute, hx, hz, singletonKey, eraseArgs, Argument.erase, Argument.kind, same]
@@ -334,11 +334,11 @@ private theorem substList (agree : Agree xs ys) (l : List Argument) :
     have one := substArg agree a
     have more := substList agree l
     cases hx : substitute xs a <;> cases hy : substitute ys a <;>
-      simp only [hx, hy, Option.map_none, Option.map_some, Option.some.injEq] at one
+      simp [hx, hy] at one
     · simp [substituteList, hx, hy]
     · unfold singletonKey at one
       cases tx : substituteList xs l <;> cases ty : substituteList ys l <;>
-        simp only [tx, ty, Option.map_none, Option.map_some, Option.some.injEq] at more
+        simp [tx, ty] at more
       · simp [substituteList, hx, hy, tx, ty]
       · rename_i x y us vs
         simp [substituteList, hx, hy, tx, ty, eraseCons x us, eraseCons y vs, one, more]
@@ -379,7 +379,7 @@ private theorem written {id : DeclId} {l : List Argument} {t : Argument}
     obtain ⟨u, hu, hp⟩ := ih eq sy
     exact ⟨u, hu, by first | exact .nominal _ _ y _ hy hp | exact .function _ _ y _ hy hp⟩
   | left _ _ _ _ hp _ | right _ _ _ _ hp _ =>
-    subst t
+    rw [eq] at hp
     exact False.elim (GeneratedProof.no_const_app (d := .nominal id) (ys := l) hp)
 
 /-! ## Transport all nominal subterms of a result -/
@@ -462,10 +462,10 @@ private theorem inferredUse (run : Run e ds) (hi : e.reaches i) (inputs : Inputs
     {s : Modules.Site} (inf : Inferred e.pr e.l3 e.p i s b) : Covered e ds b := by
   obtain ⟨j, fn, agree, seeds⟩ := seeded run hi
   cases inf with
-  | constant sc s src a defined mem item =>
+  | constant sc s src _ defined mem item =>
     intro d hd
     exact seeds { d with request := s }
-      (.inr (.inl ⟨a, .constant sc s src a (fn ▸ defined) mem item, atSite hd⟩))
+      (.inr (.inl ⟨b, .constant sc s src b (fn ▸ defined) mem item, atSite hd⟩))
   | signature sc a b boundary item sub =>
     apply transport (agree sc (.inr boundary)) inputs sub
     intro b' sub' d hd
