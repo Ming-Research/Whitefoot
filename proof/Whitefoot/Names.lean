@@ -14,8 +14,9 @@ goes through, whose failure the rule that states the use's lookup reports.
 The lookup has one path: a name written alone is looked up first among the
 declarations of its function's scopes, and then by part L13's `resolveName`
 among the record's aliases, the module's inventory and the prelude; a
-qualified path goes to L13's `resolvePath` unchanged, and a qualified path
-that names nothing is MOD-5's (part L13). The key that orders events is
+qualified path goes to L13's `resolvePath`. A missing or inaccessible
+target is L13's, an accessible target of the wrong class the role's.
+The key that orders events is
 DIAG-4's (part L14), for which `Select` stands.
 
 What other parts give and the view does not hold enters as `L3Params`: the
@@ -412,15 +413,18 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
 
 /-! ## The program's declarations at module level -/
 
-/-- The classes a prelude name has: those part L13's names give by domain,
-and the constructors and built-in bounds `L3Params.prelExtra` gives. -/
+/-- PRE-1 fixes the nominal declarations. The reference-kind name Run
+has no inventory row. Extra classes supply constructors and bounds only,
+including when the same name already has a target. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
-  (pr.prel.filter (·.1 == s)).map (fun x =>
+  (pr.prel.filter (·.1 == s)).filterMap (fun x =>
     match x.2 with
-    | .typeName => DeclClass.nominalType
-    | .callable => .function
-    | .value => .namedConst) ++
-  (l3.prelExtra.filter (·.1 == s)).map (·.2)
+    | .typeName =>
+      if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
+    | .callable => some .function
+    | .value => some .namedConst) ++
+  (l3.prelExtra.filter fun x => x.1 == s &&
+    (x.2.domain == .constructor || x.2.domain == .builtinBound)).map (·.2)
 
 /-- The classes a module-level target of a lookup has. -/
 def targetClasses (pr : Modules.Params) (l3 : L3Params) : Target → List DeclClass
@@ -733,6 +737,24 @@ def NameDomain.moduleDomains : NameDomain → List Domain
   | .nominal | .constructor => [.typeName]
   | _ => []
 
+/-- A qualified lexical use selects only the callable or value class its
+role admits. Types and constructors use the same module domain. -/
+def NameDomain.qualifiedDomains (dom : NameDomain) (admits : List DeclClass) : List Domain :=
+  dom.moduleDomains.filter fun
+    | .typeName => true
+    | .callable => admits.any fun c => c.useClass == .callable
+    | .value => admits.any fun c => c.useClass == .value
+
+/-- The class error can cite only targets accessible at this occurrence. -/
+def qualifiedMiss (sc : NameScope) (u : NameUse) : Miss :=
+  if u.path.root == .std && sc.m.pkg == sc.p.stdRoot then .qualified else
+  let accessible := (u.domain.qualifiedDomains u.admits).filterMap fun md =>
+    if (Modules.mod5Path sc.p sc.m sc.f md u.path default).isSome then none
+    else Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
+  if accessible.isEmpty then .qualified else
+    let cs := (accessible.flatMap (targetClasses sc.pr sc.l3)).filter (·.domain == u.domain)
+    .absent (cs.mergeSort fun a b => decide (a.rank ≤ b.rank))
+
 -- spec TYPE-6 15d0e04d52391c1f
 /-- The module-level candidates of a name written alone in a domain: what
 part L13's `resolveName` finds in each of the domain's L13 domains, with
@@ -774,17 +796,19 @@ every scope included, and at module level; it succeeds with exactly one
 visible candidate of an admitted class. A label's candidates are the
 labels of its function, and it succeeds with the one on the nearest
 enclosing loop, past inner loops. A qualified path is part L13's
-`resolvePath`, MOD-5 judging its failure. The lookup fixes only the
+`resolvePath`. Only an accessible spelling can give a class error.
+The lookup fixes only the
 declaration the use names; the type and bound of what it names are judged
 later. -/
 def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
-    let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
+    let targets := u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path
+    let ts := targets.flatMap
       fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
-    | _ => .error .qualified
+    | _ => .error (qualifiedMiss sc u)
   | some name =>
     let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point
@@ -809,7 +833,7 @@ def lookup (sc : NameScope) (u : NameUse) : Except Miss Found :=
 -- spec TYPE-6 cdaff2b132ef82d2
 /-- A failed lookup's rejection: the rule whose text states the role's
 lookup as its own condition, at that condition, or for every other role
-TYPE-6's condition 6, 7 or 8. A qualified path's failure is MOD-5's. -/
+TYPE-6's condition 6, 7 or 8. L13 reports missing or inaccessible paths. -/
 def missRejection (u : NameUse) (miss : Miss) : Option Rejection :=
   let spelling := u.path.text
   let classes := u.admits.map (·.text)
