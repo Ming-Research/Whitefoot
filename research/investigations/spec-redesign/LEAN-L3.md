@@ -1667,6 +1667,16 @@ same spelling for a different negative constant. This distinguishes
 correct treatment of the input from a lookup that happens to find
 nothing in the original example.
 
+**Operand range at substitution.** With the same unavailable first
+argument and `k = 0`, `k * 18446744073709551616` must report the
+right operand under CONST-1 condition 4. On `ab535de04` the
+[regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49713018147/job/153137889841)
+failed that diagnostic and both operand orders in `CArg.subst`.
+The product with `18446744073709551615` passed. Checking only the
+product folded both expressions to zero. `CArg.foldOp` now checks
+both operands before arithmetic and the result afterwards. A failed
+operation keeps its operands for `evalConstArg` to diagnose.
+
 **Evaluation and the reported site.** At `2033d70ba`,
 `localConstQuestions`, `ConstSuccess` and `CheckedConsts` use the
 instantiation span for lookup. In `Names.lean`, `lookup` and
