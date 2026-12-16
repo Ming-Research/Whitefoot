@@ -144,7 +144,8 @@ def extraVariant : L3Params :=
 
 -- Report the open alias case without requiring future readers to reject it.
 #eval [("ordinary", l3Fixture), ("extra variant", extraVariant)].map fun (label, l3) =>
-  let rules := (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule
+  let rules := (reports fixtureParams l3 (signalProgram true)).map fun (rs : List (Stage × Rejection)) =>
+    rs.map fun (_, r) => r.rule
   s!"Chosen() ({label}) resolves to Signal::Ready = {constructsReady l3 true}, reports = {reprStr rules}"
 
 -- The fixture already declares Box as a struct constructor.
