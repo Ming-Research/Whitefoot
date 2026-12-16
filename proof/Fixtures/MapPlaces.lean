@@ -223,6 +223,9 @@ private def selector : RPlace Ty := ⟨.binding "alias", [.deref]⟩
 private def selectionEvents : List (Ev Ty) :=
   [.formRef "alias" (wholeOf "keys"), .formEntries "picked" tablePath selector 0]
 
+private def selectionRoots := stackRootTy [selectionBody] (fun (_ : Unit) => some (0, 0))
+  [{ point := (), act, origin := [] }]
+
 private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool)
     (code : Option Nat := none) : Bool := Id.run do
   let alias := Place.binding act "alias"
@@ -243,7 +246,8 @@ private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse
   let caps := nodeCaptures selectionCtx val act before input selectionEvents
   let accesses := nodeAccesses selectionCtx input selectionEvents
   return accessesMatch tc val s before act [] (RowEvent.accesses es) accesses &&
-    accessesHeld selectionCtx val s before act es accesses &&
+    accessesHeld selectionCtx val s before selectionRoots act es accesses &&
+    rowSources selectionCtx [selectionBody] val s selectionRoots act before ⟨input, 0, 0, []⟩ selectionEvents &&
     refBindsMatch selectionCtx val s after act input selectionEvents es caps &&
     boundRefsHeld tc val s act after caps
 
@@ -259,6 +263,26 @@ private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard !evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath tablePath 0)
 #guard stepsTyped tc selectionBody (tablePath.extend [.key 0])
 #guard !stepsTyped tc selectionBody (tablePath.extend [.index (mapOf Ty.u8) 0])
+
+-- A run of Option<u8> has the same element type as the map. Even an
+-- empty selection must agree with the physical base and the selector.
+private def sourcesAt (table keys : Ty) (event : Ev Ty) : Bool :=
+  let s := (initial.setRoot localMap.root (some (.owned (.emptyMap 0)))).setRoot first.root
+    (some (.owned (Prelude.KeySet.mk 0 0 []).owned))
+  let rt := fun (_ : Store) (r : Root) =>
+    if r == localMap.root then some table else if r == first.root then some keys else none
+  rowSources selectionCtx [selectionBody] (fun _ => 0) s rt act (fun _ => some s)
+    ⟨entryState selectionBody, 0, 0, []⟩ [event]
+
+private def pick := Ev.formEntries "picked" tablePath (wholeOf "keys") 0
+private def direct := Ev.formRef "one" (tablePath.extend [.key 0])
+#guard sourcesAt (mapOf Ty.u8) keySetTy pick
+#guard sourcesAt (mapOf Ty.u8) keySetTy direct
+#guard !sourcesAt (.run false item) keySetTy pick
+#guard !sourcesAt (.run false item) keySetTy direct
+#guard !sourcesAt (mapOf Ty.u8) Ty.unit pick
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base [])
 
 private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
   let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)

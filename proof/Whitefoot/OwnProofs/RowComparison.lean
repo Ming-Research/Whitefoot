@@ -834,7 +834,8 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {now
 
 /-- Read the location once. A different candidate at a join may satisfy
 the anchor condition alone. -/
-theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc val now act G a = true)
+theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared tc val now rt b act G a = true)
     {h : Holder Ty} (hm : h ∈ a.holders) (hv : h.invalid = none) :
     ∃ l ∈ h.targets, ∃ y, (now.root? (.binding act h.name)).bind Held.sel? = some y ∧
       Selected tc val now act G l y := by
@@ -847,7 +848,8 @@ theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc 
     | none => simp [he, ht] at hit
     | some ts =>
       simp only [he, ht, List.any_eq_true, Bool.and_eq_true] at hit
-      obtain ⟨l, hl, hh, hb⟩ := hit
+      obtain ⟨_, l, hl, ⟨hh, _⟩, below⟩ := hit
+      have hb := (Bool.and_eq_true_iff.mp below).1
       obtain ⟨y, hy, ht', he'⟩ : ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base := by
         cases held with
         | owned => cases ht
@@ -885,7 +887,8 @@ theorem direct (hd : .deref ∉ p.steps)
       · simp [Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
     exact start.extend hd he
 
-theorem operand (good : Joins.Good (fun _ => True) a) (shared : targetsShared c.tc val now act G a = true)
+theorem operand {rt : Root → Option Ty} (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared c.tc val now rt c.body act G a = true)
     (hd : .deref ∉ (writtenSteps c p).2)
     (hv : (holderOf c p).all (fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     (he : resolvePlaceWith (formationStep c.tc val now) c.body now act [] p = some x) :

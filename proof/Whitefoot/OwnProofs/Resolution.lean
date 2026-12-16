@@ -631,7 +631,8 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
       apply Joins.fold_inv (Declared c.body) h
       rintro s hs ⟨x, i⟩ hm
       apply hs.bindRef
-      simp only [evTyped] at ht
+      simp only [evTyped, Bool.and_eq_true] at ht
+      obtain ⟨_, ht⟩ := ht
       split at ht
       · have hx := List.all_eq_true.mp ht (x, i) hm
         split at hx
