@@ -1270,6 +1270,10 @@ exports the following results in `Kernel.L3` for part 4 of #1050.
 | 5 | `instantiation_arity` recovers the counts from a successful nominal check. |
 | 6 | `encoding_faithful` supplies all seven laws for `encoding`, including expansion uniqueness from `expands_functional` in `WrittenUses.lean` and the checker's `argument_projection`. |
 
+[The proof check at `b3fe5c76b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49798915965/job/153425637465)
+passed with these theorems, the guards below and the `StandardAxioms` check.
+The first conjunct and the registration of `ExpandedArguments` remain with #1283.
+
 In [`ArgumentEncoding.lean`](../../../proof/Whitefoot/TypeProof/ArgumentEncoding.lean),
 `key_readback` applies `constReadback` with an empty tail to each type and
 const. `encoded_functions` gives the list of child keys. To invert the
