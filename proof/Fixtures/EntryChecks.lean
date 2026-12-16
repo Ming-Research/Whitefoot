@@ -1,7 +1,7 @@
 import Fixtures.Chapter6Testing
 import Whitefoot
 
-/-! Independent CONST-1 checks and the full instances behind closure rows. -/
+/-! Independent CONST-1 checks, closure rows and nominal instance keys. -/
 
 namespace Kernel.Modules.Fixtures.EntryChecks
 
@@ -261,5 +261,64 @@ example (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (enc : Encoding)
         ∀ j, parent = some j → ∃ caller s, recovered rows e vs j = some caller ∧
           Requests e.pr e.l3 e.p caller i s) :
     Recovers rows e vs := ⟨enc, faithful, view, paths⟩
+
+-- The callback's argument occurs in the original request, even when
+-- another request supplies the representative for the field check.
+private def holder : DeclView :=
+  { kind := .struct, name := "Holder", site := cat 110 120,
+    header := { generics := [{ name := "work", kind := "fn", fnSig := some unitSig },
+      { name := "n", kind := "const", ty := tyP "u64" }] },
+    fields := [{ name := "x", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
+                 site := cat 122 134 },
+               { name := "y", ty := tyN "Inner" [[.fnArg (here "work") 0]], site := cat 140 150 }] }
+
+private def both : Program :=
+  let args (leaf : String) := [tyN "Holder" [[.fnArg (here "act") 1] ++ tyN leaf, cTerm (.num 0)]]
+  constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
+    .decl { kind := .struct, name := "Right", site := cat 10 14 },
+    .decl { kind := .struct, name := "Inner", site := cat 16 27,
+            header := { generics := [{ name := "job", kind := "fn", fnSig := some unitSig }] } },
+    .decl holder, unitGeneric "act" [{ name := "T" }] 200,
+    unitGeneric "take" [{ name := "U" }] 300,
+    mainWith [callStmt "take" (args "Left") 800, callStmt "take" (args "Right") 820]]
+
+private def demand (leaf : String) (a n : Nat) : NominalDemand :=
+  let sc := NameScope.of fixtureParams l3Fixture both bundleModule constructedFile holder
+  ⟨sc, [.function (.decl bundleModule "act") [.nominal (.program bundleModule leaf) []],
+        .constant (.lit n)], cat a (a + 5)⟩
+
+#guard cleanModules both
+
+example : (demand "Left" 800 0).term.erase = (demand "Right" 820 0).term.erase := rfl
+
+-- Read the complete erased shapes in this example. An unexpected
+-- argument fails the check instead of being dropped from the key.
+private def directKeys (ds : List NominalDemand) : Option (List (DeclId × Option Nat)) := do
+  let terms := ds.flatMap fun d => GeneratedProof.parts d.term
+  let keys ← (terms.filter fun | .nominal .. => true | _ => false).mapM fun a =>
+    match a.erase with
+    | .nominal id [] => some (id, none)
+    | .nominal id [.constant (.lit n)] => some (id, some n)
+    | _ => none
+  return Modules.dedup keys
+
+#guard directKeys [demand "Left" 800 0, demand "Right" 820 0, demand "Left" 800 1] ==
+  some [(.program bundleModule "Holder", some 0), (.program bundleModule "Left", none),
+        (.program bundleModule "Right", none), (.program bundleModule "Holder", some 1)]
+
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture both
+  let fault := condRej "CONST-1" 4 (cat 122 134) ["n - 1", "-1", "u64"]
+  nominalFaults inv (demand "Left" 800 0) == [fault] &&
+    nominalFaults inv (demand "Right" 820 0) == [fault] &&
+    (nominalFaults inv (demand "Left" 800 1)).isEmpty
+
+private def inner (d : NominalDemand) : Option Argument :=
+  substitute d.args (.nominal (.program bundleModule "Inner") [.fnParam 0])
+
+#guard match inner (demand "Left" 800 0), inner (demand "Right" 820 0) with
+  | some (.nominal _ [.function _ [.nominal (.program _ x) []]]),
+    some (.nominal _ [.function _ [.nominal (.program _ y) []]]) => x == "Left" && y == "Right"
+  | _, _ => false
 
 end Kernel.Modules.Fixtures.EntryChecks
