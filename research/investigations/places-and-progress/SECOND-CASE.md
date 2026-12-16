@@ -46,8 +46,14 @@ Read from the source unless marked.
    frame.
 4. **Chapter 7's bodies are hand transcriptions.** `Body`
    (`Ownership.lean`) has no requirement, no loop invariant, and no
-   comparison or arithmetic. The fixtures' `pr` is a list of facts per
-   function that ignores the node (`Fixtures/Lowering.lean`, `Lowered.pr`).
+   comparison or arithmetic: a source is a leaf or an aggregate of leaves
+   (`Src`, `Ownership.lean:42-44`). The fixtures' lowering writes a leaf's
+   value or an aggregate of its operands' values (`srcValue`,
+   `Fixtures/Lowering.lean:351`), lays values out by its own type table
+   (`cells`, `Fixtures/Lowering.lean:137`), and takes `pr` from a list of
+   facts per function that ignores the node (`Lowered.pr`). Its loops end
+   on a `bool` binding set to a literal, or through a patched row
+   (`Fixtures/OwnershipTesting.lean:760-772`).
    `lake exe runs` compares a transcription's verdict with the manifest, not
    its bodies with the source (`Runs.lean`, `checkOwnershipCases`).
 5. **No code is proved to realize a program.** No theorem on main states
@@ -178,6 +184,45 @@ They are tied in two ways:
   codes;
 - both end with the same status.
 
+**How the transcription gets its values.** Chapter 7 has no operation, so a
+transcribed `let v = base +wrap i` reads its operands and writes its result
+with no sum. As lowered, W's loops would not end and its stores would not
+hold what part L8's facts say. So each computing node does two things:
+1. It lists its operands as an aggregate's parts. The analysis then sees
+   their reads (`References.lean:179`).
+2. The lowered code's row at that node is patched with `patchRow f id`
+   (`Fixtures/Lowering.lean:239`). Here `f` turns the aggregate it writes
+   into the operation's value.
+
+A transcription of W has about seven such nodes: two loop tests, two increments, the two sums and
+`sum == 18`. Where the patch leaves the accesses alone, `stepActs` judges
+the patched row as it judges the unpatched one, since it compares accesses
+and control, not values. `stepLeaves` adds that every value written fits its
+type (`fitsAfter`, `Realizes.lean:2118`). So an unpatched aggregate in a
+`u64` binding is refused, and a correct primitive passes (inferred from
+reading; the first step of part 1 runs it). The realization relation does not
+check that a sum is right. Two things do:
+- part L8's coverage of the lowered code's arrivals, whose facts include
+  `v == base + i`;
+- the end status both codes share.
+
+Two other ways were weighed:
+- **An operation parameter on `Lowered`.** It reads more plainly. But it
+  changes the lowering's row functions and their proofs in
+  `Fixtures/LoweringWalks.lean`, which #1224 is changing.
+- **An operation source in chapter 7's `Src`.** It changes a library type
+  that every block of part L4 matches on.
+
+Patched rows have one more cost. `lowering_creationsWalkTheirType` assumes
+no patch, so part 4 needs either its form for value-only patches or a
+direct proof, since W shares nothing.
+
+The lowering lays values out by its own `cells`. The library cannot import
+fixtures, so W's statements take a library table, `secondCaseCells`, for
+`u64`, `bool`, `unit`, the status and the array. A native guard shows that
+each function's analysis is the same under both tables and under both
+`pr`s, the lowering's list of facts and the bridge's.
+
 **The bridge.**
 - `pr` at a node is part L7's `Derivation.derives` of the obligation the
   question translates to, in part L8's state at the point the node maps to.
@@ -185,9 +230,17 @@ They are tied in two ways:
   which gives the derivation's `models`; `DerivationSound`; and the
   translation's agreement with `Query.holds` under the run's valuation.
 
-The translation reads two maps the transcription supplies: the source term
-of each captured symbol, and the term of each resolved place. #762's
-projection would give them later.
+The translation from a question to an obligation is by rule, with no
+per-node map:
+- a captured symbol becomes the source name of the binding `Body.syms`
+  names, turned back through the state's `names`;
+- a resolved place becomes its root and steps.
+
+Whether an obligation that holds gives a question that holds is
+`QueryAgrees`, a premise. It is checked natively at each machine of the
+lowered code, in both directions, over the questions in the lowering's
+list of facts. It has no meaning on the rows' code, whose points map to no
+chapter 7 node, so that code is checked for coverage only.
 
 **The state table's acceptance over a source.** A decider walks the
 symbolic code and checks each call's `owedAtCall` in the caller's state with
@@ -208,7 +261,9 @@ part L7's `firstUnderived`.
 - the derivation: a fixed closure over comparison facts, owner #1205; it
   must be shown to agree with DER-1 where W uses it;
 - `array_filled`, owner #766;
-- the transcription and its maps, owner #762.
+- the transcription, its point map, its list of facts and its value
+  patches, owner #762 (and #1225, after which the rows' code replaces the
+  lowered code).
 
 ## The split
 
