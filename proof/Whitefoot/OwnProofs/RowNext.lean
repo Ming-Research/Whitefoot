@@ -737,7 +737,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
     ∃ fn j b a node, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
       b.nodes[j]? = some node := by
   obtain ⟨fn, j, hn, hrz⟩ := realizes_at hreal hrun
-  unfold stepRealizes at hrz
+  unfold stepRealizes stepRealizesAt at hrz
   cases hat : nodeAt? R.tc R.prog R.pr fn j with
   | none => rw [hat] at hrz; simp at hrz
   | some x =>
@@ -1924,7 +1924,7 @@ theorem gotoStepAgrees_of_obligations
       (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers rfl fn k b a' hk hb
       (Realized.ins_of_stateAt hb ha')
     rw [hs] at hc
-    exact hc
+    exact hc.1
   have runAgrees : frameAgrees R.tc (R.val m' f') store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] [] a' = true := by
     rcases kind with ⟨ordinary, he⟩ | ⟨transfers, rfl⟩
@@ -1933,7 +1933,7 @@ theorem gotoStepAgrees_of_obligations
       have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha' carried
         (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
-          ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj ha) hres)
+          ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
       obtain ⟨_, _, _, en, tr, fit, _, _⟩ := stepLeaves_parts leaves

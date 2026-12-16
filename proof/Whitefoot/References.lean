@@ -241,6 +241,24 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
         (target, subject)
   | _, _ => [(.path p, p)]
 
+/-- The selector whose extent any final range steps re-slice. An empty
+result means those steps are over the initial selection. -/
+private def extentSource (ss : List (StepR Ty)) : Option (StepR Ty) :=
+  ss.reverse.find? (·.tag != .range)
+
+/-- Whether a written referent may start from a captured page extent. -/
+private def heldPageExtent (st : AState Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding x, .deref :: _ => (st.holders.find? (·.name == x)).any (·.pageExtent)
+  | _, _ => false
+
+/-- The new binding retains page provenance across re-slicing and aliases.
+When a cover hides the extent's source use the preceding holder's record. -/
+def pageExtentOf (st : AState Ty) (p : RPlace Ty) (ls : List (Loc Ty)) : Bool :=
+  ls.any fun
+    | .path k => (extentSource k.steps).any StepR.isPage
+    | .cover _ _ suf => ((extentSource suf).map StepR.isPage).getD (heldPageExtent st p)
+
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin
 column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
@@ -261,10 +279,8 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
         let bounded := (lengthSubjects st base).all fun (target, subject) =>
           let k := match target with
             | .cover _ _ suf =>
-              let origin := suf.reverse.find? fun
-                | .range .. => false
-                | _ => true
-              if suf.isEmpty || origin.any StepR.isPage then subject else base
+              let captured := ((extentSource suf).map StepR.isPage).getD (heldPageExtent st base)
+              if suf.isEmpty || captured then subject else base
             | .path _ => subject
           c.proves (.leLen hi k)
         if c.proves (.le lo hi) && bounded then none
@@ -311,8 +327,8 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }],
+    (subjects : List (Loc Ty × RPlace Ty) := []) (pageExtent : Bool := false) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, pageExtent }],
             refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
 
 -- spec REF-1 defaa6c7f111bee1
@@ -332,7 +348,9 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p) (lengthSubjects st p), [])
+  | none =>
+    let ls := resolve st p
+    (st.bindRef r ls (lengthSubjects st p) (pageExtentOf st p ls), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -637,6 +655,7 @@ def entryState (b : Body Ty) : AState Ty :=
 /-- Two descriptions of one reference variable joined. -/
 def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
+           pageExtent := a.pageExtent || b.pageExtent,
            invalid := match a.invalid with
              | some w => some w
              | none => b.invalid }
@@ -794,6 +813,7 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
 def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
   let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
   { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             pageExtent := acc.pageExtent || b.pageExtent,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
@@ -842,6 +862,7 @@ def enterHolders (h : Nat) (enter : List (Holder Ty)) (summary : List (Holder Ty
     match summary.find? (·.name == e.name) with
     | some g =>
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
+               pageExtent := e.pageExtent || g.pageExtent,
                invalid := match e.invalid with
                  | some w => some w
                  | none => g.invalid }
@@ -964,7 +985,8 @@ most `names` reference variables, the reference parameters and the names the
 events bind, with locations of at most `roots` roots, the reference
 parameters' targets and the roots the binding events write: `slots`
 descriptions of one root in all. A round that changes a summary adds a
-variable, ends a validity, adds a root to a description, turns a root's shape
+variable, ends a validity, records possible page provenance for a variable,
+adds a root to a description, turns a root's shape
 into a cover once, or shortens a cover's prefix. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
@@ -979,7 +1001,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
   let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
   let slots := b.nodes.length * names * roots
-  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured
