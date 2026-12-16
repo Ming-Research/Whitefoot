@@ -3002,6 +3002,17 @@ through 7 below describe the remaining proof obligations.
    access and at the finish. `RowComparison.compared` uses this result,
    so cannot supply it.
 
+#### A wrapped last slot inside a row (#1395)
+
+The `wrappedTake` fixture in `proof/Fixtures/OwnershipTargets.lean` puts a
+length read on either side of the take. The ring has length 2, capacity 3
+and head 2. Its logical last element is at physical slot 0. The trace
+check expects the six accesses between the other reads to use slot 0 for
+the consumption and the same length address for the read and the write.
+The final store must hold the first element and have length 1. The
+`nestedTake` and `takeAfterRead` cases above exercise the independent
+checks for equality across the take and agreement at the final write.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
