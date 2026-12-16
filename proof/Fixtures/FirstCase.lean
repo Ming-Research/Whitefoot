@@ -144,7 +144,8 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
   m.sameKeyB m && m.sameKeyB n && guardValue (restore m) [0] == some false &&
     guardValue (restore n) [0] == some false &&
     (stepBy firstCaseCode firstCaseEnv (restore n) [0]).isNone &&
-    !(m.sameKeyB { n with trace := #[] })
+    !(m.sameKeyB { n with trace := #[] }) &&
+    !(m.sameKeyB { n with endedByHost := true })
 
 -- Restoring from the wrong code changes the reachable machine itself.
 #guard guardPair.any fun (m, _) =>
@@ -172,6 +173,15 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
   a.sameKeyB b && values b == some ([], []) && values (restore b) == some ([o], [o]) &&
     !(a.sameKeyB (queued Owned.handles p ([], 1))) &&
     !(a.sameKeyB (queued Owned.handles (Place.binding ([], 0) "cell") o))
+
+-- A tail transfer's final drop and a waiting call's outcome are data.
+#guard guardPair.any fun (m, _) =>
+  let outstanding := fun (act : ActId) (v : Option Held) =>
+    { m with strands := [{ id := [], frames := [], pending := [.drop act],
+                           mode := .host 0 pendingPlace [] (sp "main" []) v }] }
+  let a := outstanding ([], 0) none
+  a.sameKeyB (restore a) && !(a.sameKeyB (outstanding ([], 1) none)) &&
+    !(a.sameKeyB (outstanding ([], 0) (some (.owned .unit))))
 
 -- There is no header location without a frame, and a join may carry a
 -- combining function that the code's header and release walk cannot recover.
@@ -378,10 +388,10 @@ def controlText : Control SourcePt → String
   | .scopeExit ends _ n => s!"scopeExit {reprStr ends} {reprStr n}"
   | .atomicBegin _ _ n => s!"atomicBegin {reprStr n}"
   | .atomicEnd n => s!"atomicEnd {reprStr n}"
-  | .host _ n => s!"host {reprStr n}"
-  | .hostNow _ n => s!"hostNow {reprStr n}"
+  | .tail e _ _ => s!"tail {reprStr e}"
+  | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ => "endExecution"
+  | .endExecution _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/
@@ -511,5 +521,19 @@ def leavingProgram (kind : String) : String :=
       s == [] && x == .stuck "an edge leaving an atomic block waits for the statement's completion on that edge"
     | _ => false
   | none => false
+
+/-! ## The host's termination
+
+The host may terminate the first case at its first step, before any host
+effect, with a status of its own [HOST-2]. The machine that step gives has
+ended with the host's status 7 and takes no further step
+(`endedTakesNoStep`), so `FirstCaseEnds`, `FirstCaseProgress` and the second
+clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
+
+/-- An environment whose host terminates after no host effect, with status 7. -/
+def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+#guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
+  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
 
 end FirstCaseProbe

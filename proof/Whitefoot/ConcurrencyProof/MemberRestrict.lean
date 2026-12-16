@@ -216,6 +216,21 @@ private theorem Progress.write (h : Progress a m) {hs : List ObjId} {p : Place} 
     exact quiet (StepWalk.quietRows _)
   · cases ok
 
+private theorem Progress.writes (h : Progress a m) {hs : List ObjId} {ps : List (Place × Held)}
+    (ok : writePairs m s hs ps = .ok n) : Progress a n := by
+  induction ps generalizing m with
+  | nil =>
+    rw [writePairs] at ok
+    cases ok
+    exact h
+  | cons pair ps ih =>
+    obtain ⟨p, v⟩ := pair
+    rw [writePairs] at ok
+    split at ok
+    · rename_i b hw
+      exact ih (h.write hw) ok
+    · cases ok
+
 private theorem Progress.create (h : Progress a m) {hs : List ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m s hs o k w v p = .ok n) : Progress a n := by
@@ -404,6 +419,15 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
       cases ok
       obtain ⟨g, fresh⟩ := h.life (owed o recv (by simp)) hr
       exact g.install (fresh.append (g.keeps.queued tail))
+  | drop act =>
+    simp only [pendingStep] at ok
+    split at ok
+    · cases ok
+    · cases ok
+      let b := m.emit st.id (activationEnd m.store act)
+      have g := (h.emit st.id (activationEnd m.store act) (quiet (StepWalk.quietExit _ _))).store
+        (b.store.dropActivation act)
+      exact g.install (g.keeps.queued tail)
 
 /-! ## Launches and joins -/
 
@@ -492,6 +516,39 @@ private theorem Progress.set (h : Progress a m) {st : Strand P} (owes : NoLifeOw
     Progress a (m.setStrand st) :=
   h.install fun _ _ hp => absurd hp (owes _ _)
 
+/-! ## The host's steps -/
+
+private theorem Progress.mark (h : Progress a m) : Progress a (m.markHost a.trace.size) := by
+  obtain ⟨events, eq⟩ := h.trace
+  have tr := Machine.markHost_append eq.symm
+  refine ⟨⟨_, tr.symm⟩, h.members, h.keeps, h.queued, ?_⟩
+  intro e he o r life
+  rw [tr] at he
+  rcases List.mem_append.mp he with old | new
+  · exact h.ended e (by rw [← eq]; exact List.mem_append_left _ old) o r life
+  · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp new
+    exact h.ended v (by rw [← eq]; exact List.mem_append_right _ hv) o r life
+
+private theorem Progress.termination (h : Progress a m) (v : Held) :
+    Progress a { m with ended := some v, endedByHost := true,
+                        trace := if m.record then m.trace.push
+                          { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
+  refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
+  · show a.trace.toList <+: (if m.record then m.trace.push _ else m.trace).toList
+    split
+    · rw [Array.toList_push]
+      exact h.trace.trans (List.prefix_append _ _)
+    · exact h.trace
+  · intro e he o r life
+    change e ∈ (if m.record then m.trace.push _ else m.trace).toList at he
+    split at he
+    · rw [Array.toList_push] at he
+      rcases List.mem_append.mp he with old | new
+      · exact h.ended e old o r life
+      · obtain rfl := List.mem_singleton.mp new
+        cases life
+    · exact h.ended e he o r life
+
 variable {C : Type} [Code C P] {c : C} {env : Env}
 
 /-- `Progress` is closed under every operation a step composes. -/
@@ -538,15 +595,27 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   results := fun h ok => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
+/-- `Progress` is closed under what the host's steps compose. -/
+private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
+  mark := fun h => h.mark
+  produced := by
+    intro a m x md here h hs _
+    exact h.install (h.keeps.queued (here.queued x (List.mem_of_find?_eq_some hs)))
+  hostEnded := fun h => h.termination _
+
 private theorem Progress.step (h : Progress a m) {s : StrandId} (ok : stepBy c env m s = some n) :
     Progress a n :=
   h.trans ((progressWalk c env s).step h.current ok)
+
+private theorem Progress.source (h : Progress a m) {src : StepSource} (ok : stepAt c env m src = some n) :
+    Progress a n :=
+  h.trans ((progressWalk c env src.concerns).source (progressHost src.concerns) h.current ok)
 
 private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
     Progress a n := by
   induction path with
   | refl => exact h
-  | step _ _ _ _ first _ ih => exact ih (h.step first)
+  | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
   ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
@@ -586,11 +655,11 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   have before : n.trace.toList.take i = m.trace.toList.take i := by
     rw [← ext, List.take_append_of_le_length (Nat.le_of_lt lt)]
   refine ⟨still, ?_⟩
-  obtain ⟨y, k, origin⟩ := e
+  obtain ⟨y, k, origin, byHost⟩ := e
   change k = .access x at kind
   subst k
   obtain ⟨use, p, claim, update⟩ := x
-  cases use <;> cases claim <;> cases update <;>
+  cases byHost <;> cases use <;> cases claim <;> cases update <;>
     simp only [Machine.objectReleaseAt, atIndex, still, before] at ordinary ⊢
   all_goals try rfl
   apply Bool.eq_false_iff.mpr
@@ -599,7 +668,7 @@ private theorem Progress.access (here : Progress m m) (later : Progress m n)
   | none => simp [hc] at cleanup
   | some q =>
     have prev : (m.trace.toList.take i).reverse.find? (·.strand == y) =
-        some ⟨y, .endOfLife q false, origin⟩ := by simpa [hc] using cleanup
+        some ⟨y, .endOfLife q false, origin, false⟩ := by simpa [hc] using cleanup
     have mem := List.mem_of_mem_take (List.mem_reverse.mp (List.mem_of_find?_eq_some prev))
     have old := Progress.cleanup here later ⟨_, mem, rfl⟩ hc
     simp [old, prev] at ordinary
@@ -636,7 +705,8 @@ private theorem taken (suffix : Reaches c env u m) (h : StepTaken c env u n s) :
 private theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     RowsStayLocalIn c env u := by
   refine ⟨fun n x f fs t evs ctl step => h.1 n x f fs t evs ctl (taken suffix step),
-    fun n x dest pt step => h.2.1 n x dest pt (taken suffix step),
+    fun n v x k dest writes pt start step rest =>
+      h.2.1 n v x k dest writes pt start step (appendPath rest suffix),
     fun n x f fs o header seen pt p step =>
       h.2.2.1 n x f fs o header seen pt p (taken suffix step), ?_⟩
   intro n x f fs o header seen pt b reads path hx mode frames len eval
@@ -664,17 +734,13 @@ theorem stepsAppendToTheTrace : StepsAppendToTheTrace := by
   intro C P _ c env m n s reach ok
   exact (((initial c).path reach).current.step ok).trace
 
+open MemberRestriction in
 /-- The trace of a machine an execution reaches is a prefix of the trace of
-every machine reached from it. -/
+every machine reached from it, by steps of strands and of the host. -/
 theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
-    m.trace.toList <+: n.trace.toList := by
-  revert start
-  induction path with
-  | refl m => intro _; exact List.prefix_refl _
-  | step m m' m'' s h _ ih =>
-    intro start
-    exact (stepsAppendToTheTrace _ _ c env m m' s start h).trans (ih (start.tail h))
+    m.trace.toList <+: n.trace.toList :=
+  (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by

@@ -44,10 +44,10 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.MemberSteps 
 
 /-- A row that writes a copy's name: defined, and not defined once its
 operands are checked against the copies' names. -/
-def writesCopy : Script := ⟨[[fun a => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.ret none))]]⟩
+def writesCopy : Script := ⟨[[fun a => .write (copyPlace a 0) (.owned (u8 1)) (.finish (.ret []))]]⟩
 
 /-- The same row writing a binding that is no copy's. -/
-def writesOwn : Script := ⟨[[fun a => .write (v a "A") (.owned (u8 1)) (.finish (.ret none))]]⟩
+def writesOwn : Script := ⟨[[fun a => .write (v a "A") (.owned (u8 1)) (.finish (.ret []))]]⟩
 
 -- `copyNamesAt`
 #guard !copyNamesAt writesCopy (Machine.start writesCopy)
@@ -104,8 +104,8 @@ def siteChecksOf (sv : SiteView Path') (c : Script) : Bool :=
 /-- `n` members at a site that lists the cell `C`, marked. -/
 def launchCell (n : Nat) : Script := ⟨[
   [fun a => .finish (.overlap (List.replicate n ((1, 0), [])) [{ cell := v a "C", family := .mark (u8 1) }] (0, 1)),
-   fun _ => .finish (.ret none)],
-  [fun _ => .finish (.ret none)]
+   fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])]
 ]⟩
 
 /-- Nine members, the last of which marks cell 0 at the place `[q]` stands
@@ -117,5 +117,22 @@ def ninthMarks (q : String) : SiteView Path' :=
 -- the ninth marks `D` for the listed cell `C`.
 #guard !siteChecksOf (ninthMarks "D") (launchCell 9)
 #guard siteChecksOf (ninthMarks "C") (launchCell 9)
+
+/-! ## The host's termination
+
+The host may terminate the case while a member runs [HOST-2]. Under the
+choice that declines the site and a host that terminates after no host
+effect with status 7, some execution the host ends has a frame of a member
+that has not returned, so `OverlapCaseInOrderFinals` takes an execution the
+host did not terminate. The ended machine takes no step (`endedTakesNoStep`),
+so it is final. -/
+
+/-- The choice that declines the site, the host terminating after no host
+effect with status 7. -/
+def hostEndsInOrder : Env :=
+  ({ inputs := { termination := some (0, .owned (exitStatusValue 7)) } } : Env).inOrder
+
+#guard anyWithin overlapCaseCode hostEndsInOrder.unordered
+  (fun m => OverlapCaseProbe.endedByHost7 m && !membersReturnedB m) 20 (Machine.start overlapCaseCode)
 
 end PremiseFormsControls

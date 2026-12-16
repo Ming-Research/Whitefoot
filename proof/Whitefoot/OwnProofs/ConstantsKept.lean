@@ -40,6 +40,7 @@ place. -/
 def Pending.apart : Pending → Prop
   | .release p _ => p.root.isConstant = false
   | .endOfLife _ r => ∀ d, r = some d → d.root.isConstant = false
+  | .drop _ => True
 
 namespace ConstantsKept
 
@@ -497,6 +498,12 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         intro e he
         exact (List.mem_append.mp he).elim (k.2 e) (tail e)
       · cases ok
+    | drop act =>
+      simp only [pendingStep] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.store (Store.dropActivation_consts _ _)))).install tail
   row := by
     intro a r code t evs ctl y h ok
     refine ⟨h.consts.trans ?_, h.before, ?_⟩
@@ -514,6 +521,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       obtain ⟨hs, adm⟩ := admitted p w he
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
+    | drop _ => trivial
   emit := fun h _ => h.keeps (Keeps.emit _ _ _)
   ended := fun h => ⟨h.consts, h.before, h.now⟩
   drop := fun h => h.keeps (Keeps.store (Store.dropActivation_consts _ _))
@@ -543,6 +551,16 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   results := fun h ok => h.keeps (joinResults_keeps ok)
   commit := fun h => ⟨h.consts, h.before, h.now⟩
 
+/-- The host's steps keep every constant: a production writes only through a
+call's arguments, by lifecycle writes, and sets the record of the strand
+whose call it concerns in another mode, with the steps it owes. -/
+theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
+  mark := fun h => ⟨h.consts, h.before, h.now⟩
+  produced := by
+    intro a m x md _ h hs _
+    exact h.install (fun e he => h.before x (List.mem_of_find?_eq_some hs) e he)
+  hostEnded := fun h => ⟨h.consts, h.before, h.now⟩
+
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
   intro t ht
@@ -567,7 +585,8 @@ theorem reaches_keeps_constants [Code C P] {c : C} {env : Env} {m : Machine P}
     | refl => exact fun hc hp => ⟨hc, hp⟩
     | step u u' u'' s first _ ih =>
       intro hc hp
-      have k := (constantsWalk c env s).step ⟨ConstsSame.refl _, hp, hp⟩ first
+      have k := (constantsWalk c env s.concerns).source (constantsHost s.concerns)
+        ⟨ConstsSame.refl _, hp, hp⟩ first
       exact ih (hc.trans k.consts) k.now
   exact key hr (ConstsSame.refl _) (pendingApart_start c)
 

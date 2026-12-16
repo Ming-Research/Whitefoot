@@ -7,7 +7,7 @@ import Whitefoot.SourceRowsProof
 # Reachable machines already have the functions their rows give
 
 The running frame identifies an atomic statement until it takes effect.
-A walk comes from object creation or a scope exit. When the last handle
+A walk comes from object creation, a scope exit or a self-tail transfer. When the last handle
 ends, the machine uses the walk saved at creation for the pending release.
 -/
 
@@ -20,7 +20,7 @@ def FixedControl (hdr : P → ActId → Atomic) (W : Owned → List ObjId)
     (pt : P) (act : ActId) : Control P → Prop
   | .atomicBegin _ h _ => h = hdr pt act
   | .create _ w _ _ _ => w = W
-  | .scopeExit _ rel _ => ∀ e ∈ rel, e.2 = W
+  | .scopeExit _ rel _ | .tail _ _ rel => ∀ e ∈ rel, e.2 = W
   | _ => True
 
 def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → List ObjId) : Prop :=
@@ -40,6 +40,7 @@ theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjI
   intro ctl h
   cases ctl <;> try exact True.intro
   case atomicBegin => exact h
+  case tail => cases h
   case create =>
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq
@@ -95,7 +96,7 @@ private theorem Fixed.equal (h : Fixed hdr W m) : m.fixUp hdr W = m := by
       apply map_fixed
       intro p hp
       cases p with
-      | endOfLife => rfl
+      | endOfLife | drop => rfl
       | release q w => rw [h.queues x hx q w hp]; rfl
     simp only [strand, hm, hp]
   have hw : (m.walks.map fun e => (e.1, W)) = m.walks := by
@@ -251,6 +252,11 @@ private theorem Fixed.owed (h : Fixed hdr W m) {x st : Strand P} {p : Pending} {
       cases ok
       exact (h.keep (endOfLife_strands hl) (life_walks hl)).install header ((h.life hl).append tail)
     · cases ok
+  · split at ok
+    · cases ok
+    · cases ok
+      refine Fixed.install ?_ header tail
+      exact h.keep (Machine.emit_strands _ _ _) (emit_walks _ _ _)
 
 variable [Code C P] {c : C}
 
@@ -269,8 +275,10 @@ private theorem Fixed.set (rows : RowsFixed c hdr W) (before : Fixed hdr W a) (h
       · obtain ⟨f, rest, eq, ctl⟩ := fresh
         exact ⟨f, rest, hf.trans eq, ctl _ (rows _ _)⟩
   · intro p w mem
-    obtain ⟨f, _, _, rel, _, q, _, ctl, hq⟩ := src.release p w mem
-    have hrel : ∀ e ∈ rel, e.2 = W := ctl _ (rows _ _)
+    obtain ⟨f, _, rel, q, _, origin, hq⟩ := src.release p w mem
+    have hrel : ∀ e ∈ rel, e.2 = W := by
+      cases origin with
+      | scope ctl | tail ctl => exact ctl _ (rows _ _)
     exact hrel (q, w) hq
 
 /-- Carry the original machine's invariant through the intermediate
@@ -330,11 +338,23 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   results := fun k ok h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
   commit := fun k h => (k h).keep rfl rfl
 
+/-- Production changes the host mode and keeps the strand's queue.
+The host may also end the execution at any point. -/
+private theorem host (s : StrandId) :
+    HostWalk s (fun a m => Fixed hdr W a → Fixed hdr W m) where
+  mark := fun k h => (k h).keep rfl rfl
+  produced := by
+    intro a m x md _ k hs mode h
+    obtain ⟨_, _, _, _, _, rfl⟩ := mode
+    exact (k h).install True.intro (h.queues x (List.mem_of_find?_eq_some hs))
+  hostEnded := fun k h => (k h).keep rfl rfl
+
 private theorem reaches (rows : RowsFixed c hdr W) {env : Env}
     (path : Reaches c env m n) : Fixed hdr W m → Fixed hdr W n := by
   induction path with
   | refl => exact id
-  | step _ _ _ s first _ ih => exact fun h => ih ((walk rows env s).step id first h)
+  | step _ _ _ src first _ ih =>
+    exact fun h => ih ((walk rows env src.concerns).source (host _) id first h)
 
 end MachineKey
 

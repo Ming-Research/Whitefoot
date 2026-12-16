@@ -134,6 +134,18 @@ theorem of_withExprs {es : List Tree} {k : List Held → Row P} (hk : ∀ hs, Ro
     apply ih
     exact fun _ => hk _
 
+/-- The forwarding construct's dispatch (`propagateCont`, [ERR-3]) passes on
+what its two continuations finish with. -/
+theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
+    {onErr : Held → Row P} (hok : ∀ x, RowFinishes Q (onOk x)) (herr : ∀ h, RowFinishes Q (onErr h))
+    (h : Held) : RowFinishes Q (propagateCont outcome onOk onErr h) := by
+  cases h with
+  | owned v =>
+    simp only [propagateCont]
+    split <;> first | exact hok _ | exact herr _ | exact .outside _
+  | ref _ => exact .outside _
+  | range _ _ => exact .outside _
+
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {target : Option Arrival}
     (go : ∀ n, Q (.goto n))
@@ -180,6 +192,7 @@ def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
+  | .tail _ _ _ => False
   | ctl => ctl.Plain
 
 private theorem header_eq {info : PosLookup} {prm : Params} {src : Source} {pt : SourcePt}
@@ -212,6 +225,8 @@ theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Pa
   -- At a start, splitting the test of ownedAll gives its success equation.
   -- A value initializer chooses a continuation by an if. Reduce the
   -- selected function at the value read before splitting its match.
+  -- The forwarding construct dispatches by `propagateCont`, which passes on
+  -- what its success and failure continuations finish with.
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
@@ -220,6 +235,7 @@ theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Pa
     | (apply RowFinishes.finish; exact Exists.intro _ (Exists.intro _ rfl))
     | (apply RowFinishes.finish; apply header_eq <;> assumption)
     | (apply RowFinishes.finish; apply creation_source <;> assumption)
+    | (apply RowFinishes.of_propagateCont <;> intro)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
     | (apply RowFinishes.consume; intro)

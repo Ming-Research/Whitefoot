@@ -21,7 +21,7 @@ def mode (hdr : P → ActId → Atomic) (fs : List (Frame P)) (x : Mode P) : Mod
 
 def pending (W : Owned → List ObjId) : Pending → Pending
   | .release p _ => .release p W
-  | .endOfLife o r => .endOfLife o r
+  | other => other
 
 def strand (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (x : Strand P) : Strand P :=
   { x with mode := mode hdr x.frames x.mode, pending := x.pending.map (pending W) }
@@ -35,8 +35,7 @@ def sameMode [DecidableEq P] (fs : List (Frame P)) (x y : Mode P) : Bool :=
 
 def samePending : Pending → Pending → Bool
   | .release p _, .release q _ => decide (p = q)
-  | .endOfLife o r, .endOfLife o' r' => decide (o = o') && decide (r = r')
-  | _, _ => false
+  | x, y => x.sameB y
 
 end MachineKey
 
@@ -76,7 +75,7 @@ private theorem map_same {α : Type} {cmp : α → α → Bool} {f : α → α}
 
 private theorem pending_same {x y : Pending} (h : samePending x y = true) :
     pending W x = pending W y := by
-  cases x <;> cases y <;> simp [samePending, pending] at h ⊢ <;> exact h
+  cases x <;> cases y <;> simp [samePending, Pending.sameB, pending] at h ⊢ <;> exact h
 
 variable [DecidableEq P]
 
@@ -105,7 +104,7 @@ theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
   cases m
   cases n
   simp only [Machine.sameKeyB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
   simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending)

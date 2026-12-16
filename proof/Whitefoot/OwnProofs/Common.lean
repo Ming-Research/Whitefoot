@@ -27,9 +27,10 @@ section
 variable {C P : Type}
 
 /-- An invariant of every machine a run reaches from `m₀`: it holds of `m₀`,
-and a step of any strand keeps it on every machine the run reaches. -/
+and a step of any source, a strand or the host, keeps it on every machine the
+run reaches. -/
 theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop) {m₀ : Machine P}
-    (h0 : Q m₀) (hstep : ∀ m m' s, Reaches c env m₀ m → Q m → stepBy c env m s = some m' → Q m')
+    (h0 : Q m₀) (hstep : ∀ m m' s, Reaches c env m₀ m → Q m → stepAt c env m s = some m' → Q m')
     {m : Machine P} (h : Reaches c env m₀ m) : Q m := by
   have key : ∀ {m₁ m₂ : Machine P}, Reaches c env m₁ m₂ → Reaches c env m₀ m₁ → Q m₁ → Q m₂ := by
     intro m₁ m₂ hr
@@ -384,6 +385,23 @@ theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List
     exact Machine.emit_strands _ _ _
   · cases h
 
+/-- Writing a return's results to their destinations changes no strand. -/
+theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
+    ∀ {m m' : Machine P}, writePairs m s holding pairs = .ok m' → m'.strands = m.strands := by
+  induction pairs with
+  | nil =>
+    intro m m' h
+    simp only [writePairs, Except.ok.injEq] at h
+    rw [← h]
+  | cons pv rest ih =>
+    intro m m' h
+    obtain ⟨p, v⟩ := pv
+    cases h1 : lifecycleWrite m s holding p v with
+    | error err => simp [writePairs, h1] at h
+    | ok m1 =>
+      simp only [writePairs, h1] at h
+      rw [ih h, lifecycleWrite_strands h1]
+
 /-- An object's creation changes no strand. -/
 theorem create_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place}
@@ -465,6 +483,53 @@ theorem RunShape.strand_eq {P : Type} {m : Machine P} {x st : Strand P} {s : Str
   rw [hsts] at hmem
   simpa using hmem
 
+/-- A production needs a strand waiting on the host. -/
+theorem RunShape.no_production {C P : Type} [Code C P] {c : C} {env : Env}
+    {m m' : Machine P} {x : Strand P} {s : StrandId}
+    (hsts : m.strands = [x]) (hxm : x.mode = .run)
+    (hstep : stepAt c env m (.host s) = some m') : False := by
+  simp only [stepAt] at hstep
+  split at hstep
+  · unfold produceStep at hstep
+    cases hs : m.strand? s with
+    | none => simp [hs] at hstep
+    | some st =>
+      have hstx := RunShape.strand_eq hsts hs
+      subst hstx
+      simp [hs, hxm] at hstep
+  · cases hstep
+
+/-- Termination preserves the strands, store, objects and number of handles held
+for every object. When recording, it appends one host event. -/
+theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    (hstep : stepAt c env m .terminate = some m') :
+    ∃ status, m'.ended = some status ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
+      m'.objects = m.objects ∧ (∀ o, handlesHeld m' o = handlesHeld m o) ∧ m'.store = m.store ∧
+      (m.record = true → m'.trace = m.trace.push
+        { strand := [], kind := .hostTermination status, origin := [], byHost := true }) := by
+  simp only [stepAt] at hstep
+  split at hstep
+  · rename_i hmay
+    have hnone : m.ended = none := by
+      cases he : m.ended with
+      | none => rfl
+      | some v => simp [Machine.hostMay, he] at hmay
+    cases ht : env.inputs.termination with
+    | none => simp [terminateStep, ht] at hstep
+    | some ks =>
+      obtain ⟨k, status⟩ := ks
+      simp only [terminateStep, ht] at hstep
+      by_cases hk : k ≤ m.hostDone
+      · simp only [if_pos hk] at hstep
+        obtain rfl := Option.some.inj hstep
+        refine ⟨status, rfl, rfl, rfl, rfl, ?_, rfl, ?_⟩
+        · intro o
+          simp [commit, handlesHeld, Machine.joinsLater, hnone]
+        · intro hrec
+          simp [commit, hrec]
+      · simp [hk] at hstep
+  · cases hstep
+
 /-- The analysis's state on entry to node `j` of function `fn`, read from its
 pass. -/
 theorem Realized.stateAt_of {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
@@ -497,7 +562,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true ∧
       callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
-      fitsAfter c store act st0 node.evs ctl.pendingDest.toList = true ∧ retFits c ctl = true ∧
+      fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
       tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
