@@ -501,7 +501,7 @@ comparison_preparation() {
 run_comparison_preparation() (
     cd "$dir"
     RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
-        HOME=$dir/home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
+        HOME=$dir/tool-home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
         BASH_ENV=$dir/scope CHECK_TEST_PID=$1 bash -eo pipefail isolated-preparation
 ) > "$dir/preparation.log" 2>&1
 
@@ -543,9 +543,9 @@ group_comparison_preparation() {
     [ "$(uname -s)" = Linux ] || return 0
     comparison_preparation "$1" > "$dir/preparation"
     test -s "$dir/preparation"
-    mkdir -p "$dir/home/.cargo/bin"
+    mkdir -p "$dir/tool-home/.cargo/bin"
     for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset; do
-        ln -s /bin/true "$dir/home/.cargo/bin/$tool"
+        ln -s /bin/true "$dir/tool-home/.cargo/bin/$tool"
     done
     cat > "$dir/hold.pl" <<'HOLD'
 open my $out, '>', shift or die $!;
@@ -605,7 +605,7 @@ SCOPE
     run_comparison_preparation "$target" || { cat "$dir/preparation.log" >&2; return 1; }
     case "$1" in
         interpreter) test -e "$dir/tools-checked" ;;
-        *) grep -Fxq "$dir/home/.cargo/bin" "$dir/github-path" ;;
+        *) grep -Fxq "$dir/tool-home/.cargo/bin" "$dir/github-path" ;;
     esac
 
     failed=0
