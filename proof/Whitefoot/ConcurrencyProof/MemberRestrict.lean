@@ -71,6 +71,10 @@ private theorem Progress.trans (h : Progress a m) (g : Progress m n) : Progress 
 private theorem Progress.store (h : Progress a m) (t : Store) : Progress a { m with store := t } :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
+private theorem Progress.dropActivation (h : Progress a m) (act : ActId) :
+    Progress a (m.dropActivation act) :=
+  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+
 private theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
@@ -126,7 +130,7 @@ private theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvK
       · exact h.ended e old o r eq
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
         exact life k hk o r eq
-  · exact h
+  · exact ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 private theorem Progress.emit (h : Progress a m) (s : StrandId) (ks : List EvKind)
     (quiet : ∀ k ∈ ks, Quiet k) : Progress a (m.emit s ks) := by
@@ -424,9 +428,7 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
     split at ok
     · cases ok
     · cases ok
-      let b := m.emit st.id (activationEnd m act)
-      have g := (h.emit st.id (activationEnd m act) (quiet (StepWalk.quietExit _ _))).store
-        (b.store.dropActivation act)
+      have g := (h.emit st.id (activationEnd m act) (quiet (StepWalk.quietExit _ _))).dropActivation act
       exact g.install (g.keeps.queued tail)
 
 /-! ## Launches and joins -/
@@ -564,7 +566,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   set := fun h _ _ owes _ _ _ _ => h.set owes
   emit := fun h q => h.emit _ _ (quiet q)
   ended := fun h => h.finish _
-  drop := fun h => h.store _
+  drop := fun h => h.dropActivation _
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _

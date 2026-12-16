@@ -125,7 +125,7 @@ private theorem Agree.emit (h : Agree a b) (s : StrandId) (ks : List EvKind) :
 
 private theorem Agree.emitActivationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
     Agree (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
-  have hs := h.view Machine.endedBindings
+  have hs : a.endedBindings = b.endedBindings := h.view Machine.endedBindings
   have same : activationEnd a = activationEnd b := by
     funext act
     simp only [activationEnd, h.store, hs]
@@ -487,7 +487,7 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
     | cons g rest =>
       have he := h.emitActivationEnd st.id f.act
       have hd := he.dropActivations [f.act]
-      simp only [applyControl, h.store, he.store, List.isEmpty_cons, Bool.and_false,
+      simp only [applyControl, h.store, List.isEmpty_cons, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
@@ -631,7 +631,7 @@ private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pen
     · exact he.install rfl
   | drop act =>
     have he := h.emitActivationEnd st.id act
-    simp only [pendingStep, h.store, he.store]
+    simp only [pendingStep, h.store]
     split
     · rfl
     · exact (he.dropActivations [act]).install rfl
