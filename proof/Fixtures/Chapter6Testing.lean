@@ -1,6 +1,9 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.SelectedNames
+import Whitefoot.TypeProof.InitializerValues
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1471,6 +1474,27 @@ open Kernel.L3 in
     sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
 
+open Kernel.L3 in
+example : ¬ EncodingFaithful encoding := by
+  intro law
+  let p : Program := { bundleProgram rootMain {} with records := [] }
+  let inv := Inventory.of []
+  have decls : Declarations inv := ModuleFields.fixedDeclarations fixtureParams l3Fixture p rfl
+  have applied : Applied inv (.named (.prelude "Array") [.unit] [.lit 1]) := by
+    rw [applied_named]
+    refine ⟨⟨{ isOpaque := true, tparams := [.none], cparams := 1, fields := [measureField "len"] },
+      rfl, rfl, .inl rfl⟩, ?_⟩
+    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+  let i : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.unit, .constant (.lit 1)]⟩
+  let j : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.constant (.lit 1), .unit]⟩
+  have good : ∀ t ∈ [Ty.named (.prelude "Array") [.unit] [.lit 1]], Applied inv t := by
+    simpa using applied
+  have packed : encoding.pack i = encoding.pack j := by
+    simp [i, j, arrayArgs, encoding, encodeFns, keyTys, typeParts, typePart, constants]
+  have same := (law.2.2.1 inv i j decls rfl rfl rfl rfl good good).mp packed
+  have eq := congrArg Kernel.L3.Instance.args same
+  simp [Kernel.L3.Instance.erase, i, j, arrayArgs, eraseArgs, Argument.erase, Argument.kind] at eq
+
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
 -- The interface sees the second B, whose entry reads the first B in
@@ -1489,6 +1513,7 @@ private def repeatedBindingScope : NameScope :=
   match Kernel.L3.FullArguments.read repeatedBindingScope none default [tyN "B"] with
   | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
   | _ => false
+#guard (expandArgs repeatedBindingScope none default [tyN "B"]).1.isSome
 #guard
   match expandArgs repeatedBindingScope none default [tyN "B"] with
   | (some [.entry f [.entry g [] _] _], []) => f == fnOf "outer2" && g == fnOf "plain"
@@ -1516,5 +1541,85 @@ private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
   match expandArgs repeatedTypeScope none default repeatedTypeItems with
   | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
   | _ => false
+
+section SourceIdentity
+open Kernel.L3 Kernel.L3.Selection
+
+private theorem locatedBinding {p : Program} {m : ModId} {name : String} {b : DeclView}
+    {f : FileId} (hb : b.kind = .binding) (src : declSource p (.decl m name) b = some (m, f)) :
+    (f, b) ∈ inventory p m ∧ b.name = name := by
+  unfold declSource at src
+  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp src
+  cases eq
+  have seen := List.find?_some hg
+  obtain ⟨d, hd, same⟩ := List.any_eq_true.mp seen
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at same
+  have e := same.2
+  subst d
+  refine ⟨Resolution.inventory_mem ?_ (by rw [hb]; simp), eq_of_beq same.1⟩
+  exact List.mem_flatMap.mpr ⟨_, List.mem_of_find?_eq_some hg, List.mem_map.mpr ⟨b, hd, rfl⟩⟩
+
+-- A written use in a selected record gives the module premise. With
+-- inventory uniqueness the name then determines the binding source.
+example (once : InventoryConditionsGiveOnce) {sc : NameScope} {u : BoundUnit}
+    (v : InUnit u sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
+    {q : Path} (path : q ∈ sc.d.paths) {pt : Point} {s : Site} {m : ModId} {name : String}
+    {a b : DeclView} {f g : FileId}
+    (found : groupTarget sc pt s q = some (.binding (.decl m name) a))
+    (ha : a.kind = .binding) (hb : b.kind = .binding)
+    (sa : declSource sc.p (.decl m name) a = some (m, f))
+    (sb : declSource sc.p (.decl m name) b = some (m, g)) : (f, a) = (g, b) := by
+  have hm : m ∈ u.modules := v.binding path found
+  have chosen : m ∈ sc.p.unitModules := by
+    unfold Program.unitModules
+    rw [v.formed]
+    exact hm
+  obtain ⟨ma, na⟩ := locatedBinding ha sa
+  obtain ⟨mb, nb⟩ := locatedBinding hb sb
+  exact once _ _ _ m (args m chosen).1 _ ma _ mb (na.trans nb.symm)
+    (congrArg DeclKind.domain (ha.trans hb.symm))
+end SourceIdentity
+
+-- A hand-built bundle also lists the standard module's file. In each
+-- module A, B and C lead to X. The bundle's X selects std::A and the
+-- standard module's X ends the chain. Six stored declarations thus give
+-- eight distinct binding visits, through applications or through entries.
+private def sharedFileScope (entries : Bool) : NameScope :=
+  let file : FileId := (["lib"], "module.wfm")
+  let iface := if entries then runIface else ifaceView "I" [] default [{ name := "T" }]
+  let link := fun (name : String) (args : List TyW) =>
+    if entries then bindingView name "I" []
+      [{ member := "run", fn := here "swap", targs := args, site := default }] default
+    else bindingView name "I" args [] default
+  let first := link "A" [tyN "B"]
+  let bridge := link "X" [[.name (stdP ["A"]) 0]]
+  let last := link "X" (if entries then [] else [tyP "unit"])
+  let ds := [iface, first, link "B" [tyN "C"], link "C" [tyN "X"], last]
+  let p : Program :=
+    { host := { files := [file] }, stdRoot := ["lib"],
+      main := .bundle [rootMain, file], graphs := [(["lib"], { rows := [row [] []] })],
+      records := [(rootMain, { items := [.decl bridge] }), (file, { items := ds.map ItemView.decl })] }
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain bridge
+
+#guard
+  let sc := sharedFileScope false
+  declCount sc.p == 6 &&
+    (match Kernel.L3.FullArguments.read sc none default [tyN "A"] with
+    | some [.unit] => true
+    | _ => false)
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | _ => false
+#guard
+  match expandArgs (sharedFileScope false) none default [tyN "A"] with
+  | (some [.ty .unit], []) => true
+  | _ => false
+#guard
+  let sc := sharedFileScope true
+  declCount sc.p == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
+    ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
+#guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
 
 end Kernel.Modules.Fixtures.Chapter6Testing
