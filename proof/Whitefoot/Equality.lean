@@ -44,7 +44,7 @@ inductive HasType (inv : Inventory) : Ty → Owned → Prop where
       HasType inv (.named d ts cs) (.agg false tag ps)
   | array (e : Ty) (n : Nat) (ps : Parts) :
       PartsTyped inv (List.replicate n e) ps →
-      HasType inv (.named (.prelude "Array") [e] [.lit n]) (.agg false 0 ps)
+      HasType inv (.named (.prelude "Array") [e] [.lit n]) (.arrayParts n ps)
   | box (e : Ty) (v : Owned) :
       HasType inv e v → HasType inv (.named (.prelude "Box") [e] []) (.agg true 0 (.full v .nil))
   | handle (t : Ty) (o : ObjId) :
