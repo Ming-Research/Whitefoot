@@ -675,8 +675,12 @@ class Tests(unittest.TestCase):
         [results] = results_job_steps(workflow, "results")
         publishers = [step for step in proof if step[0].strip() == "- name: Write the stage seconds"]
         self.assertEqual(len(publishers), 1, "the fast proof job must publish its stage seconds")
-        publish = step_run(publishers[0])
-        self.assertTrue(publish)
+        [budget_step] = [step for step in proof if step[0].strip() == "- name: Hold the proof stages to their budgets"]
+        [report_step] = [step for step in proof if step[0].strip() == "- name: Name the results"]
+        self.assertLess(proof.index(publishers[0]), proof.index(budget_step))
+        self.assertLess(proof.index(budget_step), proof.index(report_step))
+        self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report_step)
+        self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
         [upload] = [step for step in proof if "          name: junit-proof" in step]
         self.assertIn("          path: ${{ runner.temp }}/junit", upload)
         [merge] = [step for step in results if "          name: test-results" in step]
@@ -687,6 +691,8 @@ class Tests(unittest.TestCase):
             output = os.path.join(directory, "junit")
             os.mkdir(output)
             os.mkdir(record + ".pending")
+            tools = os.path.join(directory, "proof-check")
+            os.mkdir(tools)
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
             with open(record + ".stages", "w", encoding="utf-8") as handle:
@@ -696,13 +702,19 @@ class Tests(unittest.TestCase):
             with open(xml, "rb") as handle:
                 before = handle.read()
 
-            def run():
-                return subprocess.run(["bash", "-ec", publish], capture_output=True, text=True,
-                                      env={**os.environ, "RUNNER_TEMP": directory,
-                                           "PROOF_CHECK": os.path.dirname(os.path.abspath(__file__)),
-                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record})
+            def run(step, **env):
+                return subprocess.run(["bash", "-ec", step_run(step)], capture_output=True, text=True,
+                                      cwd=os.path.dirname(os.path.dirname(WORKFLOWS)),
+                                      env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
+                                           "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
 
-            published = run()
+            def report(stage, timing, budget):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return ET.parse(xml).find("testsuite/error")
+
+            published = run(publishers[0])
             self.assertEqual(published.returncode, 0, published.stderr)
             for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
                 with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
@@ -714,11 +726,34 @@ class Tests(unittest.TestCase):
                     ])
             with open(xml, "rb") as handle:
                 self.assertEqual(handle.read(), before)
+            overrun = run(budget_step)
+            self.assertEqual(overrun.returncode, 0, overrun.stderr)
+            self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
+            self.assertIsNone(report("success", "success", "success"))
+
+            with open(record, "w", encoding="utf-8") as handle:
+                handle.write("  TABLE: missing proof-build budget\n")
+            bad_budget = run(budget_step)
+            self.assertEqual(bad_budget.returncode, 1, bad_budget.stdout + bad_budget.stderr)
+            self.assertIn("TIME BUDGET TABLE FAULT", bad_budget.stdout)
+            self.assertEqual(report("success", "success", "failure").get("message"),
+                             "the step Hold the proof stages to their budgets failed")
 
             os.unlink(record + ".stages")
-            missing = run()
-            self.assertNotEqual(missing.returncode, 0)
+            missing = run(publishers[0])
+            self.assertEqual(missing.returncode, 1, missing.stderr)
             self.assertIn(record + ".stages", missing.stderr)
+            self.assertEqual(report("success", "failure", "success").get("message"),
+                             "the step Write the stage seconds failed")
+            self.assertEqual(report("failure", "failure", "failure").get("message").splitlines()[0],
+                             "the step proof failed")
+
+            os.rmdir(record + ".pending")
+            legacy = os.path.join(directory, "legacy")
+            skipped = run(publishers[0], RUNNER_TEMP=legacy, GITHUB_SHA="")
+            self.assertEqual(skipped.returncode, 0, skipped.stderr)
+            self.assertFalse(os.path.exists(legacy))
+            self.assertIsNone(report("success", "success", "skipped"))
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.
