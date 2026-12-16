@@ -131,20 +131,21 @@ private def isHidden : Ty → Bool
   | .named id [] [] => decide (id = .program bundleModule "Hidden")
   | _ => false
 
-private theorem scalarRoot : TypeRoot fixtureParams altered scalar (root entry) hidden := by
-  let sc := NameScope.of fixtureParams altered scalar bundleModule constructedFile scalarMain
-  refine ⟨sc, hidden, ⟨bundleModule, constructedFile, scalarMain, rfl, rfl⟩, ?_, rfl⟩
-  apply (valueType_iff _ _).mpr
-  have found : (valueTypes (typeDecl sc (Inventory.ofProgram fixtureParams altered scalar)).2).any
-      isHidden = true := by
-    unfold sc
-    decide +kernel
+private theorem hidden_mem {ts : List Ty} (found : ts.any isHidden = true) : hidden ∈ ts := by
   obtain ⟨t, ht, eq⟩ := List.any_eq_true.mp found
   unfold isHidden at eq
   split at eq
   · rw [of_decide_eq_true eq] at ht
     exact ht
-  · contradiction
+  · cases eq
+
+private theorem scalarRoot : TypeRoot fixtureParams altered scalar (root entry) hidden := by
+  let sc := NameScope.of fixtureParams altered scalar bundleModule constructedFile scalarMain
+  refine ⟨sc, hidden, ⟨bundleModule, constructedFile, scalarMain, rfl, rfl⟩, ?_, rfl⟩
+  apply (valueType_iff _ _).mpr
+  apply hidden_mem
+  unfold sc
+  decide +kernel
 
 -- The executable readers characterize Requests and DirectRequest.
 -- With no direct demand there is no parent for a field demand.
@@ -210,8 +211,10 @@ private def recorded (l3 : L3Params) (p : Program) (i : L3.Instance) : List (Sit
     | .op .. => none
 
 private theorem requests {l3 : L3Params} {p : Program} {i : L3.Instance} {s : Site} {key : Inst}
-    (mem : (s, key) ∈ written l3 p i) :
+    (found : (written l3 p i).any (fun x => decide (x = (s, key))) = true) :
     ∃ j, Requests fixtureParams l3 p i j s ∧ key = encoding.pack j := by
+  obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp found
+  have mem : (s, key) ∈ written l3 p i := of_decide_eq_true eq ▸ hx
   obtain ⟨⟨t, j⟩, hj, eq⟩ := List.mem_map.mp mem
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   exact ⟨j, (Discovery.mem_edges FullArguments.reads).mp hj, rfl⟩
@@ -238,7 +241,31 @@ private def arithmeticItems : List ItemView :=
 
 private def arithmetic := program arithmeticItems
 
-#eval (errors l3Fixture arithmetic).map fun (_, r) => (r.rule, r.payload)
+-- Separate the verdict's two chapters and the raw record from the
+-- result of erasing the typed view.
+example : (tagged (chapter5Judgments fixtureParams) (arithmetic.typed fixtureParams l3Fixture)
+    bundleModule).isEmpty = true := by decide +kernel
+
+example : (type6Inventory fixtureParams l3Fixture arithmetic bundleModule).isEmpty = true :=
+  by decide +kernel
+
+example : (moduleStaged fixtureParams l3Fixture arithmetic bundleModule).isEmpty = true :=
+  by decide +kernel
+
+private def callerScope := NameScope.of fixtureParams l3Fixture arithmetic bundleModule constructedFile
+  (unitDecl "main" [] 150 [callStmt "g" [cTerm (.num 6)] 158])
+
+example : (expandArgs callerScope (some 0) (cat 158 163) []).1.isSome = true := by decide +kernel
+example : (expandArgs callerScope (some 0) (cat 158 163) [cTerm (.num 6)]).1.isSome = true :=
+  by decide +kernel
+example : ((resolveFns callerScope (some 0) (cat 158 163) []).run' []).isSome = true := by decide +kernel
+example : (expandArgs callerScope (some 0) (cat 158 163) [cTerm (.num 6)]).1.isSome = true :=
+  by cbv
+example : (typeDecl callerScope (Inventory.ofProgram fixtureParams l3Fixture arithmetic)).1.isEmpty = true :=
+  by decide +kernel
+
+#print axioms expandArgs
+#print axioms moduleStaged
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 4096 in
@@ -320,9 +347,12 @@ private def byKind : L3Params :=
     opKind := fun s =>
       if s == "swap" || s == "g" then some .other else l3Fixture.opKind s }
 
+#eval (errors byName swapProgram).map fun (_, r) => (r.rule, r.payload)
+#eval (errors byKind swapProgram).map fun (_, r) => (r.rule, r.payload)
+
 example : ∃ sel, ModulesPass fixtureParams byName sel swapProgram bound := by
   apply passes (items := swapItems) rfl (by decide +kernel) rfl
-  decide +kernel
+  cbv
 
 example : ∃ sel, ModulesPass fixtureParams byKind sel swapProgram bound := by
   apply passes (items := swapItems) rfl (by decide +kernel) rfl
