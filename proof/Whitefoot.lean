@@ -361,6 +361,7 @@ import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
+import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
@@ -376,6 +377,7 @@ import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 
 /-!
