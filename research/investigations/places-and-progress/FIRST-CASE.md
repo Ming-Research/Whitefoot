@@ -485,6 +485,15 @@ the kernel follows the interleavings once for both. It follows every
 interleaving of `firstCaseCode` from its start, under the empty environment
 with every order open, to 40 steps.
 
+- **Kernel evaluation after #766.** In [run 49812436068](https://github.com/Ming-Research/Whitefoot/actions/runs/49812436068)
+  and [run 49818094180](https://github.com/Ming-Research/Whitefoot/actions/runs/49818094180)
+  the concurrent build reached its 13,653 MiB limit and the kernel stopped
+  Lean while it checked `FirstCaseWalk`. Both runs rebuilt that module
+  successfully in the theorem stage. The proof now uses
+  [WalkSplit.lean](../../../proof/Whitefoot/WalkSplit.lean) at depth nine,
+  when the root can already have set the cell. Each subtree resumes with
+  the phase computed along its path. The kernel checks the subtrees in
+  sequence and proves that the top covers every path into them.
 - **At each machine** it tests `checked`
   ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
   step reads the environment, none is stuck, none takes more than one host

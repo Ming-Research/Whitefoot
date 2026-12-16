@@ -1,5 +1,6 @@
 import Whitefoot.FirstCase
 import Whitefoot.WalkSafe
+import Whitefoot.WalkSplit
 import Whitefoot.RaceByEvents
 import Whitefoot.WaitingChild
 
@@ -120,6 +121,41 @@ theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩
 
+-- The root starts the child on its fifth step. At depth nine the child
+-- can already be waiting or the root can already have set the cell.
+-- Carry the actual phase of each path across the cut. Check the branches
+-- in sequence so the kernel can release each before starting the next.
+set_option Elab.async false
+
+private def firstCasePaths : List (List Nat) :=
+  pathsAt firstCaseCode ({} : Env).unordered 9 (Machine.start firstCaseCode)
+
+private def firstCaseBranch : List Nat → Bool :=
+  walkAtWith firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
+    firstCaseEndsWell (firstCaseWalkSteps - 9) 0 (Machine.start firstCaseCode)
+
+private theorem branch0 : (firstCasePaths.take 1).all firstCaseBranch = true := by
+  decide +kernel
+
+private theorem branch1 : ((firstCasePaths.drop 1).take 1).all firstCaseBranch = true := by
+  decide +kernel
+
+private theorem branch2 : ((firstCasePaths.drop 2).take 1).all firstCaseBranch = true := by
+  decide +kernel
+
+private theorem branch3 : ((firstCasePaths.drop 3).take 1).all firstCaseBranch = true := by
+  decide +kernel
+
+private theorem remainingBranches : (firstCasePaths.drop 4).all firstCaseBranch = true := by
+  decide +kernel
+
+private theorem branchesFrom (i : Nat)
+    (next : ((firstCasePaths.drop i).take 1).all firstCaseBranch = true)
+    (rest : (firstCasePaths.drop (i + 1)).all firstCaseBranch = true) :
+    (firstCasePaths.drop i).all firstCaseBranch = true := by
+  rw [← List.take_append_drop 1 (firstCasePaths.drop i), List.all_append, List.drop_drop]
+  exact Bool.and_eq_true_iff.mpr ⟨next, rest⟩
+
 /-- Every interleaving of the first case, under the empty environment with
 every order open, passes `firstCaseNode` at each machine and
 `firstCaseEndsWell` with its phase where no source has a step, and none takes
@@ -127,6 +163,11 @@ every order open, passes `firstCaseNode` at each machine and
 theorem firstCase_walk :
     walk firstCaseCode ({} : Env).unordered firstCaseNode firstCasePhase
       firstCaseEndsWell firstCaseWalkSteps 0 (Machine.start firstCaseCode) = true := by
-  decide +kernel
+  refine walk_of_split_at_with (done := firstCasePaths) (d := 9) (n := firstCaseWalkSteps - 9) ?_ ?_
+  · decide +kernel
+  · change ∀ p ∈ firstCasePaths, firstCaseBranch p = true
+    rw [← List.all_eq_true]
+    exact branchesFrom 0 branch0 (branchesFrom 1 branch1 (branchesFrom 2 branch2
+      (branchesFrom 3 branch3 remainingBranches)))
 
 end Kernel
