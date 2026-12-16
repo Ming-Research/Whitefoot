@@ -1427,4 +1427,33 @@ def sharedWork (top : String) : Nat × Nat × Nat :=
 
 #guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
 
+/-! ## FN-2 argument laws -/
+
+-- FN-2 condition 1 requires Cap's const argument. TYPE-12 gives Array
+-- both a runtime spelling and one with an explicit capacity.
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  match instantiationFaults inv [] default (.named id [] []) with
+  | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+  | _ => false
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  (instantiationFaults inv [] default (.named id [] [.lit 1])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
+
+-- FN-2 compares kinds in order. The key separates types from consts,
+-- so it cannot distinguish these two orders inside a nominal argument.
+private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :=
+  [.nominal (.prelude "Array") xs]
+
+#guard
+  let xs := arrayArgs [.unit, .constant (.lit 1)]
+  let ys := arrayArgs [.constant (.lit 1), .unit]
+  Kernel.L3.encoding.pack ⟨fnOf "f", xs⟩ == Kernel.L3.encoding.pack ⟨fnOf "f", ys⟩ &&
+    Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
+#guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
+
 end Kernel.Modules.Fixtures.Chapter6Testing
