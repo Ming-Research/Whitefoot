@@ -810,6 +810,16 @@ and for reporting a missing type written directly in a field.
 ([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49770789417),
 [after](https://github.com/Ming-Research/Whitefoot/actions/runs/49771222732))
 
+The same occurrence rule applies inside `run = pick::<Missing>` and
+`I<Holder<fn pick::<Missing>>>`. Both guards requiring only the TYPE-5
+at `Missing` failed on `27e5c0c66` and passed on `fd9676748`. A binding
+entry or a raw function argument written in a binding now leaves the
+failed argument lookup to the written-occurrence checks. The controls for
+a missing function name in each position and a complete list with the
+wrong argument kind passed in both runs.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49774094647),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49774692351))
+
 ### Segment readback (#1068)
 
 `SegmentReadback` as #505 merged it could not hold: it asked the
