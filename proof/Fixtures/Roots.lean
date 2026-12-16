@@ -99,14 +99,14 @@ private def pending (p : Program) (d : DeclView) (arg : TyRef) (result : Ty) : B
   let maker : Inst := ⟨.decl dataMod "make", [arg], []⟩
   (definitionOf typed maker.fn).isNone &&
     pendingDecls typed fixtureSupplied dataMod == [rej "MOD-8" d.site [dataMod.text]] &&
-    (closure fixtureParams typed mainInst.fn).any (fun x => x.1 == maker) &&
+    (closure fixtureParams probeFuel typed mainInst.fn).any (fun x => x.1 == maker) &&
     retained p result && rejectsBy p "MOD-8"
 
 private def inspect (p : Program) (arg : TyRef) (expected : List Rejection) : Bool :=
   let typed := p.typed fixtureParams l3Fixture
   let maker : Inst := ⟨.decl dataMod "make", [arg], []⟩
-  let checks := entryChecks (fun _ _ _ _ => #[]) fixtureParams l3Fixture p
-  let run := runEntry fixtureParams checks typed mainInst.fn
+  let checks := entryChecks (fun _ _ _ _ _ => (#[], true)) fixtureParams l3Fixture p
+  let run := runEntry fixtureParams probeFuel checks typed mainInst.fn
   let reports := expected.map fun r =>
     { r with payload := r.payload ++ [mainInst.fn.text, reprStr (mainAt 146 176)] }
   checkAt typed maker == expected && run.reports == reports &&

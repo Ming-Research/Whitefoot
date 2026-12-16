@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Sources
 
 /-! # Types of values at a successful entry
 
@@ -9,14 +9,14 @@ are separate obligations. Only the last theorem combines their answers.
 
 namespace Kernel
 namespace L3
-open Modules (Program Params DeclRef)
+open Modules (Params DeclRef)
 
 /-- Keep the encoder, view and entry fixed across the instance arguments. -/
 structure SuccessfulEntry where
   enc : Encoding
   pr : Params
   l3 : L3Params
-  p : Program
+  p : Modules.Program
   r : DeclRef
   faithful : EncodingFaithful enc
   modules : ∃ sel u, ModulesPass pr l3 sel p u
@@ -51,7 +51,7 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
 /-- A const slot of the declaration or of an introduced interface.
 Elaboration at the written position and evaluation in the forwarded
 environment agree on a literal in the receiving parameter's range. -/
-def WrittenEvaluation (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+def WrittenEvaluation (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
   ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
     let sc := NameScope.of pr l3 p m f d
     ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length →
@@ -75,7 +75,7 @@ def EntryLiterals (e : SuccessfulEntry) : Prop :=
 
 /-- The full vector can contain the declaration's own parameters. This
 projection is available to the open walk as well as to a concrete one. -/
-def FieldProjection (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+def FieldProjection (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
   ∀ m file d, (m, file, d) ∈ p.nominals →
     let sc := NameScope.of pr l3 p m file d
     ∀ xs : List Argument, xs.map Argument.kind = header sc →
@@ -90,7 +90,7 @@ def LayoutDescendants (e : SuccessfulEntry) : Prop :=
       ∀ x ∈ rootNominals u, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x
 
 /-- The repeating segment may begin strictly below the open instance. -/
-def OpenLayoutCycle (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+def OpenLayoutCycle (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   ∃ m file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
     CyclicBelow inv (ownInstance (.program m d.name) decl)

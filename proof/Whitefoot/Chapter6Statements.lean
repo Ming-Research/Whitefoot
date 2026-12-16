@@ -188,18 +188,26 @@ def PartTypesFromFields : Prop :=
 
 /-- The same schedule gives MOD-9 independence and covers every reachable
 instance, including rejected instances. With no entries L13 checks only
-the unit's own modules and asks for no closure. -/
+the unit's own modules and asks for no closure. With the external results
+that give the typed view, completed walks of a program that passes module
+checks give coverage at every fuel. With L3's rows
+and the call targets selected, some fuel ends them all. An accepting
+check read only walks that ended. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
-    (∀ pr l3 p, L3.EntryChecksIndependent visit pr l3 p) ∧
+    (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
-      (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
-      (Modules.SelectsByContent sel →
-        Modules.check pr sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
+      (∀ u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.CallTargetsSelected pr l3 p →
+          ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
+            Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
+        ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
+      (∀ fuel, Modules.SelectsByContent sel →
+        Modules.check pr fuel sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
           supplied (p.typed pr l3) = .accept →
         ∀ e ∈ Modules.namedEntries (p.typed pr l3),
           (∃ u, L3.ModulesPass pr l3 sel p u) ∧
-          Modules.closureEnds pr (p.typed pr l3) (Modules.entryFunction p.ownRoot e) = true)
+          Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true)
 
 /-! ## CONST-1 -/
 

@@ -58,29 +58,23 @@ def heapAllocating (pr : Params) : OpKind → TyRef → Bool
   | .growsWindow, _ => true
   | .other, _ => false
 
-/-- The walk of a type's parts: whether one has its own storage on the
-heap. -/
-def partsLoop (pr : Params) : Nat → List TyRef → List TyRef → Bool
-  | _, [], _ => false
-  | 0, _ :: _, _ => false
+/-- The walk of a type's parts, taking one part from its queue at each step
+of the fuel: `some true` at the first part whose own storage is on the heap,
+`some false` when the queue empties with none, and `none` when the fuel runs
+out first. -/
+def partsLoop (pr : Params) : Nat → List TyRef → List TyRef → Option Bool
+  | _, [], _ => some false
+  | 0, _ :: _, _ => none
   | k + 1, t :: ts, seen =>
-    if pr.ownStorageOnHeap t then true
+    if pr.ownStorageOnHeap t then some true
     else
       let new := dedup ((pr.partStep t).filter (!seen.contains ·))
       partsLoop pr k (ts ++ new) (seen ++ new)
 
-/-- Whether the walk of a type's parts ends within the fuel. -/
-def partsEndLoop (pr : Params) : Nat → List TyRef → List TyRef → Bool
-  | _, [], _ => true
-  | 0, _ :: _, _ => false
-  | k + 1, t :: ts, seen =>
-    let new := dedup ((pr.partStep t).filter (!seen.contains ·))
-    partsEndLoop pr k (ts ++ new) (seen ++ new)
-
 /-- Whether a type holds, as itself, a field, a payload field or an element
 at any depth, private fields included, a type whose own storage is on the
-heap [TYPE-12]. -/
-def holdsHeap (pr : Params) (t : TyRef) : Bool := partsLoop pr pr.fuel [t] [t]
+heap [TYPE-12], when the walk of its parts decides it within the fuel. -/
+def holdsHeap (pr : Params) (fuel : Nat) (t : TyRef) : Option Bool := partsLoop pr fuel [t] [t]
 
 /-- Whether a source bundle carries the heap declaration. -/
 def Program.heapFree (p : Program) (m : ModId) : Bool :=
@@ -272,12 +266,18 @@ def typesOf (p : Program) (i : Inst) : List TyRef :=
 /-- An instance uses the heap on its own when its body calls a
 heap-allocating operation, or when a concrete type of its parameters,
 results or values holds a type whose own storage is on the heap, since
-releasing such a value frees heap storage [STOR-3]. -/
-def usesHeapOnOwn (pr : Params) (p : Program) (i : Inst) : Bool :=
-  (callsOf pr p i).any (fun
-    | .op k t _ => heapAllocating pr k t
-    | _ => false) ||
-  (typesOf p i).any (holdsHeap pr)
+releasing such a value frees heap storage [STOR-3]. The answer is `some`
+when the calls or the walks of the types' parts decide it within the fuel,
+and `none` when a walk the answer needs did not end. -/
+def usesHeapOnOwn (pr : Params) (fuel : Nat) (p : Program) (i : Inst) : Option Bool :=
+  if (callsOf pr p i).any (fun
+      | .op k t _ => heapAllocating pr k t
+      | _ => false) then some true
+  else
+    let answers := (typesOf p i).map (holdsHeap pr fuel)
+    if answers.contains (some true) then some true
+    else if answers.all Option.isSome then some false
+    else none
 
 /-- The instances an instance calls. -/
 def succsOf (pr : Params) (p : Program) (i : Inst) : List Inst :=
@@ -285,9 +285,10 @@ def succsOf (pr : Params) (p : Program) (i : Inst) : List Inst :=
     | .inst j _ => some j
     | _ => none)
 
-/-- The breadth-first walk from an entry: each instance reached, with the
-position of the instance that first called it, and whether the walk ended
-within its fuel. -/
+/-- The breadth-first walk from an entry, taking one position from its queue
+at each step of the fuel: each instance reached, with the position of the
+instance that first called it, and whether the walk ended within the
+fuel. -/
 def closureLoop (pr : Params) (p : Program) :
     Nat → List Nat → List (Inst × Option Nat) → List (Inst × Option Nat) × Bool
   | _, [], vs => (vs, true)
@@ -303,15 +304,16 @@ def closureLoop (pr : Params) (p : Program) :
 -- spec MOD-17 2665853b0618d6fb
 /-- An entry's execution closure, in breadth-first order from the entry:
 the entry function and every instance its checked body reaches through its
-calls. Definitions it does not reach impose nothing on the entry. -/
-def closure (pr : Params) (p : Program) (e : DeclRef) : List (Inst × Option Nat) :=
-  (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).1
+calls. Definitions it does not reach impose nothing on the entry. Within a
+fuel the walk gives a prefix of it, the whole when `closureEnds` holds. -/
+def closure (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) : List (Inst × Option Nat) :=
+  (closureLoop pr p fuel [0] [(⟨e, [], []⟩, none)]).1
 
-/-- Whether an entry's closure walk ended within its fuel: finite
+/-- Whether an entry's closure walk ended within the fuel: finite
 instantiation is FN-6's (part L3), and a statement over the closure takes
 it as a premise. -/
-def closureEnds (pr : Params) (p : Program) (e : DeclRef) : Bool :=
-  (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).2
+def closureEnds (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) : Bool :=
+  (closureLoop pr p fuel [0] [(⟨e, [], []⟩, none)]).2
 
 /-- The instances among `insts` that require the heap: those that use it on
 their own, and those that call one that requires it. -/
@@ -354,25 +356,36 @@ its function. -/
 def callPath (vs : List (Inst × Option Nat)) (k : Nat) : List String :=
   (pathLoop vs (vs.length + 1) k []).map fun i => i.fn.name
 
--- spec MOD-17 1e56031bf7490afa
--- spec MOD-17 de127320f804f1a9
+/-- Cache each answer for both completion and the choice of a report. -/
+def heapAnswers (pr : Params) (fuel : Nat) (p : Program) (vs : List (Inst × Option Nat)) :=
+  vs.map fun x => (x.1, usesHeapOnOwn pr fuel p x.1)
+
 /-- MOD-17's one rejection for an entry that states the no-heap requirement:
 of the first introducing component a breadth-first walk from the entry
 reaches, the first function in that walk that uses the heap on its own,
-with the call path from the entry. -/
-def noHeapReport (pr : Params) (p : Program) (e : DeclRef) : Option Rejection :=
-  let vs := closure pr p e
+with the call path from the entry. A function counts as using the heap when
+its answer within the fuel is `some true`; `check` reads the report only
+when every answer is `some`. -/
+def chooseHeapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat))
+    (answers : List (Inst × Option Bool)) : Option Rejection :=
   let insts := vs.map (·.1)
   let succs := insts.map fun i => (i, (succsOf pr p i).filter insts.contains)
   let next (i : Inst) : List Inst := (succs.lookup i).getD []
-  let req := requiresSet next (insts.filter (usesHeapOnOwn pr p)) insts
+  let users := (answers.filter fun x => x.2 == some true).map Prod.fst
+  let req := requiresSet next users insts
   match insts.find? (fun i => introduces next req (componentOf next insts i)) with
   | none => none
   | some i0 =>
     let c := componentOf next insts i0
-    match (indexed vs).find? (fun kv => c.contains kv.2.1 && usesHeapOnOwn pr p kv.2.1) with
+    match (indexed vs).find? (fun kv => c.contains kv.2.1 && users.contains kv.2.1) with
     | none => none
     | some kv => some (rej "MOD-17" (declSite p kv.2.1.fn) (callPath vs kv.1))
+
+-- spec MOD-17 1e56031bf7490afa
+-- spec MOD-17 de127320f804f1a9
+def noHeapReport (pr : Params) (fuel : Nat) (p : Program) (e : DeclRef) : Option Rejection :=
+  let vs := closure pr fuel p e
+  chooseHeapReport pr p vs (heapAnswers pr fuel p vs)
 
 /-! ## Entries and composition -/
 
@@ -423,9 +436,10 @@ def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List 
 /-- L3 assigns each nominal visit to one requesting function in the
 closure. At each index check the function itself (none) and then each
 of its assigned instances. L13 need not know the representation of a
-nominal request. -/
+nominal request. The schedule is a walk of its own within the fuel, and
+says whether it ended. -/
 structure InstanceChecks (α : Type) where
-  schedule : Program → List (Inst × Option Nat) → Array (List α)
+  schedule : Nat → Program → List (Inst × Option Nat) → Array (List α) × Bool
   inspect : Program → List (Inst × Option Nat) → Nat → Inst → Option α → List Rejection
 
 /-- Keep the result of each inspection, including successful ones.
@@ -434,14 +448,48 @@ structure EntryRun (α : Type) where
   functions : List (Inst × Option Nat)
   checked : List (List Rejection × List (α × List Rejection))
 
-def runEntry {α : Type} (pr : Params) (checks : InstanceChecks α) (p : Program)
-    (fn : DeclRef) : EntryRun α :=
-  let vs := closure pr p fn
-  let visits := checks.schedule p vs
+def inspectVisits {α : Type} (checks : InstanceChecks α) (p : Program)
+    (vs : List (Inst × Option Nat)) (visits : Array (List α)) : EntryRun α :=
   let rows := (indexed vs).map fun (k, pair) =>
     let inspect := checks.inspect p vs k pair.1
     (inspect none, ((visits[k]?).getD []).map fun a => (a, inspect (some a)))
   ⟨vs, rows⟩
+
+def runEntry {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (fn : DeclRef) : EntryRun α :=
+  let vs := closure pr fuel p fn
+  inspectVisits checks p vs (checks.schedule fuel p vs).1
+
+/-- Keep the inputs of the inspections and report until all named entries
+have finished their walks. An entry without a heap requirement needs no
+heap answers. -/
+structure EntryWalk (α : Type) where
+  functions : List (Inst × Option Nat)
+  visits : Array (List α)
+  heap : Option (List (Inst × Option Bool))
+  ended : Bool
+
+def walkEntry {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (e : EntryDecl) : EntryWalk α :=
+  let fn := entryFunction p.ownRoot e
+  let walk := closureLoop pr p fuel [0] [(⟨fn, [], []⟩, none)]
+  let tasks := checks.schedule fuel p walk.1
+  let heap := if e.noHeap then some (heapAnswers pr fuel p walk.1) else none
+  ⟨walk.1, tasks.1, heap, walk.2 && tasks.2 && heap.all (fun xs => xs.all fun x => x.2.isSome)⟩
+
+/-- Whether the walks an entry's conditions read ended within the fuel: the
+closure walk, the schedule of the instance checks and, for an entry that
+states the no-heap requirement, the walks that decide each closure
+function's use of the heap. -/
+def entryWalksEnd {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (e : EntryDecl) : Bool :=
+  (walkEntry pr fuel checks p e).ended
+
+/-- The flag contributed by the schedule alone, for comparing two sets of
+instance checks on their respective programs. -/
+def scheduleEnds {α : Type} (pr : Params) (fuel : Nat) (checks : InstanceChecks α) (p : Program)
+    (e : EntryDecl) : Bool :=
+  (checks.schedule fuel p (closure pr fuel p (entryFunction p.ownRoot e))).2
 
 def EntryRun.reports {α : Type} (run : EntryRun α) : List Rejection :=
   run.checked.flatMap fun (fn, visits) => fn ++ visits.flatMap Prod.snd
@@ -451,12 +499,16 @@ declared function has its definition, every required concrete instance
 checks (`instanceCheck`, FN-2 and FN-6, part L3, which reports at the
 template's source and names a call that requested the instance), and the
 entry's no-heap requirement over its own closure. -/
-def entryConditions {α : Type} (pr : Params) (instanceCheck : InstanceChecks α)
-    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (e : EntryDecl) : List (Stage × Rejection) :=
-  let fn := entryFunction p.ownRoot e
-  let run := runEntry pr instanceCheck p fn
+def finishEntry {α : Type} (pr : Params) (instanceCheck : InstanceChecks α)
+    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (walk : EntryWalk α) :
+    List (Stage × Rejection) :=
+  let run := inspectVisits instanceCheck p walk.functions walk.visits
   (u.modules.flatMap (pendingDecls p supplied) ++ run.reports ++
-    (if e.noHeap then (noHeapReport pr p fn).toList else [])).map fun r => (Stage.semantic, r)
+    (walk.heap.bind (chooseHeapReport pr p walk.functions)).toList).map fun r => (Stage.semantic, r)
+
+def entryConditions {α : Type} (pr : Params) (fuel : Nat) (instanceCheck : InstanceChecks α)
+    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (e : EntryDecl) : List (Stage × Rejection) :=
+  finishEntry pr instanceCheck supplied p u (walkEntry pr fuel instanceCheck p e)
 
 /-- The verdicts of modules listed in the bound unit's module order, as
 MOD-8 orders them within DIAG-4's stages: every rejection of every module in
@@ -472,6 +524,32 @@ def unitVerdicts (pr : Params) (sel : Select) (others : List ModuleJudgment) (p 
   | some r => some r
   | none => ms.findSome? fun m => sel ((judged m).filter (·.1 == .semantic))
 
+/-- What checking a program gives. -/
+inductive Verdict where
+  | accept
+  | reject (r : Rejection)
+  /-- An input-envelope failure [BUILD-1], not a source-language rejection. -/
+  | input (why : String)
+  /-- The model's walks that the verdict reads did not end within its fuel:
+  no source verdict, and no input-envelope failure. -/
+  | unfinished
+  deriving Repr, BEq
+
+/-- Judge the selected modules once. Only complete walks supply the
+entry reports from which DIAG-4 selects a rejection. -/
+def composeEntries {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (es : List EntryDecl) : Verdict :=
+  match unitVerdicts pr sel others p u.modules [] with
+  | some r => .reject r
+  | none =>
+    let walks := es.map (walkEntry pr fuel instanceCheck p)
+    if walks.all (·.ended) then
+      match sel (walks.flatMap (finishEntry pr instanceCheck supplied p u)) with
+      | some r => .reject r
+      | none => .accept
+    else .unfinished
+
 -- spec MOD-8 59fa0e4e137f95da
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
@@ -482,20 +560,10 @@ stages over every module and then the semantic stage in the bound unit's
 module order (`unitVerdicts`), before the entry's own conditions
 (`entryConditions`), whose no-heap requirement imposes nothing on another
 entry. A standard library module's verdict reads only the library. -/
-def composes {α : Type} (pr : Params) (sel : Select) (others : List ModuleJudgment)
+def composes {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool)
-    (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
-  match unitVerdicts pr sel others p u.modules [] with
-  | some r => some r
-  | none => sel (entryConditions pr instanceCheck supplied p u e)
-
-/-- What checking a program gives. -/
-inductive Verdict where
-  | accept
-  | reject (r : Rejection)
-  /-- An input-envelope failure [BUILD-1], not a source-language rejection. -/
-  | input (why : String)
-  deriving Repr, BEq
+    (p : Program) (u : BoundUnit) (e : EntryDecl) : Verdict :=
+  composeEntries pr fuel sel others instanceCheck supplied p u [e]
 
 -- spec MOD-8 d7594ec68c130e72
 /-- A program's check: graph formation; then the verdict of every module of
@@ -505,8 +573,10 @@ resolution stage; then each named entry's composition. The selected
 modules' verdicts are the same in every entry's composition, so they are
 judged once, a standard library module's with the library; the choice among
 the entries' own conditions, rejections of the semantic stage at distinct
-nodes, is DIAG-4's. -/
-def check {α : Type} (pr : Params) (sel : Select) (others : List ModuleJudgment)
+nodes, is DIAG-4's. The entries' conditions are judged only when every
+walk they read ended within the fuel (`entryWalksEnd`); otherwise the check
+gives no verdict. -/
+def check {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : InstanceChecks α) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
   match boundUnit p with
   | .input why => .input why
@@ -518,13 +588,7 @@ def check {α : Type} (pr : Params) (sel : Select) (others : List ModuleJudgment
     | none =>
       match namedEntries p with
       | [] => .accept
-      | es =>
-        match unitVerdicts pr sel others p u.modules [] with
-        | some r => .reject r
-        | none =>
-          match sel (es.flatMap (entryConditions pr instanceCheck supplied p u)) with
-          | some r => .reject r
-          | none => .accept
+      | es => composeEntries pr fuel sel others instanceCheck supplied p u es
 
 -- spec PROG-3 646d7783975bd649
 -- spec PROG-3 a5e0cfd39fa5f289
