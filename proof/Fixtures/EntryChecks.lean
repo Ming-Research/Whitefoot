@@ -178,6 +178,16 @@ example (sc : NameScope) (gi : Nat) (ρ : List CArg) :
        CArg.subst ρ (.param (constParamIndex sc.d "k"))] :=
   congrArg (List.map (CArg.subst ρ)) (Kernel.L3.constants_forwards sc gi mixedGroup rfl)
 
+-- A call can reach a signature without a body. Only this entry's
+-- program supplies evaluation evidence, even for that last call.
+example (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p)
+    (i : Kernel.L3.Instance) (reach : e.reaches i) (sc : NameScope)
+    (pending : definitionOf e.p i.fn = none)
+    (signature : boundaryScope e.pr e.l3 e.p i.fn = some sc) :
+    CheckedConsts sc (constants i.args) :=
+  (entryConstChecksAt sources verdicts once e written i reach).1 sc (.inr ⟨pending, signature⟩)
+
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
 private def sameSite : Program :=
