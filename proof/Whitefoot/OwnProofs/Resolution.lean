@@ -766,7 +766,8 @@ theorem exact_selection {held : Held} {ts : List Place} {p : RPlace Ty}
       exact ⟨.one q, sel, rfl, rfl, Sel.matchesCapture_prefix (by simpa [hc, Held.base, Sel.places,
         Sel.base?] using hs)⟩
     | range b es =>
-      cases ht
+      have eq : es = ts := Option.some.inj ht
+      subst ts
       exact ⟨.elems b es, sel, rfl, rfl, Sel.matchesCapture_prefix (by simpa [hc, Held.base,
         Sel.places, Sel.base?] using hs)⟩
 

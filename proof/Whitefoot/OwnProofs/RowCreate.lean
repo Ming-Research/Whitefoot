@@ -1758,7 +1758,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : OffState l.known.roo
   by_cases hn : l.known.root = .binding name
   · rw [he hn] at hl ⊢
     have hw : ts = [Place.binding act name] ∧ base = none := by
-      simpa [locHolds, locSelects, wholeOf, concretize, rootSel, Loc.boundedAt,
+      simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
         Loc.known, boundedIn, shapedAlong] using hl
     exact ⟨hl, .inr hw⟩
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
