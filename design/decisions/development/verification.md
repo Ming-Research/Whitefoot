@@ -198,7 +198,8 @@ The Windows I/O job builds native images first, then runs native checks alongsid
 
 ### decision main-is-checked-whole-each-week
 A workflow of its own, `weekly.yml`, calls the I/O host checks and the sanitizers on main's head, and the engine starts it every 7 days and reads its runs as main's state.
-- replaced: A nightly run of the gate, the I/O host checks and the sanitizers, started by GitHub's schedule, was on main; the owner changed it, because the schedule started it 14 to 16 hours late and the gate had already run whole on each merged commit.
+- replaced: A nightly run started by GitHub's schedule was on main; the owner changed it, because the schedule started it 14 to 16 hours late.
+- replaced: The gate in main's whole check was on main; the architect changed it for the owner, because the engine runs the gate whole on each commit before it merges it, so a weekly gate run would repeat that, and the owner named only the I/O host checks and the sanitizers.
 - rejected: an agent proposed no scheduled whole check, deleting the workflow; the architect rejected it for the owner, because the I/O hosts and the sanitizers would then run only where a change touches a path they read, and a changed runner image or a missing path would go unseen.
 - rejected: an agent proposed a run every 6 hours; the owner rejected it, because a red would be known within 6 hours but the checks would cost about four times a nightly run, and the engine's merges were already checked before they landed.
 - rejected: an agent proposed a whole run after every few merges; the owner rejected it, because the red window would be counted in merges but the push would have to count merges and find the last whole run, a new state, and the engine could no longer judge the workflow's pace by a fixed gap.
