@@ -305,11 +305,13 @@ boundary. Only #1043 applies the proofs to one another.
 The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, the five statements of piece 11's parts
-3 to 7 in `TypeProof/Sources.lean` and the four new statements of piece
+3 to 7 and the three premises of part 4 in `TypeProof/Sources.lean`,
+and the four new statements of piece
 14's parts 2 to 5 in `TypeProof/Closure.lean`. Piece 11 is proved in seven
-parts, each an item in the rows of #1059 and #1267 to #1272. A premise that a
-part's own research adds is another piece's or part's statement, recorded in
-the part's row. Piece 13 takes `ViewOf` and `Entry` as hypotheses
+parts in the rows of #1059 and #1267 to #1272. Part 4 has four items,
+[the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
+The row for each part records the statements it takes from other pieces
+or parts. Piece 13 takes `ViewOf` and `Entry` as hypotheses
 (`successors_of_view`), which piece 11's parts 6 (#1271) and 4 (#1269)
 supply, so its row names piece 11 as a whole.
 
@@ -329,8 +331,11 @@ supply, so its row names piece 11 as a whole.
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
-| 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
-| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
+| 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
+| 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
+| 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
+| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
 | 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -422,8 +427,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- #1269 supplies `InitializersResolved` and `ArgumentNamesResolved` through
-  `ModuleVerdictSources`' `Formed`, including qualified paths checked by MOD-5. #1050
+- Part 4c supplies `InitializersResolved` and `ArgumentNamesResolved`.
+  #1269 joins these into `ModuleVerdictSources`' `Formed`. MOD-5 alone is insufficient (see
+  [the module verdict probes](#module-verdicts-and-source-records-1269)). #1050
   proves `BindingApplication` and `InitializerChecks` in `ApplicationChecks`.
   A binding checks the ordered expanded kinds against the interface
   header even without members (FN-3 condition 3). Each entry checks its
@@ -1079,8 +1085,9 @@ Two statements hold as written.
 
 `TypedViewSources` needs more than pieces 2, 5, 9 and 10 give.
 `ScopeTypes` asks that each placement question typing asks holds
-(`PlacementHolds`). `ModulesPass` gives only that `judgeType9` refuses none.
-Joining the two takes piece 6's `PlacementDecides`.
+(`PlacementHolds`). Part 4b's `ModuleReportSources` gives #1270 the
+absence of a rejection at each original question from `ModulesPass`.
+Interpreting that answer takes piece 6's `PlacementDecides`.
 
 `SuccessfulRoots` asks each type root of a successful entry to be `Stored`
 and not `CyclicBelow`, which takes piece 6's placement decision and
@@ -1153,6 +1160,190 @@ reports and uses. The proof uses these facts to compare the inventories
 and the records produced by typing. The bound unit of a module program
 reads its module paths from graph rows and its file lists from the host,
 so filling the typed records leaves that unit unchanged.
+
+### Module verdicts and source records (#1269)
+
+The [original guards](https://github.com/Ming-Research/Whitefoot/blob/4e0818cff46571079d347ac5eda4e80be1468ca4/proof/Fixtures/ModuleVerdictProbes.lean)
+passed [proof on 4e0818cff](https://github.com/Ming-Research/Whitefoot/actions/runs/49678033812/job/153019554652).
+The [trial guards](https://github.com/Ming-Research/Whitefoot/blob/527d61d2353ace8217d7d07a21307d54e605fdf3/proof/Fixtures/ModuleVerdictProbes.lean)
+passed [proof on 527d61d23](https://github.com/Ming-Research/Whitefoot/actions/runs/49678038301/job/153019569895).
+Both include #1050. Main through c06851e5f changed no further Lean file.
+The commits keep the experiments, including guards for known defects.
+
+`judgedClean` requires the typed unit to form, the concatenated tagged
+reports of chapters 5 and 6 over **all** its modules to be empty and
+`unitVerdicts` to return none with the fixture selector. On empty reports
+both passes in `Modules/Composition.lean` return none for *every*
+`SelectsByContent` selector by its last clause. This tests the module
+premise. It makes no claim about checking an entry or parsing these records.
+
+| Record | Original model | Trial |
+| --- | --- | --- |
+| `touching false`, a field naming `Tally` and a call to `touch` in the same std module, neither listed as a use | Clean. The source inventory's `Holder` field names `Tally`, absent there but present after typing. This contradicts `Applied`. | Both inventories have it. |
+| `touching true`, the paths listed | Clean, both have it. | Same. |
+| `fieldOnly`, no such call or listed use | Clean, both omit the module, the field still names its type. | Same. |
+| `missingIn false`, field `pkg::nothere::Gone` | Clean, no group, lookup gives `.qualified` at root and token zero, contradicting `ArgumentNamesResolved`. Listing the use gives MOD-5. | Same. |
+| `binding B : pkg::Shape {}`, use listed, `Shape` a struct | Clean without a `BindingTarget`. The unqualified form reports FN-3. | The qualified form reports resolution FN-3 condition 1. An interface works in both runs. |
+| `extraProgram`, a number followed by a stray constructor token | Clean. CONST-2 reads the number, `initializerCalls` sees the tail, `resolveCallee` returns none, contradicting `InitializersResolved`. | Same. |
+
+The difference can also go the other way. In
+[the #1270 control](https://github.com/Ming-Research/Whitefoot/actions/runs/49673822574)
+a prefilled call alone selects `std::snapshot`. Typing replaces the call
+list and loses the module with a TYPE-9 error. Neither inclusion holds for
+arbitrary records. Equal module lists alone would still allow `fieldOnly`.
+
+The trial changed four model files (51 insertions, 30 deletions). It took
+written callees as bundle paths, erased the derived view fields and
+typing's non-path uses at the three chapter 6 judgments, and distinguished
+an absent qualified path from a resolved declaration of the wrong class.
+The existing chapter 6 transcriptions with programs gave back their records
+after erasure, the same bound unit and the same chapter 6 reports. The
+trial fixes call-only selection in `eqBound` but misses field-only paths.
+Leave full selection to #1262. Its 4dcc11423 reads written paths **and**
+prefilled calls. Selection of all call targets does not imply preservation
+of an arbitrary prefilled record.
+
+The chosen boundary records which inputs represent source. Erasing
+typing output fixes the input, qualified occurrences have the corresponding
+path uses for MOD-5 and token lists represent complete syntax. These are
+obligations for the projection to L13's one record view. They say nothing
+about lookup success. A binding's required class still needs checking under
+TYPE-6 and FN-3 even with a complete path list. Check the constructor role
+of a const construction too. `BindingApplication` and `InitializerChecks`
+already take `ArgumentsPass` for their success clauses. Using those clauses
+to obtain it would be circular.
+
+For report transfer it suffices to prove that source modules survive,
+then recover the source by erasure. Keep MOD-5's typed uses. Prove the stage
+range of `moduleStaged` before joining the two filtered lists. An empty
+`argumentReports` has an empty final `constResolution` list, so the earlier
+filter removes nothing. This gives empty typing reports. The empty TYPE-9
+search gives no rejection at every question, the input #1270 needs before
+piece 6 decides placement. For successful fields use #1267's
+`NoReferenceStored` with the written expansion and subterm clauses of
+piece 2 and the inventory and lookup statements of piece 10.
+
+One independent defect of piece 2 appeared in both runs. For `Cap`
+with no type parameters and one const parameter in `Inventory.of`,
+`instantiationFaults` accepts both argument lists empty and
+`namedRow id []` is none. The fifth conjunct of `ExpandedArguments`
+requires `RuntimeForm id` in exactly that case. A separate written FN-2
+check cannot prove this implication over arbitrary inventories.
+
+Size estimates in Lean lines, inferred from the model and the trial,
+are 500–1,000 for the shared changes, controls, entries and join,
+800–1,500 for report transfer, 500–1,000 for names and initializers and
+800–1,500 for fields. The 2,600–5,000 total supersedes the earlier estimate
+for part 4. Within transfer, erasure looks like 250–600 lines. A direct
+congruence proof would follow the readers in `Names`, `Declarations`,
+`Typing`, `Generics` and `Chapter6` (4,478 model lines), perhaps
+1,500–3,000 lines just for congruence. For comparison, #1268 at eefb2e64a
+uses 641 lines of `EntryCongruence` for a change that keeps declarations
+identical. Erasure adds a pass over the records but avoids maintaining a
+congruence lemma for each typing operation.
+
+**The four items.** `TypeProof/ModuleVerdicts.lean` joins the open
+`InventorySources`, `ModuleReportSources`, `ModuleResolutionSources`
+and `ModuleFieldSources` statements in `moduleVerdictSources_of_parts`.
+The unconditional `ModuleVerdictSources` stays open. Parts 4b, 4c and
+4d can proceed independently. The syntax projection must separately
+establish `L3.SourceFormat`.
+
+For arbitrary records, `check_accept_walks_end` extracts `RawModulesPass`
+and completion of each named entry walk from acceptance, the second
+direction of `AcceptedClosureEnds`. `ModulesPass.mk` combines the raw
+facts with the projection's format evidence for source typing. The
+forward direction reads the bound unit through `ModulesPass.raw`.
+
+`TypeProof/Domains.lean` requires erasure to preserve source records.
+Each qualified occurrence needs a path use in its own file and domain.
+Aliases retain their paths in their headers. The GRAM-2 and GRAM-3
+checks distinguish a type from an argument and check each separately
+stored argument before flattening. Bare arguments and members attach to
+a type name (GRAM-5). A literal suffix in an atom or match arm must fit
+FORM-5, which permits a single generic name on an identity literal.
+A const initializer consumes one complete value, counting list elements
+and construction fields and checking numeric token shapes.
+CONST-1 takes both terms as single names or numbers and the operator
+and mode from GRAM-5's `infix_op`. CONST-2 takes a single IDENT for
+a name. GRAM-4 gives a destructuring target no argument list.
+These checks need neither a successful lookup nor an inferred type.
+
+GRAM-2 gives generic lists to functions, structs, enums and interfaces.
+`genericParam` checks the name and fields of each `gparam` form. A
+type bound can be any TYPEID or a `capability_bound`. A group introduction
+must carry its interface path. FN-3 judges the bound and group binders.
+In `Fixtures/VerdictInputs.lean`, `boxedBinding` puts a parameter `T`
+on the record for a binding of `I<T>`. Expansion of `Box<B>` then
+carries that parameter into a field of the nongeneric `Holder`. The
+source condition excludes the binding header itself. The concrete
+binding of `I<u8>` supplies `Box<u8>` in the same field.
+
+The join in 4a specializes the three statements to the same source,
+inventory and verdict. Part 4b supplies module and per-declaration reports,
+including empty binding-cycle and argument lists. Part 4c uses those
+reports to supply both name facts. With the inventory check this gives
+`ArgumentsPass`, which 4d can then use. Its `Applied` and `Scoped` facts
+give the field clauses of `WellFormed` as well. Piece 10 supplies
+distinctness, the program inventory and MOD-15. Empty original module
+reports give `PassesFN6`. The same program witnesses `Regular`.
+
+For an existing entry definition, the bundle invocation already reads
+`definitionOf`. A graph entry belongs to the source unit by formation
+(see `graphEntryModule` in `TypeProof/Calls.lean`). MOD-15 compares the
+interface to the first matching definition and reports every later one.
+Thus the definition found in `implRecords` is that first one. Normalization
+maps the generic list, preserving emptiness. A missing definition still
+belongs to the composition check.
+
+Main at b8ab24985 includes #1278's restriction of independent prelude
+candidates in `moduleCandidates` for single names. It leaves the qualified
+branch of `lookup` unchanged. Preserve its success case when repairing
+the class failure. `TypeProof/PartTypes.lean`'s `target_source` unfolds
+that branch and `Fixtures/Chapter6.lean`'s `groupFieldScope` checks the
+separate single-name case.
+
+**Prelude inputs and accessible classes.** Three further proof runs
+checked `proof/Fixtures/VerdictInputs.lean` on main through 0013daea5.
+The [unchanged model](https://github.com/Ming-Research/Whitefoot/actions/runs/49683744344/job/153039591813)
+at 1a79dfd13, [the first qualified lookup repair](https://github.com/Ming-Research/Whitefoot/actions/runs/49683739269/job/153039576390)
+at 0c0db2ad6 and [the revised repair](https://github.com/Ming-Research/Whitefoot/actions/runs/49683736308/job/153039564772)
+at 15264157e all passed their respective guards. The commits retain the
+experiments. Each clean case checks the whole typed unit's tagged reports
+before choice and the actual module verdict. These are record-level tests.
+
+| Input | Unchanged | First repair | Revised repair |
+| --- | --- | --- | --- |
+| `Ghost` advertised as a prelude type, used in a field | Clean, the elaborated field names a missing row | Same | TYPE-5 at the field, no such nominal in its elaboration |
+| `Box` given the extra class interface, used as a binding target | Clean, no `BindingTarget` | Same | FN-3 at the binding |
+| Private struct in a dependency's interface used as a binding target | MOD-5 | MOD-5 and FN-3 | MOD-5 alone |
+| Same struct, public | Clean, no `BindingTarget` | FN-3 | FN-3 condition 1 with nominal type as available class |
+| Qualified function argument naming only a const | MOD-5 | MOD-5 and FN-3 | MOD-5 alone at the use |
+
+The ordinary `Bool` field names its actual inventory row. Ordinary `Box`
+as a binding target fails FN-3. A public interface in the same dependency
+resolves with its declaring scope and a qualified function argument naming
+a function passes. Choosing just one rejection would hide the duplicates.
+
+PRE-1 in `spec/next/kernel-appendix.md` fixes the nominal declarations.
+The first two counterexamples vary the toolchain tables independently of
+source syntax. In `Names.prelClasses` the revised trial admits a nominal
+only for a name in `Prelude.decls` or the special `Run` spelling that
+`namedTy` handles separately. Extra classes are limited to constructors
+and built-in bounds, including when attached to an existing target.
+This also covers the extra-class issue in #1307's fourth point at the
+shared reader. Keep its separate inventory-conflict control. No new
+toolchain assumption or list of prelude names is needed for these cases.
+
+Use the same domain selection for occurrence coverage and qualified
+failure classification. Restrict lexical domains by the use classes of
+the admitted declaration classes. Nominal and constructor uses select
+`.typeName`. `resolvePath` alone does not check a foreign declaration's
+public mark. Use `mod5Path` before listing any available classes and
+leave a forbidden std prefix to MOD-10. The trial keeps the original
+singleton success and suppresses a role error when no accessible
+selected-domain target remains. On failure, check the exact classes and
+all reports at the use before the selector runs.
 
 ### Instance finiteness (#1061)
 

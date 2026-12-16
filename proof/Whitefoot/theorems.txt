@@ -89,6 +89,7 @@ TailTransferAsCall L6 open
 WaitingOnlyUnderWaiting L6 open
 MatchSelectsExactlyOne L6 open
 PropagateForwards L6 proved propagateForwards
+ForwardedFailureReturned L6 open
 HostHistoryWellFormed L6 open
 EndKeepsProducedEffects L6 open
 HostCallWithinRow L6 open
@@ -216,7 +217,11 @@ BinderTypeFunctional L3 proved binderTypeFunctional
 # #1268 TypeProof/EntryViews.lean, piece 11's part 3
 TypedViewsEntryFree L3 proved typedViewsEntryFree
 
-# #1269, piece 11's part 4: what the module verdicts give
+# #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
+# moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
+ModuleReportSources L3 open
+ModuleResolutionSources L3 open
+ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
 # #1270, piece 11's part 5: ScopeTypes

@@ -143,6 +143,12 @@ consumption of a call's result each meet it. -/
 def Evaluates {α : Type} (ok : α → Prop) (ev : (α → Row P) → Row P) : Prop :=
   ∀ k, ReachesWith ok k (fun why => ¬ L6Stuck why) (ev k)
 
+/-- The operand evaluation hands `h` to its continuation in this execution.
+The store and events at the handoff are the same for every continuation,
+including the dispatch the row actually runs [ERR-3]. -/
+def Passes (ev : (Held → Row P) → Row P) (reach : StrandReach) (store : Store) (h : Held) : Prop :=
+  ∃ middle events, ∀ k, execRow reach (ev k) store [] = execRow reach (k h) middle events
+
 /-- A row that writes the values `rs` to the places `qs`, one each in order,
 and then ends in `ctl`. -/
 def WritesThen : List Place → List Held → Row P → Control P → Prop
@@ -211,6 +217,18 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
      (site.starts = true ∧ ∃ (dest : Option Place) (next : P), ctl = .start e args dest next))
 
+/-- The evaluation and both continuations of one forwarding row [ERR-3].
+Keeping the witnesses together lets a statement name the operand handed
+to this row's dispatch. -/
+def ForwardingRow [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyView T)
+    (pt : P) (act : ActId) (ev : (Held → Row P) → Row P) (onOk : Owned → Row P)
+    (onErr : Held → Row P) : Prop :=
+  Code.rowAt c pt act = ev (propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr) ∧
+  Evaluates (fun _ => True) ev ∧
+  (∃ (dest : Place) (rest : Row P), (∀ x, onOk x = .write dest (.owned x) rest) ∧
+    RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest) ∧
+  ∃ ret : List Held → Row P, (∀ h, onErr h = ret [h]) ∧ ReturnsWith c r f b act ret
+
 /-- What the row at node `i` of function `f`'s body does, for an activation
 `act`. At a call, what `hostCallEnds` or `sourceCallEnds` says for its
 callee. At a return, an evaluation of the returned values (`Evaluates`), one
@@ -254,12 +272,7 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
       RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))),
           ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
     | .propagate _ _ =>
-      ∃ (ev : (Held → Row P) → Row P) (onOk : Owned → Row P) (onErr : Held → Row P),
-        row = ev (propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr) ∧
-        Evaluates (fun _ => True) ev ∧
-        (∃ (dest : Place) (rest : Row P), (∀ x, onOk x = .write dest (.owned x) rest) ∧
-          RowEnds ownedByNoKind notL6 rest) ∧
-        ∃ ret : List Held → Row P, (∀ h, onErr h = ret [h]) ∧ ReturnsWith c r f b act ret
+      ∃ ev onOk onErr, ForwardingRow c r f b pt act ev onOk onErr
     | .matchOn t arms hasElse =>
       ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P), row = ev sel ∧ Evaluates (fun _ => True) ev ∧
         (∀ v : Owned, sel (.owned v) = .outside whyNoArm →
