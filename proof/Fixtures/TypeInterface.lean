@@ -1108,6 +1108,21 @@ private def bindingTypeFixture (arg : TyW) (consumer : Option DeclView) : Progra
 private def bindingTypeReports (p : Program) : List (Stage × String × Site) :=
   (moduleStaged fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
 
+-- The two names in `binding B : I<Missing, Missing> {}` have distinct
+-- written sites. A field using `Option<B>` contributes no report for either.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 2 22) [{ name := "L" }, { name := "R" }]
+  let b := { bindingView "B" "I" [tyN "Missing", tyN "Missing"] [] (cat 23 57) with
+    argumentSites := [((0, 0), { argument := cat 35 54 }),
+      ((0, 1), { argument := cat 37 44 }), ((0, 2), { argument := cat 46 53 })] }
+  let s : DeclView := {
+    kind := .struct, name := "S", site := cat 58 88,
+    fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 69 86 }] }
+  let reports := bindingTypeReports (constructed [.decl i, .decl b, .decl s])
+  let expected := [(Stage.resolution, "TYPE-5", cat 37 44), (.resolution, "TYPE-5", cat 46 53)]
+  unless reports == expected do
+    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
 -- TYPE-5 condition 1 locates the missing type at its written occurrence.
 -- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
 -- the missing type in `binding B : I<Missing> {}`.
