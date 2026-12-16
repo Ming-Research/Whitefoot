@@ -513,7 +513,7 @@ def formalInHeader : Probe :=
   { rejects "fn3-neg-formal-generic-header-2" "FN-3" (caseAliases ⟨f, 0, 44⟩
         ⟨f, 45, 91⟩ ++
       [.decl (ifaceView "Generic" [] ⟨f, 93, 143⟩
-        [{ name := "make", kind := "fn",
+        [{ name := "make", kind := "fn", site := some ⟨f, 111, 140⟩,
            fnSig := some { results := [{ name := "result", ty := tyP "u64" }], row := [.lit "pure"] } }]),
        .decl (mainView [exitWith "0" ⟨f, 188, 219⟩] ⟨f, 147, 183⟩)]) with
     payload := some ["condition 8", "Generic", "make"] }
@@ -2174,9 +2174,10 @@ def type8At (p : Program) (d : DeclView) (s : Site) : Bool :=
 
 /-- `interface J {}`, `interface I<interface J> {}`, a binding `C` of `J`, a
 binding `B` of `I<C>`, and `take<interface I>`, which `main` calls at `B`. -/
-def groupInHeader : Program :=
+def groupInHeader (site : Option Site) : Program :=
   let j := ifaceView "J" [] (cat 1 4)
-  let i := ifaceView "I" [] (cat 5 33) [{ name := "J", kind := "interface", group := some (here "J") }]
+  let i := ifaceView "I" [] (cat 5 33)
+    [{ name := "J", kind := "interface", group := some (here "J"), site }]
   let c := bindingView "C" "J" [] [] (cat 34 38)
   let b := bindingView "B" "I" [tyN "C"] [] (cat 39 44)
   let take := unitFnAt "take" 45 [{ name := "I", kind := "interface", group := some (here "I") }]
@@ -2184,9 +2185,11 @@ def groupInHeader : Program :=
 
 -- FN-3 condition 8 points to `interface J` in the header. Before the
 -- condition, `B` published no list and its use was accepted.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture groupInHeader Kernel.bundleModule).contains
+#guard (Kernel.moduleStaged fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
   (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 17 28) ["I", "J"])
-#guard rejectsBy groupInHeader "FN-3"
+
+-- A record without the parameter's span still rejects at the interface.
+#guard runProbe (groupInHeader none) == .reject (Kernel.condRej "FN-3" 8 (cat 5 33) ["I", "J"])
 
 /-- `interface I<T> { fn run() -> r: unit pure; }`, `pick<T, fn g>`, `leaf`, a
 binding `A` of `I<u8>` that selects `leaf`, and a binding `B` of `I<u8>` that

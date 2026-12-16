@@ -950,14 +950,19 @@ def cond8 (p : Program) : List Kernel.Staged :=
   (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
     r.rule == "FN-3" && r.payload.head? == some "condition 8"
 
--- A mixed header reports each forbidden parameter at its own span.
-#guard cond8 (withMain [.decl (ifaceView "J" [] (cat 10 24)),
-    .decl (ifaceView "I" [] (cat 30 110)
-      [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSig },
-       { name := "n", kind := "const", ty := tyP "u64" },
-       { name := "J", kind := "interface", group := some (here "J") }])]) ==
-  [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
-   (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])]
+-- A mixed header reports each forbidden parameter at its own span and
+-- records the group path at its narrower span.
+#guard
+  let i := ifaceView "I" [] (cat 30 110)
+    [{ name := "T", site := some (cat 42 43) },
+     { name := "g", kind := "fn", fnSig := some unitSig, site := some (cat 45 67) },
+     { name := "n", kind := "const", ty := tyP "u64", site := some (cat 69 81) },
+     { name := "J", kind := "interface", group := some (here "J"), groupSite := some (cat 94 95),
+       site := some (cat 84 95) }]
+  let p := withMain [.decl (ifaceView "J" [] (cat 10 24)), .decl i]
+  cond8 p == [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
+              (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])] &&
+    i.pathSites == [(here "J", cat 94 95)]
 
 -- A header containing only type and const parameters is admitted.
 #guard runProbe (withMain [.decl (ifaceView "I" [] (cat 30 68)
