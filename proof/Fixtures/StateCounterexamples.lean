@@ -5275,6 +5275,13 @@ def later := h.withSummaries seed back (visit finish) arrived
 #guard SameAddress.chosen hdr "H r" later == ["xs"] &&
   mappedAt hdr later 2 (len (deref "r")) && mappedAt hdr later 7 (atOffset 1)
 #guard !summaryHolds seed h (h.withSummaries seed back (visit start) arrived) (visit start)
+#guard
+  match hdr.targetsOf hdr.nodes.length "H r" with
+  | [{ capture := .interval _ lo hi none, .. }] =>
+    let memo := evalAll cx later hdr
+    lo != hi && !seed.has lo && !seed.has hi && contentIndex memo lo == some 0 &&
+      contentIndex memo hi == some 2 && contentIndex memo "i1" == some 1
+  | _ => false
 
 end ReboundRange
 
@@ -5305,8 +5312,8 @@ def changes (pages : Bool) : Bool × Bool :=
     { name := "H", writes := [("r", [])], summaries := [("r", [RangeChoice.target "xs" sel])] }
   let hdr := header σ (fun _ _ => false) seed h
   let next := selector pages "k"
-  let calc : Act σ := .row "k" "+" ["i0", "one"] u64
-  let body : List (Act σ) := [calc, .formRange "new" "n1" "xs" [] refTy next (lit count),
+  let computeIndex : Act σ := .row "k" "+" ["i0", "one"] u64
+  let body : List (Act σ) := [computeIndex, .formRange "new" "n1" "xs" [] refTy next (lit count),
     .write "r" [] (.value "new") "next"]
   let back := hdr.applyAll body
   let orig := RangeChoice.cap "xs" (if pages then [0, 1] else [0])
@@ -5321,7 +5328,7 @@ def changes (pages : Bool) : Bool × Bool :=
   let later := h.withSummaries seed back b w
   let input := !seed.has "k" && h.formedIn seed [back] && hdr.actsFormed body && back.WellFormed &&
     summaryAgreement σ seed h first a &&
-    rangeAt σ (hdr.perform calc) w a "new" "n1" "xs" [] refTy next (lit count) &&
+    rangeAt σ (hdr.perform computeIndex) w a "new" "n1" "xs" [] refTy next (lit count) &&
     (checkCovers σ back b w (fun _ => "")).problems.isEmpty
   (input, summaryAgreement σ seed h later b && (checkCovers σ hdr b later (fun _ => "")).problems.isEmpty)
 
@@ -5432,6 +5439,12 @@ def reads (i : Nat) : Bool :=
   (m.deref "r").any fun key => sameHeld (contentIn memo key) (some (o (if i == 0 then 3 else 7)))
 #guard reads 0
 #guard reads 1
+-- A live choice on the other arm cannot authorize this arm's observation.
+#guard
+  let w := (supplied 0).supply ((hdr.targetsOf hdr.nodes.length "H p").filterMap fun t =>
+    t.choice.map fun key => (key, none))
+  (SameAddress.chosen joined "J r" w).isEmpty &&
+    ((mapped.2.deref "r").bind (contentIn (evalAll cx w mapped.1))).isNone
 #guard update.formedIn withRef && [0, 1].all fun i =>
   let st := withRef.perform update
   let get := fun x => (st.rootVer x).bind (contentIn (evalAll cx (choice i) st))
