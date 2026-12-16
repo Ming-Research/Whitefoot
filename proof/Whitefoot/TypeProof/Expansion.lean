@@ -300,7 +300,8 @@ theorem EncodingFaithful.expandedKinds {enc : Encoding} (h : EncodingFaithful en
     ∃ args, expandArgs sc pt s ws = (some args, []) ∧ args.map XArg.kindOf = xs.map Argument.kind := by
   obtain ⟨args, eq, _, _, kinds⟩ := h.2.2.2.2.1 sc pt s ws xs ex
   refine ⟨args, eq, kind_texts_eq.mp ?_⟩
-  simpa only [List.map_map, Function.comp_def, XArg.kind] using kinds
+  rw [List.map_map, List.map_map]
+  exact kinds
 
 def Numbering (ks : List Kind) : Prop :=
   (positions ks).length = ks.length ∧

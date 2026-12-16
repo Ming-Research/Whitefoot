@@ -569,6 +569,7 @@ theorem nominalHeaderEq (id : DeclId) :
   | program m n =>
     simp only [L3.nominalHeader, scPr, scL3, scProgram, inventoryScopeEq,
       Option.map_map, Function.comp_def, L3.header, scDecl, paramsEq]
+    rfl
   | _ => rfl
 
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
