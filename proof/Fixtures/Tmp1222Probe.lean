@@ -117,7 +117,7 @@ def report (name : String) (text : String) : String :=
 def fileText (path : String) : IO String := do
   try IO.FS.readFile path
   catch _ =>
-    try IO.FS.readFile (path.drop 3)
+    try IO.FS.readFile (path.drop 3).toString
     catch e => return s!"unreadable {path} from {← IO.currentDir}: {e}"
 
 #eval show IO Unit from do
