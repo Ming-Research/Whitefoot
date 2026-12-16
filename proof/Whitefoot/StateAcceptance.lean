@@ -35,7 +35,7 @@ def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List
       | some s =>
         let stmt := s.stmt
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let test := match stmt.prod, p.phase with
+        let test : Bool := match stmt.prod, p.phase with
           | "if_stmt", 0 => ((stmt.kids.find? (·.prod == "expr")).bind (callOf prm src)).isNone
           | "if_stmt", 1 | "for_stmt", 2 => true
           | _, _ => false
