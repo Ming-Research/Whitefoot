@@ -21,6 +21,7 @@ mod relation_formation;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;
+mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
 
