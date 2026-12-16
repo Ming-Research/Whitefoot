@@ -36,15 +36,17 @@ private def intParam (x : String) : Generic :=
   { name := x, kind := "const", ty := tyP "i64" }
 
 -- CONST-1 condition 4. f supplies a failing argument to g. In g the
--- separate argument k makes h::<k - 1> fail at zero.
-private def mixed : Program :=
+-- separate argument k is zero at the call to h.
+private def mixedWith (arg : TyW) : Program :=
   constructed [constNamed "neg" "i64" [.num (-1) "i64"] 10,
     unitGeneric "h" [intParam "z"] 100,
     unitGeneric "g" [intParam "m", intParam "k"] 200
-      [callStmt "h" [cOp (.name "k") "-" (.num 1)] 205],
+      [callStmt "h" [arg] 205],
     unitGeneric "f" [intParam "n"] 300
       [callStmt "g" [cOp (.name "neg") "+" (.name "n"), cTerm (.num 0)] 305],
     mainWith [callStmt "f" [cTerm (.num 1)] 800]]
+
+private def mixed := mixedWith (cOp (.name "k") "-" (.num 1))
 
 private def bad : CArg := .op "+" (.named "neg") (.lit 1)
 private def g : DeclRef := .decl bundleModule "g"
@@ -64,9 +66,26 @@ private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.li
   | none => false
 #guard agrees mixed gActual gKey
 
-#guard chapter6InstanceCheck fixtureParams l3Fixture (mixed.typed fixtureParams l3Fixture)
-    ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
-  [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
+private def originalFault (typed : Program) : Bool :=
+  chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
+    [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
+
+#guard originalFault (mixed.typed fixtureParams l3Fixture)
+
+-- Each operand must fit in u64 even when the product is zero.
+private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
+  let p := mixedWith (cOp (.name "k") "*" (.num n))
+  let typed := p.typed fixtureParams l3Fixture
+  cleanModules p && reached p (.decl bundleModule "main") gKey && originalFault typed &&
+    agrees p gActual gKey && chapter6InstanceCheck fixtureParams l3Fixture typed gKey == expected
+
+#guard productAtZero 18446744073709551615 []
+#guard productAtZero 18446744073709551616
+  [condRej "CONST-1" 4 (cat 205 210) ["k * 18446744073709551616", "18446744073709551616", "u64"]]
+
+#guard (CArg.op "*" (.param 1) (.lit (2 ^ 64 - 1))).subst [bad, .lit 0] == .lit 0
+#guard (CArg.op "*" (.param 1) (.lit (2 ^ 64))).subst [bad, .lit 0] == .op "*" (.lit 0) (.lit (2 ^ 64))
+#guard (CArg.op "*" (.lit (2 ^ 64)) (.param 1)).subst [bad, .lit 0] == .op "*" (.lit (2 ^ 64)) (.lit 0)
 
 -- MOD-4. Only f's file names low as neg. In g's file either the name
 -- is absent or it means a different constant. Neither may supply m.
