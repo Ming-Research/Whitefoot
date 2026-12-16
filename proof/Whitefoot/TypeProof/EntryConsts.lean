@@ -202,7 +202,8 @@ private theorem context_coverage (sources : ConstArgumentSources) (args : Argume
       obtain ⟨file, hf, h⟩ := List.mem_flatMap.mp hd
       obtain ⟨decl, mem, eq⟩ := List.mem_map.mp h
       cases eq
-      exact ⟨bound, by simpa [Modules.Program.unitModules, bound] using hm, hf, mem⟩
+      simp only [Modules.Program.unitModules, bound] at hm
+      exact ⟨bound, hm, hf, mem⟩
     have v := localScope.member (List.mem_of_getElem? index) group
     have eq : src = NameScope.of pr l3 p src.m src.f src.d := member_source group
     have program : src.p = p := congrArg NameScope.p eq
