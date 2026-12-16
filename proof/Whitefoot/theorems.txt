@@ -262,7 +262,7 @@ RootWalksDecide L3 open
 # for one program's declaration facts and written evaluation, including
 # pending signatures. Part 9 (#1341) applies entryConstChecks_of with
 # ConstApplicationSources (#1379), ModuleVerdictSources,
-# InventoryConditionsGiveOnce and written evaluation.
+# InventoryConditionsGiveOnce and WrittenConstsEvaluate (#1318).
 EntryConstChecks L3 open
 EntryFunctionChecks L3 open
 FullArgumentsRead L3 proved fullArgumentsRead

@@ -710,7 +710,8 @@ theorem typeDeclEq (inv : Inventory) :
 
 private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
     callTypeSites (inContext es cx) i c sub = callTypeSites cx i c sub := by
-  simp only [callTypeSites, cxScope, scDecl, itemEq]
+  simp only [callTypeSites, cxScope, scDecl, scProgram, countEq,
+    (expansionAtEq es (declCount cx.sc.p + 1) cx.sc).1]
 
 private theorem resultTemplatesEq (c : CallW) (callee : Option CalleeIs) :
     resultTemplates (inContext es cx) c callee = resultTemplates cx c callee := by

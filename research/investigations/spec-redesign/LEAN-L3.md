@@ -2576,8 +2576,10 @@ those proofs belong to #1043.
 * `entryConstChecksAt` also covers a reachable function whose signature
   has no body. `entryConstSuccess` projects the literal arguments and
   empty reports of that entry directly for each function and request.
-  Until the successful-root interface lands, `WrittenValues` states the
-  evaluation evidence for one program.
+  `entryConstChecks_of` takes the successful-root statement
+  `WrittenConstsEvaluate` and obtains `WrittenEvaluation` from that
+  program's module verdict and `ExternalResults`. The proof uses
+  `instanceScope` for the same selection as the executable check.
 
 **What may be shared.** The same run reported no failure in the
 `both` example. Two calls supply `Holder<fn act<Left>, 0>` and

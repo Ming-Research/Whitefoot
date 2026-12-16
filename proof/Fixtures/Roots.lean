@@ -364,12 +364,7 @@ private def memberArgs (w u v : Argument) : List Argument :=
    v, .constant (.lit 6), supplied v 6]
 
 private def memberFunction (xs : List Argument) :=
-  let refs (ys : List Argument) :=
-    (typeParts ys).map (Ty.toTyRef 0) ++ (constants ys).map (CArg.toTyRef 0)
-  let fns : List FnRef := xs.filterMap fun
-    | .function r ys => some { fn := r, tys := refs ys }
-    | _ => none
-  checkAt (memberProgram.typed fixtureParams l3Fixture) ⟨.decl bundleModule "f", refs xs, fns⟩
+  checkAt (memberProgram.typed fixtureParams l3Fixture) (encoding.pack ⟨.decl bundleModule "f", xs⟩)
 
 private def memberNominal (xs : List Argument) :=
   nominalFaults (Inventory.ofProgram fixtureParams l3Fixture memberProgram) ⟨memberScope, xs, pairRequest⟩

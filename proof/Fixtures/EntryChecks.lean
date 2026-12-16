@@ -180,20 +180,21 @@ example (sc : NameScope) (gi : Nat) (ρ : List CArg) :
 
 -- Part 9 can apply the statement proved by #1379 directly.
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
+    (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks :=
   entryConstChecks_of sources verdicts once written
 
 -- A call can reach a signature without a body. Only this entry's
 -- program supplies declaration and evaluation evidence for that last call.
 example (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenEvaluation e.pr e.l3 e.p)
     (applications : ConstApplications e.pr e.l3 e.p)
     (i : Kernel.L3.Instance) (reach : e.reaches i) (sc : NameScope)
     (pending : definitionOf e.p i.fn = none)
     (signature : boundaryScope e.pr e.l3 e.p i.fn = some sc) :
     CheckedConsts sc (constants i.args) :=
-  (entryConstChecksAt verdicts once e applications written i reach).1 sc (.inr ⟨pending, signature⟩)
+  (entryConstChecksAt verdicts once e applications written i reach).1 sc
+    (by simpa only [instanceScope, pending] using signature)
 
 -- Two invocations at one site with different callbacks. The callbacks
 -- have identical signatures and neither is invoked by g.
