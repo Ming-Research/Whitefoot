@@ -130,13 +130,12 @@ def Terms.wholeReads : Terms → List Term
   | .cons t r => Term.wholeReads t ++ Terms.wholeReads r
 end
 
-/-- The whole reads of a relation; `P unchanged` reads `P` and its entry
-selection [REL-4]. -/
+/-- The whole reads of a relation. `P unchanged` reads `P` and its entry
+selection [REL-4]. A mapped pair already names both selections. -/
 def Rel.wholeReads : Rel → List Term
   | .truth1 _ a => Rel.wholeReads a
   | .truth2 _ a b => Rel.wholeReads a ++ Rel.wholeReads b
-  | .cmp _ a b => a.wholeReads ++ b.wholeReads
-  | .defined _ a b => a.wholeReads ++ b.wholeReads
+  | .cmp _ a b | .defined _ a b | .paired a b => a.wholeReads ++ b.wholeReads
   | .isV t _ _ => t.wholeReads
   | .unchanged t => t.wholeReads ++ (Term.entry t).wholeReads
   | .bare t => t.wholeReads
