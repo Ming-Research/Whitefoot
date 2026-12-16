@@ -31,6 +31,9 @@ inductive T where
   | insn
   | arr (e : T)
   | ref (t : T)
+  /-- L8's machine array of u64, with its slots under a descriptor.
+  A captured projection has the flat type `arr u64`. -/
+  | wordStorage
   deriving DecidableEq, Repr
 
 def u64 : T := .int 64 false
@@ -53,7 +56,7 @@ def tNamed : String → Option T
   | _ => none
 
 def tEquality : T → Bool
-  | .arr _ | .ref _ => false
+  | .arr _ | .ref _ | .wordStorage => false
   | _ => true
 
 def tVariants : T → Option (List String)
@@ -83,6 +86,7 @@ def tReferent : T → Option T
 
 def tElement : T → Option T
   | .arr e => some e
+  | .wordStorage => some u64
   | _ => none
 
 def tSlot : T → Owned → Int → Option Nat
@@ -568,7 +572,7 @@ def bigBound : Term :=
 /-! ## What is owed, and in which order [REL-4, REL-6] -/
 
 def tag : Obligation → String
-  | .defined _ i _ => s!"defined {i}"
+  | .defined _ i _ | .scopedDefined _ i _ _ => s!"defined {i}"
   | .holds _ i _ _ => s!"holds {i}"
   | .routed i v _ => s!"routed {i} {v}"
   | .entails _ _ => "entails"
