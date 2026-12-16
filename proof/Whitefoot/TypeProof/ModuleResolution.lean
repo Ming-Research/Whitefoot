@@ -956,12 +956,14 @@ theorem initializers (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
   obtain ⟨a,ha,eq⟩ := List.mem_map.mp hd
   cases eq
   have fmt := src.shape f d ha
-  intro cx c hc
+  intro c hc
   change c ∈ d.initializerCalls at hc
+  let sc := NameScope.of pr l3 p m f d
+  let cx := TCtx.of sc (Inventory.ofProgram pr l3 p)
   have head := initializer_value (c := c) checks once mem fmt (call_token hc)
   obtain ⟨path,spelling⟩ := Bool.and_eq_true_iff.mp (call_shape fmt hc).1
   have cov := call_covered (src.paths f d ha) hc
-  apply from_reports (sc := NameScope.of pr l3 p m f d)
+  apply from_reports (sc := sc) (c := c)
     (argument_lists (checks.declarations f d mem)).2 hc
   exact constructor_result (cx := cx) (c := c) rfl (head_targets head) spelling
     (noMiss (u := memberUse c) checks hg (proper path) cov rfl)
