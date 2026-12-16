@@ -106,6 +106,14 @@ L3's module verdict proof supplies the original records' placement reports to th
 - rejected: an agent proposed proving the transfer of placement reports in the scope work. The architect rejected it for the owner because that would repeat the module selection proof.
 - rejected: an agent proposed leaving the const formal correction to the argument work. The architect rejected it for the owner because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
 
+### decision l3-scope-reads-selected-source-records
+L3's scope guarantee requires the unit to include the source declarations read through calls, group introductions, constants and bindings. The sufficient-fuel proof uses this evidence at reachable definitions.
+- rejected: changing bundle selection to follow resolved targets would move typing dependencies into the module model and change which modules every bundle checks. The scope proof reuses the call target premise of instance finiteness.
+
+### decision l3-scope-uses-the-declaring-file
+The L3 scope and sufficient-fuel proofs require a resolved source declaration to occur in the file supplying its aliases.
+- rejected: changing the shared declaration lookup for a spelling collision between a lowercase struct and a function would change all its consumers for a record outside the grammar. The current source format evidence checks generic parameters but leaves this spelling unchecked (data: `research/investigations/spec-redesign/LEAN-L3.md`).
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.

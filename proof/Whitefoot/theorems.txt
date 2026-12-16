@@ -210,7 +210,10 @@ ModuleResolutionSources L3 open
 ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
-# #1270, piece 11's part 5: ScopeTypes
+# #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
+# gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
+# LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
+# ModuleReportSources and ModuleVerdictSources. Open until composition.
 ScopeTypeSources L3 open
 
 # #1271, piece 11's part 6: ViewOf

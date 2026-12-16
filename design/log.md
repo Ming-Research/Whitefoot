@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 L3 checks the origins of types read across declarations
+
+Nodes: language/soundness-proof
+
+Summary: In #1270 the record format alone allowed calls, group introductions, constants and bindings to read outside the selected unit. A separate example paired a function with another file's aliases. Decisions l3-scope-reads-selected-source-records and l3-scope-uses-the-declaring-file (questions read-unit and source-file) record the inputs of the scope and walk proofs and the alternatives of changing bundle selection and shared declaration lookup.
+
 ## 2026-12-15 L3 reads placement reports on the original unit and checks interface types before proving completion
 
 Nodes: language/soundness-proof

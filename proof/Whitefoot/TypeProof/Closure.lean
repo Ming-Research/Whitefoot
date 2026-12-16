@@ -72,7 +72,7 @@ contribute a root that the no-heap requirement has to examine. -/
 def RootWalksDecide : Prop :=
   ∀ pr l3 sel p u, ModulesPass pr l3 sel p u →
     UsesRows pr (Inventory.ofProgram pr l3 p) → RowsInDomain pr l3 →
-    FiniteInstances pr l3 p →
+    CallTargetsSelected pr l3 p → DefinitionRecords pr l3 p → FiniteInstances pr l3 p →
     ∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
     ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ ref ∈ Modules.typesOf (p.typed pr l3) (enc.pack i),
@@ -172,6 +172,7 @@ private theorem usesHeap_decided (pr : Params) (fuel : Nat) (typed : Program) (i
 
 private theorem heap_bound (roots : RootWalksDecide) (passed : ModulesPass pr l3 sel p u)
     (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain pr l3)
+    (targets : CallTargetsSelected pr l3 p) (records : DefinitionRecords pr l3 p)
     (finite : FiniteInstances pr l3 p)
     (entry : Entry pr l3 p r) (enc : Encoding) (faithful : EncodingFaithful enc)
     (view : ViewOf enc pr l3 p) {vs : List (Inst × Option Nat)} (keys : ClosureKeys pr l3 p r vs) :
@@ -182,7 +183,7 @@ private theorem heap_bound (roots : RootWalksDecide) (passed : ModulesPass pr l3
   rw [eq]
   obtain ⟨n, hn⟩ := commonBound (Modules.typesOf (p.typed pr l3) (enc.pack i))
     (fun ref k => (Modules.holdsHeap pr k ref).isSome = true)
-    (roots pr l3 sel p u passed rows domain finite enc faithful view r entry i reach)
+    (roots pr l3 sel p u passed rows domain targets records finite enc faithful view r entry i reach)
   exact ⟨n, fun k hk => usesHeap_decided _ _ _ _ (hn k hk)⟩
 
 /-! ## Stability and coverage of completed walks -/
@@ -269,6 +270,7 @@ complete closure, then bound the schedule and the roots on that list.
 The empty list needs no fuel. -/
 private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 sel p u)
     (rows : UsesRows pr (Inventory.ofProgram pr l3 p)) (domain : RowsInDomain pr l3)
+    (targets : CallTargetsSelected pr l3 p) (records : DefinitionRecords pr l3 p)
     (finite : FiniteInstances pr l3 p)
     (enc : Encoding) (faithful : EncodingFaithful enc) (view : ViewOf enc pr l3 p)
     (selected : ∀ e, Selected pr l3 p e → Entry pr l3 p (Modules.entryFunction (p.typed pr l3).ownRoot e))
@@ -292,7 +294,7 @@ private theorem all_end (roots : RootWalksDecide) (passed : ModulesPass pr l3 se
     obtain ⟨a, ended, walk⟩ := closed r entry
     obtain ⟨b, schedule⟩ := ((visits r entry).2 a ended walk.order walk.keys).1
       (finite.2 r entry).2.2.2.1
-    obtain ⟨c, answers⟩ := heap_bound roots passed rows domain finite entry enc faithful view walk.keys
+    obtain ⟨c, answers⟩ := heap_bound roots passed rows domain targets records finite entry enc faithful view walk.keys
     refine ⟨max a (max b c), fun k hk _ => ?_⟩
     obtain ⟨ha, hbc⟩ := Nat.max_le.mp hk
     obtain ⟨hb, hc⟩ := Nat.max_le.mp hbc
@@ -326,9 +328,9 @@ theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWa
   have walks := fun r hr => closure pr l3 p r hr ⟨enc, faithful, view⟩
   have exactVisits := visits pr l3 sel p u passed
   constructor
-  · intro rows targets domain
+  · intro rows targets domain records
     have finite := (instances pr l3 p formed fn6 ⟨u, passed.raw.bound⟩ targets).1
-    refine L3.all_end roots passed rows domain finite enc faithful view selected ?_ exactVisits
+    refine L3.all_end roots passed rows domain targets records finite enc faithful view selected ?_ exactVisits
     intro r hr
     obtain ⟨n, hn⟩ := (walks r hr).2.1 (finite.2 r hr).1
     exact ⟨n, hn, (walks r hr).2.2 n hn⟩

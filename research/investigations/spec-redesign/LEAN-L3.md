@@ -335,7 +335,7 @@ supply, so its row names piece 11 as a whole.
 | 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
-| 11 #1270 | `ScopeTypes.lean` | Part 5 covers [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
+| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
 | 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -849,9 +849,10 @@ walks for every entry in that list.
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries from `EntryCoverage` at each completed fuel.
 The existence proof uses TYPE-12 rows, the
-[selection of the call targets](#instance-finiteness-1061) and
+[selection of the call targets](#instance-finiteness-1061),
 [`RowsInDomain`](#value-types-in-their-declaration-scopes-1270) for
-operations and prelude signatures.
+operations and prelude signatures, and `DefinitionRecords` for the
+source records read by reachable definitions.
 `ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
 `InstancesFinite` supplies finite sets of reachable functions and needed
 nominals. Only the bounds on their walks require those sets.
@@ -883,8 +884,10 @@ The scope premise became visible at the application in `root_domain` on
 `UsesRows` fixes only the two heap columns. It says nothing about the
 types supplied by operations or by prelude signatures. The out-of-scope
 parameter and incomplete `Option` in #1270 refute the unrestricted type
-claim. Neither example establishes a nonterminating walk. The extra
-input reaches `RootWalksDecide` and the sufficient-fuel implications in
+claim. Neither example establishes a nonterminating walk. At a reachable
+definition, `reached_scope` identifies its declaration in the unit,
+so `DefinitionRecords` supplies the record evidence for that declaration.
+The inputs reach `RootWalksDecide` and the sufficient-fuel implications in
 `AcceptedClosureEnds` and `ActualEntryChecks` through `heap_bound` and
 `all_end`. The proof of coverage at a completed
 fuel and the proof that acceptance requires completed walks use neither
@@ -1115,7 +1118,8 @@ table; not checked statement by statement). Proved after 16, beside
 - entry independence;
 - what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
   the entry facts);
-- `ScopeTypes` for each selected declaration under `RowsInDomain`;
+- `ScopeTypes` for each selected declaration under `RowsInDomain`,
+  `CallTargetsSelected` and its own `Scope.Records`;
 - `ViewOf` with its encoder;
 - `SuccessfulRoots` given `ViewOf`.
 
@@ -1540,13 +1544,68 @@ two empty generic lists from `SourceFormat.shape`. No separate header
 premise is needed. The interface control checks the projected paths
 and shape in all records, including those supporting the program.
 
-For constants the proof recovers the file and declaration directly
-from the inventory search. Member identity follows from
-`LookupExtendsResolve` and the common type-name lookup, including
-aliases. A source call with a written expansion in a `ScopeOf`
-declaration obtains its module from `CallTargetsSelected`.
+**Selection and file identity after #1269.** The temporary
+`Fixtures/ScopeSelection.lean` at `b4bc89c7a` (proof run 49711939356)
+checked five programs against the shared statement with `RowsInDomain`
+and the merged `ModulesPass`. The merge of #1330 at `4de1bbe21`
+adds a way to derive the format, leaving these inputs unchanged.
+For each program, the fixture proved that erasing typing left the
+records unchanged. It checked paths and shape on every record, including
+the library, and `MemberScope.formatOf` carried this check to the universal
+`SourceFormat` clauses. It constructed a selector satisfying
+`SelectsByContent`, obtained a bound unit for the typed program and
+proved `unitVerdicts = none` from the empty tagged reports on all its
+modules. It used `fixture_rows` for the same parameters, tested selection
+of the bundle and proved membership of the original file and declaration
+by index. For values, `valueType_iff` and `applied_named` turn a missing
+declaration or a wrong arity into a contradiction of the first clause.
 
-`Scope.ofReports` composes the proof in `TypeProof/ScopeTypes.lean`
+* In `direct`, the path list contains `std::snapshot::make`.
+  The longest registered prefix is a child module named after the
+  function. MOD-5 resolves the callable in its parent. The parent
+  is absent and the returned `snapshot::Token` has no inventory entry.
+* In `member`, a module alias `s` selects `snapshot`, but the member
+  of `s::child::I` returns the child's `Token`. Only the parent is
+  selected. The local `I.get` control above has a checked declaration
+  and an in-scope result.
+* In `indirect`, a hand-built bundle's extra graph binds `dep` to
+  the library directory. MOD-4 resolves the alias of
+  `dep::snapshot::item`. Selection follows only paths rooted at `std`,
+  leaving the constant's `Token` outside the inventory. With a `std`
+  root the same type has a declaration.
+* In `fromChild`, a binding in the bundle takes a const argument from
+  `s::child::A`. The child's binding supplies the unresolved name
+  `absent`. The fixture derives `WrittenConst` from the application,
+  binding step and receiving `u64` parameter. Elaboration fails in the
+  child, contradicting the third clause. A literal seven in its place
+  elaborates to seven. The missing child also matters to the argument
+  proofs in #1050 when they read a binding's expansion.
+* In `twoFiles`, both files are selected. A hand-built struct and a
+  function have the spelling `supply` in different name domains. The
+  format checks the parameter tokens but does not check the struct's
+  own uppercase spelling. The call finds the function in the second
+  file. `declSource` searches by name alone and uses the first file's
+  alias for its result, yielding `Parcel` with zero arguments where
+  one is required. Renaming the struct to `Other` gives the host type
+  `std::process::ExitStatus`. The earlier proof run 49709628867
+  failed only because this control expected a program nominal.
+  `DeclId.ofRef` and `Host.decls` specify its host identity.
+
+The scope clause of `TypedViewSources` and `ScopeTypeSources` now take
+`CallTargetsSelected` and the records read by the declaration
+(`Scope.Records`). For a source call the file must contain the resolved
+declaration. A written expansion in a `ScopeOf` declaration obtains
+module selection from `CallTargetsSelected` through `Use`. Other calls
+give selection directly. A group introduction or supplying binding
+identifies the selected record it reads. For constants only module
+selection is needed because the inventory search gives the file and
+declaration. Member identity follows from `LookupExtendsResolve` and
+the common type-name lookup, including aliases. The record conditions
+ask for no typing, placement or termination result. The malformed
+examples above concern the Lean record interface. They establish no
+failure of the source parser or divergence of a walk.
+
+`scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
 `LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
 `InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.

@@ -2272,3 +2272,18 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
 
 end Scope
 end Kernel.L3
+
+namespace Kernel
+
+/-- Piece 11.5. Concurrent pieces supply their statements. No type or
+placement conclusion is required of the source records. -/
+theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
+    (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
+    (consts : ConstArgumentSources) (inventory : InventorySources)
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
+  intro pr l3 sel p u passed rows targets
+  exact fun _ hm _ _ hd records =>
+    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
+      passed rows targets hm hd records
+
+end Kernel

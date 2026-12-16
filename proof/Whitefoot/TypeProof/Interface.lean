@@ -31,8 +31,9 @@ for both conclusions. EntryCoverage reads the rows checked by L13 with
 entryChecks visit, including the nominal visits that produced no errors.
 The full instance representation is shared across entries. None of these
 premises assumes that an entry check succeeds. Every fuel at which the
-walks ended gives the same results. With selected call targets and
-well-typed external interfaces, some fuel ends the walks. -/
+walks ended gives the same results. With selected call targets,
+well-typed external interfaces and the source records read by reachable
+definitions, some fuel ends the walks. -/
 def ActualEntryChecks : Prop :=
   ∃ enc, L3.EncodingFaithful enc ∧ ∃ visit : L3.NominalVisits,
     ∀ base l3 sel supplied p u,
@@ -41,6 +42,7 @@ def ActualEntryChecks : Prop :=
       let typed := p.typed pr l3
       Inventory.ofProgram pr l3 p = inv ∧
       (L3.ModulesPass pr l3 sel p u → L3.CallTargetsSelected pr l3 p → L3.RowsInDomain pr l3 →
+        L3.DefinitionRecords pr l3 p →
         ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
           Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) typed e = true) ∧
       ∀ fuel,

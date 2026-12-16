@@ -255,6 +255,12 @@ structure Records (sc : NameScope) : Prop where
 
 end Scope
 
+/-- A walk reads the definition of each reachable instance. Its
+published signature may be in a different file. -/
+def DefinitionRecords (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
+  ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
+    ∀ sc, Defined pr l3 p i.fn sc → ScopeOf pr l3 p i.fn sc → Scope.Records sc
+
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
   let ctx := boundsOf sc sc.d
@@ -377,13 +383,15 @@ def ModuleVerdictSources : Prop :=
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
 
-/-- #1270. Given the external rows, module acceptance gives each
-declaration's value types, placement questions and written const
-arguments within its scope (`ScopeTypes`). -/
+/-- #1270. Given the external rows and the sources actually read, module
+acceptance gives each declaration's value types, placement questions
+and written const arguments within its scope (`ScopeTypes`). -/
 def ScopeTypeSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.RowsInDomain pr l3 →
+    L3.CallTargetsSelected pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.Scope.Records (NameScope.of pr l3 p m f d) →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
 
 /-- #1271. One faithful instance encoder relates the typed view of every
@@ -409,7 +417,9 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    (L3.RowsInDomain pr l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    (L3.RowsInDomain pr l3 → L3.CallTargetsSelected pr l3 p →
+      ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      L3.Scope.Records (NameScope.of pr l3 p m f d) →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
