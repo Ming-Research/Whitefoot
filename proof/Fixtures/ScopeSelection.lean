@@ -87,7 +87,7 @@ private def invalid (inv : Inventory) (id : DeclId) (ts : List Ty) : Bool :=
   | some decl => decide (ts.length ≠ decl.tparams.length)
 
 private def missing (p : Program) (d : DeclView) : Bool :=
-  admitted p && (values p d).any fun
+  (values p d).any fun
     | .named id ts _ => invalid (Inventory.ofProgram fixtureParams l3Fixture p) id ts
     | _ => false
 
@@ -109,22 +109,30 @@ private def bundle (n : String) (r : RecordView) (extra : List (FileId × Record
     records := [(constructedFile, r), (processFile, processInterface)] ++ extra
     main := .bundle [constructedFile] }
 
-private def direct : Program :=
-  bundle "make"
+private def directWith (childName : String) : Program :=
+  bundle childName
     { items := caseAliases (cat 0 1) (cat 1 2) ++ [.decl callMain]
       uses := [useAt constructedFile (.path .callable (stdP ["snapshot", "make"])) 800 820] }
     [(snapFile, { items := [token snapFile,
       .decl { kind := .func, name := "make", doc := true, isPublic := true, site := ⟨snapFile, 12, 40⟩,
               header := { results := [{ name := "result", ty := tyN "Token" }], row := [.lit "pure"] } }] })]
 
+private def direct := directWith "make"
+
 example : direct.untyped.records = direct.records := rfl
 example : (constructedFile, callMain) ∈ moduleDecls direct bundleModule :=
   List.mem_iff_getElem?.mpr ⟨0, rfl⟩
 #guard MemberScope.sourceRecords direct
 #guard direct.unitModules.contains snap && !direct.unitModules.contains (child "make")
-#guard admitted direct
+-- Selection now checks the parent and exposes the MOD-3 collision there.
+#guard !clean direct
+#guard mod3 (direct.typed fixtureParams l3Fixture) snap ==
+  [rej "MOD-3" ⟨snapFile, 12, 40⟩ ["pkg::snapshot::make"]]
 #guard (values direct callMain).contains (.named (.program snap "Token") [] [])
 #guard !missing direct callMain
+#guard admitted (directWith "child")
+#guard (values (directWith "child") callMain).contains (.named (.program snap "Token") [] [])
+#guard !missing (directWith "child") callMain
 
 -- The alias names the parent. A qualified interface path through that
 -- alias can name a public interface in a child not listed by the parent.
@@ -214,6 +222,8 @@ example : (constructedFile, reader) ∈ moduleDecls indirect bundleModule :=
 #guard MemberScope.sourceRecords indirect
 #guard !indirect.unitModules.contains library
 #guard !clean indirect
+#guard (mod4 fixtureParams indirect bundleModule).any fun r =>
+  r.rule == "MOD-4" && r.site == cat 3 5
 #guard !(values indirect reader).contains (.named (.program library "Token") [] [])
 #guard admitted (imported .std) && (imported .std).unitModules.contains library
 #guard (values (imported .std) reader).contains (.named (.program library "Token") [] [])
