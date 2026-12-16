@@ -5,12 +5,10 @@ import Whitefoot.TypeProof.FullArguments
 /-!
 # Tests of chapter 6's model against the draft specification
 
-Each program below is built in the record view and judged by `runProbe`,
-part L13's check with chapter 6's judgments. Each `#guard` states the
-verdict that a sentence of `spec/next/kernel-spec.md` gives the program, and
-the comment above it cites that sentence by its rule and line. None of these
-verdicts comes from the model's own output: a guard that fails shows a
-difference between the model and the sentence it cites.
+The program probes use the record view and `runProbe`, part L13's check
+with chapter 6's judgments. Their expected verdicts come from the rules
+of `spec/next/kernel-spec.md`. The argument laws also exercise individual
+readers on hand-built records in the domain of the Lean statements.
 -/
 
 namespace Kernel.Modules.Fixtures.Chapter6Testing
