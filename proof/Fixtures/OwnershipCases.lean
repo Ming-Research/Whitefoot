@@ -18,8 +18,8 @@ puts one conclusion of a statement to the machine.
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
 (`Runs.lean`); the `#guard`s here check that the model gives each case the
-verdict its record states, and that the lowered code of each runs as the
-record says.
+verdict its record states, that the header summaries of each case's bodies
+settle, and that the lowered code of each runs as the record says.
 -/
 
 namespace OwnFixture
@@ -283,7 +283,7 @@ def pagedRangeBound : Case where
   low := { prog := [
     { nodes := [nd [retStatus 0] []] },
     { params := [("p", "Paged<u64>", .ref), ("lo", "u64", .own), ("hi", "u64", .own)],
-      locals := [("run", "Paged<u64>", .ref), ("n", "u64", .own)],
+      locals := [("run", "Run<u64>", .ref), ("n", "u64", .own)],
       syms := [(100, "lo"), (101, "hi")],
       nodes := [
         nd [.formRange "run" (via "p") 100 101] [1],
@@ -610,7 +610,7 @@ def ringRelease (shared : Bool) : Case where
   modelRule := none
   low := { prog := [{
     locals := [("x1", "Shared", .own), ("x2", "Shared", .own), ("slots", "RingSlots", .own),
-      ("r", "Ring<Shared>", .own), ("holder", "Shared", .own)],
+      ("r", "Ring<Shared>", .own), ("holder", "Shared<Ring<Shared>>", .own)],
     nodes := [
       nd [.share "x1" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "x2" (.leaf (lit (u 0))) "u64"] [2],
@@ -1120,22 +1120,41 @@ def disagreeing : List String :=
 
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
 
+/-- The functions of a program whose header summaries do not settle within
+`summaryFuel`, read against the cells `tc`: bodies `HeaderSummaryConverges`
+would not hold of. -/
+def unsettledIn (tc : TypeCells T) (L : Lowered) : List Nat :=
+  (List.range L.prog.length).filter fun f =>
+    match L.prog[f]? with
+    | some b => !(analyzeBody tc (L.pr f) b).converged
+    | none => false
+
+/-- The cases, accepted and rejected, with a body whose header summaries do
+not settle; a case's verdict reads its rejections alone. -/
+def unsettled : List String :=
+  labeled.filterMap fun (n, c) =>
+    let fs := unsettledIn cells c.low
+    if fs.isEmpty then none else some s!"{n}: functions {fs}"
+
+#eval expectNone "cases with a body whose header summaries do not settle" unsettled
+
 #eval expectNone "cases whose nodes are not formed" unformed
 
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
-judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: calls typed as their
-callees' signatures say (`callsTyped`), self-tail calls that pass no storage
+judgment, the nodes' form and the consumed arguments' apartness.
+These checks cover events and the steps of
+their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
-parameter's (`refArgsApart`), no name the machine gives a binding declared or
-named (`namesFormed`), no descriptor word written by an assignment, an
-update, an exchange or a call (`measuresKept`), and the named constants held
+parameter's (`refArgsApart`), distinct call bindings and no machine name
+declared or named (`namesFormed`), no descriptor word written by an assignment, an
+update or an exchange, nor bound to a reference variable or passed as a reference
+argument (`measuresKept`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
-def dischargedPremises (L : Lowered) : List (String × Bool) :=
+def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
@@ -1146,14 +1165,13 @@ def dischargedPremises (L : Lowered) : List (String × Bool) :=
 def premisesMissed (L : Lowered) : List String :=
   (dischargedPremises L).filterMap fun (p, ok) => if ok then none else some p
 
-/-- The accepted cases that miss a premise part L6 discharges, with the
-premises they miss (`premisesMissed`). -/
+/-- The accepted cases and the premises they miss (`premisesMissed`). -/
 def untyped : List String :=
   labeled.filterMap fun (n, c) =>
     let missed := premisesMissed c.low
     if c.kind == "accept" && !missed.isEmpty then some s!"{n}: {missed}" else none
 
-#eval expectNone "accepted cases that miss a premise part L6 discharges" untyped
+#eval expectNone "accepted cases that miss a realization or run premise" untyped
 
 /-! ## Runs of the accepted cases
 
@@ -1244,7 +1262,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
       f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act [] [] a
+        (stackRootTy c.low.prog (fun p => some p) st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1272,7 +1290,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 
@@ -1296,6 +1314,28 @@ caller's `object`, the target of `other`, which its row reaches, rewritten to
 a `u64`, which `Pair` does not take, it does not. -/
 #guard agreesAt disjointFields (1, 0) fun _ s => s
 #guard !agreesAt disjointFields (1, 0) fun _ s => s.setRoot (.binding ([], 0) "object") (some (.owned (u 1)))
+
+/-- At the first step of `c`'s run at `pt`, whether the root frame's store,
+with `edit` applied to it, holds what `frameAgrees` reads of its references
+(`heldWellFormed`). -/
+def heldAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m with
+  | some (_, f) => f.point == pt && heldWellFormed (edit f.act m.store) f.act
+  | none => false
+
+/- At the callee's entry in `disjointFields`, the targets its parameters were
+passed lie outside its activation; with the entry of `other` rewritten to the
+callee's own binding `frame`, they do not. In `arrayView`, the range `view`
+holds two distinct slots of `values`; rewritten to hold slot 0 twice, it does
+not. -/
+#guard heldAt disjointFields (1, 0) fun _ s => s
+#guard !heldAt disjointFields (1, 0) fun act s =>
+  s.setRoot (.binding act (entryName "other")) (some (.ref (Place.binding act "frame")))
+#guard heldAt arrayView (0, 3) fun _ s => s
+#guard !heldAt arrayView (0, 3) fun act s =>
+  let v := Place.binding act "values"
+  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

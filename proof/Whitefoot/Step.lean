@@ -32,6 +32,10 @@ structure Cell where
   cell : Place
   family : Family
 
+/-- A host function's identity: its qualified name in its host module
+[HOST-3]. -/
+abbrev HostFn := String
+
 -- spec SHARE-2 fbd7ae6ad7287e61
 /-- A guard's test at an atomic statement's point: reads of places, then a
 `Bool`. It has no write, claim or consumption, so a guard writes nothing
@@ -59,12 +63,20 @@ inductive Control (P : Type) where
   /-- Go on at a point of the same activation. -/
   | goto (next : P)
   /-- A call: a new activation of the callee starts at `entry`, in the
-  caller's strand, its parameters bound to `args`; its result is written to
-  `dest`, and the caller goes on at `resume`. -/
-  | call (entry : P) (args : List (String × Held)) (dest : Option Place) (resume : P)
-  /-- Return from the activation with its result, a value: a reference never
+  caller's strand, its parameters bound to `args`; its results are written to
+  `dests`, result ordinal `i` to the `i`-th, and the caller goes on at
+  `resume` [FN-1]. -/
+  | call (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P)
+  /-- Return from the activation with its results, one for each declared
+  result, handed back together [FN-1], each a value: a reference never
   escapes the function that formed or received it [REF-3]. -/
-  | ret (result : Option Owned)
+  | ret (results : List Owned)
+  /-- A guaranteed self-tail transfer [FN-10]: the actual values `args` are
+  captured, the activation's remaining releases `rel` run in their order,
+  each with the derived walk of its place's type [STOR-3], then the
+  parameters receive the captured values all together and execution restarts
+  at `entry`, the activation being replaced and not kept. -/
+  | tail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId)))
   /-- Start a context executing the call at `entry` [WAIT-3]; `dest` is the
   binding of a binding statement, which holds the call's result from the
   join on, and `none` for a whole statement. -/
@@ -104,18 +116,22 @@ inductive Control (P : Type) where
   | atomicBegin (target : ObjId) (header : Atomic) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)
-  /-- Start a waiting host call whose outcome goes to `dest` [HOST-2]. -/
-  | host (dest : Place) (next : P)
-  /-- A host call that does not wait: one step, one host effect, its outcome
-  written to `dest` [HOST-2]. Its accesses are those of the row that ends
-  with it. -/
-  | hostNow (dest : Place) (next : P)
+  /-- A host call of `fn` with the argument values `args` [HOST-2, HOST-3]:
+  its outcome goes to `dest`, and what the host writes through the arguments
+  goes to `writes`, the places its substituted row writes. A call that `waits`
+  becomes outstanding until the host produces its outcome; one that does not
+  completes in its own step, one host effect whose accesses are those of the
+  row that ends with it. -/
+  | host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
+      (next : P)
   /-- Write to `dest` a value a row or a declaration of appendix A or B states
   to be an input of the execution [EXEC-7]. -/
   | input (dest : Place) (next : P)
-  /-- A context's end event, or the host's termination, ending the execution
-  with a status [EXEC-8]. -/
-  | endExecution (status : Held)
+  /-- A waiting host call of `fn` with the argument values `args` whose
+  permitted histories end with its context's end event: the call starts, and
+  the context ends the execution with a status [EXEC-8, HOST-2]. The host's
+  termination is a step of the host's (`terminateStep`), not of a row. -/
+  | endExecution (fn : HostFn) (args : List Owned) (status : Held)
 
 -- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-5 37d029fb801eee2f
@@ -130,17 +146,28 @@ the value a row computes is that row's result value, a function of what it
 read. -/
 inductive Row (P : Type) where
   | read (p : Place) (k : Held → Row P)
-  | consume (p : Place) (k : Held → Row P)
+  /-- Only the first argument taken by an in-place update is marked [OP-12]. -/
+  | consume (p : Place) (k : Held → Row P) (updateTarget : optParam Bool false)
   | write (p : Place) (v : Held) (next : Row P)
   | claim (p : Place) (update : Held → Option Held) (k : Held → Row P)
   | outside (why : String)
   | finish (c : Control P)
 
-/-- A program's code: its entry point, and the row at each point for an
-activation. The row does not see the store. -/
+/-- A program's code: its entry point, the row at each point for an
+activation, and the value of each named constant, which the store holds from
+the start (`Machine.start`). The row does not see the store. A const item is
+an immutable, program-lifetime, read-only static value that no release frees,
+and no type whose Placement cell excludes a const item, a handle's type among
+them, is a const's type [CONST-2], so a constant's value does no work when
+released: it holds no handle and owns no allocation (`consts_static`). No two
+visible consts share a spelling [TYPE-6], so each name is given once
+(`consts_names`). A code with no constant gives none. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
+  consts : C → List (String × Owned) := fun _ => []
+  consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
+  consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
 
 -- spec EXEC-5 c0d4d0b2f34d338c
 /-- Whether an access is defined in a store: its place exists, holds a value
@@ -153,22 +180,24 @@ def Access.defined (a : Access) (s : Store) (holding : List ObjId) : Bool :=
 /-- What a row's execution records, in order: each access it makes, and,
 after a write that puts a reference into a whole root, the places that
 reference selects [REF-1] and a range's base, which the trace keeps so that a
-reference's validity is read from it [REF-2]. -/
+reference's validity is read from it [REF-2]. For realization the row
+keeps the value taken by a marked consumption [OP-12] or the value a
+claim wrote, if any [SHARE-3]. The trace keeps the access alone. -/
 inductive RowEvent where
-  | access (a : Access)
+  | access (a : Access) (value : Option Held)
   | refBind (r : Root) (targets : List Place) (base : Option Place)
 
 /-- The record of a write of `v` to place `p`: the access, then the places a
 reference written to a whole root selects, with a range's base. -/
 def RowEvent.ofWrite (a : Access) (p : Place) (v : Held) : List RowEvent :=
   match p.path, v.targets with
-  | [], some ts => [.access a, .refBind p.root ts v.base]
-  | _, _ => [.access a]
+  | [], some ts => [.access a none, .refBind p.root ts v.base]
+  | _, _ => [.access a none]
 
 /-- The accesses among a row's records. -/
 def RowEvent.accesses (es : List RowEvent) : List Access :=
   es.filterMap fun
-    | .access a => some a
+    | .access a _ => some a
     | .refBind _ _ _ => none
 
 /-- What executing a row gives: the new store, what the step made in order,
@@ -192,6 +221,11 @@ whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
   if r.readOnly then [] else r.holding
 
+/-- Why a write is not defined: its place does not exist or does not admit
+it. A row's write and a lifecycle step's write (`lifecycleWrite`) give this
+one reason. -/
+def whyWriteUndefined : String := "a write of a place that does not exist or does not admit it"
+
 -- spec EXEC-2 e6ba3ed17929c4ce
 /-- Execute a row from a store, for a strand whose step reaches `r`. The
 admitted accesses are checked here, for the steps of rows only; the creation
@@ -202,27 +236,28 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
   | .read p k, s, acc =>
     let a : Access := { kind := .read, place := p.redirectBy r.redirect }
     match a.defined s r.holding, s.get? a.place with
-    | true, some h => execRow r (k h) s (acc ++ [.access a])
+    | true, some h => execRow r (k h) s (acc ++ [.access a none])
     | _, _ => .stuck "a read of a place that does not exist, holds no value or does not admit it"
-  | .consume p k, s, acc =>
-    let a : Access := { kind := .consume, place := p.redirectBy r.redirect }
+  | .consume p k updateTarget, s, acc =>
+    let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget }
     match a.defined s r.writeHolding, s.get? a.place, s.put a.place none with
-    | true, some h, some s' => execRow r (k h) s' (acc ++ [.access a])
+    | true, some h, some s' =>
+      execRow r (k h) s' (acc ++ [.access a (if updateTarget then some h else none)])
     | _, _, _ => .stuck "a consumption of a place that does not exist, holds no value or does not admit it"
   | .write p v next, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect }
     match a.defined s r.writeHolding, s.put a.place (some v) with
     | true, some s' => execRow r next s' (acc ++ RowEvent.ofWrite a a.place v)
-    | _, _ => .stuck "a write of a place that does not exist or does not admit it"
+    | _, _ => .stuck whyWriteUndefined
   | .claim p update k, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
     match a.defined s r.writeHolding, s.get? a.place with
     | true, some old =>
       match update old with
-      | none => execRow r (k old) s (acc ++ [.access a])
+      | none => execRow r (k old) s (acc ++ [.access a none])
       | some new =>
         match s.put a.place (some new) with
-        | some s' => execRow r (k old) s' (acc ++ [.access a])
+        | some s' => execRow r (k old) s' (acc ++ [.access a (some new)])
         | none => .stuck "a claim of a place that names no part"
     | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why

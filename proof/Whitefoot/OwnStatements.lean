@@ -80,61 +80,117 @@ reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
 
-/-- The subscript cells are lawful: a cell that says distinct offsets select
-distinct slots (`injective`) does so below a window's length whenever the
-length is at most the capacity, the form of part L3's `SlotMapInjective`. -/
-def LawfulSubscripts {Ty : Type} (tc : TypeCells Ty) : Prop :=
-  ∀ t, (tc.subscript t).injective = true → ∀ h c n, n ≤ c →
-    ∀ i k, i < n → k < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c k → i = k
+/-- Whether a binding's name is that of the binding holding the target a
+reference parameter was passed on entry (`entryName`). -/
+def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
+
+/-- Whether a place lies outside activation `act`: its root is no binding of
+`act`. -/
+def outsideAct (act : ActId) (q : Place) : Bool :=
+  match q.root with
+  | .binding a _ => a != act
+  | _ => true
+
+/-- Whether a root's entry is no binding of activation `act` that holds a
+reference passed to an activation, the target a reference parameter was
+passed on entry or what an argument temporary passes the next one, or holds
+targets, and a range's base, outside `act`. -/
+def passedOutside (act : ActId) : Root × Held → Bool
+  | (.binding a n, h) =>
+    a != act || !(isEntryName n || isArgName n) ||
+      ((h.targets.getD []).all (outsideAct act) &&
+        (match h.base with
+         | some b => outsideAct act b
+         | none => true))
+  | _ => true
+
+/-- Whether each binding of activation `act` that holds a reference passed to
+an activation holds targets, and a range's base, outside `act`: the binding
+that keeps the target a reference parameter was passed on entry, since a
+caller passes places of its own storage, a constant's or an object's state,
+never a binding of the activation it begins [REF-1]; and an argument
+temporary of a self-tail call, whose reference the transfer makes that
+target at the function's entry, after its releases have ended the storage
+the activation owned [FN-10]. A range's base is read by the trace
+(`rangePathEnds`) even where the range has no element. -/
+def passedRefsOutside (store : Store) (act : ActId) : Bool :=
+  store.roots.all (passedOutside act)
+
+/-- Whether places are pairwise distinct. -/
+def distinctPlaces : List Place → Bool
+  | [] => true
+  | e :: es => !es.contains e && distinctPlaces es
+
+/-- Whether a root's entry holds no range reference, or one whose elements
+are distinct slots of its base. -/
+def rangeHeldOk : Root × Held → Bool
+  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
+  | _ => true
+
+/-- A captured selection has the same distinct slots as a stored range. -/
+def Sel.wellFormed : Sel → Bool
+  | .one _ => true
+  | .elems b es => rangeHeldOk (b.root, .range b es)
+
+/-- Whether every range reference the store holds holds distinct slots of its
+base: each element is a slot under the base's slots part, as a range, a page,
+a segment and `all` select them [REF-4], and no two are one slot. -/
+def rangesWellFormed (store : Store) : Bool :=
+  store.roots.all rangeHeldOk
+
+/-- What the references a store holds give the overlap judgment of a frame of
+activation `act`, which no judgment at a node states: the targets its
+reference parameters were passed on entry lie outside it, so that `rootsApart`
+separates them from its own bindings, and so do those its argument
+temporaries pass the next activation, and the bases of both where they are
+ranges (`passedRefsOutside`); and every range reference holds distinct slots
+of its base, so that two offsets proved distinct select different elements
+(`rangesWellFormed`). -/
+def heldWellFormed (store : Store) (act : ActId) : Bool :=
+  passedRefsOutside store act && rangesWellFormed store
 
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether the value at the one place a store's selection of `p` gives has
-[WIN-1]'s shape of storage type `t` (`windowShaped`); a selection of elements
-steps relative to its range, whose base the earlier step judged. -/
-def shapedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (t : Ty) (p : RPlace Ty) :
-    Bool :=
-  match concretize tc val st act p with
-  | some (.one q) =>
-    (match st.get? q with
-     | some (.owned v) => windowShaped tc t v
-     | _ => false)
-  | _ => true
+/-- Whether, in a store and under the values of the captured symbols, every
+subscript of a place is below its base's `len` and every range step's end at
+most it, including the index bound on a segment: `boundedIn` with the questions'
+meaning in the store (`Query.holds`), the bounds as they hold there rather
+than as the state proves them. -/
+def boundsHold (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
+  boundedIn (fun q => q.holds tc val st act) p
 
-/-- Whether the storage each step that selects slots of a place steps from
-has [WIN-1]'s shape in a store (`shapedAt`), so that its `len` is at most
-its capacity. -/
-def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t) =>
-      shapedAt tc val st act t (p.take n)
-    | _ => true
 
 end
 
 /-- OWN-7, line 1: in a realized run, where the judgment at a frame's node
 says two resolved places are disjoint, no machine place the one selects
-overlaps one the other selects: for places whose subscripts and ranges the
-state bounds by their bases' `len` (`boundedIn`), through storage of
-[WIN-1]'s shape (`shapedAlong`), under lawful subscript cells. A subscript
-past `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
+overlaps one the other selects: for places whose subscripts and ranges are
+within their bases' `len` in the machine's store, under the run's values of
+their captured symbols (`boundsHold`), with each step meeting the shape
+conditions at the selection it steps from (`shapedAlong`, `Sel.stepShaped`):
+a slot selected by length under a descriptor whose `len` is at most its `cap`,
+other slots possibly vacant, a range's ends in order, a positive page size,
+and a segment's extent ordered within the element total; in a store whose references the frame
+agrees with (`heldWellFormed`, a conjunct of the frame invariant); the cells
+are lawful (`LawfulCells`, which `RealizesProgram` holds). A subscript past
+`len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
 offset below it selects. -/
 def OverlapSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j → LawfulSubscripts R.tc →
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
-      boundedIn (R.pr fn j) p = true → boundedIn (R.pr fn j) q = true →
+      boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
 the same machine places; where it says equal or disjoint, every pair of them
-is equal or does not overlap, which the exchange reads [OP-11]. -/
+is equal or does not overlap, which the exchange reads [OP-11], in a store
+whose references the frame agrees with (`heldWellFormed`). -/
 def SameOrDisjointSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
@@ -177,22 +233,6 @@ def variantsProved (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
     | some (.payload v _) => pr (.variant (p.take n) v)
     | _ => true
 
-/-- Whether each step of a place that selects by a window's descriptor (a
-subscript, range, page, part or segment step) names the type the body gives
-the place it steps from (`Body.placeTy`), but below a step that selects a
-range's elements, where the step selects among them by offset alone
-[TYPE-8]. -/
-def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  (List.range p.steps.length).all fun n =>
-    let belowElems : Bool :=
-      match (p.take n).steps.getLast? with
-      | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
-      | _ => false
-    match p.steps[n]? with
-    | some (.index t _) | some (.range t _ _) | some (.page t _) | some (.part t _) | some (.segAll t)
-    | some (.segment t _) => belowElems || b.placeTy tc (p.take n) == some t
-    | _ => true
-
 end
 
 /-- WIN-1, line 3: in a realized run, every place that the run-time
@@ -220,14 +260,114 @@ def ConsumedNotReused : Prop :=
     ∀ (a : AState Ty) (x : String), R.stateAt fn j = some a → x ∈ a.live →
       m.store.holds (Place.binding f.act x) = true
 
+/-! ## Inputs the construct table supplies for the releases on one edge -/
+
+section
+variable {Ty : Type}
+
+/-- An exit enumerates each binding once, and a consuming selection or
+destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
+transfer writes arguments only [FN-10]. A projected move leaves its root
+for cleanup [WIN-3], so the same event and the rest of this row cannot
+reinitialize it. A subsequent row may do so. -/
+def releaseEventsFormed : List (Ev Ty) → Bool
+  | [] => true
+  | e :: es =>
+    (match e with
+     | .scopeExit scopes => decide scopes.flatten.Nodup
+     | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
+     | .call _ _ _ dest true => dest.isNone
+     | _ => true) &&
+    (e.operands.all fun
+      | .use ⟨.binding x, _ :: _⟩ .move => !((e :: es).flatMap Ev.valueWrites).contains x
+      | _ => true) &&
+    releaseEventsFormed es
+
+def releaseInputsFormed (prog : Program Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => releaseEventsFormed node.evs
+
+/-- Match the concrete indices to the written field steps down the
+actual value. Two variants can have identical payload types. -/
+def movePathMatches (tc : TypeCells Ty) : Ty → Owned → List (StepR Ty) → Path → Bool
+  | _, _, [], [] => true
+  | t, v, s :: ss, i :: is =>
+    let selected := match s, v with
+      | .field j, _ => i == j
+      | .payload k j, .agg _ tag _ => i == j && k == tag
+      | _, _ => false
+    selected && fieldStepTyped tc t s &&
+      match stepTy tc t s, v.at? [i] with
+      | some u, some w => movePathMatches tc u w ss is
+      | _, _ => false
+  | _, _, _, _ => false
+
+/-- The original owner fits immediately before the field move. Nothing
+later in the row can change its remaining parts, including through a
+reference whose static location is only a cover. -/
+def projectedMoveFits (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (store : Store)
+    (p : RPlace Ty) (q : Place) (later : List Access) : Bool :=
+  match p.root with
+  | .binding x =>
+    match b.decl? x, store.root? (.binding act x) with
+    | some (t, .own), some (.owned v) =>
+      q.root == .binding act x && fitsTy tc t v && movePathMatches tc t v p.steps q.path &&
+        later.all fun a => !a.writes || a.place.root != q.root
+    | _, _ => false
+  | _ => false
+
+/-- Consumptions in operand order on a row ending in cleanup. An end
+take consumes a slot rather than a written operand. -/
+def Ev.edgeTakes (e : Ev Ty) : List (Option (RPlace Ty)) :=
+  match e with
+  | .pop .. => [none]
+  | _ => e.operands.filterMap fun
+    | .use p .move => some (some p)
+    | _ => none
+
+/-- At each projected move, use the corresponding consumption in the
+ordered accesses of the successful row [EXEC-5]. Whole moves already
+match their binding by `accessesMatch`. An end take must consume below
+the root even if the static location is a cover. -/
+def edgeMovesFit {P : Type} (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (reach : StrandReach)
+    (row : Row P) (point : P) (initial : Store) (es : List (Ev Ty)) (acc : List Access) : Bool :=
+  let takes := es.flatMap Ev.edgeTakes
+  let consumed := acc.zipIdx.filter fun a => a.1.kind == .consume
+  takes.length == consumed.length && (takes.zip consumed).all fun
+    | (none, a, _) => !a.place.path.isEmpty
+    | (some p, a, k) =>
+      match p.root, p.steps with
+      | .binding _, _ :: _ =>
+        match execRow reach (Row.beforeAccess point k row) initial [] with
+        | .ok before _ _ => projectedMoveFits tc b act before p a.place (acc.drop (k + 1))
+        | .stuck _ => false
+      | _, _ => true
+
+end
+
+/-- The extra facts about construction and execution needed for STOR-3
+on an edge. A control that ends its own step other than a scope exit has
+no releases by `nodeFormed`. These facts read no release list. -/
+def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  releaseInputsFormed R.prog = true ∧
+  ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
+    (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
+    ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+      edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
+        node.evs (RowEvent.accesses evs) = true
+
+/-- A property of the store and releases immediately after a scope-exit
+row, before the pending releases. Part L2 supplies `EdgeInputs`. -/
+def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
+    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
+
 /-- STOR-3, line 1: the releases a scope exit carries are of distinct places,
 each holding a value at that step, so each runs once on its edge. -/
 def ReleaseFixedPerEdge : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
-      (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
+  OnReleaseEdge fun store rel => (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
 
 /-- The handles of object `o` a trace gives: its creation's, each share's and
 each atomic statement's, which counts as one until it completes. -/
@@ -249,10 +389,12 @@ often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
 
 /-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's arguments, a return's value and a creation's value. -/
+row are or hold: a call's and a starting call's arguments, a return's values
+and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .ret r => (r.map Owned.handles).getD []
+  | .start _ args _ _ => args.flatMap fun a => a.2.handleList
+  | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
 
@@ -366,11 +508,34 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
 
+/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
+status. Host termination leaves the outstanding handles in place. -/
+def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+
+/-- Clauses 4 and 5 concern the store left by the row, even when its control
+cannot take the next step in the input order. -/
+def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
+        ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+          v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
+      (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+        v.releaseWork = false)
+
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
 
-- No handle is ended twice, and when the execution has ended, its status
-  holding no handle, every handle of every object has been ended exactly once.
+- No handle is ended twice, and when the execution has ended by the root
+  context's return, its status holding no handle, every handle of every
+  object has been ended exactly once. An execution the host terminates ends
+  with its handles as they are [HOST-2], so the clause speaks only of a trace
+  with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
+  reads the clause with the same condition.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.
@@ -393,18 +558,11 @@ def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    (m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-      ∀ o, handlesEnded m.trace o = handlesGiven m.trace o) ∧
+    AllHandlesEnded m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧
-    (∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-        (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
-          ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
-            v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
-        (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
-          v.releaseWork = false))
+    R.OwnersReleasedAtRows m
 
 /-- STOR-3, lines 6 and 7: in a realized run each release a scope exit
 carries walks the value by the derived walk of the type of the place the
@@ -424,13 +582,20 @@ def ReleaseWalkOrder : Prop :=
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
 
 /-- PROV-6, line 4: no release an accepted program derives, on an edge or for
-a displaced, covered or left-behind value, is of a type that lacks drop. -/
+a displaced, covered or left-behind value, is of a type that lacks drop. The
+one other release a node owes is of the remaining node of an owner that a
+consumption out of a field consumes whole [WIN-3], which `siblingReleases`
+lists last: the consumption the program wrote ends that owner, whatever its
+type, and [PROV-7] judges the parts it leaves. -/
 def NodropNeverReleased : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
-      ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1, tc.drop lt.2 = true
+      ∀ lt ∈ (nodeReleases (ctxAt tc (pr fn) b j) a node.evs).1,
+        tc.drop lt.2 = true ∨
+          ∃ e ∈ node.evs, ∃ p, Leaf.use p .move ∈ e.operands ∧
+            (siblingReleases (ctxAt tc (pr fn) b j) p).getLast? = some lt
 
 /-- STOR-3, line 9: over a finite description of types closed under owned
 parts, the traversal of the derived release reads each type once and reads
@@ -489,9 +654,21 @@ def NoReferenceInValues : Prop :=
       ∀ (r : Root) (ts : List Place) (base : Option Place), RowEvent.refBind r ts base ∈ evs →
         ∃ x, r = .binding f.act x
 
+/-- Resolve the base and read its length in the same store, just before
+the final page formation [REF-4]. -/
+def pageBaseLen {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (input : AState Ty) (evs : List (Ev Ty)) (base : RPlace Ty) :
+    Option (Place × Nat) := do
+  let pre := capturesThrough c val act before input evs.dropLast
+  let s ← before pre.accesses
+  let .one q ← resolveFormation c val s act pre.refs base | none
+  let n ← wordAt s q Layout.len
+  return (q, n)
+
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
-captured extent `[k * B, min((k + 1) * B, len))`. -/
+captured extent `[k * B, min((k + 1) * B, len))`. The page's base is the
+one selected after the preceding bindings and descriptor writes of the node. -/
 def RangeLenIsDifference : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
@@ -501,7 +678,9 @@ def RangeLenIsDifference : Prop :=
         ∃ q es, store.root? (.binding f.act r) = some (.range q es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
         ∃ q es n, store.root? (.binding f.act r) = some (.range q es) ∧
-          lenOf R.tc (R.val m f) m.store f.act base = some n ∧
+          ((R.stateAt fn j).bind fun input =>
+            pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds
@@ -514,7 +693,7 @@ def StaticValidityIsRefValid : Prop :=
       refValid m.trace (.binding f.act r) = true
 
 /-- REF-1, line 6: in a realized run, the run-time resolution of a place the
-first event of a node writes (`resolvePlace`) selects only machine places one
+first event of a node names (`resolvePlace`) selects only machine places one
 of its static locations selects. -/
 def ResolveAgreesWithConcretize : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
@@ -531,8 +710,12 @@ included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
 place the call only reads is read-only for that duration. The call's written
 paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges). Its
-proof takes the frame invariant (`FramesAgree`) as a premise, as the
+(`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
+judgment once #762 reads chapter 7's and chapter 9's views from one program).
+The caller resumes at a successor or along a backedge. Since several
+call sites can resume there, the proof must fix the site that made the
+call before choosing a witness for each write. It takes the frame
+invariant (`FramesAgree`) as a premise, as the
 statements of `OwnProofs/Consequences.lean` do: a parameter's entry binding
 that selects nothing covers no write. -/
 def CallAliasing : Prop :=
@@ -542,17 +725,18 @@ def CallAliasing : Prop :=
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
         ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
-          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧ k ∈ node'.succ ∧
+          R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧
+          (k ∈ node'.succ ∨ node'.back = some k) ∧
           node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
           ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
 storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The program's rows cover what each body
-reaches through its reference parameters (`rowsCover`, a premise of
-`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). Its proof takes the
-frame invariant (`FramesAgree`) as a premise, as `CallAliasing`'s does, and
-follows from `WritesUnderRow`, which takes the running frame's agreement. -/
+function's effect row names there. The `rowsCover` premise of
+`RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
+Deriving it from the resolved accesses that part L6 judges requires #762
+to read chapter 7's and chapter 9's views from one program. The same
+selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →

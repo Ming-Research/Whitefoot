@@ -492,13 +492,83 @@ def allSets : List (List Nat) := [List.range nLa, List.range nLa]
   charsText (canonicalFloat .f64 ({ neg := false, m := 0, q := 0 } : FloatBits)) == "0.0" &&
   denotes "0.0_f64" == some ("f64", false, none)
 
+/-! ## The canonical float spelling -/
+
+/-- Whether a numeric spelling is a legal literal [FORM-7]. -/
+def legalNum (s : String) : Bool :=
+  match numericShape s with
+  | some sh => sh.legal
+  | none => false
+
+-- `2 ^ 52 + 14` is even, so its rounding interval is closed, and its low end
+-- `4503599627370509.5` has as many bytes as `4503599627370510.0` and is
+-- lexicographically least, with more significant digits. Against the search
+-- that compared only the fewest significant digits and one more, which chose
+-- the second.
+#guard legalNum "4503599627370509.5_f64" && !legalNum "4503599627370510.0_f64" &&
+  denotes "4503599627370509.5_f64" == denotes "4503599627370510.0_f64"
+-- FORM-5 selects the eighteen-digit `10000000000000001.1`, as many bytes as
+-- `10000000000000002.0` and lexicographically least.
+#guard legalNum "10000000000000001.1_f64" && !legalNum "10000000000000002.0_f64" &&
+  denotes "10000000000000001.1_f64" == denotes "10000000000000002.0_f64"
+-- The canonical spellings of the case form7-pos-float-least-bytes-edges.
+#guard ["0.30000000000000002_f64", "2.5e-324_f64", "3.4028234e38_f32", "16777215.5_f32", "0.0001_f64",
+  "1.2e2_f64", "1.2345e10_f64", "1.5_f64", "6.022e23_f64"].all legalNum
+-- Their neighbours of as many bytes that come later, and spellings with more
+-- bytes.
+#guard !(["0.30000000000000004_f64", "5.0e-324_f64", "3.4028235e38_f32", "16777216.0_f32", "1.0e-4_f64",
+  "120.0_f64", "12.345e9_f64", "500.0_f64", "0.5e3_f64", "1.5e-0_f64", "1.50_f64"].any legalNum)
+-- An exponent spelling ties a plain one and comes first, `.` sorting before `0`.
+#guard legalNum "5.0e2_f64" && legalNum "1.0e2_f64" && !legalNum "100.0_f64"
+-- The least subnormal double of each sign and the greatest finite double, whose
+-- interval holds two seventeen-digit decimals.
+#guard charsText (canonicalFloat .f64 { neg := false, m := 1, q := FloatFmt.qmin .f64 }) == "2.5e-324" &&
+  charsText (canonicalFloat .f64 { neg := true, m := 1, q := FloatFmt.qmin .f64 }) == "-2.5e-324" &&
+  charsText (canonicalFloat .f64 { neg := false, m := pow2 53 - 1, q := 971 }) == "1.7976931348623157e308"
+
+/-- Whether a spelling, the bytes before `_suffix`, is a candidate of the
+nonzero bits `b` [FORM-5], as `FloatCandidate` states it. -/
+def isCandidate (suffix : String) (b : FloatBits) (s : List Char) : Bool :=
+  match numericShape (charsText (s ++ '_' :: suffix.toList)) with
+  | some (.float neg whole frac exp sfx) =>
+    sfx == suffix && (exp.isNone || (whole.length == 1 && whole != ['0'])) &&
+      floatDenotes (.float neg whole frac exp sfx) == some (suffix, neg, some b)
+  | _ => false
+
+/-- `FloatCanonicalIsLeast` at a float literal: where its spelling is a
+candidate of nonzero bits, the canonical spelling of those bits is a
+candidate too, and it is the literal's spelling or comes before it. -/
+def checkFloatLeast (t : Tok) : Bool :=
+  match literalShape? t with
+  | some (.float neg whole frac exp suffix) =>
+    let s := t.text.toList.take (t.text.length - (suffix.length + 1))
+    (match floatFormat? suffix, floatDenotes (.float neg whole frac exp suffix) with
+     | some f, some (_, _, some b) =>
+       let c := canonicalFloat f b
+       b.m == 0 || (exp.isSome && (whole.length != 1 || whole == ['0'])) ||
+         (isCandidate suffix b s && isCandidate suffix b c && (s == c || spellingBefore c s))
+     | _, _ => true)
+  | _ => true
+
+#guard
+  let ts := toksOf ("4503599627370510.0_f64 4503599627370509.5_f64 1.5e-0_f64 1.50_f64 120.0_f64 " ++
+    "1.0e-4_f64 16777216.0_f32 5.0e-324_f64 -0.30000000000000004_f64 1.7976931348623158e308_f64")
+  ts.length == 10 && ts.all checkFloatLeast &&
+    ts.all fun t => match literalShape? t with
+      | some (.float neg whole frac exp suffix) =>
+        (match floatDenotes (.float neg whole frac exp suffix) with
+         | some (_, _, some b) => isCandidate suffix b ((t.text.toList.reverse.drop (suffix.length + 1)).reverse)
+         | _ => false)
+      | _ => false
+
 /-! ## GIVE-1 -/
 
-/-- `DeliveryRecursionExact` on a tree: where its statements are reachable,
-the recursion finds no failure exactly when the path judgment does not. -/
+/-- `DeliveryRecursionExact` on a tree: where its tokens are shaped and its
+statements are reachable, the recursion finds no failure exactly when the
+path judgment does not. -/
 def checkDelivery (t : Tree) : Bool :=
   let fuel := (t.tokens.length + 1) * 128
-  !reachableAfterLeaving t ||
+  !t.tokens.all (·.shaped) || !reachableAfterLeaving t ||
     ((giveFailures t).isEmpty == ((initializers t).all (pathsDeliver fuel) && deliveriesPlaced fuel false t))
 
 /-- The statements a generated block holds. -/
@@ -649,6 +719,64 @@ def longTree : Tree :=
   let fuel := (longTree.tokens.length + 1) * 128
   (production? "x").isNone && reachableAfterLeaving longTree && !(giveFailures longTree).isEmpty &&
     (initializers longTree).all (pathsDeliver fuel) && deliveriesPlaced fuel false longTree
+
+mutual
+/-- A tree with each leaf's text replaced by `f` of it. -/
+def respell (f : String → String) : Tree → Tree
+  | .leaf t => .leaf { t with text := f t.text }
+  | .node p kids => .node p (respellList f kids)
+
+/-- `respell` of each tree of a list. -/
+def respellList (f : String → String) : List Tree → List Tree
+  | [] => []
+  | k :: ks => respell f k :: respellList f ks
+end
+
+/-- The two binding names of an atomic statement spelled as braces: `aa` as
+`{` and `bb` as `}`, each still a token of shape `lower`, which IDENT admits
+by its shape [GRAM-1], so the tree is still a derivation. Raw formation never
+gives such a token. -/
+def braceNames (s : String) : String :=
+  if s == "aa" then "{" else if s == "bb" then "}" else s
+
+/-- A value conditional whose then-block ends in a loop around an atomic
+statement of two bindings, whose block breaks the loop. -/
+def braceLoop : String :=
+  "fn f(c: Bool, p: u8, q: u8) -> r: u8 pure {\n  let x = if c {\n    loop {\n" ++
+  "      atomic aa = &p, bb = &q {\n        break;\n      }\n    }\n  } else {\n    give 1_u8;\n  }\n" ++
+  "  return x;\n}\n"
+
+/-- A value conditional whose then-block delivers inside an atomic statement
+of two bindings and then returns, and whose else-block returns; the binding
+ends the body, since no path goes on after it. -/
+def braceGive : String :=
+  "fn f(c: Bool, p: u8, q: u8) -> r: u8 pure {\n  let x = if c {\n" ++
+  "    atomic aa = &p, bb = &q {\n      give 1_u8;\n    }\n    return 2_u8;\n  } else {\n    return 3_u8;\n  }\n}\n"
+
+-- The witnesses against `DeliveryRecursionExact` over tokens of any text.
+-- With the binding names spelled as braces, the atomic statement's braced
+-- blocks are its first place and then its statements, and the path judgment
+-- reads the first, while `breaksTo` and `deliveries` read every child. In
+-- `braceLoop` the recursion finds the loop's break and the branch open, and
+-- the path judgment finds no path of the loop and accepts; in `braceGive` the
+-- recursion counts the delivery, and the path judgment finds no delivering
+-- path. Spelled as words, `checkDelivery` holds of both sources; spelled as
+-- braces, their tokens are not all shaped, which the statement requires.
+#guard match derivedOf braceLoop, derivedOf braceGive with
+  | some (a, _), some (b, _) =>
+    let wa := respell braceNames a
+    let wb := respell braceNames b
+    let fa := (wa.tokens.length + 1) * 128
+    let fb := (wb.tokens.length + 1) * 128
+    checkDelivery a && checkDelivery b &&
+      reachableAfterLeaving wa && !(giveFailures wa).isEmpty &&
+      (initializers wa).all (pathsDeliver fa) && deliveriesPlaced fa false wa &&
+      reachableAfterLeaving wb && (giveFailures wb).isEmpty &&
+      !(initializers wb).all (pathsDeliver fb) && deliveriesPlaced fb false wb &&
+      (wa.tokens.filter (fun t => t.shape == .lower && (t.text == "{" || t.text == "}"))).length == 2 &&
+      (wb.tokens.filter (fun t => t.shape == .lower && (t.text == "{" || t.text == "}"))).length == 2 &&
+      !wa.tokens.all (·.shaped) && !wb.tokens.all (·.shaped)
+  | _, _ => false
 
 /-! ## Rendering -/
 

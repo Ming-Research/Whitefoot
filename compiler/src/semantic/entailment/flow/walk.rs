@@ -638,11 +638,13 @@ impl Analyzer<'_, '_> {
         // [PAR-1, PAR-2] where this statement's walk begins, so that the
         // facts a later member's proofs use can be told apart by the
         // statement that established them.
-        self.output.statement_marks.push(super::super::reliance::StatementMark {
-            path: statement.statement_path().clone(),
-            events: self.vocabulary.derivations.events.len(),
-            nodes: self.vocabulary.derivations.nodes.len(),
-        });
+        self.output
+            .statement_marks
+            .push(super::super::reliance::StatementMark {
+                path: statement.statement_path().clone(),
+                events: self.vocabulary.derivations.events.len(),
+                nodes: self.vocabulary.derivations.nodes.len(),
+            });
         if let Some(site) = super::super::reliance::permission_site(statement) {
             self.judging().judge_permission_separations(site, state);
         }
@@ -1138,8 +1140,8 @@ impl Analyzer<'_, '_> {
                 let certificate_sum = if proof.uses.is_empty() || source_failure.is_some() {
                     None
                 } else {
-                    Some(certificate_premises.as_deref().map_or_else(
-                        || Err((SourceProofCertificateFailure::FormationCapacity, 0)),
+                    Some(certificate_premises.as_deref().map_or(
+                        Err((SourceProofCertificateFailure::FormationCapacity, 0)),
                         source_proof_sum,
                     ))
                 };
@@ -1229,7 +1231,9 @@ impl Analyzer<'_, '_> {
                         .iter()
                         .map(|target| target_goal(target, target_right))
                         .chain(
-                            partner.iter().map(|partner| target_goal(partner, partner_right)),
+                            partner
+                                .iter()
+                                .map(|partner| target_goal(partner, partner_right)),
                         )
                         .collect::<Vec<_>>();
                     if goals.is_empty() {
@@ -1395,8 +1399,7 @@ impl Analyzer<'_, '_> {
                             &mut None,
                         );
                         let term = self.vocabulary.returned_value_term(node_path, ordinal, ty);
-                        let image =
-                            image.unwrap_or_else(|| self.vocabulary.new_affine_atom(ty));
+                        let image = image.unwrap_or_else(|| self.vocabulary.new_affine_atom(ty));
                         state
                             .affine
                             .measure_atoms
@@ -1938,8 +1941,12 @@ impl Analyzer<'_, '_> {
                 // [FN-1, ENT-5] only breaks resolved to this loop reach its
                 // continuation; an empty join has no continuing path.
                 *state = self.join_with_transport(&breaks, &[]);
-                self.reasoning()
-                    .record_exit_header_losses(state, &breaks, &break_sites, &templates);
+                self.reasoning().record_exit_header_losses(
+                    state,
+                    &breaks,
+                    &break_sites,
+                    &templates,
+                );
                 if !has_breaks {
                     state.entry_images = head_entry_images;
                 }

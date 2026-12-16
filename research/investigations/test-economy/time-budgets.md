@@ -2938,6 +2938,590 @@ changed.
   budget alone, 6 were red from it again; see "The margin of the budget rule"),
   and it costs another whole stage.
 
+### The `repository-invariants` stage on 2026-12-10
+
+**The problem.** The nightly run on main at `b6312c727` took 39.5 s and 39.8 s
+in this stage against its 35 s budget (run 48356039797). The hosted measurements
+below are from GitHub's `ubuntu-24.04` runners, one job per machine. The runs
+are from the temporary workflows `tmp-time-invariants.yml` (48523567787,
+48524393492, 48525057799, 48526297292 and 48526731307) and
+`tmp-cold-invariants.yml` (48529039702 and 48529678685).
+
+**Where the time went.** One job a commit timed each command of the stage's
+recipe twice in a row, then the whole stage under `run-check.pl` (the stage
+column), on a machine whose class is in the third column. The sum of the
+commands is the better of the two passes. These warm measurements compare
+scripts and commits. The gate times the stage on the first pass through its
+recipe on a fresh runner. Runner speeds also differ. For example,
+`check-research-inputs.py` took 6.8 s on a 7763 and 4.1 s on a 6975P. Compare
+rows of the same class in run 48523567787.
+
+| Commit | Date | Class | Stage s | Sum of the commands s | check-research-inputs.py | test-measure-build-cache.sh | measure-firn.py --self-test | test-run-check.sh | host-toolchain.sh --self-test | test-proof-check.sh |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `9e4cffd7a` | 11-26 21:51 | 6975P | 11.71 | 11.5 | 3.55 | - | - | 1.28 | 2.67 | - |
+| `55ee87bc1` | 12-03 21:46 | 6975P | 11.82 | 11.7 | 3.61 | - | - | 1.37 | 2.67 | - |
+| `ef1082f3b` | 12-06 15:09 | 9V74 | 16.92 | 16.8 | 4.35 | 2.70 | - | 1.38 | 2.68 | - |
+| `fed5c2d55` | 12-07 03:47 | 6975P | 15.73 | 15.8 | 3.85 | 2.13 | 1.29 | 1.35 | 2.67 | - |
+| `9cf791ea7` | 12-07 13:09 | 9V74 | 22.93 | 23.5 | 4.53 | 4.46 | 2.19 | 1.39 | 2.71 | 1.21 |
+| `b94ee3afd` | 12-07 16:39 | 6975P | 21.03 | 20.5 | 3.87 | 2.21 | 1.32 | 1.32 | 5.95 | 1.17 |
+| `d402e788f` | 12-07 21:10 | 6975P | 23.03 | 23.4 | 4.01 | 2.24 | 1.33 | 1.36 | 6.36 | 3.45 |
+| `818e18ac9` | 12-07 21:34 | 6975P | 22.02 | 22.6 | 3.99 | 2.05 | 1.30 | 1.33 | 5.94 | 3.41 |
+| `c6053e0fd` | 12-08 00:10 | 6975P | 23.03 | 23.2 | 4.02 | 2.28 | 1.33 | 1.36 | 6.16 | 3.45 |
+| `4bc7a12f2` | 12-08 10:13 | 6975P | 22.93 | 22.5 | 3.96 | 2.35 | 1.12 | 1.35 | 5.55 | 3.46 |
+| `2d7f06671` | 12-08 19:30 | 7763 | 31.24 | 30.8 | 6.69 | 3.58 | 1.62 | 1.60 | 5.82 | 3.68 |
+| `b6312c727` | 12-08 19:39 | 6975P | 39.75 | 39.1 | 4.12 | 2.33 | 1.12 | 1.28 | 5.96 | 19.31 |
+| `8c0dd6a9e` | 12-10 02:18 | 7763 | 31.10 | 30.6 | 6.82 | 3.69 | 1.62 | 1.41 | 5.62 | 3.67 |
+
+
+The warm stage was 11.7 s on 2026-11-26 and 2026-12-03, after Whitefoot #599
+ran `test-run-check.sh` in groups side by side. The growth steps, by class and
+script:
+
+- 12-03 to 12-06 (+5.1 s, the class changed to a 9V74): `test-measure-build-cache.sh`
+  (2.7 s) and `check-measure-declaration.py` (0.1 s), added by `d8c571d1e` on
+  12-05; the rest, about 2 s, is not attributed to a script (guess: the class,
+  as `check-research-inputs.py` takes 3.6 s on a 6975P and 4.35 s here).
+- to 12-07 03:47 (6975P): `measure-firn.py --self-test` 1.3 s, added by
+  `40f4f5ed8` on 12-06.
+- to 12-07 13:09 (9V74): `test-proof-check.sh` 1.2 s and `proof-summary.pl` 0.3 s,
+  added by `2906128f2`, the rest the class.
+- to 12-07 16:39 (6975P): `host-toolchain.sh --self-test` 2.7 s to 5.95 s, from
+  the interval of the commits `b2a79f283` to `1747f1ad4` of 12-07, which
+  changed the script (the install table and the clock case with a four-second
+  install); the self-test stays at that time.
+- to 12-07 21:10: `test-proof-check.sh` 1.2 s to 3.45 s, from the kept Lean
+  build directory (`f44ae6a75`, `a1c96b095`, merged with #685).
+- to `b6312c727` (6975P): `test-proof-check.sh` 3.5 s to 19.3 s (+15.9 s), from
+  `b03e55a73` (#738: nine cases, each with a baseline build and a run). Every
+  other command is within 0.1 s of its time at `4bc7a12f2`; the stage went from
+  22.9 s to 39.75 s.
+
+Before #738 the stage grew by one script at a time, from 11.8 s to 22.9 s warm
+on a 6975P. This table does not say what the cells of the budget table were
+above or below the gate's own first runs: those runs are the 30.6 s and 30.7 s
+of 12-07 that raised the cells to 35 s, whose class is not known.
+
+**The cause of the 19.3 s.** `test-proof-check.sh` runs `proof-check.sh` 27
+times (162 calls of `run-check.pl`, counted in the scratch copy of the script on
+the workstation: 162 `== START` lines, mean 0.214 s a call, 34.7 s of 42.4 s
+wall, 8 s of user and system time). After an unsuccessful check for child
+exit, the wrapper slept 0.1 s before trying again, so a command that ended
+just after that check incurred nearly 0.1 s of waiting. On the workstation,
+ten calls of `run-check.pl x true` took
+2.48 s and, with a 0.01 s sleep, 0.95 s. The 27 runs were 5 at `fc0f52a48^`;
+#738 added 22, 10 of them baseline builds that all build the same model.
+
+**The edits that were measured.** The cause above was removed on a branch tree
+by two edits: `run-check.pl` polled from 5 ms and doubled up to the 0.1 s it
+had, and `test-proof-check.sh` built the baseline once and copied it for the
+other cases. On one machine, three alternations of the tree before the edits
+(`b06ceac6a`) and the tree after them, on six machines in four CPU classes
+(run 48524393492, jobs `ab`). Both scripts returned `rc=0` before and after
+in all 18 pairs and both were faster after the edits in every pair. The table
+is evidence of the cause (the 0.1 s wait and the repeated baseline builds), of
+that tree and not of the merged one.
+
+| Machine | `test-proof-check.sh` before | after | `test-run-check.sh` before | after |
+|---|---|---|---|---|
+| 6975P (3 machines) | 19.4 to 20.2 | 2.57 to 2.68 | 1.24 to 1.44 | 1.16 to 1.22 |
+| 9V74 | 20.03 to 20.35 | 3.05 to 3.11 | 1.44 to 1.53 | 1.23 to 1.28 |
+| 7763 | 20.87 to 21.03 | 3.75 to 3.80 | 1.60 to 1.61 | 1.38 to 1.42 |
+| 9V45 | 19.13 to 19.29 | 2.57 to 2.62 | 1.35 to 1.38 | 1.18 to 1.22 |
+
+**What main has since done, and what this work keeps.** Main now does both
+things itself. Its PR806 (`ccedc8135`) lets the exit of the child interrupt the
+wrapper's sleep on Linux and macOS, so the 0.1 s wait is gone on the only host
+this stage runs on. Its `3d029d792` and the commits after it make the
+proof-check test restore the source record from the existing cold case and add
+rebuild-time classification cases; the measured test above used a separate
+baseline copy instead. This work therefore withdrew its 5 ms poll, which no
+measurement shows adding anything to the interrupt, and never changed the Lean
+test as merged. The poll's effect on the Windows host, where the wrapper
+installs no such handler, was not measured (guess: it shortens the wait there).
+What this work keeps is the stand-in for the host's Clang in the measurement
+cache's test, below. No measurement of the stage on the merged tree was made
+before the gate; the gate on the revision to merge is that measurement.
+
+The whole stage, twelve machines a side, the tree before and after, in the same
+run (the machines were not the same, and 24 jobs started together): before 44.96
+to 55.37 (median 49.8), after 29.09 to 35.69 (median 32.9; run 48524393492).
+With the gate's steps before the stage (the toolchain install that runs in the
+background, run 48526297292): before 42.65 to 49.06 (median 47.0), after 25.69
+to 33.20 (median 28.9). The nightly run's 39.5 s and 39.8 s were below the
+lowest time in the before group of the timing workflow.
+
+**The first run of `test-measure-build-cache.sh`.** In the gate the stage is the
+first command of a job, and this test's first run took 8.7 to 13.3 s on a 6975P
+against 2.2 s for the next ones (run 48525057799: four jobs as the test was,
+8.66 to 13.28 s, and two with `core.fsync=none` in git's environment, 9.90 s and
+10.38 s, so disabling git's fsync did not remove the delay). Run 48529039702
+used the gate's setup and timed the first `/usr/bin/clang --version` probe
+before tracing the self-test. The probe took 3.78 s, 6.74 s
+and 2.54 s on three 6975P machines, 0.27 s on an 8370C; the reads of `rustc -vV`
+and of git in those jobs took 0.00 to 0.05 s. Across eleven 6975P jobs the
+first Clang probe took 2.54 to 6.74 s. After the probes the traced passes took
+0.42 to 0.90 s across all machines. The measurements identify Clang as a
+contributor to the cold delay. The rest of the first-pass cost in run
+48525057799 remains unattributed.
+
+`measure-build-cache.sh` reads the Clang named by `MEASURE_CLANG`, defaulting
+to `/usr/bin/clang`. The self-test supplies a stand-in, checks that another
+version gives another key and requires that removing Clang from the key
+triggers that assertion. In run 48962335610, the intended fault triggered
+the assertion and the self-test rejected an unrelated early exit as evidence
+of that fault. Jobs that need the real Clang still pay for their own first
+read. The same run (commit `7bc61b549`) also ran two faults against the
+proof-check test as it was then (`3 * rebuilt` changed to `4 * rebuilt`, and
+the removal of `rm -f proof/.lake/whitefoot-sources`), and the job passed. Main
+has since rewritten `proof-check.sh` and its test, `3 * rebuilt` no longer
+exists, and this work changes neither file, so those controls were not
+repeated.
+
+**The stage after the edits.** The same job as above, thirty machines (run
+48529678685, commit `2088c4882`, the gate's steps before the stage). The tree
+had the 5 ms poll and the Clang stand-in, and neither main's interrupt nor
+main's later proof-check test:
+
+| Class | Runs | Seconds | Existing budget (s) |
+|---|---:|---|---:|
+| `xeon-6975p` | 16 | 22.08 to 23.90 | 35 |
+| `epyc-9v45` | 3 | 23.19, 25.19, 25.89 | 30 |
+| `epyc-9v74` | 5 | 27.10 to 31.40 | 35 |
+| `xeon-8573c` | 2 | 26.90, 29.39 | 35 |
+| `epyc-7763` | 3 | 31.90 to 33.10 | 35 |
+| 8370C (no column) | 1 | 27.50 | 35 (largest Linux budget) |
+
+Before the clang change the same harness gave 25.39 to 31.20 s on 20 runs of a
+6975P and 25.69 to 35.7 s over the other classes (runs 48526297292 and
+48526731307), and before the two edits of `run-check.pl` and of the proof-check
+test 42.65 to 49.06 s (run 48526297292, the tree `b06ceac6a`). The stage is
+still 22 to 33 s because the commands added since 12-03 are real coverage and
+the table above shows them; `host-toolchain.sh --self-test` waits out a
+four-second install by design (5.6 to 6.4 s), which is a quarter of the stage
+on a fast class and is left as it is.
+
+**The budget row.** All 30 post-fix timing jobs completed the stage within the
+existing budgets. The closest sample was the EPYC 7763 at 33.10 s against
+35 s, with three runs on that model. The owner kept the existing budgets so
+they continue to catch the measured regression. Recompute by the existing
+rule once each modeled CPU class has at least 20 post-fix runs, using the
+post-fix measurements.
+
+### Windows host inventory overrun (2026-12-11)
+
+Two nightly runs checked the same main revision, `edd13ac61f22`. The
+Windows logs give these stage times, in seconds.
+
+| Windows I/O job | Runner image version | Host inventory (40 s budget) | Test images (15 s budget) | Budget verdict |
+|---|---|---:|---:|---|
+| [2026-12-10](https://github.com/Ming-Research/Whitefoot/actions/runs/48617643876/job/149407036358) | `20261129.326.1` | 10.06 | 11.79 | Pass |
+| [2026-12-11](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150256930058) | `20261207.335.1` | 44.52 | 9.65 | Fail |
+
+On December 11 the host inventory exited successfully, and the nightly
+budget verdict listed it as the only Windows overrun. The log shows about
+14 seconds between the Clang and Rust version outputs, about 8 seconds from
+the Rust version output to the filtered `systeminfo` output, and about 22
+seconds from that output to the processor name printed by PowerShell.
+These are gaps between logged outputs, including process startup and
+output handling. The two runs show a slowdown without a source change.
+They do not establish how much the runner image, load, or individual
+commands contributed. The earlier [Windows failure on December 8](https://github.com/Ming-Research/Whitefoot/actions/runs/47961061854/job/147123385452)
+was a separate overrun in test image construction, at 15.94 seconds.
+
+The [December 11 static job](https://github.com/Ming-Research/Whitefoot/actions/runs/48862451472/job/150257077896)
+reports `repository-invariants` as its only overrun, at 48.0 seconds against
+35 seconds on the EPYC 7763. That is the stage tracked by item #960.
+
+The proposed change keeps the CPU model by reading its registry value
+directly, keeps the Rust version and uses the runner and Clang identity
+already recorded earlier in the job. It removes the general host inventory
+and the PowerShell CIM query from the timed diagnostic step. Compare the
+original and reduced commands in fresh hosted Windows jobs with the same
+runner image version. Record the CPU models and stage times and repeat the
+comparison to check the spread. Reject the proposal if the reduced step
+omits the processor model or Rust version, takes more than 40 seconds, or
+changes which Windows tests run. If the comparison shows no speedup,
+revert the change and continue investigating. If the results are too
+variable to distinguish, gather more comparable runs before treating the
+overrun as resolved.
+
+Use 40 seconds for the initial comparison. If the step becomes much
+faster, lower its budget using 1.25 times the largest recorded candidate
+time, rounded up to 5 seconds with a 10-second floor, and verify the
+resulting limit in a normal Windows I/O job. Record the reason if the
+40-second budget stays. The nightly run on main verifies the enforced
+verdict.
+
+The [December 12 comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442)
+ran the two workflow commands on fresh machines with runner image
+`20261207.335.1`. Both commands used the same pinned Clang and reported
+Rust 1.100.1.
+
+| Diagnostic | CPU model from the log | Stage time (s) |
+|---|---|---:|
+| [Original 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890483) | EPYC 9V45 | 10.61 |
+| [Original 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890574) | EPYC 9V45 | 11.76 |
+| [Reduced 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890239) | EPYC 7763 | 3.63 |
+| [Reduced 2](https://github.com/Ming-Research/Whitefoot/actions/runs/48963183442/job/150596890543) | EPYC 9V74 | 4.05 |
+
+Both reduced runs printed the CPU model and the Rust version. Their
+slowest time was 6.56 seconds below the fastest original run. The CPU
+models differ between arms, so the stage totals do not isolate the CPU
+effect. In both original runs the interval from the end of the Rust
+version output to the stage exit was over seven seconds. The reduced jobs
+finished that part in about half a second. The reduced maximum of 4.05
+seconds gives 5.0625 seconds at 1.25 times the maximum. Rounding up to
+5-second steps and applying the floor gives a budget of 10 seconds.
+
+The [full Windows I/O job](https://github.com/Ming-Research/Whitefoot/actions/runs/48964031140/job/150599591434)
+used the same runner image and EPYC 9V45 as the original samples. The
+reduced diagnostic printed the CPU model and Rust version in 3.38 seconds
+under the 10-second budget. All native checks passed, including 33 corpus
+tests, and every stage finished within its budget. The temporary workflow
+used the Windows job's existing steps and asserted the diagnostic's new
+limit separately because branch budget verdicts are report-only.
+### Shared receipt checks and the Linux corpus assignment (2026-12-12)
+
+Item 1074 asks whether the same source verdicts can be checked faster while
+the case order still exercises cross-case proof receipt reuse. A separate
+test checks receipt keys under changed display paths.
+
+The [December 12 hosted comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/48965219851/job/150603351552)
+at `8a436345b` ran the reverse walk serially in both arms. In the second arm,
+the forward walk processed each contiguous stretch of single-source cases on
+four workers and checked module programs at their original positions. On
+Xeon 8370C, the two walks took 206.07 s in the serial arm and 156.69 s in the
+parallel arm. Adding the shared 151.93 s build gives 358.00 s and 308.62 s.
+Both arms agreed on 6,474 verdicts and on the reuse, publication and miss
+counts. Neither published a receipt in a forward single-source stretch. Each
+arm started with an empty cache. The parallel arm ran second and may have
+benefited from a warmer filesystem. These are build and test times, so the
+comparison did not reach a 300 s job including setup.
+
+The [December 8 corpus rest job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233822)
+took 294.32 s in its group stage, and the changed-path test took 64.227 s within
+that stage. Its [companion walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48019563025/job/147317233787)
+took 157.32 s in its group stage. A [later walk 2 of 3 job](https://github.com/Ming-Research/Whitefoot/actions/runs/48529715889/job/149093926817)
+took 170.46 s. The jobs ran on different CPU models, and the changed-path test
+overlapped others in `rest`, so subtracting its duration from `rest` would
+overstate the known gain. These records select `walk 2 of 3` for the trial.
+
+**Comparison before implementation.** Run a serial control and the candidate
+on the same hosted CPU with the `gate` profile and a fresh receipt cache per
+arm. Compare the ordered source verdicts with the manifest, including rules,
+diagnostics and spans, and compare case counts and receipt reuse, publications
+and misses between arms. Exercise a stretch that would publish a receipt
+and check that it takes the ordered writable path. Reject the speedup if the
+two walks together take as long as the control. Separately compare clean
+builds and test runs for `receipts`, `rest` and `walk 2 of 3` before and after
+on comparable hosted CPUs, reversing arm order in a repeat. Compare the
+selected test names and outcomes across the corpus parts, accounting for the
+ordinary conformance and ledger partitions. Reject the reassignment if the
+slower of `rest` and `walk 2 of 3` fails to get faster. Record group time and
+whole-job time with setup separately, and state whether the longest affected
+job fits within 300 s.
+
+**Hosted comparison of the implementation.** The December 12 comparison
+used `6d30eb809` as the serial control and `ecf4e1ae7` as the candidate.
+Each pair ran on one host with a fresh Cargo target and receipt cache for
+each arm. The order was reversed on a second host. All times are seconds.
+
+| Job and CPU | Arm order | Reverse pass, control → candidate | Forward pass, control → candidate | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|---:|---:|
+| [Receipts, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042577) | Control first | 87.44 → 88.44 | 82.26 → 32.09 | 117.68 → 115.78 | 170.48 → 121.36 | 288.56 → 237.22 |
+| [Receipts, Xeon 6973P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042599) | Candidate first | 84.80 → 84.92 | 80.02 → 30.95 | 125.80 → 127.10 | 166.39 → 117.35 | 292.28 → 244.56 |
+
+The combined passes saved 49.18 and 48.95 s. Each comparison matched the
+ordered verdict and diagnostic traces, including spans and the cumulative
+receipt counts, byte for byte. At 3,237 checks both arms had reused
+173,731 analyses, published 4,195 and reported 4,876 misses. At 6,474 checks
+they had reused 344,680, published 4,195 and reported 5,557 misses. Every
+analysis that ran afresh had a key. The focused fallback test also detected
+[publication during the trial](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042625)
+and [a retry that hides its first write](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042443).
+
+The [follow-up comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/49004990970/job/150730354098)
+used serial control `10120efcc` and candidate `ee949b443` on the same Xeon
+6975P-C host. Both used manifest SHA-256
+`5314c0741f91bc5eebc68276cccc8a17f1c017d496556130ccdc63e3de826777`,
+which contains 44 cases citing FORM-7. Their traces matched byte for byte,
+and the manifest independently confirmed all 3,240 eligible case IDs in
+reverse order and again in forward order. At the first pass boundary, both
+arms had reused 173,887 analyses, published 4,198 and missed 4,879. At the
+second boundary, they had reused 344,995, published 4,198 and missed 5,560.
+Every analysis that ran afresh had a key in both passes.
+
+| Job and CPU | Arm order | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [Rest, Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042488) | Control first | 124.19 → 113.68 | 89.99 → 52.01 | 214.61 → 165.81 |
+| [Walk 2, EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042630) | Control first | 144.24 → 145.01 | 64.17 → 123.47 | 208.79 → 268.61 |
+| [Rest, EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042557) | Candidate first | 113.28 → 120.22 | 105.03 → 58.55 | 218.40 → 179.06 |
+| [Walk 2, EPYC 9V45](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042459) | Candidate first | 95.15 → 107.07 | 41.44 → 79.62 | 136.69 → 187.00 |
+
+The changed-path test accounted for the entire difference between each
+group's before and after test lists and outcomes. Both rest arms ran all 51
+CLI unit tests. The observed maximum rose from 214.61 to 268.61 s with
+control first and fell from 218.40 to 187.00 s with candidate first. Each
+such maximum combines groups run on different CPU models. Run both groups
+for each revision on the same host with independent builds to check the
+reassignment criterion.
+
+The same candidate also ran both Cargo selections, with a fresh target
+directory for each. Each arm reported 6,474 checks, 344,680 reuses and
+4,195 publications. Listing and running took at most 0.01 s of Cargo
+rebuild time per command.
+
+| Target pair and CPU | Arm order | Cold build, full → narrow | Test with listing, full → narrow | Build plus test, full → narrow |
+|---|---|---:|---:|---:|
+| [EPYC 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042514) | Full first | 115.28 → 112.09 | 118.64 → 116.34 | 233.92 → 228.43 |
+| [Xeon 8573C](https://github.com/Ming-Research/Whitefoot/actions/runs/48969568497/job/150617042237) | Narrow first | 145.43 → 151.73 | 138.48 → 139.28 | 283.91 → 291.01 |
+
+The narrower selection saved 5.49 s in one pair and cost 7.10 s in the
+other. The trial did not establish a repeatable saving, so the receipts
+job keeps the full Cargo targets.
+
+**Same-host group comparison.** The repeat used `cbc166b1b` as the control
+and `4a647cd39` as the candidate. Each job ran both groups at both revisions
+on one host, with four independent Cargo targets.
+
+| Host and order | Group | Cold build, control → candidate | Test stage, control → candidate | Group stage, control → candidate |
+|---|---|---:|---:|---:|
+| [EPYC 9V74, control first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914007) | Rest | 132.89 → 113.96 | 121.26 → 61.65 | 254.29 → 175.72 |
+| Same job | Walk 2 | 113.27 → 113.37 | 50.55 → 111.46 | 163.93 → 224.95 |
+| [Xeon 6975P-C, candidate first](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914281) | Rest | 107.95 → 115.05 | 86.25 → 49.31 | 194.32 → 164.76 |
+| Same job | Walk 2 | 106.72 → 108.54 | 41.74 → 80.20 | 148.56 → 188.84 |
+
+The maximum fell from 254.29 to 224.95 s on EPYC 9V74 and from 194.32 to
+188.84 s on Xeon 6975P-C. Both jobs compared the combined test names and
+outcomes of rest and walk 2, with the changed-path test once in control
+rest and once in candidate walk 2. The standalone
+[walk 1](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914532)
+and [walk 3](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914403)
+jobs each passed the ordinary and ledger walks. The standalone
+[receipts job](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220)
+on Xeon 6975P-C took 116.85 s to build and 105.52 s to test. The group took
+222.67 s and the runner log spans about 241 s including setup and cleanup.
+It passed all 6,480 checks of that revision's manifest coverage.
+
+Comparing the five split candidate logs with the
+[whole corpus log](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+gave the same 271 test names and outcomes, including 51 passing CLI unit
+tests and one existing ignored integration test. The ordinary conformance
+walk and the ledger walk each reported three times in the split logs,
+once per partition. Every other name reported once.
+
+**Standalone jobs.** These use separate machines and give the time with
+setup and cleanup, measured from the runner log timestamps. They complement
+the same-host comparisons above.
+
+| Job | CPU | Cold build | Test stage | Group stage | Runner log span |
+|---|---|---:|---:|---:|---:|
+| [Serial receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103004) | EPYC 9V74 | 130.00 | 174.99 | 305.28 | 314.66 |
+| [Batched receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914220) | Xeon 6975P-C | 116.85 | 105.52 | 222.67 | 241.43 |
+| [Candidate rest](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718103085) | EPYC 7763 | 140.51 | 75.97 | 216.67 | 225.82 |
+| [Candidate walk 2](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102957) | EPYC 7763 | 143.11 | 121.27 | 264.58 | 273.87 |
+
+The standalone receipts runners both reported 6,480 checks, 344,995
+reused analyses and 4,198 publications. The affected candidate jobs were
+within the 300 s goal in these runs. Of the engine's 50 latest successful
+full checks of the previous receipts job, 22 were within 300 s. Their
+whole jobs ranged from 242 to 393 s, with a mean of 321.54 s.
+
+**Linux stage budgets.** The [budget calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49001510454/job/150719124316)
+read the retained logs from 528 completed main-branch gate runs since the
+corpus split on November 26, including engine checks run from main. It used
+the successful stage records for each exact CPU model, added the separately
+labeled candidate measurements from the first two comparisons, and applied
+`.github/recompute-time-budgets.py` to the newest 50 samples per stage and
+model, or all samples when fewer than 50 exist. The many serial records
+still contribute to these limits, so the new budgets protect the historical
+timing spread while tightening the values inherited from the whole corpus.
+
+| Linux CPU column | Receipts samples per stage | Receipts group | Receipts test | Rest samples per stage | Rest group | Rest test |
+|---|---:|---:|---:|---:|---:|---:|
+| epyc-7763 | 50 | 460 → 440 | 315 → 265 | 50 | 460 → 385 | 315 → 220 |
+| epyc-9v74 | 50 | 515 → 505 | 360 → 305 | 50 | 515 → 405 | 360 → 220 |
+| epyc-9v45 | 47 | 315 | 215 → 190 | 39 | 315 → 285 | 215 → 150 |
+| xeon-8573c | 23 | 480 → 430 | 305 → 230 | 22 | 480 → 345 | 305 → 185 |
+| xeon-6975p | 50 | 515 → 325 | 360 → 180 | 50 | 515 → 255 | 360 → 105 |
+
+The EPYC 9V45 receipts group rule would give 340 s from a median of 230.3 s
+and a maximum of 271.3 s. The measured maximum fits the existing 315 s
+budget, so the cell stays at 315 s. Both owner-added columns reach the
+20-sample threshold on every recomputed stage and use their own samples.
+The Xeon 6973P-C readings use the largest Linux budget in the row and do
+not enter another CPU model's window.
+
+The [follow-up calculation](https://github.com/Ming-Research/Whitefoot/actions/runs/49003943865/job/150726960804)
+adds the standalone EPYC 7763 rest job's 216.67 s group and 75.97 s test
+readings to their respective latest 50 samples. The group median moves
+from 284.80 to 284.15 s with a 317.51 s maximum. The test median moves from
+137.13 to 136.81 s with a 168.43 s maximum. The rounded budgets still come
+to 385 s for the group and 220 s for the test stage.
+
+The 50-sample windows for the shared build stage draw from all five Linux
+parts, and for the shared walk rows from all three walk parts. The builds
+showed noise in both directions and the receiving walk part became slower.
+Their budgets stay at the existing values. The whole corpus's Linux rows
+had no recent hosted gate samples because Linux uses the five parts.
+
+**Whole corpus.** The [standalone candidate on EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/48999297261/job/150711914270)
+passed every requested test, with the existing ignored integration test.
+Its test stage took 336.48 s against 315 s and its group took 477.55 s
+against 460 s. The [paired rerun on Xeon 6975P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/49001197448/job/150718102798)
+ran the candidate first with a fresh build for each arm and matched all
+271 test names and outcomes.
+
+| Whole corpus stage or case | Serial control | Batched candidate |
+|---|---:|---:|
+| Cold build | 113.08 | 121.48 |
+| Test stage | 235.74 | 231.61 |
+| Group | 348.93 | 353.48 |
+| Shared receipts test | 230.78 | 199.68 |
+| Ordinary conformance walk | 204.70 | 221.71 |
+| Changed-path test | 58.89 | 68.39 |
+
+The whole test stage became 4.13 s shorter in the paired run, with some
+other tests taking longer while they overlapped the receipts test. The
+group took 4.55 s longer because the candidate built more slowly in this
+pair. Both arms were within the Xeon 6975P-C budgets. The rerun used a
+different CPU model from the standalone overrun, so it does not isolate
+that earlier reading. Retain the whole-group budgets.
+
+### The `repository-invariants` stage on 2026-12-15 (item 1300)
+
+**The problem.** The stage overran its budget in the nightly runs of 12-09 to
+12-12 (12-09 39.5 s and 39.8 s, above), passed in the nightly runs of 12-13
+and 12-14 on main at `fc02e246d` (after PR806's child-exit interrupt and its
+two parallel halves of the recipe), and took 37.8 s against 35 s in the
+overseer's manual gate run on main at `011fd6937` on 12-15 (run 49660513363;
+the seconds are the overseer's, as the job log needs a login, and the class is
+not known). The `static` step of those gate runs took 116 s (12-12, red), 80 s
+and 79 s (12-13, 12-14) and 91 s (12-15, red), read from the jobs API. Between
+`fc02e246d` and `011fd6937` the stage's inputs changed in PR825 (the Clang
+stand-in of the measurement cache's test), PR827 (the shard script and the
+gate matrix test) and PR830 (`81369b741`: each stage of `proof-check.sh` runs
+in a memory cgroup of its own, and `test-proof-check.sh` has a memory
+section).
+
+**The measurement.** The temporary workflow `tmp-time-invariants.yml`, run
+49668024652 at `afd97c996`, whose Makefile and `.github` scripts are those of
+`011fd6937`: 16 jobs on `ubuntu-24.04`, each after the gate's own setup (the
+checkout with history and submodules, the toolchain install and its wait,
+`cargo fetch`, the core pattern). Each job ran the stage under `run-check.pl`
+twice with a shell for make that recorded each recipe line's start and end,
+then timed 50 `sudo -n true` and 30 cycles of a stage's cgroup (`mkdir`, two
+`tee` of its limits, the move of a shell into it, `rmdir`), then ran
+`test-proof-check.sh` four ways: as it is; with a `sudo` that records each
+call; with no memory cgroup anywhere (a `sudo` that fails, and
+`RUNNER_ENVIRONMENT` unset so the memory section is skipped); and with the
+failing `sudo` in `PATH` for every case before the memory section only. The
+results are the jobs' annotations, which the check-runs API gives without a
+login. Every run of the stage and of the test exited 0.
+
+| Class | Jobs | Stage, first pass s | its tools half | its files half | Stage, second pass s | Budget s |
+|---|---:|---|---|---|---|---:|
+| `xeon-6975p` | 7 | 29.43 to 30.62 | 29.43 to 30.62 | 14.82 to 15.54 | 29.83 to 30.87 | 35 |
+| `epyc-9v74` | 6 | 33.94 to 35.73 | 33.94 to 35.73 | 22.80 to 26.68 | 33.57 to 35.19 | 35 |
+| `xeon-8573c` | 1 | 34.94 | 34.93 | 25.13 | 34.69 | 35 |
+| `epyc-9v45` | 1 | 31.91 | 31.90 | 18.04 | 30.85 | 30 |
+| `epyc-7763` | 1 | 39.04 | 39.04 | 25.95 | 38.43 | 35 |
+
+The tools half (`test-run-check.sh`, `host-toolchain.sh --self-test`,
+`test-proof-check.sh`, in that order) is the stage's length in all 16 jobs.
+The first pass, seconds of each command:
+
+| Class | `test-proof-check.sh` | `test-run-check.sh` | `host-toolchain.sh --self-test` | `check-research-inputs.py` | `test-measure-build-cache.sh` | `measure-firn.py --self-test` | the other 23 lines |
+|---|---|---|---|---|---|---|---|
+| `xeon-6975p` | 17.08 to 18.16 | 6.79 to 6.95 | 5.35 to 6.36 | 4.52 to 4.74 | 2.90 to 3.34 | 1.18 to 1.25 | 5.97 to 6.23 |
+| `epyc-9v74` | 20.78 to 22.61 | 7.11 to 7.29 | 5.62 to 6.21 | 5.56 to 5.75 | 4.25 to 5.89 | 1.44 to 3.42 | 10.05 to 14.03 |
+| `xeon-8573c` | 21.84 | 7.48 | 5.61 | 6.08 | 4.26 | 1.47 | 13.29 |
+| `epyc-9v45` | 18.95 | 6.94 | 6.02 | 4.50 | 3.66 | 1.27 | 8.57 |
+| `epyc-7763` | 24.84 | 7.72 | 6.48 | 7.80 | 4.97 | 1.72 | 11.40 |
+
+`test-proof-check.sh` was 2.57 to 3.80 s in the measured tree of 12-10 and
+`test-run-check.sh` 1.16 to 1.42 s (the table of 12-10 above). The growth of
+`test-run-check.sh` to 6.8 to 7.7 s came with the Windows stage groups that
+PR793 (`bc18acd9f`) added to it, or with PR806's change of it (guess: no run
+here times its groups apart).
+
+**Where the proof-check test's time goes.** Each run of `proof-check.sh` on
+a hosted runner puts each of its six stages in a cgroup of its own, with five
+`sudo` calls a stage (`mkdir`, `tee` of `memory.max`, `tee` of
+`memory.swap.max`, `tee` of `cgroup.procs` from the stage's shell, `rmdir`)
+and one `sudo -n true` a run. The test runs the script about 39 times, and
+only its memory section is about the limit.
+
+| Class | Test as it is s | No cgroup s | Cgroup only in the memory section s | As it is less the last s | `sudo` calls' sum s (1210 calls) | One `sudo -n true` ms | One cgroup cycle ms |
+|---|---|---|---|---|---|---|---|
+| `xeon-6975p` | 16.99 to 18.09 | 6.92 to 7.38 | 8.66 to 9.23 | 8.20 to 8.86 | 7.61 to 8.25 | 4.4 to 4.8 | 32.3 to 34.5 |
+| `epyc-9v74` | 20.11 to 21.81 | 8.58 to 9.21 | 10.53 to 10.92 | 9.33 to 10.89 | 8.53 to 9.59 | 5.6 to 6.5 | 35.5 to 42.7 |
+| `xeon-8573c` | 20.48 | 9.41 | 11.29 | 9.19 | 8.45 | 5.2 | 35.0 |
+| `epyc-9v45` | 17.62 | 7.44 | 9.22 | 8.40 | 7.47 | 5.2 | 32.7 |
+| `epyc-7763` | 24.02 | 10.48 | 12.55 | 11.47 | 9.78 | 6.9 | 43.3 |
+
+Every job made 1210 `sudo` calls in the test: 40 `sudo -n true`, 234
+`mkdir`, 702 `tee` and 234 `rmdir` (39 runs of six stages). Running the
+cases before the memory section with a `sudo` that asks for a password, as a
+host without the limit runs all of them, took 8.2 to 11.5 s off the test in
+every job, and the test passed.
+
+**What the change does, and what it predicted.** `test-proof-check.sh` now
+runs every case before its memory section with a `sudo` that asks for a
+password, so no stage of those cases makes a cgroup, and restores the real
+`sudo` for the memory section, which has a new case: a restored directory with
+no record of its sources, the build held to the row of a build from nothing,
+`exe theorems` failing, under a 128 MiB limit. It keeps under the limit the
+two checks that the earlier cases made there, the budget row and the status of
+a stage that is not the build. The tools half less the 8.2 to 11.5 s above,
+per job, was predicted against its files half: `xeon-6975p` 21.10 to 22.06 s
+(files 14.82 to 15.54), `epyc-9v74` 24.48 to 25.53 s (files 22.80 to 26.68),
+`xeon-8573c` 25.74 s (files 25.13), `epyc-9v45` 23.50 s (files 18.04) and
+`epyc-7763` 27.57 s (files 25.95).
+
+**The stage after the change.** The same temporary workflow, run 49670894288
+at `f0e418d9c` (16 jobs on `ubuntu-24.04`, the same setup; the merge of main
+that followed, `ab2c8625f`, changes nothing under `Makefile` or `.github`).
+Every run of the stage and of the test exited 0.
+
+| Class | Jobs | Stage, first pass s | its tools half | its files half | Stage, second pass s | `test-proof-check.sh` s | Budget s |
+|---|---:|---|---|---|---|---|---:|
+| `xeon-6975p` | 9 | 21.88 to 23.04 | 21.88 to 23.03 | 14.97 to 15.85 | 21.59 to 22.87 | 9.09 to 9.64 | 35 |
+| `epyc-9v74` | 1 | 27.62 | 25.62 | 27.61 | 25.01 | 11.19 | 35 |
+| `xeon-8573c` | 1 | 26.83 | 26.83 | 24.55 | 25.77 | 11.36 | 35 |
+| `epyc-9v45` | 3 | 22.50 to 26.00 | 22.50 to 26.00 | 15.65 to 16.97 | 22.13 to 23.71 | 9.39 to 10.24 | 30 |
+| `epyc-7763` | 1 | 28.18 | 28.18 | 25.22 | 28.26 | 13.18 | 35 |
+| a Xeon 6973P-C (no column) | 1 | 24.55 | 24.55 | 18.23 | 23.20 | 10.36 | 35 (largest) |
+
+The stage is 5.9 to 10.9 s shorter in each class (a class's fastest run
+before less its slowest now), and the
+longest, 28.18 s on the 7763 (27.57 s predicted), is 6.8 s under its cell; the
+closest to a cell is the 9V45 at 26.00 s of 30 s, one job of three, the other
+two at 22.50 and 23.39 s. `test-proof-check.sh` is 9.09 to 13.18 s, against
+16.99 to 24.84 s. With one job on the 9V74 and 7763, the 8573C and the 6973P-C,
+and three on the 9V45, the table does not show those classes' spread; the
+budget rule asks for 20 runs of a class before a recompute, and the cells stay
+as they are until then.
+
+**The test catches the faults it was changed for.** The job `mutants` of that
+run ran the changed test six ways, each on a copy of `.github`: as it is
+(passed); with `proof-check.sh` dropping the `--row` option of a stage under
+the limit (failed, "the build under the memory limit was not held to the row of
+proof-build"); with it dropping the exit status of a stage that is not the
+build under the limit (failed, "a failed theorem table under the memory limit
+exited 0, not 1"); each of the two with the new case deleted from the test
+(passed, so the case is what catches them); and the case deleted from the
+unmodified script (passed).
+
+**What was not taken.** Fewer `sudo` calls a stage in `proof-check.sh`
+(one call that makes, limits and enters the cgroup, one that removes it)
+would remove about three fifths of the calls' 7.5 to 9.8 s, less than the
+8.2 to 11.5 s above, and changes the script `proof.yml` runs. A third half
+for the host toolchain's self-test, or a faster `check-research-inputs.py`
+(6.0 s on a workstation, mostly per-line regular expressions and repeated
+path resolution), would shorten fast classes but not the slow ones, whose
+files half is as long as the shortened tools half.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused

@@ -130,17 +130,19 @@ compiler/test-corpus            315        360        215        305         360
 # part builds for itself and runs a share of the group's tests, so a part
 # cannot take longer than the whole group, and each CPU column started at the
 # whole group's row above. Once a class has 20 runs of a part, the rule above
-# recomputes its row: the unit part's rows were recomputed on 2026-12-07 (below)
-# and differ from the whole group's. macOS runs each group whole, under the
-# rows above.
+# recomputes its row. The unit part rows were recomputed on 2026-12-07.
+# The receipts and rest rows were recomputed on 2026-12-12; the EPYC 9V45
+# receipts group keeps 315 s because the calculation gives a higher value
+# and its recorded maximum is 271.3 s. See time-budgets.md in the test-economy
+# investigation. macOS runs each group whole, under the rows above.
 check/unit-shard                470        565        435        565         385         -      -
 compiler/test-unit-shard        245        265        235        285         200         -      -
 check/corpus-walk               460        515        315        480         515         -      -
 compiler/test-corpus-walk       315        360        215        305         360         -      -
-check/corpus-receipts           460        515        315        480         515         -      -
-compiler/test-corpus-receipts   315        360        215        305         360         -      -
-check/corpus-rest               460        515        315        480         515         -      -
-compiler/test-corpus-rest       315        360        215        305         360         -      -
+check/corpus-receipts           440        505        315        430         325         -      -
+compiler/test-corpus-receipts   265        305        190        230         180         -      -
+check/corpus-rest               385        405        285        345         255         -      -
+compiler/test-corpus-rest       220        220        150        185         105         -      -
 
 # gate.yml, runtime group. The epyc-9v45 value was owner-set to 20 s on
 # 2026-10-13 (15 s failed eleven runs that did not touch the runtime, at most
@@ -163,16 +165,27 @@ linux-deque-tsan                10         10         10         10          10 
 linux-runtime-tsan              15         15         15         15          15          -      -
 
 # io-hosts.yml, completion-windows: every run step of the job but two runs under
-# run-check.pl and is held to the row its step id names. The Windows column
-# follows the Windows rule above on runs of the job (research/investigations/
+# run-check.pl and is held to the row its step id names. Each check within
+# windows-checks also has its own row. The Windows column follows the Windows
+# rule above on runs of the job (research/investigations/
 # test-economy/time-budgets.md, "Windows I/O host stages"): 1.25 times the
 # slowest run, rounded up to 5 s, with the 10 s floor. Seven runs set the
 # first 16 rows; windows-bounded-connect, a step main added after them, is set
 # from eight runs of the job on 2026-11-26, in which every other row held.
+# The reduced windows-host diagnostic took at most 4.05 s in the 2026-12-12
+# comparison, giving the 10 s floor (time-budgets.md, "Windows host inventory
+# overrun").
+# The faster Rust build took at most 199.85 s, giving 250 s. The parallel
+# group took 262.92 s on EPYC 7763, giving 330 s (windows-io.md,
+# "Implementation validation, December 12, 2026").
+# Installing Rust before recording the host took 11 s in io-hosts run
+# 49092879586. The Windows rule gives 15 s for this new stage.
+windows-rust                    -          -          -          -           -           -      15
 windows-llvm-mingw              -          -          -          -           -           -      25
 windows-clang-identity          -          -          -          -           -           -      10
-windows-host                    -          -          -          -           -           -      40
+windows-host                    -          -          -          -           -           -      10
 windows-test-images             -          -          -          -           -           -      15
+windows-checks                  -          -          -          -           -           -      330
 windows-image-imports           -          -          -          -           -           -      10
 windows-sched-deque             -          -          -          -           -           -      10
 windows-sched-cpu-policy        -          -          -          -           -           -      10
@@ -183,7 +196,7 @@ windows-bounded-send            -          -          -          -           -  
 windows-bounded-connect         -          -          -          -           -           -      65
 windows-ordinary-values         -          -          -          -           -           -      10
 windows-bridge-init             -          -          -          -           -           -      10
-windows-corpus-build            -          -          -          -           -           -      400
+windows-corpus-build            -          -          -          -           -           -      250
 windows-corpus                  -          -          -          -           -           -      65
 windows-driver-links            -          -          -          -           -           -      35
 
@@ -216,18 +229,19 @@ compiler/build                  130        130        100        130         130
 # nothing restored it is `proof-build`, held to the row of that name. A build
 # that restored the Lake build directory a run on main kept rebuilds the
 # modules whose source changed since and every module that imports one of
-# them, counted before it runs: at most a third of the module files is
-# `proof-build-cached`, held to its own row; more than a third, or a directory
-# with no record of its sources, is `proof-build-cached-wide`, which has no row
-# and is held to the row of `proof-build` (run-check.pl --row). A change to a
+# them. Before the build, the script counts the modules and estimates the
+# time using their previous build intervals. It labels a restore
+# `proof-build-cached-wide` if either exceeds a third of the model or the
+# cache has no source record, and uses the row of `proof-build` (run-check.pl
+# --row). Other restores use `proof-build-cached` and its own row. A change to a
 # module most others import rebuilds most of the model and costs up to the
 # time of a build from nothing: the merge of item 764 (e41e8aa0b) 60% to 65%
 # of it, part L2's change over main's build 39.5% to 43.5%
 # (research/investigations/test-economy/proof-build-cache.md, "The build's
 # time by how much a change rebuilds"). The label keeps the rows apart, so a
-# row is recomputed from the builds that belong to it. Each cell of both rows
-# is the larger of the cell it had and the rule above over the runs of item
-# 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
+# row is recomputed from the builds that belong to it. On 2026-12-08, each cell
+# of both rows was set to the larger of its previous value and the rule over
+# item 912's ten hosted jobs (edits: 48117661778, 48117669403, 48117677446,
 # 48117684869; replays of main's merges: 48120587829, 48120560733,
 # 48120601423, 48120577487, 48120594526, 48120570217; the seconds are in
 # proof-build-rebuilds-2026-12-08.tsv beside that record), as follows.
@@ -239,20 +253,24 @@ compiler/build                  130        130        100        130         130
 # s on epyc-9v45 (170), 165.0 and 197.9 s on xeon-8573c (235) and 145.2 to
 # 147.0 s on xeon-6975p (165 by its own runs, 205 as an owner-added column,
 # which takes the larger of that and the row's largest class value);
-# epyc-7763 had no run and takes the row's largest, 235. Each class is short
-# of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74, epyc-9v45,
-# xeon-8573c, xeon-6975p, epyc-7763), and the cells are kept until it has 20
-# runs of main. epyc-7763's 235 s is 14 s above main's build from nothing on
-# that class at 7d2b357c2 (220.9 s, 225 modules, and the model has 253 now), so
-# a build from nothing there may exceed it (a guess: that class has had none
-# since); that is a raise for the owner. Item 912's control job built the
-# current model (253 modules) from nothing on two hosted machines of
-# xeon-8573c in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
+# epyc-7763 had no run and took the row's largest, 235. The classes were
+# short of the rule's 20 runs by 18, 19, 18, 16 and 20 (epyc-9v74,
+# epyc-9v45, xeon-8573c, xeon-6975p, epyc-7763). A regular recompute requires
+# at least 20 eligible builds of main per CPU model and uses up to the 50 most
+# recent eligible runs. epyc-7763's 235 s was 14 s above main's build from
+# nothing on that class at 7d2b357c2 (220.9 s, 225 modules). Item 912's
+# control job built the then-current model (253 modules) from nothing on
+# two xeon-8573c hosts in 184.3 and 222.8 s (runs 48135207529 and 48135213651); those
 # are not in the sample the cells were computed from, and 235 s is 12 s (5%)
 # above the slower, so a build from nothing on a slow machine of that class is
 # close to it; the rule over all five builds of that class gives 285 s
 # (research/investigations/test-economy/proof-build-cache.md, "The control
 # job").
+# On 2026-12-12 the owner provisionally raised epyc-9v45 from 170 to 270 s
+# after a 243.43 s build in the ordinary proof-stage sequence (48965303818),
+# and xeon-6975p from 205 to 290 s after two builds of main on one host
+# (251.93 and 257.32 s in 48963843126). The new largest Linux cell is 290 s.
+# See "Build budgets after the classifier change" in the same research record.
 #
 # `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
 # runs of a temporary workflow of item 806, after a leaf file or the module
@@ -273,6 +291,12 @@ compiler/build                  130        130        100        130         130
 # class 20 of its own. Each value stays until its class has 20 runs of main;
 # the logs of proof.yml now name the CPU model, which they did not, so those
 # runs can be told by class.
+# On 2026-12-12 the owner provisionally raised epyc-7763 from 100 to 125 s.
+# With count and estimated time both within a third, runs 48973738336 and
+# 48974561163 took 105.62 and 96.67 s. The rule on those readings gives 125 s.
+# They are dispatches, with too few builds of main for a regular recompute
+# (research/investigations/test-economy/proof-build-cache.md, "Build budgets
+# after the classifier change").
 #
 # The theorems and runs rows are new: each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
@@ -293,8 +317,8 @@ compiler/build                  130        130        100        130         130
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     235        205        170        235         205         -      -
-proof-build-cached              100        75         75         100         100         -      -
+proof-build                     235        205        270        235         290         -      -
+proof-build-cached              125        75         75         100         100         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
 proof-runs                      45         45         45         45          45          -      -

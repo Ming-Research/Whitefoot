@@ -385,3 +385,474 @@ code that rebuilds just under a third took a smaller share of a build from nothi
   the cells were computed from (the owner's choice not to run more jobs to set values), so a build from nothing on a slow
   machine of that model is close to the cell, and with the earlier builds of that class (165.0 and 197.9 s at 233 modules)
   the rule over all of them would give 285 s (265 s over the two builds of 253 modules alone).
+
+## How much time a small set of modules can take (2026-12-12, item 1023)
+
+### Evidence and question
+
+Can the build choose its row **before** running, using the cost of the modules in
+the restored directory? A slower version of the same edit must still trip the same
+budget. The question concerns which of the existing two rows to apply. It does
+not change either row's values or the checks Lake runs.
+
+[Item 875's probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48556016961/job/149185344982)
+at 4642ac2cc on 2026-12-10 used four processors of an EPYC 9V74. The first
+build of 48dfda044 over the restored directory took 0.6 s and built no jobs.
+Moving to e772c0e09 (the probe's same `proof/` tree) changed 12 module files,
+eight new, and put 74 of 285 in the import closure. That is below a third.
+The first forward build took 138.6 s against 75 s cached and 205 s cold.
+The reverse took 132.9 s. The second forward build took 133.7 s and had 83
+built jobs to the first's 107. The probe switched the sources back without
+clearing the outputs of the added modules. Only the first forward build
+starts with main's original cache. Those job counts include other targets
+besides Lean modules.
+
+In the first build `Whitefoot.SyntaxProof.Select` alone took 68 s. It imports
+`Shared`, which imports the changed `Whitefoot.SyntaxStatements`. There is a
+history for that work even before the edit. [The push of 385b48b17](https://github.com/Ming-Research/Whitefoot/actions/runs/48536541783/job/149117268705)
+built that module in 48 s on a Xeon 6975P-C. [The push of 48dfda044](https://github.com/Ming-Research/Whitefoot/actions/runs/48547812430/job/149156523487)
+restored that key, replayed the module **without a duration**, built its
+`:dynlib` in 43 ms and saved the key the probe restored. Recording only the
+last run's `Built` lines would lose the 48 s. A facet such as `:dynlib` cannot
+stand in for the module either.
+
+In [Lake v4.35.0's build action](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Common.lean#L299-L331)
+the job clock surrounds the build and the trace write. The [serialized trace](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Common.lean#L64-L76)
+has no duration. But [a module build](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Module.lean#L993-L1005)
+[writes the setup file just before invoking Lean](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Actions.lean#L54-L65).
+The difference between the modification times of the
+[trace and setup files](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Config/Module.lean#L119-L129)
+might give the previous cost in a cache that already exists. This needs a
+check on an actual restore. It omits part of setup and the clock precision
+can change in transit. The alternative is to save the successful build's
+module durations alongside the source hashes, carrying forward unbuilt
+modules. That requires a new record and a way to populate it on existing
+caches.
+
+### Comparison fixed before the probe
+
+Keep the current count rule as a control and as a floor for wide builds.
+On the same changed files and transitive importers compare three ways to
+extend it. Let W be the sum of module times, L the longest sum along an
+import chain, and P the number of processors available to the job. Compute
+each of W, L and max(W/P, L) for the rebuild set and for all the current
+modules. For each measure, try calling the build wide also when its share
+exceeds one third, using the current split without tuning it to the example.
+Count a shared importer once in W. L takes the largest predecessor, and a
+cached predecessor costs zero in the rebuild. These are estimates, since
+the module times can come from different machines and omit linking. Record
+the largest single module too, to see whether accounting for a chain buys
+anything.
+
+For a new module or one with no usable interval try the median of the known
+module times, with a one-second floor for whole-second timestamps. Use the
+previous cost of an edited module. If there are no times, the count alone
+remains available. Keep the existing wide outcome for a missing source
+record. Compare the predicted names with timed module builds, excluding
+replays, native facets and executable targets. Check the restored interval of
+`Select` against its last actual build, and check newly written intervals
+against the same jobs' [printed durations](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Run.lean#L127-L151).
+Reject the timestamp source if the restored expensive module is missing or
+differs by more than two seconds from the logged time, or a timed module of
+at least ten seconds in the replay lacks a matching interval within two
+seconds. Allow for rounding of the two endpoints and Lake's display.
+
+Start each case with a fresh copy of the same build of 48dfda044. Use the
+first forward change of item 875, the control theorem in `CarriedProofs`
+from the earlier study, and that theorem with an added 105 s delay to
+exceed even the largest cached cell. Reject a rule if it leaves item 875
+narrow, moves either control to wide, or changes the prediction when only
+the delay is added. Check that the ordinary control fits and the delayed
+one overruns its cached row, and report the actual wall time and the wide
+row for item 875 separately. A cold-row overrun is a separate issue.
+Use the existing evidence above for the earlier merges, deleted imports,
+builds from nothing and all-module edits. No change to the proof or budget
+verdict is part of the experiment.
+
+### Restored times and the same-cache comparison
+
+[The hosted probe](https://github.com/Ming-Research/Whitefoot/actions/runs/48962416239/job/150594436520)
+at a92271c40 ran on four processors of an EPYC 9V74. It ran only the build
+stage of the driver, including the cleanup, source record, row choice and
+`run-check.pl`. The step deliberately exited 1 to print its table in the
+engine's failure report. Setup and all three Lake builds exited 0. The
+probe judged each budget record with the event and ref of a push to main.
+
+The restore matched the key saved by edd13ac61. All 281 modules had both
+files and a positive interval. The build to put the cache back at 48dfda044
+took 49.81 s. All 277 modules then had a positive interval. The interval
+of `Select` was 48.629 s both times against the earlier 48 s log. In each
+of setup, ordinary, item 875 and delay, every timed module had a pair and
+the largest absolute differences from Lake's printed times were 0.992,
+0.977, 0.980 and 0.991 s. The interval source passed the two-second test
+on this restore. It requires no change to what a push saves.
+
+Each case used a separate copy preserving the timestamps of that same
+277-module build. The ordinary edit appended
+`theorem replayControl : True := trivial` to `Whitefoot/CarriedProofs.lean`.
+The delayed edit added `#eval IO.sleep 105000` as well. Item 875 used
+e772c0e09. The probe floored each known weight at 1 s and used the median
+of the known intervals of current modules, floored at 1 s, for the eight
+additions (about 1.18 s each). Both controls had complete history.
+
+| Case | Predicted / current | Timed modules | W, rebuild / all (s) | L, rebuild / all (s) | max(W/4, L), rebuild / all (s) | Wall (s) | Old main verdict |
+|---|---|---|---|---|---|---|---|
+| Ordinary | 48 / 277 | 48 | 139.32 / 721.60 | 26.71 / 91.42 | 34.83 / 180.40 | 42.09 | pass |
+| Item 875 | 74 / 285 | 85 | 223.55 / 731.07 | 75.20 / 91.42 | 75.20 / 182.77 | 114.23 | fail |
+| Delay | 48 / 277 | 48 | 139.32 / 721.60 | 26.71 / 91.42 | 34.83 / 180.40 | 146.63 | fail |
+
+The sum alone misses item 875 at 30.6%. Even substituting its largest
+module (48.63 s) for the chain in the combined estimate leaves the same
+30.6%. The chain through the expensive module includes work before and
+after it. The combined estimate puts item 875 at 41.1% and both controls
+at 19.3%. Applying the existing 205 s wide and 75 s narrow cells would
+pass the first two builds and fail the delayed one. These are comparisons
+with the recorded wall times. The probe ran the old classifier.
+
+All predicted names appeared among timed module jobs. Both controls
+matched exactly. The eleven extra jobs in item 875 were `Syntax` and the
+following modules of `Fixtures` — `Chapter6`, `Chapter6Testing`, `GraphReader`,
+`IntVectors`, `ModuleLocality`, `Modules`, `OpCounterexamples`, `OpFactTesting`,
+`Probes` and `Select`. Together they cost 23.95 job seconds. This is the
+kind of difference seen on the earlier merge replays. Adding all eleven
+unconditionally would overcount the controls. The estimate is for choosing
+a row, and Lake still determines what to build.
+
+### Cross-check against main
+
+The push that merged item 875 differed from its earlier probe. In the
+[actual push](https://github.com/Ming-Research/Whitefoot/actions/runs/48962604214/job/150595024459)
+at 4640f1df1 the closure was 78 of 289 on an EPYC 7763 and `Select` took
+70 s. The [preceding push](https://github.com/Ming-Research/Whitefoot/actions/runs/48961890874/job/150592771169)
+at f369dccb2 (item 815) had another expensive closure, without rebuilding
+`Select`. Both pushes passed all six commands and failed the final verdict
+on the cached build alone.
+
+The following is a retrospective calculation, using four processors for
+each estimate. The wall times are observations. The percentages are
+reconstructions from preceding module times, not readings of those jobs'
+initial directories. Each row uses the current revision's import graph and
+its changed Lean files against the first parent. From left to right the
+time shares are W, L and max(W/4, L), each divided by the corresponding
+whole-model value. The last column shows the measured wall time against
+the two existing cells, narrow then wide.
+
+| Push | Predicted / current | Timed | Work | Chain | Combined | Wall / narrow / wide (s) |
+|---|---|---|---|---|---|---|
+| [caa46fce3](https://github.com/Ming-Research/Whitefoot/actions/runs/48563268854/job/149211049122) | 48 / 277 | 59 | 16.7% | 24.9% | 16.7% | 43.10 / 100 / 205 |
+| [edd13ac61](https://github.com/Ming-Research/Whitefoot/actions/runs/48576661626/job/149258902370) | 52 / 281 | 63 | 17.2% | 27.4% | 17.2% | 71.47 / 75 / 205 |
+| f369dccb2 | 90 / 281 | 98 | 41.7% | 78.5% | 41.7% | 101.65 / 75 / 205 |
+| 4640f1df1 | 78 / 289 | 89 | 32.7% | 82.2% | 40.5% | 146.90 / 100 / 235 |
+
+[Module inputs](proof-build-costs-2026-12-12.tsv) are in seconds. A dash
+means no reading. `seed_s` is the probe's per-module weight after setup,
+rounded to milliseconds. The other columns are durations of timed `Built`
+lines matching a Lean module name exactly, for setup, the three trials and
+the named pushes. The probe's summary used unrounded intervals.
+
+To reconstruct the four rows, start with the seed, discarding every module
+timed in setup. Fill those gaps where possible from the 48dfda044 push.
+The remaining seed entries come from the restored edd13ac61 cache and
+none was built in either of the next two pushes after 48dfda044. The cache
+keys in the linked logs connect each push to the next. At each step use
+the median for a missing time as above, then replace just the times that
+push reports, **after** calculating its shares. No trial timing enters the
+reconstruction. It lacks two old module times at caa46fce3, five at
+edd13ac61 including four additions, none at f369dccb2 and only the eight
+additions at 4640f1df1.
+
+### What the comparisons distinguish
+
+The proposed extension keeps a rebuild wide when the count already says
+so, and also uses the wide row when the combined share exceeds a third.
+A build with many jobs that can overlap and a build that must perform
+much of its work in sequence can each be costly. Dividing the total job
+time by available processors accounts for the former. The longest chain
+accounts for the latter. Their maximum avoids charging for both when the
+jobs on the chain already contribute to the sum.
+
+A chain share alone also separates the three trials, but gives up some
+sensitivity. For example, applying the same `CarriedProofs` edit to the
+reconstructed inputs before f369dccb2 gives 34.01 / 98.73 s along the
+chain (34.5%) and 44.00 / 194.96 s combined (22.6%). A largest-module
+share alone also separates the trials, but an edit to
+`WhitefootProof.GenGrows` at that point would take the wide row for a
+four-module closure, at 25.96 / 48.63 s for the largest module and
+29.16 / 194.96 s combined. These two examples are calculations on the
+recorded weights, with no wall-time claim.
+
+The estimate does not identify new expensive proofs before their first
+build. The cached prices mix machines, the restore may lose timestamps,
+and the module graph omits some jobs. The comparison tested a single
+parallelism level. Neither the percentages nor the threshold guarantee a
+wall time as the proof grows. A timing from the build being judged would
+let a slowdown help select its own larger budget.
+
+### Replay with the implemented classifier
+
+[The implementation replay](https://github.com/Ming-Research/Whitefoot/actions/runs/48965118538/job/150603023649)
+at `7c4f91d6e` on 2026-12-12 used four processors of a Xeon Platinum 8573C.
+It rebuilt the same seed revision over a newer cache, then gave each of the
+three cases a fresh copy of that seed. The probe ran the driver's build stage
+and judged the budget record as a push to main. All three Lake builds passed.
+
+| Case | Estimated rebuild / full (s) | Predicted / timed modules | Wall / budget (s) | Budget verdict |
+| --- | --- | --- | --- | --- |
+| Ordinary | 37.979 / 199.756 | 48 / 48 | 45.72 / 100 | pass |
+| Item 875 | 121.111 / 202.416 | 74 / 85 | 126.84 / 235 | pass |
+| Delay | 37.979 / 199.756 | 48 / 48 | 150.53 / 100 | fail |
+
+The two controls had identical estimates and used the cached budget. Item 875
+used the cold budget under `proof-build-cached-wide`. Lake again built eleven
+additional modules for item 875 and built every predicted module in all three
+cases. The probe reported the difference after the build.
+
+On the ordinary case's restored directory, eleven paired invocations of the
+classifier alternated the old and new code. The median rose from 48.69 ms
+(47.98–49.96 ms) to 53.71 ms (52.65–55.25 ms), with a median paired difference
+of 5.03 ms. This times the classifier process, including its input reads and
+processor query, apart from cleanup and Lake execution.
+
+## Build budgets after the classifier change (2026-12-12)
+
+The [run ledger](proof-build-budgets-2026-12-12.tsv) covers the completed
+main pushes and main-ref dispatches of `proof.yml` from CPU logging at
+`b6312c727` through the `47bf9ed3d` push. It includes dispatch
+[48144734618](https://github.com/Ming-Research/Whitefoot/actions/runs/48144734618),
+which checked `b6312c727` before it reached main. The last push is
+[48975264462](https://github.com/Ming-Research/Whitefoot/actions/runs/48975264462).
+The next dispatch, 48975326500, was still running at collection.
+The workflow head comes from the Actions listing. The checkout, CPU, stage,
+time and verdict come from the proof job log. The abbreviated checkout is
+the one Git printed. Of 58 jobs, two were skipped and 56 recorded build
+times. The build stage succeeded in 54 jobs, including jobs that failed
+later. The wide builds in
+[48971342950](https://github.com/Ming-Research/Whitefoot/actions/runs/48971342950/job/150622764340)
+and [48971702058](https://github.com/Ming-Research/Whitefoot/actions/runs/48971702058/job/150623957556)
+finished within budget but exited with code 1. The ledger retains those
+times. The replay uses successful builds because a failed build may
+finish before completing the work the budget is meant to cover.
+
+The 27 pushes and 29 dispatches with readings all restored a cache.
+The dispatches checked revisions ahead of their workflow heads.
+The proof rows' 20-build threshold uses actual builds of main. The
+count-and-time classifier has two eligible readings from main. EPYC 9V45
+took 3.63 s with zero modules predicted and Xeon Platinum 8573C took
+81.59 s. All other CPU and stage pairs have zero eligible readings.
+The table tool reports no change. An older narrow label needs evidence
+of the new classification before it can enter the calculation.
+Wide restores remain available to check the cold limit.
+
+### Where the time goes
+
+In [48965303818](https://github.com/Ming-Research/Whitefoot/actions/runs/48965303818/job/150603613097)
+the EPYC 9V45 cold build took 243.43 s after the ordinary coverage
+stage (2.50 s). Lake's slowest Lean jobs were `Select` (70 s),
+`GrammarDataKernel` (37 s), `GenGrows` (22 s), `WorkedRender` (19 s)
+and `ObligationSound` (17 s). In
+[48963843126](https://github.com/Ming-Research/Whitefoot/actions/runs/48963843126/job/150599006542)
+two fresh builds of main at `4640f1df1` on Xeon 6975P-C took 251.93
+and 257.32 s. Their slowest jobs were `Select` (76 and 78 s),
+`GenGrows` (28 s each), `WorkedRender` (21 s), `ObligationSound` (20 s)
+and `Shape` (14 s). Main was already over 205 s before the new
+grammar-data proof. This probe built all default Lake targets in a fresh
+directory, so its times include building the coverage target. Its printed
+summaries repeat the same readings.
+
+The table-proof probe [48967373970](https://github.com/Ming-Research/Whitefoot/actions/runs/48967373970/job/150610136632)
+on EPYC 9V45 measured a same-host cold pair of 228.206 s on main
+(`410202edb`) and 239.341 s with the proof (`43f2c840c`), adding
+11.135 s. Both exceeded 170 s. The other CPU readings in that probe
+family also timed every default Lake target from nothing, inside
+the syntax check. They include the coverage target and support
+provisional values. The probe printed selected table jobs, so its
+logs cannot rank all the jobs of those main builds. The stopped branch
+attempts supply no reading.
+
+The new classifier reported a small restore in
+[48973738336](https://github.com/Ming-Research/Whitefoot/actions/runs/48973738336/job/150630361494)
+on EPYC 7763. The estimate was 42.778 of 219.623 s for 69 of 295 modules,
+and the build took 105.62 s. The slowest Lean jobs were
+`Fixtures.OwnershipCounterexamples` (19 s), `Fixtures.DerivationOrderTesting`
+(17 s), `Fixtures.Chapter6` (11 s), `Fixtures.DerivationTesting` (10 s)
+and `Fixtures.SyntaxStatementChecks` (8.9 s). On EPYC 9V74,
+[48972886773](https://github.com/Ming-Research/Whitefoot/actions/runs/48972886773/job/150627667876)
+took 78.66 s. Its corresponding top jobs took 13, 11, 8.3, 8.2 and 6.1 s.
+That job used the earlier count rule. Both jobs show the same restored
+cache key (ending in `318983`), identical `proof/` trees (`3ac348a4e`)
+and the same module count. This supports the narrow classification for
+the 9V74, with the time estimate observed on the 7763. The earlier table
+proof overruns in [48971042588](https://github.com/Ming-Research/Whitefoot/actions/runs/48971042588/job/150621704275)
+and [48971855458](https://github.com/Ming-Research/Whitefoot/actions/runs/48971855458/job/150624244930)
+also used the count rule. Their slowest jobs were `TablesModel` (20 and
+27 s), `TablesArmsCheck` (16 and 22 s), and the ownership and derivation
+fixtures (13 and 11 s, then 19 and 16 s).
+
+The earlier main overruns of 146.90 and 101.65 s spent their longest
+module jobs in `Select` and the operation proofs, respectively. The
+classifier comparison above already tested their routing problem.
+The [grammar-data investigation](../spec-redesign/LEAN-L2.md#item-869s-grammar-data)
+also timed lower-cost kernel checks for comparisons and index validation.
+Further options suggested by the job rankings are reducing work in
+`Select` or avoiding the fixture rebuilds. The logs give no verified
+redundant proof step or unnecessary dependency to remove. The same-host
+table-proof pair isolates that change's added time, but the data leave
+source growth and host variance unresolved for the rise in cold readings
+across dates. There is no concrete further change to isolate in CI here.
+
+### Provisional values for decision
+
+The inputs below support provisional budgets on CPUs with observed
+overruns. They are not a 20-run recomputation. Each indication is 1.1
+times the maximum plus its distance above the median, rounded up to 5 s.
+
+| Build | CPU | Current (s) | Supporting runs | Times (s) | Median (s) | Maximum (s) | Indicated (s) |
+| --- | --- | ---: | --- | --- | ---: | ---: | ---: |
+| Cold | EPYC 7763 | 235 | [48967364575](https://github.com/Ming-Research/Whitefoot/actions/runs/48967364575), [48969050030](https://github.com/Ming-Research/Whitefoot/actions/runs/48969050030) | 389.705, 396.386 | 393.0455 | 396.386 | 440 |
+| Cold | EPYC 9V45 | 170 | [48965303818](https://github.com/Ming-Research/Whitefoot/actions/runs/48965303818) | 243.43 | 243.43 | 243.43 | 270 |
+| Cold | Xeon Platinum 8573C | 235 | [48967367340](https://github.com/Ming-Research/Whitefoot/actions/runs/48967367340) | 350.189 | 350.189 | 350.189 | 390 |
+| Cold | Xeon 6975P-C | 205 | [48963843126](https://github.com/Ming-Research/Whitefoot/actions/runs/48963843126), two builds | 251.93, 257.32 | 254.625 | 257.32 | 290 |
+| Narrow restore | EPYC 7763 | 100 | [48973738336](https://github.com/Ming-Research/Whitefoot/actions/runs/48973738336), [48974561163](https://github.com/Ming-Research/Whitefoot/actions/runs/48974561163) | 96.67, 105.62 | 101.145 | 105.62 | 125 |
+| Narrow restore | EPYC 9V74 | 75 | [48972886773](https://github.com/Ming-Research/Whitefoot/actions/runs/48972886773) | 78.66 | 78.66 | 78.66 | 90 |
+
+The cold EPYC 9V74 cell has no comparable new overrun. Other narrow
+cells have no evidenced need for a raise. The rule for the owner-added
+Xeon columns uses the largest recomputed class value once a row has
+one. This sample yields none. The largest cold value is also the
+fallback for unmapped CPUs. Under the full proposal it rises from 235
+to 440 s, covering the 357.896 s raw cold reading on an unmapped
+Xeon Platinum 8370C in [48967370074](https://github.com/Ming-Research/Whitefoot/actions/runs/48967370074).
+
+### Replay
+
+The replay looked up the CPU of each successful build stage in each
+table and used the largest Linux cell on unmapped CPUs. Wide restores
+used the cold row. These are stage comparisons. Dispatches report the
+overrun while applicable main pushes enforce it.
+
+Of the four stages measured with the new classifier and six earlier
+wide restores, nine fit both tables and 48973738336 changes from
+over to within. Across all 54 successful stages with their original
+labels, 47 fit both tables, five go from over to within (48523676254, 48523749583,
+48970575971, 48972886773 and 48973738336), and two remain over
+(48961890874 and 48962604214). None newly exceeds its budget. The
+original labels describe the verdicts at the time. The reconstruction
+above puts the last two builds under the wide limit, within the
+current cold cells.
+
+The six cold readings supporting the proposal exceed their current
+cells and fit the proposed cells. The EPYC 9V45 paired probe's
+228.206 and 239.341 s builds also exceed 170 s and fit 270 s. The
+8370C reading exercises the fallback. The narrow 8573C cell stays
+at 100 s, so the earlier 150.53 s delayed restore still goes over.
+
+Freezing a provisional calculation at the first new-classifier
+7763 dispatch (105.62 s) gives 120 s. The later 96.67 s dispatch
+with a newer proof tree fits both 100 and 120 s. This checks the
+earlier estimate on a later build, although it gives the same verdict
+under the existing limit. The two 6975P-C cold readings come from
+one probe. The window provides no other eligible later readings
+for an independent comparison of the provisional values.
+
+### Owner's decision for small restores
+
+The owner chose 125 s for EPYC 7763 and kept 75 s for EPYC 9V74
+pending a reading classified by estimated time on that CPU. The
+EPYC 7763 increase also raises the unmapped-CPU fallback for narrow
+restores from 100 to 125 s. In the ledger the unmapped Xeon 6973P-C
+reading of 81.27 s fits both.
+
+With only the approved narrow change applied, the 105.62 s build
+changes from over to within and the other nine readings in the
+new-classifier and inherently wide comparison still fit. Across the
+54 successful stages with their original labels, four change from over
+to within (48523676254, 48523749583, 48970575971 and 48973738336), three remain over
+(48961890874, 48962604214 and 48972886773), and 47 still fit both.
+
+The next main pushes were outside the calculation window.
+[48976165343](https://github.com/Ming-Research/Whitefoot/actions/runs/48976165343/job/150638019058)
+rebuilt 168 of 298 modules on Xeon 8573C as a wide restore in
+225.25 s against 235 s. [48976902924](https://github.com/Ming-Research/Whitefoot/actions/runs/48976902924/job/150640361103)
+rebuilt 53 of 298 on Xeon 6975P-C as a narrow restore in 49.51 s
+against 100 s. Both are within the existing limits, with no new
+reading for the two narrow cells considered by the owner.
+
+### Owner's decision for cold builds
+
+The owner chose the EPYC 9V45 increase from 170 to 270 s and the Xeon
+6975P-C increase from 205 to 290 s. The 9V45 reading was taken in the
+ordinary build stage. The 6975P-C readings repeat the same cold probe on
+one host. The owner kept the current values for EPYC 7763 and Xeon
+8573C, where the support came from the raw table-proof probes.
+
+The approved cold limits cover the three cited readings and both sides of
+the EPYC 9V45 paired probe. The unmapped-CPU fallback rises from 235 to
+290 s. The 8370C probe at 357.896 s still exceeds it, and the cold 7763
+and 8573C probe readings still exceed their 235 s cells. All wide restores
+in the ledger already fit their cold cells. The 54-stage replay therefore
+has the same four over-to-within changes and three remaining overruns
+reported above for the approved narrow change, with no newly over-budget
+builds. None of the regular proof runs in the ledger had a cold build.
+
+## Module names in the restored directory
+
+On 2026-12-12 the [cache regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/48975332348/job/150635384306)
+at `da4386a3e` built the small package in `.github/test-proof-cache.sh` with
+the pinned Lake and ran the original restore cleanup over its build directory.
+The coverage stage observed the directory before the build stage could
+recreate files. Cleanup had removed the native library of `Whitefoot.OpRows`
+and the `.olean` and `.setup.json` of `Whitefoot.«A.B»` while both sources
+still existed. It kept the `.olean` and `.setup.json` of `Whitefoot.«Keep.Gone»`
+after the test removed that source, because `Whitefoot/Keep.lean` still existed.
+These are effects of cutting the artifact path at its first dot. A native
+module library uses Lake's mangled, package-qualified symbol stem, while a
+quoted module component can contain a literal dot in the path on disk.
+The test records deletion and retention before recompilation and does not
+measure rebuild time.
+
+For the cleanup change, compare the two drivers on separate copies of the
+same Lake directory with the same proof sources, on one CI runner. Read
+cleanup wall time separately from the build stage's wall time, and record
+the deletion count as a control. This checks whether invoking Lean to decode
+the plugin names costs more than the build work it saves. One paired run
+first checks the method. If the added cleanup time cancels the saved build
+time, the decoder approach needs a cheaper way to recover the same names.
+
+The [paired run](https://github.com/Ming-Research/Whitefoot/actions/runs/48986728005/job/150671823335)
+on 2026-12-12 used one Xeon 6975P-C runner with four processors. Both sides
+began with copies of the same exact-hit cache and ran the coverage and build
+stages in the same checkout. The baseline ran the cleanup from `888c24611`.
+The candidate ran the cleanup at `5477ef602`.
+
+| Cleanup | Files removed | Cleanup wall (s) | Coverage wall (s) | Build wall (s) | Sum (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 884 | 0.734 | 0.80 | 2.91 | 4.444 |
+| Candidate | 0 | 1.964 | 0.70 | 0.50 | 3.164 |
+
+Both builds passed. The baseline build relinked 221 module plugins. The
+candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
+of the three phases fell by 1.280 s in this run. The sample covers an exact
+cache hit on one runner, with the baseline run first.
+
+## A fast build shared within one work
+
+Two fast checks of W505 restored the same main entry. The checked commits
+had identical proof trees (`git rev-parse 73444e815c2c:proof 2140ec5c91d8:proof`).
+Both builds reported 27 changed sources and 300 of 365 modules to rebuild.
+The first took [289.51 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49093823997)
+and the second [303.45 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49094496386).
+An entry for each request would repeat the same data.
+
+A fast check now tries the exact main key, then one key for its work, runner OS,
+Lean toolchain and lakefile, then the newest compatible main entry. It saves the
+first cold or broad build only when all six stages pass. A narrow build,
+a check without a work number and a hit on the work key save nothing.
+The work entry has no commit suffix. Later edits leave that entry in place
+until GitHub evicts it. Lake still checks the current inputs and the script
+still prunes deleted modules. Formal checks read only the main namespace.
+
+To repeat the comparison, dispatch `fast.yml` twice on the same workflow revision
+with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.
+Use the two commits above in order. In `gh run view RUN --log` compare the
+matched key, modules to rebuild and the seconds on the `END proof-build` lines.
+The second build should have no changed modules and run all six stages.

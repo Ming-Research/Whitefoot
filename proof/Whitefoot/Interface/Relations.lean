@@ -64,13 +64,14 @@ def rangePathEnds : InvEv Place Root → Place → Bool
 /-- The event of REF-2 a trace event is, if any: a write, a consumption, a
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
-operations make one and what they reach (`WinOp.invalidation`). -/
+operations make one and what they reach (`WinOp.invalidation`). The effect
+of taking an in-place update's first argument is a write [OP-12]. -/
 def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>
     match a.kind with
     | .write => some (.write a.place)
-    | .consume => some (.consume a.place)
+    | .consume => some (if a.updateTarget then .write a.place else .consume a.place)
     | .read => none
   | .scopeEnd roots => some (.scopeEnd roots)
   | _ => (opInv e).map InvEv.other

@@ -524,12 +524,12 @@ theorem mem_splitDivisor {J : Itv} {y : Int} (hy : J.mem y = true) (h0 : y ≠ 0
   · refine ⟨⟨J.lo, min J.hi (-1)⟩, ?_, Itv.mem_iff.mpr ⟨h1, Int.le_min.mpr ⟨h2, hn⟩⟩⟩
     simp only [splitDivisor, List.mem_append]
     left
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     exact List.mem_singleton_self _
   · refine ⟨⟨max J.lo 1, J.hi⟩, ?_, Itv.mem_iff.mpr ⟨Int.max_le.mpr ⟨h1, by omega⟩, h2⟩⟩
     simp only [splitDivisor, List.mem_append]
     right
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     exact List.mem_singleton_self _
 
 theorem splitSigned_part {I P : Itv} (h : P ∈ splitSigned I) : P.hi ≤ -1 ∨ 0 ≤ P.lo := by
@@ -568,12 +568,12 @@ theorem mem_splitSigned {I : Itv} {x : Int} (hx : I.mem x = true) : ∃ P ∈ sp
   · refine ⟨⟨I.lo, min I.hi (-1)⟩, ?_, Itv.mem_iff.mpr ⟨h1, Int.le_min.mpr ⟨h2, hn⟩⟩⟩
     simp only [splitSigned, List.mem_append]
     left
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     exact List.mem_singleton_self _
   · refine ⟨⟨max I.lo 0, I.hi⟩, ?_, Itv.mem_iff.mpr ⟨Int.max_le.mpr ⟨h1, by omega⟩, h2⟩⟩
     simp only [splitSigned, List.mem_append]
     right
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     exact List.mem_singleton_self _
 
 /-- A shift amount b <= K - 1 in J lies in s, the interval the shifts' hulls
@@ -879,6 +879,9 @@ theorem rel_subst_nil : ∀ r : Rel, r.substMany [] = r
       Rel.defined q (a.substMany []) (b.substMany []) = Rel.defined q a b)
   | .isV a neg v => congrArg (fun u => Rel.isV u neg v) (term_subst_nil a)
   | .unchanged a => congrArg Rel.unchanged (term_subst_nil a)
+  | .paired a b =>
+    (congr (congrArg Rel.paired (term_subst_nil a)) (term_subst_nil b) :
+      Rel.paired (a.substMany []) (b.substMany []) = Rel.paired a b)
   | .bare a => congrArg Rel.bare (term_subst_nil a)
 
 theorem fact_subst_nil : ∀ f : ResultFact, f.substMany [] = f
@@ -1195,7 +1198,7 @@ its query. -/
 theorem evalRel_bare_row_nil {f : RelFrame σ} {q : String} {args : Terms} (hq : σ.rowQuery q = true) :
     evalRel σ f (.bare (.row q [] args)) = evalQuery σ f q [] args := by
   simp only [evalRel, mapM_named_nil]
-  first | exact if_pos hq | simp [hq] | rw [if_pos hq]
+  first | exact ite_eq_left hq | simp [hq] | rw [ite_eq_left hq]
 
 end Setting
 

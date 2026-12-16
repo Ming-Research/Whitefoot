@@ -867,13 +867,13 @@ theorem red_coeffs (e : Affine) :
     (red e).coeffs = e.coeffs.map (fun t => (t.1, Int.ediv t.2 (e.gcdCoeffs : Int))) := rfl
 
 theorem red_normal {e : Affine} (hn : e.Normal) : (red e).Normal :=
-  Affine.divExact_normal hn (fun t ht => Affine.gcdCoeffs_dvd ht)
+  Affine.divExact_normal hn (fun _ ht => Affine.gcdCoeffs_dvd ht)
 
 /-- The equality is its divided form times the divisor. -/
 theorem eval_red {e : Affine} (hg : Int.emod e.const (e.gcdCoeffs : Int) = 0) (v : Atom → Int) :
     e.eval v = (red e).eval v * (e.gcdCoeffs : Int) :=
   (Affine.eval_divExact v e _ (Int.dvd_of_emod_eq_zero hg)
-    (fun t ht => Affine.gcdCoeffs_dvd ht)).symm
+    (fun _ ht => Affine.gcdCoeffs_dvd ht)).symm
 
 theorem red_atoms (p : Affine) : ∀ w ∈ (red p).coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1 := by
   intro w hw
@@ -1366,7 +1366,7 @@ theorem redOK_unit (A : List Atom) (ch : TheoryChoice) (sol : Sol) (p : Affine) 
 
 theorem more_core (A : List Atom) (sol : Sol) (p e1 : Affine) (x : Atom) (c : Int) (r : Affine)
     (Q : List (Atom × Int)) (hpre : Pre sol p) (hpe : ∀ v, p.eval v = 0 ↔ e1.eval v = 0)
-    (hn1 : e1.Normal) (hat1 : ∀ w ∈ e1.coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1)
+    (_hn1 : e1.Normal) (hat1 : ∀ w ∈ e1.coeffs, ∃ w' ∈ p.coeffs, w'.1 = w.1)
     (hx : (x, c) ∈ e1.coeffs) (hQ : ∀ v ∈ Q, v.1 ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = v.1)
     (hr : ∀ w, r.eval w = w sol.next - Affine.terms w Q)
     (hra : ∀ u ∈ r.coeffs, u.1 = sol.next ∨ (u.1 ≠ x ∧ ∃ w ∈ e1.coeffs, w.1 = u.1))
@@ -1919,7 +1919,7 @@ theorem atom_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {ls : Li
 
 theorem path_in_reads {reads : List Read} {r : Read} (hr : r ∈ reads) {e : Affine}
     (he : Step.sub e ∈ r.path) {ls : List Lit} : AtomsIn (litAtoms ls ++ readAtoms reads) e :=
-  fun u hu => List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
+  fun _ hu => List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
     ⟨r, hr, List.mem_cons_of_mem _ (mem_pathAtoms he (mem_atoms_of hu))⟩))
 
 theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
@@ -1933,7 +1933,7 @@ theorem path_in_lit {ls : List Lit} {v v' : Nat} {p p' : List Step} {b : Bool}
   · exact List.mem_append.mpr (Or.inr (mem_pathAtoms he (mem_atoms_of hu)))
 
 theorem eq_atoms_in {ls : List Lit} {e : Affine} (h : Lit.eq e ∈ ls) {reads : List Read} :
-    AtomsIn (litAtoms ls ++ readAtoms reads) e := fun u hu =>
+    AtomsIn (litAtoms ls ++ readAtoms reads) e := fun _ hu =>
   List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨_, h, mem_atoms_of hu⟩))
 
 theorem mem_stepDiffs {p q : List Step} {d : Affine} (h : d ∈ stepDiffs p q) :

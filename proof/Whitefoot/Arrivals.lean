@@ -1,0 +1,196 @@
+import Whitefoot.Interpreter
+import Whitefoot.State
+
+/-!
+# The arrivals of an execution
+
+STATE-1 is stated of each arrival at a point (`ArrivalAt`, `Describes`). This
+file says which steps of the machine are arrivals and what an arrival holds,
+from the machines an execution passes through, for any code: the step that
+brings a strand's running frame to a point with no release left to execute
+on the way, by a transfer of its activation, by a call or a strand's start,
+or by a return to the caller. `Execution` lists an execution's machines
+newest first, and every statement reads them from the start through
+`fromStart`. What an arrival reads of the arrivals before it, its
+activation's entry store and the edges its joins took, is kept in one pass
+over the machines (`arrivalRecords`), by strand and activation. The state
+monitor of `lake exe runs` takes its arrivals from `stepArrivals` and keeps
+its own records as it runs; the statement of the first concurrent case
+(`FirstCase.lean`) reads its arrivals from `arrivalsOf`, and
+`ReadyArrivals.lean` states that they are the strands of each machine that
+execute a row next.
+-/
+
+namespace Kernel
+
+/-- How a step brings a strand's running frame to a point: by an edge of the
+activation, its row's or the end of a join, an atomic statement's point or a
+host call; by beginning an activation, a call's or a started strand's; or by
+a return, at the caller's continuation. -/
+inductive ArriveBy where
+  | transfer
+  | enter
+  | back
+  deriving DecidableEq, Repr
+
+/-- An arrival a step makes: the strand, the frame it arrives in, how, and
+the frame that took the step, none for a strand the step starts. -/
+structure StepArrival (P : Type) where
+  strand : StrandId
+  frame : Frame P
+  how : ArriveBy
+  stepped : Option (Frame P)
+
+/-- The arrivals of one step from `m` to `m'`: each strand that stepped, or
+that the step started, whose running frame in `m'` executes its row next,
+with no release owed before it [EXEC-6]. A step that only begins a join, an
+atomic statement or a host call, that leaves releases to execute, that
+completes a strand or that ends the execution arrives nowhere. -/
+def stepArrivals {P : Type} (m m' : Machine P) : List (StepArrival P) :=
+  if m'.ended.isSome then []
+  else
+    m'.strands.filterMap fun st' =>
+      if st'.completed || !st'.pending.isEmpty then none
+      else
+        match st'.mode, st'.frames with
+        | .run, g :: rest =>
+          match m.strand? st'.id with
+          | none => some { strand := st'.id, frame := g, how := .enter, stepped := none }
+          | some st =>
+            if st.steps == st'.steps then none
+            else
+              match st.frames with
+              | f :: callers =>
+                let how : ArriveBy :=
+                  if rest.length == callers.length then .transfer
+                  else if rest.length > callers.length then .enter
+                  else .back
+                some { strand := st'.id, frame := g, how, stepped := some f }
+              | [] => none
+        | _, _ => none
+
+/-- The arrivals of an execution's start: each strand's running frame. -/
+def startArrivals {P : Type} (m : Machine P) : List (StepArrival P) :=
+  m.strands.filterMap fun st =>
+    st.frames.head?.map fun g => { strand := st.id, frame := g, how := .enter, stepped := none }
+
+/-- The machines of an execution in order from its start. `Execution` lists
+them newest first; this is the one place a statement reverses that list. -/
+def fromStart {P : Type} (ms : List (Machine P)) : List (Machine P) := ms.reverse
+
+/-- The arrivals of step `j` of an execution whose machines `l` lists from its
+start: the start's at `j = 0`, and those of the step from machine `j - 1` to
+machine `j` after it. -/
+def arrivalsAt {P : Type} (l : List (Machine P)) : Nat → List (StepArrival P)
+  | 0 =>
+    match l[0]? with
+    | some m => startArrivals m
+    | none => []
+  | j + 1 =>
+    match l[j]?, l[j + 1]? with
+    | some m, some m' => stepArrivals m m'
+    | _, _ => []
+
+/-- The arrivals of an execution whose machines `l` lists from its start, step
+by step, each with the machine it arrives in. -/
+def arrivalSteps {P : Type} (l : List (Machine P)) : List (StepArrival P × Machine P) :=
+  (List.range l.length).flatMap fun j =>
+    match l[j]? with
+    | some m => (arrivalsAt l j).map (·, m)
+    | none => []
+
+/-- The place in `store` of each root of activation `act`. A root that stands
+for what a reference of the activation points to, a reference parameter's
+referent or the state an atomic statement's handle reaches, is named by
+`referent` with the binding that holds that reference, and is where that
+reference points; any other root is the activation's binding of its name. -/
+def placesAt (store : Store) (act : ActId) (referent : String → Option String) (r : String) :
+    Option Place :=
+  match referent r with
+  | some x =>
+    match store.get? (Place.binding act x) with
+    | some (.ref q) => some q
+    | _ => none
+  | none => some (Place.binding act r)
+
+/-- What an activation's arrivals so far give the next: the store at its
+first arrival, its entry; the point of its latest arrival; and for each join
+point it arrived at, named by `joinOf`, the index among that point's
+predecessors of the point it came from at its latest arrival there. -/
+structure ArrivalRecord (P : Type) where
+  entry : Store
+  last : P
+  took : String → Option Nat
+
+/-- The records of an execution's arrivals so far, by strand and
+activation. -/
+abbrev ArrivalState (P : Type) := StrandId → ActId → Option (ArrivalRecord P)
+
+/-- The records after arrival `a`, in machine `m`. The record of the arrival's
+strand and activation begins with `m`'s store as its entry where it has none;
+at a join point, the join took the edge from the activation's latest point;
+the arrival's point becomes the latest. -/
+def arrivalStep {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P)
+    (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
+  let here := a.frame.point
+  let next : ArrivalRecord P :=
+    match w a.strand a.frame.act with
+    | none => { entry := m.store, last := here, took := fun _ => none }
+    | some r =>
+      { entry := r.entry, last := here,
+        took := match joinOf here with
+          | some j => fun x => if x == j then (preds here).findIdx? (· == r.last) else r.took x
+          | none => r.took }
+  fun s act => if s = a.strand ∧ act = a.frame.act then some next else w s act
+
+/-- The records after the arrivals `as` of one step, into machine `m`, in
+order. -/
+def arrivalsInto {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P)
+    (w : ArrivalState P) (as : List (StepArrival P)) (m : Machine P) : ArrivalState P :=
+  as.foldl (fun w a => arrivalStep joinOf preds w a m) w
+
+/-- The records after each step of an execution, from machine `m` on to the
+machines `rest`, from the records `w` after the step into `m`. -/
+def recordsAfter {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) :
+    ArrivalState P → Machine P → List (Machine P) → List (ArrivalState P)
+  | _, _, [] => []
+  | w, m, m' :: rest =>
+    let w' := arrivalsInto joinOf preds w (stepArrivals m m') m'
+    w' :: recordsAfter joinOf preds w' m' rest
+
+/-- The records of an execution whose machines `l` lists from its start, in
+one pass over it: at index `j`, those after the arrivals of steps `0` to
+`j`. -/
+def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P → List P) :
+    List (Machine P) → List (ArrivalState P)
+  | [] => []
+  | m₀ :: rest =>
+    let w₀ := arrivalsInto joinOf preds (fun _ _ => none) (startArrivals m₀) m₀
+    w₀ :: recordsAfter joinOf preds w₀ m₀ rest
+
+/-- What STATE-1 reads of an arrival of strand `s` in frame `f` at machine `m`
+[STATE-1], from the records `w` after `m`'s step: the store there; the
+activation's entry store; the history `hist` reads of the trace; the place
+of each root (`placesAt`); and the edges its joins took. An activation with no
+record has `m`'s store as its entry and has taken no edge. -/
+def arrivalRead {P : Type} (σ : StateSetting) (hist : Array Event → σ.History)
+    (referent : String → Option String) (w : Option (ArrivalState P)) (s : StrandId) (f : Frame P)
+    (m : Machine P) : ArrivalAt σ :=
+  let r := w.bind fun w => w s f.act
+  { store := m.store, entry := (r.map (·.entry)).getD m.store, history := hist m.trace,
+    place := placesAt m.store f.act referent, took := (r.map (·.took)).getD fun _ => none }
+
+/-- The arrivals of an execution whose machines `l` lists from its start, each
+with its point and what STATE-1 reads of it, from the records after its
+step. -/
+def arrivalsOf {P : Type} [BEq P] (σ : StateSetting) (hist : Array Event → σ.History)
+    (joinOf : P → Option String) (preds : P → List P) (referent : String → Option String)
+    (l : List (Machine P)) : List (P × ArrivalAt σ) :=
+  let records := arrivalRecords joinOf preds l
+  (List.range l.length).flatMap fun j =>
+    match l[j]? with
+    | some m =>
+      (arrivalsAt l j).map fun a => (a.frame.point, arrivalRead σ hist referent records[j]? a.strand a.frame m)
+    | none => []
+
+end Kernel
