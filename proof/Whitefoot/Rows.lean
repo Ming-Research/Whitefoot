@@ -1081,6 +1081,37 @@ def rowTest : Row Bool → Test
   | .outside why => .outside why
   | _ => .outside "a guard that writes, consumes or claims"
 
+/-- The header depends on the statement and activation. Reading the handle
+determines its target independently of this test. -/
+def atomicHeader (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
+    (pi : PosInfo) (x : String) (readOnly : Bool) : Atomic :=
+  let binder := binderName x (pt.pos ++ [0])
+  let test : Test := match atomicGuard? pi.stmt with
+    | some g =>
+      rowTest (withExpr prm src act ((x, binder) :: pi.scope) pi.fuel g fun h =>
+        match h with
+        | .owned (.agg false 1 .nil) => .finish (.goto true)
+        | .owned (.agg false 0 .nil) => .finish (.goto false)
+        | _ => .outside "a guard that is no Bool")
+    | none => .result true
+  { readOnly, test := fun _ => test }
+
+/-- Recover the header at a point. A point without a header cannot begin
+an atomic statement, so its value here is immaterial to a run. -/
+def atomicHeaderBy (info : PosLookup) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Atomic :=
+  match src.fn? pt.fn with
+  | some f =>
+    match info f pt.pos with
+    | some pi =>
+      match atomicTargets pi.stmt, prm.readOnlyTarget src pt 0 with
+      | [(x, _)], some ro => atomicHeader prm src pt act pi x ro
+      | _, _ => {}
+    | none => {}
+  | none => {}
+
+/-- The lookup used by the code the kernel runs directly from a source. -/
+abbrev atomicHeaderAt := atomicHeaderBy posInfo
+
 /-- The arm a scrutinee's value selects: the variant arm of its tag, the
 literal arm of its integer, or the final else arm when no value arm has it
 [GRAM-12]. An arm naming a const waits for part L3's const values. -/
@@ -1468,20 +1499,12 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         match atomicTargets s, prm.readOnlyTarget src pt 0, enterWith f.body pt.pos 0 with
         | [(x, target)], some readOnly, some entry =>
           let binder := binderName x (pt.pos ++ [0])
-          let test : Test := match atomicGuard? s with
-            | some g =>
-              rowTest (withExpr prm src act ((x, binder) :: scope) fuel g fun h =>
-                match h with
-                | .owned (.agg false 1 .nil) => .finish (.goto true)
-                | .owned (.agg false 0 .nil) => .finish (.goto false)
-                | _ => .outside "a guard that is no Bool")
-            | none => .result true
           withPlace prm src act scope fuel target fun q =>
             .read q fun h =>
               match h with
               | .owned (.handle o) =>
                 .write (Place.binding act binder) (.ref ⟨.state o, []⟩)
-                  (.finish (.atomicBegin o { readOnly, test := fun _ => test } (point entry)))
+                  (.finish (.atomicBegin o (atomicHeader prm src pt act pi x readOnly) (point entry)))
               | _ => .outside "an atomic statement's handle place that holds no handle"
         | [_], none, _ => .outside "whether an atomic statement's handle is read-only waits for part L3"
         | [_], _, none => .outside "an atomic statement whose block goes nowhere"
