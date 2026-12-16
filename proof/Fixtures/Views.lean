@@ -344,4 +344,131 @@ private def edges := [swapEdge, sourceEdge]
 #guard (recorded byKind swapProgram (root entry)).contains swapEdge
 #guard (recorded byKind swapProgram (root entry)).contains sourceEdge
 
+/-! ## An implementation record read by two modules
+
+The build includes library/x/g.wf in a bundle. Its main calls std::x::g
+in the library, whose implementation reads that very same file. Hidden
+is private to each module [MOD-3, MOD-10]. -/
+namespace Shared
+
+private def lib : ModId := ⟨["library"], ["x"]⟩
+private def file : FileId := (lib.dir, "g.wf")
+private def loc (a b : Nat) : Site := ⟨file, a, b⟩
+private def target := stdP ["x", "g"]
+private def key := root (.decl lib "g")
+private def sig : Sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+private def caller := fnView "main" sig
+  [stmt (.call (callW target (cat 12 23))) (cat 12 24), returnUnit (cat 26 37)] (cat 0 10)
+private def alloc := callW (here "slots_new") (loc 50 75) [] [tyN "Hidden", cTerm (.num 4)]
+private def body := fnView "g" sig
+  [stmt (.call alloc) (loc 50 76), returnUnit (loc 77 89)] (loc 32 43)
+private def callerRecord : RecordView :=
+  { items := [.decl caller], uses := [useAt constructedFile (.path .callable target) 12 23] }
+private def sharedRecord : RecordView :=
+  { items := [.decl { kind := .struct, name := "Hidden", site := loc 0 12,
+      fields := [{ name := "x", ty := tyP "u8", site := loc 14 19 }] }, .decl body] }
+private def iface : RecordView :=
+  { items := [.decl { kind := .func, name := "g", header := sig, isPublic := true, doc := true,
+      site := ⟨lib.interfaceFile, 0, 26⟩ }] }
+private def source : Program :=
+  { host := { dirs := [lib.pkg, lib.dir],
+      files := [(lib.pkg, "modules.wfg"), lib.interfaceFile, file] }
+    main := .bundle [constructedFile, file]
+    stdRoot := lib.pkg
+    graphs := [(lib.pkg, { rows := [row lib.path []] })]
+    records := [(constructedFile, callerRecord), (file, sharedRecord), (lib.interfaceFile, iface)] }
+private def unit : BoundUnit :=
+  { walk := { order := [[]] }, modules := [bundleModule, lib], own := [bundleModule],
+    records := [(bundleModule, [constructedFile, file]), (lib, [lib.interfaceFile, file])] }
+private def typed := source.typed fixtureParams l3Fixture
+private def reports := tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams l3Fixture)
+  typed
+
+#guard unitModulesOf (boundUnit typed) == unit.modules
+#guard (reports bundleModule).isEmpty
+#guard (reports lib).isEmpty
+
+private theorem files (n : ModId) : SourceRecord.interfaceRecorded source n = true := by
+  by_cases same : n.interfaceFile = lib.interfaceFile
+  · have dir : n.dir = lib.dir := congrArg Prod.fst same
+    have external : source.isBundleModule n = false := by
+      cases h : source.isBundleModule n with
+      | false => rfl
+      | true =>
+        change (n == bundleModule) = true at h
+        have eq : n = bundleModule := eq_of_beq h
+        subst n
+        contradiction
+    unfold SourceRecord.interfaceRecorded
+    apply Bool.or_eq_true_iff.mpr
+    right
+    rw [Program.recordsOf, external, dir, same]
+    rfl
+  · have empty : (source.view n.interfaceFile).decls = [] := by
+      have ne : n.interfaceFile ≠ constructedFile := fun h =>
+        (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd h)
+      have nf : n.interfaceFile ≠ file := fun h =>
+        (by decide : "module.wfm" ≠ "g.wf") (congrArg Prod.snd h)
+      simp only [Program.view, source, List.lookup_cons, beq_eq_false_iff_ne.mpr ne,
+        beq_eq_false_iff_ne.mpr nf, beq_eq_false_iff_ne.mpr same] <;> rfl
+    simp [SourceRecord.interfaceRecorded, empty]
+
+private theorem format : SourceFormat source := by
+  apply SourceRecord.program_format files
+  have checked : source.records.all (fun x => x.2.decls.all fun d =>
+      SourceRecord.paths x.1 x.2 d && SourceRecord.shape d) = true := by decide +kernel
+  intro f r mem
+  constructor
+  · change (f, r) ∈ [(constructedFile, callerRecord), (file, sharedRecord), (lib.interfaceFile, iface)] at mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
+  · intro d hd
+    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 4096 in
+example : ∃ sel, ModulesPass fixtureParams l3Fixture sel source unit := by
+  obtain ⟨sel, hs⟩ := selector
+  refine ⟨sel, ⟨hs, ?_, ?_⟩, format⟩
+  · rfl
+  · have own : (reports bundleModule).isEmpty = true := by cbv
+    have std : (reports lib).isEmpty = true := by cbv
+    have a := List.isEmpty_iff.mp own
+    have b := List.isEmpty_iff.mp std
+    unfold reports typed at a b
+    simp [unitVerdicts, unit, a, b, (hs.2.2 []).mpr rfl]
+
+example : Entry fixtureParams l3Fixture source entry := by
+  refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
+    ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
+  · exact ⟨constructedFile, caller, rfl, rfl⟩
+  · intro m hm
+    change m ∈ [bundleModule, lib] at hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl <;> rfl
+
+set_option maxHeartbeats 1500000 in
+example : Reachable fixtureParams l3Fixture source entry key := by
+  refine .next _ key _ ⟨cat 12 23, (Discovery.mem_edges FullArguments.reads).mp ?_⟩ (.refl _)
+  have edge : Discovery.edges FullArguments.read fixtureParams l3Fixture source (root entry) =
+      [(cat 12 23, key)] := by cbv
+  rw [edge]
+  exact List.mem_cons_self
+
+private def result (m : ModId) := Ty.prelude "Slots" [.named (.program m "Hidden") [] []] [.lit 4]
+
+set_option maxHeartbeats 1500000 in
+example : TypeRoot fixtureParams l3Fixture source key (result lib) := by
+  let sc := NameScope.of fixtureParams l3Fixture source lib file body
+  refine ⟨sc, result lib, ⟨lib, file, body, rfl, rfl⟩, ?_, rfl⟩
+  right
+  refine ⟨0, stmt (.call alloc) (loc 50 76), ?_, .inr ⟨alloc, List.mem_cons_self,
+    [.owned (result lib)], ?_, List.mem_cons_self⟩⟩ <;> cbv
+
+#guard (typesOf typed ⟨.decl bundleModule "g", [], []⟩).contains ((result bundleModule).toTyRef 0)
+#guard (typesOf typed (encoding.pack key)).contains ((result lib).toTyRef 0)
+#guard !(typesOf typed (encoding.pack key)).contains ((result bundleModule).toTyRef 0)
+
+end Shared
+
 end Kernel.Modules.Fixtures.Views
