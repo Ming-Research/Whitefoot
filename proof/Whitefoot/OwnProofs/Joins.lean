@@ -1397,6 +1397,19 @@ theorem headerSteps_append (h : Nat) (g : String) (r : SRoot) :
       List.append_assoc, List.nil_append]
 
 omit [DecidableEq Ty] in
+private theorem headerSteps_lastPage (h : Nat) (g : String) (r : SRoot)
+    (pre : List StepTag) (ss : List (StepR Ty)) :
+    (headerSteps h g r pre ss).getLast?.any StepR.isPage = ss.getLast?.any StepR.isPage := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons s ss ih =>
+    cases ss with
+    | nil => cases s <;> rfl
+    | cons t rest =>
+      simp only [headerSteps, List.getLast?_cons_cons]
+      exact ih (pre ++ [s.tag])
+
+omit [DecidableEq Ty] in
 theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTag} {ss ts : List (StepR Ty)}
     (hp : ss <+: ts) : headerSteps h g r pre ss <+: headerSteps h g r pre ts := by
   obtain ⟨rest, rfl⟩ := hp
@@ -1706,7 +1719,13 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
     cases l with
     | path p =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) p hag
+      have hp : (p.atHeader h g).steps.getLast?.any StepR.isPage = p.steps.getLast?.any StepR.isPage :=
+        headerSteps_lastPage h g p.root [] p.steps
       simp only [Loc.atHeader, locSelects, hc]
+      split
+      · rename_i walk _
+        cases walk <;> simp only [Sel.matchesCapture, hp]
+      · rfl
     | cover a t s =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) a hag
       have hf : concretizesB tc (headerVal h g (Loc.cover a t s).known v) st act
