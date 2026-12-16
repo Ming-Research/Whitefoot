@@ -1,5 +1,6 @@
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.PartsWalk
+import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Typing
 
 /-! # The calls and value types of a reachable instance
@@ -9,9 +10,9 @@ application from the supplying argument before forming its demand.
 -/
 
 namespace Kernel.L3.ViewProof
-open Modules (Params Program DeclRef Site TyRef substTok substTy constOperator foldOperands)
+open Modules (Params DeclRef Site TyRef substTok substTy constOperator foldOperands)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {r : DeclRef} {i : Instance}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {r : DeclRef} {i : Instance}
   {s : Site} {a b : Argument} {t x : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg}
 
 /-! ## Prefix substitution
@@ -25,9 +26,10 @@ private theorem operator_head (o : String) (args : List TyRef) (rest : TyRef) :
       (foldOperands o rest).getD (.head ("const " ++ o) 2 :: rest) := by
   cases h : constOperator ("const " ++ o) with
   | some op =>
-    have same : op = o := (String.append_right_inj "const ").mp
-      (eq_of_beq (List.find?_some (show ["+", "-", "*", "/", "%"].find?
-        (fun x => "const " ++ x == "const " ++ o) = some op from h)))
+    unfold constOperator at h
+    have test := List.find?_some h
+    have same : op = o := (String.append_right_inj "const ").mp (eq_of_beq test)
+    change constOperator ("const " ++ o) = some op at h
     subst op
     simp [substTok, h]
   | none =>
@@ -162,6 +164,79 @@ theorem subst_type (program : ProgramInventory inv) (ok : Applied inv t)
       (AtInstance i t).toTyRef 0 := by
   exact (type_prefix program ok scope []).trans (List.append_nil _)
 
+/-! ## The value records of a definition -/
+
+variable {m : Modules.ModId} {f : Modules.FileId} {d : Modules.DeclView}
+
+/-- The prefix offset counts type binders, even when one introduction
+expands to both type and function positions. -/
+theorem binder_counts (source : SourceFormat p) (mem : d ∈ (p.view f).decls)
+    (kind : d.kind = .func)
+    (kinds : i.args.map Argument.kind = header (NameScope.of pr l3 p m f d)) :
+    let sc := NameScope.of pr l3 p m f d
+    (typeBinders d.header.generics).length = (typeParts i.args).length ∧
+    (boundsOf sc d).length = (typeParts i.args).length ∧
+    (constBinders d.header.generics).length = (constants i.args).length := by
+  intro sc
+  have shape := source.shape f d mem
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  have generic : SourceRecord.genericHeader d = true := shape.1
+  have valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true := by
+    apply List.all_eq_true.mp
+    simpa only [SourceRecord.genericHeader, kind] using generic
+  obtain ⟨nt, nc⟩ := PartsWalk.counts i.args
+  rw [nt, nc, kinds]
+  exact ⟨(ModuleFields.type_count sc valid).symm, (PartTypes.header_types sc).symm,
+    (PartTypes.header_consts sc).symm⟩
+
+private theorem typeRoot_iff (found : Modules.definitionOf p i.fn = some (m, f, d)) :
+    TypeRoot pr l3 p i t ↔
+      ∃ w, ValueType (typeDecl (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)).2 w ∧
+        t = AtInstance i w := by
+  constructor
+  · rintro ⟨_, w, ⟨_, _, _, get, rfl⟩, value, eq⟩
+    cases Option.some.inj (get.symm.trans found)
+    exact ⟨w, value, eq⟩
+  · rintro ⟨w, value, eq⟩
+    exact ⟨_, w, ⟨m, f, d, found, rfl⟩, value, eq⟩
+
+/-- Once the definition is selected, deduplication does not affect
+either direction of membership, even when substitution identifies types. -/
+theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
+    (source : SourceFormat p) (found : Modules.definitionOf p i.fn = some (m, f, d))
+    (types : ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p))
+    (kinds : i.args.map Argument.kind = header (NameScope.of pr l3 p m f d))
+    (ref : TyRef) :
+    ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).1.types.map
+        (substTy (encoding.pack i).tys) ↔
+      ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by
+  have info : d ∈ (p.view f).decls ∧ d.kind = .func := by
+    cases fn : i.fn with
+    | prel => rw [fn, Modules.definitionOf] at found; contradiction
+    | decl =>
+      rw [fn] at found
+      have hd := definitionRecord found
+      exact ⟨hd.2.2.1, hd.2.2.2.2.1⟩
+  obtain ⟨offset, nt, nc⟩ := binder_counts source info.1 info.2 kinds
+  let sc := NameScope.of pr l3 p m f d
+  let cx := (typeDecl sc (Inventory.ofProgram pr l3 p)).2
+  have subst (w : Ty) (val : ValueType cx w) :
+      substTy (encoding.pack i).tys (w.toTyRef (typeBinders d.header.generics).length) =
+        (AtInstance i w).toTyRef 0 := by
+    obtain ⟨applied, scoped⟩ := types.1 w val
+    rw [offset]
+    apply subst_type program applied
+    rw [← nt, ← nc]
+    exact scoped
+  simp only [typedDecl, info.2, ↓reduceIte, List.mem_map, mem_dedup]
+  constructor
+  · rintro ⟨_, ⟨w, hw, rfl⟩, rfl⟩
+    have val := (valueType_iff cx w).mpr hw
+    exact ⟨_, (typeRoot_iff found).mpr ⟨w, val, rfl⟩, subst w val⟩
+  · rintro ⟨t, root, rfl⟩
+    obtain ⟨w, val, rfl⟩ := (typeRoot_iff found).mp root
+    exact ⟨_, ⟨w, (valueType_iff cx w).mp val, rfl⟩, subst w val⟩
+
 /-! ## Provenance of nominal applications -/
 
 private theorem named_part (h : typePart a = some (.named id ts cs)) :
@@ -197,7 +272,7 @@ private theorem root_iff : x ∈ rootNominals t ↔
 
 /-- The fifth clause of ViewOf for one result type. Its supplier may be
 a different instance in the same entry's execution closure. -/
-def Traced (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) (t : Ty) : Prop :=
+def Traced (pr : Params) (l3 : L3Params) (p : Modules.Program) (r : DeclRef) (t : Ty) : Prop :=
   ∀ x ∈ rootNominals t, ∃ key, Needed pr l3 p r key ∧ typePart key = some x
 
 theorem traced_part (reach : Reachable pr l3 p r i)
@@ -225,25 +300,27 @@ theorem traced_actuals {sc : NameScope} (reach : Reachable pr l3 p r i)
     (args : ∀ u ∈ typeParts i.args, Applied (Inventory.ofProgram pr l3 p) u)
     (mem : t ∈ typeParts i.args) : Traced pr l3 p r t := by
   obtain ⟨y, hy, ty⟩ := PartTypes.mem_typeParts mem
-  exact traced_part reach (fun d hd hs => .argument sc d boundary hd hs)
+  exact traced_part (s := sc.d.site) (a := .function i.fn i.args)
+    reach (fun d hd hs => .argument sc d boundary hd hs)
     (.function _ _ y _ hy (.self _)) ty (args t mem)
 
 theorem traced_written {sc : NameScope} (reach : Reachable pr l3 p r i)
     (body : Defined pr l3 p i.fn sc) (use : Use sc s a) (sub : substitute i.args a = some b)
     {y : Argument} (part : Subterm b y) (proj : typePart y = some t)
     (ok : Applied (Inventory.ofProgram pr l3 p) t) : Traced pr l3 p r t :=
-  traced_part reach (fun d hd hs => .written sc s a b d body use sub hd hs) part proj ok
+  traced_part (s := s) reach (fun d hd hs => .written sc s a b d body use sub hd hs) part proj ok
 
 theorem traced_inferred (reach : Reachable pr l3 p r i) (src : Inferred pr l3 p i s a)
     (proj : typePart a = some t) (ok : Applied (Inventory.ofProgram pr l3 p) t) :
     Traced pr l3 p r t :=
-  traced_part reach (fun d hd hs => .inferred s a d src hd hs) (.self _) proj ok
+  traced_part (s := s) reach (fun d hd hs => .inferred s a d src hd hs) (.self _) proj ok
 
 theorem traced_field {parent : NominalDemand} (reach : Reachable pr l3 p r i)
     (req : Requested pr l3 p i parent) (use : Use parent.scope s a)
     (sub : substitute parent.args a = some b) (proj : typePart b = some t)
     (ok : Applied (Inventory.ofProgram pr l3 p) t) : Traced pr l3 p r t :=
-  traced_part reach (fun d hd hs => .nested parent s a b d req use sub hd hs) (.self _) proj ok
+  traced_part (s := parent.request) reach
+    (fun d hd hs => .nested parent s a b d req use sub hd hs) (.self _) proj ok
 
 /-- A fixed wrapper contributes exactly its children's program heads.
 This also covers a wrapper introduced by an operation result. -/
