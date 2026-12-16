@@ -1312,17 +1312,18 @@ private def pageAliasSlice (suffix : Option (List (StepR T))) : Option (Bool × 
 #eval expectEq "an alias keeps its extent after rebinding through an exact path or cover"
   ([none, some [page 1], some []].map pageAliasSlice) (List.replicate 3 (some (true, true, true, true)))
 
--- At entry s has the old page and q has the extended page. Both covers
--- select page 1. Rebinding q to a slice of s gives q the shorter extent.
-private def coveredPageReslice (useCapture : Bool) : Option (List String × Bool) := do
+-- At entry s has the old page and q has the extended page. Rebinding q
+-- to a slice of s gives q the shorter extent, even when the page step
+-- is hidden in the cover's target.
+private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : Option (List String × Bool) := do
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let store := store.setRoot (.binding act "q")
     (some (.range w [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
   guard (lenOf cells Sym.own store act (via "s") == some 1)
   guard (lenOf cells Sym.own store act (via "q") == some 2)
-  let loc := Loc.cover (B "w") (2, "cur") [page 1]
-  let input := { a with holders := [{ name := "s", targets := [loc] }, { name := "q", targets := [loc] }] }
+  let loc := fun name => Loc.cover (B "w") (2, name) suffix
+  let input := { a with holders := [{ name := "s", targets := [loc "s"] }, { name := "q", targets := [loc "q"] }] }
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
   let slice := StepR.range "Range<u64>" 0 1
   let hi : Sym := if useCapture then 1 else 2
@@ -1339,9 +1340,13 @@ private def coveredPageReslice (useCapture : Bool) : Option (List String × Bool
   return ((passEvents ctx input evs).2.map (·.rule), last.formed.isSome)
 
 #eval expectEq "a covered page re-slice uses the saved slice extent"
-  (coveredPageReslice true) (some ([], true))
+  (coveredPageReslice [page 1] true) (some ([], true))
 #eval expectEq "a covered page re-slice cannot use the old extent of the rebound name"
-  (coveredPageReslice false) (some (["REF-4"], false))
+  (coveredPageReslice [page 1] false) (some (["REF-4"], false))
+#eval expectEq "a re-slice of an opaque page uses the saved slice extent"
+  (coveredPageReslice [] true) (some ([], true))
+#eval expectEq "a re-slice of an opaque page cannot use the old extent of the rebound name"
+  (coveredPageReslice [] false) (some (["REF-4"], false))
 
 private def pageSliceAfterDescriptorEdit : Option (Bool × Bool) := do
   let (entry, act, c, a) ← afterPageAppend
