@@ -186,4 +186,35 @@ private def aliasMatches (v : Held) : Bool :=
 #guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
 #guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
 
+-- A selection is indexed in the order of the captured keys. Neither an
+-- empty view nor one with adjacent offsets becomes ordinary run storage.
+private def viewTy := Ty.prelude "Entries" [Ty.u8]
+private def selected : Held := .range base [atKey [], atKey [0, 255]] [first]
+private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
+private def viewCtx : Ctx Ty := { ctx with body := viewBody }
+private def viewStore : Store :=
+  (incoming.setRoot (.binding act "view") (some selected)).setRoot
+    (.binding act (entryName "view")) (some selected)
+private def viewPath (step : StepR Ty) : RPlace Ty := ⟨.binding "view", [.deref, step]⟩
+
+#guard tc.entryView viewTy == some item && (tc.rangeKind viewTy).isNone
+#guard tc.rangeElem? viewTy == some item
+#guard (tc.rangeElem? (mapOf Ty.u8)).isNone
+#guard selFitsExcept tc viewStore [] viewTy selected.sel?
+#guard selFitsExcept tc viewStore [] viewTy (emptyView first).sel?
+#guard !selFitsExcept tc viewStore [] (mapOf Ty.u8) selected.sel?
+#guard viewBody.placeTy tc (viewPath (.index viewTy 0)) == some item
+#guard stepsTyped tc viewBody (viewPath (.index viewTy 0))
+#guard !stepsTyped tc viewBody (viewPath (.range viewTy 0 1))
+#guard match resolveFormation viewCtx (fun _ => 1) viewStore act [] (viewPath (.index viewTy 0)) with
+  | some (.one q) => q == atKey [0, 255]
+  | _ => false
+#guard (resolveFormation viewCtx (fun _ => 2) viewStore act [] (viewPath (.index viewTy 0))).isNone
+#guard argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [viewTy]
+  [.ref ⟨.binding "view", [.deref]⟩] [selected]
+#guard argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [item]
+  [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255]) [first]]
+#guard !argsMatch viewCtx (fun _ => 1) viewStore act (entryState viewBody) [item]
+  [.ref (viewPath (.index viewTy 0))] [.ref (atKey [0, 255])]
+
 end MapPlacesProbe
