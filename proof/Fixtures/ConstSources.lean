@@ -106,6 +106,46 @@ namespace BindingScope
 open Kernel.L3
 open Kernel.Modules.Fixtures.VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
 
+-- groupScope can find I even when the record declares a type parameter
+-- X. Only an interface introduction binds T in the receiving header.
+namespace Forwarding
+
+private def member : MemberView :=
+  { name := "get", site := vsite 10 18, sig := { params := [{ name := "x", ty := tyN "T" }] } }
+private def iface := ifaceView "I" [member] (vsite 1 9) [{ name := "T" }]
+private def param (valid : Bool) : Generic :=
+  { name := if valid then "I" else "X", kind := if valid then "interface" else "",
+    group := some (here "I"), binders := ["T"] }
+private def caller (valid : Bool) :=
+  fnView "f" { generics := [param valid] } [] (vsite 20 30)
+private def program (valid : Bool) :=
+  bundleProgram mvFile { items := [.decl iface, .decl (caller valid)] }
+private def context (valid : Bool) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture (program valid) Kernel.bundleModule mvFile d
+
+#guard [false, true].all fun valid =>
+  let sc := context valid (caller valid)
+  argumentsPass fixtureParams l3Fixture (program valid) &&
+    SourceRecord.genericParam (param valid) == valid &&
+    match substitute (forwards sc 0 (param valid)) (.typeParam 0) with
+    | some (.typeParam j) => j == (if valid then 0 else 1) &&
+        fullArgument sc (header sc) (.typeParam j) == valid
+    | _ => false
+
+set_option maxRecDepth 4096 in
+private theorem written (valid : Bool) :
+    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
+  refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
+  exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
+    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ h; cases h) rfl
+
+set_option maxRecDepth 4096 in
+example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
+  ⟨rfl, 0, param false, rfl, .decl Kernel.bundleModule "I", context false iface, rfl,
+    member, List.mem_cons_self .., tyN "T", .typeParam 0, List.mem_cons_self .., written false, rfl⟩
+
+end Forwarding
+
 private def receiver (g : Bool) (d : DeclView) :=
   Kernel.NameScope.of fixtureParams l3Fixture (boxedBinding g) Kernel.bundleModule mvFile d
 
@@ -220,7 +260,11 @@ private def branch (name : String) (n : Nat) : DeclView :=
 private def left := branch "Left" 30
 private def right := branch "Right" 50
 private def both := bindingView "Both" "J" [tyN "Left", tyN "Right"] [] (vsite 70 90)
-private def user := bindingView "Use" "J" [tyN "Both"] [] (vsite 91 110)
+-- The extra field is possible in a raw binding record. Its use of
+-- Left has a supplier but contributes no dependency of Use.
+private def fieldSite := vsite 98 102
+private def user := { bindingView "Use" "J" [tyN "Both"] [] (vsite 91 110) with
+  fields := [{ name := "x", ty := tyN "Left", site := fieldSite }] }
 private def single := ifaceView "I" [] (vsite 0 10) [{ name := "X" }]
 private def pair := ifaceView "J" [] (vsite 11 28) [{ name := "X" }, { name := "Y" }]
 private def branches := bundleProgram mvFile { items :=
@@ -246,6 +290,21 @@ private def pos (d : DeclView) (tok : Nat := 1) : ArgumentPosition :=
 
 private def box := Argument.nominal (.prelude "Box") []
 private def siblings := [tyN "Left", tyN "Right"]
+private def fieldPos : ArgumentPosition := ⟨scope user, none, fieldSite, 1, 0⟩
+
+#guard (Kernel.type6Inventory fixtureParams l3Fixture branches Kernel.bundleModule).isEmpty &&
+  user.constRoots[1]? == some (none, tyN "Left", fieldSite) &&
+  match FullArguments.read (scope user) none fieldSite [tyN "Left"] with
+  | some [.nominal (.prelude "Box") []] => true
+  | _ => false
+
+-- The old edge requirement makes this ordinary field hop impossible.
+example : ¬ BindingHop fieldPos (here "Left") (.decl bundleModule "Left") left (scope left) := by
+  intro hop
+  obtain ⟨_, _, _, _, _, place, _⟩ := hop.edge rfl
+  rcases place with ⟨site, _⟩ | ⟨_, mem, _⟩
+  · exact (by decide : fieldSite ≠ user.site) site
+  · cases mem
 
 set_option maxRecDepth 4096 in
 private theorem boxRead (d : DeclView) (s : Site)

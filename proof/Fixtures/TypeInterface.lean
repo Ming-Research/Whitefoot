@@ -1155,9 +1155,26 @@ private def located (ty : TyW) : NameScope :=
 #guard type8ReportsAt (located (tyP "u64")) []
 #guard type8ReportsAt (located runTy) (nestedReports (cat 40 52) (cat 44 51))
 
+-- A complete child still needs a judgment when Pair lacks its second
+-- argument or when the outer parameter's projection forgets the child.
+private def constChild (head : String) (k : Nat) (child : TyW) : NameScope :=
+  let pair := { tag with name := "Pair", header := { generics := [{ name := "A" }, { name := "B" }] } }
+  let ty := WTok.name (here head) k :: child
+  let d := { unitFnAt "f" 20 [{ name := "T" }, { name := "n", kind := "const", ty }] with
+    argumentSites := [((1, 1), { argument := cat 44 51 })] }
+  NameScope.of fixtureParams l3Fixture (constructed [.decl pair, .decl d]) bundleModule constructedFile d
+
+private def runChild (s : Site) : Staged :=
+  (.semantic, plainRej "TYPE-8" s ["Run<u8>", "type argument"])
+
+#guard type8ReportsAt (constChild "Pair" 2 (tyN "Run" [tyP "u8"])) [runChild (cat 44 51)]
+#guard type8ReportsAt (constChild "T" 1 (tyN "Run" [tyP "u8"])) [runChild (cat 44 51)]
+#guard type8ReportsAt (constChild "Pair" 2 (tyP "u8")) []
+#guard type8ReportsAt (constChild "T" 1 (tyP "u8")) []
+
 -- The raw function argument's child is checked at the raw argument.
 -- Its sibling starts at token four of the const parameter type.
-private def rawConst (child sibling : TyW) : NameScope :=
+private def rawConst (child sibling : TyW) (precise : Bool := false) : NameScope :=
   let helper := unitFnAt "helper" 2 [{ name := "A" }]
   let box := { tag with header := { generics :=
     [{ name := "h", kind := "fn", fnSig := some unitSigW }, { name := "T" }] } }
@@ -1165,11 +1182,16 @@ private def rawConst (child sibling : TyW) : NameScope :=
   let d := { unitFnAt "f" 20 [{ name := "n", kind := "const", ty }] with
     site := cat 20 90
     rawArgSites := [(0, cat 42 62)]
-    argumentSites := [((1, 4), { argument := cat 64 71 })] }
+    argumentSites := (if precise then [((1, 2), { argument := cat 51 58 })] else []) ++
+      [((1, 4), { argument := cat 64 71 })] }
   let p := constructed [.decl helper, .decl box, .decl d]
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
 
 #guard type8ReportsAt (rawConst (tyP "u8") (tyP "u8")) []
+#guard type8ReportsAt (rawConst (tyN "Run" [tyP "u8"]) (tyP "u8") true) [runChild (cat 51 58)]
+#guard
+  let run := tyN "Run" [tyP "u8"]
+  type8ReportsAt (rawConst run run true) [runChild (cat 51 58), runChild (cat 64 71)]
 #guard
   let run := tyN "Run" [tyP "u8"]
   type8ReportsAt (rawConst run run)
