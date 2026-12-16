@@ -182,13 +182,6 @@ private theorem nominal_from (res : LookupExtendsResolve) {k : Nat} {rest : Modu
   all_goals cases he
   all_goals first | exact True.intro | exact type_of_ref (lookup_ref res hl)
 
-private theorem prelude_type {e : Decl} (h : (id, e) ∈ Prelude.decls) : TypeFrom p m id := by
-  have allPre : Prelude.decls.all (fun x => match x.1 with
-    | .prelude _ => true
-    | _ => false) = true := by decide
-  have hpre := List.all_eq_true.mp allPre _ h
-  cases id <;> first | exact True.intro | contradiction
-
 private def CalleeFrom (sc : NameScope) : Option CalleeIs → Prop
   | some (.source n _ _) => Along sc.p sc.m n
   | some (.construct i _) => TypeFrom sc.p sc.m i
@@ -208,10 +201,7 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
     · split
       · rename_i hl
         exact type_of_ref (lookup_ref res hl)
-      · split
-        · rename_i hf
-          exact prelude_type (List.mem_of_find?_eq_some hf)
-        · trivial
+      · split <;> exact True.intro
       all_goals first | exact True.intro | split <;> exact True.intro
     · split
       · split <;> exact True.intro

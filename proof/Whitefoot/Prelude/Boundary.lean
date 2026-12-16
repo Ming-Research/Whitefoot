@@ -24,9 +24,9 @@ private def step : String → Option RStep
   | ".filled" => some (.part .filled)
   | _ => none
 
-private def entries : List Modules.STok → Option EffRow
-  | [] => some []
-  | .lit mode :: .binder root :: rest => do
+private def entries : Nat → List Modules.STok → Option EffRow
+  | _, [] => some []
+  | fuel + 1, .lit mode :: .binder root :: rest => do
     let cat ← match mode with
       | "reads" => some Cat.reads
       | "writes" => some Cat.writes
@@ -34,10 +34,10 @@ private def entries : List Modules.STok → Option EffRow
     match rest with
     | .lit field :: tail =>
       if field.startsWith "." then
-        return ⟨cat, root, [← step field]⟩ :: (← entries tail)
-      else return ⟨cat, root, []⟩ :: (← entries rest)
-    | _ => return ⟨cat, root, []⟩ :: (← entries rest)
-  | _ => none
+        return ⟨cat, root, [← step field]⟩ :: (← entries fuel tail)
+      else return ⟨cat, root, []⟩ :: (← entries fuel rest)
+    | _ => return ⟨cat, root, []⟩ :: (← entries fuel rest)
+  | _, _ => none
 
 def Function.scope (f : Function) : NameScope :=
   NameScope.of { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
@@ -67,7 +67,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
       else .owned
     return ({ name := p.name, mode, type := t } : Param Ty)
   let results ← h.results.mapM read
-  let row ← if h.row == [.lit "pure"] then some [] else entries h.row
+  let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
   let block ← f.block
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++

@@ -479,6 +479,10 @@ private theorem expandedArgsEq (pt : Point) (site : Site) (ts : List TyW) :
     expandedArgs (inContext es cx) pt site ts = expandedArgs cx pt site ts := by
   simp only [expandedArgs, cxScope, expandedEq]
 
+private theorem inferredEq (pt : Point) (c : CallW) (n : String) :
+    Prelude.inferredArgs (inContext es cx) pt c n = Prelude.inferredArgs cx pt c n := by
+  simp only [Prelude.inferredArgs, expandedArgsEq, atomEq, cxInv]
+
 private theorem writtenArgsEq (pt : Point) (site : Site) (ts : List TyW) :
     writtenCallArgs (inContext es cx) pt site ts = writtenCallArgs cx pt site ts := by
   simp only [writtenCallArgs, expandedArgsEq]
@@ -523,7 +527,7 @@ private theorem formalEq (g : Generic) :
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, tyEq, scL3, memberEq, checkArgsEq,
-    formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, expandedArgsEq, boundFaultsEq,
+    formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, expandedArgsEq, inferredEq, boundFaultsEq,
     paramEq, cxInv, sourceSigEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :

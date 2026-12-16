@@ -102,6 +102,14 @@ private theorem growsExpanded {cx pt site ts} : Grows (expandedArgs cx pt site t
   unfold expandedArgs
   repeat' grow_step
 
+set_option maxHeartbeats 1200000 in
+private theorem growsInferred {cx pt c n} : Grows (Prelude.inferredArgs cx pt c n) := by
+  unfold Prelude.inferredArgs
+  repeat' first
+    | with_reducible exact growsExpanded
+    | with_reducible exact growsAtom
+    | grow_step
+
 private theorem growsWritten {cx pt site ts} : Grows (writtenCallArgs cx pt site ts) := by
   unfold writtenCallArgs
   repeat' first | with_reducible exact growsExpanded | grow_step
@@ -133,6 +141,7 @@ private theorem growsCall {cx pt c} : Grows (callTy cx pt c) := by
     | with_reducible exact growsConstruction
     | with_reducible exact growsAtom
     | with_reducible exact growsMember
+    | with_reducible exact growsInferred
     | with_reducible exact growsExpanded
     | with_reducible exact growsArgs
     | grow_step
