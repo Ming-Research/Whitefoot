@@ -473,10 +473,11 @@ tokens. -/
 def Tree.own (s : Tree) : List Tree := ownNodes false ((s.tokens.length + 1) * 128) s
 
 -- spec WAIT-3 2b01e5624d6db493
-/-- The base names a statement's own executable places write: the IDENT of each
-`pbase` [GRAM-5]. -/
-def ownBases (s : Tree) : List String :=
-  (ownNodes true ((s.tokens.length + 1) * 128) s).filterMap fun n =>
+/-- The IDENT of each of a statement's own place bases [GRAM-5].
+Only join placement [WAIT-3] ignores proof mentions. The name check for
+an atomic binding [SHARE-2] includes them. -/
+def ownBases (s : Tree) (executableOnly : Bool) : List String :=
+  (ownNodes executableOnly ((s.tokens.length + 1) * 128) s).filterMap fun n =>
     if n.prod != "pbase" then none
     else
       match n.kids with
@@ -499,10 +500,11 @@ def inBlock (b t : SPos) : Bool := b.length < t.length && t.take b.length == b
 /-- Whether the statement at `q`, or a statement inside it, names the binding
 `binder` that the source name `x` stands for there: one of its own places
 has `x` as its base, and `x` resolves to `binder` at that statement. -/
-def namesBinding (body : List Tree) (q : SPos) (x binder : String) : Bool :=
+def namesBinding (body : List Tree) (q : SPos) (x binder : String) (executableOnly := false) : Bool :=
   (positionsUnder body q).any fun p =>
     match stmtAt body p with
-    | some s => (ownBases s.stmt).contains x && List.lookup x (scopeIn body [] p []) == some binder
+    | some s => (ownBases s.stmt executableOnly).contains x &&
+        List.lookup x (scopeIn body [] p []) == some binder
     | none => false
 
 -- spec WAIT-3 9dd439ed7b3159fa
@@ -544,7 +546,7 @@ block's end [WAIT-3]. -/
 def joinSiteOf (body : List Tree) (b : SPos) (ss : List Tree) (s : Nat) (x : String) : JoinSite :=
   let binder := binderName x (b ++ [s])
   match ((List.range ss.length).filter (· > s)).find? fun j =>
-      namesBinding body (b ++ [j]) x binder || leavesBlock body b (b ++ [j]) with
+      namesBinding body (b ++ [j]) x binder (executableOnly := true) || leavesBlock body b (b ++ [j]) with
   | some j => .before j
   | none => .blockEnd
 

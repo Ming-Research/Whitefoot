@@ -37,7 +37,6 @@ prf1-pos-explicit-factor GRAM-4
 prf1-neg-explicit-factor-one GRAM-4
 prf1-pos-multiplied-relation-use GRAM-4
 prf1-neg-literal-factor-zero GRAM-4
-wait3-neg-pending-target-before-step GRAM-4
 wait3-neg-joined-target-before-step GRAM-4
 prf1-pos-write-after-certificate GRAM-4
 prf1-pos-three-weighted-premises GRAM-4
