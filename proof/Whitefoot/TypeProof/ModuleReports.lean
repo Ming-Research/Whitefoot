@@ -59,7 +59,9 @@ private theorem noTyping {sc : NameScope} {inv : Inventory} {typed : List Staged
     (h : argumentReports sc inv typed = []) : typed = [] := by
   simp only [argumentReports] at h
   obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp h
-  simp only [names, List.any_nil, Bool.and_false, Bool.not_false, List.filter_true,
+  have keep (xs : List Staged) : xs.filter (fun _ => true) = xs :=
+    List.filter_eq_self.mpr fun _ _ => rfl
+  simp only [names, List.any_nil, Bool.and_false, Bool.not_false, keep,
     List.append_eq_nil_iff] at coarse
   exact coarse.1.1.1.1.1.1.1.1
 
@@ -87,7 +89,7 @@ private theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l
   obtain ⟨argsSlots, questions⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨args, slots⟩ := List.append_eq_nil_iff.mp argsSlots
   refine ⟨args, noTyping args, List.flatMap_eq_nil_iff.mp slots, ?_⟩
-  intro q s mem
+  intro _ q s mem
   exact noQuestion (List.map_eq_nil_iff.mp questions) (q, s) mem
 
 private theorem allStages {p : Modules.Program} {m : ModId}
@@ -169,7 +171,8 @@ private theorem record (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progra
 private theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (h : p.untyped.records = p.records) : (p.typed pr l3).untyped = p := by
   have same : (p.typed pr l3).untyped.records = p.untyped.records := by
-    simp only [Modules.Program.untyped, Modules.Program.typed, List.map_map]
+    simp only [Modules.Program.untyped, Modules.Program.typed]
+    rw [List.map_map]
     apply List.map_congr_left
     rintro ⟨f, r⟩ _
     dsimp only [Function.comp_apply]
