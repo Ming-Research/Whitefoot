@@ -208,12 +208,13 @@ private def repeated : Program :=
   let p := repeated.typed fixtureParams l3Fixture
   let entry : Inst := ⟨.decl bundleModule "main", [], []⟩
   let leaf : Inst := ⟨.decl bundleModule "a", [], []⟩
+  let status : Inst := ⟨.decl ⟨stdDir, ["process"]⟩ "exit_status", [], []⟩
   let calls := (callsOf fixtureParams p entry).filterMap fun
     | .inst key site => some (key, site)
     | .op .. => none
-  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825)] &&
+  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825), (status, cat 900 930)] &&
     closure fixtureParams probeFuel p entry.fn ==
-      [(entry, none), (callbackKey "a", some 0), (leaf, some 1)]
+      [(entry, none), (callbackKey "a", some 0), (status, some 0), (leaf, some 1)]
 
 #guard cleanModules sameSite
 #guard
