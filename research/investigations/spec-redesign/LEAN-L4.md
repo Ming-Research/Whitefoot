@@ -2717,6 +2717,56 @@ run stays the same. For an edit within a slot,
 `len`. Use the common bound and `ov_segment_facts` for the element total
 when adapting that branch. These are integration points in the named revisions.
 
+#### Binding and edit witnesses at one event (#1337)
+
+Can the two statements of part 5c4d follow from the current binding
+and access checks? The probes in `proof/Fixtures/OwnershipTargets.lean`
+compare the selection before and after the event, using the same target
+map. A valid holder with no location meeting both tests of
+`targetsShared`, or a surviving witness failing `keepsAccess` at its
+write, rules out relying on those checks alone. These are finite
+executions. They do not establish every quantified premise of
+`RowContext` or `CompareAt`.
+
+**Binding.** The [proof job on `12b31e9ee`](https://github.com/Ming-Research/Whitefoot/actions/runs/49737065946/job/153216609197)
+checked `payloadNames`. In function 0 at node 4 a loop cursor selects
+an enum with two word fields. The fixture supplies the machine row for
+`selectRef`. With distinct names it writes references to fields 0 and 1.
+With the name `r` twice it records field 0 twice, the field
+`Ev.formedPlace` finds by name in `Realizes.lean`. Both executions pass
+`premisesHold`, have no `checkRun` findings and exit with 0.
+
+In `References.lean`, `selectRef` folds `bindRef` over the binders, so the
+last field for a name supplies its static targets. In the repeated case
+the sole location of `r` passes the cover's anchor test but is absent
+from the resolution of the recorded source. Its suffix fails to select
+the recorded reference from the cursor. Only this row reports
+`RowKeepsSharing`. [GRAM-8] requires a fresh binder and [TYPE-6] excludes
+competing declarations in one scope. `Body.boundNames` checks call
+bindings, leaving this obligation for the arm's own binder list.
+It concerns a single arm, not rebinding across successive events.
+
+**Edit.** The [proof job on `7b003009f`](https://github.com/Ming-Research/Whitefoot/actions/runs/49738503725/job/153221299788)
+checked `payloadWrite` and the binding pair. In function 0 at node 4
+the current variant holds a window at payload offset 0. A reference
+names its first element. The control assigns a byte to that element.
+The other assignment names offset 0 of variant 1, whose declared type
+is a word. Both pass the program checks, agree on entry, realize every
+step and exit with 0. Both leave the same enum after a second assignment
+replaces it whole.
+
+At the first assignment's write, `payloadEdit` finds the same valid
+holder in the event's output in both runs. Only the element write
+passes `keepsAccess`, preserves `locHolds` and keeps sharing. In
+`References.lean`, `writeEffect` skips the prefix check for a primitive
+target. `fieldStepTyped` in `Realizes.lean` reads the declared payload
+type, and `selStep` in `Places.lean` takes the offset without testing the
+stored tag. Thus the machine writes the window itself in the second
+run. [REF-1] requires the current variant for a new payload step, and
+[REF-2] permits the primitive shortcut at an existing leaf. The missing
+link is between the written path and the actual layout at the access.
+The old payload reference must still be usable after its arm ends.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
