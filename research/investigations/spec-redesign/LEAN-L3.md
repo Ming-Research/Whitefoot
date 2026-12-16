@@ -414,8 +414,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   actual. Module components count locally supplied callbacks directly,
   independently of the foreign body. FN-6 reports at the supplier.
   Composition resolves calls over the unit for the execution closure.
-- #1269 supplies `InitializersResolved` and `ArgumentNamesResolved` through
-  `ModuleVerdictSources`' `Formed`, including qualified paths checked by MOD-5. #1050
+- #1269 is to supply `InitializersResolved` and `ArgumentNamesResolved` through
+  `ModuleVerdictSources`' `Formed`. MOD-5 alone is insufficient (see
+  [the module verdict probes](#module-verdicts-and-source-records-1269)). #1050
   proves `BindingApplication` and `InitializerChecks` in `ApplicationChecks`.
   A binding checks the ordered expanded kinds against the interface
   header even without members (FN-3 condition 3). Each entry checks its
@@ -991,6 +992,87 @@ types. It also fills the typed view's types from `valueTypes`, the owned
 types of parameters, results and every value a statement evaluates, the
 types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
 then holds of an unbound result too.
+
+### Module verdicts and source records (#1269)
+
+The [original guards](https://github.com/Ming-Research/Whitefoot/blob/4e0818cff46571079d347ac5eda4e80be1468ca4/proof/Fixtures/ModuleVerdictProbes.lean)
+passed [proof on 4e0818cff](https://github.com/Ming-Research/Whitefoot/actions/runs/49678033812/job/153019554652).
+The [trial guards](https://github.com/Ming-Research/Whitefoot/blob/527d61d2353ace8217d7d07a21307d54e605fdf3/proof/Fixtures/ModuleVerdictProbes.lean)
+passed [proof on 527d61d23](https://github.com/Ming-Research/Whitefoot/actions/runs/49678038301/job/153019569895).
+Both include #1050. Main through c06851e5f changed no further Lean file.
+The commits keep the experiments, including guards for known defects.
+
+`judgedClean` requires the typed unit to form, the concatenated tagged
+reports of chapters 5 and 6 over **all** its modules to be empty and
+`unitVerdicts` to return none with the fixture selector. On empty reports
+both passes in `Modules/Composition.lean` return none for *every*
+`SelectsByContent` selector by its last clause. This tests the module
+premise. It makes no claim about checking an entry or parsing these records.
+
+| Record | Original model | Trial |
+| --- | --- | --- |
+| `touching false`, a field naming `Tally` and a call to `touch` in the same std module, neither listed as a use | Clean. The source inventory's `Holder` field names `Tally`, absent there but present after typing. This contradicts `Applied`. | Both inventories have it. |
+| `touching true`, the paths listed | Clean, both have it. | Same. |
+| `fieldOnly`, no such call or listed use | Clean, both omit the module, the field still names its type. | Same. |
+| `missingIn false`, field `pkg::nothere::Gone` | Clean, no group, lookup gives `.qualified` at root and token zero, contradicting `ArgumentNamesResolved`. Listing the use gives MOD-5. | Same. |
+| `binding B : pkg::Shape {}`, use listed, `Shape` a struct | Clean without a `BindingTarget`. The unqualified form reports FN-3. | The qualified form reports resolution FN-3 condition 1. An interface works in both runs. |
+| `extraProgram`, a number followed by a stray constructor token | Clean. CONST-2 reads the number, `initializerCalls` sees the tail, `resolveCallee` returns none, contradicting `InitializersResolved`. | Same. |
+
+The difference can also go the other way. In
+[the #1270 control](https://github.com/Ming-Research/Whitefoot/actions/runs/49673822574)
+a prefilled call alone selects `std::snapshot`. Typing replaces the call
+list and loses the module with a TYPE-9 error. Neither inclusion holds for
+arbitrary records. Equal module lists alone would still allow `fieldOnly`.
+
+The trial changed four model files (51 insertions, 30 deletions). It took
+written callees as bundle paths, erased the derived view fields and
+typing's non-path uses at the three chapter 6 judgments, and distinguished
+an absent qualified path from a resolved declaration of the wrong class.
+The existing chapter 6 transcriptions with programs gave back their records
+after erasure, the same bound unit and the same chapter 6 reports. The
+trial fixes call-only selection in `eqBound` but misses field-only paths.
+Leave full selection to #1262. Its 4dcc11423 reads written paths **and**
+prefilled calls. Selection of all call targets does not imply preservation
+of an arbitrary prefilled record.
+
+The proposed boundary records which inputs represent source. Erasing
+typing output fixes the input, qualified occurrences have the corresponding
+path uses for MOD-5 and token lists represent complete syntax. These are
+obligations for the projection to L13's one record view. They say nothing
+about lookup success. A binding's required class still needs checking under
+TYPE-6 and FN-3 even with a complete path list. Check the constructor role
+of a const construction too. `BindingApplication` and `InitializerChecks`
+already take `ArgumentsPass` for their success clauses. Using those clauses
+to obtain it would be circular.
+
+For report transfer it suffices to prove that source modules survive,
+then recover the source by erasure. Keep MOD-5's typed uses. Prove the stage
+range of `moduleStaged` before joining the two filtered lists. An empty
+`argumentReports` has an empty final `constResolution` list, so the earlier
+filter removes nothing. This gives empty typing reports. The empty TYPE-9
+search gives no rejection at every question, the input #1270 needs before
+piece 6 decides placement. For successful fields use #1267's
+`NoReferenceStored` with the written expansion and subterm clauses of
+piece 2 and the inventory and lookup statements of piece 10.
+
+One independent defect of piece 2 appeared in both runs. For `Cap`
+with no type parameters and one const parameter in `Inventory.of`,
+`instantiationFaults` accepts both argument lists empty and
+`namedRow id []` is none. The fifth conjunct of `ExpandedArguments`
+requires `RuntimeForm id` in exactly that case. A separate written FN-2
+check cannot prove this implication over arbitrary inventories.
+
+Size estimates in Lean lines, inferred from the model and the trial,
+are 500–1,000 for the shared changes, controls, entries and join,
+800–1,500 for report transfer, 500–1,000 for names and initializers and
+800–1,500 for fields. The 2,600–5,000 total supersedes the earlier estimate
+for part 4. Within transfer, erasure looks like 250–600 lines. A direct
+congruence proof would follow the readers in `Names`, `Declarations`,
+`Typing`, `Generics` and `Chapter6` (4,478 model lines), perhaps
+1,500–3,000 lines just for congruence. For comparison, #1268 at eefb2e64a
+uses 641 lines of `EntryCongruence` for a change that keeps declarations
+identical. Erasure adds a pass over the records but avoids maintaining a
+congruence lemma for each typing operation.
 
 ### Instance finiteness (#1061)
 
