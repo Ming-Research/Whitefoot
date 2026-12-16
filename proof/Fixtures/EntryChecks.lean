@@ -93,6 +93,36 @@ private def ordered : Program :=
     chapter6InstanceCheck fixtureParams l3Fixture (ordered.typed fixtureParams l3Fixture) k ==
       [condRej "CONST-1" 4 (cat 205 210) ["n - 1", "-1", "u64"]]
 
+-- TYPE-8, TYPE-9 and FN-2. The references take no place. Only the
+-- swap in the body puts the substituted type in an exchange operand.
+private def exchangeProgram (withSwap : Bool) : Program :=
+  let refs : List Param := ["target", "incoming"].map fun x => { name := x, kind := "&", ty := tyN "T" }
+  let call := callW (here "swap") (cat 102 118)
+    [("first", rd "target" (cat 105 109)), ("second", rd "incoming" (cat 112 117))]
+  let body := if withSwap then [stmt (.call call) (cat 102 119)] else []
+  constructed [unitGeneric "exchange" [{ name := "T", bound := some "drop" }] 100 body refs
+    [.lit "writes", .binder "target", .lit "writes", .binder "incoming"], mainWith []]
+
+private def exchangeReports (withSwap : Bool) (t : Ty) : Option (List Rejection) := do
+  let p := exchangeProgram withSwap
+  let k : Inst := ⟨.decl bundleModule "exchange", [t.toTyRef 0], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  guard (definitionOf p k.fn).isSome
+  guard (instanceArgs inv 1 k.tys == some ([t], []))
+  return chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) k
+
+private def slotsU64 := Ty.prelude "Slots" [Ty.u64]
+
+#guard cleanModules (exchangeProgram true)
+#guard (exchangeReports true slotsU64).isSome
+#guard exchangeReports false slotsU64 == some []
+#guard exchangeReports true (Ty.prelude "ConcurrentHashMap" [Ty.u8]) == some []
+#guard exchangeReports true slotsU64 != some []
+#guard exchangeReports true slotsU64 == some [
+  { rule := "TYPE-9", site := cat 102 118,
+    payload := ["call", reprStr (Kernel.Payload.placement slotsU64 .exchangeOperand [.cellContent])],
+    repair := some (reprStr Kernel.Repair.given) }]
+
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
     [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
