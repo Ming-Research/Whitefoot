@@ -98,7 +98,7 @@ private theorem strand_same {x y : Strand P}
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
   obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
-  simp only [strand, mode_same hdr hm, map_same (pending_same W) hp]
+  simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp]
 
 theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
     m.fixUp hdr W = n.fixUp hdr W := by
@@ -108,6 +108,7 @@ theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
   obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
-  simp only [Machine.fixUp, map_same (strand_same hdr W) hs, he]
+  simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending)
+    (f := strand hdr W) (strand_same hdr W) hs, he]
 
 end Kernel

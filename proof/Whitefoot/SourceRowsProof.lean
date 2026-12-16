@@ -197,7 +197,11 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
   repeat' split at ho
   all_goals first
     | (cases ho; done)
-    | (cases ho; exact ⟨_, by assumption⟩)
+    | (cases ho
+       rename_i he
+       split at he
+       · exact ⟨_, he⟩
+       · cases he)
 
 set_option maxHeartbeats 4000000 in
 theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)

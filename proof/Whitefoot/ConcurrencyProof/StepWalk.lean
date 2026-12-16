@@ -136,6 +136,43 @@ theorem startMembers_cons (m : Machine P) (s o : StrandId) (site : Nat) (cells :
     (startMembers m s o site cells r k ((entry, args) :: rest)).1 =
       (startMembers (startNext m s o site cells r k entry args) s o site cells r (k + 1) rest).1 := rfl
 
+/-- The control obtained at this exact frame by running its row. -/
+def FromRow [Code C P] (c : C) (f : Frame P) (ctl : Control P) : Prop :=
+  ∀ Q, RowFinishes Q (Code.rowAt c f.point f.act) → Q ctl
+
+/-- A guard comes from the row at the head, or is kept while its words
+are read again. A scope exit redirects places but keeps their walks. -/
+structure FunctionsFrom [Code C P] (c : C) (x st : Strand P) : Prop where
+  header : ∀ o h seen next, st.mode = .atomic o h seen next →
+    st.frames = x.frames ∧
+      ((∃ old, x.mode = .atomic o h old next) ∨
+       ∃ f rest, x.frames = f :: rest ∧ FromRow c f (.atomicBegin o h next))
+  release : ∀ p w, Pending.release p w ∈ st.pending →
+    ∃ f rest ends rel next q, x.frames = f :: rest ∧
+      FromRow c f (.scopeExit ends rel next) ∧ (q, w) ∈ rel
+
+namespace FunctionsFrom
+
+variable [Code C P] {c : C} {x st : Strand P}
+
+theorem empty (hp : st.pending = [])
+    (hm : ∀ o h seen next, st.mode ≠ .atomic o h seen next) : FunctionsFrom c x st :=
+  ⟨fun o h seen next e => (hm o h seen next e).elim, by simp [hp]⟩
+
+theorem run (hm : st.mode = .run) (hp : st.pending = []) : FunctionsFrom c x st :=
+  empty hp (by simp [hm])
+
+theorem again {o : ObjId} {h : Atomic} {old seen : List (Held × Nat)} {next : P}
+    (before : x.mode = .atomic o h old next) (after : st.mode = .atomic o h seen next)
+    (hf : st.frames = x.frames) (hp : st.pending = []) : FunctionsFrom c x st := by
+  refine ⟨?_, by simp [hp]⟩
+  intro _ _ _ _ eq
+  rw [after] at eq
+  cases eq
+  exact ⟨hf, .inl ⟨_, before⟩⟩
+
+end FunctionsFrom
+
 /-- What a relation `R a m`, from the machine `a` a step of strand `s` is
 taken from to a machine `m` the step has built so far, is closed under: each
 operation the step function composes, as it writes it. `a.originOf s` is the
@@ -146,7 +183,7 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- A step the strand owes, from the machine it is taken at. -/
   pending : ∀ {a n : Machine P} {x st : Strand P} {p : Pending} {es : List Effect},
     R a a → a.strand? s = some x → pendingStep a st p = .next n es → st.id = s →
-    x.pending = p :: st.pending → st.frames = x.frames → st.steps = x.steps + 1 → R a n
+    x.pending = p :: st.pending → st.frames = x.frames → st.steps = x.steps + 1 → st.mode = x.mode → R a n
   /-- The accesses of a row and the claims they count. -/
   row : ∀ {a : Machine P} {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} {y : StrandId},
@@ -157,7 +194,7 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   releases are admitted. -/
   set : ∀ {a m : Machine P} {x st : Strand P}, R a m → a.strand? s = some x → st.id = s →
     NoLifeOwed st.pending → FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames →
-    ReleasesAdmitted st.pending → Advances x st → R a (m.setStrand st)
+    ReleasesAdmitted st.pending → Advances x st → FunctionsFrom c x st → R a (m.setStrand st)
   /-- Events that end no object's life. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
     (∀ k ∈ ks, k.endsLife = false) → R a (m.emit y ks)
@@ -197,7 +234,9 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- A creation. -/
   create : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place},
-    R a m → Kernel.create m y hs x k w v p = .ok n → R a n
+    R a m → Kernel.create m y hs x k w v p = .ok n →
+    (∃ old f rest dest next, a.strand? s = some old ∧ old.frames = f :: rest ∧
+      FromRow c f (.create k w v dest next)) → R a n
   /-- A share. -/
   share : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {x : ObjId} {p : Place},
     R a m → Kernel.share m y hs x p = .ok n → R a n
@@ -205,7 +244,7 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   close : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {pend : List Pending}
     {x st : Strand P}, R a m → Kernel.close m y hs h d = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → R a (n.setStrand st)
+    Advances x st → st.mode = .run → R a (n.setStrand st)
   /-- The beginning of an atomic statement. -/
   begin : ∀ {a m n : Machine P} {y : StrandId} {x : ObjId}, R a m → beginStatement m y x = .ok n → R a n
   /-- The completion of an atomic statement, and the record that owes what it
@@ -213,7 +252,7 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   complete : ∀ {a m n : Machine P} {y : StrandId} {os : List ObjId} {pend : List Pending}
     {x st : Strand P}, R a m → completeStatement m y os = .ok (n, pend) → a.strand? s = some x →
     st.id = s → st.pending = pend → FramesFrom x (a.originOf s) (n.counts (a.originOf s)).started st.frames →
-    Advances x st → R a (n.setStrand st)
+    Advances x st → st.mode = .run → R a (n.setStrand st)
   /-- The reductions of a join. -/
   reduce : ∀ {a m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell}, R a m → reduceCells m y r acts i cells = .ok n → R a n
@@ -407,7 +446,8 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     {ctl : Control P} {accs : List Access} {eff : List Effect}
     (ok : applyControl env m st f callers ctl accs eff = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
-    (ho : a.originOf s = f.origin) (hsteps : st.steps = x.steps + 1) : R a n := by
+    (ho : a.originOf s = f.origin) (hsteps : st.steps = x.steps + 1)
+    (running : st.mode = .run) (source : FromRow c f ctl) : R a n := by
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ReleasesAdmitted st.pending := admitted_of_nil hp
   have adv : ∀ {st' : Strand P}, st'.steps = st.steps → Advances x st' :=
@@ -415,42 +455,42 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
   cases ctl <;> simp only [applyControl] at ok
   case goto =>
     cases ok
-    exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl)
+    exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
   case call entry args dest resume =>
     cases ok
-    exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl)) admitted (adv rfl)
+    exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl)) admitted (adv rfl) (.run running hp)
   case ret result =>
     have exit := w.emit (y := st.id) (ks := activationEnd m.store f.act) h (quietExit _ _)
     repeat' split at ok
     all_goals first
       | (cases ok; done)
       | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]))
-      | (cases ok; exact w.set h hs hid owesNone .nil admitted (adv rfl))
-      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.tail e) admitted (adv rfl))
-      | (cases ok; subst_vars; exact w.set (w.drop exit) hs rfl owesNone (.tail e) admitted (adv rfl))
+      | (cases ok; exact w.set h hs hid owesNone .nil admitted (adv rfl) (.run running hp))
+      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.tail e) admitted (adv rfl) (.run running hp))
+      | (cases ok; subst_vars; exact w.set (w.drop exit) hs rfl owesNone (.tail e) admitted (adv rfl) (.run running hp))
       | (rename_i _ hw; have out := w.write (w.drop exit) hw; cases ok
          first
-           | exact w.set out hs hid owesNone (.tail e) admitted (adv rfl)
-           | (subst_vars; exact w.set out hs rfl owesNone (.tail e) admitted (adv rfl)))
+           | exact w.set out hs hid owesNone (.tail e) admitted (adv rfl) (.run running hp)
+           | (subst_vars; exact w.set out hs rfl owesNone (.tail e) admitted (adv rfl) (.run running hp)))
   case start entry args dest next =>
     cases ok
-    exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl) admitted (adv rfl)
+    exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
   case join =>
     cases ok
-    exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl)
+    exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl) (.empty hp (by simp))
   case joinOne =>
     split at ok
     · cases ok
-      exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl)
+      exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl) (.empty hp (by simp))
     · cases ok
   case overlap entries cells next =>
     have g := w.counts (k := { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) h ho
       (Nat.le_refl _) (Nat.le_refl _)
     split at ok
     · cases ok
-      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr) admitted (adv rfl)
+      exact w.set (w.launch g ho ⟨x, hs⟩) hs hid owesNone (.of_eq hfr) admitted (adv rfl) (.empty hp (by simp))
     · cases ok
-      refine w.set ?_ hs hid owesNone ?_ admitted (adv rfl)
+      refine w.set ?_ hs hid owesNone ?_ admitted (adv rfl) (.run running hp)
       · apply w.emit (w.inOrder g ho ⟨x, hs⟩)
         intro k hk
         obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
@@ -461,20 +501,20 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     split at ok
     · rename_i _ hc
       cases ok
-      exact w.set (w.counts (w.create h hc) ho (by simp [create_counts hc])
-        (by simp [create_counts hc])) hs hid owesNone (.here e rfl) admitted (adv rfl)
+      exact w.set (w.counts (w.create h hc ⟨x, f, callers, _, _, hs, e, source⟩) ho (by simp [create_counts hc])
+        (by simp [create_counts hc])) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case share =>
     split at ok
     · rename_i _ hsh
       cases ok
-      exact w.set (w.share h hsh) hs hid owesNone (.here e rfl) admitted (adv rfl)
+      exact w.set (w.share h hsh) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case close =>
     split at ok
     · rename_i _ _ hc
       cases ok
-      exact w.close h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl)
+      exact w.close h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl) running
     · cases ok
   case scopeExit ends rel next =>
     split at ok
@@ -484,7 +524,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
         · exact h
         · exact w.emit h (by simp [EvKind.endsLife])
       cases ok
-      refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl)
+      refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl) ?_
       · intro o r hr
         simp [hp] at hr
       · intro p wk hr
@@ -492,6 +532,15 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
         obtain ⟨⟨q, wq⟩, hq, he⟩ := List.mem_map.mp hr
         cases he
         exact ⟨st.writes, List.all_eq_true.mp allowed _ hq⟩
+      · constructor
+        · simp [running]
+        · intro p wk hr
+          simp only [hp, List.nil_append] at hr
+          obtain ⟨⟨q, wq⟩, hq, he⟩ := List.mem_map.mp hr
+          cases he
+          obtain ⟨⟨place, walk⟩, mem, eq⟩ := List.mem_map.mp hq
+          cases eq
+          exact ⟨f, callers, _, _, _, _, e, source, mem⟩
     · cases ok
   case atomicBegin =>
     split at ok
@@ -499,34 +548,38 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
     · split at ok
       · rename_i _ hb
         cases ok
-        exact w.set (w.begin h hb) hs hid owesNone (.of_eq hfr) admitted (adv rfl)
+        refine w.set (w.begin h hb) hs hid owesNone (.of_eq hfr) admitted (adv rfl) ⟨?_, ?_⟩
+        · intro _ _ _ _ eq
+          cases eq
+          exact ⟨hfr, .inr ⟨_, _, e, source⟩⟩
+        · simp [hp]
       · cases ok
   case atomicEnd =>
     split at ok
     · rename_i _ _ hc
       cases ok
-      exact w.complete h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl)
+      exact w.complete h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl) running
     · cases ok
   case host =>
     split at ok
     · cases ok
     · cases ok
       exact w.set (w.counts (w.emit h (by simp [EvKind.endsLife])) ho (by simp [counts_emit])
-        (by simp [counts_emit])) hs hid owesNone (.of_eq hfr) admitted (adv rfl)
+        (by simp [counts_emit])) hs hid owesNone (.of_eq hfr) admitted (adv rfl) (.empty hp (by simp))
   case hostNow =>
     split at ok
     · rename_i _ hw
       have g := w.write (w.emit (y := st.id) (ks := [.hostNow accs]) h (by simp [EvKind.endsLife])) hw
       cases ok
       exact w.set (w.counts g ho (by simp [lifecycleWrite_counts hw, counts_emit])
-        (by simp [lifecycleWrite_counts hw, counts_emit])) hs hid owesNone (.here e rfl) admitted (adv rfl)
+        (by simp [lifecycleWrite_counts hw, counts_emit])) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case input =>
     split at ok
     · rename_i _ hw
       cases ok
       exact w.set (w.counts (w.write h hw) ho (by simp [lifecycleWrite_counts hw])
-        (by simp [lifecycleWrite_counts hw])) hs hid owesNone (.here e rfl) admitted (adv rfl)
+        (by simp [lifecycleWrite_counts hw])) hs hid owesNone (.here e rfl) admitted (adv rfl) (.run running hp)
     · cases ok
   case endExecution =>
     cases ok
@@ -534,7 +587,7 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
-    (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) : R a n := by
+    (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) (running : st.mode = .run) : R a n := by
   unfold rowStep at ok
   split at ok
   · cases ok
@@ -545,13 +598,14 @@ theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .ne
       have e : x.frames = f :: callers := hfr.symm.trans hf
       have ho : a.originOf s = f.origin := by
         simp only [Machine.originOf, hs, Strand.origin, e]
-      exact w.controls (w.row h hrow) hs e ok hid hp hfr ho hsteps
+      exact w.controls (w.row h hrow) hs e ok hid hp hfr ho hsteps running
+        (fun _ hall => own_execRow_finishes _ hall hrow)
 
 theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x) {o : ObjId}
     {header : Atomic} {seen : List (Held × Nat)} {pt : P}
     (ok : atomicStep m st o header seen pt = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
-    (hsteps : st.steps = x.steps + 1) : R a n := by
+    (hsteps : st.steps = x.steps + 1) (old : x.mode = .atomic o header seen pt) : R a n := by
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ReleasesAdmitted st.pending := admitted_of_nil hp
   have adv : Advances x st := .of_frames hsteps hfr
@@ -559,10 +613,10 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = som
   repeat' split at ok
   all_goals first
     | (cases ok; done)
-    | (cases ok; exact w.set h hs hid owesNone (.of_eq hfr) admitted adv)
-    | (cases ok; exact w.set (w.emit h (by simp [EvKind.endsLife])) hs hid owesNone (.of_eq hfr) admitted adv)
+    | (cases ok; exact w.set h hs hid owesNone (.of_eq hfr) admitted adv (.again old rfl hfr hp))
+    | (cases ok; exact w.set (w.emit h (by simp [EvKind.endsLife])) hs hid owesNone (.of_eq hfr) admitted adv (.again old rfl hfr hp))
     | (cases ok
-       refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr)
+       refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_
        · apply w.emit h
          intro k hk
          rcases List.mem_cons.mp hk with rfl | hm
@@ -573,7 +627,10 @@ theorem atomicSteps (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = som
        · rw [goto_pending]; exact owesNone
        · refine FramesFrom.goto ?_ _
          exact .of_eq hfr
-       · rw [goto_pending]; exact admitted)
+       · rw [goto_pending]; exact admitted
+       · apply FunctionsFrom.run
+         · unfold Strand.goto; split <;> rfl
+         · rw [goto_pending]; exact hp)
 
 theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m s = .next n es) : R m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
@@ -582,10 +639,10 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
   cases hp : x.pending with
   | cons p rest =>
     simp only [hp] at ok
-    exact w.pending h hs ok hid hp rfl rfl
+    exact w.pending h hs ok hid hp rfl rfl rfl
   | nil =>
     cases mode : x.mode <;> simp only [hp, mode] at ok
-    case run => exact w.rows h ok hid (by simp) hs rfl rfl
+    case run => exact w.rows h ok hid (by simp) hs rfl rfl mode
     case joining ids cells next =>
       split at ok
       · cases ok
@@ -598,12 +655,15 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
           split at ok
           · rename_i d hj
             cases ok
-            refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl)
+            refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
             · exact w.dropAll (w.emit (w.results g hj) (quietExits _ _)) _
             · rw [goto_id]; exact hid
             · rw [goto_pending]; exact noLife_of_nil (by simp)
             · exact FramesFrom.goto (.of_eq rfl) _
             · rw [goto_pending]; exact admitted_of_nil (by simp)
+            · apply FunctionsFrom.run
+              · unfold Strand.goto; split <;> rfl
+              · rw [goto_pending]; rfl
           · cases ok
         · cases ok
     case host dest next =>
@@ -611,13 +671,16 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
       · rename_i _ hw
         cases ok
         refine w.set (w.write (w.emit h (by simp [EvKind.endsLife])) hw) hs ?_ ?_ ?_ ?_
-          (by apply Advances.goto; exact Advances.of_frames rfl rfl)
+          (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
         · rw [goto_id]; exact hid
         · rw [goto_pending]; exact noLife_of_nil (by simp)
         · exact FramesFrom.goto (.of_eq rfl) _
         · rw [goto_pending]; exact admitted_of_nil (by simp)
+        · apply FunctionsFrom.run
+          · unfold Strand.goto; split <;> rfl
+          · rw [goto_pending]; rfl
       · cases ok
-    case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl
+    case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl mode
 
 /-- A step of `s` from `m` ends in a machine `R m` relates to, where `R m m`
 holds and `R` is closed under what the step function composes. -/
