@@ -213,56 +213,6 @@ def valueTypes (cx : TCtx) : List Ty :=
       | some stmt => stmtValueTypes cx i stmt
       | none => []
 
-/-- Every type a declaration writes, with the point that writes it and the
-site of the construct that writes it: its parameters' and results' types
-and its const parameters' types at the declaration, each field's at the
-field, a const item's at the item, and in its body each literal's suffix,
-each destructuring's type arguments and each call's type arguments. -/
-def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
-  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
-  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
-  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
-  (indexed d.stmts).flatMap (fun (i, s) =>
-    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none) ++
-    match s.kind with
-    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
-    | _ => []) ++
-  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
-
-namespace L3
-
-def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
-  (sig.params ++ sig.results).map (·.ty)
-
-def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
-  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
-
-/-- Inspect raw tokens before group expansion. A binding entry has a
-callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
-  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
-  d.writtenTypes ++ atSite d.site (formalTypes d) ++
-    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
-    d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
-    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
-
-private def rawIn (pt : Point) (s : Site) :
-    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
-  | [] => []
-  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
-  | _ :: rest => rawIn pt s rest
-
-def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
-  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
-  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
-    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
-
-end L3
-
 abbrev LocatedQuestion := PlaceQuestion × Site
 
 /-- Apply the instance substitution before looking at Parts. The position

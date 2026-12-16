@@ -523,7 +523,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
         | some g => pure (some (.formal g))
         | none => pure none
       | .ok (.target (.decl r d) _) =>
-        match declSource cx.sc.p r with
+        match declSource cx.sc.p r d with
         | some (m, f) => pure (some (.source m f d))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.prelude n))

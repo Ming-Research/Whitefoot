@@ -1078,9 +1078,9 @@ private def segmentEdit (w : Option Owned) : Bool :=
 
 MOD-9's entry list is a graph record's; a source bundle has none, its entry
 being its `main` [PROG-3]. Replacing a program's own entries
-(`withEntries`) therefore leaves a bundle's bound unit as it is, also when
-the standard library lies at the empty directory, the bundle's own root
-(`Program.ownRoot`). -/
+(`withEntries`) therefore leaves a bundle's bound unit as it is. When the
+standard library lies at the empty directory, the bundle has a distinct
+synthetic root. -/
 
 /-- `stdRowsBundle`'s program, its standard library at the empty
 directory. -/
@@ -1093,7 +1093,7 @@ def rootStdBundle : Program :=
     records := (stdRowsBundle rows).records,
     main := .bundle [stdBundleFile] }
 
-#guard unitModulesOf (boundUnit rootStdBundle) == [⟨[], []⟩, ⟨[], ["a"]⟩, ⟨[], ["b"]⟩]
+#guard unitModulesOf (boundUnit rootStdBundle) == [⟨["<bundle>"], []⟩, ⟨[], ["a"]⟩, ⟨[], ["b"]⟩]
 -- An entry list that MOD-9 would refuse in a graph changes nothing.
 #guard unitModulesOf (boundUnit (withEntries rootStdBundle [entryOf "main" ["nowhere", "main"] false])) ==
   unitModulesOf (boundUnit rootStdBundle)
