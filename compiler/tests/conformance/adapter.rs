@@ -39,7 +39,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
@@ -449,8 +450,37 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
     }
 }
 
-fn run_cases<T, R>(cases: &[T], _workers: usize, run: impl Fn(&T) -> R) -> Vec<R> {
-    cases.iter().map(run).collect()
+/// Workers take the next case when free, with one result slot per case.
+fn run_cases<T: Sync, R: Send + Sync>(
+    cases: &[T],
+    workers: usize,
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let workers = workers.min(cases.len());
+    if workers <= 1 {
+        return cases.iter().map(run).collect();
+    }
+
+    let results: Vec<_> = cases.iter().map(|_| OnceLock::new()).collect();
+    let next = AtomicUsize::new(0);
+    let check_cases = || {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(case) = cases.get(index) else { break };
+            assert!(results[index].set(run(case)).is_ok(), "case checked twice");
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(&check_cases);
+        }
+        check_cases();
+    });
+
+    results
+        .into_iter()
+        .map(|result| result.into_inner().expect("every selected case was checked"))
+        .collect()
 }
 
 #[test]
@@ -469,7 +499,9 @@ fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
                 .recv_timeout(Duration::from_secs(2))
                 .expect("the second case starts while the first is running");
         } else {
-            started.send(()).expect("the first case waits for the second");
+            started
+                .send(())
+                .expect("the first case waits for the second");
         }
         case
     });
@@ -511,8 +543,13 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         .skip(shard)
         .step_by(shards)
         .collect();
-    let mut checked = (named.is_none() && sanitizer().is_some())
-        .then(|| run_cases(&walked, 1, |case| reach(case)).into_iter());
+    let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
+        // The cases can also use threads inside their --par executables.
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .div_ceil(2);
+        run_cases(&walked, workers, |case| reach(case)).into_iter()
+    });
     for case in walked {
         if named.is_some() {
             println!("case conformance/{} started", case.id);

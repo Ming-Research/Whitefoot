@@ -7,10 +7,10 @@
 # the compiler or the runtime, and fails its job whatever the case's own
 # verdict (compiler/Makefile, test-corpus-asan and test-corpus-tsan).
 #
-# The conformance walk is one sequential test, so each sanitizer splits it
-# into three shards beside a job for the rest of the corpus target. That job
-# leaves out the tests that check source and build no program: the verdict
-# ledger, the shared proof-receipt cache, the canonical re-rendering, the
+# Each sanitizer splits the conformance walk into three shards that each
+# run independent cases in parallel, beside a job for the rest of the corpus
+# target. That job leaves out the source-only tests: the verdict ledger,
+# the shared proof-receipt cache, the canonical re-rendering, the
 # checker-work instrument and the receipt coverage. The gate's corpus parts
 # run them, and a sanitizer instruments only a program's emitted code and the
 # C runtime, so it has nothing to report on them.
@@ -188,10 +188,9 @@ jobs:
       # script's sanitizers mode installs clang, lld, llvm and the runtimes
       # without recommended packages, so no lldb or clangd
       # (.github/host-toolchain.sh holds the command and its check).
-      - name: Install the host toolchain
+      - name: Start the host toolchain installation
         run: |
           sh .github/host-toolchain.sh start sanitizers
-          sh .github/host-toolchain.sh wait sanitizers
           rustup show active-toolchain
           cargo --version
           nproc
@@ -199,6 +198,21 @@ jobs:
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Build the corpus test executable
+        working-directory: compiler
+        shell: bash
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          began=$SECONDS
+          perl ../.github/run-check.pl compiler/test-build-sanitized-corpus \
+            cargo test --profile gate --test corpus --locked --offline --no-run
+          remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
+          echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
+
+      - name: Wait for and check the host toolchain
+        run: sh .github/host-toolchain.sh wait sanitizers
 
       # As in gate.yml: cases that prove programs die must not each wait for
       # systemd-coredump.
@@ -210,7 +224,6 @@ jobs:
       - name: Sanitized corpus
         env:
           PART: ${{ matrix.part }}
-          WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           case "$PART" in
             conformance\ *)
