@@ -108,17 +108,17 @@ L3 checks advertised prelude types against the fixed declarations and the refere
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision l3-scope-uses-original-module-reports
-L3's module verdict proof supplies the original records' placement reports to the scope proof. The scope work corrects the shared application check for each const formal's own type, keeping the same occurrence numbers for the argument proofs.
-- rejected: an agent proposed proving the transfer of placement reports in the scope work. The architect rejected it for the owner because that would repeat the module selection proof.
-- rejected: an agent proposed leaving the const formal correction to the argument work. The architect rejected it for the owner because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
+L3's module verdict proof supplies the original placement reports to the scope proof, and the scope work fixes the argument check on const formal types without renumbering occurrences.
+- rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
+- rejected: an agent proposed leaving the const formal correction to the argument work; the architect rejected it for the owner, because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
 
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
 
 ### decision entry-walk-completion-uses-typed-interfaces
-L3's sufficient-fuel guarantee for the parts and entry walks assumes that operations preserve complete, in-scope types and that prelude signatures elaborate to such types in their own scope. Coverage at a completed fuel and the consequences of acceptance remain independent of these assumptions.
-- rejected: an agent proposed proving completion for arbitrary external type results. The architect rejected it for the owner because it would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
+For L3's parts and entry walks, only the sufficient-fuel proof needs operations to preserve complete, in-scope types and prelude signatures to elaborate to such types in their own scope.
+- rejected: an agent proposed proving completion for arbitrary external type results; the architect rejected it for the owner, because missing arguments and unbound parameters would require a separate finiteness and readback proof.
 
 ### decision const-argument-sources-take-local-premises
 L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
