@@ -490,6 +490,21 @@ comparison_preparation() {
     esac
 }
 
+run_comparison_preparation() {
+    RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir BASH_ENV=$dir/scope \
+        CHECK_TEST_PID=$1 CHECK_TEST_HANDOFF=$2 \
+        bash -eo pipefail "$dir/isolated-preparation" > "$dir/preparation.log" 2>&1
+}
+
+comparison_lock_excludes() {
+    status=0
+    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
+    if [ "$status" -ne 75 ]; then
+        echo "$1 preparation allowed another check to take the lock (exit $status)" >&2
+        return 1
+    fi
+}
+
 group_comparison_preparation() {
     # The workflows with a process scan run on the self-hosted Linux runner.
     [ "$(uname -s)" = Linux ] || return 0
@@ -499,6 +514,15 @@ group_comparison_preparation() {
     cat > "$dir/scope" <<'SCOPE'
 pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
 ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+head() {
+    command head "$@" || return
+    if [ -n "$CHECK_TEST_HANDOFF" ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR/pid" ]; then
+        # Install the new holder after the old PID was read.
+        mv "$WHITEFOOT_CHECK_LOCK_DIR" "$RUNNER_TEMP/previous-lock" || return
+        mkdir "$WHITEFOOT_CHECK_LOCK_DIR" || return
+        printf '%s\n' "$CHECK_TEST_HANDOFF" > "$WHITEFOOT_CHECK_LOCK_DIR/pid"
+    fi
+}
 rm() {
     [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
     command rm "$@"
@@ -524,26 +548,43 @@ SCOPE
     appears "$dir/child"
     child=$(cat "$dir/child")
     test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
+    old_owner=$holder
     kill -KILL "$holder"
     wait "$holder" 2>/dev/null || :
     holder=
     kill -0 "$child"
 
-    RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir CHECK_TEST_PID=$target BASH_ENV=$dir/scope \
-        bash -eo pipefail "$dir/isolated-preparation" > "$dir/preparation.log" 2>&1
+    run_comparison_preparation "$target" ''
 
     failed=0
-    status=0
-    perl "$runner" competing true > "$dir/competing.log" 2>&1 || status=$?
-    if [ "$status" -ne 75 ]; then
-        echo "$1 preparation allowed another check to take the lock (exit $status)" >&2
-        failed=1
-    fi
+    comparison_lock_excludes "$1 (live check, dead wrapper)" || failed=1
     if ! kill -0 "$target" 2>/dev/null; then
         echo "$1 preparation stopped an unrelated matching process" >&2
         failed=1
     fi
     kill -0 "$child"
+    if [ "$1" != scale-echo ]; then
+        # Exercise the two publication states and a transfer after the read.
+        for state in missing-pid empty-pid changed-owner; do
+            rm -rf "$WHITEFOOT_CHECK_LOCK_DIR"
+            mkdir "$WHITEFOOT_CHECK_LOCK_DIR"
+            next_owner=
+            case "$state" in
+                empty-pid) : > "$WHITEFOOT_CHECK_LOCK_DIR/pid" ;;
+                changed-owner)
+                    # The workflow observes the dead wrapper's PID, then the
+                    # fixture installs a lock with the live process's PID.
+                    printf '%s\n' "$old_owner" > "$WHITEFOOT_CHECK_LOCK_DIR/pid"
+                    next_owner=$child
+                    ;;
+            esac
+            if ! run_comparison_preparation 0 "$next_owner"; then
+                echo "$1 ($state) preparation aborted" >&2
+                failed=1
+            fi
+            comparison_lock_excludes "$1 ($state)" || failed=1
+        done
+    fi
     test "$failed" -eq 0
 }
 
@@ -1141,7 +1182,10 @@ done
 if [ -n "$failed" ]; then
     for group in $failed; do
         echo "check runner: the cases of group $group failed; its last commands:" >&2
-        tail -n 12 "$work/$group/trace" >&2
+        case "$group" in
+            comparison_*) sed '/^+ /d' "$work/$group/trace" >&2 ;;
+            *) tail -n 12 "$work/$group/trace" >&2 ;;
+        esac
     done
     exit 1
 fi
