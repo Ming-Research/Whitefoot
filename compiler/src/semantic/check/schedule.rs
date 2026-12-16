@@ -82,7 +82,7 @@ impl Checker<'_, '_> {
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
-        let cancel_state = if records_states() { standard_cancel_state(&self.types) } else { None };
+        let cancel_state = if records_states() { standard_cancel_state(self.types) } else { None };
         let supplied_definitions = if records_states() {
             self.types
                 .signatures

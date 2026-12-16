@@ -167,7 +167,8 @@ fn a_programs_cancel_state_has_its_own_type_identity() {
 fn main() -> status: std::process::ExitStatus pure waits {
   let source = std::time::cancel_source();
   std::time::close_cancel_source(source: move source);
-  let initial = CancelState(ready: True());
+  let ready = True();
+  let initial = CancelState(ready: ready);
   let cell = shared_new::<CancelState>(value: initial);
   atomic state = &cell when state^.ready {
   }
