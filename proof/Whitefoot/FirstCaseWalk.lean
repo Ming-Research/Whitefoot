@@ -157,17 +157,17 @@ private theorem walkFromParts (d p : Nat) (m : Machine SourcePt)
         cases bad
     refine ⟨hn, ?_⟩
     by_cases h : (nextMachines firstCaseCode ({} : Env).unordered m).isEmpty = true
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       by_cases hl : firstCaseEndsWell p m = true
       · exact hl
       · have bad : false = true := ok none (by simp [pendingAt, hn, h, hl])
         cases bad
-    · rw [if_neg h, List.all_eq_true]
+    · rw [ite_eq_right h, List.all_eq_true]
       intro m' hm
       apply ih
       intro x hx
       apply ok
-      simp only [pendingAt, if_pos hn, if_neg h]
+      simp only [pendingAt, ite_eq_left hn, ite_eq_right h]
       exact List.mem_flatMap.mpr ⟨m', hm, hx⟩
 
 private def eachGroup {α : Type} (f : α → Bool) (xs : List α) (n k : Nat) : Bool :=

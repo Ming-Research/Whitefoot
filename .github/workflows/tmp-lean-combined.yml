@@ -73,7 +73,7 @@ jobs:
             grep -E '^(model name|proof-check:|== END|== (OVER )?BUDGET|real |user |sys |Counters|[0-9]+$|high |max |oom|usage_usec |user_usec |system_usec |runs: the slowest|states: the state monitor|info: StandardAxioms)' "$logs.txt"
             grep -E 'Built (Whitefoot.FirstCaseWalk |Runs([ :])|runs:[^ ]+ )' "$logs.txt" || true
             if [[ $status != 0 ]]; then
-              grep -A8 -E 'error:|error\(|failed|STOP ' "$logs.txt" | head -160 || true
+              grep -A8 -E '✖.*Building |error:|error\(|failed|STOP ' "$logs.txt" | head -160 || true
               tail -30 "$logs.txt"
             fi
             return "$status"
@@ -189,8 +189,9 @@ jobs:
           private def callerPoint : SourcePt := { plainPoint with caller := some ([], 0) }
           #guard hash plainPoint == hash callerPoint && plainPoint != callerPoint
           private def collisionRows : PreparedRows firstWatched.code :=
-            (({} : PreparedRows firstWatched.code).insert plainPoint ⟨directRow firstWatched.code plainPoint ([], 0), rfl⟩)
-              .insert callerPoint ⟨directRow firstWatched.code callerPoint ([], 0), rfl⟩
+            let rows : PreparedRows firstWatched.code := {}
+            let rows := rows.insert plainPoint ⟨directRow firstWatched.code plainPoint ([], 0), rfl⟩
+            rows.insert callerPoint ⟨directRow firstWatched.code callerPoint ([], 0), rfl⟩
           #guard collisionRows.size == 2
           #guard match collisionRows.get? plainPoint, collisionRows.get? callerPoint with
             | some ⟨.outside a, _⟩, some ⟨.outside b, _⟩ =>

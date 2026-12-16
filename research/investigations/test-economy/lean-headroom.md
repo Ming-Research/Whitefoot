@@ -468,7 +468,8 @@ CPU both matter when interpreting a class label.
 
 ### A wide build that ran out of memory (2026-12-16)
 
-Two fast checks restored the same work cache key (442,304,723 bytes)
+Two fast checks restored the same work cache key (442,304,723 bytes),
+`fast-proof-v1-Linux-01e3f23741217a5447da694625317901ceeb856ae089fe9823062f9ab416dede-w1377-`,
 and predicted 517 of 567 modules to rebuild after 79 source changes.
 Both commits have the same `proof/` tree,
 `18214a21e51bfeca5778e5ff68468babbdb7c172` (`git rev-parse <commit>:proof`).
@@ -619,3 +620,52 @@ proof and the prepared rows meet the earlier criteria together?
   Record the revision, toolchain, CPU, seed, edit, actual Lake targets,
   stage exits, elapsed and CPU times, budgets and memory readings for
   the later layout comparison. Report build overruns separately.
+
+### First combined trial (2026-12-16)
+
+The two jobs used commit `91931c4b1`, `proof/` tree
+`5c4bbf2d266ac27236f38f5bef18842cfd89a787`, four processors and Lean 4.35.0
+(`eb6cafb7290e8bd5f2937522d8d804f58f02bafc`).
+[Run 49796737912](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912)
+
+The paired job on EPYC 9V45 built common imports from main's Lake cache
+whose key ends in `26b24da2040f656c829cf17d0f0ba9a56c5c7bdd1b5d5ad67c773be893a56385`.
+It used `094788df3` for the original sources. Each isolated proof elaborated
+the complete module with asynchronous elaboration off during the kernel
+reduction. Each case binary was built before timing. The no-swap limit was
+13,935 MiB. [Paired job log](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912/job/153418063170)
+
+| Paired command | Exit | Wall (s) | User (s) | System (s) | Peak (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original walk | 0 | 56.06 | 53.76 | 2.29 | 10,743 |
+| Grouped walk | 0 | 58.46 | 57.37 | 1.11 | 3,654 |
+| Original cases | 0 | 32.99 | 32.61 | 0.35 | 179 |
+| Prepared cases | 0 | 20.49 | 20.22 | 0.33 | 178 |
+
+The two report files each held 91 identical records. The comparison
+exited 1 when its last record was deleted. Both runs reported zero
+monitor problems over the two concurrent schedules and the longest case
+still used 10,000,000 steps. Lean accepted the failed-prefix control and
+rejected the missing-group control on the fourth group's type. The scratch
+caller-collision probe failed to elaborate because its second `insert`
+was parsed as a function argument. That probe and the wrong-row control
+need a new run.
+
+The [cold and wide job](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912/job/153418063768)
+ran on Xeon 6975P-C with a 13,653 MiB limit and no swap. The cold build used
+no cache. The wide build used its products and appended
+`theorem headroomViewChange (n : Nat) : n = n := rfl` to `Whitefoot.Modules.View`,
+predicting 483 of 567 modules to rebuild from one edited source. Both builds
+compiled `Whitefoot.FirstCaseWalk`, in 96 and 102 s.
+
+| Build | Exit | Wall / budget (s) | User (s) | System (s) | Peak / cap (MiB) | max / oom / oom_kill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold | 0 | 696.07 / 290 | 2,473.30 | 129.64 | 10,456 / 13,653 | 0 / 0 / 0 |
+| Wide | 1 | 333.01 / 290 | 1,181.40 | 70.15 | 13,653 / 13,653 | 766 / 11 / 1 |
+
+All six cold stages passed with at least 3,196.67 MiB spare. During the wide
+rebuild the cgroup stopped the Lean process building
+`Whitefoot.SyntaxProof.Select` (exit 137). The wide build exited 1. The
+subsequent theorem command rebuilt the missing module and exited 0.
+The artifact includes actual Lake jobs, exits and stage counters.
+[Cold and wide logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49796737912/artifacts/17000836114)
