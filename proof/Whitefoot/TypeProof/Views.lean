@@ -170,9 +170,9 @@ theorem subst_type (program : ProgramInventory inv) (ok : Applied inv t)
 variable {m : Modules.ModId} {f : Modules.FileId} {d : Modules.DeclView}
 
 section Projection
-open Modules (Program FileId ModId DeclView RecordView definitionOf)
+open Modules (FileId ModId DeclView RecordView definitionOf)
 
-private def filled (pr : Params) (l3 : L3Params) (p : Program) (f : FileId) :=
+private def filled (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) :=
   fillDecl pr l3 (Inventory.ofProgram pr l3 p) p f (p.readers f)
 
 private theorem reader (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
@@ -197,7 +197,7 @@ private theorem filled_in (pr : Params) (l3 : L3Params) (d : DeclView)
         exact ih ((List.mem_cons.mp h).resolve_left eq)
   exact congrArg (fun x : Option Modules.DeclTyping => x.getD {}) (lookup _ (reader hm hf))
 
-private theorem typed_view (pr : Params) (l3 : L3Params) (p : Program) (f : FileId) :
+private theorem typed_view (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) :
     (p.typed pr l3).view f = typedRecord pr l3 (Inventory.ofProgram pr l3 p) p f (p.view f) := by
   let fill := typedRecord pr l3 (Inventory.ofProgram pr l3 p) p
   have look (rs : List (FileId × RecordView)) :
@@ -681,7 +681,11 @@ private theorem Refers.compute (h : Refers nt index ws fs) :
   | nil =>
     intro memo ok
     exact ⟨memo, by rw [fnArgsOf] <;> rfl, ok⟩
-  | ty _ ih | const _ ih => rw [fnArgsOf]; exact ih
+  | ty _ ih | const _ ih =>
+    rw [fnArgsOf]
+    · exact ih
+    · intro _ eq; cases eq
+    · intro _ _ _ eq; cases eq
   | formal _ ih =>
     intro memo ok
     obtain ⟨out, rest, valid⟩ := ih memo ok
