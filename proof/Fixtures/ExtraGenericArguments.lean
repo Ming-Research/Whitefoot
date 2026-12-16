@@ -1,4 +1,6 @@
 import Fixtures.Chapter6Testing
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
 
 /-! Verdicts for written generic arguments on an already selected callable.
 The records below give the written arguments and their sites to the same
@@ -115,6 +117,35 @@ private def qualifiedInterface : Program :=
   let c := { callW (here "I") (cat 110 121) (member := some "m") with bare := [tyN "T"] }
   constructed [i, unitGeneric "caller" [app] 100 [stmt (.call c) (cat 110 122)], mainWith []]
 
+private def valueSig : FnSigW :=
+  { unitSig with params := [{ name := "x", ty := tyP "u8" }] }
+
+private def memberReceiver (mismatch : Bool) : Program :=
+  let receiver := .decl (ifaceView "Receiver"
+    [{ name := "receive", sig := if mismatch then valueSig else unitSig, site := cat 204 220 }] (cat 200 203))
+  let intro : Generic := { name := "Receiver", kind := "interface", group := some (here "Receiver") }
+  let a := .decl (bindingView "A" "I" [] [{ member := "m", fn := here "f", site := cat 66 72 }] (cat 50 65))
+  constructed [iface, receiver, a, unitGeneric "f" [] 140, unitGeneric "take" [intro] 100,
+    rawIn boundMember [] [], mainWith []]
+
+private def formalReceiver (mismatch : Bool) : Program :=
+  let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }] (cat 10 19))
+  let app : Generic := { name := "Work", kind := "interface", group := some (here "Work") }
+  let take := unitGeneric "take" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 100
+  constructed [work, take, rawIn ⟨.here, ["Work", "run"]⟩ [] [app], mainWith []]
+
+private def invalidBinding (name : String) : Program :=
+  let a := .decl (bindingView "A" "I" [] [{ member := "bogus", fn := here "f", site := cat 66 72 },
+    { member := "m", fn := here "f", site := cat 74 96 }] (cat 50 65))
+  constructed [iface, a, takeDecl, unitGeneric "f" [] 140, rawIn ⟨.here, ["A", name]⟩ u8Args [], mainWith []]
+
+private def callsRequested (p : Program) (owner : String) : List Kernel.L3.Argument :=
+  match (p.view constructedFile).decls.find? (·.name == owner) with
+  | none => []
+  | some d =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+    d.writtenCalls.flatMap fun (i, c) => Kernel.L3.Discovery.targets Kernel.L3.FullArguments.read sc i c
+
 private inductive Expected where
   | accept
   | reject (stage : Stage) (rule : String) (condition : Nat) (site : Site) (fields : List String)
@@ -142,6 +173,12 @@ private def examples : List (String × Program × Expected) :=
     .reject .semantic "FN-4" 1 rawSite ["A::m", "parameter 0"]),
    ("mismatching binding receiver", forwardedMember true [] true,
     .reject .semantic "FN-4" 1 entrySite ["m", "parameter 0"]),
+   ("matching interface receiver", memberReceiver false, .accept),
+   ("mismatching interface receiver", memberReceiver true,
+    .reject .semantic "FN-4" 1 rawSite ["A::m", "parameter 0"]),
+   ("matching qualified formal", formalReceiver false, .accept),
+   ("mismatching qualified formal", formalReceiver true,
+    .reject .semantic "FN-4" 1 rawSite ["Work::run", "parameter 0"]),
    ("binding member cycle", forwardingCycle, .reject .semantic "FN-3" 7 (cat 50 65) ["B", "A"]),
    ("fn Work::run", qualifiedFormal [], .accept),
    ("fn p, fn Work::run", qualifiedFormal [] true, .accept),
@@ -180,10 +217,20 @@ private def verify : IO Unit := do
     (calls == [forwardedTarget] && edges == [["u8"]], s!"{label}: calls {repr calls}, edges {repr edges}")
   let formal := typedCalls (qualifiedFormal []) "recurse" "recurse"
   let second := typedCalls (qualifiedFormal [] true) "recurse" "recurse"
+  let takeRef : DeclRef := .decl Kernel.bundleModule "take"
+  let requested := (callsRequested (forwardedMember false []) "caller", callsRequested (forwardedMember true []) "main",
+    callsRequested (formalReceiver false) "caller")
+  let memberRequest : List Kernel.L3.Argument := [.function takeRef [.function helperRef [.int 8 false]]]
+  let badTables := ["bogus", "m"].map fun name => Kernel.moduleStaged fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
+  let tableFault := (.semantic, Kernel.condRej "FN-3" 4 (cat 66 72) ["bogus", "unknown"])
+  let tableFaultsOnly := badTables.all fun reports => reports.contains tableFault &&
+    !reports.any fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 9"
   let results := examples.map observe ++
     [forwarding false "caller" "raw forwarding", forwarding true "main" "binding forwarding",
      (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}"),
-     (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}")]
+     (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}"),
+     (requested == (memberRequest, memberRequest, [.function takeRef [.fnParam 0]]), s!"instance requests: {repr requested}"),
+     (tableFaultsOnly, s!"invalid binding tables: {repr badTables}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 
