@@ -333,6 +333,75 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
       { fn := "main", first := [5], count := 2 }]
     problem (sites == expected) s!"expected a three-member site followed by a two-member site, got {reprStr sites}"
 
+/-! ## Scope exit after adjacent calls [REF-2, STOR-3]
+
+The inner block owns a single handle. Its scalar binding supplies the last
+call's argument. The control reads that binding again before leaving the
+block, and both programs read the outer binding after the block. -/
+
+def callsBeforeScopeExit (hasLaterStatement : Bool) : String := textOf ([
+  "fn observe(value: u8) -> result: unit pure { return unit; }",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let outside = 7_u8;",
+  "  if 1_u8 == 1_u8 {",
+  "    let cell = shared_new::<u8>(value: 0_u8);",
+  "    let item = 9_u8;",
+  "    observe(value: 2_u8);",
+  "    observe(value: item);"] ++ (if hasLaterStatement then ["    set outside = item;"] else []) ++ [
+  "  }",
+  "  return std::process::exit_status(code: outside);",
+  "}"])
+
+def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : List Bool)
+    (o : Outcome SourcePt) : List String :=
+  let cell := Place.binding ([], 0) (binderName "cell" [1, 0, 0])
+  let item := Place.binding ([], 0) (binderName "item" [1, 0, 1])
+  let outer := Place.binding ([], 0) (binderName "outside" [0])
+  let obj : ObjId := ([], 0)
+  let access := fun k p (e : Event) =>
+    match e.kind with
+    | .access a => a.kind == k && a.place == p
+    | _ => false
+  let scopeEnds := fun (p : Place) (e : Event) =>
+    match e.kind with
+    | .scopeEnd roots => roots.contains p.root
+    | _ => false
+  let events := traceOf (some o)
+  let count := fun event => (events.filter event).length
+  let ranMembers := match o with
+    | .ended _ m => m.members.map fun (_, key) => key.taken
+    | _ => []
+  let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
+  let joins := if members == [true, true] then
+    [rootEvent (.join [0]), rootEvent (.join [1])] else []
+  let cleanup := [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
+    rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
+  problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
+    problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
+    problem (count (scopeEnds item) == 1 && count (scopeEnds cell) == 1)
+      s!"{label}: expected one scope end for each inner binding" ++
+    problem (count (access .consume cell) == 1 && count (rootEvent (.handleEnd obj)) == 1)
+      s!"{label}: expected one consumption and handle end for the inner owner" ++
+    problem (eventsInOrder events (reads.take 1 ++ joins ++ reads.drop 1 ++ cleanup ++ [access .read outer]))
+      s!"{label}: expected the uses and overlap joins before cleanup and the outer read after cleanup" ++
+    problem (eventsInOrder (events.takeWhile (fun e => !scopeEnds outer e)) [access .read outer])
+      s!"{label}: the outer binding must still be live after the block"
+
+#eval expectNone "scope exit after adjacent calls" <|
+  [false, true].flatMap fun hasLaterStatement =>
+    let shape := if hasLaterStatement then "same-block successor" else "block tail"
+    let prm := releasing [("main", binderName "cell" [1, 0, 0])]
+    match codeFor (callsBeforeScopeExit hasLaterStatement) prm with
+    | none => [s!"{shape}: the text derives no tree"]
+    | some base =>
+      let code := siteCodeOf base
+      let check := fun label members => checkCallScopeExit (shape ++ ", " ++ label) hasLaterStatement members
+      problem (code.sites == [{ fn := "main", first := [1, 0, 2], count := 2 }])
+        s!"{shape}: expected one two-call site, got {reprStr code.sites}" ++
+      check "ordinary source code" [] (Kernel.run base {} 100) ++
+      check "site choice declined" [false, false] (Kernel.run code {} 100) ++
+      check "site choice taken" [true, true] (Kernel.run code overlapTaken 100)
+
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
 The started contexts are joined when the activation that started them
