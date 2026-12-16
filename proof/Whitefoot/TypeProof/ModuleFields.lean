@@ -93,7 +93,7 @@ private theorem generic_kind {g : Generic} (valid : SourceRecord.genericParam g 
 /-- The index used by namedTy counts type names alone. Interface
 introductions insert one position per type binder, even when other
 positions of the same introduction are const or function parameters. -/
-private theorem type_count (sc : NameScope)
+theorem type_count (sc : NameScope)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) :
     (header sc).count .ty = (typeBinders sc.d.header.generics).length := by
   unfold header expandParams typeBinders
