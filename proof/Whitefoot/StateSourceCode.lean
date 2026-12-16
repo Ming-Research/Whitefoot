@@ -170,10 +170,8 @@ def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : 
   reachableVia e0 (edges.map fun e => (e.src, e.dst))
 
 -- spec STATE-5 76fa11ce9f035fe6
-/-- The roots the `set`s in the block `b` of a function write, with the
-place: a whole binding, an element at a subscript standing for any value, or
-a place below the referent of a reference binding whose referent root the
-code knows [STATE-5]. -/
+/-- Direct assignments in the block, with a subscript standing for any
+value [STATE-5]. Writes through holders are resolved on their edges. -/
 def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   match blockAt f.body b with
@@ -189,36 +187,32 @@ def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
           | some (.node "pbase" [.leaf x] :: steps) =>
             (List.lookup x.text (scopeAt f pos)).bind fun r =>
               match steps with
-              | st :: rest =>
-                if isReferentStep st then
-                  (referentAt f pos r).map fun t => (t, rest.map fun _ => SStep.index "*")
-                else some (r, steps.map fun _ => SStep.index "*")
+              | st :: _ => if isReferentStep st then none else some (r, steps.map fun _ => SStep.index "*")
               | [] => some (r, [])
           | _ => none
       | none => none
 
-/-- The places written by calls on paths reaching the next header
+/-- The places written through references on paths reaching the next header
 [STATE-5, CALL-6]. Follow the reachable body's edges backwards from
 the header, including the counted update. Staying inside this loop
 excludes paths that leave it and can only enter it again on a later
 iteration of an outer loop. -/
-private def continuingCallWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+private def continuingReferenceWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (String × SPath) :=
   let body := edges.filter fun e =>
     inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
-  let calls := body.filterMap fun e =>
-    e.call.map fun c => (e, c.info)
-  if calls.isEmpty then []
+  let writes := body.flatMap fun e =>
+    (e.referenceWrites f).map fun place => (e.dst, place)
+  if writes.isEmpty then []
   else
     let back := reachableVia head (body.map fun e => (e.dst, e.src))
-    (calls.flatMap fun (e, info) =>
-      if back.contains e.dst then
-        (callWritePlaces (referentAt f e.src.pos) e.acts info).map fun (_, root, path) =>
-          (root, path.map fun | .index _ => SStep.index "*" | step => step)
-      else []).eraseDups
+    (writes.filterMap fun (dst, root, path) =>
+      if back.contains dst then
+        some (root, path.map fun | .index _ => SStep.index "*" | step => step)
+      else none).eraseDups
 
-/-- A header lists the body's assignments and the substituted writes
-of calls that can reach a next-header input, restricted to roots in
+/-- A header lists direct assignments and writes through references
+that can reach a next-header input, restricted to roots in
 scope at the loop. A counted binder starts at the lower capture and
 takes the update's sum on each next-header input [STATE-5]. -/
 def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
@@ -227,7 +221,7 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
-    let writes := setsIn f (q ++ [0]) ++ continuingCallWrites f q head edges
+    let writes := setsIn f (q ++ [0]) ++ continuingReferenceWrites f q head edges
     let base : HeaderInfo :=
       { name := s!"L{q}", writes := writes.filter (inScope ·.1),
         invariants := sp.headerInvariants f q }

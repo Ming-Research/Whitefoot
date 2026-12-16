@@ -546,8 +546,8 @@ still need a projection of their current targets.
 The [proof job on `df4b138b8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782460667/job/153368941393)
 passed these controls before integration with #1358.
 
-Two further checks in `Fixtures/SecondCase.lean` follow a call's write
-to its consumers.
+Further checks in `Fixtures/SecondCase.lean` follow writes through
+references to the calls that depend on them.
 
 - For `let p = &a` and `let q = p`, the write through `q` needs the
   contents of `a` on return [REF-1, STATE-3]. `referentAt` follows each
@@ -559,11 +559,18 @@ to its consumers.
   incomplete.
 - A call inside a counted loop writes 5 into an element previously
   bounded by 4. The next call, after the loop, needs that bound for
-  its count [REL-6]. `continuingCallWrites` follows the body's edges
-  backwards from the header and collects substituted call writes
+  its count [REL-6]. `continuingReferenceWrites` follows the body's edges
+  backwards from the header and collects writes through references
   on paths reaching it [STATE-5]. The second call must
   lose the bound. When the write leads only to a `break`, the header
   must keep its entering version.
+- For `p = &n` and `q = p`, the loop calls `fill` with count `n` before
+  assigning 5 through `q`. A following `break` leaves the entering
+  value 4 available at the call. A following `continue` makes the
+  header supply a new version of `n`, so the requirement on the count
+  needs a new proof. The fixture compares the versions before the loop,
+  at the header and at the call. `SymEdge.referenceWrites` resolves
+  the assignment and call targets before the same reachability check.
 
 [Run 49799403284](https://github.com/Ming-Research/Whitefoot/actions/runs/49799403284/job/153427325201)
 on `859f838b2` failed six assertions covering the two cases, including
@@ -572,8 +579,10 @@ passed acceptance and the path ending in `break` left the header unchanged.
 [Run 49799407763](https://github.com/Ming-Research/Whitefoot/actions/runs/49799407763/job/153427348605)
 on `b85fc1ee4` passed those assertions. That revision also changed
 how ordinary assignments were collected. The state monitor reported
-210 header comparisons against 232 recorded. The call change keeps
-the existing `setsIn` for assignments and the recorded totals.
+210 header comparisons against 232 recorded.
+[Run 49802767514](https://github.com/Ming-Research/Whitefoot/actions/runs/49802767514/job/153438950032)
+on `a88c88cb7` restored the recorded totals with the original assignment
+collection. Direct assignments still use `setsIn`.
 
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before

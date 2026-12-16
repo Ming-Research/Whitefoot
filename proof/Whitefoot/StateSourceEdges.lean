@@ -88,6 +88,18 @@ def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)
     | (ver, root, []) => some (ver, root)
     | _ => none
 
+/-- The writes through references on an edge [REF-1, STATE-5]. A
+reference assignment can be among the acts taking a call's result.
+Resolve its holder and the call's actuals at the same source position. -/
+def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (String × SPath) :=
+  let referent := referentAt f e.src.pos
+  let through := fun (acts : List (Act σ)) => acts.filterMap fun
+    | .through ref path _ _ =>
+      (targetOfActs referent acts ref).map fun (root, base) => (root, base ++ path)
+    | _ => none
+  through e.acts ++ e.call.toList.flatMap fun c =>
+    (callWritePlaces referent e.acts c.info).map (·.2) ++ through c.after
+
 /-- The type a starting call's result has: its callee's declared result. -/
 def spawnResultTy {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (ck : List Tree) :
     Option σ.Ty :=
