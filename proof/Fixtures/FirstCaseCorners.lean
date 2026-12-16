@@ -526,6 +526,118 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     check "handle share" "shared_share::<u8>(shared: &cell)" [.share first]
       [consume last, .handleEnd first] fresh
 
+/-! ## Scope exit after initialization, starts and delivery [REF-2, STOR-3, WAIT-3]
+
+The projected trace keeps every access to the named places, every scope end
+that names one of them, and the object and strand events. Comparing the
+whole projection checks multiplicity as well as order. -/
+
+private def mainBinding (name : String) (pos : SPos) : Place :=
+  Place.binding ([], 0) (binderName name pos)
+
+private def bindingAccess (kind : AccessKind) (place : Place) : EvKind :=
+  .access { kind, place }
+
+private def scopeTrace (places : List Place) (o : Option (Outcome SourcePt)) : List EvKind :=
+  (traceOf o).filterMap fun e =>
+    if e.strand != [] then none
+    else
+      let keep := match e.kind with
+        | .access a => places.contains a.place
+        | .scopeEnd roots => places.any fun p => roots.contains p.root
+        | .create _ | .share _ | .handleEnd _ | .endOfLife _ _ | .start _ | .join _ => true
+        | _ => false
+      if keep then some e.kind else none
+
+private def checkScopeTrace (label : String) (status : Int) (places : List Place)
+    (expected : List EvKind) (o : Option (Outcome SourcePt)) : List String :=
+  let actual := scopeTrace places o
+  let describe := fun (kind : EvKind) => match kind with
+    | .access a => s!"{reprStr a.kind} {reprStr a.place.root}"
+    | .scopeEnd roots => s!"scope end {reprStr roots}"
+    | .create obj => s!"create {reprStr obj}"
+    | .share obj => s!"share {reprStr obj}"
+    | .handleEnd obj => s!"handle end {reprStr obj}"
+    | .endOfLife obj received => s!"end of life {reprStr obj}, received {received}"
+    | .start child => s!"start {reprStr child}"
+    | .join child => s!"join {reprStr child}"
+    | _ => "unexpected event"
+  problem (endsWith o status) s!"{label}: {shown o}" ++
+    problem (actual == expected) s!"{label}: got {actual.map describe}, expected {expected.map describe}"
+
+private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure { return value; }"]
+
+#eval expectNone "scope exit after initialization and starts" <|
+  let cell := mainBinding "cell" [1, 0, 0]
+  let item := mainBinding "item" [1, 0, 1]
+  let last := mainBinding "last" [1, 0, 2]
+  let after := mainBinding "after" [2]
+  let first : ObjId := ([], 0)
+  let fresh : ObjId := ([], 1)
+  let read := bindingAccess .read
+  let write := bindingAccess .write
+  let consume := bindingAccess .consume
+  let check := fun (label stmt : String) (bound : Bool) (useSource : String) (usePlace : Place)
+      (row release activationEnd : List EvKind) =>
+    [false, true].flatMap fun sameBlock =>
+      let s := textOf (echoLines ++ giveBackLines ++ [
+        "fn main() -> status: std::process::ExitStatus pure waits {",
+        "  let seen = echo(value: 0_u8);",
+        "  if seen == 0_u8 {",
+        "    let cell = shared_new::<u8>(value: 0_u8);",
+        "    let item = 7_u8;",
+        s!"    {stmt}"] ++ (if sameBlock then [s!"    set seen = {useSource};"] else []) ++ [
+        "  }",
+        "  let after = seen;",
+        "  return std::process::exit_status(code: after);",
+        "}"])
+      let ended := (if bound then [last.root] else []) ++ [item.root, cell.root]
+      let uses := if sameBlock then [read usePlace] else []
+      let owners := [("main", binderName "cell" [1, 0, 0])] ++
+        (if release.isEmpty then [] else [("main", binderName "last" [1, 0, 2])])
+      let expected := [.create first, write cell, write item] ++ row ++ uses ++
+        [.scopeEnd ended] ++ release ++ [consume cell, .handleEnd first, .endOfLife first false,
+          write after, read after] ++ activationEnd
+      let shape := if sameBlock then "same-block successor" else "block tail"
+      checkScopeTrace s!"{label}, {shape}" (if sameBlock then 7 else 0)
+        [cell, item, last, after] expected (runText s (releasing owners))
+  check "call initializer" "let last = echo(value: item);" true "last" last
+    [read item, write last] [] [] ++
+  check "object creation" "let last = shared_new::<u8>(value: item);" true "item" item
+    [read item, .create fresh, write last] [consume last, .handleEnd fresh, .endOfLife fresh false] [] ++
+  check "handle share" "let last = shared_share::<u8>(shared: &cell);" true "item" item
+    [read cell, .share first, write last] [consume last, .handleEnd first] [] ++
+  check "bound start" "let last = spawn give_back(x: item);" true "last" last
+    [read item, .start [0], .join [0], write last] [] [] ++
+  check "whole statement start" "spawn give_back(x: item);" false "item" item
+    [read item, .start [0]] [] [.join [0]]
+
+-- A delivery always leaves its branch. Both operands deliver to the same
+-- outer binding, whose read must occur after the branch's release.
+#eval expectNone "scope exit after a delivery" <|
+  let cell := mainBinding "cell" [1, 0, 0]
+  let item := mainBinding "item" [1, 0, 1]
+  let received := mainBinding "received" [1]
+  let obj : ObjId := ([], 0)
+  ["item", "echo(value: item)"].flatMap fun operand =>
+    let s := textOf (echoLines ++ [
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let flag = echo(value: 1_u8);",
+      "  let received = if flag == 1_u8 {",
+      "    let cell = shared_new::<u8>(value: 0_u8);",
+      "    let item = 7_u8;",
+      s!"    give {operand};",
+      "  } else {",
+      "    give 0_u8;",
+      "  }",
+      "  return std::process::exit_status(code: received);",
+      "}"])
+    let expected := [.create obj, bindingAccess .write cell, bindingAccess .write item,
+      bindingAccess .read item, bindingAccess .write received, .scopeEnd [item.root, cell.root],
+      bindingAccess .consume cell, .handleEnd obj, .endOfLife obj false, bindingAccess .read received]
+    checkScopeTrace operand 7 [cell, item, received] expected
+      (runText s (releasing [("main", binderName "cell" [1, 0, 0])]))
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
