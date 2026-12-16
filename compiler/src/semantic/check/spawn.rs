@@ -208,7 +208,7 @@ impl DeclarationInventory<'_> {
             .id();
         let wrapper = self.tree.parent(start)?.ok_or(invalid)?;
         let block = self.tree.parent(wrapper)?.ok_or(invalid)?;
-        let siblings = self.tree.children_with(block, Production::Stmt)?;
+        let (siblings, end) = self.tree.statement_block(block, wrapper)?;
         let index = siblings.iter().position(|&s| s == wrapper).ok_or(invalid)?;
         let mut plan = crate::semantic::model::CheckedContextAwait {
             statement: self.tree.path(start)?.clone(),
@@ -252,10 +252,7 @@ impl DeclarationInventory<'_> {
         if !unavailable.is_empty() {
             let site = match join {
                 Some(site) => site,
-                None => crate::SemanticLocation::SourceNode(
-                    self.tree.path(block)?.clone(),
-                    self.tree.closing_brace_coordinate(block)?,
-                ),
+                None => crate::SemanticLocation::SourceNode(self.tree.path(block)?.clone(), end),
             };
             for (read, rule) in unavailable {
                 pending.insert(read, (rule, site.clone()));

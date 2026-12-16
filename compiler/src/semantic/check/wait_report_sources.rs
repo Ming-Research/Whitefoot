@@ -117,14 +117,14 @@ impl DeclarationInventory<'_> {
             statement = self.tree.parent(statement).ok()??;
         }
         let owner = self.tree.parent(statement).ok()??;
+        let (statements, end) = self.tree.statement_block(owner, statement).ok()?;
         let coordinate = if let Some(offset) = before {
-            let statements = self.tree.children_with(owner, Production::Stmt).ok()?;
             let index = statements.iter().position(|node| *node == statement)?;
             self.tree
                 .coordinate(*statements.get(index + offset as usize)?)
                 .ok()?
         } else {
-            self.tree.closing_brace_coordinate(owner).ok()?
+            end
         };
         let loop_body = matches!(
             self.tree.production(owner).ok()?,
