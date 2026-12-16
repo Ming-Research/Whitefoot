@@ -33,7 +33,7 @@ jobs:
         env:
           WHITEFOOT_WAIT_CORPUS: ${{ matrix.corpus }}
           WHITEFOOT_WAIT_REPORT: ${{ runner.temp }}/wait-restoration.tsv
-          WHITEFOOT_CHECK_TIMEOUT: 1500
+          WHITEFOOT_CHECK_TIMEOUT: 1200
         run: |
           perl .github/run-check.pl wait-restoration-census cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::wait_restoration_census::wait_restoration_census -- --exact --ignored --nocapture
       - name: Print the outcome totals and example sites

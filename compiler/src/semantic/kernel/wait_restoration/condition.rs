@@ -97,6 +97,16 @@ pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<
         if let Some(value) = integer_constant(state, value).and_then(|value| value.exact().narrowed()) {
             return Some(Operand::Integer(value));
         }
+        // Another held object is part of this atomic observation. A waiter
+        // parameter is an independent value outside the held objects.
+        if let Node::Fresh { content, .. } = state.node(value)
+            && body.instructions[..point.index].iter().zip(&body.origins).any(|(instruction, origin)| {
+                origin.statement == atomic.region
+                    && matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { new_content, .. }) if new_content == content)
+            })
+        {
+            return None;
+        }
         let CheckedType::Integer(ty) = state.type_of(value)? else { return None };
         let index = match waiter_reads.iter().position(|read| *read == value) {
             Some(index) => index,
@@ -108,6 +118,9 @@ pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<
         Some(Operand::Waiter { index, ty })
     };
     let (Some(left), Some(right)) = (operand(left), operand(right)) else { return Ok(None) };
+    if !matches!(left, Operand::State(_)) && !matches!(right, Operand::State(_)) {
+        return Ok(None);
+    }
     Ok(Some(Predicate::Compare { left, op, right }))
 }
 

@@ -202,17 +202,20 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
     let mut assessment = Assessment::default();
     if could_have_guards {
         if input.corpus == "firn" { println!("WAIT CENSUS firn record analysis forms"); }
-        let recording = Recording::wait_restoration(&[]);
+        let recording = Recording::wait_restoration_census();
         let rules = if draft.is_some() && active.is_none() { RuleSet::Active } else { RuleSet::Draft };
         let recorded = check(rules, true);
-        let (failures, forms) = recording.finish();
-        if input.corpus == "firn" { println!("WAIT CENSUS firn judge {} recorded functions", forms.len()); }
-        assessment = assess(&forms);
+        let (failures, forms, summaries) = recording.finish_wait_restoration();
+        if input.corpus == "firn" {
+            println!("WAIT CENSUS firn judge {} of {} recorded functions", forms.len(), summaries.len());
+        }
+        let captured = !summaries.is_empty();
+        assessment = assess(&forms, summaries);
         if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
         for failure in failures {
             if let Err(error) = failure.outcome { assessment.undetermined.insert(format!("{}: {}", failure.function, error.0)); }
         }
-        if forms.is_empty() && draft.is_none() {
+        if !captured && draft.is_none() {
             assessment.undetermined.insert("guard candidate reached no analysis form".to_owned());
         }
         if rules == RuleSet::Active {

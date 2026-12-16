@@ -76,6 +76,13 @@ impl Pending {
 
 struct BlockProofs { atomic: Atomic, handle: Option<Handle>, conditions: Vec<(usize, Proof)> }
 
+#[derive(Default)]
+struct GuardMatch {
+    expressible: bool,
+    declared: bool,
+    matched: bool,
+}
+
 /// The initial and returning arrivals at a counted header differ even when
 /// the compiler represents them with one header and one exhaustion edge.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -110,25 +117,18 @@ struct Flow<'a> {
 
 impl Flow<'_> {
     fn prepare(&mut self) -> Result<(), StateFailure> {
+        let mut guards = HashMap::<IrNodeId, GuardMatch>::new();
         for atomic in atomics(&mut self.state, &self.sites)? {
             let node = self.form.form.analysis.regions[atomic.region.index()].node
                 .ok_or_else(|| StateFailure("atomic statement lacks a source node".to_owned()))?;
             if let Some((point, _)) = atomic.guard {
                 let guard = self.form.form.blocks[point.block.index()].origins[point.index].node;
-                match guard_predicate(&mut self.state, &atomic)? {
-                    None => self.issue(guard, Disposition::Rejected, "guard cannot be expressed as a condition"),
-                    Some(guard_predicate) => {
-                        let mut declared = false;
-                        let mut matches = false;
-                        for condition in self.protocol.conditions.iter().filter(|decl| decl.state == atomic.ty) {
-                            declared = true;
-                            matches |= condition.predicate.matches_guard(&guard_predicate, &mut self.state, &atomic)?;
-                        }
-                        if !declared {
-                            self.issue(guard, Disposition::Undetermined, "guard has no test declaration for its state type");
-                        } else if !matches {
-                            self.issue(guard, Disposition::Rejected, "guard does not match a declared condition");
-                        }
+                let matches = guards.entry(guard).or_default();
+                if let Some(predicate) = guard_predicate(&mut self.state, &atomic)? {
+                    matches.expressible = true;
+                    for condition in self.protocol.conditions.iter().filter(|decl| decl.state == atomic.ty) {
+                        matches.declared = true;
+                        matches.matched |= condition.predicate.matches_guard(&predicate, &mut self.state, &atomic)?;
                     }
                 }
             }
@@ -144,6 +144,15 @@ impl Flow<'_> {
                 self.issue(node, Disposition::Undetermined, "atomic handle does not resolve to one stable place");
             }
             self.atomics.push(BlockProofs { atomic, handle, conditions });
+        }
+        for (guard, matches) in guards {
+            if !matches.expressible {
+                self.issue(guard, Disposition::Rejected, "guard cannot be expressed as a condition");
+            } else if !matches.declared {
+                self.issue(guard, Disposition::Undetermined, "guard has no test declaration for its state type");
+            } else if !matches.matched {
+                self.issue(guard, Disposition::Rejected, "guard does not match a declared condition");
+            }
         }
         let form = &self.form.form;
         let bindings = form.blocks.iter().flat_map(|block| &block.instructions).filter_map(|instruction| {

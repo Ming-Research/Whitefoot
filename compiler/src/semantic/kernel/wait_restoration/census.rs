@@ -1,12 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
 
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrNodeId};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrNodeId, IrType};
 use crate::lowering::wait_sites;
 use crate::semantic::model::CheckedType;
 
 use super::condition::{Condition, atomics, guard_predicate};
 use super::flow::{Disposition, Protocol, Signature, judge};
-use super::super::state::recording::KeptForm;
+use super::super::state::recording::{KeptForm, WaitSummary};
 
 #[derive(Default)]
 pub(crate) struct Assessment {
@@ -20,34 +20,22 @@ pub(crate) struct Assessment {
 /// guard in the checked program. This describes the annotations used in the
 /// trial. Signature obligations default to empty so the trial can show where
 /// an existing program needs an explicit handoff or another protocol.
-pub(crate) fn assess(forms: &[KeptForm]) -> Assessment {
+pub(crate) fn assess(forms: &[KeptForm], summaries: impl IntoIterator<Item = WaitSummary>) -> Assessment {
     let mut result = Assessment::default();
     let mut protocol = Protocol::default();
-    let mut summaries = HashMap::new();
-    for form in forms {
-        let nodes = &form.form.analysis.nodes;
-        let mut guarded = 0;
-        let mut callees = Vec::new();
-        for block in &form.form.blocks {
-            for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
-                match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => guarded += 1,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
-                        let start = form.form.analysis.regions[origin.statement.index()].node
-                            .is_some_and(|node| form.function.waiting.context_starts.contains(&nodes[node.index()]));
-                        if !start { callees.push(call.callee); }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        result.guards += guarded;
-        summaries.insert(form.function.id, callees);
-        protocol.signatures.insert(form.function.id, Signature {
-            may_guard_or_join: guarded != 0 || !form.function.waiting.context_starts.is_empty(),
+    let mut calls = HashMap::new();
+    for summary in summaries {
+        result.guards += summary.guards;
+        calls.insert(summary.function, summary.callees);
+        protocol.signatures.insert(summary.function, Signature {
+            may_guard_or_join: summary.guards != 0 || summary.has_start,
             ..Signature::default()
         });
-        if guarded == 0 { continue }
+    }
+    for form in forms {
+        if !form.form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }))
+        }) { continue }
         let patterns = (|| {
             let mut state = form.state().map_err(|error| error.0)?;
             let sites = wait_sites(&form.form, &form.function).map_err(|error| format!("{error:?}"))?;
@@ -74,7 +62,7 @@ pub(crate) fn assess(forms: &[KeptForm]) -> Assessment {
         }
     }
     loop {
-        let new = summaries.iter().filter(|(id, callees)| {
+        let new = calls.iter().filter(|(id, callees)| {
             !protocol.signatures[*id].may_guard_or_join && callees.iter().any(|callee| {
                 protocol.signatures.get(callee).is_some_and(|sig| sig.may_guard_or_join)
             })
@@ -84,11 +72,25 @@ pub(crate) fn assess(forms: &[KeptForm]) -> Assessment {
     }
     if result.guards == 0 { return result }
     for form in forms {
-        let has_shared_work = form.form.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
+        let ir = &form.form;
+        let applicable = |ty| protocol.conditions.iter().any(|condition| condition.state == ty);
+        let has_shared_work = ir.blocks.iter().any(|block| block.instructions.iter().any(|instruction| {
             match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => form.names.functions.get(&call.callee)
-                    .is_some_and(|name| matches!(name.as_str(), "shared_new" | "cancel_fire")),
+                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => true,
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => {
+                    applicable(ir.analysis.types[ir.analysis.roots[root.index()].ty.index()])
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if form.names.supplied.contains(&call.callee) => {
+                    match form.names.functions.get(&call.callee).and_then(|name| name.rsplit("::").next()) {
+                        Some("shared_new") => {
+                            let [initial] = call.arguments.as_slice() else { return false };
+                            let Some(IrType::Checked(ty)) = ir.value_type(initial.value) else { return false };
+                            applicable(ir.analysis.types[ty.index()])
+                        }
+                        Some("cancel_fire") => protocol.conditions.iter().any(|condition| type_name(form, condition.state) == "CancelState"),
+                        _ => false,
+                    }
+                }
                 _ => false,
             }
         }));

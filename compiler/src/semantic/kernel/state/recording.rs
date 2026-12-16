@@ -111,6 +111,16 @@ struct Recorded {
     /// Whether each function's fact sources are formed as well.
     sources: bool,
     wait_restoration: bool,
+    wait_summaries: Option<Vec<WaitSummary>>,
+}
+
+/// Direct wait behavior read from the ordinary analysis form. The census
+/// keeps this for a relay even when it needs no held-state queries there.
+pub(crate) struct WaitSummary {
+    pub(crate) function: FunctionId,
+    pub(crate) guards: usize,
+    pub(crate) has_start: bool,
+    pub(crate) callees: Vec<FunctionId>,
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -127,10 +137,19 @@ pub(crate) struct Recording(Sink);
 
 impl Recording {
     pub(crate) fn wait_restoration(names: &[&str]) -> Self {
+        Self::restoration(names, None)
+    }
+
+    pub(crate) fn wait_restoration_census() -> Self {
+        Self::restoration(&[], Some(Vec::new()))
+    }
+
+    fn restoration(names: &[&str], wait_summaries: Option<Vec<WaitSummary>>) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             keep: names.iter().map(|name| (*name).to_owned()).collect(),
             keep_all: names.is_empty(),
             wait_restoration: true,
+            wait_summaries,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));
@@ -177,6 +196,15 @@ impl Recording {
             std::mem::take(&mut recorded.kept),
         )
     }
+
+    pub(crate) fn finish_wait_restoration(self) -> (Vec<StateRecord>, Vec<KeptForm>, Vec<WaitSummary>) {
+        let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            std::mem::take(&mut recorded.records),
+            std::mem::take(&mut recorded.kept),
+            recorded.wait_summaries.take().expect("a census records callable summaries"),
+        )
+    }
 }
 
 impl Drop for Recording {
@@ -201,18 +229,36 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let (keep, with_sources, waits) = {
+    let (keep, with_sources, waits, census) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration)
+        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration,
+            recorded.wait_summaries.is_some())
     };
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
     };
     if waits {
-        if keep {
+        let mut shared_work = false;
+        if census {
+            let summary = wait_summary(function, form);
+            shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
+                match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => (inputs.names.supplied)(call.callee)
+                        && (inputs.names.function)(call.callee).is_some_and(|name| {
+                            matches!(name.rsplit("::").next(), Some("shared_new" | "cancel_fire"))
+                        }),
+                    _ => false,
+                }
+            });
             let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-            match crate::semantic::analysis_form::build_for_wait_restoration(function, inputs) {
+            kept.wait_summaries.as_mut().expect("a census records callable summaries").push(summary);
+        }
+        if keep && (!census || shared_work) {
+            let built = crate::semantic::analysis_form::build_for_wait_restoration(function, inputs);
+            let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+            match built {
                 Ok(form) => {
                     let (contracts, names) = source_inputs(function, &form, inputs);
                     let locations = form.analysis.nodes.iter().map(inputs.names.location).collect();
@@ -274,6 +320,25 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         derivation,
         sources: runs,
     });
+}
+
+pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {
+    let mut summary = WaitSummary { function: function.id, guards: 0, has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new() };
+    for block in &form.blocks {
+        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+            match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => summary.guards += 1,
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    let start = form.analysis.regions[origin.statement.index()].node.is_some_and(|node| {
+                        function.waiting.context_starts.contains(&form.analysis.nodes[node.index()])
+                    });
+                    if !start { summary.callees.push(call.callee); }
+                }
+                _ => {}
+            }
+        }
+    }
+    summary
 }
 
 /// Attaches the permission pass's join plan to forms recorded during proof

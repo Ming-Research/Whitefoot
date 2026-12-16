@@ -7,7 +7,7 @@ use super::prepared_state;
 use super::flow::{Disposition, Protocol, Signature, judge};
 use super::super::relation::Written;
 use super::super::state::Point;
-use super::super::state::recording::{KeptForm, Recording};
+use super::super::state::recording::{KeptForm, Recording, wait_summary};
 
 const FIRST: &str = include_str!("../../../../../tests/programs/bound_context_block_end.wf");
 
@@ -114,6 +114,31 @@ fn a_guard_must_match_a_condition_declared_for_its_state() {
 }
 
 #[test]
+fn a_helper_guard_is_refused_and_an_unannotated_guard_is_undetermined() {
+    let helper = include_str!("../../../../../tests/programs/helper_guard_wake.wf");
+    let forms = forms(helper, &[]);
+    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    assert!(assessment.rejected.iter().any(|finding| {
+        finding.contains("wait_restoration.wf:39") && finding.contains("guard cannot be expressed as a condition")
+    }), "{:?}", assessment.rejected);
+    let unannotated = self::forms(FIRST, &["wait_until_set"]);
+    let findings = judge(&unannotated[0], &Protocol::default()).expect("the direct guard can be read");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].disposition, Disposition::Undetermined);
+    assert_eq!(findings[0].reason, "guard has no test declaration for its state type");
+}
+
+#[test]
+fn host_pipe_operations_create_no_guard_restoration_obligation() {
+    let pipe = include_str!("../../../../../tests/programs/pipe_contexts.wf");
+    let forms = forms(pipe, &["consume", "produce", "relay", "main"]);
+    assert_eq!(forms.len(), 4);
+    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    assert_eq!(assessment.guards, 0);
+    assert!(assessment.rejected.is_empty() && assessment.undetermined.is_empty());
+}
+
+#[test]
 fn a_fixed_turn_cannot_establish_progress_for_every_waiter() {
     let source = include_str!("../../../../../tests/programs/busy_contexts.wf");
     let keep = source.replace("      set turns^.turn = next;\n", "");
@@ -140,11 +165,72 @@ fn a_fixed_turn_cannot_establish_progress_for_every_waiter() {
 fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
     let source = include_str!("../../../../../tests/programs/deadlock_loop_join.wf");
     let forms = forms(source, &[]);
-    let assessment = super::assess(&forms);
+    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
     assert!(assessment.rejected.iter().any(|finding| {
         finding.contains("\tmain\t") && finding.contains("bound context join")
             && finding.contains("wait_restoration.wf:21")
     }), "{:?}", assessment.rejected);
+}
+
+#[test]
+fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
+    let source = include_str!("../../../../../tests/conformance/cases/eff5-pos-contract-atomic-disjoint-fields.wf");
+    let forms = forms(source, &["caller"]);
+    let [form] = forms.as_slice() else { panic!("one caller") };
+    let sites = wait_sites(&form.form, &form.function).expect("the caller's wait sites");
+    let mut state = form.state().expect("the caller's state");
+    let atomics = atomics(&mut state, &sites).expect("the caller's atomic targets");
+    let [a, b] = atomics.as_slice() else { panic!("two held targets") };
+    let first = guard_predicate(&mut state, a).expect("the first target's predicate");
+    let second = guard_predicate(&mut state, b).expect("the second target's predicate");
+    assert!(first.is_some());
+    assert_eq!(second, None);
+}
+
+#[test]
+fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
+    let source = include_str!("../../../../../tests/conformance/cases/share-pos-guard-progress-through-relay.wf");
+    let rewrite = format!("struct Ready {{ number: u8; }}\nstruct Total {{ number: u8; }}\n{source}")
+        .replace("cell: Shared<u8>", "cell: Shared<Ready>")
+        .replace("cell: &Shared<u8>", "cell: &Shared<Ready>")
+        .replace("total: Shared<u8>", "total: Shared<Total>")
+        .replace("total: &Shared<u8>", "total: &Shared<Total>")
+        .replace("shared_share::<u8>(shared: cell)", "shared_share::<Ready>(shared: cell)")
+        .replace("shared_share::<u8>(shared: total)", "shared_share::<Total>(shared: total)")
+        .replace("let cell = shared_new::<u8>(value: 0_u8);", "let cell = shared_new::<Ready>(value: Ready(number: 0_u8));")
+        .replace("let total = shared_new::<u8>(value: 0_u8);", "let total = shared_new::<Total>(value: Total(number: 0_u8));")
+        .replace("value^", "value^.number")
+        .replace("sum^", "sum^.number");
+    for (source, shared_type) in [(source, true), (rewrite.as_str(), false)] {
+        let forms = forms(source, &["consume", "relay", "run", "main"]);
+        let consume = forms.iter().find(|form| form.function.name == "consume").expect("consume forms");
+        let sites = wait_sites(&consume.form, &consume.function).expect("the consumer's wait sites");
+        let mut state = consume.state().expect("the consumer's state");
+        let atomics = atomics(&mut state, &sites).expect("the consumer's atomic targets");
+        let [cell, total] = atomics.as_slice() else { panic!("one read of cell and one update of total") };
+        assert_eq!(cell.ty == total.ty, shared_type);
+        let predicate = guard_predicate(&mut state, cell).expect("the condition forms").expect("the guard reads cell");
+        let protocol = Protocol {
+            conditions: vec![Condition { name: "ready".to_owned(), state: cell.ty, predicate }],
+            signatures: forms.iter().map(|form| (form.function.id, Signature {
+                enters: if form.function.name == "run" { vec![(0, 0)] } else { Vec::new() },
+                may_guard_or_join: true,
+                ..Signature::default()
+            })).collect(),
+        };
+        for form in &forms {
+            let findings = judge(form, &protocol).expect("the relay protocol is checked");
+            if shared_type && form.function.name == "main" {
+                let call = findings.iter().find(|finding| finding.reason == "call may reach a guarded wait or join")
+                    .expect("the untransferred total obligation reaches the call");
+                assert_eq!(call.condition, Some(0));
+                let origin = call.origin.expect("the obligation has an originating site");
+                assert!(form.names.nodes[origin.index()].as_deref().is_some_and(|text| text.contains("shared_new")));
+            } else if !shared_type {
+                assert!(findings.is_empty(), "{}: {findings:?}", form.function.name);
+            }
+        }
+    }
 }
 
 const WHOLE_START: &str = r#"fn waiter(cell: Shared<u64>) -> result: unit pure waits {
