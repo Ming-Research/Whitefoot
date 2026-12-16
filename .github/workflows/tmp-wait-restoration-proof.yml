@@ -1,0 +1,58 @@
+name: Temporary proof check from the main cache
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: 900
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 490a137c45b2e1424db04e951e88177ad95d69bc
+          persist-credentials: false
+      - name: Verify the tested revision
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 490a137c45b2e1424db04e951e88177ad95d69bc
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore the main Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+      - name: Lean models and proofs
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+      - name: Check that admitting an unsupported guard fails the fixture
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("proof/Whitefoot/WaitRestoration.lean")
+          data = path.read_text()
+          branch = "  | .helper | .word => False"
+          assert data.count(branch) == 1
+          path.write_text(data.replace(branch, "  | .helper | .word => True"))
+          PY
+          line=$(rg -n 'simp \[GuardEntry, GuardAdmitted\]' proof/Fixtures/WaitRestoration.lean | cut -d: -f1)
+          status=0
+          ( cd proof && perl ../.github/run-check.pl proof-build-cached lake build Fixtures.WaitRestoration ) \
+            > "$RUNNER_TEMP/wait-guard-control.log" 2>&1 || status=$?
+          tail -80 "$RUNNER_TEMP/wait-guard-control.log"
+          test "$status" -eq 1
+          rg -F "error: Fixtures/WaitRestoration.lean:$line:" "$RUNNER_TEMP/wait-guard-control.log"
