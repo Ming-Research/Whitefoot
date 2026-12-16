@@ -12,7 +12,7 @@ program. The research was done on 2026-12-15 against main `863a62d5e`,
 after #494 merged (PR787). Each line says whether it was run in CI, read from
 the source, or inferred.
 
-## What the two parts give each other today
+## What the two parts gave each other at `863a62d5e`
 
 Read from the source unless marked.
 
@@ -29,9 +29,10 @@ Read from the source unless marked.
    reads the subscript bound through `pr` (`boundedIn`), so it is exactly
    where the two parts meet.
 2. **The state table owes no subscript bound and checks no requirement at a
-   call.** Part L8's obligations (`Obligation`, `Contract.lean`) have no form
-   for an index bound or an operation's domain; the bound exists only as
-   L4's `Query.ltLen`/`leLen`. At a call, `callContinuation`
+   call.** Part L8's obligations (`Obligation`, `Contract.lean`) have no
+   dedicated form for an index bound. L5's `boundsObligation` gives the
+   comparison and L4's `boundedIn` asks for it as `Query.ltLen` at an
+   index step. At a call, `callContinuation`
    (`StateCall.lean`) adds the callee's postconditions to the caller's
    state, and the callee's entry state assumes its requirements
    (`StateSources.lean`). Nothing walks a source's symbolic code and checks
@@ -137,8 +138,8 @@ fn main() -> status: ExitStatus pure {
 
 The subscript in `fill` is in bounds only through the requirement: `i < count`
 from the loop, `count <= 4` from the requirement, and `len == 4` from the
-type. So the subscript bound part L4 asks for needs part L8's state at the
-callee's entry, and part L8 needs the requirement checked at the call site
+type. The OP-4 judgment needs the fact from the callee's entry in part L8's
+state at the write. Part L8 needs the requirement checked at the call site
 (`4 <= 4`). The one stand-in it needs is the prelude's `array_filled`, which
 the provisional rows already give as an operation (owner #766). Fast run
 49706028297 on `20f40ea1a` passed the new conformance case
@@ -222,12 +223,12 @@ fixtures, so W's statements take a library table, `secondCaseCells`, for
 each function's analysis is the same under both tables and under both
 `pr`s, the lowering's list of facts and the bridge's.
 
-**The bridge.**
-- `pr` at a node is part L7's `Derivation.derives` of the obligation the
-  question translates to, in part L8's state at the point the node maps to.
-- `ProvesHolds` follows from three things: part L8's coverage at that point,
-  which gives the derivation's `models`; `DerivationSound`; and the
-  translation's agreement with `Query.holds` under the run's valuation.
+**The bridge proposed after the probes.** Each bound the transcription
+needs is translated and derived in the state at the access. The run
+statement needs coverage of the actual arrival, soundness of the answers
+on its named frame and agreement of the translation with `Query.holds`
+under the run's valuation. The scope of each premise matters, as the
+[composition below](#composition-after-the-probes) shows.
 
 The translation from a question to an obligation is by rule, with no
 per-node map:
@@ -235,11 +236,9 @@ per-node map:
   names, turned back through the state's `names`;
 - a resolved place becomes its root and steps.
 
-Whether an obligation that holds gives a question that holds is
-`QueryAgrees`, a premise. It is checked natively at each machine of the
-lowered code, in both directions, over the questions in the lowering's
-list of facts. It has no meaning on the rows' code, whose points map to no
-chapter 7 node, so that code is checked for coverage only.
+The native comparison at the two lowered subscript nodes checks agreement
+in both directions. The construct rows have no map to chapter 7 nodes.
+Their own check is coverage.
 
 **The state table's acceptance over a source.** A decider walks the
 symbolic code and checks each call's `owedAtCall` in the caller's state with
@@ -297,16 +296,13 @@ So:
 - a code that realizes W's transcription, whose accesses part L4 judges at
   `[3, i]`, holds a storage that part L8's flat contents cannot cover.
 
-`SecondCaseOwnership`'s premises, realization and coverage of the same
-code, therefore hold of no code today. No one setting repairs this, since
-`slot` gives one index and cannot name `[3, i]`. This is a gap between the
-interfaces of chapters 7 and 11 that W exists to find. Repairing it changes:
-- `slot`, into a path, as part L5's layouts are;
-- or the storage layout of an array of constant length;
-
-and with either, the rows' subscript and `array_filled`. That is an item of
-its own. Part 1 writes the statement and records that it has no instance
-until then. Part 4 waits for that item as well as #1224.
+This rules out the intended complete lowered run as an instance of
+`SecondCaseOwnership` today. It does not prove that every conceivable code
+fails the premises. For example, `stepRealizes` in `Realizes.lean` allows
+a stuck row, so realization alone does not show that the code ever reaches
+an array access. The separate layout repair follows L5's slot paths for
+L7/L8 and changes the rows' subscript and `array_filled` with them.
+`slot` currently gives one index and cannot name `[3, i]`.
 
 ## Part 1: the probe of the lowered transcription
 
@@ -362,7 +358,7 @@ its recorded totals. The build still failed four guards in
 
 | Control | Observations in the two runs |
 | --- | --- |
-| 1. Delete the requirement | Both runs lost the bound at `fill` node 3 and retained it at `total` node 3. L4 still accepted and gave no rejection at the write. |
+| 1. Delete the requirement | Both runs lost the resolved bound at `fill` node 3 and retained it at `total` node 3. In 49713629799 the written form gave the same results. L4 still accepted and gave no rejection at the write. |
 | 2. Answer no to every question | L4 still accepted in both runs. |
 | 3. Pass 5 | The flipped expectations of no rejection and an ordinary end failed in 49711620716. In 49713629799 the only rejection named requirement 0 at `[1].0 call`. The rows stopped writing element 4 at `fill [0, 0, 1]`. |
 | 4. Delete the entry fact | In 49713629799 the first arrival at `fill` had three facts before deletion and two after. Both checks had zero problems. In a separate probe changing the bound to 3, the expectation of no problems failed in 49711620716. Run 49713629799 located the false fact at `fill [0]`, phase 0, entry requirement 0. |
@@ -371,7 +367,7 @@ its recorded totals. The build still failed four guards in
 
 ### What the statements cover
 
-Part 1 adds `SecondCaseParses` for the literal bytes and tree and
+At `a7cc66ba8`, part 1 adds `SecondCaseParses` for the literal bytes and tree and
 `SecondCaseAccepted` for parsing, GIVE-1, the chapter 12 views, ownership
 and call requirements. The separate `SecondCaseRequirementNeeded` states
 that L4 refuses the variant in control 1. The two runs contradict this
@@ -413,6 +409,106 @@ Its return nodes can have already released bindings at a source point
 whose state still names them. The scalar comparisons at the two
 subscript nodes exercise neither situation.
 
+## Composition after the probes
+
+The following is a proposal from reading the definitions at `0c52e5b46`.
+The two runs above tested the earlier statements.
+
+### What must be accepted
+
+Draft OP-4 gives an assignment target the same logical bound as a read.
+In `References.lean`, `Ev.places` includes the target of an assignment and
+the operands of an initializer. Walking the indexed prefixes gives two
+sites in `secondCaseProg`, the write at (1, 3) and the read at (2, 3).
+Both occur in the first event, and the right side of the write copies a
+local, so the state on entry supplies both bounds. A projection for later
+events would have to account for preceding writes [SET-1].
+
+At each site use the base and offset types from the state and the terms
+of the translation to form L5's `SubscriptSite`. Check that the translated
+goal is `boundsObligation` and pass its answer to `judgeOp4`. Keep OP-4
+beside L4 acceptance and REL-6 at calls. This gives the failure in control
+1 a specific meaning. The write loses its proof while the read retains
+its proof. In control 2 both lose it.
+
+Control 4 tests a different property. Keep the execution with a count
+of 4 and change the symbolic entry requirement to `count <= 3`. Require
+the first violation to name the entry fact at `fill [0]`, phase 0.
+Run 49711620716 had other coverage failures, so its empty-problems
+guard alone could not isolate this fault. Run 49713629799 identified
+the false fact and found no problem on the unchanged execution.
+
+The written prefix is the one `boundedIn` needs for `NoHoleObserved`.
+Resolution through the reference parameter gives the second spelling
+of the same bound. Compare the fixture's answers with the state's on
+both spellings, independently of equality of the two ownership analyses.
+The sites must come from the events even if the fixture loses an answer.
+Otherwise control 6 could remove the question as well as its answer.
+
+### Which frame the proof needs
+
+At `a7cc66ba8`, `QueryAgrees` chooses an arbitrary covered arrival.
+Use `arrivalRecords` and `arrivalRead` in `Arrivals.lean` on the execution
+from the start, at the machine's index, for its strand and activation.
+Resolve source roots in that activation with `placesAt`, including the
+renaming of hidden captures and the targets of references. Coverage,
+soundness and translation must use that same arrival. Coverage is owed
+even where the node asks no question. Account for every `RunningFrame`:
+`Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
+`Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
+walk must establish that every prefix ending at a running frame can be
+recorded this way.
+
+`ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
+The eight visits only test a finite set. Give the transcription answers
+on the bounds generated at its nodes, with every yes derived by
+`prOfStates`. The fixture's function-wide facts remain independent input.
+Showing equal analyses alone cannot transfer a universal statement about
+those facts.
+
+For a generated question, require that the derived obligation holds in
+the named frame of this arrival whenever the state models that frame.
+`ArrivalAt.models_of_covers` supplies the model. This is an instance of
+what `DerivationSound` would give. Part 4 can prove it on the walk by
+evaluating the obligation in the named frame, independently of the
+machine's answer. Translation then gives the machine's answer. This
+neither proves general derivation soundness nor repairs the empty-frame
+problem for other clients of `Models`.
+
+### Points of the lowered run
+
+The proposed correspondence is by the store **on entry**. The node
+numbers come from `SecondCaseBodies.lean`, the phases from `Rows.lean`
+and `StateSourceEdges.lean`. Positions without a phase have phase 0.
+
+| Function | Lowered nodes | Source positions in the same order |
+| --- | --- | --- |
+| `main` | 0, 1, 2, 3, 4 | [0], [1], [2], [3], [3] |
+| `main` | 5, 6, 7, 8 | [3, 0, 0], [3, 0, 0] after cleanup, [4], [4] after cleanup |
+| `fill` | 0, 1, 2, 3 | [0], [0] phase 2, [0, 0, 0], [0, 0, 1] |
+| `fill` | 4, 5, 6, 7 | [0] phase 3, [0] phase 2, [1], [1] after cleanup |
+| `total` | 0, 1, 2, 3, 4 | [0], [1], [1] phase 2, [1, 0, 0], [1, 0, 1] |
+| `total` | 5, 6, 7, 8 | [1] phase 3, [1] phase 2, [2], [2] after cleanup |
+
+The header receives the new iteration's values once, even when two
+lowered nodes use that header. A compiler temporary or a binding still
+awaiting cleanup may occupy extra storage. Every root the state names
+still has to match. On the edge to a return after a separate scope exit,
+apply `State.leave` to exactly the roots whose scope ended, as recorded
+by the predecessor. It retains facts about prior values. In particular
+`total` retains its result. Even a release with no handle work consumes
+the value (`edgeReleases` in `Release.lean`, `release` in `Objects.lean`).
+Test the phase, scalar values and surviving names now. The common layout
+is needed before testing all contents together.
+
+Part 4 can use the walk infrastructure from #1224, merged in `652b0155b`.
+Its `realizes_of_walk` in `WalkRealizes.lean` fixes one valuation for the
+entire run, and `runPremises_of_walk` requires every answer false. W reads
+the binder anew on each visit. Use the per-machine step check with those
+values, prove `CapturesKept` for surviving targets and waiting frames,
+and supply `ProvesHolds` through the bridge. The walk also checks the
+machine's answers directly.
+
 ## The split
 
 1. **The program, its readings, the interfaces and the statements.**
@@ -425,24 +521,22 @@ subscript nodes exercise neither situation.
    - the parse and GIVE-1;
    - chapter 12's views;
    - part L4's `accepted` under the bridge's `pr`;
-   - the state table's acceptance.
+   - OP-4 for both indexed accesses and REL-6 at calls.
 
    A control without the requirement must be refused.
 3. **The rows' code.** One kernel walk gives safety, the end with status 0,
    and coverage of every arrival.
-4. **The lowered transcription.** It waits for #1224's bridge and the
-   array layout repair.
+4. **The lowered transcription.** It uses #1224's walk infrastructure
+   and waits for the array layout repair.
    - its `RealizesProgram`, by a walk;
    - coverage of its arrivals;
    - `ProvesHolds`, both by the walk and through the bridge;
    - the composed ownership statement applied to it.
 
-After the four parts, W's conclusions are proved on main. Its ownership
-conclusions are proved from named premises: the general statements of part
-L4, the soundness of the derivation that replaces the stand-in (#1205), and
-typing (#762). Part 4 proves the bridge's own statement, which is logic over
-definitions already on main. The release rule of 12-15 lets the items that
-prove the named statements start.
+The goal for part 4 is to prove the bridge and discharge the case's
+premises from its walk, leaving the general L4 statements named.
+Replacing the provisional derivation (#1205) and typing (#762) remains
+separate work.
 
 ## What the owner chose
 
@@ -458,7 +552,7 @@ owner with the recommended options.
   only by their statements.
   - This item does part 1.
   - Parts 2 and 3 run in parallel once it merges.
-  - Part 4 also waits for #1224.
+  - Part 4 depends on #1224, since merged in `652b0155b`.
   - Part 4 states W's ownership conclusions of the lowered transcription.
     That code and the rows' code are tied only by the coverage of both
     codes' arrivals and by the same end. They become one code once #1225
