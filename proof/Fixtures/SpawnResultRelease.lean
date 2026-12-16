@@ -1,3 +1,4 @@
+import Fixtures.Examples
 import Fixtures.FirstCaseCorners
 import Fixtures.OwnershipCases
 import Whitefoot.Realize
@@ -32,17 +33,20 @@ private def byte : Ty := .int 8 false
 
 private def sharedByte : Ty := Ty.prelude "Shared" [byte]
 
+private def typeCells : TypeCells Ty := L3.actualCells (Inventory.of []) (fun _ => none)
+
 private def resultTypesAt (_ : SourcePt) (callee : SourceFn) : Option (List Ty) :=
   match callee.name with
   | "new_handle" => some [sharedByte]
   | "give_back" => some [byte]
+  | "new_pair" => some [sharedByte, byte]
   | _ => none
 
 private def typedParams (bindings : List (String × String) := []) : Params :=
-  (releasing bindings).withResultTypes (L3.actualCells (Inventory.of []) (fun _ => none)) resultTypesAt
+  (releasing bindings).withResultTypes typeCells resultTypesAt
 
-private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind) :=
-  (traceOf o).filterMap fun e =>
+private def relevant (trace : List Event) : List (StrandId × EvKind) :=
+  trace.filterMap fun e =>
     match e.kind with
     | .create _ | .handleEnd _ | .endOfLife _ _ | .free _ | .join _ => some (e.strand, e.kind)
     | .access a =>
@@ -51,12 +55,12 @@ private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind)
       | _ => none
     | _ => none
 
-private def check (name text : String) (resultType : Ty) (params : Params)
+private def check (name text : String) (resultTypes : List Ty) (params : Params)
     (expected : List (StrandId × EvKind)) : List String :=
-  let drops := decideDrop (Inventory.of []) [] resultType
+  let drops := resultTypes.all (decideDrop (Inventory.of []) [])
   let typing : SourceTyping := { viewTyping with resultDrops := fun _ => drops }
   let o := runText text params
-  let events := relevant o
+  let events := relevant (traceOf o)
   problem (rulesOf text typing == some []) s!"{name}: expected the source to pass the views" ++
     problem (endsWith o 0) s!"{name}: {shown o}" ++
     problem (events == expected) s!"{name}: expected the ordered lifecycle and join events"
@@ -82,17 +86,72 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
 #eval expectNone "WAIT-3 result release" <|
   let obj : ObjId := ([0], 0)
   let discarded := program (giveBackLines ++ [""] ++ handleFn) "spawn new_handle();"
-  check "discarded Shared" discarded sharedByte typedParams
+  check "discarded Shared" discarded [sharedByte] typedParams
     [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
      ([0], stateRelease obj), ([], .join [0])] ++
   problem (waitsDuringCleanup discarded typedParams obj)
     "discarded Shared: the starter must wait for both pending stages of object cleanup" ++
-  check "bound Shared" (program handleFn "let received = spawn new_handle();") sharedByte
+  check "bound Shared" (program handleFn "let received = spawn new_handle();") [sharedByte]
     (typedParams [("main", binderName "received" [0])])
     [([0], .create obj), ([], .join [0]), ([], .handleEnd obj), ([], .endOfLife obj false),
      ([], stateRelease obj)] ++
-  check "discarded u8" (program (giveBackLines ++ [""] ++ handleFn) "spawn give_back(x: 5_u8);") byte typedParams
+  check "discarded u8" (program (giveBackLines ++ [""] ++ handleFn) "spawn give_back(x: 5_u8);") [byte] typedParams
     [([], .join [0])]
+
+private def pairTypes : List Ty := [sharedByte, byte]
+
+private def discardedPair : String := program [
+  "fn new_pair() -> (handle: Shared<u8>, number: u8) pure waits {",
+  "  let fresh = shared_new::<u8>(value: 5_u8);",
+  "  return move fresh, 7_u8;",
+  "}",
+  ""] "spawn new_pair();"
+
+private def pairEvents : List (StrandId × EvKind) :=
+  let obj : ObjId := ([0], 0)
+  [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
+   ([0], stateRelease obj), ([], .join [0])]
+
+private def returnOrdinals (values : List Held) : Row Probe.Pt :=
+  match ownedValues values with
+  | some results => .finish (.ret results)
+  | none => .outside whyReturnRef
+
+/-- Return separate values in ordinal order as `ReturnsHeld` does. With
+two handles, return them in reverse creation order. -/
+private def ordinalResults (twoHandles : Bool) : Probe.Script := ⟨[
+  [fun _ =>
+      let types := if twoHandles then [sharedByte, byte, sharedByte] else pairTypes
+      .finish (.start (1, 0) [] none (0, 1) (some (resultListWalk typeCells types))),
+    fun _ => .finish (.join (0, 2)),
+    fun _ => .finish (.ret [Probe.statusOwned 0])],
+  [fun act => .finish (.create .shared (releaseWalk typeCells byte) (Probe.u8 5) (Probe.v act "first") (1, 1)),
+    fun act =>
+      if twoHandles then
+        .finish (.create .shared (releaseWalk typeCells byte) (Probe.u8 6) (Probe.v act "second") (1, 2))
+      else .finish (.goto (1, 2)),
+    fun act => .consume (Probe.v act "first") fun first =>
+      if twoHandles then
+        .consume (Probe.v act "second") fun second => returnOrdinals [second, .owned (Probe.u8 7), first]
+      else returnOrdinals [first, .owned (Probe.u8 7)]] ]⟩
+
+private def checkOrdinals (twoHandles : Bool) (expected : List (StrandId × EvKind)) : List String :=
+  match Kernel.run (ordinalResults twoHandles) {} 100 with
+  | .ended status m =>
+    problem (status == Probe.status 0 && relevant m.trace.toList == expected)
+      s!"expected status 0 and ordered cleanup before the join, got {reprStr (relevant m.trace.toList)}"
+  | .stopped stops _ => [s!"stopped with {reprStr stops}"]
+  | .outOfFuel _ => ["ran out of steps"]
+
+#eval expectNone "WAIT-3 discarded result ordinals" <|
+  let first : ObjId := ([0], 0)
+  let second : ObjId := ([0], 1)
+  check "source result pair" discardedPair pairTypes typedParams pairEvents ++
+    checkOrdinals false pairEvents ++
+    checkOrdinals true
+      [([0], .create first), ([0], .create second), ([0], .handleEnd second), ([0], .handleEnd first),
+       ([0], .endOfLife second false), ([0], stateRelease second),
+       ([0], .endOfLife first false), ([0], stateRelease first), ([], .join [0])]
 
 open OwnFixture in
 /-- The existing ring fixture's rotated slots, returned by a started call. -/
