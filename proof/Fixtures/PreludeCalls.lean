@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.Supplied
+import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
 /-! # Supplied PRE-1 calls, from the caller through the machine's return -/
@@ -8,7 +9,12 @@ open Kernel
 open Kernel.Prelude
 
 abbrev PC := CallPoint Nat
-private def cells := L3.actualCells (Inventory.of []) fun _ => none
+private def sharedByte := Ty.prelude "Shared" [Ty.u8]
+private def mapTy := Ty.prelude "ConcurrentHashMap" [sharedByte]
+private def dbTy := Ty.named (.program bundleModule "Databases") [] []
+private def inv := Inventory.of [("Databases", {
+  fields := [{ name := "dbs", ty := Ty.prelude "Array" [mapTy] [.lit 2] }] })]
+private def cells := L3.actualCells inv fun _ => none
 private def here := Place.binding ([], 0)
 private def first : ObjId := ([], 0)
 private def u8 : Ty := .int 8 false
@@ -37,10 +43,10 @@ private def returned (p : Place) : Row PC :=
 
 private def link (names : List (String × List Ty)) (caller : List (Definition PC) →
     Nat → ActId → Row PC) (env : Env := {}) : Option (LinkedCode Nat) := do
-  let defs ← names.zipIdx.mapM fun ((name, ts), i) => do
-    let fn ← instanceOf name ts
-    supply cells env.inputs fn (.enter i) (.resume i)
-  return { start := 0, source := caller defs, definitions := defs }
+  let instances ← names.zipIdx.mapM fun ((name, ts), i) => do
+    let fn ← instanceOf name ts [] inv
+    return (s!"{name}#{i}", fn)
+  LinkedCode.ofInstances cells env.inputs 0 instances caller
 
 /-- The state is itself None. A test for a sentinel in place of the
 receiver's presence would lose it. The first close is non-last. -/
@@ -153,5 +159,178 @@ private def throughRange : Option Bool := do
       [66, 65, 7].map (fun j => some (.owned (byte j)))
 
 #guard throughRange == some true
+
+/-- T7 line 276, including the array field of the shared state. In
+both calls the original handle is closed while the cleared map is still
+live. The control without clear relies on ordinary destruction instead. -/
+private def clearResult (nested destroy : Bool) : Option Nat := do
+  let server : ObjId := ([], 1)
+  let place : Place := if nested then ⟨.state server, [0, Layout.slots, 1]⟩ else here "local"
+  let path : CodePath := if nested then ⟨.state "s", [.field "dbs", .index "1"]⟩ else ⟨.binding "local", []⟩
+  let arg : Actual PC := ⟨.ref [path], fun k => k (.ref place)⟩
+  let amount : Nat := if nested then 4 else 3
+  let c ← link [("shared_new", [u8]), ("shared_share", [u8]), ("map_new", [sharedByte]),
+      ("shared_new", [dbTy]), ("map_clear", [sharedByte]), ("map_count", [sharedByte]),
+      ("shared_close", [u8]), ("release", [mapTy]), ("release", [Ty.prelude "Shared" [dbTy]])]
+      fun defs i a =>
+    let p := Place.binding a
+    let goto : Nat → Row PC := fun n => .finish (.goto (.source n))
+    match defs, i with
+    | [mk, _, _, _, _, _, _, _, _], 0 => mk.invoke [value (byte amount)] (p "cell") (.source 1)
+    | [_, dup, _, _, _, _, _, _, _], 1 => dup.invoke [borrow a "cell"] (p "extra") (.source 2)
+    | [_, _, mk, _, _, _, _, _, _], 2 =>
+      mk.invoke [value (word 1)] (p "local") (.source (if nested then 3 else 5))
+    | [_, _, _, mk, _, _, _, _, _], 3 => .consume (p "local") fun h =>
+      match h with
+      | .owned m =>
+        let slots := Owned.agg false 0 (.full (.emptyMap 1) (.full m .nil))
+        let array := Owned.agg false 0 (Parts.ofList [some (word 2), some (word 2), some (word 0), some slots])
+        mk.invoke [value (.agg false 0 (.full array .nil))] (p "server") (.source 4)
+      | _ => .outside "expected a map"
+    | _, 4 => .read (p "server") fun h =>
+      if h == .owned (.handle server) then .finish (.atomicBegin server {} (.source 5))
+      else .outside "wrong server handle"
+    | _, 5 => .consume (p "extra") fun h =>
+      match h with
+      | .owned v => .write (place.entry [97]) (.owned (present v)) (goto 6)
+      | _ => .outside "expected an owned handle"
+    | [_, _, _, _, clear, _, _, drop, _], 6 =>
+      if destroy then drop.invoke [moved a "local"] (p "done") (.source 9)
+      else clear.invoke [arg] (p "done") (.source 7)
+    | [_, _, _, _, _, count, _, _, _], 7 => count.invoke [arg] (p "left") (.source 8)
+    | _, 8 => if nested then .finish (.atomicEnd (.source 9)) else goto 9
+    | [_, _, _, _, _, _, close, _, _], 9 =>
+      close.invoke [moved a "cell"] (p "closed") (.source (if destroy then 11 else 10))
+    | [_, _, _, _, _, _, _, localDrop, serverDrop], 10 =>
+      if nested then serverDrop.invoke [moved a "server"] (p "released") (.source 11)
+      else localDrop.invoke [moved a "local"] (p "released") (.source 11)
+    | _, _ => returned (p "closed")
+  let .ended (.owned (.agg false 1 (.full (.int 8 false result) .nil))) m := run c {} 64 | none
+  let obj ← m.obj? first
+  guard (!obj.live && obj.ended == 2 && m.store.acts == [([], 0)])
+  guard (destroy || m.store.get? (here "left") == some (.owned (word 0)))
+  guard (m.objects.all fun pair => !pair.2.live)
+  return result.toNat
+
+#guard clearResult false false == some 3
+#guard clearResult true false == some 4
+#guard ((do return (← clearResult false false) + (← clearResult true false)) : Option Nat) == some 7
+#guard clearResult false true == some 3
+
+/-- The input at each count is consumed once. The set keeps its
+allocation report and receives the key through the real caller binding. -/
+private def scanProgram (reported : Nat) : Option Bool := do
+  let inputValue := fun (_ : StrandId) (i : Nat) =>
+    Held.owned (if i == 0 then word 8 else if i == 1 then .int 65 false (2^64) else word reported)
+  let maps : MapInputs := { cost := fun _ fresh =>
+    if fresh.isEmpty then {} else { required := [3], moves := [.acquire 3] } }
+  let env : Env := { inputs := { inputValue, maps } }
+  let c ← link [("key_set_new", []), ("map_scan", [u8]), ("key_set_bytes", []),
+      ("release", [keySetTy]), ("release", [Ty.prelude "ConcurrentHashMap" [u8]])]
+      (fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | [mk, _, _, _, _], 0 => .write (p "m") (.owned (.emptyMap 0))
+        (.write ((p "m").entry [8]) (.owned (present (byte 4)))
+          (mk.invoke [value (word 0)] (p "s") (.source 1)))
+    | [_, scan, _, _, _], 1 =>
+      scan.invoke [borrow a "m", value (word 0), value (word 1), borrow a "s"] (p "cursor") (.source 2)
+    | [_, _, bytes, _, _], 2 => .read (p "s") fun h =>
+      if h == .owned (KeySet.owned { keys := [[8]], bytes := 11 }) then
+        bytes.invoke [borrow a "s"] (p "bytes") (.source 3)
+      else .outside "wrong scan contents"
+    | [_, _, _, drop, _], 3 => drop.invoke [moved a "s"] (p "dropped") (.source 4)
+    | [_, _, _, _, drop], 4 => drop.invoke [moved a "m"] (p "closed") (.source 5)
+    | _, _ => returned (p "bytes")) env
+  let .ended result m := run c env 40 | none
+  return result == .owned (word 11) && m.store.get? (here "cursor") == some (.owned (word 0)) &&
+    (m.counts []).inputs == 3 && m.store.acts == [([], 0)]
+
+#guard scanProgram 11 == some true
+#guard (scanProgram 10).isNone
+
+/-- A read-only share and a share of it keep the same identity. Test
+the handle retained from begin through the point, before completion. -/
+private def readers : Option Bool := do
+  let readTy := Ty.prelude "SharedRead" [u8]
+  let c ← link [("shared_new", [u8]), ("shared_read", [u8]), ("shared_read_share", [u8]),
+      ("release", [readTy]), ("shared_close", [u8])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | [mk, _, _, _, _], 0 => mk.invoke [value (byte 6)] (p "cell") (.source 1)
+    | [_, share, _, _, _], 1 => share.invoke [borrow a "cell"] (p "r") (.source 2)
+    | [_, _, dup, _, _], 2 => dup.invoke [borrow a "r"] (p "rr") (.source 3)
+    | _, 3 => .read (p "rr") fun h =>
+      if h == .owned (.handle first) then
+        .finish (.atomicBegin first { readOnly := true } (.source 4))
+      else .outside "different identity"
+    | _, 4 => .read ⟨.state first, []⟩ fun h =>
+      if h == .owned (byte 6) then .finish (.atomicEnd (.source 5)) else .outside "wrong state"
+    | [_, _, _, drop, _], 5 => drop.invoke [moved a "rr"] (p "a") (.source 6)
+    | [_, _, _, drop, _], 6 => drop.invoke [moved a "r"] (p "b") (.source 7)
+    | [_, _, _, _, close], 7 => close.invoke [moved a "cell"] (p "result") (.source 8)
+    | _, _ => returned (p "result")
+  let active ← (List.range 11).foldlM (fun m _ => stepBy c {} m []) (Machine.start c)
+  let st ← active.strand? []
+  let obj ← active.obj? first
+  let bad : Row PC := .write ⟨.state first, []⟩ (.owned (byte 7)) (.finish (.goto (.source 4)))
+  let .stuck _ := execRow st.reach bad active.store [] | none
+  let .ended result m := runFrom c {} 32 active | none
+  let ended ← m.obj? first
+  return obj.handles == 4 && st.readOnly && st.holding == [first] &&
+    !ended.live && ended.ended == 4 && result == .owned (present (byte 6))
+
+#guard readers == some true
+
+/-- Frozen aliases both project at the frozen root. Only the second
+release can end its lifetime, and the value cannot be written there. -/
+private def frozenAliases : Option Bool := do
+  let c ← link [("frozen_new", [u8]), ("frozen_share", [u8]),
+      ("release", [Ty.prelude "Frozen" [u8]])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | [mk, _, _], 0 => mk.invoke [value (byte 9)] (p "f") (.source 1)
+    | [_, dup, _], 1 => dup.invoke [borrow a "f"] (p "alias") (.source 2)
+    | [_, _, drop], 2 => drop.invoke [moved a "f"] (p "one") (.source 3)
+    | _, 3 => .read (p "alias") fun h => frozenInner h fun root =>
+      .read root fun got => .write (p "got") got (.finish (.goto (.source 4)))
+    | [_, _, drop], 4 => drop.invoke [moved a "alias"] (p "two") (.source 5)
+    | _, _ => returned (p "got")
+  let .ended result m := run c {} 32 | none
+  let obj ← m.obj? first
+  let w : Access := { place := ⟨.frozen first, []⟩, kind := .write }
+  return !w.admitted [] && result == .owned (byte 9) && !obj.live && obj.ended == 2 &&
+    m.trace.toList.countP (·.kind == .endOfLife first false) == 1
+
+#guard frozenAliases == some true
+
+/-- The two selections coincide. A call inserting an existing key
+through a reference parameter writes exactly one of the selecting sets. -/
+private def insertionThroughCall : Option Bool := do
+  let keys := KeySet.owned { keys := [[97]], bytes := 3 }
+  let c ← link [("key_set_insert", [])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | _, 0 =>
+      .write (p "map") (.owned (.emptyMap 0)) <|
+      .write (p "ks") (.owned keys) <|
+      .write (p "ks2") (.owned keys) <|
+      .write (p "byte") (.owned (byte 97)) <|
+      .write (p "alias") (.ref (p "ks")) <|
+      .mapEntries (.ref (p "map")) (.ref (p "ks")) fun x =>
+      .mapEntries (.ref (p "map")) (.ref (p "ks2")) fun y =>
+      .write (p "x") x (.write (p "y") y (.finish (.goto (.source 1))))
+    | [insert], 1 =>
+      let target : Actual PC := ⟨.ref [⟨.binding "ks", []⟩], fun k => .read (p "alias") k⟩
+      let key := ref "byte" (.range (p "byte") [p "byte"])
+      insert.invoke [target, key] (p "idx") (.source 2)
+    | _, _ => returned (p "idx")
+  let started ← stepBy c {} (Machine.start c) []
+  guard (refValid started.trace (here "x").root && refValid started.trace (here "y").root)
+  let .ended result m := runFrom c {} 10 started | none
+  return result == .owned (word 0) && m.store.get? (here "ks") == some (.owned keys) &&
+    !refValid m.trace (here "x").root && refValid m.trace (here "y").root
+
+#guard insertionThroughCall == some true
 
 end SuppliedProbe
