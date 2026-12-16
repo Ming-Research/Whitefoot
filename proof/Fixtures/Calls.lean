@@ -451,6 +451,14 @@ def emptyBlock : ContractBlock := { defines := [], requires := [], ensures := []
 /-- `b.items[i]`, a read of the relation language. -/
 def itemAt (i : Term) : Term := .index (.field (.name "b") "items") i
 
+-- MSR-3 and REL-4. The two mapped versions of an unchanged selection
+-- have distinct roots. Each selection reads its own subscript.
+#guard
+  let i := Term.name "i"
+  let initial := Term.index (.field (.name "before") "items") i
+  (Rel.paired (itemAt i) initial).wholeReads.map termKey ==
+    ["b.items[i]", "i", "before.items[i]", "i"]
+
 /-- `requires b.items[i] == 0`, `i` a by-value parameter. -/
 def relReq : RelClause :=
   RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .eq (itemAt (.name "i")) (.lit 64 false 0)))
