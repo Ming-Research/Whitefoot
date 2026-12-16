@@ -356,6 +356,7 @@ import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.PartsWalk
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
