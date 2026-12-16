@@ -664,12 +664,6 @@ private def missingBorrow : Program :=
   repair := some "remove the written generic arguments" }
 #guard onlyLookup missingBorrow "condition 2" "missing" (cat 60 67)
 
--- Trace the original reports and selections on the pre-fix revision.
-#eval [missingType, missingValue, missingBorrow].map fun p =>
-  let showReport := fun (r : Rejection) => (r.rule, r.site.start, r.site.stop, r.payload)
-  ((selected p).map showReport, (VerdictInputs.reports fixtureParams l3Fixture p).map fun rs =>
-    rs.map fun (stage, r) => (stage == .resolution, showReport r))
-
 -- These calls add arguments after the selected callee. The interface
 -- qualifier that selects an introduction is a separate application.
 private def formalCall (args : List TyW) : Program :=
@@ -1186,13 +1180,6 @@ private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
 #guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing") true)
 #guard retainedFailure (taggedInit (.fnArg (here "typed") 1 :: tyN "Missing"))
-
-#eval
-  let sc := taggedInit (taggedFunction "missing")
-  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p
-  let cp := Kernel.constProgramOf sc.pr sc.l3 sc.p inv sc.m []
-  (VerdictInputs.atUse sc.pr sc.l3 sc.p (cat 50 85),
-   (Kernel.evalConsts inv cp.visible cp.items).map (·.1))
 
 #guard
   let path := pkgP ["data", "Hidden"]

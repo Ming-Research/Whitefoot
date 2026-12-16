@@ -206,6 +206,15 @@ def type9Questions (sc : NameScope) (cx : TCtx) : List (PlaceQuestion × Site) :
   sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
     (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
 
+/-- A const declaration has no function parameters. Every written function
+argument must name a target and its own arguments must expand. Walk the
+tokens before projection, since even a nested nominal erases its functions.
+FN-3 reports any lookup failures separately at the written occurrences. -/
+def initializerFunctionsResolved (sc : NameScope) (args : List TyW) : Bool :=
+  (L3.rawIn none sc.d.site args.flatten).all fun (pt, site, q, n, rest) =>
+    (fnTarget sc q pt site).isSome &&
+      ((takeItems (rest.length + 1) n rest).bind fun a => (expandArgs sc pt site a.1).1).isSome
+
 /-- CONST-2 uses the same lookup as a construction in a statement.
 The value carries the nominal projection. TYPE-5 separately judges the
 complete list, including function positions, at the occurrence's site. -/
@@ -213,8 +222,10 @@ def initializerHead (sc : NameScope) (q : Modules.Path) (args : List TyW) (membe
     Option (Ty × Option String) :=
   match typeCallee sc none q member sc.d.site with
   | .ok (some (.construct id variant)) =>
-    (expandArgs sc none sc.d.site args).1.map fun xs =>
-      (.named id (XArg.types xs) (XArg.consts xs), variant)
+    if initializerFunctionsResolved sc args then
+      (expandArgs sc none sc.d.site args).1.map fun xs =>
+        (.named id (XArg.types xs) (XArg.consts xs), variant)
+    else none
   | _ => none
 
 def initializerConstruction (sc : NameScope) (q : Modules.Path) (args : List TyW)

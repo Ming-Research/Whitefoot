@@ -626,6 +626,13 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
         | none => pure ()
     | _, _ => pure ()
 
+/-- When instantiation fails there are no expected operand types. Each
+operand still has its own lookups and field accesses [TYPE-5, MOD-5]. -/
+def checkOperands (cx : TCtx) (pt : Point) (args : List (String × AtomW)) : TM Unit := do
+  for (_, a) in args do
+    let _ ← atomTy cx pt a
+    pure ()
+
 -- spec TYPE-5 8e75fe8815086086
 /-- TYPE-5 compares the sequence before the nominal projection erases
 function arguments and separates types from constants. -/
@@ -655,10 +662,16 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
       pure none
     else
-      let some args ← expandedArgs cx pt c.site c.bare | return none
-      let some header := L3.constructionHeader cx.sc id | return none
+      note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
+      let some args ← expandedArgs cx pt c.site c.bare | do
+        checkOperands cx pt c.args
+        return none
+      let some header := L3.constructionHeader cx.sc id | do
+        checkOperands cx pt c.args
+        return none
       if let some r := constructionFault c id header args then
         emit .semantic r
+        checkOperands cx pt c.args
         return none
       let ts := XArg.types args
       let cs := XArg.consts args
@@ -667,7 +680,6 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
       let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs))
-      note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
@@ -794,7 +806,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       match ← atomTy cx pt a with
       | some (.owned t) => tys := tys ++ [t]
       | _ => pure ()
-    let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
+    -- Chapter 6 reports failed lookups at their individual argument
+    -- sites. Only a complete expansion can reach the operation row.
+    let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
     let some targs := operationTypes name xs | do
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
@@ -817,6 +831,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         rule := "OP-10", site := c.site,
         payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
         repair := some "remove the written generic arguments" }
+      checkOperands cx pt c.args
       return (none, false)
     match cx.sc.l3.prelSig n with
     | some sig =>

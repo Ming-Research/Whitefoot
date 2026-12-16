@@ -282,11 +282,16 @@ For a fixed occurrence, either the reader leaves its token for the
 suffix, or the value it reads witnesses the constructor. The induction
 tracks the count of values still to read as well as the fuel. -/
 
-/-- The written token selects the actual owner and variant, and its
-expanded arguments give the instance that CONST-2 evaluated. -/
+/-- The written token selects the actual owner and variant. Every raw
+function has a target and a complete expansion of its children, including
+those erased from the instance that CONST-2 evaluated. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
   ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
+    (∀ pt s f n rest, (pt, s, f, n, rest) ∈ rawIn none sc.d.site args.flatten →
+      ∃ ref items tail ys, fnTarget sc f pt s = some ref ∧
+        takeItems (rest.length + 1) n rest = some (items, tail) ∧
+        (expandArgs sc pt s items).1 = some ys) ∧
     initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
 
 private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
@@ -307,8 +312,20 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
     unfold initializerHead at he
     split at he
     · rename_i id variant found
-      obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
-      exact ⟨id, variant, xs, found, hex, by simp only [initializerHead, found, hex, Option.map_some]⟩
+      split at he
+      · rename_i resolved
+        obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
+        refine ⟨id, variant, xs, found, hex, ?_, by
+          simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
+        intro pt s f n rest mem
+        unfold initializerFunctionsResolved at resolved
+        obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp
+          (List.all_eq_true.mp resolved (pt, s, f, n, rest) mem)
+        obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp target
+        obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
+        obtain ⟨⟨items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
+        exact ⟨r, items, tail, ys, hr, ht, hexp⟩
+      · contradiction
     · contradiction
 
 private def Occurs (c : CallW) (ts : List CVTok) : Prop :=

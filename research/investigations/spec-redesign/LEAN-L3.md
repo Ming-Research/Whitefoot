@@ -2770,6 +2770,14 @@ condition and full site returned by
 and finds that very rejection tagged `.semantic` in the reports.
 Each expansion is checked independently of how the payload is printed.
 
+On the original model at `442ea23a6`, the [proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49797476833/job/153420629919)
+failed exactly those three selection guards at lines 534–536. At
+`bc0643f1f5f4a1d42a7a17b50218b4a47c24f35a` the joint
+[proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49797480328/job/153420643256)
+and [static](https://github.com/Ming-Research/Whitefoot/actions/runs/49797480328/job/153420643739)
+checks passed. Each of the three isolated programs selected semantic
+TYPE-5 condition 6 at the construction.
+
 If another report wins, compare the staged reports with the selected
 value. Frontend reports across the unit precede the semantic reports,
 which are considered in bound module order. Within a selection,
@@ -2777,6 +2785,25 @@ which are considered in bound module order. Within a selection,
 file ordinal, start, stop and rule order before its remaining tie
 breakers. DIAG-4 fixes precedence at the same offending use and leaves
 the order between distinct semantic nodes to the implementation.
+
+#### Independent lookups and erased function arguments
+
+The review controls at `191b50b85` add a second error to the construction
+and exchange examples. A missing operand base still requires TYPE-5
+condition 2 at the place, even when the call cannot produce a result.
+A private field in an imported struct requires only the resolved owner
+for MOD-5. The separate conversion control records a narrow site for
+`Missing` in `cvt::<u8, Missing>`. A second TYPE-5 condition 1 at the call
+would win on its earlier start. The guard checks both the complete list
+of resolution reports and the selected site.
+
+For CONST-2 the declared type uses `Tagged<fn pick>`. The initializer
+tests vary a function directly, inside another function's arguments and
+under a nominal argument. They also vary a type supplied to a known
+function. FN-3 checks raw arguments independently, so module rejection
+alone cannot show that evaluation failed. The guards inspect the retained
+field and dependency on `seed`, the renamed dependency and the absence
+of an evaluated item. The successful controls check the aggregate value.
 
 #### The four parts and their shared statements
 
