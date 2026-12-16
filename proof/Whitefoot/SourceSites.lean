@@ -372,11 +372,16 @@ def runPermitted (prm : Params) (src : Source) (s : Site) : Bool :=
   | none => false
 
 /-- How many statements from index `i` of the block at `b` of `f` the
-longest permitted run holds: it grows one statement at a time while the
-judgment permits it, 1 when no run of two is permitted. -/
+longest permitted run holds, or 1 when no run of two can start there. An
+extension needs a direct normal successor to the next member, so a join
+[WAIT-3] stays in the starter between sites. -/
 def runLength (prm : Params) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
-  (List.range (len - i + 1)).foldl
-    (fun best c => if decide (2 ≤ c) && best + 1 == c && runPermitted prm src ⟨f.name, b ++ [i], c⟩ then c else best) 1
+  (List.range (len - i + 1)).foldl (fun best count =>
+    let next := i + best
+    if best + 1 == count &&
+        following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
+        runPermitted prm src ⟨f.name, b ++ [i], count⟩ then count
+    else best) 1
 
 /-- The sites of the block at `b` of `f`, which holds `len` statements: from
 each index not yet in a site, the longest permitted run, when it holds two
@@ -399,8 +404,9 @@ def SourceFn.blockPositions (f : SourceFn) : List SPos :=
     | none => []
 
 /-- The overlap sites of a source: in each block of each function, the
-maximal runs of adjacent call statements that [PAR-1] permits, scanned
-from the block's first statement. -/
+maximal runs permitted by [PAR-1] whose adjacent call statements have direct
+normal successors between them. The scan starts at the block's first
+statement. -/
 def sitesOf (prm : Params) (src : Source) : List Site :=
   src.fns.flatMap fun f =>
     f.blockPositions.flatMap fun b =>
