@@ -831,12 +831,13 @@ theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
 its arguments after group expansion. -/
 theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     {sc : NameScope} {s : Site} {ys : List Argument} {w : TyW}
-    (exp : Expands sc none s [w] ys) (single : expandItem sc none s w = .ok [.ty t]) :
+    (exp : Expands sc none s [w] ys)
+    (single : expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) :
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by
-    simp only [expandArgs, List.map_cons, List.map_nil, single]
-    rfl
+    simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, single]
+    all_goals rfl
   rw [eq] at hx
   cases hx
   apply mem_typeParts
@@ -1046,8 +1047,8 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
       rw [body] at exp
       obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
       refine .inr (.inr (expanded_type faithful exp ?_))
-      simp [expandItem, ordinary_target get, read]
-      rfl
+      simp [expandItemAt, ordinary_target get, read]
+      all_goals rfl
     | _ => exact .inl (fun _ _ => rfl)
 
 /-! ## Written fields -/

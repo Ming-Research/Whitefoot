@@ -318,7 +318,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)") | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)"); part 2, #1281, done (section "Nested function actuals (#1281)") | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | 3, 4 |
@@ -1041,7 +1041,8 @@ What the three later parts owe:
   `leaf`. It expands an entry's arguments through `expandArgs`, gives L13's
   instances nested function actuals in place of `FnRef`, extends
   `EncodingFaithful`'s completeness conjunct to function actuals, and supplies
-  the concrete key `L3.encoding`.
+  the concrete key `L3.encoding`. Done by #1281 (section "Nested function
+  actuals (#1281)").
 - Part 3 covers the laws `Numbering`, `parameters` and `origins`, substitution,
   arity, and `EncodingFaithful L3.encoding`. Its expansion uniqueness
   conjunct is the statement of `L3.expands_functional` in `WrittenUses.lean`.
@@ -1071,6 +1072,192 @@ the graph's nodes were declarations, and the cycle payloads' guards on
 `a820a8fea`, before `bindingCycle`. The others were written against the
 corrected model; each refusing one fails on `850a268ed`, which gives the model
 a wrong judgment for each and which `5f3fbffda` takes back.
+
+### Nested function actuals (#1281)
+
+Part 2 of #1050's split. The model dropped a function actual's own function
+arguments in three places, so a function reached only that way was in no
+execution closure and no instance check (MOD-17, FN-2):
+
+- `Chapter6.calleeView` kept a raw function argument as `FnArg.path q tys`,
+  dropping the function arguments of its list;
+- `bindingArgs` elaborated an entry's arguments with `elabArgs`, which reads
+  a function argument as nothing, and kept its types and consts alone;
+- `Modules.callsOf` gave a call through a function parameter the actual's
+  function and types with no function actuals (`⟨a.fn, a.tys, []⟩`).
+
+What changed:
+
+- `Modules.Inst.fns` is a `List Inst`, so a function actual is an instance
+  with its own actuals at every depth, and `FnRef` is gone. Lean's
+  `DecidableEq` deriving does not cover the nested types, so `Inst` and
+  `FnArg` have equalities of their own (`Inst.decEq`, `FnArg.decEq`). An
+  `Inst`'s `==` is that equality's, whose `LawfulBEq` is core's, so
+  `TypeProof/Instances.lean` lost its `FnRef` and `Inst` instances.
+- Every function argument reaches L13 resolved: `FnArg` is `.formal k` or
+  `.ref r tys fns`, and `fnActual` makes no lookup. Typing resolves a raw
+  argument written in a call (`resolveFns` in `calleeView`) by `fnTarget`,
+  FN-3's one lookup that `Expands.function`, `RawChecks` and the entries
+  already use. Before, `callsOf` looked it up a second time by `resolveFn`,
+  so `ViewOf`'s calls conjunct would have needed the two lookups to agree on
+  raw arguments.
+- `XArg.entry r args origin` holds a resolved function argument's complete
+  expanded list. `bindingArgsAt` reads a binding's entries as `Expands.binding`
+  does, `entryItem` expanded in the binding (`entryItem` moved to
+  `Declarations.lean` for both), and resolves them by `resolveFnsAt`.
+  `bindingArgsAt`, `expandItemAt`, `expandArgsAt` and `resolveFnsAt` are one
+  mutual block: a binding's entries can name a binding again.
+  - Its measure is the bindings followed, bounded by `declCount + 1` as
+    `bindingItems`' depth is; FN-3 condition 7 refuses a cycle. Within one
+    written list it is the list's tokens, which no nesting exceeds.
+  - `expandArgs` is `expandArgsAt` at that bound. The shared `expanded_type`
+    theorem in `TypeProof/PartTypes.lean` and the field proof in
+    `TypeProof/ModuleFields.lean` use `expandItemAt` at the same bound.
+- FN-6's `edgesOf` gives an entry's edge its complete list (`xs.map plain`),
+  where before it held the entry's types and consts alone. FN-6 says every
+  edge keeps its complete list. The arguments added are closed, since a
+  binding has no parameters, so FN-6 admits them.
+- FN-6's `edgesOf` also gives each function argument nested in another its
+  own edge with its complete list (`fnArgEdges`, and `entryEdges` for a
+  binding entry's), where before only a call's top-level function arguments
+  had one. A nested raw argument is read in the template, and the written
+  list's tokens bound the depth. Without it, `f<fn w>` returning
+  `h::<fn k::<fn f::<fn g::<fn w>>>>()` had no edge from `f` to `f`, so FN-6
+  admitted it, while the closure, now carrying nested actuals, has an
+  instance of `f` at every depth.
+- `fnItemsClosed` checks a function argument's leaves after FN-3 expansion
+  in the writer's scope. A group with header parameters writes the forwarded
+  binders as leaves. A group without them is itself a leaf and can still
+  forward function parameters. Reading the leaves at every depth also
+  covers function arguments that the nominal type projection erases.
+- `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
+  then consts) and `encodeFns` (each function argument's key, at every
+  depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
+  function actuals are the keys of its function arguments (`fnActualsOf`).
+  Part 3 proves `EncodingFaithful L3.encoding`.
+
+The guards are in `proof/Fixtures/Chapter6Testing.lean`, after "Nested
+function actuals (#1281)". Under a `no_heap` entry, `boxed` allocates and is
+reached as a nested function argument in four ways. Each is MOD-17 with the
+whole call path:
+
+| Guard | Program | Call path |
+| --- | --- | --- |
+| G1 | `outer::<fn inner::<fn boxed>>()` | `main, outer, inner, boxed` |
+| G2 | `outer2::<B>()` for `binding B : I { run = inner::<fn boxed>; }` | `main, outer2, inner, boxed` |
+| G3 | `fwd::<fn boxed>()`, `fwd` calling `outer::<fn inner::<fn w>>()` | `main, fwd, outer, inner, boxed` |
+| G5 | `fwd2::<u8, fn boxed>()`, `fwd2` calling `outer::<fn inner2::<T, fn w>>()` | `main, fwd2, outer, inner2, boxed` |
+
+G4 is the program of G1 with an allocation-free `plain`, which is accepted
+with `plain` in the closure.
+
+The encoding's guards check that the closure's keys are `L3.encoding`'s on
+G1's and G5's programs, that `inner2`'s key holds `u8` and `boxed` read
+directly, that the root's key is empty, and that two instances differing
+only in a nested function argument have two keys.
+
+Runs:
+
+- On the old model, G2 did not parse on `818d90654` and the other four
+  guards failed ([run 49678696222](https://github.com/Ming-Research/Whitefoot/actions/runs/49678696222)).
+  With only G2's layout corrected on `6f72847c4`, G1, G2, G3 and G5 each
+  failed to match the expected MOD-17 rejection and call path. G4's
+  membership check showed that the closure lacked `plain`
+  ([run 49679194370](https://github.com/Ming-Research/Whitefoot/actions/runs/49679194370/job/153023641523)).
+- With the additional guards on the same old model (`b718534d4`), `deep`
+  also failed to match MOD-17 with the path `main, outer, mid, inner, boxed`
+  ([run 49693718362](https://github.com/Ming-Research/Whitefoot/actions/runs/49693718362/job/153073606619)).
+  For all five path checks the logs show only that `Probe.agrees` was
+  false. The actual verdict could have been acceptance, a rejection with
+  a different rule or payload, or an input error.
+- After the fix, G1 to G5 and the encoding guards held on `b45acd703`.
+  The proof check passed, including the axiom check and conformance runs
+  ([run 49679197889](https://github.com/Ming-Research/Whitefoot/actions/runs/49679197889)).
+
+The testing added guards after "Nesting at depth, by position, through
+bindings and on cycles":
+
+- MOD-17 call paths through two levels of nesting, through a nested actual's
+  second function argument, through a forwarded formal at its own position,
+  and through the second of two instances of `outer` that differ only in a
+  nested actual;
+- a forwarded type and const parameter inside a nested actual;
+- a binding entry whose list names another binding, and an interface
+  application forwarded inside a function actual;
+- the keys at depth;
+- FN-6 on a nested self-reference: `f` reaching `f` only through
+  `fn f::<fn g::<fn w>>` is refused, as is the same one level up, while
+  forwarding `w` at its position or a closed actual is admitted.
+
+Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
+the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
+a call's top-level function arguments alone
+([run 49693714477](https://github.com/Ming-Research/Whitefoot/actions/runs/49693714477)).
+`e327269f5` adds the nested edges. These guards passed on `216f6bc73`
+([run 49709525892](https://github.com/Ming-Research/Whitefoot/actions/runs/49709525892)).
+
+The review found another growth case on the nested edge from `f` to `f`.
+`f<interface I>` introduces the member `run` with no header binders. The
+old scan of explicit names missed the function parameter that `I` forwards
+in `fn g::<I>`. On `183fd5515`, only the `nestedGroupRecursion` guard asking
+for FN-6 at that call with changed argument `fn g` failed. Forwarding `I`
+at its own position and supplying `fn g::<B>` with the binding `B.run = plain`
+both passed ([run 49711995359](https://github.com/Ming-Research/Whitefoot/actions/runs/49711995359)).
+With `fnItemsClosed` in `155039616`, all three guards passed
+([run 49714637646](https://github.com/Ming-Research/Whitefoot/actions/runs/49714637646)).
+
+For MOD-10, `Modules/Written.lean` reads function argument paths and their
+spans from the written record. The typed call keeps only the direct callee's
+path. In `Fixtures/Modules.lean`, `BundleSelection.passedFn` checks that
+the resolved reference preserves the diagnostic at the written argument.
+`BundleSelection.nestedActual` checks that `apply::<fn apply::<fn std::x::f>>()`
+selects the same library modules before and after typing and that the
+closure reaches `x`'s `f` through both instances of `apply`.
+
+#### Sharing repeated binding entries
+
+The design review gave a chain with one new instance at each level.
+`A.run` selects `plain`. Each of B, C and D selects `pair` with the
+previous binding in both positions. On the guards alone, reading each
+level from `main` produced 1, 2, 4 and 8 edges to `plain` and 0, 1, 3
+and 7 to `pair`. Every `pair` edge had two arguments
+([run 49724569998](https://github.com/Ming-Research/Whitefoot/actions/runs/49724569998/job/153175921400)).
+These repeated visits come from paths to the same entries. The number
+of distinct instances discussed under “Cost of visiting instances” is
+a separate question.
+
+- Within one expansion, `readBinding` memoizes the complete result by
+  declaration in the binding's own scope, including failures. A visit
+  in progress cannot supply a list. FN-3 condition 7 still reports cycles.
+- A resolved entry carries its binding's declaration and member ordinal.
+  The edge walk shares the expansion memo across the written call and
+  emits the dependencies of each member once there. The first occurrence
+  fixes the order. Every parent retains both positions. The typed view
+  builds the member once per call and reuses it at every occurrence.
+- The origin stays out of `FnArg` and `Inst`. Substitution memoizes by
+  complete resolved argument for one caller instance. Lean's
+  `ShareCommon.shareCommon'` and `withPtrEqDecEq` allow shared children
+  to compare equal immediately while retaining structural equality.
+
+In `Fixtures/Chapter6Testing.lean`, `sharedWork` counts completed binding
+expansions, projected members and substituted actuals. Each count must
+increase by one per level. The lists used for lookup can take linear
+work per lookup. The guard makes no timing claim.
+`sharedEdges` checks the edges and their arities. `pairTargets` inspects
+both calls before closure deduplication and replaces D's second C with A
+to check order. `distinctMembers` checks that two members selecting
+`inner` with different arguments retain the second one's path to `boxed`.
+
+With the two-member control added, the same edge counts were the only
+failure in [run 49727455475](https://github.com/Ming-Research/Whitefoot/actions/runs/49727455475/job/153185301956).
+After sharing in `9342ea757`, `Fixtures.Chapter6Testing` passed, including
+counts 1, 2, 3 and 4 at each of the three construction steps and only
+one edge to `plain` at each level. The [build](https://github.com/Ming-Research/Whitefoot/actions/runs/49727456850/job/153185305973)
+then failed in `Fixtures.EntryChecks` on the old callback key and
+exchange law described below. After adapting that fixture and the
+type and const readback proof in `ErasedRequests`, both `proof` and
+`static` passed on `a522c29ed`
+([run 49733335138](https://github.com/Ming-Research/Whitefoot/actions/runs/49733335138)).
 
 ### Typing's statements (#1059)
 
@@ -2118,9 +2305,14 @@ with `entryRequestOps`, including on graphs with entries cleared.
 
    In `Fixtures/EntryChecks.lean`, `sameSite` calls `g` twice at
    one site with callbacks `a` and `b`. Both leaves have the same types
-   and no calls. Exchanging their keys preserves `EncodingFaithful` and
-   the observed set of calls at that site. A single full instance cannot
-   pack to the first key under both assignments. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
+   and no calls. Exchanging their keys preserves the observed set of
+   calls at that site and preserved the encoder laws before #1281.
+   A single full instance cannot pack to the first key under both
+   assignments. With #1281, `EncodingFaithful` also fixes the callback's
+   key. In `g::<fn a>` it must be the root key of `a`. The fixture still
+   checks every earlier law and proves that exchanging the concrete
+   keys violates the new one (`exchangeFails`).
+   The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
    rejected a single view for recovery on `4bdc8f6cd`. For each actual
    inspection, `VisitSources` keeps the index and full request fixed
    across views. Each view supplies its own requester there. Part 7
