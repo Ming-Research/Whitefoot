@@ -105,12 +105,11 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 3))) 20
   (Machine.start (forced sameBindingSource))
 
--- The forced site of the control whose later call's value argument reads
--- what the earlier call writes evaluates that argument, `right`, before the
--- earlier call writes it, under either choice: it leaves 0 in `left`, where
--- the source leaves 1.
+-- The source and the declined site must read the 1 the first call wrote
+-- to `right`. Forcing the refused overlap lets the read race with the
+-- write, so both 0 and 1 must be possible in `left`.
 #guard (controlEnd operandReadSource).isSome
-#guard !forcedAlike operandReadSource {}
+#guard forcedAlike operandReadSource {}
 #guard !forcedAlike operandReadSource overlapTaken
 #guard match controlEnd operandReadSource with
   | some m₀ => m₀.store.get? overlapCaseLeft == some (.owned (.int 64 false 1))
@@ -118,5 +117,42 @@ def forcedAlike (src : Source) (env : Env) : Bool :=
 #guard anyWithin (forced operandReadSource) overlapTaken.unordered
   (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0))) 20
   (Machine.start (forced operandReadSource))
+#guard anyWithin (forced operandReadSource) overlapTaken.unordered
+  (fun m => m.ended.isSome && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 1))) 20
+  (Machine.start (forced operandReadSource))
+#guard walk (forced operandReadSource) overlapTaken.unordered (fun _ => true) (fun _ _ => ())
+  (fun _ m => m.ended.isSome && races m.trace) 20 () (Machine.start (forced operandReadSource))
+
+/-! ## The host's termination
+
+The host may terminate the case at any step before its one host effect, the
+end, with a status of its own [HOST-2]. Under the choice that takes the site
+and an environment whose host terminates after no host effect with status 7,
+executions the host ends show why `OverlapCaseEnds`,
+`OverlapCaseMembersReturn` and both forms of `OverlapCaseKeepsInOrder` take
+`m.endedByHost = false`: one ends with the host's status, one with a taken
+member not completed, and one with `right` holding 5 while `left` holds 0
+(`RightBeforeLeft`), a store no execution of the source in order reaches
+(`OverlapCaseOverlapShows`). An ended machine takes no step
+(`endedTakesNoStep`), so each is final. Under the same choice with no
+termination, no machine within 20 steps is one the host ended. -/
+
+/-- The choice that takes the site, the host terminating after no host
+effect with status 7. -/
+def hostEndsTaken : Env :=
+  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+/-- Whether the host has ended the execution with status 7. -/
+def endedByHost7 (m : Machine SourcePt) : Bool :=
+  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered endedByHost7 1 (Machine.start overlapCaseCode)
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered (fun m => endedByHost7 m && !membersCompleteTest m) 20
+  (Machine.start overlapCaseCode)
+#guard anyWithin overlapCaseCode hostEndsTaken.unordered
+  (fun m => endedByHost7 m && m.store.get? overlapCaseLeft == some (.owned (.int 64 false 0)) &&
+    m.store.get? overlapCaseRight == some (.owned (.int 64 false 5))) 20
+  (Machine.start overlapCaseCode)
+#guard !anyWithin overlapCaseCode overlapTaken.unordered (·.endedByHost) 20 (Machine.start overlapCaseCode)
 
 end OverlapCaseProbe

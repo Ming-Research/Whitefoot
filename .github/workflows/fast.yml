@@ -467,13 +467,12 @@ jobs:
   # The Lean models of the specification and their proofs, by name: the six
   # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
   # its `proof/` holds them (an earlier commit of a branch may be named to see
-  # what its `proof/` does). The job runs the two scripts of the check, as
-  # proof.yml does, as the checked commit holds them, so that a stage a commit
-  # adds to the check is run on that commit; only a commit that holds none of
-  # them, older than the scripts, runs main's. When a stage fails, the step ends with the summary
-  # of .github/proof-summary.pl, the file, line and column of each Lean error,
-  # which is what the engine shows of a failed step; the result file, as for
-  # `static` and `runtime`, says only that the step failed.
+  # what its `proof/` does). The job runs the check's script, as proof.yml
+  # does, as the checked commit holds it, so that a stage a commit adds to the
+  # check is run on that commit; only a commit that holds none, older than the
+  # script, runs main's. When a stage fails, the step ends with a line naming
+  # the failed stages, and the engine keeps the step's whole output, every Lean
+  # error uncut, in its result.
   proof:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
@@ -497,7 +496,7 @@ jobs:
             echo "work_key=fast-proof-v1-$RUNNER_OS-${CONFIG:?}-w$WORK-" >> "$GITHUB_OUTPUT"
           fi
           mkdir "$RUNNER_TEMP/proof-check"
-          for script in proof-check.sh proof-summary.pl; do
+          for script in proof-check.sh; do
             if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
               git show "HEAD:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
             else

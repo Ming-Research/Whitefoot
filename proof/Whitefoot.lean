@@ -20,6 +20,7 @@ import Whitefoot.Front
 import Whitefoot.Render
 import Whitefoot.Delivery
 import Whitefoot.Constructs
+import Whitefoot.Forward
 import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
@@ -105,6 +106,19 @@ import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
+import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Values
+import Whitefoot.StateProof.Edges
+import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Join
+import Whitefoot.StateProof.Bounds
+import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.Exit
+import Whitefoot.StateProof.Invariant
+import Whitefoot.StateProof.Compose
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -116,12 +130,17 @@ import Whitefoot.Rearrange
 import Whitefoot.Determinism
 import Whitefoot.FairEnd
 import Whitefoot.Walk
+import Whitefoot.WalkSplit
 import Whitefoot.WalkSafe
 import Whitefoot.WalkChoice
 import Whitefoot.Forget
 import Whitefoot.ForgetProof
 import Whitefoot.WalkClosure
+import Whitefoot.MachineKey
+import Whitefoot.MachineKeyProof
+import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.WalkTests
+import Whitefoot.OpenOrders
 import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
@@ -224,7 +243,14 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
+import Whitefoot.PremiseForms
+import Whitefoot.PremiseFormsProof
+import Whitefoot.PremiseWalk
+import Whitefoot.OverlapCasePremisesWalk
+import Whitefoot.OverlapCasePremises
+import Whitefoot.OverlapCaseTrees
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -243,6 +269,7 @@ import Whitefoot.Ownership
 import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
+import Whitefoot.WalkRealizes
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
@@ -254,12 +281,14 @@ import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
@@ -276,6 +305,7 @@ import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.Numeric
 import Whitefoot.Float
@@ -301,6 +331,17 @@ import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Compose
+import Whitefoot.Interfaces
+import Whitefoot.Boundary
+import Whitefoot.RelLink
+import Whitefoot.Graph
+import Whitefoot.Effects
+import Whitefoot.Calls
+import Whitefoot.Match
+import Whitefoot.Judge
+import Whitefoot.Host
+import Whitefoot.Realize
+import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -315,32 +356,69 @@ import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
 import Whitefoot.Modules.View
+import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph
+import Whitefoot.Modules.Selection
 import Whitefoot.Modules.Inventory
 import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
+import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.Dependencies
+import Whitefoot.TypeProof.SelectedArguments
+import Whitefoot.TypeProof.SelectedItems
+import Whitefoot.TypeProof.SelectedNames
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Execution
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
+import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
+import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Closure
+import Whitefoot.TypeProof.ClosureWalk
+import Whitefoot.TypeProof.InstanceChecks
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
+import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.EntryCongruence
+import Whitefoot.TypeProof.EntryViews
+import Whitefoot.TypeProof.EntryChecks
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.WrittenCycles
+import Whitefoot.TypeProof.WrittenUses
+import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.ModuleVerdicts
+import Whitefoot.TypeProof.ReportModules
+import Whitefoot.TypeProof.ReportStages
+import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.InitializerValues
+import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.Finite
+import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.PartsWalk
+import Whitefoot.TypeProof.EntryConsts
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -361,7 +439,9 @@ block or part of a block, under `OwnProofs/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
 measures and window operations, with the proofs of its statements under
-`OpProof/`; part L7 the relation language of chapter 10,
+`OpProof/`; part L6 chapter 9's calls, effect rows, recursion and tail
+calls, forwarding and host execution events, with the host call layer of
+appendix B; part L7 the relation language of chapter 10,
 read on L1's values and places, with what other chapters give it collected
 in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 `RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's
@@ -420,9 +500,17 @@ at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`. For the same codes
 `SourceRowsProof.lean` proves that starts pass only values and that sites
 list no cells, settling both premises about accumulated cells.
+`SourceArguments.lean` proves that both launches preserve statement order
+and each member evaluates its arguments as its ordinary source call does.
 `OverlapStall.lean` compares executions when the first member loops.
 `WalkClosure.lean` covers every prefix using the step lemma of
 `ForgetProof.lean` to set aside internal events and strand step counts.
+Part L12's premises of each machine on that case: a finite check of each
+premise in `PremiseForms.lean`, each sound by `PremiseFormsProof.lean`, a
+walk of them carried to every environment by `PremiseWalk.lean`, the
+kernel's walks of the case with them in `OverlapCasePremisesWalk.lean`, the
+premises proved in `OverlapCasePremises.lean` and the statements that take
+them applied to the case in `OverlapCaseTrees.lean`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

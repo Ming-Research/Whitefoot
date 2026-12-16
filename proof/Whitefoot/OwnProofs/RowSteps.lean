@@ -178,7 +178,7 @@ section
 variable {Ty : Type}
 
 private theorem access_at {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dest : Option Place} (pre : List Access) (a : Access) (post : List Access) :
+    {dest : List Place} (pre : List Access) (a : Access) (post : List Access) :
     ∀ (before : Nat → Option Store) (ss : List (SAccess Ty)),
       accessesMatch tc val entry before act dest (pre ++ a :: post) ss = true →
       ∃ sa, ss[pre.length]? = some sa ∧
@@ -462,7 +462,7 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
   have empty : (d.m.afterRow d.strand d.m.store []).trace = d.m.trace := by
     cases hr : d.m.record <;>
       simp [Machine.afterRow, Machine.emit, Machine.noteClaims, RowEvent.accesses, hr]
-  have typed : holderTyped d.R.tc d.m.store (d.R.rootTy d.st.frames) d.b d.f.act h = true := by
+  have typed : holderTyped d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act h = true := by
     have agree := d.agrees
     unfold frameAgrees refsTyped at agree
     simp only [Bool.and_eq_true, List.all_eq_true] at agree
@@ -525,7 +525,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
     hr hrun hp hb hn ht ha ho hag hsh hok
   let d : RowContext C P Ty :=
     ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hsh, hok⟩
-  have fit : fitsIn R.tc store b f.act ctl.pendingDest.toList o = true := by
+  have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
   have selected := rowSelected_at_finish entry bound sound kept d

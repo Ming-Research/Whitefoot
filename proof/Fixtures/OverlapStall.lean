@@ -26,8 +26,8 @@ def gathers (e : Env) (size : Nat) : Bool :=
   | .closed ms => ms.length == size
   | _ => false
 
-#guard gathers {} 6
-#guard gathers overlapTaken 14
+#guard gathers {} 7
+#guard gathers overlapTaken 52
 
 /-- The entry is about to compute the sum after the two calls. -/
 def pastJoin (m : Machine SourcePt) : Bool :=
@@ -42,7 +42,7 @@ point, and with the same fuel it closes when the test always passes. -/
 def detectsReturn (e : Env) : Bool :=
   let c := overlapCaseCode
   let env := e.unordered
-  let fuel := 46
+  let fuel := 128
   anyWithin c env pastJoin 20 (Machine.start c) &&
     (match closureOf c env starterHeld fuel with
      | .failed m => pastJoin m
@@ -62,6 +62,19 @@ def detectsReturn (e : Env) : Bool :=
           (stepStrand c env m.forget []).map Machine.forget with
     | .stop .exhausted, .next .. => true
     | _, _ => false
+
+/-- The choice that takes the site, the host terminating after no host
+effect with status 7. -/
+def stallHostEnds : Env :=
+  { overlapTaken with inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
+
+-- The host may terminate the variant at any step, a member running among
+-- them [HOST-2]: some prefix the host ended has an end and a taken member not
+-- completed, so `OverlapStallRunsOn` takes a prefix the host has not
+-- terminated.
+#guard anyWithin overlapStallCode stallHostEnds.unordered
+  (fun m => m.endedByHost && m.ended == some (.owned (exitStatusValue 7)) && !membersCompleteTest m) 20
+  (Machine.start overlapStallCode)
 
 #standard_axioms_only Kernel.stepsIgnoreTraceAndCounts Kernel.stepBy_forget
   Kernel.closes_reaches Kernel.overlapStallSites_derived Kernel.overlapStallRunsOn

@@ -85,8 +85,9 @@ def constants (xs : List Argument) : List CArg :=
   xs.filterMap fun | .constant c => some c | _ => none
 
 mutual
-/-- The part used for property lookup. Instance identity retains the
-entire list, including the functions nested inside nominal arguments. -/
+/-- The part used for property lookup. It holds no function argument a
+nominal argument writes; instance identity is taken up to the same
+erasure (`Argument.erase`). -/
 def typePart : Argument → Option Ty
   | .typeParam j => some (.param j)
   | .int b s => some (.int b s)
@@ -130,9 +131,6 @@ def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :
   (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
     if n.startsWith s!"#{gi}." then some (.fnParam j) else none
 
-def entryItem (e : Modules.BindEntry) : TyW :=
-  .fnArg e.fn e.targs.length :: e.targs.flatten
-
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.
@@ -140,7 +138,9 @@ Only the complete interface application and ordered membership can
 contribute positions to a use. The application fills the interface's
 written header, which holds only type and const parameters [FN-3]. The
 declaration checks its own items even when that list does not match the
-header. -/
+header. A name in an argument list names a group before a type, as
+`expandItemAt` reads it. An item has at most one expanded list even
+though `append` with an empty tail can repeat a derivation. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
   | append (sc pt site x xs ys zs) :
@@ -148,7 +148,9 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       Expands sc pt site (x :: xs) (ys ++ zs)
   | const (sc pt site c a) : elabConst sc pt site c = .ok a →
       Expands sc pt site [[.const c]] [.constant a]
-  | atom (sc pt site w t a) : elabTy sc pt site w = .ok t →
+  | atom (sc pt site w t a) :
+      (∀ q n rest, w = Modules.WTok.name q n :: rest → groupTarget sc pt site q = none) →
+      elabTy sc pt site w = .ok t →
       (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
       Expands sc pt site [w] [a]
   | nominal (sc pt site q n) (rest : TyW) (items d ts cs args) :
@@ -162,7 +164,7 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       Expands sc pt site [[.fnArg q 0]] [.fnParam j]
   | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items r args) :
       (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r →
+      fnTarget sc q pt site = some r →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt site items args →
       Expands sc pt site [.fnArg q n :: rest] [.function r args]
@@ -188,25 +190,107 @@ structure Instance where
 
 def root (r : DeclRef) : Instance := ⟨r, []⟩
 
-/-- Operations supplied by Arguments. A separate inverse on full
-identities is needed even when two arguments give the same property row. -/
+mutual
+/-- An argument with the function arguments a nominal argument writes
+removed, at every depth; a function argument keeps its own arguments,
+erased in turn. The model's types hold no function argument (`Ty.named`),
+no instance check reads one, and no call reaches a function through a type
+argument, so the instance key is taken up to this erasure. -/
+def Argument.erase : Argument → Argument
+  | .nominal d xs => .nominal d (eraseArgs true xs)
+  | .function r xs => .function r (eraseArgs false xs)
+  | a => a
+
+/-- A list's arguments erased; a nominal's list (`inNominal`) also loses its
+function arguments. -/
+def eraseArgs (inNominal : Bool) : List Argument → List Argument
+  | [] => []
+  | a :: xs => if inNominal && a.kind == .fn then eraseArgs inNominal xs else a.erase :: eraseArgs inNominal xs
+end
+
+/-- An instance with its arguments erased: its own function arguments stay. -/
+def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
+
+mutual
+/-- Whether two argument lists take one kind at each position and, at each
+function argument, own lists of one kind at each position again, at every
+depth the erasure keeps: what tells a key's types apart from its consts. -/
+def sameKinds : List Argument → List Argument → Bool
+  | [], [] => true
+  | a :: xs, b :: ys => sameKind a b && sameKinds xs ys
+  | _, _ => false
+
+def sameKind : Argument → Argument → Bool
+  | .function _ xs, .function _ ys => sameKinds xs ys
+  | a, b => a.kind == b.kind
+end
+
+mutual
+/-- The type parts of an argument list and of its function arguments' own
+lists, at every depth the erasure keeps. -/
+def keptTypeParts : List Argument → List Ty
+  | [] => []
+  | a :: xs => keptTypePart a ++ keptTypeParts xs
+
+def keptTypePart : Argument → List Ty
+  | .function _ xs => keptTypeParts xs
+  | a => (typePart a).toList
+end
+
+/-- The instance key part L13 reads, which Arguments supplies. Consumers
+read types and consts back from it by `instanceArgs`; no statement needs an
+inverse of the key or of an argument's tokens, which the typed view cannot
+have: `u8` as a type argument and a const named `u8` that CONST-2 gives no
+value write one token (`Ty.toTyRef`, `CArg.toTyRef`). -/
 structure Encoding where
   pack : Instance → Inst
-  unpack : Inst → Option Instance
-  write : Argument → Modules.TyRef
-  read : Modules.TyRef → Option Argument
-  expand : NameScope → Point → Site → List TyW → Option (List Argument)
 
+/-- The function arguments of a list, each as the instance it names: its
+function with its own complete argument list. -/
+def fnActualsOf (xs : List Argument) : List Instance :=
+  xs.filterMap fun
+    | .function r ys => some ⟨r, ys⟩
+    | _ => none
+
+/-- The type and const arguments of a closed list as part L13's key holds
+them: its types, then its consts, each in prefix order. -/
+def keyTys (xs : List Argument) : List Modules.TyRef :=
+  (typeParts xs).map (Ty.toTyRef 0) ++ (constants xs).map (CArg.toTyRef 0)
+
+/-- The function arguments of a closed list as keys, each with its own at
+every depth (`encoding`). -/
+def encodeFns : List Argument → List Inst
+  | [] => []
+  | .function r ys :: xs => ⟨r, keyTys ys, encodeFns ys⟩ :: encodeFns xs
+  | _ :: xs => encodeFns xs
+
+/-- The instance key of a closed instance: its function, its type and const
+arguments (`keyTys`), and its function arguments' keys (`encodeFns`). A
+function argument a nominal argument writes is in no key, as `typePart`
+holds none. -/
+def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
+
+/-- The key keeps the function and is injective on closed, applied
+instances up to `Argument.erase`. `Expands` is functional, which is what a
+consumer reads of an executable expansion, so the model keeps one, the
+checker's `expandArgs`, which each derivation's list agrees with. A closed
+instance's key holds its type and const arguments, which `instanceArgs`
+reads back, and the keys of its function arguments, each with its own at
+every depth. -/
 def EncodingFaithful (enc : Encoding) : Prop :=
   (∀ r, enc.pack (root r) = ⟨r, [], []⟩) ∧
-  (∀ i, (enc.pack i).fn = i.fn ∧ enc.unpack (enc.pack i) = some i) ∧
-  (∀ a, enc.read (enc.write a) = some a) ∧
-  (∀ sc pt site ws xs, enc.expand sc pt site ws = some xs ↔ Expands sc pt site ws xs) ∧
+  (∀ i, (enc.pack i).fn = i.fn) ∧
+  (∀ inv (i j : Instance), Declarations inv → i.fn = j.fn → sameKinds i.args j.args = true →
+    closedArgs i.args = true → closedArgs j.args = true →
+    (∀ t ∈ keptTypeParts i.args, Applied inv t) → (∀ t ∈ keptTypeParts j.args, Applied inv t) →
+    (enc.pack i = enc.pack j ↔ i.erase = j.erase)) ∧
+  (∀ sc pt site ws xs ys, Expands sc pt site ws xs → Expands sc pt site ws ys → xs = ys) ∧
   (∀ sc pt site ws xs, Expands sc pt site ws xs →
     ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
     expanded.map XArg.kind = xs.map fun a => match a.kind with
       | .ty => "type" | .const => "const" | .fn => "fn") ∧
+  (∀ i : Instance, closedArgs i.args = true → (enc.pack i).fns = (fnActualsOf i.args).map enc.pack) ∧
   ∀ inv (i : Instance), Declarations inv → closedArgs i.args = true →
     (∀ t ∈ typeParts i.args, Applied inv t) →
     instanceArgs inv (typeParts i.args).length (enc.pack i).tys =

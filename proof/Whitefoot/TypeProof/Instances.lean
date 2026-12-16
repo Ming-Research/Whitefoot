@@ -1,3 +1,4 @@
+import Whitefoot.Modules.Selection
 import Whitefoot.TypeProof.Interface
 
 /-! # Lemmas for joining piece 13 (#1061)
@@ -11,7 +12,8 @@ five parts 13a to 13e that prove them in `Chapter6Statements.lean`; part
 - `successors_of_view` gives `InstancesFinite`'s `Successors` conjunct
   from `ViewOf`.
 - The `LawfulBEq` instances and `mem_dedup` read the composition's
-  successors, which `succsOf` deduplicates by the derived `BEq` of `Inst`.
+  successors, which `succsOf` deduplicates by `==`; an `Inst`'s is its
+  `DecidableEq`'s, lawful by core's instance.
 -/
 
 namespace Kernel
@@ -23,21 +25,6 @@ open Modules (DeclRef Site Params Inst)
 Lean's derived `BEq` compares a constructor's fields as
 `a1 == b1 && (a2 == b2 && ...)`, one field as `a1 == b1`, and two
 different constructors as `false`. -/
-
-theorem modId_eq_of_beq {a b : Modules.ModId} (h : (a == b) = true) : a = b := by
-  rcases a with ⟨p1, q1⟩
-  rcases b with ⟨p2, q2⟩
-  have h2 : (p1 == p2 && q1 == q2) = true := h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h2
-  rw [h2.1, h2.2]
-
-theorem modId_beq_refl (a : Modules.ModId) : (a == a) = true := by
-  rcases a with ⟨p1, q1⟩
-  exact (show (p1 == p1 && q1 == q1) = true by simp)
-
-instance : LawfulBEq Modules.ModId where
-  eq_of_beq h := modId_eq_of_beq h
-  rfl := modId_beq_refl _
 
 theorem declRef_eq_of_beq {a b : DeclRef} (h : (a == b) = true) : a = b := by
   cases a with
@@ -104,36 +91,6 @@ theorem tyTok_beq_refl (a : Modules.TyTok) : (a == a) = true := by
 instance : LawfulBEq Modules.TyTok where
   eq_of_beq h := tyTok_eq_of_beq h
   rfl := tyTok_beq_refl _
-
-theorem fnRef_eq_of_beq {a b : Modules.FnRef} (h : (a == b) = true) : a = b := by
-  rcases a with ⟨f1, t1⟩
-  rcases b with ⟨f2, t2⟩
-  have h2 : (f1 == f2 && t1 == t2) = true := h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h2
-  rw [h2.1, h2.2]
-
-theorem fnRef_beq_refl (a : Modules.FnRef) : (a == a) = true := by
-  rcases a with ⟨f, t⟩
-  exact (show (f == f && t == t) = true by simp)
-
-instance : LawfulBEq Modules.FnRef where
-  eq_of_beq h := fnRef_eq_of_beq h
-  rfl := fnRef_beq_refl _
-
-theorem inst_eq_of_beq {a b : Inst} (h : (a == b) = true) : a = b := by
-  rcases a with ⟨f1, t1, g1⟩
-  rcases b with ⟨f2, t2, g2⟩
-  have h2 : (f1 == f2 && (t1 == t2 && g1 == g2)) = true := h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h2
-  rw [h2.1, h2.2.1, h2.2.2]
-
-theorem inst_beq_refl (a : Inst) : (a == a) = true := by
-  rcases a with ⟨f, t, g⟩
-  exact (show (f == f && (t == t && g == g)) = true by simp)
-
-instance : LawfulBEq Inst where
-  eq_of_beq h := inst_eq_of_beq h
-  rfl := inst_beq_refl _
 
 /-! ## Successors -/
 

@@ -599,7 +599,7 @@ private def binds : Ev Ty → List String
   | .assign p _ => p.wholeBinding.toList
   | .select _ _ bs _ | .destructure _ bs _ => bs.map Prod.fst
   | .call _ _ _ dest _ => dest.toList
-  | .joinOne x => [x]
+  | .joinOne x | .handle x _ => [x]
   | _ => []
 
 private def LiveStep (c : Ctx Ty) (a : AState Ty) (e : Ev Ty)
@@ -747,7 +747,16 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | swap =>
     simp only [evStep]
     split <;> simp only [write_live] <;> exact same_live ha rfl
-  | read | test | branch | storeRef | transfer | join => exact same_live ha rfl
+  | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd => exact same_live ha rfl
+  | handle x q =>
+    have hb := bind_live a x ha
+    have hp : LiveStep c a (.handle x q) (a.bind x).live (accessRejection c a q).toList := by
+      refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+      intro y hy
+      exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
+        (fun h => .inl (by simp [binds, h]))
+    simp only [evStep, AState.bind, write_live]
+    exact hp
   | start _ args _ =>
     have hu := uses c a ha args
     exact from_used hu hu.1 (fun _ h => .inl h) id
@@ -945,7 +954,7 @@ private theorem take_count (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
 
 private structure Matched (c : Ctx Ty) (val : Valuation) (initial : Store) (bf : Nat → Option Store)
     (act : ActId) (as : List Access) (ss : List (SAccess Ty)) : Prop where
-  accesses : accessesMatch c.tc val initial bf act none as ss = true
+  accesses : accessesMatch c.tc val initial bf act [] as ss = true
   covered : ss.all (fun a => a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))) = true
 
 variable {initial : Store} {bf : Nat → Option Store} {as bs : List Access} {ss ts : List (SAccess Ty)}

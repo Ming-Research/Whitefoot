@@ -12,7 +12,11 @@ that overlaps nothing (`overlapCase_walk_inOrder`) and under the one that
 takes its site (`overlapCase_walk_taken`), and every interleaving of its
 source executed in order (`overlapCase_walk_plain`). `walk_safe_choice`
 carries the first two to every environment, since every environment chooses
-one of the two at the case's one site; `walk_safe` carries the third.
+one of the two at the case's one site; `walk_safe` carries the third. The
+walks' environments name no termination, so the host never ends an execution
+they follow; `reaches_lift` and `notTerminates_of_end` (`WalkTests.lean`)
+carry an execution the host does not end to every environment that does not
+terminate before the end, which an execution that ends shows.
 `OverlapCaseResults.lean` turns the walks into the case's statements.
 
 - At each machine of the code with its site (`overlapCaseNode`) the walk
@@ -20,14 +24,16 @@ one of the two at the case's one site; `walk_safe` carries the third.
   reads the choice reads it at the site's key (`checkedAt`), and that the
   machine's end and external history are those of a machine the source in
   order reaches: nothing before the end, the in-order end's after it
-  (`overlapCaseHistoryAlike`).
+  (`overlapCaseHistoryAlike`); that no strand's next step takes a host effect
+  unless it ends the execution, and that one takes it (`hostAtEnd`); and that
+  the host has not ended the execution.
 - At each machine of it where no strand has a step (`overlapCaseLeaf`) it
   tests that the execution ended with status 0, that its trace has no race by
   the check by events (`racesE`), that its store, end and external history
   are those of the machine the source in order ends at (`endsAlike`), and
   that every taken member has completed (`membersCompleteTest`).
 - At each machine of the source in order (`overlapCasePlainNode`) it tests
-  `checked` and that `left` and `right` do not hold 0 and 5
+  `checked`, `hostAtEnd`, and that `left` and `right` do not hold 0 and 5
   (`rightBeforeLeftTest`); where no strand has a step
   (`overlapCasePlainLeaf`), that the execution ended with status 0 alike the
   in-order end.
@@ -67,7 +73,8 @@ def rightBeforeLeftTest (m : Machine SourcePt) : Bool :=
 
 /-- The test at each machine of the case's code under the choice `e`. -/
 def overlapCaseNode (e : Env) (m : Machine SourcePt) : Bool :=
-  checkedAt overlapCaseCode e ([], 0) m && overlapCaseHistoryAlike m
+  checkedAt overlapCaseCode e ([], 0) m && overlapCaseHistoryAlike m &&
+    hostAtEnd overlapCaseCode e.unordered m && !m.endedByHost
 
 /-- The test where no strand of the case's code has a step. -/
 def overlapCaseLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
@@ -76,14 +83,15 @@ def overlapCaseLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
 
 /-- The test at each machine of the source executed in order. -/
 def overlapCasePlainNode (m : Machine SourcePt) : Bool :=
-  checked overlapCasePlainCode m && !rightBeforeLeftTest m
+  checked overlapCasePlainCode m && !rightBeforeLeftTest m &&
+    hostAtEnd overlapCasePlainCode ({} : Env).unordered m
 
 /-- The test where no strand of the source executed in order has a step. -/
 def overlapCasePlainLeaf (_ : Unit) (m : Machine SourcePt) : Bool :=
   decide (m.ended = some (.owned (exitStatusValue 0))) && endsAlike overlapCaseInOrderEnd m
 
-/-- The number of steps the walks are given. The longest execution takes 11
-(`research/investigations/places-and-progress/OVERLAP-CASE.md`). -/
+/-- The walks include each member's call row and its return from the
+member frame. Each walk checks that its fuel covers every execution. -/
 def overlapCaseWalkSteps : Nat := 20
 
 theorem rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftTest m = true) :
@@ -101,45 +109,48 @@ theorem not_rightBeforeLeft_of_test {m : Machine SourcePt} (h : rightBeforeLeftT
 /-- What the test at each machine of the case's code gives `walk_safe_choice`. -/
 theorem overlapCaseNode_parts {e : Env} : ∀ x, overlapCaseNode e x = true →
     inputFree overlapCaseCode x = true ∧ noneStuck overlapCaseCode e.unordered x = true ∧
-      choiceAt overlapCaseCode ([], 0) x = true := by
+      oneHost overlapCaseCode e.unordered x = true ∧ choiceAt overlapCaseCode ([], 0) x = true := by
   intro x hx
   simp only [overlapCaseNode, Bool.and_eq_true] at hx
-  exact checkedAt_parts x hx.1
+  exact checkedAt_parts x hx.1.1.1
 
 /-- What the test at each machine of the case's code says of its history. -/
 theorem overlapCaseNode_history {e : Env} {m : Machine SourcePt} (h : overlapCaseNode e m = true) :
     overlapCaseHistoryAlike m = true := by
   simp only [overlapCaseNode, Bool.and_eq_true] at h
+  exact h.1.1.2
+
+/-- What the test at each machine of the case's code says of its host
+effects. -/
+theorem overlapCaseNode_host {e : Env} {m : Machine SourcePt} (h : overlapCaseNode e m = true) :
+    hostAtEnd overlapCaseCode e.unordered m = true := by
+  simp only [overlapCaseNode, Bool.and_eq_true] at h
+  exact h.1.2
+
+/-- The test at each machine of the case's code says that the host has not
+ended the execution. -/
+theorem overlapCaseNode_byHost {e : Env} {m : Machine SourcePt} (h : overlapCaseNode e m = true) :
+    m.endedByHost = false := by
+  simp only [overlapCaseNode, Bool.and_eq_true, Bool.not_eq_true'] at h
   exact h.2
 
-/-- What `overlapCaseHistoryAlike` says: the in-order end is a machine `r`,
-and the machine has not ended and has no host event, or has `r`'s end and
-external history. -/
-theorem overlapCaseHistoryAlike_parts {m : Machine SourcePt} (h : overlapCaseHistoryAlike m = true) :
-    ∃ r, overlapCaseInOrderEnd = some r ∧
-      ((m.ended = none ∧ history m.trace = []) ∨
-        (m.ended = r.ended ∧ (history m.trace).map Event.proj = (history r.trace).map Event.proj)) := by
+/-- What `overlapCaseHistoryAlike` says of a machine that has not ended: it
+has no host event. -/
+theorem overlapCaseHistoryAlike_none {m : Machine SourcePt} (h : overlapCaseHistoryAlike m = true)
+    (he : m.ended = none) : history m.trace = [] := by
   unfold overlapCaseHistoryAlike at h
+  rw [he] at h
   cases hr : overlapCaseInOrderEnd with
   | none =>
     rw [hr] at h
     simp at h
   | some r =>
     rw [hr] at h
-    refine ⟨r, rfl, ?_⟩
-    cases he : m.ended with
-    | none =>
-      rw [he] at h
-      refine Or.inl ⟨rfl, ?_⟩
-      cases hl : history m.trace with
-      | nil => rfl
-      | cons e es =>
-        rw [hl] at h
-        simp at h
-    | some v =>
-      rw [he] at h
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact Or.inr h
+    cases hl : history m.trace with
+    | nil => rfl
+    | cons e es =>
+      rw [hl] at h
+      simp at h
 
 /-- What the test where no strand of the case's code has a step gives. -/
 theorem overlapCaseLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCaseLeaf a m = true) :
@@ -156,17 +167,24 @@ theorem overlapCaseLeaf_parts {a : Unit} {m : Machine SourcePt} (h : overlapCase
 
 /-- What the test at each machine of the source in order gives `walk_safe`. -/
 theorem overlapCasePlainNode_parts : ∀ x, overlapCasePlainNode x = true →
-    envFree overlapCasePlainCode x = true ∧ noneStuck overlapCasePlainCode ({} : Env).unordered x = true := by
+    checked overlapCasePlainCode x = true := by
   intro x hx
   simp only [overlapCasePlainNode, Bool.and_eq_true] at hx
-  exact checked_parts x hx.1
+  exact hx.1.1
+
+/-- What the test at each machine of the source in order says of its host
+effects. -/
+theorem overlapCasePlainNode_host {m : Machine SourcePt} (h : overlapCasePlainNode m = true) :
+    hostAtEnd overlapCasePlainCode ({} : Env).unordered m = true := by
+  simp only [overlapCasePlainNode, Bool.and_eq_true] at h
+  exact h.2
 
 /-- What the test at each machine of the source in order says of `left` and
 `right`. -/
 theorem overlapCasePlainNode_not_rightBeforeLeft {m : Machine SourcePt}
     (h : overlapCasePlainNode m = true) : ¬ RightBeforeLeft m := by
   simp only [overlapCasePlainNode, Bool.and_eq_true] at h
-  have hn := h.2
+  have hn := h.1.2
   apply not_rightBeforeLeft_of_test
   cases hb : rightBeforeLeftTest m with
   | false => rfl

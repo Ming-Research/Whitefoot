@@ -109,13 +109,6 @@ def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List 
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
 
-/-- Whether a const argument is a value: a literal, or an operation over
-values, which `const-reject` evaluates. -/
-def CArg.isValue : CArg → Bool
-  | .lit _ => true
-  | .op _ a b => a.isValue && b.isValue
-  | _ => false
-
 /-! ## TYPE-2's layout cycle at each declaration -/
 
 /-- The generic instance of a declaration, its own parameters as arguments. -/
@@ -334,62 +327,80 @@ definitions with their bodies, so typing reads every body. -/
 def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
   (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
 
-/-- Every type a declaration writes, with the point that writes it and the
-site of the construct that writes it: its parameters' and results' types
-and its const parameters' types at the declaration, each field's at the
-field, a const item's at the item, and in its body each literal's suffix,
-each destructuring's type arguments and each call's type arguments. -/
-def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
-  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
-  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
-  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
-  (indexed d.stmts).flatMap (fun (i, s) =>
-    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none) ++
-    match s.kind with
-    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
-    | _ => []) ++
-  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
-
-namespace L3
-
-def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
-  (sig.params ++ sig.results).map (·.ty)
-
-def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
-  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
-
-/-- Inspect raw tokens before group expansion. A binding entry has a
-callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
-  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
-  d.writtenTypes ++ atSite d.site (formalTypes d) ++
-    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
-    d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
-    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
-
-private def rawIn (pt : Point) (s : Site) :
-    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
-  | [] => []
-  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
-  | _ :: rest => rawIn pt s rest
-
-def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
-  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
-  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
-    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
-
-end L3
-
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
   ((L3.rawTokens d).flatMap fun (pt, site, q, k, rest) =>
     rawArgFaults sc pt site q k rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
+
+/-- A nested signature locates each rejected form in the written token
+stream. Raw function arguments have their own pass, so skip their items. -/
+private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
+    (position : Option String) (w : TyW) : List Rejection :=
+  match elabTy sc none parent w with
+  | .error _ => []
+  | .ok t =>
+    let site := (sc.d.sitesAt root 0 parent).argument
+    let outer := (position.bind fun pos => type8Fault inv pos site t).toList
+    if (argumentForms inv t).isEmpty then outer
+    else outer ++ nested 1 w.tail w.tail.length
+where
+  nested (tok : Nat) (w : TyW) : Nat → List Rejection
+    | 0 => []
+    | n + 1 =>
+      match w with
+      | [] => []
+      | .fnArg _ k :: rest =>
+        match takeItems (rest.length + 1) k rest with
+        | some (_, tail) => nested (tok + w.length - tail.length) tail n
+        | none => []
+      | _ :: rest =>
+        let fault := do
+          let (items, _) ← takeItems (w.length + 1) 1 w
+          let item ← items.head?
+          let site := (sc.d.sitesAt root tok parent).argument
+          let .ok t := elabTy sc none site item | none
+          type8Fault inv "type argument" site t
+        fault.toList ++ nested (tok + 1) rest n
+
+-- spec TYPE-8 acc21b2701511f6b
+-- spec TYPE-8 7a5b27870c590870
+-- spec TYPE-8 616a256b916854d6
+/-- TYPE-8 for written items beyond the declaration parameters, results and
+fields that `headerFaults` judges. Function formals and interface members
+use each signature type's position, and a const item's type contributes its
+type arguments. An explicit type argument is judged whole. An item with no
+elaborated type of its own contributes no form here. A group's lists are
+judged where written, and a function argument's items are judged at that
+argument. -/
+def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
+  let d := sc.d
+  let semantic (rs : List Rejection) : List Staged := rs.map fun r => (Modules.Stage.semantic, r)
+  let judge (position : Option String) (item : Point × TyW × Site) : List Staged :=
+    let (pt, w, site) := item
+    match elabTy sc pt site w with
+    | .ok t => semantic (type8Faults inv position site t)
+    | .error _ => []
+  let start := d.constHeaderPrefix.length
+  let signatures := (Modules.indexed d.signatureTypeRoots).flatMap fun (i, site, p, isResult) =>
+    let position := if isResult then some "result" else type8ParameterPosition p
+    semantic (signatureType8Faults sc inv (start + i) site position p.ty)
+  let atSite (pt : Point) (s : Site) (items : List TyW) : List (Point × TyW × Site) :=
+    items.map fun w => (pt, w, s)
+  let whole : List (Point × TyW × Site) :=
+    d.writtenCalls.flatMap (fun (i, c) => atSite (some i) c.site (c.bare ++ c.targs)) ++
+    (indexed d.stmts).flatMap (fun (i, s) =>
+      match s.kind with
+      | .letDestr _ bare _ _ _ _ => atSite (some i) s.site bare
+      | _ => []) ++
+    atSite none d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    d.entries.flatMap (fun e => atSite none e.site e.targs) ++
+    d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
+    (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
+      atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
+  whole.flatMap (judge (some "type argument")) ++ signatures ++
+    (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
 /-- Only shapes with both a cell-content and an inline row can omit
 the final capacity argument [TYPE-12]. -/
@@ -413,6 +424,21 @@ private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
     if kindsAgree ps xs ||
         (runtime && xs.map XArg.kind ++ ["const"] == ps.map XParam.kind) then none
     else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+
+theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
+    (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :
+    x.1 = .resolution ∨ x.1 = .semantic := by
+  simp only [typeApplicationFault] at h
+  split at h
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact .inl rfl
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, h⟩ := h
+    repeat' first
+      | contradiction
+      | exact .inr (congrArg Prod.fst (Option.some.inj h).symm)
+      | dsimp only at h
+      | split at h
 
 -- spec FN-3 df847661210f258a
 /-- Inspect every head in prefix order, including a type with no
@@ -466,7 +492,7 @@ both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
   let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
     sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
-    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv
+    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names
@@ -510,6 +536,24 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
 
+/-- A declaration without the view fields typing fills (`typedDecl`). -/
+def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }
+
+def Modules.ItemView.untyped : Modules.ItemView → Modules.ItemView
+  | .decl d => .decl d.untyped
+  | it => it
+
+/-- A record without what typing gives: its declarations' typed view fields
+and the uses whose owner typing gives, the field selections, constructions
+and destructurings; the paths it writes stay. -/
+def Modules.RecordView.untyped (r : Modules.RecordView) : Modules.RecordView :=
+  { r with items := r.items.map Modules.ItemView.untyped, uses := r.uses.filter fun u => u.kind.path?.isSome }
+
+/-- A program as written, before typing fills its view: what chapter 6's
+judgments read. -/
+def Modules.Program.untyped (p : Program) : Program :=
+  { p with records := p.records.map fun (f, r) => (f, r.untyped) }
+
 -- spec TYPE-2 f143dae5badee8e4
 -- spec TYPE-7 f143dae5badee8e4
 -- spec SET-1 f143dae5badee8e4
@@ -522,11 +566,14 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
 -- spec TYPE-6 9510ed7f0645d39d
 /-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
 conditions 1 to 5 in the inventory stage; every failed lookup in the
-resolution stage; every other condition in the semantic stage. -/
+resolution stage; every other condition in the semantic stage. Each reads
+the program as written, not the view fields typing fills in it. -/
 def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
-  [{ stage := .inventory, judge := type6Inventory pr l3 },
-   { stage := .resolution, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) },
-   { stage := .semantic, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
+  [{ stage := .inventory, judge := fun p m => type6Inventory pr l3 p.untyped m },
+   { stage := .resolution,
+     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .resolution)).map (·.2) },
+   { stage := .semantic,
+     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .semantic)).map (·.2) }]
 
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
@@ -545,7 +592,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let inv := Inventory.ofProgram pr l3 p
     let args := instanceArgs inv nt i.tys
     let consts := match args with
-      | some (_, ρ) => if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
+      | some (_, ρ) => L3.constQuestions sc ρ
       | none => []
     -- TYPE-9 at the instance: each place the function's signature and typed
     -- body give a value of a type written with its parameters, read at the
@@ -575,18 +622,36 @@ def declaredRef (gens : List String) (t : TyW) : TyRef :=
     | .const ⟨.num v, none⟩ => some (.const v)
     | _ => none
 
+/-- A call's type arguments, type then const, as part L13 holds them. -/
+def callRefs (nt : Nat) (xs : List XArg) : List TyRef :=
+  (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
+
+/-- The function arguments of a resolved list (`resolveFns`) as part L13's
+view holds them. Build each binding member's subtree once per call at this
+type parameter count, keeping every occurrence in its original position.
+The origin is local to this projection and does not enter the call. -/
+def fnArgsOf (nt : Nat) : List XArg → StateM (List (EntryId × FnArg)) (List FnArg)
+  | [] => pure []
+  | .formal k :: xs => do return .formal k :: (← fnArgsOf nt xs)
+  | .entry r ys origin :: xs => do
+    let memo ← get
+    if let some arg := origin.bind (fun key => memo.lookup key) then
+      return arg :: (← fnArgsOf nt xs)
+    let children ← fnArgsOf nt ys
+    let arg := FnArg.ref r (callRefs nt ys) children
+    if let some key := origin then modify fun entries => (key, arg) :: entries
+    return arg :: (← fnArgsOf nt xs)
+  | _ :: xs => fnArgsOf nt xs
+
 -- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
-function arguments; a function parameter by position; or a construction
-record or other operation with its declared result type. -/
+function arguments, each resolved where the call writes it (`resolveFns`)
+with its own at every depth; a function parameter by position; or a
+construction record or other operation with its declared result type. -/
 def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   let fns := fnBinders sc
   let name := (c.callee.comps.getLast?).getD ""
-  -- the arguments of an expanded list as part L13 holds them: type
-  -- arguments, then const arguments
-  let refs (xs : List XArg) : List TyRef :=
-    (XArg.types xs).map (·.toTyRef nt) ++ (XArg.consts xs).map (CArg.toTyRef nt)
   if c.callee.single?.isSome && fns.contains name then (fns.findIdx? (· == name)).map Callee.formal
   else if c.member.isSome then
     -- a qualified member call: the function parameter of its member of the
@@ -606,16 +671,8 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | none => []
     some (.op k declared)
   else do
-    let xs ← (expandArgs sc (some i) c.site c.targs).1
-    let fnArg : XArg → Option (List FnArg) := fun
-      | .formal k => some [.formal k]
-      | .raw q items => do
-        let args ← (expandArgs sc (some i) c.site items).1
-        return [.path q (refs args)]
-      | .entry r ts cs => some [.ref r (ts.map (·.toTyRef nt) ++ cs.map (CArg.toTyRef nt))]
-      | _ => some []
-    let fnArgs ← xs.mapM fnArg
-    return .func c.callee (refs xs) fnArgs.flatten
+    let xs ← (resolveFns sc (some i) c.site c.targs).run' []
+    return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
 
 mutual
 /-- A type and every type argument in it, at any depth. -/

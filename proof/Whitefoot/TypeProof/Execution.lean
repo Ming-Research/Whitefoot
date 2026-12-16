@@ -2,8 +2,8 @@ import Whitefoot.TypeProof.Sources
 
 /-! # The consumers of FN-6 and MOD-17
 
-The two queues have different elements and different bounds. No
-conclusion about one queue depends on a budget for the other.
+Closure, nominal requests and owned parts have separate queues. The
+same fuel bounds each walk independently.
 -/
 
 namespace Kernel
@@ -15,34 +15,74 @@ def Successors (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (r :
     j ∈ Modules.succsOf pr (p.typed pr l3) (enc.pack i) ↔
       ∃ dst, Calls pr l3 p i dst ∧ j = enc.pack dst
 
+/-- Only positions mentioned in the original expression contribute inputs.
+In particular a written name and a name inside an input are distinct. -/
+def ConstInputs (ρ : List CArg) (a : CArg) : Prop :=
+  ∀ k, Subterm (.constant a) (.constant (.param k)) →
+    ∃ x, ρ[k]? = some x ∧ x.isValue = true
+
+theorem inputsReady_iff (ρ : List CArg) (a : CArg) :
+    a.inputsReady ρ = true ↔ ConstInputs ρ a := by
+  induction a with
+  | lit _ | named _ =>
+    constructor
+    · intro _ _ h
+      cases h
+    · intro _
+      rfl
+  | param k =>
+    constructor
+    · intro ready j h
+      have eq : k = j := by cases h; rfl
+      subst j
+      cases e : ρ[k]? with
+      | none => simp [CArg.inputsReady, e] at ready
+      | some x => exact ⟨x, rfl, by simpa [CArg.inputsReady, e] using ready⟩
+    · intro h
+      obtain ⟨x, e, v⟩ := h k (.self _)
+      simp [CArg.inputsReady, e, v]
+  | op o a b left right =>
+    rw [CArg.inputsReady, Bool.and_eq_true, left, right]
+    constructor
+    · rintro ⟨ha, hb⟩ k sub
+      cases sub with
+      | left _ _ _ _ h => exact ha k h
+      | right _ _ _ _ h => exact hb k h
+    · intro h
+      exact ⟨fun k sub => h k (.left o a b _ sub), fun k sub => h k (.right o a b _ sub)⟩
+
+def LiteralConsts (ρ : List CArg) : Prop :=
+  ∀ c ∈ ρ, ∃ n, c = .lit n
+
 /-- Success covers the written applications even if the collector omitted
 a slot. An open expression must evaluate in the receiver's integer range. -/
 def ConstSuccess (sc : NameScope) (ρ : List CArg) : Prop :=
   ∀ src σ, ConstContext sc ρ src σ →
     ∀ slot ty, WrittenConst src slot ty →
-      let site := slot.sites.instanceSite.getD slot.sites.argument
+      let site := slot.sites.argument
       ∃ a, elabConst slot.source slot.point site slot.value = .ok a ∧
         (a.closed = false → ∃ v bits signed,
           evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.ok v) ∧
           ty.intRange? = some (bits, signed) ∧ inRange bits signed v = true)
 
-/-- Each failure must reach the report even when another argument fails.
-Use the source expression's free parameters to identify instance checks. -/
+/-- Silence suffices for success on literal inputs. The failure equivalence
+holds even when an unrelated argument has already failed. -/
 def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
-  (constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
+  (LiteralConsts ρ → constQuestions sc ρ = [] → ConstSuccess sc ρ) ∧
   ∀ bad, bad ∈ constQuestions sc ρ ↔
     ∃ src σ slot ty a fault, ConstContext sc ρ src σ ∧ WrittenConst src slot ty ∧
-      let site := slot.sites.instanceSite.getD slot.sites.argument
+      let site := slot.sites.argument
       elabConst slot.source slot.point site slot.value = .ok a ∧ a.closed = false ∧
+      ConstInputs σ a ∧
       evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.error fault) ∧
-      bad = condRej "CONST-1" 4 site (slot.value.spelling :: fault.payload)
+      bad = condRej "CONST-1" 4 (slot.sites.instanceSite.getD site) (slot.value.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
   let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
     (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
   constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
 
-def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
+def FunctionReadback (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   let key := enc.pack i
   let errors := chapter6InstanceCheck pr l3 (p.typed pr l3) key
@@ -50,22 +90,29 @@ def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : 
   ∀ sc, Defined pr l3 p i.fn sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
-    errors = questionsAt sc inv i ∧
-    CheckedConsts sc (constants i.args)
+    errors = questionsAt sc inv i
+
+def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
+  FunctionReadback enc pr l3 p i ∧
+    ∀ sc, Defined pr l3 p i.fn sc → CheckedConsts sc (constants i.args)
 
 /-- Assign the visits of one entry by the index of their requesting
-function in the breadth-first traversal. -/
+function in the breadth-first traversal. The visits are a walk of their
+own within the fuel, which says whether it ended. -/
 abbrev NominalVisits :=
-  Params → L3Params → Program → List (Inst × Option Nat) → Array (List NominalDemand)
+  Params → L3Params → Nat → Program → List (Inst × Option Nat) → Array (List NominalDemand) × Bool
 
 def visitKeys (visits : List (Nat × NominalDemand)) : List Argument :=
   visits.map fun v => v.2.term
+
+def NominalDemand.inProgram (p : Program) (d : NominalDemand) : NominalDemand :=
+  { d with scope := { d.scope with p := p } }
 
 def nominalQuestions (inv : Inventory) (fn : DeclRef) (d : NominalDemand) : List Rejection :=
   (nominalFaults inv d).map fun bad =>
     { bad with payload := bad.payload ++ [d.scope.m.text, d.scope.d.name, fn.text, reprStr d.request] }
 
-private def requestingCall (pr : Params) (typed : Program)
+def requestingCall (pr : Params) (typed : Program)
     (vs : List (Inst × Option Nat)) (k : Nat) : Option (DeclRef × Modules.Site) := do
   let (callee, parent) ← vs[k]?
   let j ← parent
@@ -80,9 +127,9 @@ so the declaration scope is the one used by Requested. -/
 def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Program) :
     Modules.InstanceChecks NominalDemand :=
   let inv := Inventory.ofProgram pr l3 p
-  { schedule := fun _ vs =>
-      (visit pr l3 (Modules.withEntries p []) vs).map fun ds =>
-        ds.map fun d => { d with scope := { d.scope with p := p } }
+  { schedule := fun fuel _ vs =>
+      let visits := visit pr l3 fuel (Modules.withEntries p []) vs
+      (visits.1.map fun ds => ds.map (NominalDemand.inProgram p), visits.2)
     inspect := fun typed vs k i task =>
       let faults := match task with
         | none => chapter6InstanceCheck pr l3 typed i
@@ -95,40 +142,52 @@ def entryChecks (visit : NominalVisits) (pr : Params) (l3 : L3Params) (p : Progr
 def inspectedNominals (run : Modules.EntryRun NominalDemand) : List (Nat × NominalDemand) :=
   (Modules.indexed run.checked).flatMap fun (k, row) => row.2.map fun x => (k, x.1)
 
+/-- Each recorded requester must be a reachable function at this very
+index under every faithful interpretation of the typed calls. -/
+def RequestAt (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
+    (vs : List (Inst × Option Nat)) (k : Nat) (d : NominalDemand) : Prop :=
+  ∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
+    ∃ i, (vs[k]?).map Prod.fst = some (enc.pack i) ∧
+      Reachable pr l3 p r i ∧ Requested pr l3 p i d
+
 /-- Check coverage on the rows L13 inspected, independently of the
-encoding used to identify their callers. -/
+encoding used to identify their callers. The keys are compared up to
+`Argument.erase`, as the instance key is: a nominal check reads the type
+and const arguments alone (`nominalFaults`). -/
 def CheckedNominals (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef)
     (run : Modules.EntryRun NominalDemand) : Prop :=
   let visits := inspectedNominals run
-  let keys := visitKeys visits
-  keys.Nodup ∧ (∀ key, key ∈ keys ↔ Needed pr l3 p r key) ∧
+  let keys := (visitKeys visits).map Argument.erase
+  keys.Nodup ∧ (∀ key, key ∈ keys ↔ ∃ needed, Needed pr l3 p r needed ∧ key = needed.erase) ∧
   ∀ k d, (k, d) ∈ visits →
-    (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
-      ∃ i, (run.functions[k]?).map Prod.fst = some (enc.pack i) ∧
-        Reachable pr l3 p r i ∧ Requested pr l3 p i d) ∧
+    RequestAt pr l3 p r run.functions k d ∧
     fullArgument d.scope [] d.term = true ∧
     CheckedConsts d.scope (constants d.args)
 
-/-- The scope contains the program and fuel. Compare the instance,
-request site and individual results independently of those fields. -/
+/-- Compare the instance, request site and individual results independently
+of the program stored in the scope. -/
 def inspectionTrace (run : Modules.EntryRun NominalDemand) :=
   run.checked.map fun row =>
     (row.1, row.2.map fun (d, reports) => (d.term, d.request, reports))
 
 /-- MOD-9 compares the runs made with separately constructed checks.
 The function and parent at each index identify the requesting path,
-including for visits whose inspections produced no report. -/
-def EntryChecksIndependent (visit : NominalVisits) (pr : Params) (l3 : L3Params)
+including for visits whose inspections produced no report, and whether
+the schedule ended within the fuel. -/
+def EntryChecksIndependent (visit : NominalVisits) (pr : Params) (fuel : Nat) (l3 : L3Params)
     (p : Program) : Prop :=
   ∀ es (e : Modules.EntryDecl),
     let q := Modules.withEntries p es
     GraphForms p → GraphForms q →
     let run (src : Program) :=
       let typed := src.typed pr l3
-      Modules.runEntry pr (entryChecks visit pr l3 src) typed (Modules.entryFunction typed.ownRoot e)
+      Modules.runEntry pr fuel (entryChecks visit pr l3 src) typed (Modules.entryFunction typed.ownRoot e)
+    let ends (src : Program) :=
+      Modules.scheduleEnds pr fuel (entryChecks visit pr l3 src) (src.typed pr l3) e
     let a := run p
     let b := run q
-    a.functions = b.functions ∧ inspectionTrace a = inspectionTrace b ∧ a.reports = b.reports
+    a.functions = b.functions ∧ inspectionTrace a = inspectionTrace b ∧ a.reports = b.reports ∧
+      ends p = ends q
 
 /-- Keep the template's diagnostic and identify a requesting call for
 each non-root failure. The parent is the first caller in the breadth-first
@@ -172,10 +231,11 @@ def BreadthFirst (next : Inst → List Inst) (r : DeclRef) (vs : List (Inst × O
 
 /-- The component and path selection used by L13. The introducing
 component and then its own user are chosen in that same order. -/
-def heapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat)) : Option Rejection := do
+def heapReport (pr : Params) (fuel : Nat) (p : Program) (vs : List (Inst × Option Nat)) :
+    Option Rejection := do
   let is_ := vs.map Prod.fst
   let next := Modules.succsOf pr p
-  let users := is_.filter (Modules.usesHeapOnOwn pr p)
+  let users := is_.filter fun i => Modules.usesHeapOnOwn pr fuel p i == some true
   let req := Modules.requiresSet next users is_
   let first ← is_.find? fun i => Modules.introduces next req (Modules.componentOf next is_ i)
   let comp := Modules.componentOf next is_ first
@@ -183,34 +243,36 @@ def heapReport (pr : Params) (p : Program) (vs : List (Inst × Option Nat)) : Op
     comp.contains x.2.1 && users.contains x.2.1
   return Modules.rej "MOD-17" (Modules.declSite p pair.1.fn) (Modules.callPath vs k)
 
-def EntryCoverage (visit : NominalVisits) (pr : Params) (l3 : L3Params) (supplied : DeclRef → Bool)
-    (p : Program) (u : BoundUnit) : Prop :=
+/-- What the entry's conditions read once the walks they read ended within
+the fuel: a larger fuel changes nothing, and the walks' results are the
+mathematical closure and checks. -/
+def EntryCoverage (visit : NominalVisits) (pr : Params) (fuel : Nat) (l3 : L3Params)
+    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) : Prop :=
   let typed := p.typed pr l3
-  ∀ e, Selected pr l3 p e →
+  let check := entryChecks visit pr l3 p
+  ∀ e, Selected pr l3 p e → Modules.entryWalksEnd pr fuel check typed e = true →
     let r := Modules.entryFunction typed.ownRoot e
-    let check := entryChecks visit pr l3 p
-    let run := Modules.runEntry pr check typed r
+    let run := Modules.runEntry pr fuel check typed r
     let vs := run.functions
-    let verdicts := Modules.entryConditions pr check supplied typed u e
-    Entry pr l3 p r ∧ Modules.closureEnds pr typed r = true ∧
+    let verdicts := Modules.entryConditions pr fuel check supplied typed u e
+    Entry pr l3 p r ∧
     BreadthFirst (Modules.succsOf pr typed) r vs ∧
-    (∀ fuel, pr.fuel ≤ fuel →
-      let more := { pr with fuel }
-      let checks := entryChecks visit more l3 p
-      let other := Modules.runEntry more checks typed r
-      Modules.closureEnds more typed r = true ∧ other.functions = vs ∧
+    (∀ more, fuel ≤ more →
+      let other := Modules.runEntry pr more check typed r
+      Modules.entryWalksEnd pr more check typed e = true ∧ other.functions = vs ∧
       inspectionTrace other = inspectionTrace run ∧
-      Modules.entryConditions more checks supplied typed u e = verdicts) ∧
+      Modules.entryConditions pr more check supplied typed u e = verdicts) ∧
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       Successors enc pr l3 p r ∧
       (∀ key, key ∈ vs.map Prod.fst ↔ ∃ i, Reachable pr l3 p r i ∧ key = enc.pack i) ∧
       ∀ i, Reachable pr l3 p r i → CheckedAt enc pr l3 p i) ∧
-    Modules.noHeapReport pr typed r = heapReport pr typed vs ∧
+    ((∀ x ∈ vs, (Modules.usesHeapOnOwn pr fuel typed x.1).isSome = true) →
+      Modules.noHeapReport pr fuel typed r = heapReport pr fuel typed vs) ∧
     CheckedNominals pr l3 p r run ∧ CheckedReports pr l3 p run ∧
     (∀ enc, EncodingFaithful enc → ViewOf enc pr l3 p →
       (run.reports = [] ↔ EntrySuccess enc pr l3 p r)) ∧
     verdicts = (u.modules.flatMap (Modules.pendingDecls typed supplied) ++ run.reports ++
-      (if e.noHeap then (heapReport pr typed vs).toList else [])).map fun x =>
+      (if e.noHeap then (heapReport pr fuel typed vs).toList else [])).map fun x =>
         (Modules.Stage.semantic, x)
 
 /-- The structural rule is an independent input for specialization of
@@ -233,18 +295,21 @@ def ExpansionCost (rule : ExpansionRule) (written discovery repeated : Program �
   (∀ p, rule.judge p = none → discovery p + repeated p ≤ bound (written p)) ∧
   (∀ p w, rule.judge p = some w → discovery p + repeated p ≤ bound (written p))
 
-def ConditionalCoverage (rule : ExpansionRule) (visit : NominalVisits) (pr : Params) (l3 : L3Params)
-    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) : Prop :=
-  rule.condition p → EntryCoverage visit pr l3 supplied p u
+def ConditionalCoverage (rule : ExpansionRule) (visit : NominalVisits) (pr : Params) (fuel : Nat)
+    (l3 : L3Params) (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) : Prop :=
+  rule.condition p → EntryCoverage visit pr fuel l3 supplied p u
 
-def WalksParts (pr : Params) (inv : Inventory) (t : Ty) : Prop :=
+/-- The walk of a type's parts at a fuel: an answer it gives is TYPE-12's,
+it gives one at the number of the type's owned parts, and a larger fuel
+keeps it. -/
+def WalksParts (pr : Params) (fuel : Nat) (inv : Inventory) (t : Ty) : Prop :=
   let ref := t.toTyRef 0
-  (Modules.holdsHeap pr ref = true ↔ ContainsHeap inv t) ∧
+  (∀ b, Modules.holdsHeap pr fuel ref = some b → (b = true ↔ ContainsHeap inv t)) ∧
   (∃ xs : List Ty, xs.Nodup ∧ (∀ u, u ∈ xs ↔ OwnedPart inv t u) ∧
-    Modules.partsEndLoop pr xs.length [ref] [ref] = true ∧
-    Modules.partsLoop pr xs.length [ref] [ref] = Modules.holdsHeap pr ref) ∧
-  ∀ n, pr.fuel ≤ n → Modules.holdsHeap { pr with fuel := n } ref = Modules.holdsHeap pr ref
+    (Modules.holdsHeap pr xs.length ref).isSome = true) ∧
+  ∀ n b, fuel ≤ n → Modules.holdsHeap pr fuel ref = some b → Modules.holdsHeap pr n ref = some b
 
+/-- MOD-17 independently of the fuel used to decide it. -/
 def UsesHeap (pr : Params) (l3 : L3Params) (p : Program) (enc : Encoding) (i : Instance) : Prop :=
   (∃ k result site, Modules.CallStep.op k result site ∈ Modules.callsOf pr (p.typed pr l3) (enc.pack i) ∧
     Modules.heapAllocating pr k result = true) ∨
@@ -253,16 +318,18 @@ def UsesHeap (pr : Params) (l3 : L3Params) (p : Program) (enc : Encoding) (i : I
 end L3
 
 /-- At an actual root the part walk must return the semantic answer even
-when the function closure has only one element. -/
+when the function closure has only one element. An answer the walks give
+within a fuel is the semantic one. -/
 def HeapWalkDecides : Prop :=
-  (∀ pr inv t, L3.UsesRows pr inv → L3.Regular inv → L3.Concrete inv t →
-    L3.WalksParts pr inv t) ∧
+  (∀ pr fuel inv t, L3.UsesRows pr inv → L3.Regular inv → L3.Concrete inv t →
+    L3.WalksParts pr fuel inv t) ∧
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
     ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
       let typed := p.typed pr l3
-      L3.EntrySuccess enc pr l3 p r →
-      (Modules.usesHeapOnOwn pr typed (enc.pack i) = true ↔ L3.UsesHeap pr l3 p enc i)
+      ∀ fuel b, Modules.usesHeapOnOwn pr fuel typed (enc.pack i) = some b →
+        (∀ more, fuel ≤ more → Modules.usesHeapOnOwn pr more typed (enc.pack i) = some b) ∧
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.EntrySuccess enc pr l3 p r →
+          (b = true ↔ L3.UsesHeap pr l3 p enc i))
 
 end Kernel

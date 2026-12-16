@@ -14,11 +14,11 @@
 StopsPartition L1 proved stopsPartition
 HappensBeforeStrict L1 proved happensBeforeStrict
 InputsDetermineContexts L1 open
-CreationFresh L1 open
-EndOfLifeOnce L1 open
+CreationFresh L1 proved creationFresh
+EndOfLifeOnce L1 proved endOfLifeOnce
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 proved allocationTotal
-ReachableWellFormed L1 open
+ReachableWellFormed L1 proved reachableWellFormed
 SameRespectsSteps L1 open
 EventsStayWithTheirStrand L1 open
 StepsAppendToTheTrace L1 proved stepsAppendToTheTrace
@@ -26,7 +26,7 @@ StepsIgnoreTraceAndCounts L1 proved stepsIgnoreTraceAndCounts
 CompletedStays L1 open
 OneEndInTurn L1 open
 OrdersStayCovered L1 open
-OpenOrdersAllowEveryStep L1 open
+OpenOrdersAllowEveryStep L1 proved openOrdersAllowEveryStep
 StepsCommute L1 open
 EndIsKept L1 open
 
@@ -78,6 +78,23 @@ RenderLexes L2 proved renderLexes
 RenderParseInverse L2 proved renderParseInverse
 WorkedExampleCanonical L2 proved workedExampleCanonical
 
+CallReadsBoundaryOnly L6 proved callReadsBoundaryOnly
+CallStepsProgress L6 open
+CompletesByReturn L6 open
+CallRowComposes L6 open
+ArgumentsDoNotInterfere L6 open
+RowApartSound L6 open
+TailTransferKeepsStack L6 open
+TailTransferAsCall L6 open
+WaitingOnlyUnderWaiting L6 open
+MatchSelectsExactlyOne L6 open
+PropagateForwards L6 proved propagateForwards
+ForwardedFailureReturned L6 open
+HostHistoryWellFormed L6 open
+EndKeepsProducedEffects L6 open
+HostCallWithinRow L6 open
+PureLicenceSound L6 open
+
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 proved instanceIsSubstitution
@@ -87,7 +104,17 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 proved owedInstancesHold
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+
+# #510 StateProof/Basics.lean
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
+
+# #896 StateProof/Extend.lean
+TransfersExtend L8 open
+
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
+# to #904 prove under another piece's statement, proved once the
+# implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
 EntryCovered L8 open
@@ -99,7 +126,11 @@ HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
 ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
-Call6RejectsContradictoryRoute L8 open
+ReadMapMeans L8 open
+ValuesForCovered L8 open
+ValueActsCovered L8 open
+EdgeActsCovered L8 open
+
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
 FoldKeepsMeaning L10 proved foldKeepsMeaning
@@ -141,8 +172,11 @@ LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 open
-# Joined by part 13f from the parts of #1061 below
+AllCallTargetsSelected L3 proved allCallTargetsSelected
+# Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
+# from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges.
 InstancesFinite L3 open
+# Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
@@ -154,12 +188,17 @@ HeapProjection L3 open
 SummaryFixedPoint L3 open
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
-ConstArgumentSources L3 open
+ConstArgumentSources L3 proved constArgumentSources
+# #1379 supplies the declaration facts for #1342 from accepted modules.
+ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
 WrittenEdges L3 open
-# Joined by part 13f from GeneratedFinite and PartTypesFromFields (#1061)
+# Part 13f (#1273) proves partTypesFinite_of for all Applied types from
+# the premises of instancesFinite_of plus ExpandedArguments and LookupByRoleOnly.
 PartTypesFinite L3 open
+# Part 14.3 (#1264) TypeProof/PartsWalk.lean proves heapWalkDecides_of
+# from HeapProjection, PartTypesFinite, ModuleVerdictSources and SuccessfulRootsHold.
 HeapWalkDecides L3 open
 LayoutCyclesBelow L3 open
 # #1069 TypeProof/Cells.lean proves rowCellsLawful_of_bounds from
@@ -174,14 +213,23 @@ ActualEntryChecks L3 open
 AssignStoresOnce L3 proved assignStoresOnce
 TypingFillsView L3 proved typingFillsView
 
-# #1267, piece 11's part 2
-NoReferenceStored L3 open
-BinderTypeFunctional L3 open
+# #1267 TypeProof/TypingState.lean, piece 11's part 2
+NoReferenceStored L3 proved noReferenceStored
+BinderTypeFunctional L3 proved binderTypeFunctional
 
-# #1268, piece 11's part 3: entry independence
-TypedViewsEntryFree L3 open
+# #1268 TypeProof/EntryViews.lean, piece 11's part 3
+TypedViewsEntryFree L3 proved typedViewsEntryFree
 
-# #1269, piece 11's part 4: what the module verdicts give
+# #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
+# moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
+# #1327, piece 11's part 4b.
+ModuleReportSources L3 proved moduleReportSources
+# #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
+# from InventoryConditionsGiveOnce.
+ModuleResolutionSources L3 open
+# #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
+# from ExpandedArguments and LookupByRoleOnly.
+ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
 # #1270, piece 11's part 5: ScopeTypes
@@ -193,6 +241,38 @@ ViewSources L3 open
 # #1272, piece 11's part 7: SuccessfulRoots
 SuccessfulRootsHold L3 open
 
+# #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
+ClosureWalkExact L3 proved closureWalkExact
+
+# #1062 TypeProof/Closure.lean
+# Part 14.3 (#1264) TypeProof/PartsWalk.lean proves rootWalksDecide_of
+# from HeapProjection, PartTypesFinite, ModuleVerdictSources and ScopeTypeSources.
+RootWalksDecide L3 open
+# Part 14.4 (#1265), TypeProof/InstanceChecks.lean. entryChecksExact_of_parts
+# joins parts 2 to 9 with ViewSources. successfulEntryConsts uses the
+# local literal propagation steps at a successful entry.
+# Part 2 (#1342), TypeProof/EntryConsts.lean proves entryConstChecksAt
+# for one program's declaration facts and written evaluation, including
+# pending signatures. Part 9 (#1341) applies entryConstChecks_of with
+# ConstApplicationSources (#1379), ModuleVerdictSources,
+# InventoryConditionsGiveOnce and written evaluation.
+EntryConstChecks L3 open
+EntryFunctionChecks L3 open
+FullArgumentsRead L3 proved fullArgumentsRead
+EntryRequestsEnumerated L3 proved entryRequestsEnumerated
+# #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
+# with ViewSources as a premise.
+EntryRowsRecovered L3 open
+# Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
+# erasedRequestsCovered_of from ModuleVerdictSources.
+ErasedRequestsCovered L3 open
+EntryVisitsScheduled L3 open
+EntryReportsExact L3 open
+EntryChecksExact L3 open
+
+# #1266 TypeProof/EntryChecks.lean, piece 14's part 5
+AllEntryChecksIndependent L3 proved allEntryChecksIndependent
+
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective
 OffsetsContiguous L3 proved offsetsContiguous
@@ -203,19 +283,22 @@ ExtentBounds L3 proved extentBounds
 SegmentReadback L3 proved segmentReadback
 
 # #1061 TypeProof/Instances.lean: the parts of InstancesFinite and
-# PartTypesFinite (Chapter6Statements.lean), each proved by a later item that
-# takes the others' statements as premises; part 13f joins them with
-# typedUnitOk and successors_of_view
-# Part 13a, from LookupExtendsResolve, LookupByRoleOnly and
-# Modules.AcceptedGraphAcyclic
+# PartTypesFinite (Chapter6Statements.lean). Each part takes only the
+# statements it needs from other parts. Part 13f joins the proofs with
+# typedUnitOk and successors_of_view.
+# Part 13a (#1274) TypeProof/WrittenCycles.lean
+# writtenCyclesStayInModule_of_lookup gives it from LookupExtendsResolve
+# and Modules.AcceptedGraphAcyclic
 WrittenCyclesStayInModule L3 open
-# Part 13b, from ExpandedArguments and LookupByRoleOnly
-WrittenUsesFinite L3 open
-# Part 13c, from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
+# Part 13b, TypeProof/WrittenUses.lean
+WrittenUsesFinite L3 proved writtenUsesFinite
+# Part 13c, #1276 TypeProof/Generated.lean: generatedFinite_of_parts proves it
+# from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
 # Part 13d, TypeProof/Calls.lean (#1277)
 CallsCovered L3 proved callsCovered
-# Part 13e, from ExpandedArguments and HeapProjection
+# Part 13e, TypeProof/PartTypes.lean (#1278) proves partTypesFromFields_of
+# from ExpandedArguments and LookupByRoleOnly.
 PartTypesFromFields L3 open
 
 # #815 OwnProofs/Overlap.lean
@@ -254,17 +337,28 @@ RowLastBinding L4 open
 RowInvalidationSound L4 open
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
-# 5c1) states it in OwnProofs/Interface.lean, and four items after it prove it.
+# 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
+# shared selection conditions and the statements for 5c4b through 5c4e.
 # Part 5c2, OwnProofs/TargetIdentities.lean
 TargetIdentitiesOwn L4 proved targetIdentitiesOwn
 EdgeKeepsSharing L4 proved edgeKeepsSharing
 StartShares L4 proved startShares
 # Part 5c3, OwnProofs/SuffixOverlap.lean
-SuffixJudgmentSound L4 open
-# Part 5c4, OwnProofs/RowShares.lean
-SharedTargetsApart L4 open
+SuffixJudgmentSound L4 proved suffixJudgmentSound
+SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
+# Part 5c4b, OwnProofs/RowComparison.lean
+RowComparisonSound L4 proved rowComparisonSound
+SharedTargetsApart L4 proved sharedTargetsApart
+# Part 5c4c, OwnProofs/RowPrefixes.lean
+RowPrefixCorrespondence L4 open
+# Part 5c4d, OwnProofs/RowEdit.lean
+RowBindingShares L4 open
+RowEditShares L4 open
+# Part 5c4e, OwnProofs/RowShares.lean
+RowSharingInduction L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
+RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
 GotoStepShares L4 open
@@ -275,6 +369,11 @@ ReturnShares L4 open
 OtherStepsShare L4 open
 StartStepShares L4 open
 JoinStepShares L4 open
+# #1223 the steps that share a handle and begin and complete an atomic
+# statement (OwnProofs/Interface.lean)
+ShareStepShares L4 open
+AtomicBeginStepShares L4 open
+AtomicEndStepShares L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b
 RowSelectionKept L4 open
@@ -286,13 +385,13 @@ RowHeldFit L4 open
 # in OwnProofs/RowCreate.lean, each an item after #920, whose shared lemmas
 # OwnProofs/RowNext.lean holds. gotoStepAgrees_of_obligations gives
 # GotoStepAgrees from RowEventsAgreeShared, EdgeKeepsAgreement and
-# SuspendedFramesAgree for each program that starts and joins no strand; of a
-# program that starts or joins a strand it is still to be proved (#1221).
+# SuspendedFramesAgree for each sequential program; of a program that is not
+# sequential it is still to be proved (#1221).
 GotoStepAgrees L4 open
 # #1085 createStepAgrees_of_obligations gives this from RowEventsAgreeShared,
 # SuspendedFramesAgree, CreateKeepsSuspended and ReachableWellFormed for each
-# program that starts and joins no strand; of a program that starts or joins a
-# strand it is still to be proved (#1221).
+# sequential program; of a program that is not sequential it is still to be
+# proved (#1221).
 CreateStepAgrees L4 open
 
 # #926 OwnProofs/Joins.lean
@@ -305,12 +404,21 @@ OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
-# statement about the step of a strand that joins
+# statement about the step of a strand that joins, and #1223 about the steps
+# of a strand whose atomic statement has begun
 OtherStepsAgree L4 open
+HostStepsAgree L4 proved hostStepsAgree
+HostStepsShare L4 proved hostStepsShare
 
 # #1221 the steps that start and join a strand (OwnProofs/Interface.lean)
 StartStepAgrees L4 open
 JoinStepAgrees L4 open
+
+# #1223 the steps that share a handle and begin and complete an atomic
+# statement (OwnProofs/Interface.lean)
+ShareStepAgrees L4 open
+AtomicBeginStepAgrees L4 open
+AtomicEndStepAgrees L4 open
 
 # #929 OwnProofs/Cover.lean, block F's part 2
 WritesUnderRow L4 proved writesUnderRow
@@ -368,9 +476,9 @@ ReleaseWalkOrder L4 proved releaseWalkOrder
 # #1037 OwnProofs/ReleaseOwners.lean, clauses 4 and 5
 # #1038 OwnProofs/HandleCount.lean, the count for StepsFaithful.counted
 # #1039 OwnProofs/TerminalHandles.lean, clause 2
-# releasedExactlyOnce_of_obligations gives the statement for each program that
-# starts and joins no strand; of a program that starts or joins a strand it is
-# still to be proved (#1221).
+# releasedExactlyOnce_of_obligations gives the statement for each sequential
+# program; of a program that is not sequential it is still to be proved
+# (#1221).
 ReleasedExactlyOnce L4 open
 
 # #814 FramesAgree from the obligations above (framesAgree_of_obligations, OwnProofs/Interface.lean)
@@ -528,7 +636,7 @@ Modules.ComposedClosureDefined L13 open
 Modules.NoHeapClosureSound L13 open
 Modules.NoHeapReportUsesHeap L13 open
 Modules.EntriesIndependent L13 open
-Modules.ClosedWorld L13 open
+Modules.ClosedWorld L13 proved Modules.closedWorld
 Modules.GraphMeaningOrderFree L13 open
 
 # #507 OpStatements.lean
@@ -622,6 +730,9 @@ ArrivalReady L8 proved arrival_ready
 ReadySinceArrival L8 proved ready_since_arrival
 ArrivalsCovered L8 proved covered_arrivals
 
+# #1231 SourceArguments.lean: each site's launch and each member's call row
+SourceSiteArguments L12 proved sourceSiteArguments
+
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites
 # derived by SourceSites.lean. #1227 proves the acceptance, the permission
@@ -644,6 +755,21 @@ OverlapCaseKeepsInOrderOneCode L14 proved overlapCaseKeepsInOrderOneCode
 OverlapCaseHostHistory L14 proved overlapCaseHostHistory
 OverlapCaseMembersReturn L14 proved overlapCaseMembersReturn
 OverlapCaseOverlapShows L14 proved overlapCaseOverlapShows
+
+# #1259 OverlapCasePremises.lean: part L12's per-machine premises on the
+# first case of automatic overlap, from the walks of
+# OverlapCasePremisesWalk.lean with the forms of PremiseForms.lean, sound by
+# PremiseFormsProof.lean and carried to every environment by
+# PremiseWalk.lean; OverlapCaseTrees.lean applies the statements that take
+# them to the case.
+OverlapCaseStepsFaithful L14 proved overlapCaseStepsFaithful
+OverlapCaseCellsLawful L14 proved overlapCaseCellsLawful
+OverlapCaseObligationsSound L14 proved overlapCaseObligationsSound
+OverlapCaseInOrderFinals L14 proved overlapCaseInOrderFinals
+OverlapCaseTakenFinals L14 proved overlapCaseTakenFinals
+OverlapCaseOrdersCover L14 proved overlapCaseOrdersCover
+OverlapCaseMemberFacts L14 proved overlapCaseMemberFacts
+OverlapCaseTakenFaithful L14 proved overlapCaseTakenFaithful
 
 # #1229 OverlapStall.lean, the first member loops.
 OverlapStallSites L14 proved overlapStallSites_derived

@@ -28,7 +28,10 @@ instances were brought to that machine and all ten hold of it as before
 (`proof` check of 460e887d1, run 47978249874). The last two rows,
 `memberEnds` and `lateRelease`, were added after that and checked by the
 `proof` check of d787d6c6f (run 47988113190); `shortOrder`, and `lateStuck`
-of section 4, by the `proof` check of 7028e835a (run 47990191253).
+of section 4, by the `proof` check of 7028e835a (run 47990191253). The last
+two rows, `terminatedLocal` and `terminatedHosts`, came with part L6 (item
+494), which gave the machine the host's termination [HOST-2], and that item
+made their correction.
 
 | Instance | Statement | What is at fault | Correction proposed |
 | --- | --- | --- | --- |
@@ -45,6 +48,8 @@ of section 4, by the `proof` check of 7028e835a (run 47990191253).
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 | `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
+| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces through `TakenFaithful`, take `¬ HostTerminated m`; no statement yet says what overlap permission promises of an execution the host terminates, and an observation of part L6 asks part L12's owner for one, with this case and `terminatedHosts` as its witnesses |
+| `terminatedHosts` | `NonCompletingIteration`, `HostEffectsFollowSharedState`, `TakenReordersToSerial` | The termination's count includes the second member's host effect, taken while the first member, which the termination then cuts short, has not taken its own; executed in order the first member executes first, so every execution that overlaps nothing and has ended holds the first member's host event, which no history of the taken execution merged with late host events holds | the same |
 
 No instance is a fault of chapter 12's text: each is a premise the model's
 statement left out, or, for `markRelease`, a place where the machine holds
@@ -108,9 +113,10 @@ Block A made these corrections. `StepsFaithful` gathers the four facts an
 execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
 `RowsStayLocalIn`, and `HandlesCountedIn` at every machine it passed), and
 `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form that `proof/Fixtures/ConcurrencyPremises.lean`
-checks true of the accurate scripts at every machine an execution passes
-through, under both choices.
+it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
+with a soundness lemma in `PremiseFormsProof.lean`, that
+`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
+at every machine an execution passes through, under both choices.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an
@@ -179,8 +185,9 @@ context's activations holds, and every destination a frame of its strands
 holds, selects bindings of that context's own activations or no binding.
 
 **Handles are counted.** `HandlesCountedIn m` equates each live object's
-count to its handles in the store, unjoined results and exit status, plus
-the atomic statements on it that have begun and not completed. `ChapterTwelveRaceFree`
+count to its handles in the store, unjoined results and the exit status
+delivered by a context, plus the atomic statements on it that have begun
+and not completed. A host termination leaves the count unchanged. `ChapterTwelveRaceFree`
 takes it of every machine the execution passed. Part L4's
 `ReleasedExactlyOnce` counts ends over the trace. That bound alone cannot
 give the count in the store. For the fragment admitted by `controlMatches`,
@@ -505,14 +512,21 @@ scripts. They leave the general proofs to the blocks in section 7.
 **Reference sources.** After `[], [], []` the reader `[1]` can return
 alone. Context `[0]` puts a reference to C in its binding, then writes 1
 through it. The reader fails at `outside write`. The waiting host form
-takes one extra step for delivery. Already after binding, `referencesStayB`
+submits the call, the host produces its outcome and the context resumes.
+Already after binding, `referencesStayB`
 fails, and the actual write crosses the context boundary of
 `StartedStrandIsolated`. Thus the correction belongs in the shared
 `RowsStayLocalIn`. The former post-row store let the new reference justify
 itself. `RowSources` uses the pre-row store for every selection, including
 a reference forwarded within the row. It restricts claims to words, since
 a claim records no reference binding. Input and host results must be
-values at delivery, including the separate step of a waiting call.
+values at delivery. The same condition applies to each value written
+through a host argument [HOST-3, REF-3]. In `immediateWrite` and
+`waitingWrite` the outcome is ordinary but the host writes a reference
+to C. Both fail the premise. Both pass when the host writes an integer.
+For a waiting call the writes take effect at production, before resume,
+so `RowsStayLocalIn` checks that host step using the outstanding call's
+origin and number.
 
 **Handle sources.** In `lastHandle false false` the second member alone
 increases the count to two. After `[], [], [0], [0]` the first member
@@ -917,7 +931,7 @@ with `act` the activation of the running frame.
 ```lean
 fun act => .write (v act "extra") (.owned (.handle firstObject))
   (.finish (.goto (1, 3)))
-fun act => .consume (v act "extra") fun _ => .finish (.ret none)
+fun act => .consume (v act "extra") fun _ => .finish (.ret [])
 ```
 
 Use `takeAll`, `pathJudges`, the run of `twoReaders` at every site,
@@ -1302,9 +1316,9 @@ statement before block A's correction; section 1 gives each correction.
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
 | `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
-| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
-| `HostEffectsFollowSharedState` | false (`shortOrder`) | the same simulation, on every prefix | the same | |
-| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`) | the same simulation, at a final execution | the same | |
+| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
+| `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`) | the same simulation, on every prefix | the same | |
+| `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`, `terminatedHosts`) | the same simulation, at a final execution | the same | |
 
 `AccumulationRecombines` and `MarkRecombines` are proved; their statements
 change with the carrier.
@@ -1412,8 +1426,9 @@ shortfall.
 The library names them `StepsExchangeDiamond` (the first form),
 `StepsExchange` (the second, which the rearrangement uses), `AlikeRespectsSteps`
 and `OrdersReadBack` (`Env.readBack`). A step's label (`StepLabel`) is its
-strand, its events and whether it evaluates a guard; two labels are
-independent (`StepLabel.Independent`) when they are of different strands, no
+source, its events and whether it evaluates a guard; two labels are
+independent (`StepLabel.Independent`) when their sources concern different
+strands (`StepSource.concerns`), no
 two of their accesses overlap with a write or consumption, neither starts or
 joins the other's strand or ends the execution, they name no object both
 unless each only adds a handle, and where one evaluates a guard the other
@@ -1539,6 +1554,14 @@ The composition uses all four at the endpoint and the machine's
 `waitingAtJoin` for an incomplete join.
 Block Z (#822) fills the exact-type rows under section 8.
 
+`MemberPosition.control` and `TargetsProtected` use `OutsidePreserves`
+over every `stepAt` source between launch and comparison. For a production
+the waiting strand's origin determines which subtree the step concerns.
+In `Fixtures/MemberOrigins.lean`, `outsideProduction` launches two members
+while another context waits. Before either member steps, the host writes
+1 to that context's binding holding 0. The binding therefore fails
+`OutsidePreserves` even though the waiting context has yet to resume.
+
 **Place protection within the member simulation.** The composition
 in #1032 keeps `MemberFacts` and both conclusions of `MemberPlacesStable`.
 `ConcurrencyLemmas.lean` gives the five statements and the predicates
@@ -1562,8 +1585,13 @@ Section 4 records which local implications Lean has already checked.
 strand by the longest strand prefix of its origin. Both choices at a
 site reserve child numbers. An in-order member gets a frame on the
 existing strand, so its origin can extend that strand's identity.
-An ordinary return removes its top activation. A strand's last
-return leaves its initial activation for the join.
+A return to a caller removes the top activation and writes the ordered
+results to the saved destinations. A self-tail transfer keeps those
+destinations on the replacement frame. Its pending drop names an
+activation of the same origin absent from the new stack. Thus the drop
+preserves every live frame on this strand, and uniqueness of the owner
+protects frames on other strands. A strand's last return completes it
+without popping the activation.
 
 `Waiting` retains the suspended starter and its list of direct children.
 `Preserves.history` fixes each enclosing launch at the protected member's
@@ -1574,11 +1602,17 @@ atomic statement. Within one context, `Preserves.fork` finds two distinct
 indices in a retained list. `protect` excludes reads, writes and changes
 to activation membership under the protected origin. This includes a
 join's reads of completed children's copies and delivery of results.
+For a waiting call the host step uses the waiting strand's origin.
+The saved write destinations justify the accesses at production, and
+the saved outcome justifies the result write on resumption. Immediate
+delivery does both in the calling step. Host termination cannot precede
+the unfinished endpoint because an ended machine takes no step.
 
 `OutsideFootprint` uses the quantifiers of `OutsidePreserves` for the
-exclusion in #1121. Consider any path from `start` to `u`, a step by `s`
-to `v` and a path from there to `m`. If `¬ y <+: u.originOf s`, the
-step must satisfy `¬ InFootprint u v p`. Prepend the path from entry to
+exclusion in #1121. Consider any path from `start` to `u`, a step by `src`
+to `v` and a path from there to `m`. If `¬ y <+: u.originOf src.concerns`,
+the step must satisfy `¬ InFootprint u v p`. This includes writes the host
+makes when it produces an outcome. Prepend the path from entry to
 `start` to obtain reachability of `u` for #1118. This turns footprint
 exclusion into `OutsidePreserves` for either interval.
 
@@ -1587,7 +1621,10 @@ current frame's bindings using `MemberHistory.live` and `MemberHistory.outside`
 from #1119. Thus `control` gives binding agreement for #1120 even without
 a successful solo step. `MemberRowPlace` uses that agreement to locate
 the isolated row's operands in the actual store. `MemberSavedPlace` uses
-the actual store at the call or scope exit that saved the operand.
+the actual store at the row that saved the operand. A return writes one
+of the call's ordered destinations. A self-tail transfer preserves that
+list and the suspended caller stack while replacing the callee activation.
+Either a scope exit or a self-tail transfer can queue a release.
 For program events `MemberSources` supplies the cover at the extended
 solo execution. The strand lookups in `control` and `MemberNeeds` select
 the same strand. Applying #1121, #1118 and `control` gives
@@ -1601,10 +1638,18 @@ end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
 
-In `MemberObjectPlaces.lean`, `stepLaw` applies to both executions. It
-tracks the creation event, the creating origin's count and the pending
-releases of one object. Its record persists after death. An outside step
-can change a frozen root only at creation or after the object has died,
+In `MemberObjectPlaces.lean`, `stepLaw` covers strand steps in both
+executions. It tracks the creation event, the creating origin's count
+and the pending releases of one object. Its record persists after death.
+The proof checks each ordered result write and tracks the release queue
+through a self-tail transfer and the drop of its old activation.
+
+`stepCases` also covers the host steps in the actual execution. Production
+uses the same `writePairs` argument as a return. Marking the new events
+preserves their access kinds and the earlier trace. Termination adds its
+event without changing storage or object lifetimes.
+
+An outside step can change a frozen root only at creation or after death,
 including a release queued by an earlier end of life. For a prospective
 creation, `Valid.bound` and agreement on the creating origin's counts
 rule out a record of that identity in either execution. For an existing
@@ -1748,10 +1793,21 @@ do so wait for it, as items 777 to 779 of part L1 do:
   `EvKind.observed`, `MemberReordering`, which also keeps the host's writes
   and the termination).
 
-Block A's statements are over a strand's step (`stepBy`), which that branch
-keeps, and over `Reaches`. Whichever of items 494 and 514 merges second
-brings the other's side to it; the frame lemmas and the exchange lemma then
-gain the host's two steps as cases, which block F1 proves with the host call.
+Item 494 merged second, and its merge brought block A's statements to the
+step of a source: the frame lemmas, the exchange lemma, the step labels
+(`StepLabel.source`) and the serial and late executions are over `stepAt`
+and a `StepSource`. The host's two steps are of the class of rows
+(`sourceClass`) and concern the strand whose call the production is for, or
+the root context for the termination (`StepSource.concerns`); two steps are
+independent only when they concern different strands and neither ends the
+execution (`Event.ending`). A host effect reads whether the host's
+termination has come at its place in the order of host effects
+(`terminatesBy`), so `ReadsAgree` also compares that at each place the
+step's host effects take. Block F1 proves the host's two steps with the host
+call. The status of an execution the host terminated is the host's input
+and holds no handle of the program, so neither the count of an object's
+handles (`handlesHeld`) nor the check that a word's handles stay within a
+member (`Machine.handlesConfined`) reads it as a holder.
 
 **So that the change leaves A's statements standing**, A states a frame
 lemma over a step's footprint and not per control: what a step changes of
@@ -1782,8 +1838,9 @@ calls and the members of a site can take references.
 
 For every `SiteCode`, [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean)
 proves `StartArgsAreValues` on the rows for every point and store. Only
-`siteMembers` in `SourceSites.lean` produces an overlap control, and it lists
-no cells. This proves `CellsAccumulate` and `CellsLawfulIn` for these codes.
+[`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap
+control. `siteRow_finishes` proves that its cell list is empty, which gives
+`CellsAccumulate` and `CellsLawfulIn` for these codes.
 It leaves `SitesFaithfulIn` to the correspondence between sites and views.
 The scripts in `proof/Fixtures/Concurrency.lean` also exercise sites with
 listed cells.
@@ -1914,18 +1971,22 @@ None assumes the conclusion of the induction.
    whose test for object cleanup reads the object record as well as
    the trace. Extending a suffix suffices for the premises already
    quantified over paths through the endpoint.
-3. **Birth (#1134, `MemberBirths`).** For a committed step on the path,
-   retain every old member pair. Each new taken pair has a fresh strand identity,
+3. **Birth (#1134, `MemberBirths`).** Each `stepAt` on the path retains
+   every old member pair. A host production adds none.
+   Each new taken pair has a fresh strand identity,
    an incomplete running strand and a `MemberPosition` with both
    machines of its isolated path equal to the committed successor.
    At a taken launch every new pair is taken. In particular this
    supplies the key's taken bit for each child of the new waiting
    starter. Entries added in order have no such strand obligation.
-4. **Other strands (#1135, `MemberOtherSteps`).** On a committed step by a different
-   strand, retain the lookup of every existing taken member and
+4. **Other steps (#1135, `MemberOtherSteps`).** In an unended prefix,
+   every step except the taken member's own must retain its lookup and
    carry each of its `MemberPosition` witnesses to the successor
    with the same birth and solo endpoint, including completed
-   positions. Use the source facts at both ends of the step. A waiting
+   positions. This includes host production. A taken member cannot
+   submit a waiting call, and `OutsidePreserves` accounts for writes
+   through another context's arguments at production [HOST-2, HOST-3].
+   Use the source facts at both ends of the step. A waiting
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
 5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
@@ -1987,7 +2048,8 @@ projection to `MemberPrefixesMatch` and the conditional endpoint.
 `memberFactsRestrict` appends the suffix from the earlier machine to
 the endpoint wherever a premise quantifies over paths. The same launch
 and committed step still witness each occurrence. This works even for
-an empty suffix or an ended machine.
+an empty suffix or an ended machine. For a host production the suffix
+extends the path after the same production step in `RowsStayLocalIn`.
 
 `CoveredIn` needs a separate argument. The endpoint must cover a member's
 earlier access unless it classifies that access as object cleanup. The trace
@@ -2003,6 +2065,9 @@ zero. Thus the earlier lookup identifies the same cleanup root. A program
 access at the earlier machine still needs cover at the endpoint, where
 all earlier member pairs remain present. Restricting the endpoint's
 exclusion of other members' roots to those pairs suffices.
+`Machine.markHost_append` preserves the earlier trace when production
+marks its new events. The host's termination appends at most the
+termination event. Neither step creates a cleanup event.
 
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
 reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)

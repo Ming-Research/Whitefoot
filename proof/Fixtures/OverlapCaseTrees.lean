@@ -6,7 +6,8 @@ import Fixtures.OverlapCase
 
 Part L12's statements that #918 (an overlap's results are the in-order ones)
 and #1031 (a taken member is never stuck) prove for every code each have a
-form in `ConcurrencyPremises.lean` and `ConcurrencyLemmas.lean` that decides
+form in `ConcurrencyPremises.lean` and `ConcurrencyLemmas.lean`, on the
+library's forms of the premises (`Whitefoot/PremiseForms.lean`), that decides
 it on any code. Each `#guard` here runs such a form on `overlapCaseCode`,
 the code of `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 with the site its judgment derives, and fails the build where the form is
@@ -23,7 +24,8 @@ own and no accumulated cell, so the forms of the statements about those
 decide nothing here; the first guards show it.
 `research/investigations/places-and-progress/OVERLAP-CASE.md` gives each
 statement of the two trees with whether the case reaches it and the form
-that decides it.
+that decides it; `Whitefoot/OverlapCasePremises.lean` proves the per-machine
+premises on the case, and `Fixtures/PremiseForms.lean` runs their forms.
 -/
 
 namespace OverlapCaseTrees
@@ -35,8 +37,9 @@ open Kernel Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounter
 view's place stands for. -/
 def sitesFor (c : SiteCode) : SitesOf SitePlace := { view := c.views, place := sitePlace? }
 
-/-- The case's sites. -/
-def caseSites : SitesOf SitePlace := sitesFor overlapCaseCode
+/-- The case's sites, those its premises are proved with
+(`Whitefoot/OverlapCasePremises.lean`). -/
+def caseSites : SitesOf SitePlace := overlapCaseSitesOf
 
 /-- Orders that name the case's one host effect, the end of the execution,
 under the choice `taken` at every site. -/
@@ -85,8 +88,8 @@ pairs of independent steps and of repeated reads to compare, and
 #guard exchangesHold overlapCaseCode overlapTaken 20
 #guard independentPairs overlapCaseCode overlapTaken.unordered 20 != 0
 #guard repeatPairs overlapCaseCode overlapTaken.unordered 20 != 0
-#guard readBackHolds overlapCaseCode {} 14
-#guard readBackHolds overlapCaseCode overlapTaken 14
+#guard readBackHolds overlapCaseCode {} overlapCaseWalkSteps
+#guard readBackHolds overlapCaseCode overlapTaken overlapCaseWalkSteps
 
 /-! ## The premises of the simulation statements
 
@@ -119,11 +122,10 @@ completed. -/
 #guard inOrderMatched overlapCaseCode (endsIn true)
 #guard inOrderMatched overlapCaseCode (endsIn false)
 
--- The control whose later call's argument reads what the earlier call
--- writes, with the site forced on it: the forms hold, since the two trees
--- compare one code under its two choices and both evaluate the arguments at
--- the site's row, while the result is not the source's (finding 1; #1231).
-#guard piecesHold (OverlapCaseProbe.forced operandReadSource).judges
+-- The later member now reads what its sibling writes. Every final
+-- races (checked independently in OverlapCase.lean), leaving no final
+-- that satisfies takenFaithfulB.
+#guard !piecesHold (OverlapCaseProbe.forced operandReadSource).judges
   (sitesFor (OverlapCaseProbe.forced operandReadSource)) (OverlapCaseProbe.forced operandReadSource)
   (endsIn true)
 -- The control whose calls write one binding, forced: its finals race, so

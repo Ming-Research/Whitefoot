@@ -6,6 +6,7 @@ import Whitefoot.OpProof.WindowFacts
 
 `rowCellsLawful_of_bounds` derives `LawfulCells` from the rows, using
 `SlotMapInjective` for ring offsets and `ExtentBounds` for segment ends.
+The shared list of segment lengths gives ordered extents directly.
 The other cells and the reader of segment lengths are arbitrary.
 -/
 
@@ -103,6 +104,7 @@ private theorem checkedExtent_setAt_slots (lengths : Owned → Option (List Nat)
     simp only [Owned.setAt] at edit
     split at edit <;> try contradiction
     split at edit <;> try contradiction
+    split at edit <;> try contradiction
     obtain ⟨ps', put, rfl⟩ := Option.map_eq_some_iff.mp edit
     have metadata_eq : segmentMetadata (.agg heap tag ps) = segmentMetadata (.agg heap tag ps') := by
       obtain ⟨q, hq, hq'⟩ := clear_after_set put
@@ -113,6 +115,51 @@ private theorem checkedExtent_setAt_slots (lengths : Owned → Option (List Nat)
         WinFacts.get?_set?_ne ps Layout.slots _ ps' Layout.cap put (by decide)]
     simp only [checkedExtent, metadata_eq, total]
   | _ => simp [Owned.setAt] at edit
+
+/-- Removing the first length shifts all later boundaries by the same
+amount, including the boundaries of empty segments. -/
+theorem extent_ordered :
+    ∀ (ns : List Nat) (i j a b a' b' : Nat), i < j →
+      extent ns i = some (a, b) → extent ns j = some (a', b') → b ≤ a'
+  | [], _, _, _, _, _, _, _, hi, _ => by cases hi
+  | _ :: _, _, 0, _, _, _, _, lt, _, _ => by omega
+  | n :: ns, i, j + 1, a, b, a', b', lt, hi, hj => by
+    rw [extent] at hj
+    obtain ⟨⟨c, d⟩, hj, eq⟩ := Option.map_eq_some_iff.mp hj
+    simp only [Prod.mk.injEq] at eq
+    cases i with
+    | zero =>
+      simp only [extent, Option.some.injEq, Prod.mk.injEq] at hi
+      omega
+    | succ i =>
+      rw [extent] at hi
+      obtain ⟨⟨u, v⟩, hi, eq'⟩ := Option.map_eq_some_iff.mp hi
+      simp only [Prod.mk.injEq] at eq'
+      have := extent_ordered ns i j u v c d (by omega) hi hj
+      omega
+
+/-- Both indices read the same metadata and the same element total. -/
+theorem checkedExtent_ordered (lengths : Owned → Option (List Nat)) :
+    OrderedExtents (checkedExtent lengths) := by
+  intro v i j a b a' b' lt hi hj
+  cases hs : lengths (segmentMetadata v) with
+  | none => simp [checkedExtent, hs] at hi
+  | some ns =>
+    cases ht : storedTotal v with
+    | none => simp [checkedExtent, hs, ht] at hi
+    | some n =>
+      by_cases eq : ns.sum = n
+      · simp [checkedExtent, hs, ht, eq] at hi hj
+        exact extent_ordered ns i j a b a' b' lt hi hj
+      · simp [checkedExtent, hs, ht, eq] at hi
+
+theorem rowCells_ordered (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (List Nat))
+    (rest : TypeCells Ty) (t : Ty) : OrderedExtents ((rowCells inv page lengths rest).segmentExtent t) :=
+  checkedExtent_ordered lengths
+
+theorem actualCells_ordered (inv : Inventory) (lengths : Owned → Option (List Nat)) (t : Ty) :
+    OrderedExtents ((actualCells inv lengths).segmentExtent t) :=
+  checkedExtent_ordered lengths
 
 end L3
 
@@ -139,7 +186,7 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     · assumption
     · exact absurd hp (Nat.lt_irrefl 0)
   · intro t hs
-    refine ⟨(rowOf_selectors inv t).2.2 hs, ?_, ?_⟩
+    refine ⟨(rowOf_selectors inv t).2.2 hs, ?_, ?_, rowCells_ordered inv page lengths rest t⟩
     · intro v i a b _ he
       exact bounds lengths v i a b he
     · intro v v' j path w edit i

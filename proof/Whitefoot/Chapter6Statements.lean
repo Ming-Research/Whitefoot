@@ -41,7 +41,7 @@ def LookupExtendsResolve : Prop :=
     | none => ∃ md ∈ u.domain.moduleDomains, Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path = some t
     | some name =>
       (∃ md ∈ u.domain.moduleDomains, Modules.resolveName sc.pr sc.p sc.m sc.f md name = some t) ∨
-        (name, c) ∈ sc.l3.prelExtra
+        (name, c) ∈ sc.l3.prelExtra ∧ t = .prelude name .typeName
 
 /-- TYPE-6's inventory conditions give part L13's premise: a module whose
 inventory passes conditions 1 to 5 declares each spelling once in each
@@ -125,13 +125,18 @@ def InstantiationPreservesWellFormed : Prop :=
 
 /-! ## FN-6 -/
 
+/-- MOD-10 and PROG-2 select every function named by a use in a unit
+declaration or by the type of a constant it reads. -/
+def AllCallTargetsSelected : Prop :=
+  ∀ pr l3 p, L3.CallTargetsSelected pr l3 p
+
 /-- Finiteness in the FN-6 domain. No restriction on expansion cost
 occurs in the reachability relation or in this statement. The module
 judgments supply the bound unit; an entry and a definition are found
 without it, and the selection of the modules a record names is MOD-10's. -/
 def InstancesFinite : Prop :=
   ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
-    (∃ u, Modules.boundUnit (p.typed pr l3) = .ok u) → L3.CallTargetsSelected pr l3 p →
+    (∃ u, Modules.boundUnit (p.typed pr l3) = .ok u) →
     L3.FiniteInstances pr l3 p ∧
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
       ∀ r, L3.Entry pr l3 p r → L3.Successors enc pr l3 p r
@@ -161,45 +166,51 @@ def WrittenUsesFinite : Prop :=
       L3.FiniteSet (L3.ConstantItem sc) ∧
       ∀ a, L3.SignatureItem sc a → ∃ s, L3.Use sc s a
 
-/-- FN-6: the terms the unit generates are finitely many, and those its
-nominals generate through their fields are even where a written name
-leaves the unit. -/
+/-- FN-6: the terms the unit generates and those its nominals generate
+through their fields are finitely many. -/
 def GeneratedFinite : Prop :=
   ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
     L3.FiniteSet (L3.FieldGenerated pr l3 p) ∧
-    (L3.CallTargetsSelected pr l3 p → L3.FiniteSet (L3.Generated pr l3 p))
+    L3.FiniteSet (L3.Generated pr l3 p)
 
 /-- Every instance an entry reaches is generated, and every call it makes
 is a dependency of the unit, a call through a function argument included. -/
 def CallsCovered : Prop :=
-  ∀ pr l3 p u, L3.Formed pr l3 p → Modules.boundUnit p = .ok u → L3.CallTargetsSelected pr l3 p →
+  ∀ pr l3 p u, L3.Formed pr l3 p → Modules.boundUnit p = .ok u →
     ∀ r, L3.Entry pr l3 p r →
       (∀ i, L3.Reachable pr l3 p r i → L3.Generated pr l3 p (.function i.fn i.args)) ∧
       ∀ i j s, L3.Reachable pr l3 p r i → L3.Requests pr l3 p i j s →
         ∀ sc, L3.Defined pr l3 p j.fn sc →
           ∃ e, L3.DependencyOf pr l3 p e ∧ e.src = i.fn ∧ e.dst = j.fn ∧ e.site = s
 
-/-- A concrete type's owned parts are finitely many once the terms the
+/-- An applied type's owned parts are finitely many once the terms the
 nominals generate through their fields are. -/
 def PartTypesFromFields : Prop :=
   ∀ pr l3 p, L3.Formed pr l3 p → L3.FiniteSet (L3.FieldGenerated pr l3 p) →
-    ∀ t, L3.Concrete (Inventory.ofProgram pr l3 p) t →
+    ∀ t, L3.Applied (Inventory.ofProgram pr l3 p) t →
       L3.FiniteSet (OwnedPart (Inventory.ofProgram pr l3 p) t)
 
 /-- The same schedule gives MOD-9 independence and covers every reachable
 instance, including rejected instances. With no entries L13 checks only
-the unit's own modules and asks for no closure. -/
+the unit's own modules and asks for no closure. Once the module stage
+passes, completed walks give coverage at every fuel. With L3's rows,
+some fuel ends them all. An accepting check read only walks that ended.
+This last implication needs no evidence that the input records came from syntax. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
-    (∀ pr l3 p, L3.EntryChecksIndependent visit pr l3 p) ∧
+    (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
-      (∀ u, L3.ModulesPass pr l3 sel p u → L3.EntryCoverage visit pr l3 supplied p u) ∧
-      (Modules.SelectsByContent sel →
-        Modules.check pr sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
+      (∀ u, L3.ModulesPass pr l3 sel p u →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
+          ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
+            Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
+        ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
+      (∀ fuel, Modules.SelectsByContent sel →
+        Modules.check pr fuel sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
           supplied (p.typed pr l3) = .accept →
         ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-          (∃ u, L3.ModulesPass pr l3 sel p u) ∧
-          Modules.closureEnds pr (p.typed pr l3) (Modules.entryFunction p.ownRoot e) = true)
+          (∃ u, L3.RawModulesPass pr l3 sel p u) ∧
+          Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true)
 
 /-! ## CONST-1 -/
 

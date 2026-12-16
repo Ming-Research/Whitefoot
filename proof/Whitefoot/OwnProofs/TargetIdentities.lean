@@ -161,7 +161,11 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne => exact (ha.write _ _).bind _
+  | joinOne | handle => exact (ha.write _ _).bind _
+  | atomicBegin x _ _ =>
+    show IdsBelow n (a.bindRef x [.path ⟨.state x, []⟩])
+    exact ha.bindRef x (by simp [Below])
+  | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
     simp only [evStep]
@@ -427,15 +431,17 @@ checks at each step from the old map's selection. -/
 
 theorem formation_congr (sel : Sel) (s : StepR Ty) (h : ∀ i ∈ s.syms, val' i = val i) :
     formationStep tc val' store sel s = formationStep tc val store sel s := by
-  have he := selStep_congr (tc := tc) (st := store) sel s h
-  cases s with
-  | index t i =>
-    have hi := h i (by simp [StepR.syms])
-    cases sel <;> simp only [formationStep, hi, he]
-  | range t lo hi =>
-    have hh := h hi (by simp [StepR.syms])
-    cases sel <;> simp only [formationStep, hh, he]
-  | _ => cases sel <;> exact he
+  have hb : sel.stepBound val' store s = sel.stepBound val store s := by
+    cases s with
+    | index t i | segment t i =>
+      exact congrArg (fun k : Nat => (sel.len? store).any fun n => decide (k < n))
+        (h i (by simp [StepR.syms]))
+    | range t lo hi =>
+      exact congrArg (fun k : Nat => (sel.len? store).any fun n => decide (k ≤ n))
+        (h hi (by simp [StepR.syms]))
+    | _ => rfl
+  unfold formationStep
+  rw [hb, stepShaped_congr sel s h, selStep_congr sel s h]
 
 theorem stepsFrom_congr (sel : Sel) (ss : List (StepR Ty))
     (h : ∀ i ∈ ss.flatMap StepR.syms, val' i = val i) :
@@ -494,6 +500,7 @@ theorem OwnAt.rebound {name : String} {rb : List String} {l : Loc Ty}
 
 theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List Place}
     (hr : store.root? (.binding act name) = some held) (ht : held.targets = some ts)
+    (hwf : rangesWellFormed store = true)
     (own : OwnAt k rb name l) (h : ReadsAway k tc val store G held l) :
     l.readsBelow tc val store (renew k store act G) held = true := by
   cases l with
@@ -502,8 +509,11 @@ theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List
     by_cases he : t.1 = k
     · obtain ⟨hn, hs⟩ := own.2.1 he
       subst suf
+      have ok := List.all_eq_true.mp hwf _ (ov_root?_mem hr)
       cases held <;>
-        simp [Loc.readsBelow, renew, he, hn, hr, Held.sel?, stepsFrom, Held.selects, Held.targets] at ht ⊢
+        simp [Loc.readsBelow, renew, he, hn, hr, Held.sel?, Sel.wellFormed, stepsFrom,
+          Held.selects, Held.targets] at ht ⊢
+      exact ok
     · simpa only [Loc.readsBelow, renew, if_neg he] using h he
 
 end TargetIdentities
@@ -526,6 +536,9 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     (hs : targetsShared tc val store act G o = true) :
     targetsShared tc val' store act (renew k store act G) a = true := by
   have ha := tr.agrees hg hc hf
+  have hwf : rangesWellFormed store = true := by
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
+    exact hf.1.2.2.2
   unfold targetsShared at hs ⊢
   apply List.all_eq_true.mpr
   intro x hx
@@ -538,7 +551,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     by_cases hm : x.name ∈ rb
     · obtain ⟨u, hu, hh⟩ := List.any_eq_true.mp selected
       have own := hi x hx u hu
-      exact ⟨u, hu, Bool.and_eq_true_iff.mpr ⟨hh, reads_renewed he hts own (own.rebound hm)⟩⟩
+      exact ⟨u, hu, Bool.and_eq_true_iff.mpr ⟨hh, reads_renewed he hts hwf own (own.rebound hm)⟩⟩
     · obtain ⟨y', hy', hn, hvy, ht⟩ := tr.refs x hx hv
       have mem : y' ∈ o.holders.map (Holder.atHeader k rb) := hy'
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
@@ -565,7 +578,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       have eq : locHolds tc val' store act u ts held.base = locHolds tc val store act u ts held.base :=
         locHolds_congr u ts held.base (fun i h => hval i (Loc.mem_syms_of_known h))
       exact ⟨u, hu, Bool.and_eq_true_iff.mpr
-        ⟨eq.trans hh', reads_renewed he hts (hi x hx u hu) (hb'.carried hval)⟩⟩
+        ⟨eq.trans hh', reads_renewed he hts hwf (hi x hx u hu) (hb'.carried hval)⟩⟩
 
 end Joins
 

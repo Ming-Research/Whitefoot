@@ -161,7 +161,7 @@ theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id
   | z :: zs, y, nd, hy => by
     rw [List.map_cons, List.nodup_cons] at nd
     rcases List.mem_cons.mp hy with rfl | hm
-    · simp [List.find?_cons]
+    · simp
     · have ne : (z.id == y.id) = false := by
         cases h : (z.id == y.id) with
         | false => rfl
@@ -236,8 +236,8 @@ theorem Kept.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand
 theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid hp hfr hsteps
-    have r := (frameWalk c env s).pending h.rel hs ok hid hp hfr hsteps
+    intro a n x st p es h hs ok hid hp hfr hsteps hm
+    have r := (frameWalk c env s).pending h.rel hs ok hid hp hfr hsteps hm
     cases p with
     | release q w =>
       cases hr : Kernel.release w a st.id q with
@@ -255,14 +255,21 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         simp only [pendingStep, hr] at ok
         cases ok
         exact (h.keep (h.rel.life hr) (endOfLife_strands hr)).set r hs hid (.of_frames hsteps hfr)
+    | drop act =>
+      simp only [pendingStep] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        exact (h.keep ((h.rel.emit _ _).drop act) (Machine.emit_strands _ _ _)).set r hs hid
+          (.of_frames hsteps hfr)
   row := fun h ok => h.keep ((frameWalk c env s).row h.rel ok)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h hs hid _ fr _ adv => h.set (h.rel.set hs hid fr) hs hid adv
+  set := fun h hs hid _ fr _ adv _ => h.set (h.rel.set hs hid fr) hs hid adv
   emit := fun h q => h.keep ((frameWalk c env s).emit h.rel q) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
   drop := fun h => h.keep ((frameWalk c env s).drop h.rel) rfl
   write := fun h ok => h.keep ((frameWalk c env s).write h.rel ok) (lifecycleWrite_strands ok)
-  counts := fun h ho ha hs => h.keep ((frameWalk c env s).counts h.rel ho ha hs) rfl
+  counts := fun h ho ha hs hc => h.keep ((frameWalk c env s).counts h.rel ho ha hs hc) rfl
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)
     (by rw [setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -276,18 +283,59 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
-  create := fun h ok => h.keep ((frameWalk c env s).create h.rel ok) (create_strands ok)
+  create := fun h ho ok source => h.keep ((frameWalk c env s).create h.rel ho ok source)
+    (by rw [setCounts_strands, create_strands ok])
   share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
-  close := fun h ok hs hid hp fr adv =>
-    (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv)
+  close := fun h ok hs hid hp fr adv hm =>
+    (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm)
       hs hid adv
   begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
-  complete := fun h ok hs hid hp fr adv =>
+  complete := fun h ok hs hid hp fr adv hm =>
     (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
-      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv) hs hid adv
+      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm) hs hid adv
   reduce := fun h ok => h.keep ((frameWalk c env s).reduce h.rel ok) (reduceCells_strands _ ok)
   results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
+
+/-! ## The host's steps -/
+
+/-- A step of the host, a production or a termination, keeps the strands'
+ids: a production sets the record of the strand whose call it concerns. -/
+theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (hsrc : ∀ t, src ≠ .strand t) (step : stepAt c env m src = some m') :
+    m'.strands.map (·.id) = m.strands.map (·.id) := by
+  cases src with
+  | strand t => exact absurd rfl (hsrc t)
+  | host t =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold produceStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    dsimp only at step
+    split at step <;> try contradiction
+    rename_i b made
+    unfold produce at made
+    generalize hpairs : writePairs _ _ _ _ = result at made
+    cases result with
+    | error => contradiction
+    | ok u =>
+      change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
+      cases made
+      cases step
+      show ((u.markHost m.trace.size).setStrand _).strands.map (·.id) = _
+      rw [setStrand_ids]
+      show u.strands.map (·.id) = _
+      rw [writePairs_strands hpairs, Machine.emit_strands]
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    rfl
 
 end OwnStep
 
@@ -298,9 +346,16 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
     ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
-    (fun m m' s _ h step => by
-      have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
-      exact ⟨k.rel.now, k.ids⟩)
+    (fun m m' src _ h step => by
+      cases src with
+      | strand s =>
+        simp only [stepAt] at step
+        have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+        exact ⟨k.rel.now, k.ids⟩
+      | host s =>
+        exact ⟨(stepAt_rel h.1 step).now, by rw [host_ids (fun _ e => by cases e) step]; exact h.2⟩
+      | terminate =>
+        exact ⟨(stepAt_rel h.1 step).now, by rw [host_ids (fun _ e => by cases e) step]; exact h.2⟩)
     reach
   exact key.2
 
