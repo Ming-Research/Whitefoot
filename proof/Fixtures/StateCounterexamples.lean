@@ -5190,7 +5190,7 @@ open ConsecutiveVisits
 def seed := ReboundSummary.entering
 def h := ReplacedBacking.loopInfo
 def hdr := header cx never seed h
-def before := { atHead 0 with history := [rootOf "r"] }
+def before : ArrivalAt cx := { atHead 0 with history := [rootOf "r"] }
 def body : List (Act cx) :=
   [.form "second" "xs" [.index "j"] (T.ref u64) none, rebind,
    .lit "short" (arrV [3]) (T.arr u64), .write "xs" [] (.value "short") "shortened"]
@@ -5213,6 +5213,20 @@ def again := h.atArrival seed fresh expired (ReboundSummary.offsetAt h 0)
 #guard !summaryHolds seed h expired { stale with history := [rootOf "r"] }
 #guard summaryHolds seed h again fresh && covers hdr fresh again &&
   referenceValid hdr fresh again "H r summary" && SameAddress.chosen hdr "H r" again == ["xs"]
+
+-- The old slot may still be addressable. No observation or update
+-- follows from that coincidence after validity ends.
+def dead : ArrivalAt cx := { before with history := [] }
+def retained := h.atArrival seed dead first (ReboundSummary.offsetAt h 0)
+#guard summaryHolds seed h retained dead && covers hdr dead retained
+#guard
+  let (st, m) := hdr.valuesFor ["r"]
+  let w := retained.supply (m.batch cx (pointFrame cx hdr retained dead))
+  ((m.deref "r").bind (contentIn (evalAll cx w st))).isNone
+#guard
+  let st := hdr.perform update
+  sameHeld ((st.rootVer "xs").bind (contentIn (evalAll cx retained st)))
+    (some (.owned EqualExtents.xs))
 
 end ExpiredHolder
 
