@@ -34,7 +34,7 @@ other.
 | A | 506 | `Store.lean`, `Common.lean`, `Interface.lean` | the shared lemmas, `allAgree_of_reached` and `framesAgree_of_obligations` | none |
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
-| D | 817 and eleven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
+| D | [Block D's parts](#block-ds-parts), starting with 817 | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
@@ -69,15 +69,17 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 
 ### Block D's parts
 
-Block D is about four thousand lines of Lean by item 817's count of its
-lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
-every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). The proof plan has twenty
+Item 817 estimated about four thousand lines of Lean from its count of
+lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
+against every conjunct of the invariant. The three statements were false as
+written at six places ("Block D's instances" below). The proof plan has twenty-four
 parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
 follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
-follows 5c3. Parts 5c4b, 5c4c and 5c4d proceed together after 5c4a.
-Part 5c4e joins the three. Part 5c5 follows once parts 5c2 and 5c4e,
+follows 5c3. Parts 5c4b, 5c4c1 and 5c4d proceed together after 5c4a.
+Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
+their proofs with 5c4c1. Part 5c4e uses 5c4b, 5c4c5 and 5c4d.
+Part 5c5 follows once parts 5c2 and 5c4e,
 the items of block E's scope exit and block F's calls and waiting frames,
 and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
 `OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
@@ -106,8 +108,11 @@ architect split the row proof, part 5c4, in five for the owner (item 1236's
 question `split`, option 1). The examples in "What a row has to carry"
 below affect both the input to the comparison and the induction over a
 row. Publishing the corrected definitions and statements first lets the
-three local proofs proceed independently. A part uses a merged part's
-lemmas and takes a parallel part's statement as a premise.
+three local proofs proceed independently. The architect split the prefix
+proof, part 5c4c, in five for the owner (item 1336's question `split`,
+option 1). The two corrections and the access positions in "Which records
+fix a prefix?" reach all three proofs before they start. A part uses a
+merged part's lemmas and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
@@ -124,9 +129,13 @@ lemmas and takes a parallel part's statement as a premise.
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
-| 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | part 2's prefix and matching lemmas |
+| 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
+| 5c4c2, source records | `OwnProofs/RowPrefixBindings.lean` | `RowPrefixBindings` gives source record positions, lookup agreement and formations | 5c4c1 |
+| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1 and the source record facts of 5c4c2 |
+| 5c4c4, window and covering selections | `OwnProofs/RowPrefixWindows.lean` | `RowPrefixWindows` gives `endTake` at each pop and `RowComparisons` before every access and at the finish | 5c4c1 |
+| 5c4c5, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` at its original type | 5c4c1 through 5c4c4, all merged |
 | 5c4d, one edit | `OwnProofs/RowEdit.lean` | `RowBindingShares` extends one witness and `RowEditShares` retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
-| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b to 5c4d |
+| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -2868,11 +2877,31 @@ same two longest modules. The comparable overrun predates both changes
 to realization. Keep the build cost visible at integration. No budget
 changed.
 
-**Proof dependencies still to discharge.** At `3b5f5c5aa`, #1335's
-comparison proof is merged. `RowPrefixCorrespondence` is still open.
-The following are proposed intermediate results, with the existing
-proofs they can use. The carry from one machine instruction to the
-next must use only entry agreement, the row and its realization.
+**Proof dependencies.** At `ea74cefff`, the theorem table lists
+`RowComparisonSound` and `SharedTargetsApart` as proved and
+`RowPrefixCorrespondence` as open. The proposed interfaces share the
+original `RowContext`. The numbered proof steps still need checking in Lean.
+
+* **5c4c1** covers step 1. It supplies the first conjunct of
+  `RowPrefixCorrespondence`, the counts, state, snapshot, append and
+  last-event clauses of `prefixFacts`, and the decomposition and first
+  four clauses of `factsAt`. The latter clauses hold for every matching
+  decomposition. It also projects the two checks of `eventSelectionsMatch`
+  at their own positions for 5c4c3 and 5c4c4.
+* **5c4c2** covers steps 2 and 3. Lookup at event boundaries alone
+  would not tell 5c4c3 which formation supplied a range written inside
+  the event. Give the position of the source write and its record in
+  `RowAccess.added`. For a batch of `b` source bindings ending at access
+  count `stop`, binder `i < b` uses access `stop - b + i` and the common
+  incoming snapshot. Distinguish temporaries and atomic bindings. Give
+  5c4c3 just this record fact as a premise from a parallel proof.
+* **5c4c3** covers steps 4 and 5, the next two clauses of `factsAt`.
+  **5c4c4** covers steps 6 and 7, the pop clause of `prefixFacts`,
+  the last clause of `factsAt` and the comparison at the finish.
+* **5c4c5** applies the binding proof to the reference proof and combines
+  all four results. Keeping the position lemmas in their own module lets
+  each of the three parallel modules import them without importing the
+  module that will combine their proofs.
 
 1. Split `nodeAccessesFrom` at an arbitrary prefix with arbitrary
    initial ordinal and state. Fold `captureEvent` in parallel to obtain
@@ -2880,12 +2909,24 @@ next must use only entry agreement, the row and its realization.
    to a singleton tail for `stateBeforeLast`. In `OwnProofs/RowSteps.lean`,
    `execRow_induction`, `RowAdvance.one_access` and
    `RowPrefix.storeBefore` give a route to every machine cut up to the
-   length from `accessesMatch`. Keep the continuation and the complete
-   records of each instruction. Two event boundaries may be the same
-   machine cut. From `RowAccess.matched` obtain one decomposition, then
+   length from `accessesMatch`. For a prefix of access count `n`, carry
+   a continuing cut for every count through `n` and a `RowAccess` at
+   every count strictly below `n`. Start with the empty path and
+   `d.result`. A step supplies the access at `n` and the cut at `n + 1`
+   with its continuation. Append all of `added`, including any binding.
+   Two event boundaries may be the same machine cut. From
+   `RowAccess.matched` obtain one decomposition, then
    identify the static access in *any* decomposition by indexing the
    whole list at the prior access count. Project `accessHeld` for the
-   actual operand. Keep all candidate locations.
+   actual operand. Keep all candidate locations. For a specified take
+   or preparation in the list, membership enables the guarded check in
+   `stepLeaves`. Peel the preceding events with the same three fold
+   equations, including the case where the specified event is last.
+   The final argument writes form a suffix of length `args.length`, so
+   subtracting that length from the stop count gives the cut after
+   operand evaluation. For a pop the two addresses are at offsets 0 and
+   5 after `resolveAccesses`. These projections give the stores and
+   address equality. Steps 5 and 6 supply their semantic consequences.
 2. Prove where each source record occurs. `matchRefRecords` alone gives
    order, with no access numbers. Label the source writes in
    `evAccesses` by the names in `Ev.boundRefs`. Use `RowEvent.ofWrite`
