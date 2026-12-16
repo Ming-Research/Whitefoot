@@ -1269,17 +1269,51 @@ private def payloadWitness (L : Lowered) : Option (Bool × Bool × Bool × Bool)
   return (locHolds cells Sym.own store f.act l ts held.base, (resolve a p).contains l,
     l.readsBelow cells Sym.own store g held, targetsShared cells Sym.own store f.act g out)
 
-#eval expectEq "payload bindings through a cover, program premises and execution"
+private def selectionChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (c, _, node) ← nodeAt? cells L.prog L.pr 0 4
+  let [e] := node.evs | none
+  return (evTyped cells L.prog 0 c.body e, e.places.all (stepsTyped cells c.body),
+    e.places.all (layoutTyped cells c.body))
+
+#eval expectEq "selection names, slot paths and operand layouts"
+  ([false, true].map fun same => selectionChecks (payloadNames same))
+  [some (true, true, true), some (false, true, true)]
+#eval expectEq "payload bindings through a cover, program premises and raw execution"
   ([false, true].map fun same =>
     let L := payloadNames same
-    (premisesHold L, runVerdict L, findingsOf L))
-  (List.replicate 2 (true, ([], [], none, some 0), []))
+    (missesOnly L (if same then ["callsTyped"] else []), runVerdict L, findingsOf L))
+  [(true, ([], [], none, some 0), []), (true, ([], ["callsTyped"], none, some 0), [])]
 #eval expectEq "payload bindings through a cover, anchor, source, suffix and sharing"
   ([false, true].map fun same => payloadWitness (payloadNames same))
   [some (true, true, true, true), some (true, false, false, false)]
 #eval expectEq "payload bindings through a cover, rows losing sharing"
   ([false, true].map fun same => findingsOfKind (targetFindings (payloadNames same)) "RowKeepsSharing")
   [[], ["function 0 node 4"]]
+
+-- The second formation reads the reference written by the first.
+-- There is no r on entry, and the final binding names y instead.
+private def successiveBindings : Option (List Bool) := do
+  let b ← OwnTesting.bindTwice.prog[0]?
+  let binds := nd [.formRef "r" (B "x"), .formRef "r" (via "r"), .formRef "r" (B "y")] [2]
+  let L : Lowered := { prog := [{ b with nodes := b.nodes.set 1 binds }] }
+  let (m, f, .ok _ events _) ← stepAt L (0, 1) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
+  let before := rowStoreBefore L m st f
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  guard ((m.store.root? (.binding f.act "r")).isNone && premisesHold L && firstUnrealized L == none)
+  ["x", "x", "y"].zipIdx.mapM fun (name, i) => do
+    let e ← node.evs[i]?
+    let pre := capturesThrough c Sym.own f.act before a (node.evs.take i)
+    let x ← xs[pre.accesses]?
+    let p ← e.formedPlace c "r"
+    let held := Held.ref (Place.binding f.act name)
+    let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
+    return held.selects sel &&
+      (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
+
+#eval expectEq "successive bindings resolve through the earlier records"
+  successiveBindings (some [true, true, true])
 
 /-! ## A primitive write under a variant [REF-1, REF-2]
 
@@ -1343,7 +1377,7 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
   ([false, true].map fun other =>
     let L := payloadWrite other
     (premisesHold L, agreesIn L (0, 4) (fun _ s => s), runVerdict L))
-  (List.replicate 2 (true, true, ([], [], none, some 0)))
+  [(true, true, ([], [], none, some 0)), (true, true, ([], [], some "function 0 node 4", some 0))]
 #eval expectEq "primitive write, holder retained, access kept, location and sharing before replacement"
   ([false, true].map fun other => payloadEdit (payloadWrite other))
   [some (true, true, true, true), some (true, false, false, false)]
@@ -1368,6 +1402,28 @@ private def editType (L : Lowered) : Option (Bool × Bool) := do
 #eval expectEq "declared primitive and type at the physical destination before the write"
   ([false, true].map fun other => editType (payloadWrite other))
   [some (true, true), some (true, false)]
+
+-- Both variants of E have a u64 at offset zero. Access through p after
+-- changing the tag in this very row, then restore the entry value.
+private def sameTypeWrite (tag : Nat) : Lowered :=
+  let value := fun v => Owned.agg false v (Parts.ofList [some (u 1), some (u 2)])
+  { prog := [{
+      locals := [("e", "E", .own), ("p", "E", .ref)],
+      nodes := [
+        nd [.init "e" (.leaf (lit (value 0)))] [1],
+        nd [.formRef "p" (B "e")] [2],
+        nd [.assign (B "e") (.leaf (lit (value 1))),
+            .assign (via "p" [.payload tag 0]) (.leaf (lit (u 7))),
+            .assign (B "e") (.leaf (lit (value 0))), .scopeExit []] [3],
+        nd [.scopeExit [["e", "p"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "same field type through a reference, variant after the earlier assignment"
+  ([1, 0].map fun tag => runVerdict (sameTypeWrite tag))
+  [([], [], none, some 0), ([], [], some "function 0 node 2", some 0)]
+#eval expectEq "selecting a payload needs the scrutinee's current variant"
+  ([eitherWindow, eitherWord].map fun v => firstUnrealized (armThenRead v))
+  [none, some "function 0 node 2: what it leaves"]
 
 /-! ## A joined location that reads a field as a length
 
@@ -1448,7 +1504,26 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
 #eval expectEq "record field write, map at the window or at the record"
   ([true, false].map recordEdit)
   [some [true, true, true, true, false, true, true, false, true, true],
-   some [true, true, true, false, true, false, true, false, false, false]]
+   some [true, false, true, false, true, false, true, false, false, false]]
+
+-- The entry range can be a page or an array slice. Even when the
+-- re-slice is empty, its base must supply the declared element type.
+private def capturedRange (t : T) (hi : Nat) : Bool × Bool :=
+  let q := Place.binding ([], 0) "base"
+  let act : ActId := ([], 1)
+  let es := (List.range 2).map fun k => q.below [Layout.slots, k]
+  let s : Store := { roots := [(q.root, .owned (full [u 1, u 2])),
+    (.binding act (entryName "p"), .range q es), (.binding act "r", .range q (es.take hi))] }
+  let a : AState T := { holders := [{ name := "r", targets :=
+    [.path ⟨.refParam "p", [.range "Range<u64>" 0 hi]⟩] }] }
+  let rootTy := fun r => if r == q.root then some t else none
+  (bindingTyped recordCells s rootTy act "Range<u64>" "r",
+    targetsShared recordCells Sym.own s act (fun _ => none) a)
+
+#eval expectEq "range element positions and sharing, including an empty re-slice"
+  ([("Array<u64>", 1), ("Paged<u64>", 1), ("Paged<u64>", 0), ("Array<u8>", 0), ("Record", 0)].map
+    fun (t, hi) => capturedRange t hi)
+  [(true, true), (true, true), (true, true), (true, false), (true, false)]
 
 /-! ## Premises beyond a single run
 
@@ -1480,7 +1555,8 @@ private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
 
 #eval expectEq "payload binding and write, program, answers, constants, captures and walk"
   ([payloadNames false, payloadNames true, payloadWrite false, payloadWrite true].map (rowWalk cells))
-  (List.replicate 4 (List.replicate 5 true))
+  [List.replicate 5 true, [false, true, true, true, true],
+   List.replicate 5 true, [true, true, true, true, false]]
 #eval expectEq "payload binding, entry agreement at the selection"
   ([false, true].map fun same => agreesIn (payloadNames same) (0, 4) (fun _ s => s)) [true, true]
 #eval expectEq "record field write, program, answers, constants, captures and walk"
@@ -1540,11 +1616,12 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
   ([false, true].map fun wrong =>
     let L := middlePair wrong
     (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
-  (List.replicate 2 (true, true, ([], [], none, some 0), List.replicate 5 true))
+  [(true, true, ([], [], none, some 0), List.replicate 5 true),
+   (true, true, ([], [], some "function 0 node 0: what it leaves", some 0), [true, true, true, true, false])]
 #eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
   ([false, true].map fun wrong => pairFormation (middlePair wrong))
   [some [true, true, true, true, true, true, true],
-   some [true, true, true, false, false, true, true]]
+   some [true, true, false, false, false, true, true]]
 
 /-! ## Replay requires resolved steps
 
