@@ -109,7 +109,8 @@ private theorem step (r : Modules.Row) {a b : Paths × Paths}
       exact List.mem_append.mpr ((List.mem_append.mp hx).imp_right fun hx => h.1 hx)
     · intro x hx
       exact List.mem_cons.mpr ((List.mem_cons.mp hx).imp_right fun hx => h.2 hx)
-  · simp only [Modules.selectRow, ha, ↓reduceIte]
+  · unfold Modules.selectRow
+    rw [ite_eq_right ha]
     split
     · constructor
       · intro x hx
@@ -332,8 +333,8 @@ private theorem filteredUses {α : Type} (us : List Modules.Use) (site : Modules
   | nil => rfl
   | cons u us ih =>
     cases h : u.kind.path? with
-    | none => simp [List.filter_cons, List.filterMap_cons, h, skip u h, ih]
-    | some a => simp [List.filter_cons, List.filterMap_cons, h, ih]
+    | none => simp [h, skip u h, ih]
+    | some a => simp [List.filterMap_cons, h, ih]
 
 private theorem declSites (d : DeclView) (uses : List (Modules.Path × Modules.Site)) :
     d.untyped.pathSites uses ⊆ d.pathSites uses := by
@@ -389,7 +390,7 @@ theorem mod10 (clean : Modules.mod10StdPrefix q m = []) : Modules.mod10StdPrefix
   split
   · rfl
   rename_i lib
-  rw [if_neg lib] at clean
+  rw [ite_eq_right lib] at clean
   simp only [records, view, List.flatMap_eq_nil_iff, List.map_eq_nil_iff, dedupEmpty,
     List.filter_eq_nil_iff] at clean ⊢
   intro f hf a ha
