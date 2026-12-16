@@ -858,12 +858,14 @@ theorem ov_baseTy_of_isSlot {Ty : Type} [DecidableEq Ty]
 
 /-! ### What one step selects -/
 
+omit [DecidableEq Ty] in
 theorem ov_sel_key (q : Place) (i : Sym) :
     selStep tc val st (.one q) (.key i) = none ∨
       selStep tc val st (.one q) (.key i) = some (.one (q.below [Layout.slots, val i])) := by
   simp only [selStep]
   split <;> simp
 
+omit [DecidableEq Ty] in
 theorem ov_sel_keys (q : Place) (i : Sym) :
     selStep tc val st (.one q) (.keys i) = none ∨
       ∃ es, selStep tc val st (.one q) (.keys i) = some (.elems q es) ∧ SlotsOf q es ∧ es.Nodup := by
