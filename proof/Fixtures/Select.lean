@@ -25,7 +25,7 @@ open Kernel.Modules
 
 /-- A probe supplying only a function check has no nominal tasks. -/
 def perFunction (checkOne : Program → Inst → List Rejection) : InstanceChecks Empty where
-  schedule _ _ := #[]
+  schedule _ _ _ := (#[], true)
   inspect p _ _ i task :=
     match task with
     | none => checkOne p i
@@ -94,8 +94,10 @@ the heap. -/
 def selectParams : Params :=
   { prel := [],
     ownStorageOnHeap := fun t => t.head? == some (.head "Box" 1),
-    partStep := fun _ => [],
-    fuel := 16 }
+    partStep := fun _ => [] }
+
+/-- The fuel of the guards' compositions. -/
+def selectFuel : Nat := 16
 
 /-! ## The precedence guard: one node, the rule the document defines first -/
 
@@ -183,8 +185,8 @@ def someEntry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, sit
 -- only in the module forms stage. Each stage is complete over the unit before
 -- the next begins [DIAG-4], so the second module's module forms rejection is
 -- reported.
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
+#guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (perFunction (fun _ _ => []))
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
 
 def semanticInSecond : ModuleJudgment :=
   { stage := .semantic, judge := fun _ m =>
@@ -194,9 +196,9 @@ def semanticInSecond : ModuleJudgment :=
 -- the choice would take first. After the frontend stages, composition judges
 -- the verdicts in the bound unit's module order [MOD-8], so the first
 -- module's rejection is reported, in either order of the judgments.
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
-#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (perFunction (fun _ _ => []))
-  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
+#guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (perFunction (fun _ _ => []))
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
+#guard composes selectParams selectFuel (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (perFunction (fun _ _ => []))
+  (fun _ => true) formsProgram twoModules someEntry == .reject (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
 
 end Kernel.Modules.Fixtures
