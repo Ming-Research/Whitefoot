@@ -107,4 +107,13 @@ def objectOp (name : String) (walk : Owned → List ObjId) : Option ObjectOp := 
   | "decision_cell_share" => return .share
   | _ => none
 
+/-- Resolving an object constructor preserves the caller's release walk. -/
+theorem objectOp_create {name : String} {walk w : Owned → List ObjId} {k : ObjKind}
+    (h : objectOp name walk = some (.create k w)) : w = walk := by
+  cases hf : function? name with
+  | none => simp [objectOp, hf] at h
+  | some f =>
+    simp [objectOp, hf] at h
+    split at h <;> cases h <;> rfl
+
 end Kernel.Prelude
