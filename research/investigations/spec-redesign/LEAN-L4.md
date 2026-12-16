@@ -4680,13 +4680,19 @@ also asks for the argument's concrete target covering the write.
 activations across a step.
 
 In `OwnershipTesting.lean`, `consumingField` consumes through `p` and
-writes only `q.0`. The caller proves `p` apart from `q`. For different
+writes only `q.0`. The oracle answers that `p` is apart from `q`. For different
 reference roots, `judge` asks about the complete paths and `ProvesHolds`
 only constrains positive answers. The [proof run at
 `67a9abf84`](https://github.com/Ming-Research/Whitefoot/actions/runs/49010850643/job/150749480515)
 failed when the selection proof asked for `p` apart from `q.0`.
 `consumingSelections` checks both static comparisons and the concrete
-write at the actual call.
+write at the actual call. With #1236's `apartGround`, the
+[proof job on `533585e9a`](https://github.com/Ming-Research/Whitefoot/actions/runs/49706106278/job/153115044195)
+failed the old clean-run expectation. The enclosing row covers only
+`q.0`, so its caller did not compare all of `q` with `p`. The original
+input must report exactly that missing ground at both running nodes.
+`consumingFieldWithRead` adds a read of `q` on return and the corresponding
+entry. Both inputs must give the same three comparisons at the update.
 
 For #1146, `WaitingStackOrder` states the fact at each cut of a reached stack into a prefix,
 a frame and its older callers. Each older activation differs from the
