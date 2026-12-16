@@ -170,7 +170,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
+    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
@@ -430,7 +430,7 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
             -- a type binder for each type parameter and a const binder for each const one
             let kinds := (i.header.generics.zip g.binders).any fun (h, b) => (h.kind == "") != Modules.isTypeId b
             if g.binders.length != n || g.binders.any concreteArg || kinds then
-              [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
+              [(Modules.Stage.semantic, condRej "FN-3" 2 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
             else []
           | none => []
       | none => []
