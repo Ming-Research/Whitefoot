@@ -1724,7 +1724,7 @@ theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Own
     intro i w w' x h
     cases w
     case agg hp tg ps =>
-      simp only [Owned.setAt] at h
+      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
       split at h
       next child hchild =>
         split at h
@@ -1857,7 +1857,7 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
       obtain ⟨ys, hy, rfl⟩ := WinFacts.map_some h
       exact ⟨rfl, parts_set_length i ps ys x hy⟩
     | cons k ks =>
-      simp only [Owned.setAt] at h
+      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
       split at h
       next child hchild =>
         split at h
