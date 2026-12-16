@@ -349,7 +349,7 @@ def const4Fault (sc : NameScope) (pt : Point) (site : Site) (p : Option Ty) (c :
 
 namespace L3
 
-private def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+def localConstQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
   (sc.d.constSlots sc).filterMap fun slot =>
     let c := slot.value
     let site := slot.sites.instanceSite.getD slot.sites.argument
