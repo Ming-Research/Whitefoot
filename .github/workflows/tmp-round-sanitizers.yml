@@ -1,0 +1,214 @@
+name: W1073 wide candidate sanitizers
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+# As in io-hosts.yml: pushes to one branch share a group, and the opening or
+# reopening of a pull request, the event of marking one ready, and a manual run
+# each have a group of their own. Each main commit gets
+# its own group, as in gate.yml: a shared main group would cancel the run of
+# every merge but the last of a quick succession, and the cancelled commit
+# would show red on the main line. A run the engine asked for has a group of
+# its own, named by its `call`, and is never cancelled: the engine waits for
+# it. A run called by nightly.yml has a group of its own too, marked by that
+# workflow's name (`github.workflow` is the caller's in a called workflow).
+concurrency:
+  group: sanitizers-${{ 'W1073' && format('call-{0}-', 'W1073') || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ !'W1073' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  scope:
+    name: Choose whether to check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      needed: ${{ steps.scope.outputs.needed }}
+      why: ${{ steps.scope.outputs.why }}
+    steps:
+      # The deciding scripts, from this workflow's own revision.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      # The revision checked, with the history of every branch, for its change
+      # from main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ '6ca8291f9634096b72f2b98e915a8ac613b1da93' || github.event.pull_request.head.sha || github.sha }}
+          path: checked
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      # A failed query or a failed decision fails the run rather than quietly
+      # skipping the checks.
+      - name: Choose whether to check
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scope=$(GITHUB_EVENT_NAME=workflow_dispatch sh .github/gate-scope.sh)
+          echo "$scope"
+          echo "$scope" >> "$GITHUB_OUTPUT"
+          echo "$scope" | sed -n 's/^reason=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(echo "$scope" | sed -n 's/^run=//p')" = true ]; then
+            needed=$(cd checked && printf '%s\n' 'compiler/tests/conformance/adapter.rs' | sh ../.github/change-scope.sh --decide sanitizers "$(git rev-parse HEAD)")
+            echo "$needed"
+            echo "$needed" >> "$GITHUB_OUTPUT"
+            echo "$needed" | sed -n 's/^why=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The decision of .github/change-scope.sh as this job's name, which the
+  # engine reads beside each job's result.
+  reason:
+    name: ${{ needs.scope.outputs.why }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Say what the change asks of this workflow
+        env:
+          WHY: ${{ needs.scope.outputs.why }}
+        run: echo "$WHY"
+
+  sanitized:
+    name: ${{ matrix.sanitizer }} ${{ matrix.part }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
+        part: [conformance 1/3, conformance 2/3, conformance 3/3, programs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ '6ca8291f9634096b72f2b98e915a8ac613b1da93' || github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
+      # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
+      - name: Start the host toolchain installation
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          rustup show active-toolchain
+          cargo --version
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Build the corpus test executable
+        working-directory: compiler
+        shell: bash
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          began=$SECONDS
+          perl ../.github/run-check.pl compiler/test-build-sanitized-corpus \
+            cargo test --profile gate --test corpus --locked --offline --no-run
+          remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
+          echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
+
+      - name: Wait for and check the host toolchain
+        run: sh .github/host-toolchain.sh wait sanitizers
+
+      # As in gate.yml: cases that prove programs die must not each wait for
+      # systemd-coredump.
+      - name: Decline core dumps
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          cat /proc/sys/kernel/core_pattern
+
+      - name: Sanitized corpus
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            conformance\ *)
+              export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
+              filter=the_corpus_reaches_its_declared_verdict
+              stage=conformance
+              ;;
+            programs)
+              # Every test of the target but the conformance walk, which the
+              # shards above run, and the tests that only check source and
+              # build no program, which the gate's corpus parts run and a
+              # sanitizer has nothing to report on.
+              filter="--skip the_corpus_reaches_its_declared_verdict"
+              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: checker_work:: receipt_coverage::; do
+                filter="$filter --skip $source_only"
+              done
+              stage=programs
+              ;;
+          esac
+          make -C compiler test-corpus-${{ matrix.sanitizer }} \
+            SANITIZER_FILTER="$filter" SANITIZER_STAGE="$stage"
+
+      # run-check.pl appended every stage over its budget in
+      # .github/time-budgets.txt, or without one, to this record; the stages
+      # themselves kept their own statuses.
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+  # Only in a run the engine asked for: how each other job ended, as JUnit XML
+  # in the artifact `test-results`, which the engine reads.
+  # The job writes the XML itself from the `needs` JSON and fetches nothing
+  # from the repository: a checkout needs github.com, and a runner that cannot
+  # reach it stalls the job to its time limit with no other job failed.
+  results:
+    name: Test results
+    needs: [scope, reason, sanitized]
+    if: ${{ !cancelled() && 'W1073' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Name the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
