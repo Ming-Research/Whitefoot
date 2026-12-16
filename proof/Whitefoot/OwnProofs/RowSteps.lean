@@ -318,6 +318,20 @@ private theorem slotsFitF_with_holes (fit : Owned → List Path → Bool)
 termination_by parts.length
 decreasing_by all_goals simp [Parts.length]
 
+private theorem sparse_with_holes (fit : Owned → List Path → Bool)
+    (weaken : ∀ v ps, fit v [] = true → fit v ps = true)
+    (ps : List Path) : ∀ (s : Sparse) (start : Nat),
+    Sparse.fits fit [] s start = true → Sparse.fits fit ps s start = true
+  | .nil, _, _ => rfl
+  | .cell k parts tail, start, h => by
+    simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, sparse_with_holes fit weaken ps tail (start + k + 1) h.2⟩
+    apply Bool.or_eq_true_iff.mpr
+    right
+    cases parts with
+    | nil => cases h.1
+    | full _ _ | vacant _ => exact weaken _ _ h.1
+
 private theorem window_with_holes (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) :
     windowShapedExcept tc t v (fun _ => false) = true →
     windowShapedExcept tc t v free = true := by
@@ -346,12 +360,22 @@ private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
       refine ⟨head, ?_⟩
       cases he : tc.elem t with
       | some e =>
-        simp only [he, Bool.and_eq_true] at body
-        refine Bool.and_eq_true_iff.mpr ⟨window_with_holes tc t _ _ body.1, ?_⟩
-        have slots := body.2
-        split at slots
-        · exact slotsFitF_with_holes _ (ih e) _ _ _ slots
-        · contradiction
+        cases hk : tc.keyed t with
+        | true =>
+          simp only [he, hk, ↓reduceIte] at body ⊢
+          split at body <;> try contradiction
+          rename_i eq
+          cases eq
+          have h := Bool.and_eq_true_iff.mp body
+          exact Bool.and_eq_true_iff.mpr ⟨h.1, sparse_with_holes _ (ih e) _ _ 0 h.2⟩
+        | false =>
+          simp only [he, hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
+          simp only [hk, Bool.false_eq_true, ↓reduceIte]
+          refine Bool.and_eq_true_iff.mpr ⟨window_with_holes tc t _ _ body.1, ?_⟩
+          have slots := body.2
+          split at slots
+          · exact slotsFitF_with_holes _ (ih e) _ _ _ slots
+          · contradiction
       | none =>
         cases hv : tc.variants t with
         | nil =>

@@ -1,4 +1,5 @@
 import Whitefoot.Interface.Relations
+import Whitefoot.TypeProof.Storage
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -8,14 +9,14 @@ open Kernel
 private def act : ActId := ([], 0)
 private def object : ObjId := ([], 0)
 private def base : Place := ⟨.state object, []⟩
-private def entry : Place := ⟨base.root, [Layout.slots, 98]⟩
+private def atKey (bs : List (Fin 256)) := base.below [Layout.slots, Sparse.index bs]
+private def entry := atKey [97]
 private def missing : Owned := .agg false 0 .nil
 
 /-- T7 share-pos-map-entries-start-none-one-object, before the first write.
 The initial capacity is zero. The guard and the row must each do just one read. -/
 private def initial : Store :=
-  let zero := Owned.int 64 false 0
-  let empty := Owned.agg true 0 (.full zero (.full zero (.full zero (.full (.agg false 0 .nil) .nil))))
+  let empty := Owned.emptyMap 0
   { roots := [(base.root, .owned empty)], acts := [act] }
 
 private def readMissing : Bool :=
@@ -30,6 +31,66 @@ private def readMissing : Bool :=
 #guard match evalTest [object] (.read entry fun v => .result (v == .owned missing)) initial [] with
   | .ok (true, [a]) => a.kind == .read && a.place == entry
   | _ => false
+
+private def present (v : Owned) := Owned.agg false 1 (.full v .nil)
+
+private def checkGrowth : Bool :=
+  let other := atKey [97, 0, 255]
+  let some7 := present (.int 8 false 7)
+  let some9 := present (.int 8 false 9)
+  let run : Row Unit := .read other fun before =>
+    .write entry (.owned some7) (.read other fun after =>
+      if before == .owned missing && after == before then
+        .write other (.owned some9) (.finish (.goto ()))
+      else .outside "the second key changed")
+  let .ok s _ _ := execRow { holding := [object] } run initial [] | false
+  let some t := s.put entry none | false
+  let some u := t.put entry (some (.owned missing)) | false
+  s.get? entry == some (.owned some7) && s.get? other == some (.owned some9) &&
+    t.placeExists entry && !t.holds entry && u.get? entry == some (.owned missing) &&
+    u.get? other == some (.owned some9) && u.get? (atKey []) == some (.owned missing) &&
+    u.get? (atKey [0]) == some (.owned missing)
+
+#guard checkGrowth
+
+/-- Same place or two different places, with both values still available.
+The row may read and write each target but may consume neither. -/
+private def checkSwap (same : Bool) : Bool :=
+  let other := atKey [98]
+  let a := Held.owned (present (.handle ([], 1)))
+  let b := Held.owned (present (.handle ([], 2)))
+  let some s := initial.put entry (some a) | false
+  let some t := s.put other (some b) | false
+  let q := if same then entry else other
+  let swap : Row Unit := .exchange entry q (.finish (.goto ()))
+  let .ok u es _ := execRow { holding := [object] } swap t [] | false
+  let .stuck _ := execRow { holding := [object], readOnly := true } swap t [] | false
+  let .stuck _ := execRow {} swap t [] | false
+  let as := RowEvent.accesses es
+  as.map (·.kind) == [.read, .read, .write, .write] && as.map (·.place) == [entry, q, entry, q] &&
+    u.get? entry == some (if same then a else b) && u.get? other == some (if same then b else a)
+
+#guard checkSwap true
+#guard checkSwap false
+
+private def tc := L3.actualCells (Inventory.of []) (fun _ => none)
+private def mapOf (v : Ty) := Ty.prelude "ConcurrentHashMap" [v]
+
+private def nested : Bool :=
+  let handle := Ty.prelude "Shared" [Ty.unit]
+  let inner := mapOf handle
+  let outer := mapOf inner
+  let some v := (Owned.emptyMap 1).setAt [Layout.slots, 500] (some (present (.handle ([], 1)))) | false
+  let some w := v.setAt [Layout.slots, 16] (some (present (.handle ([], 2)))) | false
+  let some z := (Owned.emptyMap 0).setAt [Layout.slots, 98] (some (present w)) | false
+  let path := [Layout.slots, 98, 0, Layout.slots, 500, 0]
+  let some changed := z.setAt path (some (.handle ([], 3))) | false
+  fitsTy tc outer z && typeAtPath tc outer z path == some handle &&
+    z.at? path == some (.handle ([], 1)) && changed.at? path == some (.handle ([], 3)) &&
+    z.allocations == 2 && z.handles == [([], 2), ([], 1)] &&
+    releaseWalk tc outer z == z.handles && releaseWalk tc outer changed == [([], 2), ([], 3)]
+
+#guard nested
 
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"

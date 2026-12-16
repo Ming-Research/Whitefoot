@@ -42,7 +42,19 @@ theorem at?_setAt_apart : ∀ (p : Path) (v : Owned) (w : Option Owned) (v' : Ow
     v.setAt p w = some v' → p.isPrefixOf q = false → q.isPrefixOf p = false → v'.at? q = v.at? q
   | [], _, _, _, _, _, hpq, _ => by simp [List.isPrefixOf] at hpq
   | [i], v, w, v', q, hs, hpq, hqp => by
-    obtain ⟨hp, tg, ps, ps', rfl, hps, rfl⟩ := WinFacts.setAt_one hs
+    cases v
+    case keyed s =>
+      obtain ⟨s', rfl, same⟩ := Sparse.set_spec (s := s) (i := i) (w := w) hs
+      cases q with
+      | nil => simp [List.isPrefixOf] at hqp
+      | cons j qr =>
+        have hj : j ≠ i := by
+          rintro rfl
+          simp [List.isPrefixOf] at hpq
+        simp only [Owned.at?, same, if_neg hj]
+    all_goals try solve | simp [Owned.setAt] at hs
+    rename_i hp tg ps
+    obtain ⟨ps', hps, rfl⟩ := WinFacts.setAt_one_agg hs
     cases q with
     | nil => simp [List.isPrefixOf] at hqp
     | cons j qr =>
@@ -75,6 +87,24 @@ theorem at?_setAt_apart : ∀ (p : Path) (v : Owned) (w : Option Owned) (v' : Ow
                 exact at?_setAt_apart (r :: rs) c w c' qr hc'
                   (by simpa [List.isPrefixOf] using hpq) (by simpa [List.isPrefixOf] using hqp)
               · simp only [Owned.at?, WinFacts.get?_set?_ne ps i (some c') ps' j hps hj]
+    | keyed s =>
+      cases hc : s.get i with
+      | none => simp [Owned.setAt, hc] at hs
+      | some c =>
+        cases he : c.setAt (r :: rs) w with
+        | none => simp [Owned.setAt, hc, he] at hs
+        | some c' =>
+          have hs' : s.set? i (some c') = some v' := by simpa [Owned.setAt, hc, he] using hs
+          obtain ⟨s', rfl, same⟩ := Sparse.set_spec hs'
+          cases q with
+          | nil => simp [List.isPrefixOf] at hqp
+          | cons j qr =>
+            by_cases hj : j = i
+            · subst j
+              simp only [Owned.at?, same, if_pos rfl, hc]
+              exact at?_setAt_apart (r :: rs) c w c' qr he
+                (by simpa [List.isPrefixOf] using hpq) (by simpa [List.isPrefixOf] using hqp)
+            · simp only [Owned.at?, same, if_neg hj]
     | _ => simp [Owned.setAt] at hs
 
 theorem setRoot_acts (t : Store) (r : Root) (h : Option Held) : (t.setRoot r h).acts = t.acts := by
