@@ -411,7 +411,8 @@ private def memberScope : NameScope :=
 private def checkMember (n : Nat) (expected : List Rejection) : Bool :=
   let sc := memberScope
   let ρ := [CArg.named "unavailable", .lit n]
-  let inst : Inst := { fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0),
+  let inst : Inst := {
+    fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0),
     fns := [{ fn := .decl sc.m "supply", tys := [[.const n]] }] }
   constQuestions sc ρ == expected &&
     chapter6InstanceCheck fixtureParams l3Fixture (sc.p.typed fixtureParams l3Fixture) inst == expected
