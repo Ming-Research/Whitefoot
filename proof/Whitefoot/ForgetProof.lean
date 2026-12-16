@@ -137,13 +137,13 @@ private theorem forget_activationEnds (m : Machine P) (s : StrandId) (acts : Lis
     simp [Machine.forget, history, Array.toList_append, List.filter_append, internal]
   · rfl
 
-private theorem Agree.activationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
+private theorem Agree.emitActivationEnds (h : Agree a b) (s : StrandId) (acts : List ActId) :
     Agree (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
   simpa only [Agree, forget_activationEnds] using h
 
-private theorem Agree.activationEnd (h : Agree a b) (s : StrandId) (act : ActId) :
-    Agree (a.emit s (Kernel.activationEnd a act)) (b.emit s (Kernel.activationEnd b act)) := by
-  simpa using h.activationEnds s [act]
+private theorem Agree.emitActivationEnd (h : Agree a b) (s : StrandId) (act : ActId) :
+    Agree (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
+  simpa using h.emitActivationEnds s [act]
 
 private theorem Agree.claims (h : Agree a b) (xs : List Access) :
     Agree (a.noteClaims xs) (b.noteClaims xs) := by
@@ -490,7 +490,7 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
         | exact h.install rfl
         | rfl
     | cons g rest =>
-      have he := h.activationEnd st.id f.act
+      have he := h.emitActivationEnd st.id f.act
       have hd := he.withStore ((b.emit st.id (activationEnd b f.act)).store.dropActivation f.act)
       simp only [applyControl, h.store, he.store, List.isEmpty_cons, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte]
@@ -635,7 +635,7 @@ private theorem Agree.pending (h : Agree a b) (st : Strand P) (k : Nat) (p : Pen
     · rfl
     · exact he.install rfl
   | drop act =>
-    have he := h.activationEnd st.id act
+    have he := h.emitActivationEnd st.id act
     simp only [pendingStep, h.store, he.store]
     split
     · rfl
@@ -700,8 +700,8 @@ private theorem Agree.step [Code C P] (h : Agree a b) (c : C) (env : Env) (s : S
                 rcases (hr.results s st.reach ids).out with
                   ⟨_, hm, hn⟩ | ⟨m, n, hj, hm, hn⟩ <;> simp only [hm, hn]
                 · rfl
-                · have he := hj.activationEnds s (ids.map fun i => (i, 0))
-                  simp only [hj.store, he.store]
+                · have he := hj.emitActivationEnds s (ids.map fun i => (i, 0))
+                  simp only [he.store]
                   exact (he.withStore _).install (goto_unstep rfl)
           · rename_i call dest _ p produced _
             cases produced with
