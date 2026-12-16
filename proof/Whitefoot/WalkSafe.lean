@@ -113,9 +113,9 @@ theorem terminate_shape {c : C} {env : Env} {x m : Machine P} (h : stepAt c env 
         refine ⟨rfl, rfl, rfl, rfl, v, ?_⟩
         cases hr : x.record
         · right
-          simp [commit, hr]
+          simp [commit]
         · left
-          simp [commit, hr]
+          simp [commit]
       · cases h
     · cases h
   · cases h
