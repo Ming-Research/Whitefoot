@@ -41,7 +41,7 @@ def LookupExtendsResolve : Prop :=
     | none => ∃ md ∈ u.domain.moduleDomains, Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path = some t
     | some name =>
       (∃ md ∈ u.domain.moduleDomains, Modules.resolveName sc.pr sc.p sc.m sc.f md name = some t) ∨
-        (name, c) ∈ sc.l3.prelExtra
+        (name, c) ∈ sc.l3.prelExtra ∧ t = .prelude name .typeName
 
 /-- TYPE-6's inventory conditions give part L13's premise: a module whose
 inventory passes conditions 1 to 5 declares each spelling once in each

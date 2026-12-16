@@ -420,7 +420,7 @@ def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
 /-- An interface header has only type and const positions [FN-3].
 Function arguments would disappear from the type projection, so check
 for them at the top level before reading the projected list. -/
-private def suppliesFunction (sc : NameScope) : TyW → Bool
+def suppliesFunction (sc : NameScope) : TyW → Bool
   | .fnArg _ _ :: _ => true
   | .name q _ :: _ =>
     match groupTarget sc none sc.d.site q with
@@ -445,7 +445,7 @@ Only publish a list matching the declared interface. Thus each reference
 contributes at most its written header width, even on a rejected chain.
 The binding's own check still sees its arguments and diagnoses the first
 mismatch at the declaration that wrote it. -/
-private def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
+def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
     if let some xs := (← get).lookup r then return xs
@@ -475,6 +475,30 @@ def elabTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Except (Optio
   | .ok ([.ty ty], []) => .ok ty
   | .ok _ => .error none
   | .error e => .error e
+
+/-- At the head of a type, group expansion is off. The outer name
+therefore comes from the lookup at the type's own point and site. -/
+theorem elabTy_name {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path}
+    {k : Nat} {rest : TyW} {t : Ty}
+    (h : elabTy sc pt site (.name q k :: rest) = .ok t) :
+    ∃ found args, lookup sc (typeNameUse q pt site) = .ok found ∧ t = namedTy found args sc := by
+  unfold elabTy at h
+  split at h <;> try contradiction
+  rename_i ty he
+  cases h
+  simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte] at he
+  split at he
+  · cases he
+  · rename_i found hl
+    rw [StateT.run_bind] at he
+    let read := fun r b => bindingItems (declCount sc.p) sc r b
+    cases ha : (elabItems read sc pt site true (rest.length + 1) k rest).run [] with
+    | error => rw [ha] at he; cases he
+    | ok result =>
+      rcases result with ⟨⟨args, tail⟩, memo⟩
+      rw [ha] at he
+      cases he
+      exact ⟨found, args, hl, rfl⟩
 
 /-- A written type's elaboration where its lookups have already been judged:
 the unit type when it does not elaborate. -/
