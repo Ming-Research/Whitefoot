@@ -1117,6 +1117,27 @@ the class failure. `TypeProof/PartTypes.lean`'s `target_source` unfolds
 that branch and `Fixtures/Chapter6.lean`'s `groupFieldScope` checks the
 separate single-name case.
 
+**Which qualified misses belong to MOD-5.** The trial at 527d61d23
+used the presence of any resolved target in `NameDomain.moduleDomains`
+to decide whether to report a class error. Reading that branch with
+`Modules/View.lean`'s `DeclKind.domain` exposes a second control to run.
+Suppose `pkg::f` in a function argument has only a const declaration.
+`fnArgUse` admits function and function parameter. Its lexical search
+can find the const under `.value`, while `mod5Path` checks `.callable`
+and finds nothing. The trial's nonempty target list would add FN-3
+through `rawArgFaults` to MOD-5 at that use. This follows from the
+definitions and was outside the two CI runs above.
+
+Use one domain selection function for occurrence coverage and qualified
+lookup. Restrict the lexical domains by the use classes of the admitted
+declaration classes. Nominal and constructor uses both select `.typeName`.
+Test for a target in the selected domain **before** filtering its classes
+by the role. A struct in the binding example is present in `.typeName`
+but fails the interface role, so FN-3 owns that failure. A const alone
+leaves `.callable` empty, so MOD-5 owns that failure. Check the full
+resolution reports at each site, since choosing just one rejection can
+conceal the extra one. Keep the unqualified candidate search unchanged.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
