@@ -1103,16 +1103,17 @@ then holds of an unbound result too.
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
 could be replaced (MOD-9). In `proof/Fixtures/TypeInterface.lean`,
 `rootStdBundle` selects standard library modules from a graph at the empty
-directory. That directory is also the value of `ownRoot` for a bundle.
-At `3da1a0b65`, `withEntries` replaced the standard library's entries
-there. The original bound unit contained the bundle and both library
+directory. At `3da1a0b65`, that directory was also the bundle's `ownRoot`,
+and `withEntries` replaced the standard library's entries there.
+The original bound unit contained the bundle and both library
 modules. Replacing the entries with one naming an unregistered module
 lost that result ([run 49670588846](https://github.com/Ming-Research/Whitefoot/actions/runs/49670588846),
 the second guard at line 1034). Both `GraphForms` premises hold for every
 bundle.
 
-`Modules.withEntries` now leaves a bundle unchanged. In particular,
-`entryChecks` passes the bundle to the visit schedule with the standard
+`Modules.withEntries` now leaves a bundle unchanged. The probe expects
+the [distinct bundle root](#instance-finiteness-1061) and the same two
+library modules. `entryChecks` passes the bundle to the visit schedule with the standard
 library's entries intact. For a module program it still clears the own
 graph's entries for the schedule and restores the original program in
 each demand's scope.
