@@ -934,4 +934,53 @@ example (views : ViewSources) (expansion : FullArgumentsRead)
 
 end Provenance
 
+namespace Alternatives
+
+-- Decoding a type cannot by itself fix the key's bytes. Both heads
+-- decode as the same primitive, despite their different arity tokens.
+example (inv : Inventory) :
+    let a : List TyRef := [[.head "u8" 0]]
+    let b : List TyRef := [[.head "u8" 1]]
+    a ≠ b ∧ instanceArgs inv 1 a = some ([.int 8 false], []) ∧
+      instanceArgs inv 1 b = some ([.int 8 false], []) :=
+  ⟨by decide, rfl, rfl⟩
+
+variable {e : EntryCase} {vs : ClosureRows} {reader : RowReader} {ds : Visits}
+
+-- A queue can keep the original requester through every field step.
+private def FromRow (reader : RowReader) (e : EntryCase) (vs : ClosureRows) (ds : Visits) :=
+  ∀ k d, (k, d) ∈ ds → ∃ row i, vs[k]? = some row ∧
+    recovered reader e vs k = some i ∧ e.requests i d
+
+private def SourceIn (enc : Encoding) (e : EntryCase) (vs : ClosureRows) (ds : Visits) :=
+  ∀ k d, (k, d) ∈ ds → ∃ i, (vs[k]?).map Prod.fst = some (enc.pack i) ∧
+    e.reaches i ∧ e.requests i d
+
+private theorem shared (lift : Recovers reader e vs) (source : FromRow reader e vs ds) :
+    ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧ SourceIn enc e vs ds := by
+  obtain ⟨enc, faithful, view, paths⟩ := lift
+  refine ⟨enc, faithful, view, ?_⟩
+  intro k d mem
+  obtain ⟨⟨key, parent⟩, i, row, read, request⟩ := source k d mem
+  obtain ⟨j, read', reach, eq, _⟩ := paths _ _ _ row
+  have same := Option.some.inj (read.symm.trans read')
+  subst j
+  exact ⟨i, by rw [row, Option.map_some, eq], reach, request⟩
+
+-- Fix the key only for reachable instances. Both parameterized views
+-- then give the original RequestAt with the same full requester.
+private theorem anchored (canonical : Kernel.L3.Instance → Inst)
+    (keys : ∀ enc, EncodingFaithful enc → ViewOf enc e.pr e.l3 e.p →
+      ∀ i, e.reaches i → enc.pack i = canonical i)
+    (lift : Recovers reader e vs) (source : FromRow reader e vs ds) :
+    VisitSources e vs ds := by
+  obtain ⟨enc, faithful, view, sources⟩ := shared lift source
+  intro k d mem other faith otherView
+  obtain ⟨i, row, reach, request⟩ := sources k d mem
+  refine ⟨i, ?_, reach, request⟩
+  rw [keys other faith otherView i reach, ← keys enc faithful view i reach]
+  exact row
+
+end Alternatives
+
 end Kernel.Modules.Fixtures.EntryChecks
