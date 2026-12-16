@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCases
 import Fixtures.SourceStates
+import Fixtures.States
 
 /-!
 # Element selection across the machine, relations and states
@@ -92,6 +93,14 @@ def atWrite (z : Int) : List String :=
 #eval show IO Unit from do
   unless (atWrite 8).isEmpty do throw <| IO.userError s!"after the array write: {atWrite 8}"
 #guard (atWrite 4).any (·.startsWith "the fact written")
+
+-- STATE-5 lets any index change at a loop header, but only the
+-- selected field of each element comes from the new version.
+#guard
+  let old := OwnFixture.full [RelProbe.pairV 1 2 3, RelProbe.pairV 4 5 6]
+  let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
+  let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
+  (overlay StateProbe.stSetting old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
 
 -- Execute the parsed subscript on the window that place_back returns.
 def readBack : Option Int := do
