@@ -251,7 +251,7 @@ private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some
       b.entries.map (·.member) != iface.members.map (·.name) || ws.any (suppliesFunction src)) =
       false := by simp [scope, members, free]
   simp only [bindingStep, loc, written, targetEq, passes, Bool.false_eq_true, ↓reduceIte]
-  rw [StateT.run_bind, run]
+  rw [StateT.run_bind, use_ok.mpr run]
   change (if (!([] : TyW).isEmpty || (project xs).map (some ·.kind) != interfacePositions iface)
       then (throw none : ItemElab (List TArg)) else pure (project xs)).run [] = _
   rw [order]

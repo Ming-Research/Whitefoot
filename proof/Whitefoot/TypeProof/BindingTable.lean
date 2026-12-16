@@ -124,6 +124,19 @@ theorem items {a b : Reader} (child : ∀ r d, Sim R (a r d) (b r d))
               rintro ⟨more, t⟩
               exact ret _
 
+/-- A binding use leaves reports to the written arguments. Suppressing
+the report preserves exactly the successful values and final memos. -/
+theorem use_ok {a : ItemElab α} {m m' : Memo} {x : α} :
+    (tryCatch a (fun _ => throw none)).run m = .ok (x, m') ↔ a.run m = .ok (x, m') := by
+  change Except.tryCatch (a.run m) (fun _ => .error none) = _ ↔ _
+  cases a.run m <;> simp [Except.tryCatch]
+
+private theorem at_use {a b : ItemElab α} (h : Sim R a b) :
+    Sim R (tryCatch a (fun _ => throw none)) (tryCatch b (fun _ => throw none)) := by
+  intro l r rel x l' ok
+  obtain ⟨r', out, next⟩ := h rel (use_ok.mp ok)
+  exact ⟨r', use_ok.mpr out, next⟩
+
 private theorem step_sim {a b : NameScope → Reader} {sc : NameScope} {r : DeclRef} {d : DeclView}
     (child : ∀ src, scopeOf sc r d = some src → ∀ u v, Sim R (a src u v) (b src u v)) :
     Sim R (bindingStep a sc r d) (bindingStep b sc r d) := by
@@ -136,7 +149,7 @@ private theorem step_sim {a b : NameScope → Reader} {sc : NameScope} {r : Decl
     · split
       · split
         · exact fail _
-        · apply bind (items (child src loc) _ _ _ _ _ _ _)
+        · apply bind (at_use (items (child src loc) _ _ _ _ _ _ _))
           rintro ⟨xs, tail⟩
           dsimp only
           split
