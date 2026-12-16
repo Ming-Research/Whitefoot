@@ -4,10 +4,12 @@
 name: tmp-stage-files
 
 # The engine pushes each commit it checks to a branch of this name, which is
-# what starts the run.
+# what starts the run. The run of the request 32 is the one that is read: the
+# four workflows it starts take most of an hour, so a later request starts no
+# second one.
 on:
   push:
-    branches: ['wf-try/work-1292-26e0fade/**']
+    branches: ['wf-try/work-1292-26e0fade/call/32']
 
 permissions:
   actions: write
