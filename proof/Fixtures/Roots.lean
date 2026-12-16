@@ -402,10 +402,15 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
     { name := "between", kind := "fn", fnSig := some between }, intro "V" "k" none]
   let later := sigUse constructedFile (here "I") 680 681
   let paths := if forward then [sigUse constructedFile (here "I") 560 561, later] else [later]
+  -- Ordinary parameters follow the generic list in source, but their
+  -- raw function arguments occupy the first two rawArgSites indices.
+  let params := if forward && !nominal then memberSig.params else []
+  let rawSites := if params.isEmpty then [(0, cat 571 599), (1, cat 610 647)]
+    else [(0, cat 712 735), (1, cat 745 767), (2, cat 571 599), (3, cat 610 647)]
   let d : DeclView :=
     { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
-      generic := true, header := { generics := gs }, site := cat 500 710
-      rawArgSites := [(0, cat 571 599), (1, cat 610 647)]
+      generic := true, header := { generics := gs, params }, site := cat 500 775
+      rawArgSites := rawSites
       clientNames := if nominal then paths.map (·, none) else [] }
   let r := memberProgram.view constructedFile
   let items : List ItemView := r.items ++ (if forward then [.decl pack] else []) ++ [.decl d]
