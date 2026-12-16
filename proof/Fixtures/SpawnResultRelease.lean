@@ -29,8 +29,8 @@ private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind)
 
 private def check (name text : String) (resultType : Ty) (params : Params)
     (expected : List (StrandId × EvKind)) : List String :=
-  let typing : SourceTyping := { viewTyping with resultDrops := fun _ =>
-    decideDrop (Inventory.of []) [] resultType }
+  let drops := decideDrop (Inventory.of []) [] resultType
+  let typing : SourceTyping := { viewTyping with resultDrops := fun _ => drops }
   let o := runText text params
   let events := relevant o
   problem (rulesOf text typing == some []) s!"{name}: expected the source to pass the views" ++
