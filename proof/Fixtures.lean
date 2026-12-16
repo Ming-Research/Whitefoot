@@ -29,6 +29,7 @@ import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States
 import Fixtures.SourceStates
+import Fixtures.SpawnJoins
 import Fixtures.RelationCorners
 import Fixtures.Certificates
 import Fixtures.CertificatesTesting
