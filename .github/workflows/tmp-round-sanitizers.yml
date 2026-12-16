@@ -132,7 +132,9 @@ jobs:
           echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
 
       - name: Wait for and check the host toolchain
-        run: sh .github/host-toolchain.sh wait sanitizers
+        run: |
+          sh .github/host-toolchain.sh wait sanitizers
+          stat -c "LLVM install finished %y" "$RUNNER_TEMP/host-toolchain/status"
 
       # As in gate.yml: cases that prove programs die must not each wait for
       # systemd-coredump.

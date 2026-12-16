@@ -12,7 +12,7 @@ jobs:
   # the paths that start a pull request's run, listed above.
   scope:
     name: Choose whether to check
-    if: ${{ 'W1073' }}
+    if: ${{ github.run_id != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
