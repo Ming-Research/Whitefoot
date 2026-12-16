@@ -1487,4 +1487,87 @@ private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
   (rowWalk recordCells joinedRecord) (List.replicate 5 true)
 #eval expectEq "record field write, run findings" (checkRun joinedRecord (cells := recordCells)).findings []
 
+/-! ## The parent at formation
+
+Both executions run the same declared program. Change only the first
+write of x. The binding of r selects x.0 before the row restores x. -/
+
+private def middlePair (wrong : Bool) : Lowered :=
+  let pair : Src T := .agg false 0 [lit (u 1), lit (u 2)]
+  { prog := [{
+      locals := [("x", "Pair", .own), ("r", "u64", .ref)],
+      nodes := [
+        nd [.init "x" pair, .formRef "r" (at_ "x" [.field 0]),
+          .assign (B "x") pair, .scopeExit []] [1],
+        nd [.scopeExit [["x", "r"]]] [2],
+        nd [retStatus 0] []] }],
+    patch := if wrong then [((0, 0), fun
+      | .write q _ next => .write q (.owned (u 7)) next
+      | row => row)] else [] }
+
+private def pairFormation (L : Lowered) : Option (List Bool) := do
+  let (m, f, .ok finalStore events ctl) ← stepAt L (0, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 0
+  let first :: binding :: _ := node.evs | none
+  let before := rowStoreBefore L m st f
+  let pre := capturesThrough c Sym.own f.act before a [first]
+  let now ← before pre.accesses
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  let atBind ← xs[pre.accesses]?
+  let p ← binding.formedPlace c "r"
+  let q := Place.binding f.act "x"
+  let field := q.below [0]
+  let r := Root.binding f.act "r"
+  let out := (evStep c pre.input binding).1
+  let h ← out.holders.find? (·.name == "r")
+  let [l] := h.targets | none
+  let G : TargetMap := fun _ => none
+  guard (pre.accesses == 1 && now.root? r == none && h.invalid.isNone &&
+    (resolve pre.input p).contains l && (resolveAccesses c pre.input p).isEmpty &&
+    atBind.access.place == Place.binding f.act "r" && atBind.after.root? r == some (.ref field) &&
+    targetsShared cells Sym.own now f.act G pre.input &&
+    finalStore.root? q.root == some (.owned (strct [u 1, u 2])))
+  let typed := fun s => RowEdit.route cells s q "Pair" field.path == some "u64"
+  let captured := captureSelection c Sym.own f.act pre (some now) binding "r"
+  let source := resolveFormation c Sym.own now f.act (boundSoFar f.act atBind.prior) p
+  return [captured.any (fun (_, sel, _) => (Held.ref field).selects sel),
+    source.any (fun sel => (Held.ref field).selects sel),
+    targetsShared cells Sym.own atBind.after f.act G out,
+    typed now, typed atBind.after, typed finalStore, fitsAfter c finalStore f.act a node.evs ctl.pendingDest]
+
+#eval expectEq "field binding between writes, program premises, entry and execution"
+  ([false, true].map fun wrong =>
+    let L := middlePair wrong
+    (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
+  (List.replicate 2 (true, true, ([], [], none, some 0), List.replicate 5 true))
+#eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
+  ([false, true].map fun wrong => pairFormation (middlePair wrong))
+  [some [true, true, true, true, true, true, true],
+   some [true, true, true, false, false, true, true]]
+
+/-! ## Replay requires resolved steps
+
+Compare an ordinary field with a trailing referent step in its
+known path or in a mapped suffix. These are inputs to the local walk. -/
+
+private def referentWalks : List (List Bool) :=
+  let q := Place.binding oneAct "x"
+  let p := q.below [0]
+  let s : Store := { roots := [(q.root, .owned (strct [u 1, u 2])), (.binding oneAct "r", .ref p)] }
+  let G : TargetMap := fun _ => some (.one q)
+  let write : Access := { kind := .write, place := p }
+  let locs : List (Loc T) := [.path (at_ "x" [.field 0]), .path (at_ "x" [.field 0, .deref]),
+    .cover (B "x") (1, "cur") [.field 0], .cover (B "x") (1, "cur") [.field 0, .deref]]
+  locs.map fun l =>
+    let w : RowSelection T := ⟨.ref p, [p], l⟩
+    [locHolds cells Sym.own s oneAct l [p] none, l.readsBelow cells Sym.own s G w.held,
+      keepsTests [] [] write w, wordsKept cells Sym.own s oneAct "r" write w,
+      argLocHolds cells Sym.own s oneAct l [p] none]
+
+#eval expectEq "known and mapped fields, selection, replay, target tests, reads and resolution"
+  referentWalks
+  [[true, true, true, true, true], [true, true, true, false, false],
+   [true, true, true, true, true], [true, true, true, true, false]]
+
 end OwnTargets
