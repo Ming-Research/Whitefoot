@@ -589,17 +589,17 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | _ => false
 
 /-- The element type for a reference holding selected elements [TYPE-7,
-TYPE-12]. Such a reference admits offsets and slices. A type that admits
-window parts, pages or segments instead needs a single storage descriptor,
-even when the selection is empty. -/
+TYPE-12]. Entries admits offsets within the captured selection. A map
+reference names the entire map, even when it has no present keys. -/
 def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
-  if tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true then none else tc.elem t
+  if (tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) ∨ tc.keyed t = true
+  then none else tc.elem t
 
 /-- A reference formation or argument agrees with its declaration [TYPE-8].
 A page, segment or slice retains the base type in `stepTy`, so even equal
 types must pass the range check when the place forms a range [REF-4]. -/
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
-  if p.formsRange then (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
+  if p.formsRange then (tc.entryView tk).isNone && (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
   else tp == tk
 
 /-- The root of a path selecting slots [REF-1]. A written reference goes
@@ -643,7 +643,9 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
     | .field _ | .payload .. => fieldStepTyped tc t s
     | .measure m => measureStepTyped tc t m (n + 1 == p.steps.length)
-    | .index u _ | .range u .. => (tc.elem t).isSome && (base.formsRange || (t == u && !tc.segmented t))
+    | .index u _ => (tc.elem t).isSome && (base.formsRange || (t == u && !tc.segmented t))
+    | .range u .. => (tc.elem t).isSome &&
+        (base.formsRange || (t == u && (!tc.segmented t && !tc.keyed t && (tc.entryView t).isNone)))
     | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
     | .segAll u | .segment u _ => descriptor u (tc.segmented t)
     | .part u _ => descriptor u (tc.window t)
