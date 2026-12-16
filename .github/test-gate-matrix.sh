@@ -59,6 +59,11 @@ has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | len
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
 has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
+# Each job's stage seconds and budgets are keyed by its name (`<name> (<os>)`,
+# the unit of .github/junit.py stages), and the engine refuses an artifact that
+# gives one step two budgets, so no two jobs of a run share a name. A name ends
+# in its platform and macOS runs each group once (below), which covers a run
+# asking for both.
 has "$jobs" 'length == (unique | length)' 'two Linux jobs have one name'
 has "$jobs" 'all(.[]; contains("/") | not)' 'a job name holds a slash'
 has "$jobs" 'index("static (ubuntu-24.04)") != null and index("runtime (ubuntu-24.04)") != null' 'static and runtime are not run on Linux'
@@ -69,10 +74,6 @@ has "$matrix" 'all(.[]; .shard == "all" and .name == .group and .os == "macos-15
 has "$matrix" "map(.group) == ($inventory | map(.group) | reduce .[] as \$g ([]; if index(\$g) then . else . + [\$g] end))" 'macOS groups are not the inventory groups once, in order'
 output "$both"
 has "$jobs" 'map(select(endswith("(macos-15)"))) | length >= 1' 'a run asking for macOS has no macOS job'
-# The seconds and budgets each job uploads are keyed by the job's name
-# (`<name> (<os>)`, the unit of .github/junit.py stages), and the engine refuses
-# an artifact that gives one step two budgets: no two jobs of a run share a name.
-has "$jobs" 'length == (unique | length)' 'two jobs of a run asking for macOS have one name, so their stage budgets would share a key'
 
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.
