@@ -270,7 +270,7 @@ EntryRowsRecovered L3 open
 # Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
 # erasedRequestsCovered_of from ModuleVerdictSources.
 ErasedRequestsCovered L3 open
-EntryVisitsScheduled L3 open
+EntryVisitsScheduled L3 proved entryVisitsScheduled
 EntryReportsExact L3 open
 EntryChecksExact L3 open
 
