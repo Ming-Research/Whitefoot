@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workflow: [gate.yml, io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml]
+        workflow: [io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml]
     steps:
       - uses: actions/checkout@v4
       - name: Write the script
@@ -74,3 +74,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ matrix.workflow }}
         run: perl .github/run-check.pl tmp-stage-files bash "$RUNNER_TEMP/dispatch.sh"
+
+  # The gate's own run asks nothing of this check: its job `No temporary
+  # workflow` fails while this file exists, and no group runs then. The step
+  # that writes the gate's files is run here the way the gate runs it.
+  gate-step:
+    name: gate step
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run two stages and write the files
+        env:
+          STAGE: unit-part-1
+          STAGE_OS: ubuntu-24.04
+        run: |
+          set -eu
+          export WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt
+          perl .github/run-check.pl compiler/lint true
+          perl .github/run-check.pl check/runtime true
+          mkdir -p "$RUNNER_TEMP/junit"
+          python3 -B .github/junit.py stages --command gate --unit "$STAGE ($STAGE_OS)" \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          cat "$RUNNER_TEMP"/junit/*.seconds.csv "$RUNNER_TEMP"/junit/*.budgets.csv
+          test "$(wc -l < "$RUNNER_TEMP/junit/gate-unit-part-1_ubuntu-24.04.seconds.csv")" -eq 3
+          test "$(wc -l < "$RUNNER_TEMP/junit/gate-unit-part-1_ubuntu-24.04.budgets.csv")" -eq 3
