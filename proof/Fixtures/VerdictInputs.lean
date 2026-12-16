@@ -422,4 +422,25 @@ def splitGood : List TyW := [[.name missingPath 1, .prim "u8"], [.prim "unit"]]
 #guard !parameter { name := "p", ty := [.run, .prim "u8"] }
 #guard (signaturesWith nestedActual).all fun d => !shape d
 
+-- A literal suffix occupies a narrower position than a type. Check
+-- coverage separately, even on a hand-built arm with a qualified suffix.
+def matchLiteral (suffix : TyW) : DeclView :=
+  withStatement (.matchS (.atom (rd "x" useSite))
+    [{ head := .lit "0" suffix, inner := 0, site := useSite }])
+
+#guard !covers (matchLiteral missingType) [] && covers (matchLiteral missingType) [typeUse]
+#guard !shape (matchLiteral missingType) && shape (matchLiteral (tyN "T"))
+#guard !shape (matchLiteral (tyN "T" [tyP "u8"])) && shape (matchLiteral (tyP "u8"))
+#guard !shape (withStatement (.give (.atom (.lit "0" missingType useSite))))
+#guard !shape (constant [.num 0 "bogus"]) && shape (constant [.num 0 "u64"])
+#guard !shape (constant [.float "1.0" "u8"]) && shape (constant [.float "1.0" "f32"])
+
+-- Bare arguments attach to the type name in a pack_use. An ordinary
+-- function writes its arguments after the separator.
+def bareCall (q : Path) : DeclView :=
+  withStatement (.call { callee := q, bare := [tyP "u8"], site := useSite })
+
+#guard !shape (bareCall touchPath) && shape (bareCall missingPath)
+#guard shape (withStatement (.call (callW touchPath useSite [] [tyP "u8"])))
+
 end Kernel.Modules.Fixtures.VerdictInputs
