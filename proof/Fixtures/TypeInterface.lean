@@ -255,6 +255,18 @@ private def helperScope : NameScope :=
 #guard !fullCall helperScope (.function (.decl bundleModule "helper") [])
 #guard fullCall helperScope (.function (.decl bundleModule "helper") [.unit])
 
+-- A missing prelude signature cannot establish an empty function header.
+#guard !fullArgument helperScope [] (.function (.prel "place_back") [])
+
+-- The direct-call obligation must retain OP-10 and the call site even
+-- though the same type argument is required at a raw function use.
+example {sc : NameScope} (reports : ApplicationReports sc) (s : Site) (n : String)
+    (a : Argument) (exchange : sc.l3.exchange n = true)
+    (call : L3.Call sc s (.function (.prel n) [a])) :
+    ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = s := by
+  have hdr : directHeader sc (.prel n) = some [] := by simp [directHeader, exchange]
+  simpa only [exchange, ite_true] using reports.direct s (.prel n) [a] [] call hdr (by simp)
+
 #guard ["Array", "Slots", "Ring"].all fun name =>
   let id := DeclId.prelude name
   let elem := Argument.int 8 false
@@ -811,6 +823,26 @@ private def wrongKinds (rule : String) (condition : Nat) (s : Site) (name : Stri
 
 namespace ArgumentOrigins
 
+-- Only an introduced empty group supplies zero arguments. Without
+-- the introduction the call reports FN-3 before a list can be read.
+#guard [true, false].all fun introduced =>
+  let i := ifaceView "I" [] (cat 2 9)
+  let take := unitFnAt "take" 10 [{ name := "T" }]
+  let g : Generic := { name := "I", kind := "interface", group := some (here "I") }
+  let args := [tyN "I", tyP "u8"]
+  let d := fnView "caller" { generics := if introduced then [g] else [] }
+    [unitCallAt "take" args 30] (cat 20 28)
+  let p := constructed [.decl i, .decl take, .decl d]
+  let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let read := FullArguments.read src (some 0) (cat 30 35) args
+  let bad := (Stage.semantic, condRej "FN-3" 3 (cat 30 35)
+    ["I", "the application names no introduction in scope"])
+  if introduced then
+    (applicationFaults src d).isEmpty && match read with
+      | some [.int 8 false] => true
+      | _ => false
+  else read.isNone && applicationFaults src d == [bad] && (argumentFaults src).contains bad
+
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
     (sub : Subterm a (.nominal id xs)) : fitsNominal sc id xs = true :=
@@ -1053,6 +1085,20 @@ private def sameName (first : Bool) : Program :=
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
 #guard bindingCycleFaults fixtureParams l3Fixture (sameName true) bundleModule ==
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
+
+-- Both paths from D reach A. Seeing A twice does not close a cycle.
+#guard
+  let i := ifaceView "I" [] (cat 2 9)
+  let a := bindingView "A" "I" [] [] (cat 10 19)
+  let b := bindingView "B" "I" [tyN "A"] [] (cat 20 29)
+  let c := bindingView "C" "I" [tyN "A"] [] (cat 30 39)
+  let d := bindingView "D" "I" [tyN "B", tyN "C"] [] (cat 40 55)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
+  let deps (x : DeclView) :=
+    bindingDeps (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile x) x
+  deps d == [.decl bundleModule "B", .decl bundleModule "C"] &&
+    deps b == [.decl bundleModule "A"] && deps c == deps b &&
+    (bindingCycleFaults fixtureParams l3Fixture p bundleModule).isEmpty
 
 -- A const parameter's declared type and each argument in it have
 -- separate TYPE-8 positions. Even when the inner Run cannot expand,
