@@ -1400,18 +1400,36 @@ propagation, independently of the schedule. Local silence on a path
 that already failed elsewhere cannot supply this premise. Keep
 `EntrySuccess` and the equivalence with an empty report list unchanged.
 
-The successful-root statements of #1272 at `9a74529c7` illustrate the
-dependency. `RootInstanceChecks` (#1317) gives the successful checks,
-`WrittenConstsEvaluate` (#1318) gives evaluation on literal inputs,
-and `RootArgumentsLiteral` gives literals throughout the actuals,
-including arguments of requested nominals. Project the const values
-from those arguments and apply the local implication. The first two
-statements alone cannot yield the induction along calls. None of these
-three statements needs a completed nominal schedule. Keep #1272's
-checks of intermediate placements and pending signatures when bringing
-the changes together. Its proposed guard on all incoming values in
-`CheckedAt` would exclude the `mixed` case. That guard is still present
-on the branch at `739d90726`.
+**Successful entries and the supplied types.** In #1272 at `f468bde21`
+(also `6f901abcd`), `Fixtures/Roots.lean` lines 252–270 change the
+const receiver of `slots_new` to `unit`. The `badReceiver` guards
+check an empty `moduleStaged` list and a slot for `4` with that
+receiver. The result still contains `Slots<u8, 4>`. There is no
+integer range for `unit`, and `externalResults` is false. These
+checks illustrate the missing input to `WrittenEvaluation`. They
+do not establish all the premises of `ModulesPass` or disprove
+`EntryChecksExact` in isolation.
+
+Use the same original program throughout the successful-entry
+corollary. Given a faithful encoder, `passed : ModulesPass pr l3 sel p u`,
+`inputs : ExternalResults pr l3 p`, its `ViewOf`, the entry and
+`EntrySuccess`, form `e : SuccessfulEntry` as in
+`successfulRootsHold_of_parts` in `TypeProof/Roots.lean`. For
+`instances : RootInstanceChecks` (#1317), `written : WrittenConstsEvaluate`
+(#1318) and `arguments : RootArgumentsLiteral`, the applications are
+
+```lean
+have checks := (instances e).1
+have evals := written pr l3 sel p u passed inputs
+have literals := arguments e checks evals
+```
+
+Project the literal inputs for every reachable function and each
+requested nominal and apply the local implication. The first two
+statements alone cannot yield the induction along calls. None of
+these steps needs a completed nominal schedule. Keep #1272's
+intermediate placement and pending signature checks. Its guard on
+all incoming values in `CheckedAt` would exclude the `mixed` case.
 
 On a base without those statements, isolate the two steps needed
 from literal propagation. At a successful entry, literal arguments
@@ -1452,14 +1470,41 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 8. Schedule | Given the sources and rows, prove the fuel bound, stability, uniqueness, genuine provenance and closure properties of the visits in `inspectedNominals`. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
-Part 1 must combine the actual row witnesses from part 8 with part 2
-and the `fullArgument` clause of `ViewOf`. At `2bd528d58`, `ViewSources`
-provides a faithful view under `ModulesPass`. The universal quantifier
-in `ClosureKeys` does not give its existence. The branch at `739d90726`
-also requires `ExternalResults` to produce the view, which the outer
-composition receives. Keep that dependency explicit wherever the view
-is obtained. Soundness gives one direction of key membership and
-part 7 gives the other. This constructs `CheckedNominals` for part 9.
+**The premise of the composition.** At `52f7cc7b2` the current
+`ViewSources` statement gives a view from `ModulesPass` alone.
+On that base, isolate the proof for a fixed program with its view
+and use the existing producer at the boundary. In #1272 at
+`f468bde21`, `ViewSources` and `ScopeTypeSources` require
+`ExternalResults` for that program. In `TypeProof/Closure.lean`
+lines 81–83, `EntryChecksExact` still omits the premise. Its proof
+cannot use evidence introduced later by its consumer.
+
+With #1272's interface, change the statement in the same integration
+as the call at line 326. The proposed type of `EntryChecksExact` is
+
+```lean
+∃ visit : NominalVisits, ∀ pr l3 sel p u, ModulesPass pr l3 sel p u →
+  ExternalResults pr l3 p → ∀ r, Entry pr l3 p r → VisitsAt visit pr l3 p r
+```
+
+In `entryChecksExact_of_parts`, fix the one schedule, introduce the
+program and its two proofs, then use `view pr l3 sel p u passed inputs`
+from `⟨enc, faithful, view⟩ : ViewSources`. Use the same evidence in
+the part statements that need the supplied types. `ClosureKeys`
+quantifies over views and cannot supply one. Use the witness to
+combine part 8's actual rows with part 2 and the `fullArgument`
+clause of `ViewOf`. Soundness gives one direction of key membership
+and part 7 gives the other. This constructs `CheckedNominals` for
+part 9, while preserving provenance for every faithful view.
+
+In `acceptedClosureEnds_of_parts`, the program clause of #1272's
+`AcceptedClosureEnds` introduces `u passed inputs`. Apply
+`visits pr l3 sel p u passed inputs` there, alongside
+`(views pr l3 sel p u passed inputs).1` from `TypedViewSources`.
+Pass the resulting per-entry statement to both `all_end` and
+`coverage`. No premise asserts that all programs have correct
+supplied types. The condition stays outside the executable checker,
+MOD-9 independence and the implication from acceptance to finished walks.
 
 Finiteness enters only the eventual completion clause. In particular,
 `reached_scope` in `PartsWalk.lean` at `2bd528d58` gets the receiver's
