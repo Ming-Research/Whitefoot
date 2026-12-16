@@ -28,10 +28,10 @@
 //! executable. It obtains every case's verdict and executes each run case.
 //! `make conformance-run` selects it for focused use; the full gate reaches
 //! it once through the normal corpus tests, with no ignored opt-in. The
-//! adapter excludes no case, weakens no expectation, and skips nothing;
-//! running it prints the complete tally. Only a caller that asks walks fewer
-//! cases: a shard of them (`WHITEFOOT_CONFORMANCE_SHARD`) or the cases it
-//! names by id (`WHITEFOOT_CONFORMANCE_CASES`), and the gate sets neither.
+//! adapter prints the complete tally of its selection. The Linux gate
+//! partitions the ordinary walk with `WHITEFOOT_CONFORMANCE_SHARD`. A focused
+//! caller can name cases by id with `WHITEFOOT_CONFORMANCE_CASES`. The shared
+//! proof-receipt test walks its whole selection in one test process.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -46,8 +46,8 @@ use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
     DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, ModuleEntry,
     ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
-    check_receipt_batch, check_with_cache, compile, compile_with_overlap, discover_module_sources,
-    entry_verdict, form_module_program_graph, rejection_kinds,
+    check_ordered_receipt_batch, check_receipt_batch, compile, compile_with_overlap,
+    discover_module_sources, entry_verdict, form_module_program_graph, rejection_kinds,
 };
 
 use crate::support::{
@@ -674,21 +674,11 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
     }
 }
 
-/// [MOD-8] one case's source verdict reached with proof receipts from
-/// `cache`: a one-record case through the cached check, a module-form case
-/// through the cached program check, which admits syntax across every module
-/// before judging module verdicts, and then each named entry's composition.
-fn reach_with_receipts(case: &Case, root: Option<&Path>, cache: &BuildCache) -> Verdict {
+/// [MOD-8] a module program's source verdict reached with proof receipts.
+/// The cached check admits syntax across every module, then judges module
+/// verdicts and each named entry's composition.
+fn reach_module_with_receipts(case: &Case, root: &Path, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let Some(root) = root else {
-        let source = case.source();
-        let path = case.logical_path();
-        return receipt_verdict(check_with_cache(
-            &[SourceInput::new(&path, &source)],
-            limits,
-            cache,
-        ));
-    };
     let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
@@ -751,11 +741,50 @@ fn receipt_verdict(result: Result<(), CompilationFailure>) -> Verdict {
     }
 }
 
+/// Keeps module programs in place, passing each intervening run of
+/// single-source cases to the walk's batch check in traversal order.
+fn walk_with_receipts<'a>(
+    cases: impl Iterator<Item = &'a (Case, Option<PathBuf>)>,
+    cache: &BuildCache,
+    check_batch: impl Fn(
+        &[SourceInput<'_>],
+        CompilerLimits,
+        &BuildCache,
+    ) -> Vec<Result<(), CompilationFailure>>,
+    report: &mut impl FnMut(&Case, Verdict),
+) {
+    let mut cases = cases.peekable();
+    while let Some((case, root)) = cases.next() {
+        if let Some(root) = root {
+            report(case, reach_module_with_receipts(case, root, cache));
+            continue;
+        }
+        let mut batch = vec![case];
+        while let Some((case, _)) = cases.next_if(|(_, root)| root.is_none()) {
+            batch.push(case);
+        }
+        let sources: Vec<_> = batch
+            .iter()
+            .map(|case| (case.logical_path(), case.source()))
+            .collect();
+        let inputs: Vec<_> = sources
+            .iter()
+            .map(|(path, bytes)| SourceInput::new(path, bytes))
+            .collect();
+        let results = check_batch(&inputs, CompilerLimits::default(), cache);
+        assert_eq!(batch.len(), results.len(), "one verdict per receipt input");
+        for (case, result) in batch.into_iter().zip(results) {
+            report(case, receipt_verdict(result));
+        }
+    }
+}
+
 /// [MOD-8] proof receipts change the work a check does and never its
 /// verdict. The whole corpus is checked through one receipt cache, in
-/// reverse manifest order and then in manifest order. Single-source cases
-/// on the forward walk can share a read-only batch when none publishes a
-/// receipt. Every case is checked before and after its neighbours: a key
+/// reverse manifest order and then in manifest order. The reverse walk
+/// overlaps preparation for single-source cases and orders their receipt
+/// access. The forward walk can share a read-only batch when none publishes
+/// a receipt. Every case is checked before and after its neighbours: a key
 /// that missed an input a case's analysis reads would carry a neighbour's
 /// acceptance into it. Every source verdict must be the declared one; a run
 /// case must be accepted, since executing it reads no receipt, and an
@@ -793,35 +822,13 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
             ));
         }
     };
-    for (case, root) in cases.iter().rev() {
-        report(case, reach_with_receipts(case, root.as_deref(), &cache));
-    }
-    let mut remaining = cases.as_slice();
-    while let Some((case, root)) = remaining.first() {
-        if let Some(root) = root {
-            report(case, reach_with_receipts(case, Some(root), &cache));
-            remaining = &remaining[1..];
-            continue;
-        }
-        let count = remaining
-            .iter()
-            .take_while(|(_, root)| root.is_none())
-            .count();
-        let (batch, tail) = remaining.split_at(count);
-        remaining = tail;
-        let sources: Vec<_> = batch
-            .iter()
-            .map(|(case, _)| (case.logical_path(), case.source()))
-            .collect();
-        let inputs: Vec<_> = sources
-            .iter()
-            .map(|(path, bytes)| SourceInput::new(path, bytes))
-            .collect();
-        let results = check_receipt_batch(&inputs, CompilerLimits::default(), &cache);
-        for ((case, _), result) in batch.iter().zip(results) {
-            report(case, receipt_verdict(result));
-        }
-    }
+    walk_with_receipts(
+        cases.iter().rev(),
+        &cache,
+        check_ordered_receipt_batch,
+        &mut report,
+    );
+    walk_with_receipts(cases.iter(), &cache, check_receipt_batch, &mut report);
     let _ = std::fs::remove_dir_all(&directory);
     let (reused, recorded) = cache.receipt_counts();
     for report in &reports {

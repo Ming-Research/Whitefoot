@@ -131,7 +131,7 @@ fn unversioned(read: &Read) -> Read {
             })
             .collect(),
         version: Version::AtPoint,
-        ..read.clone()
+        domain: read.domain,
     }
 }
 
@@ -153,8 +153,13 @@ fn differing_sites<'a>(
     elsewhere: &'a [(Site, Result<Formed<Read>, FormationFailure>)],
     mut normalize_original: impl FnMut(&Formed<Read>) -> Formed<Read> + 'a,
 ) -> impl Iterator<Item = &'a (Site, Result<Formed<Read>, FormationFailure>)> {
+    let mut original = None;
     elsewhere.iter().filter(move |(_, formed)| match formed {
-        Ok(formed) => at_one_version(formed) != normalize_original(here),
+        Ok(formed) => {
+            let normalized = at_one_version(formed);
+            let original = original.get_or_insert_with(|| normalize_original(here));
+            normalized != *original
+        }
         Err(FormationFailure::Refused { reason, .. }) => !reason.follows_from_place(),
         Err(_) => true,
     })
@@ -200,7 +205,9 @@ fn site_comparison_normalizes_the_original_only_when_needed() {
     };
     let refused = |reason| {
         Err(FormationFailure::Refused {
-            node: crate::NodePath { components: Vec::new() },
+            node: crate::NodePath {
+                components: Vec::new(),
+            },
             reason,
         })
     };
@@ -844,49 +851,53 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
     // The one shared check of every case; a case that writes no relation
     // records none.
-    let results = super::kernel_corpus::corpus()
-        .iter()
-        .map(|case| (&case.case, &case.relations))
-        .collect::<Vec<_>>();
+    let cases = super::kernel_corpus::corpus();
+    let differences = crate::in_parallel(cases, |case| {
+        let mut unlike = Vec::new();
+        for record in &case.relations {
+            if let Ok(here) = &record.new {
+                for (site, elsewhere) in differing_sites(here, &record.elsewhere, at_one_version) {
+                    unlike.push(format!(
+                        "{}\tunder {site:?}: {}",
+                        line(&case.case, record),
+                        outcome(elsewhere)
+                    ));
+                }
+            }
+        }
+        unlike
+    });
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
     let mut unsupported = Vec::new();
     let mut stopped = Vec::new();
     let mut limits_met = [false; EXPECTED_LIMITS.len()];
-    let mut unlike = Vec::new();
+    let mut unlike: Vec<_> = differences.into_iter().flatten().collect();
     let mut formed = 0_usize;
-    for &(case, records) in &results {
-        for record in records {
-            if let Ok(here) = &record.new {
-                for (site, elsewhere) in differing_sites(here, &record.elsewhere, at_one_version) {
-                    unlike.push(format!(
-                        "{}\tunder {site:?}: {}",
-                        line(case, record),
-                        outcome(elsewhere)
-                    ));
-                }
-            }
+    for case in cases {
+        let path = &case.case;
+        for record in &case.relations {
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
                 (OldOutcome::Formed, Err(FormationFailure::Unsupported { limit, .. })) => {
-                    stopped.push(line(case, record));
-                    let name = case.file_name().and_then(|name| name.to_str());
+                    stopped.push(line(path, record));
+                    let name = path.file_name().and_then(|name| name.to_str());
                     match EXPECTED_LIMITS.iter().position(|(expected, spelling, expected_limit)| {
                         name == Some(*expected)
                             && record.spelling.contains(spelling)
                             && limit == expected_limit
                     }) {
                         Some(position) => limits_met[position] = true,
-                        None => lost.push(line(case, record)),
+                        None => lost.push(line(path, record)),
                     }
                 }
-                (OldOutcome::Formed, Err(_)) => lost.push(line(case, record)),
-                (OldOutcome::Refused(_), Ok(_)) => widened.push(line(case, record)),
+                (OldOutcome::Formed, Err(_)) => lost.push(line(path, record)),
+                (OldOutcome::Refused(_), Ok(_)) => widened.push(line(path, record)),
                 (_, Err(FormationFailure::Unsupported { .. })) => {
-                    unsupported.push(line(case, record));
+                    unsupported.push(line(path, record));
                 }
-                (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(case, record)),
+                (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(path, record)),
                 _ => {}
             }
         }
