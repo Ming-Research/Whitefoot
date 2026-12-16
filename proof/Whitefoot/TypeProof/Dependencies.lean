@@ -169,7 +169,8 @@ inductive SelectedUse (sc : NameScope) (s : Site) (a : Argument) (id : DeclId) (
     Selection → Prop where
   | written (o : ArgumentPosition) (w ys j path) :
       o.sc = sc → o.parent = s → WrittenItem sc o.pt s w → SliceAt o w →
-      (o.tok ≠ 0 ∨ o.root < sc.d.constHeader.length ∨ ∃ e ∈ sc.d.entries, w = entryItem e) →
+      (o.tok ≠ 0 ∨ (o.root < sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
+        ∃ i e, sc.d.entries[i]? = some e ∧ o.root = entryRoot sc.d i ∧ w = entryItem e) →
       Expands sc o.pt s [referentBody sc o.pt s w] ys → ys[j]? = some a →
       ChildPath a path (.nominal id xs) →
       SelectedUse sc s a id xs ⟨bodyStart o w, [referentBody sc o.pt s w], j, path, a, none⟩
@@ -341,6 +342,12 @@ def ListScope (sc : NameScope) (s : Site) (ws : List Modules.TyW) (xs : List Arg
 of the parameters in them. A missing callable signature supplies no
 evidence of an empty generic list. -/
 structure UseChecks (sc : NameScope) : Prop where
+  nominalKinds : ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
+    fitsNominal sc id xs = true
+  directKinds : ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
+    xs.map Argument.kind = ks
+  argumentKinds : ∀ s a, ArgumentUse sc s a → ∀ r xs ks, Subterm a (.function r xs) →
+    functionHeader sc r = some ks → xs.map Argument.kind = ks
   call : ∀ s a, Call sc s a → UseBindings sc s a → FunctionHeaders sc a → fullCall sc a = true
   argument : ∀ s a, ArgumentUse sc s a → UseBindings sc s a → FunctionHeaders sc a →
     fullArgument sc (header sc) a = true

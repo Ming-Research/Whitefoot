@@ -38,13 +38,16 @@ theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     src.p = sc.p ∧ src.d = b ∧ b.kind = .binding ∧ b ∈ (sc.p.view src.f).decls := by
   obtain ⟨_, _, q, _, target, scope⟩ := selected
   have kind : b.kind = .binding := by
+    have binding : ∀ k : Modules.DeclKind, (k == .binding) = true → k = .binding := by
+      intro k
+      cases k <;> decide
     unfold groupTarget at target
     split at target <;> try contradiction
     split at target
     · rename_i h
       cases target
-      exact beq_iff_eq.mp h
-    · split at target <;> contradiction
+      exact binding _ h
+    · split at target <;> cases target
   obtain ⟨⟨m, f⟩, found, rfl⟩ := Option.map_eq_some_iff.mp scope
   refine ⟨rfl, rfl, kind, ?_⟩
   cases r with
@@ -53,7 +56,8 @@ theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     unfold declSource at found
     obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp found
     cases eq
-    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp (List.find?_some hg)
+    have mem := List.find?_some hg
+    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp mem
     have he : d = b := of_decide_eq_true (Bool.and_eq_true_iff.mp same).2
     exact he ▸ hd
 

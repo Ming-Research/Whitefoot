@@ -255,6 +255,13 @@ private def helperScope : NameScope :=
 #guard !fullCall helperScope (.function (.decl bundleModule "helper") [])
 #guard fullCall helperScope (.function (.decl bundleModule "helper") [.unit])
 
+#guard
+  let id := DeclId.prelude "Slots"
+  let elem := Argument.int 8 false
+  fitsNominal helperScope id [elem] && fitsNominal helperScope id [elem, .constant (.lit 4)] &&
+    !fitsNominal helperScope id [.constant (.lit 4), elem] &&
+    !fitsNominal helperScope (.prelude "Array") [elem]
+
 -- A partial raw function is FN-3 condition 6 at the argument.
 private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
   (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length xs.flatten).map
@@ -804,6 +811,31 @@ private def wrongKinds (rule : String) (condition : Nat) (s : Site) (name : Stri
 
 namespace ArgumentOrigins
 
+-- Both consumers can use the same conditional composition. The field
+-- proof runs before the declarations in Formed have been established.
+example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+    (expand : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
+    (numbering : ArgumentNumbering) (origins : ParameterOrigins) (subst : ArgumentSubstitution)
+    (arity : InstantiationArity) (encoding : ArgumentEncoding) (roles : LookupByRoleOnly)
+    (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
+    ModuleFieldSources ∧ PartTypesFinite := by
+  have ea := expandedArguments_of cycles reports expand kinds numbering origins subst arity encoding
+  exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
+
+example {sc : NameScope} (checks : ApplicationChecks sc)
+    (args : ArgumentsPass sc.pr sc.l3 sc.p) (source : SourceFormat sc.p) (s : Site) (a : Argument) :
+    WrittenExpansions sc ∧ UseBindings sc s a :=
+  ⟨(checks.complete args source.shape).1, source.useBindings (sc := sc) s a⟩
+
+example {sc : NameScope} (checks : ApplicationChecks sc) (formed : Formed sc.pr sc.l3 sc.p)
+    (s : Site) (a : Argument) (used : ArgumentUse sc s a) : Projectable sc a :=
+  (checks.kinds formed.arguments).uses.projection s a used (formed.source.useBindings (sc := sc) s a)
+
+example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
+    (s : Site) (a : Argument) (used : Use sc s a) (id : DeclId) (xs : List Argument)
+    (sub : Subterm a (.nominal id xs)) : fitsNominal sc id xs = true :=
+  (checks.kinds args).uses.nominalKinds s a used id xs sub
+
 -- FN-2 condition 1 belongs to the member that writes Tag without T.
 -- The introducing function has a MemberUse but writes no type itself.
 private def tag : DeclView :=
@@ -832,6 +864,96 @@ example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
   nominalHeader (sc introFn) tagId == some [.ty] && !fitsNominal (sc introFn) tagId [] &&
   (rawItems introFn).isEmpty && introFn.entries.isEmpty && (argumentFaults (sc introFn)).isEmpty &&
   shapeReports program iface (wrongKinds "FN-2" 1 member.site tagId.text ["type"] [])
+
+private def memberPos : ArgumentPosition := ⟨sc iface, none, member.site, 0, 0⟩
+private def memberTag := Argument.nominal tagId []
+private def memberSelection (via : Option (Nat × Nat × Nat × List Argument)) : Selection :=
+  ⟨memberPos, [tyN "Tag"], 0, [], memberTag, via⟩
+
+-- The introduction changes the receiver, but both judgments must still
+-- point to the same parameter of the same signature.
+set_option maxRecDepth 4096 in
+example :
+    SelectedUse (sc iface) member.site memberTag tagId [] (memberSelection none) ∧
+    SelectedUse (sc introFn) introFn.site memberTag tagId []
+      (memberSelection (some (0, 0, 0, forwards (sc introFn) 0 group))) ∧
+    (memberSelection none).report tagId [.ty] [] ∧
+    (memberSelection (some (0, 0, 0, forwards (sc introFn) 0 group))).report tagId [.ty] [] ∧
+    (∀ out, SuppliesNominal out memberPos member.site [tyN "Tag"] 0 [] → out = memberPos) := by
+  have read : Expands (sc iface) none member.site [tyN "Tag"] [memberTag] :=
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have pick : Picks (sc iface) none member.site 0 [tyN "Tag"] 0 0 (tyN "Tag") 0 :=
+    .first _ _ _ _ _ read (by decide)
+  have supply : SuppliesNominal memberPos memberPos member.site [tyN "Tag"] 0 [] :=
+    .written _ _ _ _ _ (here "Tag") 0 [] pick rfl rfl
+  have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] :=
+    ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
+      rfl, rfl, read⟩, rfl⟩, List.mem_cons_self ..⟩
+  refine ⟨?_, ?_, ⟨memberPos, [], .self _, rfl, supply, report⟩,
+    ⟨memberPos, [], .self _, rfl, supply, report⟩, fun _ h => h.written_eq pick rfl⟩
+  · exact .written memberPos (tyN "Tag") [memberTag] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
+      ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inr rfl⟩)) read rfl (.self _)
+  · exact .member 0 group (.decl bundleModule "Pick") (sc iface) 0 0 member (tyN "Tag")
+      [memberTag] 0 memberTag [] rfl rfl rfl rfl rfl read rfl rfl (.self _)
+
+-- The introduced member writes B. Its second expanded position is the
+-- first entry, whose function argument at index zero is the bare Tag.
+namespace EntryOrigin
+
+private def entry : BindEntry :=
+  { member := "run", fn := here "helper", targs := [tyN "Tag"], site := cat 60 76 }
+private def bound := { bindingView "B" "I" [tyP "u8"] [entry] (cat 47 80) with
+  argumentSites := [((1, 1), { argument := cat 71 74 })] }
+private def target := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 40 46 }]
+  (cat 32 39) [{ name := "X" }]
+private def viaB := { member with sig := { params := [{ name := "x", ty := tyN "B" }] } }
+private def origin := ifaceView "Pick" [viaB] iface.site
+private def source (d : DeclView) :=
+  let p := constructed [.decl tag, .decl origin, .decl introFn, .decl target, .decl bound,
+    .decl (unitFnAt "helper" 82 [{ name := "A" }])]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+private def fn := Argument.function (.decl bundleModule "helper") [memberTag]
+private def start : ArgumentPosition := ⟨source origin, none, member.site, 0, 0⟩
+private def finish : ArgumentPosition := ⟨source bound, none, entry.site, 1, 1⟩
+private def selected : Selection :=
+  ⟨start, [tyN "B"], 1, [0], fn, some (0, 0, 0, forwards (source introFn) 0 group)⟩
+
+#guard entryRoot bound 0 == 1 && finish.site == cat 71 74 &&
+  (argumentFaults (source bound)).contains (nominalRejection finish.site tagId [.ty] [])
+
+set_option maxRecDepth 4096 in
+example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
+    selected.report tagId [.ty] [] := by
+  have tagRead (s : Site) : Expands (source bound) none s [tyN "Tag"] [memberTag] :=
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have fnRead (s : Site) : Expands (source bound) none s [entryItem entry] [fn] :=
+    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] (.decl bundleModule "helper")
+      [memberTag] rfl rfl rfl (tagRead s)
+  have param : Expands (source bound) none bound.site [tyP "u8"] [.int 8 false] :=
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+  have ifaceTarget : BindingTarget (source bound) (here "I") (source target) :=
+    ⟨.decl bundleModule "I", target, rfl, rfl⟩
+  have hop : BindingHop start (here "B") (.decl bundleModule "B") bound (source bound) :=
+    ⟨rfl, rfl, by intro h; cases h⟩
+  have read : Expands (source origin) none member.site [tyN "B"] [.int 8 false, fn] :=
+    .binding _ _ _ (here "B") (.decl bundleModule "B") bound (source bound)
+      (here "I") [tyP "u8"] (source target) [.int 8 false] [fn]
+      hop.target hop.scope rfl ifaceTarget param rfl rfl (fnRead bound.site)
+  have child : ChildPath fn [0] memberTag :=
+    .function _ [memberTag] 0 memberTag [] _ rfl (.self _)
+  refine ⟨.member 0 group (.decl bundleModule "Pick") (source origin) 0 0 viaB (tyN "B")
+    [.int 8 false, fn] 1 fn [0] rfl rfl rfl rfl rfl read rfl rfl child,
+    finish, [], child, rfl, ?_, ?_⟩
+  · refine SuppliesNominal.entry start member.site [tyN "B"] 1 0 (here "B") 0
+      (.decl bundleModule "B") bound (source bound) (here "I") [tyP "u8"] (source target)
+      [.int 8 false] entry [0] (.first _ _ _ _ _ read (by decide)) hop rfl ifaceTarget param rfl ?_
+    exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
+      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", rfl⟩)
+      (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
+  · exact ⟨rfl, ⟨here "Tag", [], ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl,
+      .inl (by decide), rfl, rfl, tagRead finish.site⟩, rfl⟩, List.mem_cons_self ..⟩
+
+end EntryOrigin
 
 -- Both parameters fall back to the member span. The error may differ
 -- in actual kinds, in target alone, or in neither.
@@ -884,7 +1006,7 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
     refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
     have one : Expands (pairScope twoArgs) none member.site [u] [.int 8 false] :=
-      .atom _ _ _ _ (.int 8 false) _ (by intros; contradiction) rfl (by intros; intro h; cases h) rfl
+      .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
     exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] twoTypes
       rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
 
@@ -897,6 +1019,12 @@ example : ¬ NominalReport otherFault (paramPos (tyN "Other") 0) tagId [.ty] [] 
   fun h => (by decide : nominalRejection member.site tagId [.ty] [] ∉ otherFault) h.reported
 example : ¬ NominalReport tagFault (paramPos (tyN "Other") 1) otherId [.ty] [] :=
   fun h => (by decide : nominalRejection member.site otherId [.ty] [] ∉ tagFault) h.reported
+
+set_option maxRecDepth 4096 in
+example : NominalReport (tagFault ++ otherFault) (paramPos (tyN "Other") 1) otherId [.ty] [] := by
+  refine ⟨rfl, ⟨here "Other", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
+    rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
+  exact .nominal _ _ _ (here "Other") 0 [] [] otherId [] [] [] rfl rfl rfl (.nil ..)
 
 -- The same copy suffices for membership, but both roots must produce it.
 set_option maxRecDepth 4096 in
@@ -1469,10 +1597,18 @@ example :
 
 -- The binding still contributes its complete list, here empty.
 set_option maxRecDepth 4096 in
-example : Expands (scope caller) none caller.site [tyN "B"] [] :=
+private theorem emptyBinding : Expands (scope caller) none caller.site [tyN "B"] [] :=
   .binding _ _ _ (here "B") (.decl bundleModule "B") binding (scope binding)
     (here "I") [] (scope iface) [] [] rfl rfl rfl
     ⟨.decl bundleModule "I", iface, rfl, rfl⟩ (.nil _ _ _) rfl rfl (.nil _ _ _)
+
+-- The empty expansion advances only the token. Output zero is the
+-- following item, even if another binding shares its parent site.
+set_option maxRecDepth 4096 in
+example : Picks (scope caller) none caller.site 1 [tyN "B", tyP "u8"] 0 2 (tyP "u8") 0 := by
+  have one : Expands (scope caller) none caller.site [tyP "u8"] [.int 8 false] :=
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+  exact .later 1 _ _ [] 0 _ _ _ emptyBinding (.first _ _ _ _ _ one (by decide))
 
 #guard match FullArguments.read (scope caller) none caller.site [tyN "B", tyP "u8"] with
   | some [.int 8 false] => (FullArguments.read (scope caller) none caller.site [tyN "B"]).isSome

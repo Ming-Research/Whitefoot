@@ -137,8 +137,9 @@ inductive SuppliesNominal (out : ArgumentPosition) :
       Picks o.sc o.pt s o.tok ws j tok (.name q k :: rest) 0 →
       groupTarget o.sc o.pt o.parent q = none →
       out = o.atToken tok → SuppliesNominal out o s ws j []
-  | child (o : ArgumentPosition) (s ws j tok head) (items : List TyW) (i path) :
-      Picks o.sc o.pt s o.tok ws j tok (head :: items.flatten) 0 →
+  | child (o : ArgumentPosition) (s ws j tok head) (rest : TyW) (items : List TyW) (i path) :
+      Picks o.sc o.pt s o.tok ws j tok (head :: rest) 0 →
+      takeItems (rest.length + 1) items.length rest = some (items, []) →
       ((∃ q, head = .name q items.length ∧ groupTarget o.sc o.pt o.parent q = none) ∨
        ∃ q, head = .fnArg q items.length) →
       SuppliesNominal out (o.atToken (tok + 1)) s items i path →

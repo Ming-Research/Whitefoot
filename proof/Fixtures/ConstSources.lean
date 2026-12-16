@@ -1,5 +1,6 @@
 import Fixtures.Chapter6
 import Fixtures.VerdictInputs
+import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.Subst
@@ -156,7 +157,7 @@ example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
   change [({ name := "T" } : Generic)] = [] at empty
   cases empty
 
--- The single record passes the syntax projection's shape check.
+-- Check both the bundle file and the fixture's process interface.
 set_option maxRecDepth 4096 in
 example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
   apply CompleteRecords.closedBindings
@@ -165,10 +166,14 @@ example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
   by_cases eq : f = mvFile
   · subst f
     exact List.all_eq_true.mp (by decide : VerdictInputs.shaped (boxedBinding false) = true) d hd
-  · have empty : (boxedBinding false).view f = {} := by
+  · by_cases proc : f = processFile
+    · subst f
+      exact List.all_eq_true.mp (by decide : processInterface.decls.all SourceRecord.shape = true) d hd
+    have empty : (boxedBinding false).view f = {} := by
       unfold Program.view
-      rw [show (boxedBinding false).records = [(mvFile, (boxedBinding false).view mvFile)] from rfl,
-        List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
+      rw [show (boxedBinding false).records =
+        [(mvFile, (boxedBinding false).view mvFile), (processFile, processInterface)] from rfl]
+      simp only [List.lookup_cons, beq_eq_false_iff_ne.mpr eq, beq_eq_false_iff_ne.mpr proc]
       rfl
     rw [empty] at hd
     exact (List.not_mem_nil hd).elim
@@ -218,10 +223,10 @@ private def left := branch "Left" 30
 private def right := branch "Right" 50
 private def both := bindingView "Both" "J" [tyN "Left", tyN "Right"] [] (vsite 70 90)
 private def user := bindingView "Use" "J" [tyN "Both"] [] (vsite 91 110)
-private def branches := bundleProgram mvFile { items := [
-  .decl (ifaceView "I" [] (vsite 0 10) [{ name := "X" }]),
-  .decl (ifaceView "J" [] (vsite 11 28) [{ name := "X" }, { name := "Y" }]),
-  .decl left, .decl right, .decl both, .decl user] }
+private def single := ifaceView "I" [] (vsite 0 10) [{ name := "X" }]
+private def pair := ifaceView "J" [] (vsite 11 28) [{ name := "X" }, { name := "Y" }]
+private def branches := bundleProgram mvFile { items :=
+  [.decl single, .decl pair, .decl left, .decl right, .decl both, .decl user] }
 private def scope (d : DeclView) :=
   Kernel.NameScope.of fixtureParams l3Fixture branches Kernel.bundleModule mvFile d
 
@@ -237,6 +242,121 @@ private def scope (d : DeclView) :=
   let bad := (Stage.semantic, Kernel.condRej "FN-2" 1 site
     [(DeclId.prelude "Box").text, s!"{["type"]}", s!"{([] : List String)}"])
   Kernel.applicationFaults (scope d) d == [bad] && (argumentFaults (scope d)).contains bad
+
+private def pos (d : DeclView) (tok : Nat := 1) : ArgumentPosition :=
+  ⟨scope d, none, d.site, 0, tok⟩
+
+private def box := Argument.nominal (.prelude "Box") []
+private def siblings := [tyN "Left", tyN "Right"]
+
+set_option maxRecDepth 4096 in
+private theorem boxRead (d : DeclView) (s : Site)
+    (plain : Kernel.groupTarget (scope d) none s (here "Box") = none)
+    (typed : Kernel.elabTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [])) :
+    Expands (scope d) none s [tyN "Box"] [box] :=
+  .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] plain rfl typed (.nil ..)
+
+set_option maxRecDepth 4096 in
+private theorem leftRead : Expands (scope both) none both.site [tyN "Left"] [box] :=
+  .binding _ _ _ (here "Left") (.decl bundleModule "Left") left (scope left)
+    (here "I") [tyN "Box"] (scope single) [box] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ (boxRead left left.site rfl rfl) rfl rfl (.nil ..)
+
+set_option maxRecDepth 4096 in
+private theorem rightRead : Expands (scope both) none both.site [tyN "Right"] [box] :=
+  .binding _ _ _ (here "Right") (.decl bundleModule "Right") right (scope right)
+    (here "I") [tyN "Box"] (scope single) [box] [] rfl rfl rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ (boxRead right right.site rfl rfl) rfl rfl (.nil ..)
+
+private theorem siblingsRead : Expands (scope both) none both.site siblings [box, box] :=
+  .append _ _ _ _ _ [box] [box] leftRead rightRead
+
+set_option maxRecDepth 4096 in
+private theorem bothRead : Expands (scope user) none user.site [tyN "Both"] [box, box] :=
+  .binding _ _ _ (here "Both") (.decl bundleModule "Both") both (scope both)
+    (here "J") siblings (scope pair) [box, box] [] rfl rfl rfl
+    ⟨.decl bundleModule "J", pair, rfl, rfl⟩ siblingsRead rfl rfl (.nil ..)
+
+private def supplies (j : Nat) (out : ArgumentPosition) :=
+  SuppliesNominal out (pos user) user.site [tyN "Both"] j []
+
+-- Invert the same two steps used to construct the trace. Neither
+-- inversion uses the report list to decide which occurrence to take.
+set_option maxRecDepth 4096 in
+private theorem branchTrace (j tok : Nat) (d : DeclView) (lt : j < 2)
+    (choice : Picks (scope both) none both.site 1 siblings j tok (tyN d.name) 0)
+    (hop : BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d))
+    (head : d.bindsTo = some (here "I", [tyN "Box"]))
+    (iface : BindingTarget (scope d) (here "I") (scope single))
+    (span : (d.sitesAt 0 0 d.site).argument = d.site)
+    (plain : Kernel.groupTarget (scope d) none d.site (here "Box") = none)
+    (read : Expands (scope d) none d.site [tyN "Box"] [box]) (out : ArgumentPosition) :
+    supplies j out ↔ out = pos d := by
+  have first : Picks (scope user) none user.site 1 [tyN "Both"] j 1 (tyN "Both") j :=
+    .first _ _ _ _ _ bothRead lt
+  have start : BindingHop (pos user) (here "Both") (.decl bundleModule "Both") both (scope both) := by
+    refine ⟨rfl, rfl, fun _ => ⟨rfl, List.mem_cons_self .., ?_, rfl, tyN "Both",
+      .inl ⟨rfl, here "J", [tyN "Both"], rfl, List.mem_cons_self ..⟩, List.mem_cons_self ..⟩⟩
+    change (mvFile, user) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
+      (mvFile, both), (mvFile, user)]
+    simp
+  have binding : both.bindsTo = some (here "J", siblings) := rfl
+  have dst : BindingTarget (scope both) (here "J") (scope pair) :=
+    ⟨.decl bundleModule "J", pair, rfl, rfl⟩
+  have ex : Expands (scope d) none (d.sitesAt 0 0 d.site).argument [tyN "Box"] [box] :=
+    by rw [span]; exact read
+  have last : Picks (scope d) none (d.sitesAt 0 0 d.site).argument 1 [tyN "Box"] 0 1 (tyN "Box") 0 :=
+    .first _ _ _ _ _ ex (by decide)
+  constructor
+  · intro h
+    have inner := SuppliesNominal.in_args h first start binding siblingsRead lt
+    have leaf := inner.in_args choice hop head ex (by decide)
+    exact leaf.written_eq last plain
+  · rintro rfl
+    exact SuppliesNominal.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ first start binding dst siblingsRead lt
+      (.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ choice hop head iface ex (by decide)
+        (.written _ _ _ _ _ _ _ _ last plain rfl))
+
+private theorem toBranch (tok : Nat) (d : DeclView) (mem : tyN d.name ∈ siblings)
+    (target : Kernel.groupTarget (scope both) none both.site (here d.name) =
+      some (.binding (.decl bundleModule d.name) d))
+    (src : Kernel.scopeOf (scope both) (.decl bundleModule d.name) d = some (scope d)) :
+    BindingHop (pos both tok) (here d.name) (.decl bundleModule d.name) d (scope d) := by
+  refine ⟨target, src, fun _ => ⟨rfl, List.mem_cons_self .., ?_, rfl, tyN d.name,
+    .inl ⟨rfl, here "J", siblings, rfl, mem⟩, List.mem_cons_self ..⟩⟩
+  change (mvFile, both) ∈ [(mvFile, single), (mvFile, pair), (mvFile, left), (mvFile, right),
+    (mvFile, both), (mvFile, user)]
+  simp
+
+set_option maxRecDepth 4096 in
+example : supplies 0 (pos left) ∧ supplies 1 (pos right) ∧
+    ¬ supplies 0 (pos right) ∧ ¬ supplies 1 (pos left) := by
+  have l := branchTrace 0 1 left (by decide) (.first _ _ _ _ _ leftRead (by decide))
+    (toBranch 1 left (List.mem_cons_self ..) rfl rfl) rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ rfl rfl (boxRead left left.site rfl rfl)
+  have r := branchTrace 1 2 right (by decide)
+    (.later 1 _ _ [box] 0 _ _ _ leftRead (.first _ _ _ _ _ rightRead (by decide)))
+    (toBranch 2 right (List.mem_cons_of_mem _ (List.mem_cons_self ..)) rfl rfl) rfl
+    ⟨.decl bundleModule "I", single, rfl, rfl⟩ rfl rfl (boxRead right right.site rfl rfl)
+  have ne : pos left ≠ pos right := by
+    intro eq
+    exact (by decide : vsite 36 39 ≠ vsite 56 59) (congrArg ArgumentPosition.site eq)
+  exact ⟨(l _).mpr rfl, (r _).mpr rfl, fun h => ne ((l _).mp h).symm, fun h => ne ((r _).mp h)⟩
+
+set_option maxRecDepth 4096 in
+example : ∀ d ∈ [left, right],
+    NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
+  intro d hd
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl
+  all_goals
+    refine ⟨rfl, ⟨here "Box", [], ⟨[.name (here "I") 1], [], [], rfl, rfl,
+      .inl (by decide), rfl, rfl, ?_⟩, rfl⟩, List.mem_cons_self ..⟩
+    exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+
+-- The second item starts after one written token and two outputs.
+example : Picks (scope user) none user.site 1 [tyN "Both", tyN "Both"] 3 2 (tyN "Both") 1 :=
+  .later 1 _ _ [box, box] 1 _ _ _ bothRead (.first _ _ _ _ _ bothRead (by decide))
 
 end BindingScope
 
@@ -284,6 +404,18 @@ def bareField := holder [.const one]
         (Kernel.L3.FullArguments.read sc pt s [Kernel.L3.referentBody sc pt s w]).isNone
 #guard constTokensOf shortField "Holder" == [(0, 1)]
 #guard (slotsOf fixtureParams l3Fixture shortField "Holder").isEmpty
+
+private def shortScope := Kernel.NameScope.of fixtureParams l3Fixture shortField
+  Kernel.bundleModule constructedFile ((shortField.view constructedFile).decls.getD 0 default)
+
+set_option maxRecDepth 4096 in
+example : ¬ Kernel.L3.WrittenExpansions shortScope := by
+  intro written
+  have miss : Kernel.L3.FullArguments.read shortScope none (cat 20 30)
+      [[.name (here "Slots") 2, .const one]] = none := rfl
+  exact (Kernel.L3.FullArguments.absent.mp miss)
+    (written none (cat 20 30) [.name (here "Slots") 2, .const one] (.inl (List.mem_cons_self ..)))
+
 #guard argumentsPass fixtureParams l3Fixture bareField
 #guard constTokensOf bareField "Holder" == [(0, 0)]
 #guard (slotsOf fixtureParams l3Fixture bareField "Holder").isEmpty

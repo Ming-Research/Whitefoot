@@ -382,6 +382,8 @@ import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.ArgumentScopes
+import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.SelectedArguments
