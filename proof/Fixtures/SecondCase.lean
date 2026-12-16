@@ -151,6 +151,82 @@ private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
   let d := secondCaseChecks tree (secondCasePrIn states)
   !d.accepts && d.missingCalls.contains ({ fn := "main", pos := [5] }, "fill")
 
+private def replaceFill (lines : List String) : Option Tree := do
+  let source := secondCaseLines.flatMap fun l => if l.startsWith "  fill(" then lines else [l]
+  let .derived tree _ := judgeRecord .source (linesBytes source) | none
+  return tree
+
+private def checkTree (tree : Tree) : SecondCaseJudgment :=
+  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
+  secondCaseChecks tree (secondCasePrIn states)
+
+-- The false arm still reaches fill when projection of the last write
+-- on the true arm fails. STATE-4 needs both inputs to the join.
+private def lostInput := replaceFill [
+  "  let n = 4_u64;", "  let m = 5_u64;", "  let p = &n;",
+  "  if n == 4_u64 {", "    set p = &m;", "    set n = p^;", "  }",
+  "  fill(values: &values, count: n, base: 3_u64);"]
+
+#guard lostInput.isSome
+#guard lostInput.any fun t => !(checkTree t).accepts
+
+-- A rebound parameter no longer names its entry referent [REF-1].
+private def parameterCall (rebind : Bool) : Option Tree := do
+  let extra := ["fn relay(p: &u64) -> result: unit reads(p) contract {",
+    "  requires p^ <= 4_u64;", "} {",
+    "  let a = array_filled::<u64, 4>(value: 0_u64);"] ++
+    (if rebind then ["  let m = 5_u64;", "  let t = &m;", "  set p = &t^;"] else []) ++
+    ["  fill(values: &a, count: p^, base: 3_u64);", "  return unit;", "}"]
+  let .derived tree _ := judgeRecord .source (linesBytes (secondCaseLines ++ extra)) | none
+  return tree
+
+#guard (parameterCall true).isSome
+#guard (parameterCall false).any fun t => (checkTree t).accepts
+#guard (parameterCall true).any fun t => !(checkTree t).accepts
+
+-- The first call writes a through p. The next call cannot use the
+-- branch's pre-call bound on a[i] [CALL-6, STATE-3].
+private def bareWrite := replaceFill [
+  "  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;", "  let i = 0_u64;",
+  "  if p^[i] <= 4_u64 {",
+  "    fill(values: p, count: 1_u64, base: 5_u64);",
+  "    fill(values: &values, count: p^[i], base: 3_u64);", "  }"]
+
+#guard bareWrite.isSome
+#guard bareWrite.any fun t =>
+  let c := secondCaseSymOf (readSource t)
+  c.order.any fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ =>
+      p.pos == [4, 0, 0] && (info.refs.lookup "values").isSome &&
+        (stateAt c secondCaseDerives p).any fun st =>
+          let here := st.applyAll before
+          let a := binderName "a" [1]
+          info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
+            (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a
+    | _ => false
+#guard bareWrite.any fun t =>
+  match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
+  | [⟨"[4, 0, 1].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
+  | _ => false
+#guard bareWrite.any fun t => !(checkTree t).accepts
+
+-- An owned array cannot stand for the reference parameter.
+private def wrongMode := replaceFill ["  fill(values: values, count: 4_u64, base: 3_u64);"]
+#guard wrongMode.isSome
+#guard wrongMode.any fun t => !(checkTree t).accepts
+
+#eval [lostInput, parameterCall false, parameterCall true, bareWrite, wrongMode].map fun parsed =>
+  parsed.map fun t =>
+    let c := secondCaseSymOf (readSource t)
+    let calls := c.order.filterMap fun q =>
+      match SymCode.into c q with
+      | .continuation p before info _ =>
+        some (p.fn, info.site, info.refs.map (·.1),
+          (stateAt c secondCaseDerives p).any fun st => info.argumentsFormed (st.applyAll before))
+      | _ => none
+    (calls, (callRejections c secondCaseDerives).map (·.site), (checkTree t).accepts)
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
