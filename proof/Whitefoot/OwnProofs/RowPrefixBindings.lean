@@ -802,6 +802,7 @@ private theorem RowContext.capture_at_binding (d : RowContext C P Ty) {pre post 
       congrArg List.length (nodeCaptures_names d.context val d.f.act d.snapshot d.input pre)
   refine ⟨b, ?_, hn, by simpa [haveBinder, val, incoming] using hf⟩
   rw [he]
+  simp only [nodeCaptures, capturesThrough, List.foldl_append, List.foldl_cons]
   change ((post.foldl (captureEvent d.context val d.f.act d.snapshot) captured).rev.reverse)[(pre.flatMap Ev.boundRefs).length + i]? = some b
   rw [← hrest, happend, List.append_assoc, ← beforeCount, List.getElem?_append_right (by omega),
     Nat.add_sub_cancel_left, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hb).1)]
@@ -857,7 +858,11 @@ private theorem capture_snapshot {c : Ctx Ty} {val : Valuation} {act : ActId} {s
   cases snap with
   | none => simp at h
   | some entry =>
-    simp only [Option.bind_some] at h
+    change (do
+      let p ← e.formedPlace c x
+      let v ← resolveFormation c val entry act s.refs p
+      let r ← pageLenReads c val entry act s.input s.accesses p
+      pure (entry, v, r)) = some (now, sel, reads) at h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
@@ -911,8 +916,9 @@ private theorem direct_batch (xs : List String) :
     directWrites (xs.map (bindingWrite (Ty := Ty))) = xs.map bindingWrite := by
   induction xs with
   | nil => rfl
-  | cons x xs ih => simpa [directWrites, bindingWrite] using
-      congrArg (fun ys => SAccess.mk .write [bindingLoc x] false none :: ys) ih
+  | cons x xs ih =>
+    simpa [directWrites, bindingWrite] using
+      (congrArg (fun ys => SAccess.mk .write [bindingLoc x] false none :: ys) ih)
 
 private theorem direct_sym (b : Body Ty) (i : Sym) : directWrites (symRead b i) = [] := by
   unfold symRead
@@ -955,6 +961,285 @@ private theorem direct_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) 
   · exact direct_leaf c a l
   · exact direct_resolve c a p
 
+private inductive DirectName (e : Ev Ty) (k : Nat) : String → Prop where
+  | value {x} : x ∈ e.valueWrites → DirectName e k x
+  | source {x} : x ∈ e.boundRefs → DirectName e k x
+  | old : DirectName e k (tempName "old" k)
+  | argument (i : Nat) : DirectName e k (tempName "arg" i)
+  | cover (i : Nat) : DirectName e k (coverName k i)
+  | atomic {x p g} : e = .atomicBegin x p g → DirectName e k x
+
+private theorem direct_bindings {e : Ev Ty} {k : Nat} (names : List String)
+    (allowed : ∀ x ∈ names, DirectName e k x)
+    {sa : SAccess Ty} (h : sa ∈ names.map bindingWrite) :
+    ∃ x, sa = bindingWrite x ∧ DirectName e k x := by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+  exact ⟨x, rfl, allowed x hx⟩
+
+variable [DecidableEq Ty]
+
+private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
+    (ordinary : e.isTransfer = false) {sa : SAccess Ty}
+    (h : sa ∈ directWrites (evAccesses c a k e)) :
+    ∃ x, sa = bindingWrite x ∧ DirectName e k x := by
+  cases e with
+  | init x src =>
+    simp [evAccesses, direct_append, direct_leaves, directWrites, bindingWrite] at h
+    exact ⟨x, h, .value (by simp [Ev.valueWrites])⟩
+  | assign p src =>
+    simp only [evAccesses, direct_append, direct_leaves, direct_resolve, List.nil_append,
+      show directWrites [⟨.write, _, false, some p⟩] = [] from rfl, List.append_nil] at h
+    split at h
+    · simp [directWrites, bindingWrite] at h
+      exact ⟨_, h, .old⟩
+    · simp [directWrites] at h
+  | formRef x p =>
+    simp [evAccesses, direct_append, direct_resolve, directWrites, bindingWrite] at h
+    exact ⟨x, h, .source (by simp [Ev.boundRefs])⟩
+  | formRange x p lo hi =>
+    simp only [evAccesses] at h
+    split at h
+    · simp [direct_append, direct_resolve, directWrites, bindingWrite] at h
+      exact ⟨x, h, .source (by simp [Ev.boundRefs])⟩
+    · simp [directWrites] at h
+  | selectRef p v bs =>
+    have eq : directWrites (evAccesses c a k (.selectRef p v bs)) = (bs.map Prod.fst).map bindingWrite := by
+      simp only [evAccesses, direct_append, direct_resolve, List.nil_append]
+      rw [← direct_batch (bs.map Prod.fst)]
+      simp [List.map_map, Function.comp_def, bindingWrite]
+    rw [eq] at h
+    exact direct_bindings _ (fun x hx => .source (by simpa [Ev.boundRefs] using hx)) h
+  | select l v bs cov | destructure l bs cov =>
+    simp only [evAccesses, direct_append, direct_leaf, List.nil_append] at h
+    rcases List.mem_append.mp h with bind | rest
+    · have hbs : sa ∈ (bs.map Prod.fst).map bindingWrite := by
+        simpa [← direct_batch (bs.map Prod.fst), List.map_map, Function.comp_def, bindingWrite] using bind
+      exact direct_bindings _ (fun x hx => .value (by simpa [Ev.valueWrites] using hx)) hbs
+    · split at rest
+      · have hcov : sa ∈ (cov.map (coverName k)).map bindingWrite := by
+          simpa [← direct_batch (cov.map (coverName k)), List.map_map, Function.comp_def, bindingWrite] using rest
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hcov
+        obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+        exact ⟨_, rfl, .cover i⟩
+      · simp [directWrites] at rest
+  | call f args writes dest tail =>
+    simp only [evAccesses, direct_append, direct_args, List.nil_append] at h
+    split at h
+    · have hargs : sa ∈ ((List.range args.length).map (tempName "arg")).map bindingWrite := by
+        simpa [← direct_batch ((List.range args.length).map (tempName "arg")),
+          List.map_map, Function.comp_def, bindingWrite] using h
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hargs
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+      exact ⟨_, rfl, .argument i⟩
+    · simp [directWrites] at h
+  | pop p x =>
+    simp [evAccesses, direct_append, direct_resolve, directWrites, wordRead, bindingWrite] at h
+    exact ⟨x, h, .value (by simp [Ev.valueWrites])⟩
+  | atomicBegin x p g =>
+    simp [evAccesses, direct_append, direct_resolve, directWrites, bindingWrite] at h
+    exact ⟨x, h, .atomic rfl⟩
+  | transfer => simp [Ev.isTransfer] at ordinary
+  | _ =>
+    simp only [evAccesses, direct_append, direct_resolve, direct_leaves, direct_args,
+      List.nil_append] at h
+    simp [directWrites] at h
+    all_goals split at h <;> simp [directWrites] at h
+
 end DirectWrites
+
+section WrittenPlaces
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.source_decl (d : RowContext C P Ty) {x : String}
+    (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : ∃ t, d.b.decl? x = some (t, .ref) := by
+  obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hx
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  cases e with
+  | formRef y p =>
+    have eq : x = y := by simpa [Ev.boundRefs] using hm
+    subst y
+    simp only [evTyped] at typed
+    split at typed
+    · exact ⟨_, ‹_›⟩
+    · contradiction
+  | formRange y p lo hi =>
+    have eq : x = y := by simpa [Ev.boundRefs] using hm
+    subst y
+    simp only [evTyped] at typed
+    split at typed
+    · exact ⟨_, ‹_›⟩
+    · contradiction
+  | selectRef p v bs =>
+    obtain ⟨⟨y, i⟩, hb, eq⟩ := List.mem_map.mp hm
+    change y = x at eq
+    subst y
+    simp only [evTyped, Bool.and_eq_true] at typed
+    have picks := typed.2
+    split at picks
+    · have hit := List.all_eq_true.mp picks (x, i) hb
+      split at hit
+      · exact ⟨_, ‹_›⟩
+      · contradiction
+    · contradiction
+  | _ => simp [Ev.boundRefs] at hm
+
+private theorem RowContext.source_untyped_root (d : RowContext C P Ty) {s : Store} {x : String}
+    (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) :
+    d.R.rootTy d.st.frames s (.binding d.f.act x) = none := by
+  obtain ⟨t, hd⟩ := d.source_decl hx
+  obtain ⟨rest, frames⟩ := d.running.2.2.2.2
+  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+
+private theorem fold_measure_deep {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {rt : Root → Option Ty} {ss : List (StepR Ty)} {n : Nat} {start : Option Sel} {sel : Sel}
+    (last : ss.getLast? = some (.measure n))
+    (run : ss.foldl (fun o a => o.bind fun z => RowEdit.freshStep tc val s rt z a) start = some sel) :
+    ∀ q ∈ sel.places, q.path ≠ [] := by
+  induction ss generalizing start with
+  | nil => simp at last
+  | cons a ss ih =>
+    cases ss with
+    | nil =>
+      have eq : a = .measure n := by simpa using last
+      subst a
+      cases start with
+      | none => simp at run
+      | some z =>
+        change RowEdit.freshStep tc val s rt z (.measure n) = some sel at run
+        unfold RowEdit.freshStep formationStep at run
+        split at run <;> try contradiction
+        split at run <;> try contradiction
+        cases z with
+        | elems => simp [selStep] at run
+        | one p =>
+          obtain rfl : .one (p.below [n]) = sel := by simpa [selStep] using run
+          simp [Sel.places, Place.below]
+    | cons b ss =>
+      exact ih (by simpa using last) run
+
+private theorem fresh_measure_deep {c : Ctx Ty} {val : Valuation} {entry now : Store}
+    {rt : Root → Option Ty} {act : ActId} {refs : List (String × Option Sel)}
+    {p : RPlace Ty} {sel : Sel} {n : Nat}
+    (last : p.steps.getLast? = some (.measure n))
+    (run : RowEdit.fresh c val entry now rt act refs p = some sel) :
+    ∀ q ∈ sel.places, q.path ≠ [] := by
+  unfold RowEdit.fresh resolvePlaceWith at run
+  split at run
+  · rename_i name rest hr hs
+    split at run
+    · have ht : rest.getLast? = some (.measure n) := by
+        cases rest <;> simp_all
+      exact fold_measure_deep ht run
+    · exact fold_measure_deep last run
+  · exact fold_measure_deep last run
+
+private theorem RowAccess.no_untyped_place_write {d : RowContext C P Ty} (w : RowAccess d)
+    {sa : SAccess Ty} {p : RPlace Ty} {x : String} (hs : w.operandAt sa)
+    (hp : sa.place = some p) (kind : w.access.kind = .write)
+    (root : d.R.rootTy d.st.frames w.before (.binding d.f.act x) = none) :
+    w.access.place ≠ Place.binding d.f.act x := by
+  rintro eq
+  obtain ⟨sel, _, mem, run, typed⟩ := hs p hp
+  unfold RowEdit.editTyped at typed
+  simp only [kind, reduceCtorEq, ite_false] at typed
+  split at typed
+  · rename_i i last
+    have deep := fresh_measure_deep last run w.access.place mem
+    simp [eq, Place.binding] at deep
+  · simp [RowEdit.addressTy, eq, Place.binding, root] at typed
+
+end WrittenPlaces
+
+section ActualPositions
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+private theorem RowContext.source_name_of_occurrence (d : RowContext C P Ty)
+    {n : Nat} {ev : RowEvent} (hm : (n, ev) ∈ bindingOccurrences d.otherBinding 0 d.events) :
+    ∃ x ts base, ev = .refBind (.binding d.f.act x) ts base ∧ x ∈ d.node.evs.flatMap Ev.boundRefs := by
+  have mr := List.mem_map_of_mem (f := Prod.snd) hm
+  rw [occurrences_records] at mr
+  obtain ⟨mem, source⟩ := List.mem_filter.mp mr
+  cases ev with
+  | access => simp [sourceRecord] at source
+  | refBind root ts base =>
+    have h := (stepLeaves_parts d.stepChecks.2).1
+    simp only [refBindsMatch, Bool.and_eq_true] at h
+    rcases matchRefRecords_origin (transfer := d.otherBinding) h.2 mem with hit | other
+    · obtain ⟨b, hb, eq, _⟩ := hit
+      refine ⟨b.name, ts, base, by rw [eq], ?_⟩
+      rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input]
+      exact List.mem_map_of_mem (f := RefCapture.name) hb
+    · simp [sourceRecord, other] at source
+
+private theorem RowContext.source_name_written (d : RowContext C P Ty) {x : String}
+    (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : machineName x = false := by
+  rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input] at hx
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
+  exact d.source_binding_written hb
+
+private theorem RowContext.atomic_only (d : RowContext C P Ty) {x : String}
+    {p : RPlace Ty} {g : List (RPlace Ty)} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
+    d.node.evs = [.atomicBegin x p g] := by
+  have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
+  have hf := d.binding_formed
+  simp only [nodeFormed, Bool.and_eq_true, alone, Bool.not_true, Bool.false_or, beq_iff_eq] at hf
+  obtain ⟨ev, he⟩ := List.length_eq_one_iff.mp hf.1.1.2
+  rw [he, List.mem_singleton.mp (he ▸ h)]
+
+private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
+  apply Bool.or_eq_true_iff.mpr
+  left
+  rw [String.startsWith_string_iff]
+  exact ⟨(kind ++ toString i).toList, rfl⟩
+
+private theorem RowContext.direct_source (d : RowContext C P Ty) {e : Ev Ty} {k : Nat} {x : String}
+    (he : e ∈ d.node.evs) (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (direct : DirectName e k x) :
+    x ∈ e.boundRefs := by
+  have written := d.source_name_written hx
+  cases direct with
+  | source hm => exact hm
+  | value hv =>
+    have hf := d.binding_formed
+    simp only [nodeFormed, Bool.and_eq_true] at hf
+    have own := List.all_eq_true.mp (List.all_eq_true.mp hf.1.1.1.2 e he) x hv
+    obtain ⟨t, ht⟩ := d.source_decl hx
+    simp [RowContext.context, ctxAt, Body.isOwn, ht] at own
+  | old => simp [temp_machine] at written
+  | argument => simp [temp_machine] at written
+  | cover => simp [coverName, temp_machine] at written
+  | atomic eq =>
+    rw [eq] at he
+    simp [d.atomic_only he, Ev.boundRefs] at hx
+
+private theorem RowAccess.direct_write_name {d : RowContext C P Ty} (w : RowAccess d)
+    {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {x : String}
+    (h : w.atEvent pre e sa) (kind : w.access.kind = .write)
+    (root : w.access.place = Place.binding d.f.act x) (none : sa.place = none)
+    (source : x ∈ d.node.evs.flatMap Ev.boundRefs) :
+    sa = bindingWrite x ∧ x ∈ e.boundRefs := by
+  obtain ⟨post, left, right, he, access, ordinal⟩ := h
+  have here : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
+  have event : e ∈ d.node.evs := by simp [he]
+  have ord : e.isTransfer = false := by
+    have no := List.any_eq_false.mp d.ordinary e event
+    simpa using no
+  have matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store w.before d.f.act
+      d.ctl.pendingDest w.access sa = true := (w.positions.2 pre e sa h).2.1
+  have write : sa.kind = .write := by
+    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
+    exact matched.1.1.1.symm.trans kind
+  have mem : sa ∈ directWrites (evAccesses d.context (d.captures pre).input pre.length e) :=
+    List.mem_filter.mpr ⟨here, by simp [write, none]⟩
+  obtain ⟨y, rfl, direct⟩ := event_direct_name d.context (d.captures pre).input pre.length e ord mem
+  have eq : x = y := by
+    simp [accessMatches, bindingWrite, bindingLoc, concretizesB, concretize, rootSel,
+      formationStore, Sel.places, root, Place.binding] at matched
+    exact matched.2
+  subst y
+  exact ⟨rfl, d.direct_source event source direct⟩
+
+end ActualPositions
 
 end Kernel
