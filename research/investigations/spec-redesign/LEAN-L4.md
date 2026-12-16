@@ -2717,6 +2717,31 @@ run stays the same. For an edit within a slot,
 `len`. Use the common bound and `ov_segment_facts` for the element total
 when adapting that branch. These are integration points in the named revisions.
 
+#### Which records fix a prefix? (#1336)
+
+Two questions about `RowPrefixCorrespondence` in
+`proof/Whitefoot/OwnProofs/Interface.lean` concern the store *before*
+an access. Test them on the rows of `proof/Fixtures/OwnershipTargets.lean`
+using the proof check. These are model graphs. A passing execution only
+checks the decidable conditions on the run the fixture followed.
+
+* When two preparations write the same temporary, does the first
+  reference agree with the argument at that preparation [REF-1, FN-10]?
+  Compare the lowering, a repeated slot and a different field under the
+  same cover. Compare the graph order required for releases
+  (`tailCallsTransfer`), distinct slots and equality with the selection at
+  preparation. A check of the record must distinguish the changed writes
+  from the lowering even when the last temporary agrees in all three.
+* Can the final length write of a take go to a different window
+  [OP-10]? Use a ring containing two windows. Read the first at logical
+  offset zero. Compare a fresh destination with a graph using the ring
+  itself as destination. In the latter, replace the ring at the destination
+  write, vary its head and vary which length the last write names.
+  Compare the actual first length read with the final write. A changed
+  window matters here only if the program checks, entry agreement and
+  remaining run checks pass. Keep the checks at each access in every
+  comparison.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
