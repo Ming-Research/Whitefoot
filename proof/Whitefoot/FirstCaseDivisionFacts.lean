@@ -1,0 +1,668 @@
+import Whitefoot.FirstCaseProof.DivisorRead
+import Whitefoot.FactsWalk
+import Whitefoot.FirstCaseState
+import Whitefoot.OpJudgments
+import Whitefoot.WalkChoice
+
+/-!
+# The division as judged (part L14)
+
+OP-17 judges the occurrence of `/` in the started context's block of the
+division variants (`FirstCaseDivision.lean`) in the state before its step:
+its obligation, the Domain relation of `u64`'s `/` over its operands
+(`divRel`, `b != 0`), is derived or it is not [OP-17]. This file reads that
+occurrence from the state the variant's symbolic code gives the division's
+point (`divisionSiteAt`): the first application of `/` on an edge from the
+point, in the point's state with the acts before it on that edge. Part L9's
+one derivation is stood in for by `stateDerive`, which derives a comparison
+of an operand with an integer where the state states it, under no
+condition, of that operand's value, and nothing else.
+
+`DeriveSoundAt` is one reading of the obligation on the machine, for both
+variants: where it is derived, no strand of any execution, under any
+environment with every order open, that executes the division's row next is
+stopped because the row's Domain fails.
+
+- `UnguardedDivisionRefused` (proved): on the unguarded variant a schedule
+  reaches the started context ready at the division and stopped there by
+  the Domain, so no derivation for which `DeriveSoundAt` holds derives the
+  obligation, and OP-17 rejects the occurrence under every one.
+- `GuardedDivisionDerived` (open): OP-17 accepts the guarded variant's
+  occurrence under the stand-in, and `DeriveSoundAt` holds of the stand-in
+  there. `divisionSafe_of_covered`, for any code, gives that soundness from
+  cover: the state at the division states that the value read of the
+  divisor's version is not 0 and not negative (`divisorGuarded`), cover makes
+  both facts true of the store, which holds that version's content where the
+  row reads the divisor, and #1257's `DivisionStuckOnlyAtZero` says the
+  step is stopped by the Domain only where the divisor is 0 or, for a signed
+  type, -1. It reads neither `GuardedDivisionSafe` nor any walk of the
+  variant. The guarded variant's cover is the facts closure's (part L8), so
+  the statement is proved with it.
+
+Two things are not proved: that part L9's one derivation derives the
+guarded variant's obligation, which `stateDerive` stands for, and that the
+theory step finds no state of the variants contradictory.
+-/
+
+namespace Kernel
+
+open ReadyArrivalsProof
+
+/-! ## The occurrence, read from the state -/
+
+/-- Part L8's symbolic code of a source of the first case's kind under its
+rows' parameters: the first case's (`firstCaseSym`) and each division
+variant's. -/
+def codeSym (c : SourceCodeK) : SrcCode firstCaseStateSetting :=
+  srcCode c.params (stateParamsOf c.params c.source) c.source
+
+/-- The acts before the first application of the row spelled `row` in
+`acts`, with that application's operands. -/
+def actsBeforeRow {σ : StateSetting} (row : String) : List (Act σ) → Option (List (Act σ) × List String)
+  | [] => none
+  | a :: rest =>
+    let later := (actsBeforeRow row rest).map fun (pre, xs) => (a :: pre, xs)
+    match a with
+    | .row _ r args _ => if (rowKeyParts r).1 == row then some ([], args) else later
+    | _ => later
+
+/-- Whether two terms are one operand: one name, or integer literals of one
+value. -/
+def Term.sameOperand : Term → Term → Bool
+  | .name x, .name y => x == y
+  | .lit _ _ z, .lit _ _ z' => z == z'
+  | _, _ => false
+
+/-- Whether a fact of a state, under no condition, compares the value `x` by
+`op` with the integer `k`. -/
+def State.statesCmp {σ : StateSetting} (st : State σ) (op : Cmp) (x : String) (k : Int) : Bool :=
+  st.facts.any fun f =>
+    f.cond.isEmpty &&
+      match f.stated with
+      | .rel (.cmp op' (.name y) (.lit _ _ k')) => op' == op && y == x && k' == k
+      | _ => false
+
+/-- The position of the operand a row's relation names `x` (`opdName`). -/
+def opdIndex? (x : String) : Option Nat := [0, 1, 2].find? (opdName · == x)
+
+/-- A stand-in for part L9's one derivation at an occurrence whose operands
+are the terms `opds` of state `st`: a comparison of an operand with an
+integer is derived where the state states it, under no condition, of that
+operand's value; nothing else is derived. -/
+def stateDerive {σ : StateSetting} (st : State σ) (opds : List Term) : Rel → DerivedAs
+  | .cmp op (.name a) (.lit _ _ k) =>
+    match (opdIndex? a).bind fun i => opds[i]? with
+    | some (.name x) => if st.statesCmp op x k then .derived else .unproved
+    | _ => .unproved
+  | _ => .unproved
+
+/-- Whether state `st` holds, under no condition, the positive domain atom
+of the row spelled `q` over the operands `opds` [REL-1]. -/
+def stateHasFact {σ : StateSetting} (st : State σ) (q : String) (opds : List Term) : Bool :=
+  st.facts.any fun f =>
+    f.cond.isEmpty &&
+      match f.stated, opds with
+      | .rel (.defined q' a b), [x, y] => q' == q && a.sameOperand x && b.sameOperand y
+      | _, _ => false
+
+/-- What OP-17 reads at an occurrence of `/`: its operands' integer type,
+each operand's value where the state before its step holds it as one value,
+and the stand-in derivation and fact test in that state. -/
+structure DivisionSite where
+  ty : IntTy
+  consts : List (Option Owned)
+  derive : Rel → DerivedAs
+  hasFact : Bool
+
+/-- The occurrence of `/` at two operands of type `t`, with each operand's
+value where the state holds it as one value. -/
+def divOccurrence (t : IntTy) (consts : List (Option Owned)) : Occurrence :=
+  { op := .div, tys := [t.ty, t.ty], ctx := { tys := [t.ty, t.ty] }, consts }
+
+/-- The occurrence a site describes. -/
+def DivisionSite.occ (d : DivisionSite) : Occurrence := divOccurrence d.ty d.consts
+
+/-- The integer type state `st` gives the value `x`. -/
+def intTyIn (st : State firstCaseStateSetting) (x : String) : Option IntTy :=
+  match ((st.tyOf x).bind MT.ownedTy?).bind NumTy.ofTy? with
+  | some (.int t) => some t
+  | _ => none
+
+/-- The site of `/` at point `pt` of a symbolic code: the first application
+of `/` on an edge from the point, read in the point's state with the acts
+before it on that edge, its operands' type the first operand's. -/
+def divisionSiteAt (sym : SrcCode firstCaseStateSetting)
+    (derives : State firstCaseStateSetting → Obligation → Bool) (pt : SourcePt) : Option DivisionSite :=
+  match stateAt sym derives (SPt.of pt),
+      ((sym.nexts.lookup (SPt.of pt)).getD []).findSome? fun e => actsBeforeRow "/" e.2 with
+  | some st, some (pre, args) =>
+    let st' := st.applyAll pre
+    let names := args.map st'.canon
+    match names.head?.bind (intTyIn st') with
+    | some t =>
+      let opds := names.map st'.termOf
+      some { ty := t,
+             consts := names.map fun x =>
+               (constantOf st' (st'.termOf x)).map fun z => Owned.int t.bits t.signed z,
+             derive := stateDerive st' opds,
+             hasFact := stateHasFact st' Op.divDefined.spelling opds }
+    | none => none
+  | _, _ => none
+
+/-! ## The obligation on the machine, and the statements -/
+
+/-- The obligation of `/` at type `t`, derived by `derive` or held as a fact
+(`hasFact`), is sound at point `pt` of code `c`: then no strand of any
+execution, under any environment with every order open, that executes the
+row at `pt` next is stopped because `/`'s Domain fails there. -/
+def DeriveSoundAt (c : SourceCodeK) (pt : SourcePt) (t : IntTy) (derive : Rel → DerivedAs) (hasFact : Bool) :
+    Prop :=
+  derive (divRel t) = .derived ∨ hasFact = true →
+    ∀ (env : Env) (ms : List (Machine SourcePt)), Execution c env.unordered ms →
+      ∀ m ∈ ms, ∀ s f, Ready m s f → f.point = pt →
+        stepStrand c env.unordered m s ≠ .stop (.stuck divisionDomainFails)
+
+/-- The guarded variant's occurrence of `/`, read from its state at the
+division, is accepted by OP-17 under the stand-in derivation of that state,
+and that derivation is sound there. -/
+def GuardedDivisionDerived : Prop :=
+  ∃ d, divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint = some d ∧
+    judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ = .accept ∧
+    DeriveSoundAt guardedDivisionCode divisionPoint .u64 d.derive d.hasFact
+
+/-- The unguarded variant's occurrence of `/`, read from its state at the
+division, is rejected by OP-17 under every derivation and fact test that is
+sound there. -/
+def UnguardedDivisionRefused : Prop :=
+  ∃ d, divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint = some d ∧
+    ∀ derive hasFact, DeriveSoundAt unguardedDivisionCode divisionPoint .u64 derive hasFact →
+      judgeOp17 (Inventory.of []) [] derive hasFact d.occ ≠ .accept
+
+/-! ## OP-17 at the occurrence -/
+
+/-- OP-17 accepts an occurrence of `u64`'s `/` whose operands are not all
+constant only where the Domain relation is derived or held as a fact. -/
+theorem accepts_divOccurrence {inv : Inventory} {derive : Rel → DerivedAs} {hasFact : Bool}
+    {cs : List (Option Owned)} (hc : cs.all Option.isSome = false)
+    (h : judgeOp17 inv [] derive hasFact (divOccurrence .u64 cs) = .accept) :
+    derive (divRel .u64) = .derived ∨ hasFact = true := by
+  have hsel : (divOccurrence .u64 cs).op.select? inv [] (divOccurrence .u64 cs).targs
+      (divOccurrence .u64 cs).tys = some (rowDiv, IntTy.u64.ty) := rfl
+  obtain ⟨ob, hob⟩ : ∃ ob, obligationOf rowDiv (divOccurrence .u64 cs) = some ob := ⟨_, rfl⟩
+  have hcd : constDomain rowDiv (divOccurrence .u64 cs) = none := by
+    simp only [constDomain, divOccurrence, hc, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  have hos : occurrenceStands [] derive hasFact rowDiv (divOccurrence .u64 cs) =
+      obligationStands derive hasFact (.rel (divRel .u64)) none := by
+    rw [← hcd]
+    rfl
+  unfold judgeOp17 at h
+  rw [hsel] at h
+  simp only [hob, hos] at h
+  cases hasFact with
+  | true => exact Or.inr rfl
+  | false =>
+    left
+    cases hd : derive (divRel .u64) <;> simp_all [obligationStands]
+
+/-! ## The guard's facts give the divisor -/
+
+section Guard
+
+variable {σ : StateSetting}
+
+/-- The version a node reads whole, where it is the read of a version along
+no path. -/
+def readWholeOf? : NodeKind → Option String
+  | .val (.read u []) => some u
+  | _ => none
+
+/-- Whether the first node named `x` of `ns` reads the version `ver` whole,
+and no node named `ver` comes before it. -/
+def readsWhole : List (SNode σ) → String → String → Bool
+  | [], _, _ => false
+  | n :: ns, x, ver =>
+    if x == n.name then readWholeOf? n.kind == some ver && !(ver == x)
+    else !(ver == n.name) && readsWhole ns x ver
+
+/-- The contents `evalAll` gives the nodes `ns`, each node's from the older
+ones, its types read by `T`. -/
+abbrev contentsOf (σ : StateSetting) (v : SValuation) (T : String → Option σ.Ty) (ns : List (SNode σ)) :
+    List (String × Option Held) :=
+  ns.foldr (fun n memo => (n.name, evalNode σ v memo T n) :: memo) []
+
+theorem readWholeOf?_eq {k : NodeKind} {ver : String} (h : readWholeOf? k = some ver) :
+    k = .val (.read ver []) := by
+  unfold readWholeOf? at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    rfl
+  · contradiction
+
+theorem contentIn_cons (x : String) (h : Option Held) (memo : List (String × Option Held)) (y : String) :
+    contentIn ((x, h) :: memo) y = if y == x then h else contentIn memo y := by
+  unfold contentIn
+  simp only [List.lookup]
+  cases hyx : (y == x) <;> simp
+
+/-- A node that reads a version whole holds that version's content. -/
+theorem evalNode_readWhole {v : SValuation} {memo : List (String × Option Held)} {T : String → Option σ.Ty}
+    {n : SNode σ} {ver : String} (hk : readWholeOf? n.kind = some ver) {w : Owned}
+    (h : evalNode σ v memo T n = some (.owned w)) : contentIn memo ver = some (.owned w) := by
+  obtain ⟨name, kind, ty⟩ := n
+  have hk' := readWholeOf?_eq hk
+  simp only at hk'
+  subst hk'
+  unfold contentIn
+  cases hc : (memo.lookup ver).join with
+  | none => simp [evalNode, hc] at h
+  | some hv =>
+    cases hv with
+    | owned w0 =>
+      cases ht : T ver with
+      | none => simp [evalNode, hc, ht] at h
+      | some ty' =>
+        simp [evalNode, hc, ht, walkPath, Owned.at?] at h
+        rw [h]
+    | ref _ => simp [evalNode, hc] at h
+    | range _ _ => simp [evalNode, hc] at h
+
+/-- Where the first node named `x` reads the version `ver` whole, `x` holds
+an owned value only where `ver` holds it. -/
+theorem readsWhole_content {v : SValuation} {T : String → Option σ.Ty} :
+    ∀ (ns : List (SNode σ)) {x ver : String} {w : Owned}, readsWhole ns x ver = true →
+      contentIn (contentsOf σ v T ns) x = some (.owned w) →
+        contentIn (contentsOf σ v T ns) ver = some (.owned w)
+  | [], _, _, _, h, _ => by simp [readsWhole] at h
+  | n :: ns, x, ver, w, h, hx => by
+    have e : contentsOf σ v T (n :: ns) =
+        (n.name, evalNode σ v (contentsOf σ v T ns) T n) :: contentsOf σ v T ns := rfl
+    rw [e, contentIn_cons] at hx
+    rw [e, contentIn_cons]
+    simp only [readsWhole] at h
+    cases hxn : (x == n.name) with
+    | true =>
+      simp only [hxn, ↓reduceIte, Bool.and_eq_true] at h hx
+      obtain ⟨hk, hvx⟩ := h
+      have hk' : readWholeOf? n.kind = some ver := by simpa using hk
+      have hc := evalNode_readWhole hk' hx
+      have hxeq : x = n.name := by simpa using hxn
+      have hvx' : (ver == x) = false := by simpa using hvx
+      have hvn : (ver == n.name) = false := by rw [← hxeq]; exact hvx'
+      simp only [hvn, Bool.false_eq_true, ↓reduceIte]
+      exact hc
+    | false =>
+      simp only [hxn, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h hx
+      obtain ⟨hvn, hr⟩ := h
+      have hvn' : (ver == n.name) = false := by simpa using hvn
+      simp only [hvn', Bool.false_eq_true, ↓reduceIte]
+      exact readsWhole_content ns hr hx
+
+/-- A root of a state's frame holds its value's content. -/
+theorem frameOf_lookup {st : State σ} {memo : List (String × Option Held)} {entry now : Store}
+    {hist : σ.History} {x : String} {e : RootEntry σ.toRelSetting}
+    (h : (frameOf σ st memo entry now hist).lookup x = some e) : contentIn memo x = some e.held := by
+  unfold RelFrame.lookup frameOf at h
+  have hname := List.find?_some h
+  obtain ⟨n, _, hn⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
+  cases hk : n.kind with
+  | ver _ => simp [hk] at hn
+  | val _ =>
+    cases hc : contentIn memo n.name with
+    | none => simp [hk, hc] at hn
+    | some held =>
+      simp only [hk, hc, Option.some.injEq] at hn
+      subst hn
+      have hx : n.name = x := by simpa using hname
+      rw [← hx]
+      exact hc
+
+end Guard
+
+/-- A machine value that a relation reads as an integer is an integer. -/
+theorem Val.ofOwned_eq_int {v : Owned} {z : Int} (h : Val.ofOwned v = .int z) : ∃ b s, v = .int b s z := by
+  unfold Val.ofOwned at h
+  split at h
+  · simp only [Val.int.injEq] at h
+    subst h
+    exact ⟨_, _, rfl⟩
+  · contradiction
+
+/-- A comparison with an integer literal on its right that holds compares
+an integer value. -/
+theorem evalRel_cmp_lit_right {σ : RelSetting} {f : RelFrame σ} {op : Cmp} {a : Term} {bits : Nat}
+    {sg : Bool} {k : Int} (h : evalRel σ f (.cmp op a (.lit bits sg k)) = some true) :
+    ∃ x, evalVal σ f a = some (.int x) ∧ op.eval x k = true := by
+  have hl : evalVal σ f (.lit bits sg k) = some (.int k) := by simp [evalVal]
+  simp only [evalRel, hl] at h
+  cases ha : evalVal σ f a with
+  | none => simp [ha] at h
+  | some va =>
+    cases va with
+    | int x =>
+      simp only [ha, Option.some.injEq] at h
+      exact ⟨x, rfl, h⟩
+    | other v => simp [ha] at h
+
+/-- A comparison with an integer literal on its left that holds compares an
+integer value. -/
+theorem evalRel_cmp_lit_left {σ : RelSetting} {f : RelFrame σ} {op : Cmp} {b : Term} {bits : Nat}
+    {sg : Bool} {k : Int} (h : evalRel σ f (.cmp op (.lit bits sg k) b) = some true) :
+    ∃ y, evalVal σ f b = some (.int y) ∧ op.eval k y = true := by
+  have hl : evalVal σ f (.lit bits sg k) = some (.int k) := by simp [evalVal]
+  simp only [evalRel, hl] at h
+  cases hb : evalVal σ f b with
+  | none => simp [hb] at h
+  | some vb =>
+    cases vb with
+    | int y =>
+      simp only [hb, Option.some.injEq] at h
+      exact ⟨y, rfl, h⟩
+    | other v => simp [hb] at h
+
+/-- In the first case's setting, which names no constant, a name a relation
+reads as an integer is a root of the frame holding an integer. -/
+theorem evalVal_name_firstCase {f : RelFrame firstCaseStateSetting.toRelSetting} (hb : f.bound = []) {x : String}
+    {z : Int} (h : evalVal firstCaseStateSetting.toRelSetting f (.name x) = some (.int z)) :
+    ∃ e, f.lookup x = some e ∧ ∃ b s, e.held = .owned (.int b s z) := by
+  simp only [evalVal, hb, List.lookup] at h
+  cases hl : f.lookup x with
+  | none =>
+    simp only [hl] at h
+    have hk : firstCaseStateSetting.toRelSetting.constant x = none := rfl
+    simp [constRead, hk] at h
+  | some e =>
+    simp only [hl] at h
+    refine ⟨e, rfl, ?_⟩
+    cases hh : e.held with
+    | owned v =>
+      simp only [hh, Option.some.injEq] at h
+      obtain ⟨b, s, hv⟩ := Val.ofOwned_eq_int h
+      exact ⟨b, s, by rw [hv]⟩
+    | ref _ => simp [hh] at h
+    | range _ _ => simp [hh] at h
+
+/-- The integer a fact compares a name with, where it is not equal to 0. -/
+def neZeroOf? : Stated → Option String
+  | .rel (.cmp .ne (.name y) (.lit _ _ k)) => if k = 0 then some y else none
+  | _ => none
+
+/-- The name a fact bounds below by a nonnegative integer. -/
+def nonnegOf? : Stated → Option String
+  | .rel (.cmp .le (.lit _ _ k) (.name y)) => if 0 ≤ k then some y else none
+  | _ => none
+
+theorem neZeroOf?_eq {s : Stated} {x : String} (h : neZeroOf? s = some x) :
+    ∃ b sg, s = .rel (.cmp .ne (.name x) (.lit b sg 0)) := by
+  unfold neZeroOf? at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      rename_i hk
+      subst hk
+      exact ⟨_, _, rfl⟩
+    · contradiction
+  · contradiction
+
+theorem nonnegOf?_eq {s : Stated} {x : String} (h : nonnegOf? s = some x) :
+    ∃ b sg k, 0 ≤ k ∧ s = .rel (.cmp .le (.lit b sg k) (.name x)) := by
+  unfold nonnegOf? at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      rename_i hk
+      exact ⟨_, _, _, hk, rfl⟩
+    · contradiction
+  · contradiction
+
+/-- Whether state `st` states, under no condition, that the value it reads
+whole of the version of root `root` is not 0, and that it is not negative,
+the version being the root's in `st`. -/
+def divisorGuarded (st : State firstCaseStateSetting) (root : String) : Bool :=
+  match st.rootVer root with
+  | some ver =>
+    st.facts.any fun f =>
+      f.cond.isEmpty &&
+        match neZeroOf? f.stated with
+        | some x =>
+          readsWhole st.nodes x ver && st.facts.any fun g => g.cond.isEmpty && nonnegOf? g.stated == some x
+        | none => false
+  | none => false
+
+theorem mem_of_rootLookup {β : Type} {a : String} {b : β} :
+    ∀ {l : List (String × β)}, l.lookup a = some b → (a, b) ∈ l
+  | [], h => by simp at h
+  | (k, c) :: l, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i hk
+      simp only [Option.some.injEq] at h
+      subst h
+      have : a = k := by simpa using hk
+      subst this
+      simp
+    · exact List.mem_cons.mpr (Or.inr (mem_of_rootLookup h))
+
+theorem divisorGuarded_spec {st : State firstCaseStateSetting} {root : String}
+    (h : divisorGuarded st root = true) :
+    ∃ ver x, (root, ver) ∈ st.roots ∧ readsWhole st.nodes x ver = true ∧
+      (∃ f ∈ st.facts, f.cond = [] ∧ ∃ b sg, f.stated = .rel (.cmp .ne (.name x) (.lit b sg 0))) ∧
+      (∃ g ∈ st.facts, g.cond = [] ∧ ∃ b sg k, 0 ≤ k ∧ g.stated = .rel (.cmp .le (.lit b sg k) (.name x))) := by
+  unfold divisorGuarded at h
+  split at h
+  · rename_i ver hver
+    obtain ⟨f, hf, hfb⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true] at hfb
+    obtain ⟨hc, hm⟩ := hfb
+    split at hm
+    · rename_i x hx
+      simp only [Bool.and_eq_true] at hm
+      obtain ⟨hr, hg⟩ := hm
+      obtain ⟨g, hg', hgb⟩ := List.any_eq_true.mp hg
+      simp only [Bool.and_eq_true] at hgb
+      obtain ⟨hgc, hgx⟩ := hgb
+      have hgx' : nonnegOf? g.stated = some x := by simpa using hgx
+      exact ⟨ver, x, mem_of_rootLookup hver, hr, ⟨f, hf, List.isEmpty_iff.mp hc, neZeroOf?_eq hx⟩,
+        ⟨g, hg', List.isEmpty_iff.mp hgc, nonnegOf?_eq hgx'⟩⟩
+    · contradiction
+  · contradiction
+
+/-- Where a state is `divisorGuarded` at root `root` and covers an arrival,
+the arrival's store holds at the root's place an integer that is neither 0
+nor negative. -/
+theorem guarded_divisor {st : State firstCaseStateSetting} {root : String} (hg : divisorGuarded st root = true)
+    {a : ArrivalAt firstCaseStateSetting} (hc : Covers firstCaseStateSetting st a) :
+    ∃ p bits sg z, a.place root = some p ∧ a.store.get? p = some (.owned (.int bits sg z)) ∧ z ≠ 0 ∧ 0 ≤ z := by
+  obtain ⟨ver, x, hmem, hr, ⟨f, hf, hfc, b, sg, hfs⟩, ⟨g, hg', hgc, b', sg', k, hk, hgs⟩⟩ :=
+    divisorGuarded_spec hg
+  obtain ⟨v, _, _, _, hroots, hfacts⟩ := hc
+  obtain ⟨p, hp, hpv⟩ := hroots (root, ver) hmem
+  have h1 := hfacts f hf (by rw [hfc]; rfl)
+  rw [hfs] at h1
+  obtain ⟨z, hz, hne⟩ := evalRel_cmp_lit_right h1
+  have h2 := hfacts g hg' (by rw [hgc]; rfl)
+  rw [hgs] at h2
+  obtain ⟨z', hz', hle⟩ := evalRel_cmp_lit_left h2
+  rw [hz] at hz'
+  simp only [Option.some.injEq, Val.int.injEq] at hz'
+  subst hz'
+  obtain ⟨e, he, bits, sg2, hh⟩ := evalVal_name_firstCase rfl hz
+  have hcx := frameOf_lookup he
+  rw [hh] at hcx
+  have hcv := readsWhole_content (v := v) (T := st.tyOf) st.nodes hr hcx
+  refine ⟨p, bits, sg2, z, hp, ?_, ?_, ?_⟩
+  · rw [hpv]
+    exact hcv
+  · simpa [Cmp.eval] using hne
+  · simp only [Cmp.eval, decide_eq_true_eq] at hle
+    omega
+
+/-! ## Cover gives the division's soundness -/
+
+/-- In any code whose ready strands are covered by the states of a
+symbolic code, where the state at point `pt` is `divisorGuarded` at the
+referent root of the binding through which the row at `pt` reads its
+divisor, the row being `/`'s of the operation table, no reachable strand
+with no copies that executes that row next is stopped by its Domain. -/
+theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : SourceCodeK} {env : Env}
+    {derives : State firstCaseStateSetting → Obligation → Bool}
+    {hist : Array Event → firstCaseStateSetting.History}
+    (cov : CoveredRuns firstCaseStateSetting sym c env derives hist sym.joinOf sym.preds referentBinding SPt.of)
+    {pt : SourcePt} {r : String} {n : NanRule}
+    (hguard : (stateAt sym derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
+    (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
+    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
+    {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m)
+    (hred : ∀ x ∈ m.strands, x.redirect = [])
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (hpt : f.point = pt) :
+    stepStrand c env m s ≠ .stop (.stuck (domainFailureText "/")) := by
+  intro stuck
+  obtain ⟨w, st, hst, hcov⟩ := covered_of_reaches cov reach ready
+  rw [hpt] at hst
+  have hg : divisorGuarded st (referentName r) = true := by
+    rw [hst] at hguard
+    simpa using hguard
+  obtain ⟨p, bits, sg, z, hp, hget, hz0, hzn⟩ := guarded_divisor hg hcov
+  have hheld : rootHeld m.store f.act (referentName r) = some (.owned (.int bits sg z)) := by
+    unfold rootHeld
+    have hp' : placesAt m.store f.act referentBinding (referentName r) = some p := hp
+    rw [hp']
+    exact hget
+  obtain ⟨_, st', hs, _⟩ := id ready
+  have hsite' : referentOperandSite? c.params c.source posInfo f.point = some ("/", r) := by
+    rw [hpt]
+    exact hsite
+  obtain ⟨t, a, b, hb, hdom, _⟩ :=
+    divisionStuckOnlyAtZero c n r env m s f st' hop ready hs (hred st' (mem_of_strand? hs)) hsite' stuck
+  rw [hheld] at hb
+  simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq] at hb
+  obtain ⟨_, _, hzb⟩ := hb
+  subst hzb
+  have hne1 : z ≠ -1 := by omega
+  simp [divDomain, hz0, hne1] at hdom
+
+/-- Every machine of an execution is reached from the start. -/
+theorem reaches_of_mem_execution {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
+    (ex : Execution c env ms) {m : Machine P} (hm : m ∈ ms) : Reaches c env (Machine.start c) m := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
+  exact execution_reaches ex i m hi
+
+/-- Where every environment's executions are covered by the states of a
+code's own symbolic code, the state at the division is `divisorGuarded`,
+and no reachable strand has copies, the obligation at the division is sound
+whatever derives it. -/
+theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} {n : NanRule}
+    {derives : State firstCaseStateSetting → Obligation → Bool}
+    {hist : Array Event → firstCaseStateSetting.History}
+    (cov : ∀ env : Env,
+      CoveredRuns firstCaseStateSetting (codeSym c) c env.unordered derives hist (codeSym c).joinOf
+        (codeSym c).preds referentBinding SPt.of)
+    (hguard : (stateAt (codeSym c) derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
+    (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
+    (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
+    (hred : ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m → ∀ x ∈ m.strands, x.redirect = [])
+    (t : IntTy) (derive : Rel → DerivedAs) (hasFact : Bool) : DeriveSoundAt c pt t derive hasFact := by
+  intro _ env ms ex m hm s f ready hpt
+  have reach := reaches_of_mem_execution ex hm
+  rw [divisionDomainFails_eq]
+  exact divisionSafe_of_covered (cov env) hguard hsite hop reach (hred env m reach) ready hpt
+
+/-! ## The unguarded variant -/
+
+/-- Whether the steps of the strands `pre` from the start of `c`, with every
+order open, reach a machine where strand `s` executes its row at `pt` next
+and that step is stuck at the division's Domain. -/
+def readyStuckAt (c : SourceCodeK) (pre : List StrandId) (s : StrandId) (pt : SourcePt) : Bool :=
+  match divisionAfter c pre with
+  | some m => (readyOf m).any (fun x => x.1 == s && x.2.point == pt) && stuckFor c m s divisionDomainFails
+  | none => false
+
+theorem readyStuck_holds {c : SourceCodeK} {pre : List StrandId} {s : StrandId} {pt : SourcePt}
+    (h : readyStuckAt c pre s pt = true) :
+    ∃ m f, Reaches c firstCaseEnv.unordered (Machine.start c) m ∧ Ready m s f ∧ f.point = pt ∧
+      stepStrand c firstCaseEnv.unordered m s = .stop (.stuck divisionDomainFails) := by
+  unfold readyStuckAt at h
+  split at h
+  · rename_i m hm
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hr, hst⟩ := h
+    obtain ⟨x, hx, hxb⟩ := List.any_eq_true.mp hr
+    simp only [Bool.and_eq_true, beq_iff_eq] at hxb
+    obtain ⟨h1, h2⟩ := hxb
+    have reach := divisionAfter_reaches hm
+    have hmem : (s, x.2) ∈ readyOf m := by
+      rw [← h1]
+      exact hx
+    exact ⟨m, x.2, reach, (readyOf_iff (strandIds_nodup reach)).mp hmem, h2, stuckFor_stop hst⟩
+  · contradiction
+
+/-- On the unguarded variant, the schedule to the stuck division leaves the
+started context ready at the division, and its step there stuck. -/
+theorem unguardedDivision_readyStuck :
+    readyStuckAt unguardedDivisionCode divisionStuckSchedule [0] divisionPoint = true := by
+  decide +kernel
+
+/-- The unguarded variant's site of `/`: `u64` operands, the dividend the
+constant 2 and the divisor no one value. -/
+theorem unguardedDivision_site_shape :
+    (divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint).map (fun d => (d.ty, d.consts)) =
+      some (.u64, [some (.int 64 false 2), none]) := by
+  decide +kernel
+
+theorem unguardedDivisionRefused : UnguardedDivisionRefused := by
+  obtain ⟨d, hd, hshape⟩ : ∃ d, divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint =
+      some d ∧ (d.ty, d.consts) = (IntTy.u64, [some (Owned.int 64 false 2), none]) := by
+    have h := unguardedDivision_site_shape
+    cases hs : divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint with
+    | none =>
+      rw [hs] at h
+      cases h
+    | some d =>
+      rw [hs] at h
+      exact ⟨d, rfl, Option.some.inj h⟩
+  refine ⟨d, hd, fun derive hasFact sound hacc => ?_⟩
+  simp only [Prod.mk.injEq] at hshape
+  have hocc : d.occ = divOccurrence .u64 [some (.int 64 false 2), none] := by
+    simp only [DivisionSite.occ, hshape.1, hshape.2]
+  rw [hocc] at hacc
+  have hder := accepts_divOccurrence (by decide) hacc
+  obtain ⟨m, f, reach, ready, hpt, stuck⟩ := readyStuck_holds unguardedDivision_readyStuck
+  obtain ⟨ms, ex⟩ := execution_of_reaches reach
+  exact sound hder firstCaseEnv (m :: ms) ex m (by simp) [0] f ready hpt stuck
+
+/-! ## The guarded variant's state and judgment
+
+What `GuardedDivisionDerived` reads of the guarded variant's state, decided
+by the kernel; the cover it needs is the facts closure's. -/
+
+/-- The guarded variant's state at the division states that the value read
+of the divisor's version is not 0 and not negative. -/
+theorem guardedDivision_guardFacts :
+    (stateAt (codeSym guardedDivisionCode) firstCaseDerives (SPt.of divisionPoint)).map
+      (divisorGuarded · (referentName valueBinding)) = some true := by
+  decide +kernel
+
+/-- OP-17 accepts the guarded variant's occurrence of `/` under the stand-in
+derivation of its state. -/
+theorem guardedDivision_accepted :
+    (divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint).map
+      (fun d => (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts) = some true := by
+  decide +kernel
+
+/-- Control: the unguarded variant's state at the division states nothing
+of the divisor, so it is not `divisorGuarded`. -/
+theorem unguardedDivision_notGuarded :
+    (stateAt (codeSym unguardedDivisionCode) firstCaseDerives (SPt.of divisionPoint)).map
+      (divisorGuarded · (referentName valueBinding)) = some false := by
+  decide +kernel
+
+/-- Control: under the stand-in derivation of the unguarded variant's state,
+OP-17 does not accept its occurrence of `/`. -/
+theorem unguardedDivision_standInRejects :
+    (divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint).map
+      (fun d => (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts) = some false := by
+  decide +kernel
+
+end Kernel

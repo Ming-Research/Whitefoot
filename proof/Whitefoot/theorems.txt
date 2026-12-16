@@ -653,6 +653,11 @@ FactsWalkCovered L8 proved factsWalk_covers
 # prediction says each point holds and must not, and each such point is reached
 FirstCaseStatesAsPredicted L14 proved firstCaseStatesAsPredicted
 
+# #1175 FirstCaseDivisionFacts.lean: OP-17's judgment of the division variants'
+# occurrence of `/`, read from each variant's state at the division
+UnguardedDivisionRefused L14 proved unguardedDivisionRefused
+GuardedDivisionDerived L14 open
+
 # #1220 OverlapCase.lean: the first case of automatic overlap,
 # tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf, its sites
 # derived by SourceSites.lean. #1227 proves the acceptance, the permission

@@ -153,10 +153,14 @@ def constantOf {σ : StateSetting} (st : State σ) : Term → Option Int
     (lit x).orElse fun _ => ((st.names.lookup x).bind held).orElse fun _ => held x
   | _ => none
 
-/-- The one derivation of the first case's states: that a comparison of two
-integer constants holds where it is true of their values [REL-1], as a
-counted loop's header asks of its endpoints [STATE-5]; it derives nothing
-else. -/
+/-- A stand-in for part L9's one derivation of the first case's states: it
+derives that a comparison of two integer constants holds where it is true of
+their values [REL-1], as a counted loop's header asks of its endpoints
+[STATE-5], and nothing else. That is a part of what the derivation's theory
+step derives, an inequality set with no rational solution being
+contradictory [DER-3]; without it a counted loop's header would hold no upper
+bound (`Fixtures/FirstCaseStates.lean` shows the bound absent under a
+derivation that derives nothing). -/
 def firstCaseDerives (st : State firstCaseStateSetting) : Obligation → Bool
   | .holds _ _ (.rel (.cmp op a b)) _ =>
     match constantOf st a, constantOf st b with

@@ -85,7 +85,12 @@ execution is covered [STATE-1]. Part L8 now gives the symbolic code of a
 referent roots' bindings `referentBinding` (`Whitefoot/StateSource.lean`).
 Its points are `SPt`, which add to the rows' points the points the walk
 passes without a step, so closing `FirstCaseFacts`, the sixth proposition,
-reads each arrival at `SPt.of` its point.
+reads each arrival at `SPt.of` its point. The first case's symbolic code, its
+facts and the division variants' judgment are #1175's: #1213, #1214 and
+#1215 merged parts of the facts, #1256 and #1257 parts of the division's,
+and the item split out by #1175's question `split` (version 14) merges the
+comparison of machines its facts closure needs. #762 generalizes them to
+every case.
 
 `arrivalsOf` is defined from the machines alone, read from the execution's
 start. `Execution` lists the machines newest first, and every statement
@@ -201,7 +206,7 @@ points listed.
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
 | `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, `Shared<T>` for an object `shared_new::<T>` or `shared_share::<T>` makes, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
-| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives nothing and the theory step finds nothing contradictory | OP-17, DER-1 | L5, L9 | every state of `firstCaseSym` |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives only that a comparison of two integer constants holds where it is true of their values, a part of what DER-3's theory step derives, and the theory step finds nothing contradictory | OP-17, DER-1, DER-3 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -211,7 +216,7 @@ points listed.
 | The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
 | Ownership with `spawn` and atomic events | chapter 9 | L4. Its event view `Ev` has neither, and `reached_shape` holds of one strand only. |
 | Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
-| Facts at each point over every execution | chapter 11 | L8: its states are `firstCaseSym`'s; `FirstCaseFacts` is not proved |
+| Facts at each point over every execution | chapter 11 | L8: its states are `firstCaseSym`'s; `FirstCaseFacts` is #1175's and not yet proved |
 
 The rows also leave one construct unmodeled. A `break`, `continue`,
 delivery, return or propagation inside an atomic block leaves the block,
@@ -401,6 +406,20 @@ check that the literal bytes are the lines' and where the lines differ.
   2595 machines of the guarded variant, none stuck, and 2599 of the
   unguarded one, four stuck. That is #1175's record `FIRST-CASE-PROOF.md`,
   commit `a8716b8d7` on that item's branch.
+- **As judged.** #1175's
+  [FirstCaseDivisionFacts.lean](../../../proof/Whitefoot/FirstCaseDivisionFacts.lean)
+  reads OP-17's occurrence of `/` from each variant's state at the division
+  and judges it. `DeriveSoundAt` reads the obligation on the machine, the
+  same way for both variants: where it is derived, no ready strand there is
+  stopped by the row's Domain. On the unguarded variant the schedule above
+  leaves the started context ready at the division and stopped, so no
+  derivation for which that holds derives the obligation, and OP-17 rejects
+  the occurrence under every one (`UnguardedDivisionRefused`). On the guarded
+  variant OP-17 accepts the occurrence under a stand-in for part L9's
+  derivation that derives an operand's comparison with an integer where the
+  state states it; that the stand-in is sound there follows from cover and
+  the state's guard facts (`divisionSafe_of_covered`), not from the walk, and
+  waits for the guarded variant's cover (`GuardedDivisionDerived`, open).
 - **Time.** The whole `proof` job took 141 s on the commit with the
   schedule proofs alone (fast workflow run 49497548600). It took 168 s on
   the commit that adds the walk and `walk_safe` (run 49498725952). Which
@@ -555,6 +574,6 @@ writes `cell`'s state from inside `run`.
 | --- | --- | --- |
 | #1175 | the seven propositions, `firstCaseCode`, `arrivalsOf` and these premises | yes |
 | #766 | replaces the stand-ins for `shared_new` and `shared_share` | yes |
-| #762 | moves the views and rows to the record view, and closes `FirstCaseFacts` with L8 | inherits the views |
+| #762 | moves the views and rows to the record view, and generalizes to every case the first case's symbolic code, facts and division judgment, which #1175 gives | inherits the views |
 | #494 | its `ChildrenJoinedBeforeLeave`; whichever merges second reconciles `Rows.lean` | none |
 | #824 to #834, #777 | nothing | none: their statements hold over any code, and this work adds no constructor of `Control`, `Mode` or `EvKind` |
