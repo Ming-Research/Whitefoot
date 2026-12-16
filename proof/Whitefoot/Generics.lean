@@ -785,15 +785,42 @@ def tyEdgesList (site : Site) : List Ty → List Edge
   | t :: ts => tyEdges site t ++ tyEdgesList site ts
 end
 
+/-- The edges of the binding entries in a list, each with its complete
+argument list (`plain` gives each argument), and those of the entries in
+that list, at every depth. -/
+def entryEdges (plain : XArg → EdgeArg) (site : Site) : List XArg → List Edge
+  | [] => []
+  | .entry r ys :: xs =>
+    ({ dst := r, args := ys.map plain, site } : Edge) :: (entryEdges plain site ys ++ entryEdges plain site xs)
+  | _ :: xs => entryEdges plain site xs
+
+/-- The edges of the function arguments in an expanded list written at the
+point `i`: each is an edge with its complete argument list (`plain` gives
+each argument), and the function arguments in that list add their own, at
+every depth. A raw one's arguments are read in the template, a binding
+entry's are those read in the binding (`entryEdges`). Each level of nesting
+takes one token of the written list, so its `fuel` tokens bound the depth. -/
+def fnArgEdges (sc : NameScope) (plain : XArg → EdgeArg) (i : Nat) (site : Site) : Nat → List XArg → List Edge
+  | 0, _ => []
+  | fuel + 1, xs => xs.flatMap fun
+    | .entry r ys => ({ dst := r, args := ys.map plain, site } : Edge) :: entryEdges plain site ys
+    | .raw q items =>
+      match lookup sc (fnArgUse q (some i) site) with
+      | .ok (.target (.decl r _) _) =>
+        (expandArgs sc (some i) site items).1.toList.flatMap fun ys =>
+          ({ dst := r, args := ys.map plain, site } : Edge) :: fnArgEdges sc plain i site fuel ys
+      | _ => []
+    | _ => []
+
 -- spec FN-6 fa5e69e93f85fae1
 /-- A template's edges, its lists expanded by FN-3 first: its calls of source
 functions with their type, const and function arguments; each function
-argument, itself an edge with its own complete argument list, a raw one's
-written arguments read in the template and a binding entry's read in the
-binding; and the instantiated nominal uses of its signature and fields. A
-function argument is closed when no parameter of the template occurs in its
-arguments, and a function parameter of the template is forwarded at its
-position among the template's expanded function parameters. -/
+argument at every depth, itself an edge with its own complete argument list,
+a raw one's written arguments read in the template and a binding entry's
+read in the binding (`fnArgEdges`); and the instantiated nominal uses of its
+signature and fields. A function argument is closed when no parameter of the
+template occurs in its arguments, and a function parameter of the template is
+forwarded at its position among the template's expanded function parameters. -/
 def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
   let sigTys := (d.header.params ++ d.header.results).map (fun x => (elabTy! sc none x.ty, d.site)) ++
     d.fields.map fun f => (elabTy! sc none f.ty, f.site)
@@ -816,22 +843,13 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
     | .entry r _ => .fn ⟨.here, [r.text]⟩ none true
     | .raw q items => .fn q none (!items.any (·.any mentions))
-  -- the edge a function argument adds, with its complete argument list
-  let fnEdge (i : Nat) (site : Site) (a : XArg) : List Edge :=
-    match a with
-    | .entry r xs => [{ dst := r, args := xs.map plain, site }]
-    | .raw q items =>
-      match lookup sc (fnArgUse q (some i) site) with
-      | .ok (.target (.decl r _) _) =>
-        (expandArgs sc (some i) site items).1.toList.map fun xs => { dst := r, args := xs.map plain, site }
-      | _ => []
-    | _ => []
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                       point := some i, site := c.site } with
     | .ok (.target (.decl r _) _) =>
       (expandArgs sc (some i) c.site c.targs).1.toList.flatMap fun xs =>
-        ({ dst := r, args := xs.map plain, site := c.site } : Edge) :: xs.flatMap (fnEdge i c.site)
+        ({ dst := r, args := xs.map plain, site := c.site } : Edge) ::
+          fnArgEdges sc plain i c.site (tokensOf c.targs + 1) xs
     | _ => []
   nominal ++ calls
 
