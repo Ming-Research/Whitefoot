@@ -188,12 +188,13 @@ private def RowContext.otherBinding (d : RowContext C P Ty)
 
 private theorem RowContext.binding_nodeAt (d : RowContext C P Ty) :
     nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowContext.context]
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowContext.context, ctxAt]
 
 private theorem RowContext.binding_formed (d : RowContext C P Ty) :
     nodeFormed d.context d.input d.node.evs = true :=
   nodeFormed_of_programFormed d.reached.1.2.1 d.binding_nodeAt
 
+omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e <;> simp_all [Ev.boundRefs, Ev.names]
 
@@ -218,7 +219,7 @@ private theorem RowContext.last_not_transfer (d : RowContext C P Ty) :
   | none => rfl
   | some e =>
     have no := List.any_eq_false.mp d.ordinary e (Ev.mem_of_getLast? h)
-    exact no
+    simpa using no
 
 private theorem RowContext.source_not_transfer (d : RowContext C P Ty) {x : String}
     (hx : machineName x = false) (ts : List Place) (base : Option Place) :
@@ -274,5 +275,81 @@ private theorem RowContext.source_of_match (d : RowContext C P Ty) :
   simp [RowContext.otherBinding, d.source_not_transfer hx, d.source_not_atomic hm]
 
 end OtherBindings
+
+section StaticPositions
+
+variable {Ty : Type} [DecidableEq Ty]
+
+private def bindingWrite (x : String) : SAccess Ty :=
+  ⟨.write, [bindingLoc x], false, none⟩
+
+private theorem binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
+    (typed : ∀ base lo hi name, e = .formRange name base lo hi →
+      (c.body.placeTy c.tc base).isSome = true) :
+    ∃ lead : List (SAccess Ty),
+      evAccesses c a k e = lead ++ e.boundRefs.map bindingWrite := by
+  cases e with
+  | formRef x p =>
+    exact ⟨resolveAccesses c a p, rfl⟩
+  | formRange name base lo hi =>
+    have ht := typed base lo hi name rfl
+    cases h : c.body.placeTy c.tc base with
+    | none => simp [h] at ht
+    | some t =>
+      exact ⟨resolveAccesses c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
+  | selectRef p _ bs =>
+    exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
+  | _ => exact ⟨_, by simp [Ev.boundRefs]⟩
+
+variable {C P : Type} [Code C P]
+
+private theorem RowContext.binding_batch (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
+    let a := d.captures pre
+    ∃ lead : List (SAccess Ty),
+      evAccesses d.context a.input a.index e = lead ++ e.boundRefs.map bindingWrite := by
+  have hct := d.reached.1.2.2.2.1
+  have hmem : e ∈ d.node.evs := by simp [he]
+  have ht := (callsTyped_at hct d.body (List.mem_of_getElem? d.atNode) hmem).1
+  apply binding_batch
+  rintro base lo hi name rfl
+  change evTyped d.R.tc d.R.prog d.fn d.b (.formRange name base lo hi) = true at ht
+  cases h : d.b.placeTy d.R.tc base with
+  | none => simp [evTyped, h] at ht
+  | some => rfl
+
+private theorem RowContext.binding_position (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} {i : Nat} {x : String}
+    (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some x) :
+    let a := d.captures pre
+    let stop := (d.captures (pre ++ [e])).accesses
+    a.accesses + e.boundRefs.length ≤ stop ∧
+    (nodeAccesses d.context d.input d.node.evs)[stop - e.boundRefs.length + i]? = some (bindingWrite x) := by
+  dsimp only
+  have append : d.captures (pre ++ [e]) =
+      captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot (d.captures pre) e := by
+    simp [RowContext.captures, capturesThrough, List.foldl_append]
+  obtain ⟨lead, batch⟩ := d.binding_batch he
+  rw [append]
+  change (d.captures pre).accesses + e.boundRefs.length ≤
+      (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length ∧ _
+  rw [batch, List.length_append, List.length_map]
+  have cut : (d.captures pre).accesses + (lead.length + e.boundRefs.length) - e.boundRefs.length + i =
+      (d.captures pre).accesses + lead.length + i := by omega
+  have prefixLength : (nodeAccesses d.context d.input pre ++ lead).length =
+      (d.captures pre).accesses + lead.length := by
+    rw [List.length_append, (d.capturePositions pre).2.1]
+  have split : nodeAccesses d.context d.input d.node.evs =
+      (nodeAccesses d.context d.input pre ++ lead) ++
+        (e.boundRefs.map bindingWrite ++ nodeAccessesFrom d.context
+          ((d.captures pre).index + 1) (evStep d.context (d.captures pre).input e).1 post) := by
+    rw [he, (d.capturePositions pre).2.2.2 (e :: post), nodeAccessesFrom, batch]
+    simp [List.append_assoc]
+  refine ⟨by omega, ?_⟩
+  rw [cut, split, List.getElem?_append_right (by rw [prefixLength]; omega), prefixLength,
+    Nat.add_sub_cancel_left, List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp hi).1)]
+  simp [hi]
+
+end StaticPositions
 
 end Kernel
