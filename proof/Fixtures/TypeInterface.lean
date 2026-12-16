@@ -203,30 +203,12 @@ example : (program "U").untyped.records = (program "U").records := rfl
 example : (constructedFile, consumer "U") ∈ moduleDecls (program "U") bundleModule :=
   List.mem_iff_getElem?.mpr ⟨1, rfl⟩
 
--- The executable guard above checks selection. The remaining record
--- premises hold for the introduction and the member it resolves.
+-- The consumer's membership alone suffices to locate the interface.
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
-example (selected : bundleModule ∈ (program "U").unitModules) :
-    L3.Scope.Records (scope (consumer "U")) := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro g hg _ r dst get
-    change g ∈ [groupParam "U"] at hg
-    obtain rfl := List.mem_singleton.mp hg
-    change some (DeclRef.decl bundleModule "I", scope iface) = some (r, dst) at get
-    cases get
-    exact ⟨bundleModule, selected, constructedFile, iface, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, rfl⟩
-  · intro s dst mem
-    change (s, dst) ∈ [] at mem
-    cases mem
-  · intro a mem
-    change a ∈ [] at mem
-    cases mem
-  · intro i c mem m f d get
-    change (i, c) ∈ [(0, getMember)] at mem
-    cases List.mem_singleton.mp mem
-    change some (CalleeIs.member (.decl bundleModule "I") iface "get") = some (.source m f d) at get
-    cases get
+example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
+    L3.Selection.InUnit u (scope iface) :=
+  v.member (g := groupParam "U") (r := .decl bundleModule "I") List.mem_cons_self rfl
 
 end MemberScope
 
@@ -1361,9 +1343,9 @@ private def segmentEdit (w : Option Owned) : Bool :=
 
 MOD-9's entry list is a graph record's; a source bundle has none, its entry
 being its `main` [PROG-3]. Replacing a program's own entries
-(`withEntries`) therefore leaves a bundle's bound unit as it is, also when
-the standard library lies at the empty directory, the bundle's own root
-(`Program.ownRoot`). -/
+(`withEntries`) therefore leaves a bundle's bound unit as it is. When the
+standard library lies at the empty directory, the bundle has a distinct
+synthetic root. -/
 
 /-- `stdRowsBundle`'s program, its standard library at the empty
 directory. -/
@@ -1376,7 +1358,7 @@ def rootStdBundle : Program :=
     records := (stdRowsBundle rows).records,
     main := .bundle [stdBundleFile] }
 
-#guard unitModulesOf (boundUnit rootStdBundle) == [⟨[], []⟩, ⟨[], ["a"]⟩, ⟨[], ["b"]⟩]
+#guard unitModulesOf (boundUnit rootStdBundle) == [⟨["<bundle>"], []⟩, ⟨[], ["a"]⟩, ⟨[], ["b"]⟩]
 -- An entry list that MOD-9 would refuse in a graph changes nothing.
 #guard unitModulesOf (boundUnit (withEntries rootStdBundle [entryOf "main" ["nowhere", "main"] false])) ==
   unitModulesOf (boundUnit rootStdBundle)

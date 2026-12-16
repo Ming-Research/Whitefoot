@@ -230,37 +230,6 @@ def RowsInDomain (pr : Params) (l3 : L3Params) : Prop :=
       (∀ u ∈ ts ++ us, ArgumentType inv ctx nc u) → ArgumentType inv ctx nc t) ∧
     ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv pr l3 n sig
 
-namespace Scope
-
-/-- The file matters here. The same module can contain both the published
-signature and its definition, with different aliases. -/
-def RecordAt (sc dst : NameScope) : Prop :=
-  ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
-    dst = NameScope.of sc.pr sc.l3 sc.p m f d
-
-/-- Records used by this declaration. For calls covered by FN-6, the
-written application suffices to select the destination module. Header
-shape is already part of the source format. -/
-structure Records (sc : NameScope) : Prop where
-  groups : ∀ g ∈ sc.d.header.generics, g.kind = "interface" →
-    ∀ r dst, groupScope sc g = some (r, dst) → RecordAt sc dst
-  constants : ∀ s dst, (s, dst) ∈ constantSources sc → dst.m ∈ sc.p.unitModules
-  bindings : ∀ a ∈ sc.d.constSlots sc, a.source ≠ sc → a.source.d.bindsTo.isSome = true →
-    RecordAt sc a.source
-  calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → ∀ m f d,
-    ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {}).1 =
-      some (.source m f d) →
-    (f, d) ∈ moduleDecls sc.p m ∧
-      (m ∈ sc.p.unitModules ∨ ∃ r xs, ScopeOf sc.pr sc.l3 sc.p r sc ∧ Expands sc (some i) c.site c.targs xs)
-
-end Scope
-
-/-- A walk reads the definition of each reachable instance. Its
-published signature may be in a different file. -/
-def DefinitionRecords (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
-    ∀ sc, Defined pr l3 p i.fn sc → ScopeOf pr l3 p i.fn sc → Scope.Records sc
-
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
   let ctx := boundsOf sc sc.d
@@ -383,15 +352,13 @@ def ModuleVerdictSources : Prop :=
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
 
-/-- #1270. Given the external rows and the sources actually read, module
-acceptance gives each declaration's value types, placement questions
-and written const arguments within its scope (`ScopeTypes`). -/
+/-- #1270. Given the external rows, module acceptance gives each
+declaration's value types, placement questions and written const
+arguments within its scope (`ScopeTypes`). -/
 def ScopeTypeSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.RowsInDomain pr l3 →
-    L3.CallTargetsSelected pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      L3.Scope.Records (NameScope.of pr l3 p m f d) →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
 
 /-- #1271. One faithful instance encoder relates the typed view of every
@@ -417,9 +384,7 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    (L3.RowsInDomain pr l3 → L3.CallTargetsSelected pr l3 p →
-      ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      L3.Scope.Records (NameScope.of pr l3 p m f d) →
+    (L3.RowsInDomain pr l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p

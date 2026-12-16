@@ -543,7 +543,7 @@ the instances reached by actual calls after substitution (MOD-17).
 Supplying a function without calling it adds no such call. #1061 and its
 parts 13a to 13f prove that every successor has a written source and that
 both reachable sets are finite under the well-formedness and FN-6
-hypotheses, a bound unit and `CallTargetsSelected`
+hypotheses and a bound unit
 ([Instance finiteness](#instance-finiteness-1061)).
 Restricting expansion later only narrows this domain. The proof needs
 no enumeration of argument combinations and implies no polynomial cost
@@ -848,14 +848,13 @@ walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries from `EntryCoverage` at each completed fuel.
-The existence proof uses TYPE-12 rows, the
-[selection of the call targets](#instance-finiteness-1061),
+The existence proof uses TYPE-12 rows and
 [`RowsInDomain`](#value-types-in-their-declaration-scopes-1270) for
-operations and prelude signatures, and `DefinitionRecords` for the
-source records read by reachable definitions.
-`ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
-`InstancesFinite` supplies finite sets of reachable functions and needed
-nominals. Only the bounds on their walks require those sets.
+operations and prelude signatures. `ModulesPass` supplies the bound
+unit, and `InstancesFinite` supplies finite sets of reachable functions
+and needed nominals. Only the bounds on their walks require those sets.
+[Selection of the call targets](#instance-finiteness-1061) is proved in
+piece 13, so neither statement asks the caller to supply it.
 For coverage, part 14.2 uses `successors_of_view`
 from piece 13, which needs no selection premise. Part 14.4 supplies
 `CheckedAt` on each reachable key independently of scheduling so the
@@ -885,9 +884,8 @@ The scope premise became visible at the application in `root_domain` on
 types supplied by operations or by prelude signatures. The out-of-scope
 parameter and incomplete `Option` in #1270 refute the unrestricted type
 claim. Neither example establishes a nonterminating walk. At a reachable
-definition, `reached_scope` identifies its declaration in the unit,
-so `DefinitionRecords` supplies the record evidence for that declaration.
-The inputs reach `RootWalksDecide` and the sufficient-fuel implications in
+definition, `reached_scope` identifies its declaration in the unit.
+The interface conditions reach `RootWalksDecide` and the sufficient-fuel implications in
 `AcceptedClosureEnds` and `ActualEntryChecks` through `heap_bound` and
 `all_end`. The proof of coverage at a completed
 fuel and the proof that acceptance requires completed walks use neither
@@ -1118,8 +1116,7 @@ table; not checked statement by statement). Proved after 16, beside
 - entry independence;
 - what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
   the entry facts);
-- `ScopeTypes` for each selected declaration under `RowsInDomain`,
-  `CallTargetsSelected` and its own `Scope.Records`;
+- `ScopeTypes` for each selected declaration under `RowsInDomain`;
 - `ViewOf` with its encoder;
 - `SuccessfulRoots` given `ViewOf`.
 
@@ -1155,16 +1152,17 @@ then holds of an unbound result too.
 A source bundle starts at `main` (PROG-3). It has no graph whose entries
 could be replaced (MOD-9). In `proof/Fixtures/TypeInterface.lean`,
 `rootStdBundle` selects standard library modules from a graph at the empty
-directory. That directory is also the value of `ownRoot` for a bundle.
-At `3da1a0b65`, `withEntries` replaced the standard library's entries
-there. The original bound unit contained the bundle and both library
+directory. At `3da1a0b65`, that directory was also the bundle's `ownRoot`,
+and `withEntries` replaced the standard library's entries there.
+The original bound unit contained the bundle and both library
 modules. Replacing the entries with one naming an unregistered module
 lost that result ([run 49670588846](https://github.com/Ming-Research/Whitefoot/actions/runs/49670588846),
 the second guard at line 1034). Both `GraphForms` premises hold for every
 bundle.
 
-`Modules.withEntries` now leaves a bundle unchanged. In particular,
-`entryChecks` passes the bundle to the visit schedule with the standard
+`Modules.withEntries` now leaves a bundle unchanged. The probe expects
+the [distinct bundle root](#instance-finiteness-1061) and the same two
+library modules. `entryChecks` passes the bundle to the visit schedule with the standard
 library's entries intact. For a module program it still clears the own
 graph's entries for the schedule and restores the original program in
 each demand's scope.
@@ -1217,9 +1215,13 @@ an absent qualified path from a resolved declaration of the wrong class.
 The existing chapter 6 transcriptions with programs gave back their records
 after erasure, the same bound unit and the same chapter 6 reports. The
 trial fixes call-only selection in `eqBound` but misses field-only paths.
-Leave full selection to #1262. Its 4dcc11423 reads written paths **and**
-prefilled calls. Selection of all call targets does not imply preservation
-of an arbitrary prefilled record.
+With #1262 the written field alone selects `std::collections::vector`.
+The guards in `VerdictInputs.lean` now check the exact unit order before
+and after typing for `touching false` and `fieldOnly`. Both source inventories
+contain `Tally` and both module verdicts stay clean. Neither record lists
+the path uses MOD-5 needs. The model still reads prefilled calls, so
+selection of all call targets does not imply preservation of an arbitrary
+prefilled record.
 
 The chosen boundary records which inputs represent source. Erasing
 typing output fixes the input, qualified occurrences have the corresponding
@@ -1519,7 +1521,7 @@ revision `ModulesPass` contained no syntax assumption.
   zero type binders in the consumer. The ordinary empty tag with `U`
   gives the same member and parameter with one binder. The empty tag
   with `n` fails. The permanent control in `Fixtures/TypeInterface.lean`
-  also checks the record premises on the ordinary introduction.
+  also checks the source format on the ordinary introduction.
 - A constant with a type parameter `T`, declared type `T` and empty
   initializer supplied parameter zero to an unparameterized reader.
   Removing the parameter left an unresolved name. The probes used
@@ -1591,19 +1593,23 @@ declaration or a wrong arity into a contradiction of the first clause.
   failed only because this control expected a program nominal.
   `DeclId.ofRef` and `Host.decls` specify its host identity.
 
-The scope clause of `TypedViewSources` and `ScopeTypeSources` now take
-`CallTargetsSelected` and the records read by the declaration
-(`Scope.Records`). For a source call the file must contain the resolved
-declaration. A written expansion in a `ScopeOf` declaration obtains
-module selection from `CallTargetsSelected` through `Use`. Other calls
-give selection directly. A group introduction or supplying binding
-identifies the selected record it reads. For constants only module
-selection is needed because the inventory search gives the file and
-declaration. Member identity follows from `LookupExtendsResolve` and
-the common type-name lookup, including aliases. The record conditions
-ask for no typing, placement or termination result. The malformed
-examples above concern the Lean record interface. They establish no
-failure of the source parser or divergence of a walk.
+The merge of PR886 (#1262) at `33ca93c08` changed the selection and lookup
+rules underlying these examples. The unit follows paths in their
+written roles, including children of module aliases. A bundle cannot
+use a graph binding as an extra root. `declSource` checks the resolved
+declaration in the file it returns. The examples above describe the
+earlier model. They show no parser failure or nonterminating walk.
+
+The scope proof uses the selection lemmas on the original records.
+`Selection.callee` retains the file and declaration from `source`.
+`InUnit.member` and `InUnit.constant` locate the records of interfaces
+and constants. Member identity follows from `LookupExtendsResolve` and
+the common type-name lookup, including aliases. `written_root_tail`
+accounts for argument paths even when an application has a synthetic
+head. Induction on `SuppliesConst` then follows each binding to the
+record that wrote the token. These facts discharge the record
+obligations inside the proof. The scope clause of `TypedViewSources`
+and `ScopeTypeSources` only add `RowsInDomain` to the module inputs.
 
 `scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
@@ -1647,31 +1653,58 @@ the `std` graph binds no package; an accepted program now gives it.
   of `FiniteInstances`. The statement now takes
   `∃ u, Modules.boundUnit (p.typed pr l3) = .ok u`, the form `ModulesPass`
   gives, and `typedUnitOk` gives the raw program's bound unit from it.
-- (b) A bundle selects `std` modules from `RecordView.paths`, its uses,
-  aliases and callees (`Modules/Graph.lean` 518, 568). Before typing a
-  record's `calls` are empty (`View.lean` 563), so a bundle that names
-  `std::x::f` only in a call does not select `std::x`, while the typed
-  program does (`Chapter6.lean` 634). A bundle may name every `std` module
-  (`mayName`, `Modules/Graph.lean` 225), so `main` requests `std::x::f`,
-  whose term `Generated` cannot hold. The probe on `7ffa330ba`, reverted
-  next, showed both selections and `resolveFn`'s target
+- (b) A bundle used to select `std` modules from `RecordView.paths`, which
+  included the calls that typing supplied. A call to `std::x::f` by itself
+  selected `std::x` only after typing. Yet the inventory used for typing
+  already needed the unit. The probe on `7ffa330ba` showed both selections
+  and the target of `resolveFn`
   ([run 49640301056](https://github.com/Ming-Research/Whitefoot/actions/runs/49640301056)).
-- (c) A function argument or a binding entry's function is never a path of
-  `paths`, before typing or after, so its module is not selected by it.
-- (d) `stdModuleOf` takes the longest registered prefix
-  (`Modules/Graph.lean` 500): with modules `x` and `x::f` registered,
-  `std::x::f` selects `x::f`, not `x`, which declares `f`. The same probe
-  showed it.
-- (e) A constant a unit declaration reads is resolved in its own record,
-  which `constantSources` finds whether or not its module is selected, and
-  its type may apply a nominal to a function (`Map<SeedKey>`). Inferred
-  from the definitions, with no probe.
+- (c) Function arguments and the functions of binding entries could be
+  absent from the path list both before and after typing.
+- (d) When both `x` and `x::f` were registered, the longest registered
+  prefix of `std::x::f` selected the child even in a call to the function
+  declared in `x`. The same probe showed this.
+- (e) The type of a constant a declaration reads can itself supply a
+  function argument. It needs the aliases of the constant's own record.
 
-`InstancesFinite` takes `L3.CallTargetsSelected`: every function a written
-use of a unit declaration names, by a call, a function argument at any depth
-or a binding entry, or that the type of a constant it reads names, is
-declared in a unit module. Part L13's selection by what a record resolves
-into would give it, and until then the premise is passed up to the join.
+**Selection of written targets (#1262).** The answer to
+`call-targets-selected` deferred the repair of (b) to (e) to a separate
+item and gave #1061 a temporary premise. The guards in
+`proof/Fixtures/Modules.lean` reproduced the omissions, the collision and
+the loss of the declaring record on `301d526d0`
+([run 49660600020](https://github.com/Ming-Research/Whitefoot/actions/runs/49660600020))
+and passed on `35b1acf90`
+([run 49663798527](https://github.com/Ming-Research/Whitefoot/actions/runs/49663798527)).
+The two-record guard uses distinct declaration domains with the same
+spelling in the record model. GRAM-2 distinguishes IDENT and TYPEID.
+
+`Modules/Written.lean` supplies both selection and typing with the
+declaration's written calls and argument tokens. In `Modules/Graph.lean`
+a bundle uses the record's own aliases. A module alias can use the whole
+registered path. A call uses the module prefix, which can itself extend
+an alias. MOD-1 puts dependencies first, so `stdClose` scans the rows
+backwards and prepends each selected row. `Modules/Selection.lean` proves
+the order, closure and exclusion of unrelated rows. Even on malformed
+graphs the scan is nonempty exactly when a requested row is registered.
+
+The bundle has no graph bindings. Its synthetic package uses `[]` unless
+that is the library's directory, in which case it uses `["<bundle>"]`.
+This keeps even the two root modules distinct. An alias can reach an enum
+variant only through two final TYPEIDs, so a missing lowercase submodule
+does not select its parent. The guards for both cases failed in
+[run 49680224699](https://github.com/Ming-Research/Whitefoot/actions/runs/49680224699).
+
+`Modules.closedWorld` covers the targets of aliases in their own role and
+resolved declaration uses in selected records. In `TypeProof/`,
+`SelectedNames.lean` follows lookup to the actual declaration's record.
+`SelectedItems.lean` tracks paths through prefix parsing and
+`SelectedArguments.lean` accounts for substitution. `SelectedCalls.lean`
+combines these results in `allCallTargetsSelected`, which supplies
+`L3.CallTargetsSelected` for every program, including functions in the types
+of constants read by unit declarations. With no bound unit there is no
+`ScopeOf` witness. `InstancesFinite`, `GeneratedFinite` and `CallsCovered`
+can now use this theorem directly. The bound unit required in (a) remains
+necessary for entries.
 
 **`Regular` did not carry `Formed`.** `PartTypesFinite` reads `Regular`, and
 `WrittenEdges` relates the FN-6 report to the written graph only under
@@ -1689,20 +1722,18 @@ layer of substitutions. An arc off every cycle raises rank and allows
 one more layer. Each layer enumerates finitely many substitutions and
 their subterms, including the results of folding const expressions.
 
-Without `CallTargetsSelected`, `Generated` may grow without bound outside
-the unit: `Inferred.signature` reads any function's signature
-(`boundaryScope` needs no unit module), so two functions of an unselected
-module whose signatures name each other at a larger argument do so
-(inferred). `Regular` has no such premise, so `PartTypesFinite` is joined
-from `FieldGenerated`, the terms the unit's nominals generate through their
-fields alone, which never leave the unit.
+Part 13c uses `allCallTargetsSelected` when following
+`Inferred.signature`, since `boundaryScope` itself reads a function
+signature without checking membership of its module. The proof of
+`PartTypesFinite` still uses `FieldGenerated`, the terms the unit's
+nominals generate through their fields alone.
 
 | Part | Statement | Its prover's premises | Bound unit | Proof |
 | --- | --- | --- | --- | --- |
 | 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | Requires formed module graphs. | `WrittenCycles.lean` |
 | 13b | `WrittenUsesFinite` | None. Expansion is single-valued. | An empty module list gives no scopes. | `WrittenUses.lean` |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | With no unit module `Generated` and `FieldGenerated` are empty. | `Generated.lean` |
-| 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
+| 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
 | 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | `PartTypes.lean` with `Finite.lean` and `Subst.lean` |
 | 13f #1273 | `InstancesFinite` and `PartTypesFinite` | Applies 13a to 13e with `typedUnitOk` and `successors_of_view`. | Only `InstancesFinite` requires a typed bound unit. | `InstanceFiniteness.lean` |
 

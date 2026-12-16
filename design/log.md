@@ -5,18 +5,17 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
-## 2026-12-15 L3 checks the origins of types read across declarations
-
-Nodes: language/soundness-proof
-
-Summary: In #1270 the record format alone allowed calls, group introductions, constants and bindings to read outside the selected unit. A separate example paired a function with another file's aliases. Decisions l3-scope-reads-selected-source-records and l3-scope-uses-the-declaring-file (questions read-unit and source-file) record the inputs of the scope and walk proofs and the alternatives of changing bundle selection and shared declaration lookup.
-
 ## 2026-12-15 L3 reads placement reports on the original unit and checks interface types before proving completion
 
 Nodes: language/soundness-proof
 
 Summary: In #1270 the architect chose to transfer placement reports once in the module verdict proof and to repair the missing application check on const formals in the scope work (questions module-reports and const-formal, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer, waiting for the argument work and proving completion separately for malformed types.
 
+## 2026-12-15 Lean proves that written call targets belong to selected modules
+
+Nodes: language/soundness-proof
+
+Summary: The follow-up requested in the architect's answer to call-targets-selected replaces the temporary premise of instance finiteness. A bundle selects the standard library modules its records name in each role. The proof covers calls, function arguments, binding entries and the types of constants read by unit declarations. The rejected alternative concerned doing both pieces of work together.
 ## 2026-12-15 The first case's walk is checked by the kernel in subtrees
 
 Nodes: language/soundness-proof

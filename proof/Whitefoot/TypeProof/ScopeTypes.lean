@@ -2,6 +2,7 @@ import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Generated
+import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.StatementsL3
 
 /-! # The types in a declaration's scope (piece 11, part 5) -/
@@ -1240,27 +1241,63 @@ private theorem prefixItems {fuel k : Nat} {rest tail : TyW} {ws : List TyW}
         rw [ih h, ih e]
         simp
 
+/-- A complete declaration from the same unit and with the same external
+interfaces. File membership matters when two records declare the same name. -/
+private def RecordAt (sc dst : NameScope) : Prop :=
+  ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
+    dst = NameScope.of sc.pr sc.l3 sc.p m f d
+
+private theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
+    ∃ u, Selection.InUnit u dst := by
+  obtain ⟨m, hm, f, d, hd, rfl⟩ := src
+  cases hu : Modules.boundUnit sc.p with
+  | reject | input => simp [Modules.Program.unitModules, hu] at hm
+  | ok u =>
+    simp only [Modules.Program.unitModules, hu] at hm
+    obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp hd
+    obtain ⟨b, hb, eq⟩ := List.mem_map.mp hmap
+    cases eq
+    exact ⟨u, hu, hm, hg, hb⟩
+
+private theorem RecordAt.follow {src dst : NameScope} {r d u}
+    (origin : RecordAt sc src) (get : scopeOf src r d = some dst)
+    (v : Selection.InUnit u dst) : RecordAt sc dst := by
+  obtain ⟨⟨n, file⟩, _, rfl⟩ := Option.map_eq_some_iff.mp get
+  obtain ⟨m, _, f, b, _, rfl⟩ := origin
+  have hu : Modules.boundUnit sc.p = .ok u := v.formed
+  refine ⟨n, ?_, file, d, ?_, rfl⟩
+  · simp only [Modules.Program.unitModules, hu]
+    exact v.home
+  · exact List.mem_flatMap.mpr ⟨file, v.file, List.mem_map.mpr ⟨d, v.decl, rfl⟩⟩
+
 private def WrittenToken (sc : NameScope) (pt : Point) (tok : WTok) : Prop :=
   ∃ w s, (pt, w, s) ∈ sc.d.constRoots ∧ tok ∈ w
 
 private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : List TyW}
+    {base : NameScope}
     (supplies : SuppliesConst a sc pt s root start ws j pos)
+    (origin : RecordAt base sc) (paths : Selection.Written sc.d ws.flatten)
     (within : ∀ tok ∈ ws.flatten, WrittenToken sc pt tok) :
     WrittenToken a.source a.point (.const a.value) ∧
+      RecordAt base a.source ∧
       (a.source = sc ∨ a.source.d.bindsTo.isSome = true) := by
   induction supplies with
   | direct sc pt s root start rest src point _ =>
     rw [src, point]
-    exact ⟨within _ List.mem_cons_self, .inl rfl⟩
+    exact ⟨within _ List.mem_cons_self, origin, .inl rfl⟩
   | later sc pt s root start it rest xs j useTok exp later ih =>
-    exact ih fun tok ht => within tok (List.mem_append_right _ ht)
+    exact ih origin (fun tok ht => paths tok (List.mem_append_right _ ht))
+      fun tok ht => within tok (List.mem_append_right _ ht)
   | forward sc pt s root start q r iface gi g args j rest target intro get src point _ =>
     rw [src, point]
-    refine ⟨within _ ?_, .inl rfl⟩
+    refine ⟨within _ ?_, origin, .inl rfl⟩
     have mem : [.const a.value] ∈ args := List.mem_iff_getElem?.mpr ⟨j, get⟩
     exact List.mem_append_left _ (List.mem_cons_of_mem _
       (List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩))
   | binding sc pt s root start q r b src target args rest j inner group source app child ih =>
+    obtain ⟨u, v⟩ := origin.selected
+    have hq := paths (.name q 0) (by simp) q rfl
+    have selected := origin.follow source (v.scope (v.binding hq group) source)
     have decl : src.d = b := by
       obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
       rfl
@@ -1273,16 +1310,18 @@ private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : Lis
       iterate 4 apply List.mem_append_left
       rw [app]
       exact List.mem_cons_self
-    obtain ⟨hw, eq | fromBinding⟩ := ih fun tok ht =>
-      ⟨_, _, head, List.mem_cons_of_mem _ ht⟩
-    · exact ⟨hw, .inr (by rw [eq, decl, app]; rfl)⟩
-    · exact ⟨hw, .inr fromBinding⟩
+    obtain ⟨hw, found, eq | fromBinding⟩ :=
+      ih selected (decl.symm ▸ Selection.written_binding app) fun tok ht =>
+        ⟨_, _, head, List.mem_cons_of_mem _ ht⟩
+    · exact ⟨hw, found, .inr (by rw [eq, decl, app]; rfl)⟩
+    · exact ⟨hw, found, .inr fromBinding⟩
 
 /-- The argument's site belongs to the application. Its names belong
 to the source of the supplied token, even through a chain of bindings. -/
-theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
-    (coverage : ConstCoverage sc)
-    (sources : ∀ a ∈ sc.d.constSlots sc, (a.source = sc ∨ a.source.d.bindsTo.isSome = true) →
+private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
+    (origin : RecordAt sc sc) (coverage : ConstCoverage sc)
+    (sources : ∀ a ∈ sc.d.constSlots sc, RecordAt sc a.source →
+      (a.source = sc ∨ a.source.d.bindsTo.isSome = true) →
       CheckedScope a.source inv ∧ ConstLookups a.source [] ∧ ncOf a.source ≤ ncOf sc)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
     ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
@@ -1294,8 +1333,14 @@ theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
   have inside (tok : WTok) (ht : tok ∈ ws.flatten) : WrittenToken sc pt tok := by
     refine ⟨w, s, hw, ?_⟩
     rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> rw [prefixItems read] <;> simp [ht]
-  obtain ⟨hwritten, src⟩ := suppliedToken supplies inside
-  obtain ⟨checked, clean, bound⟩ := sources slot mem src
+  have paths : Selection.Written sc.d w.tail := Selection.written_root_tail hw
+  have args : Selection.Written sc.d ws.flatten := by
+    intro tok ht
+    apply paths tok
+    have hr : tok ∈ rest := by rw [prefixItems read]; exact List.mem_append_left _ ht
+    rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> cases pre <;> simp [hr]
+  obtain ⟨hwritten, selected, src⟩ := suppliedToken supplies origin args inside
+  obtain ⟨checked, clean, bound⟩ := sources slot mem selected src
   exact scopedAtToken lr unique checked bound clean hwritten
 
 /-! ## The two spellings of a run referent -/
@@ -2193,21 +2238,30 @@ private theorem constantRecord {dst : NameScope} {m n}
     change d.kind = .constDecl
     cases k : d.kind <;> rw [k] at kind <;> first | rfl | cases kind
 
-private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
-    (records : Records sc) {i m f d} (hc : (i, c) ∈ sc.d.writtenCalls)
+private theorem callRecord {u i m f d} (v : Selection.InUnit u sc)
+    (hc : (i, c) ∈ sc.d.writtenCalls)
     (get : resolved sc (Inventory.ofProgram sc.pr sc.l3 sc.p) (some i) c = some (.source m f d)) :
     RecordAt sc (NameScope.of sc.pr sc.l3 sc.p m f d) := by
-  obtain ⟨mem, selected⟩ := records.calls i c hc m f d get
-  refine ⟨m, ?_, f, d, mem, rfl⟩
-  rcases selected with ok | ⟨r, xs, src, args⟩
-  · exact ok
-  have call : Call sc c.site (.function (.decl m d.name) xs) := by
-    refine ⟨i, c, hc, rfl, ?_⟩
-    have eq : (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
-        (some i) c).run {})).1 = some (.source m f d) := get
-    simp only [TargetOf, eq]
-    exact ⟨xs, args, rfl⟩
-  exact targets r sc src _ m d.name xs (.inl ⟨_, .inl call⟩) (.self _)
+  obtain ⟨home, file, decl⟩ := Selection.callee
+    (cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (pt := some i)
+    (c := c) (m := m) (f := f) (d := d) v (Selection.written_callee hc) get
+  refine ⟨m, ?_, f, d, ?_, rfl⟩
+  · simp only [Modules.Program.unitModules, v.formed]
+    exact home
+  · exact List.mem_flatMap.mpr ⟨f, file, List.mem_map.mpr ⟨d, decl, rfl⟩⟩
+
+private theorem groupRecord {g : Generic} {r dst} (origin : RecordAt sc sc)
+    (hg : g ∈ sc.d.header.generics) (get : groupScope sc g = some (r, dst)) :
+    RecordAt sc dst := by
+  obtain ⟨_, v⟩ := origin.selected
+  have other := v.member hg get
+  unfold groupScope at get
+  split at get <;> try contradiction
+  split at get <;> try contradiction
+  split at get <;> try contradiction
+  obtain ⟨_, source, eq⟩ := Option.map_eq_some_iff.mp get
+  cases eq
+  exact origin.follow source other
 
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
@@ -2216,9 +2270,8 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
-    (rows : RowsInDomain pr l3) (targets : CallTargetsSelected pr l3 p)
-    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
-    (records : Records (NameScope.of pr l3 p m f d)) :
+    (rows : RowsInDomain pr l3)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
     ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
   let sc := NameScope.of pr l3 p m f d
   let inv := Inventory.ofProgram pr l3 p
@@ -2226,6 +2279,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have original := reports pr l3 sel p u passed
   have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  obtain ⟨_, v⟩ := current.selected
   have known (dst : NameScope) (src : RecordAt sc dst) :
       Readings dst inv ∧ CheckedScope dst inv ∧ ConstLookups dst [] := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
@@ -2236,7 +2290,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have reads := (known sc current).1
   have groups : Introductions sc inv := by
     intro g hg kind r dst get
-    have src := records.groups g hg kind r dst get
+    have src := groupRecord current hg get
     obtain ⟨_, _, _, iface⟩ := groupDecl get
     have legal := src.genericKinds passed.source iface
     have other := (known dst src).1
@@ -2245,23 +2299,24 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have localInputs : Inputs sc inv := by
     refine inputs reads groups ?_ ?_
     · intro s dst mem n name target
-      obtain ⟨src, kind⟩ := constantRecord target (records.constants s dst mem)
+      obtain ⟨src, kind⟩ := constantRecord (sc := sc) target (by
+        simp only [Modules.Program.unitModules, v.formed]
+        exact (v.constant mem).home)
       exact ⟨(known dst src).1, src.noGenerics passed.source (.inl kind)⟩
     · intro i c hc
       refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
       intro n file decl get
-      exact (known _ (callRecord targets records hc get)).1
+      exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
   have coverage := ((consts pr l3 p m hm f d hd).2.2.2 pass).1
   refine ⟨typed, placements decides decls typed reads.field clear,
-    writtenConst (inv := inv) lr unique coverage ?_⟩
-  intro a mem src
+    writtenConst (inv := inv) lr unique current coverage ?_⟩
+  intro a _ selected src
   by_cases eq : a.source = sc
   · rw [eq]
     exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
   · have binding := src.resolve_left eq
-    have selected := records.bindings a mem eq binding
     have empty := selected.noGenerics passed.source (.inr binding)
     obtain ⟨_, checked, names⟩ := known _ selected
     refine ⟨checked, names, ?_⟩
@@ -2280,9 +2335,9 @@ theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
     (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
-  intro pr l3 sel p u passed rows targets
-  exact fun _ hm _ _ hd records =>
+  intro pr l3 sel p u passed rows
+  exact fun _ hm _ _ hd =>
     L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
-      passed rows targets hm hd records
+      passed rows hm hd
 
 end Kernel

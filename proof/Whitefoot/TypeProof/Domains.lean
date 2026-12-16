@@ -79,8 +79,8 @@ namespace SourceRecord
 open Modules (FileId RecordView DeclView TyW WTok CVTok Param FnSigW)
 
 /-- Path tokens keep a single name distinct from a qualified occurrence.
-The alias header itself already contributes its paths to RecordView.paths
-and is judged by MOD-4 and MOD-5. -/
+recordModules reads the alias header separately from declaration uses.
+MOD-4 and MOD-5 judge that header. -/
 def covered (f : FileId) (r : RecordView) (dom : Modules.Domain) (q : Modules.Path) : Bool :=
   q.single?.isSome || r.uses.any fun u => u.site.file == f && u.kind == .path dom q
 

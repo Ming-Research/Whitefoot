@@ -106,14 +106,6 @@ L3's module verdict proof supplies the original records' placement reports to th
 - rejected: an agent proposed proving the transfer of placement reports in the scope work. The architect rejected it for the owner because that would repeat the module selection proof.
 - rejected: an agent proposed leaving the const formal correction to the argument work. The architect rejected it for the owner because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
 
-### decision l3-scope-reads-selected-source-records
-L3's scope guarantee requires the unit to include the source declarations read through calls, group introductions, constants and bindings. The sufficient-fuel proof uses this evidence at reachable definitions.
-- rejected: changing bundle selection to follow resolved targets would move typing dependencies into the module model and change which modules every bundle checks. The scope proof reuses the call target premise of instance finiteness.
-
-### decision l3-scope-uses-the-declaring-file
-The L3 scope and sufficient-fuel proofs require a resolved source declaration to occur in the file supplying its aliases.
-- rejected: changing the shared declaration lookup for a spelling collision between a lowercase struct and a function would change all its consumers for a record outside the grammar. The current source format evidence checks generic parameters but leaves this spelling unchecked (data: `research/investigations/spec-redesign/LEAN-L3.md`).
-
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
@@ -143,9 +135,10 @@ L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking
 The Lean model's bound unit forms the standard library's graph, as it forms every package's, once a program selects a module of it, after the program's own graph.
 - rejected: an agent proposed keeping the model and taking ordered standard library rows as a premise of the statements and of `Regular`; the architect rejected it for the owner, because the safety theorem would assume a fact of the toolchain's library and the model would disagree with MOD-10.
 
-### decision instances-finite-takes-selected-call-targets
-L3's `InstancesFinite` takes `CallTargetsSelected`: every function a unit declaration's written uses, or the types of constants it reads, name is declared in a selected module.
-- rejected: an agent proposed changing part L13's bundle selection to the modules each written call, function argument and binding entry resolves into; the architect rejected it for the owner, because typing helpers would move into the modules part, whose model and fixtures would change.
+### decision the-lean-model-proves-call-target-selection
+The Lean model selects a bundle's standard library modules by resolving its written paths in their roles and proves `CallTargetsSelected` for L3.
+- replaced: taking `CallTargetsSelected` as a premise of `InstancesFinite` was on main; the architect changed it for the owner, because the safety theorem needs a proof that selection covers written uses and the types of constants they read.
+- rejected: an agent proposed correcting bundle selection while splitting the instance finiteness proof; the architect rejected it for the owner, because moving typing helpers into the modules part and changing its model and fixtures would delay the split.
 
 ### decision l4-proofs-are-blocks-joined-by-their-statements
 Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a block reads a parallel block's statement only as a premise of an implication.
