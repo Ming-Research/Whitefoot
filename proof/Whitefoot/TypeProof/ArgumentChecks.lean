@@ -55,15 +55,11 @@ theorem SuppliesNominal.written_eq {out o s ws j tok q}
     (plain : groupTarget o.sc o.pt o.parent q = none) : out = o.atToken tok := by
   cases h with
   | written =>
-    rename_i p _ eq
+    rename_i eq p
     rw [(pick.unique p).1]
     exact eq
-  | binding =>
-    rename_i p hop _ _ _ _ _
-    cases (pick.unique p).2.1
-    cases plain.symm.trans hop.target
-  | entry =>
-    rename_i p hop _ _ _ _ _
+  | binding | entry =>
+    rename_i hop p _
     cases (pick.unique p).2.1
     cases plain.symm.trans hop.target
 
@@ -78,11 +74,11 @@ theorem SuppliesNominal.in_args {out o s ws j path tok q k r b src target args x
     SuppliesNominal out ⟨src, none, b.site, 0, 1⟩ (b.sitesAt 0 0 b.site).argument args k path := by
   cases h with
   | written =>
-    rename_i p plain _
+    rename_i plain _ p
     cases (pick.unique p).2.1
     cases plain.symm.trans bind.target
   | child =>
-    rename_i p _ role _
+    rename_i role p _
     cases (pick.unique p).2.1
     rcases role with ⟨q', eq, plain⟩ | ⟨q', eq⟩
     · injection eq with same _
@@ -90,15 +86,15 @@ theorem SuppliesNominal.in_args {out o s ws j path tok q k r b src target args x
       cases plain.symm.trans bind.target
     · cases eq
   | binding =>
-    rename_i p hop hd _ _ _ supply
-    obtain ⟨rfl, eq, rfl⟩ := pick.unique p
+    rename_i hd _ _ _ hop p supply
+    obtain ⟨_, eq, rfl⟩ := pick.unique p
     cases eq
     cases bind.target.symm.trans hop.target
     cases bind.scope.symm.trans hop.scope
     cases head.symm.trans hd
     exact supply
   | entry =>
-    rename_i p hop hd _ ex _ _
+    rename_i hd _ ex _ hop p _
     obtain ⟨_, eq, index⟩ := pick.unique p
     cases eq
     cases bind.target.symm.trans hop.target
