@@ -27,8 +27,8 @@ private def slots := Ty.prelude "Slots" [u8] [.lit 2]
   b.params.map (·.mode) == [.rangeRef, .owned] &&
   b.results == [Ty.prelude "Box" [Ty.prelude "Segments" [u8]]] &&
   b.row == [⟨.reads, "lengths", []⟩] &&
-  match b.ensures[2]? with
-  | some { stated := .range c, .. } =>
+  match b.ensures[2]?.map RelClause.stated with
+  | some (.range c) =>
     c.name == "filled" && c.binders.map (·.var) == ["d", "k"] && c.concl.length == 1
   | _ => false
 #guard (Prelude.instanceOf "slots_new" [u8]).isNone
@@ -37,9 +37,9 @@ private def slots := Ty.prelude "Slots" [u8] [.lit 2]
 #guard (Prelude.direct "clear" [slots] []).any fun fn =>
   let b := fn.boundary
   b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
-  match b.ensures[1]? with
-  | some { stated := .rel (.cmp .eq (.field (.deref (.name "window")) "cap")
-      (.field (.deref (.entry (.name "window"))) "cap")), .. } => true
+  match b.ensures[1]?.map RelClause.stated with
+  | some (.rel (.cmp .eq (.field (.deref (.name "window")) "cap")
+      (.field (.deref (.entry (.name "window"))) "cap"))) => true
   | _ => false
 #guard (Prelude.direct "clear" [slots] [slots, u8]).isNone
 #guard (Prelude.direct "free_empty" [Ty.prelude "Box" [Ty.prelude "Slots" [u8]]] []).isSome
@@ -52,8 +52,8 @@ private def slots := Ty.prelude "Slots" [u8] [.lit 2]
   let b := f.boundary
   (b.substRow args).map (·.access.path.root) == [.binding "ks", .binding "dst"] &&
   (footprint b args).map (·.access.path.root) == [.binding "ks"] &&
-  match b.requires with
-  | [{ stated := .rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len")), .. }] => true
+  match b.requires.map RelClause.stated with
+  | [.rel (.cmp .lt (.name "index") (.field (.deref (.name "keys")) "len"))] => true
   | _ => false
 
 end PreludeProbe

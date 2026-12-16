@@ -1112,8 +1112,8 @@ def exitStatusRef : TyRef := prim "std::process::ExitStatus"
 
 #guard (derivedWritten namesBox namesBoxFile "Cell").contains (boxOf (prim "u64"))
 #guard derivedCalls noHeapProgram noHeapFile "main" ==
-  [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [], .func (here "exit_status") [] [],
-   .func (here "exit_status") [] []]
+  [.op .construction [.head "Slots" 2, .param 0, .param 1], .op .other [.head "unit" 0],
+   .func (here "exit_status") [] [], .func (here "exit_status") [] []]
 #guard [exitStatusRef, prim "u8"].all (derivedTypes noHeapProgram noHeapFile "main").contains
 #guard (derivedWritten noHeapProgram noHeapFile "main").contains (prim "u64")
 #guard derivedCalls forwardVisibility aFile "main" == [.func (here "narrow") [] [], .func (here "exit_status") [] []]
