@@ -47,7 +47,7 @@ private theorem fits_of_no_holes (h : holdsFitExcept tc st t q [] = true) : Fits
 
 /-- Reading a child forces its parent to be an owned aggregate, even
 when the selection of the parent itself did no lookup. -/
-private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]) = some (.owned w)) :
+private theorem parent_of_child {i : Nat} {w : Owned} (hf : FitsIfPresent tc st t q) (hg : st.get? (q.below [i]) = some (.owned w)) :
     ∃ heap tag ps, st.get? q = some (.owned (.agg heap tag ps)) ∧ ps.get? i = some (some w) := by
   have parent : ∃ v, st.get? q = some (.owned v) := by
     obtain ⟨r, path⟩ := q
@@ -77,6 +77,9 @@ private theorem parent_of_child {i : Nat} {w : Owned} (hg : st.get? (q.below [i]
       cases o <;> simp [Owned.at?, hi] at hg
       subst w
       rfl
+  | keyed s =>
+    obtain ⟨n, h⟩ := hf _ hv
+    cases n <;> simp [fitsF] at h
   | _ => simp [Owned.at?] at hg
 
 /-- A struct step reads a declared field. For a payload step the
@@ -89,7 +92,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
        | vs => vs[tag]?) = some fs) :
     FitsIfPresent tc st e (q.below [i]) := by
   intro w hw
-  obtain ⟨heap, tag, ps, hg, hp⟩ := parent_of_child hw
+  obtain ⟨heap, tag, ps, hg, hp⟩ := parent_of_child hf hw
   obtain ⟨n, h⟩ := hf _ hg
   cases n with
   | zero => cases h
@@ -145,14 +148,27 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
   unfold wordAt at hl
   split at hl
   · rename_i hg
-    obtain ⟨heap, tag, ps, hv, _⟩ := parent_of_child hg
+    obtain ⟨heap, tag, ps, hv, _⟩ := parent_of_child hf hg
     obtain ⟨n, h⟩ := hf _ hv
     cases n with
     | zero => cases h
     | succ n =>
       simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
         Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at h
-      obtain ⟨hw, hs⟩ := h.2
+      have dense : tc.keyed t = false := by
+        cases hk : tc.keyed t with
+        | false => rfl
+        | true =>
+          have shape := h.2
+          simp only [hk, ↓reduceIte] at shape
+          split at shape <;> try contradiction
+          rename_i eq
+          cases eq
+          rw [ov_get_below hv] at hg
+          simp [Layout.len, Owned.at?, Parts.get?] at hg
+      have shape := h.2
+      simp only [dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
+      obtain ⟨hw, hs⟩ := shape
       unfold windowShapedExcept at hw
       split at hw
       · rename_i eq

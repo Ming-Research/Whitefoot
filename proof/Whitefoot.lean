@@ -1,4 +1,5 @@
 import Whitefoot.Value
+import Whitefoot.Sparse
 import Whitefoot.Store
 import Whitefoot.Step
 import Whitefoot.Strand
