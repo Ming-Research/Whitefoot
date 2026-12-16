@@ -2491,6 +2491,44 @@ answers at row entry. A comparison in a later store may reuse arithmetic
 answers on the same valuation, but a store-dependent `.apart` answer
 needs a justification at its use.
 
+#### An empty range when another parameter shortens the window (#1236)
+
+Starting from `emptyUnderWrite`, `emptyAtTake` in
+`Fixtures/OwnershipTargets.lean` forms `r = &q^[1..1]` at length 1 and
+takes the last element through `p` at function 1, node 1. The callee
+returns in that node. Its answer about the length at formation need
+never hold at a later node. The [proof run on
+`f9e2dd388`](https://github.com/Ming-Research/Whitefoot/actions/runs/49694186462/job/153075185925)
+checked all three executions on the definitions before the correction.
+Each passed the program, trace, listed-answer and incoming frame checks,
+had no unrealized step and returned 0. Sharing held at entry in all
+three. The take changed the length at `p` from 1 to 0 and left the
+empty list and base in `r` unchanged.
+
+| Arguments and answer for `q[1..1]` against `p.filled` | Answers off the row | Analysis keeps `r` | Bound after take | `targetsShared` after take |
+| --- | ---: | --- | --- | --- |
+| Same window, yes | 1 | yes | no | no |
+| Same window, omit just that answer | 0 | no | no | yes |
+| Different windows, yes, both entries compared | 0 | yes | yes | yes |
+
+Only the first run reports `RowKeepsSharing` at function 1, node 1.
+In the second, invalidation removes the obligation for `r`. In the
+third, the caller compares `writes(p^)` with `reads(q^)` and the bound on
+`q` still holds. These are checks on the executions and the listed
+answers. They do not prove the quantified run premises.
+
+The old `Query.holds` test of that pair is true before the take in
+**all three** runs, even where the answer is absent. No element of the
+empty range can overlap a slot, and the filled slot does not cover the
+range base. Repeating the test immediately before the take would admit
+the same answer. Yet [WIN-2] makes every range of that window overlap
+its filled part. The write of `len` destroys the bound [REF-4, OP-10].
+`apartOffRowIn` diagnoses the missing comparison on the first run.
+The caller has only `writes(p^)` to check there. Neither `refArgsApart`
+nor the old `ProvesHolds` requires a comparison against an unlisted
+`q`. The failure is in what L4 allows as an answer, with no evidence
+here of a source program receiving it from the derivation.
+
 #### The shared conditions for the row proofs (5c4a)
 
 The examples above exercise the earlier definitions. The proposed
