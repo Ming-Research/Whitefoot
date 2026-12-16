@@ -104,7 +104,7 @@ theorem execution_reaches [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
   | i + 1, m', h => by
     obtain ⟨m, hm⟩ := prev_some h
     obtain ⟨s, hs⟩ := (execution_steps ex).2 i m m' hm h
-    exact (execution_reaches ex i m hm).tail hs
+    exact (execution_reaches ex i m hm).tail (s := .strand s) hs
 
 /-- A step from a machine whose execution has ended is none. -/
 theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : StrandId}
@@ -112,7 +112,8 @@ theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : S
   cases h : m.ended with
   | none => rfl
   | some v =>
-    rw [endedTakesNoStep C P c env m t (by simp [h])] at step
+    have hnone : stepBy c env m t = none := endedTakesNoStep C P c env m (.strand t) (by simp [h])
+    rw [hnone] at step
     cases step
 
 /-! ## What the arrivals and ready strands of a step are -/
@@ -255,7 +256,7 @@ theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {t s : Str
         · have := adv.2 e
           rw [hf] at this
           cases this
-    · have := ((frameRecords C P c env m m' t reach step).1 s (Ne.symm ts) changed).1
+    · have := ((frameRecords C P c env m m' (.strand t) reach step).1 s (Ne.symm ts) changed).1
       rw [hx] at this
       cases this
 

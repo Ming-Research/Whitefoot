@@ -22,6 +22,14 @@ store (`StartArgsAreValues`, `CellsAccumulate`), hold of every code with
 sites from a source (`SourceRowsProof.lean`). An environment whose trusted
 base reports no exhaustion is a hypothesis where a statement takes one.
 `OverlapCaseTrees.lean` applies the statements to the case.
+
+The host may terminate an execution of the case at any step [HOST-2]: the
+code takes no host effect before its end, so a termination after none is
+always due. The statements of the machines an execution passes through speak
+of a terminated execution too. Those of a final machine's members and of the
+three pieces' premises speak only of an execution the host did not terminate
+(`HostTerminated`): the host may terminate it while a member runs, and part
+L12's pieces take that premise (`TakenFaithful`).
 -/
 
 namespace Kernel
@@ -32,26 +40,40 @@ theorem overlapCaseSitesOf_denotes : overlapCaseSitesOf.denotes = siteDenotes :=
   exact propext (sitePlace_eq_some_iff o n k q x)
 
 /-- Every environment chooses at the case's one site as one of the two walks
-does, and every machine an execution under it with every order open reaches
-is one orders naming one host effect and one end cover. -/
+does, and every machine an execution under it with every order open reaches,
+the host's termination of one among them, is one orders naming one host
+effect and one end cover. -/
 theorem overlapCase_walked (env : Env) :
     ∃ e₀, PremisesWalked overlapCaseCode overlapCaseCode.judges overlapCaseSitesOf e₀ ([], 0) env ∧
       ∀ m : Machine SourcePt, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
         ordersWithin 0 1 1 m = true := by
   have parts : ∀ (e : Env) (x : Machine SourcePt), overlapCasePremisesNode e x = true →
       premisesAt overlapCaseCode overlapCaseCode.judges overlapCaseSitesOf e ([], 0) x = true ∧
-        ordersWithin 0 1 1 x = true := by
+        ordersWithin 0 1 1 x = true ∧ (x.ended.isSome || ordersWithin 0 0 0 x) = true := by
     intro e x hx
-    simpa only [overlapCasePremisesNode, Bool.and_eq_true] using hx
+    simpa only [overlapCasePremisesNode, Bool.and_eq_true, and_assoc] using hx
+  have orders : ∀ e : Env, e.inputs.termination = none →
+      walk overlapCaseCode e.unordered (overlapCasePremisesNode e) (fun _ _ => ()) (fun _ _ => true)
+        overlapCaseWalkSteps () (Machine.start overlapCaseCode) = true →
+      env.overlap ([] : StrandId) 0 = e.overlap [] 0 →
+      ∀ m : Machine SourcePt, Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m →
+        ordersWithin 0 1 1 m = true := by
+    intro e h0 hw hk m hr
+    rcases reaches_choice h0 hw (fun x hx => premisesAt_reads (parts e x hx).1) hk hr with hm | ⟨x, hx, ht⟩
+    · exact (parts e m (walk_reaches hw hm)).2.1
+    · have hT := terminate_from ht
+      have hx' := (parts e x (walk_reaches hw hx)).2.2
+      rw [hT.live] at hx'
+      exact ordersWithin_terminated hT (by simpa using hx')
   cases h : env.overlap [] 0 with
   | false =>
     have hk : env.overlap ([] : StrandId) 0 = ({} : Env).overlap [] 0 := h
-    exact ⟨{}, PremisesWalked.of_walk overlapCase_premises_inOrder (fun x hx => (parts _ x hx).1) hk,
-      fun m hr => (parts _ m (node_of_walk overlapCase_premises_inOrder (fun x hx => (parts _ x hx).1) hk hr)).2⟩
+    exact ⟨{}, PremisesWalked.of_walk overlapCase_premises_inOrder (fun x hx => (parts _ x hx).1) rfl hk,
+      orders {} rfl overlapCase_premises_inOrder hk⟩
   | true =>
     have hk : env.overlap ([] : StrandId) 0 = overlapTaken.overlap [] 0 := h
-    exact ⟨overlapTaken, PremisesWalked.of_walk overlapCase_premises_taken (fun x hx => (parts _ x hx).1) hk,
-      fun m hr => (parts _ m (node_of_walk overlapCase_premises_taken (fun x hx => (parts _ x hx).1) hk hr)).2⟩
+    exact ⟨overlapTaken, PremisesWalked.of_walk overlapCase_premises_taken (fun x hx => (parts _ x hx).1) rfl hk,
+      orders overlapTaken rfl overlapCase_premises_taken hk⟩
 
 /-! ## The statements -/
 
@@ -78,18 +100,23 @@ def OverlapCaseObligationsSound : Prop :=
 
 /-- Every machine at which an execution of the case's code that overlaps
 nothing stops, under an environment whose trusted base reports no
-exhaustion, has every member returned (`MembersReturned`). -/
+exhaustion, has every member returned (`MembersReturned`), unless the host
+terminated the execution. It says nothing of an execution the host
+terminated (`HostTerminated`) [HOST-2]: the host may terminate it while a
+member runs. -/
 def OverlapCaseInOrderFinals : Prop :=
   ∀ (env : Env) (m : Machine SourcePt), NoExhaustion env →
-    Reaches overlapCaseCode env.inOrder (Machine.start overlapCaseCode) m →
+    Reaches overlapCaseCode env.inOrder (Machine.start overlapCaseCode) m → ¬ HostTerminated m →
     Final overlapCaseCode env.inOrder m → MembersReturned m
 
 /-- Every machine at which an execution of the case's code stops, under an
 environment whose trusted base reports no exhaustion, whatever its orders,
-has every taken member completed and every member returned. -/
+has every taken member completed and every member returned, unless the host
+terminated the execution. It says nothing of an execution the host
+terminated, as `OverlapCaseInOrderFinals`. -/
 def OverlapCaseTakenFinals : Prop :=
   ∀ (env : Env) (m : Machine SourcePt), NoExhaustion env →
-    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → ¬ HostTerminated m →
     Final overlapCaseCode env m → MembersComplete m ∧ MembersReturned m
 
 /-- Orders that name one host effect and one end cover every machine an
@@ -107,11 +134,13 @@ def OverlapCaseMemberFacts : Prop :=
     MemberFacts overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
 /-- The premises of the three pieces of the simulation hold at every machine
-an execution of the case's code reaches whose orders cover it, under any
-environment whose trusted base reports no exhaustion (`TakenFaithful`). -/
+an execution of the case's code reaches whose orders cover it and that the
+host did not terminate, under any environment whose trusted base reports no
+exhaustion (`TakenFaithful`). The pieces take an execution the host did not
+terminate (`HostTerminated`), so this says nothing of one it did. -/
 def OverlapCaseTakenFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
-    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m →
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m → ¬ HostTerminated m →
     TakenFaithful overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
 /-! ## Their proofs -/
@@ -134,14 +163,14 @@ theorem overlapCaseObligationsSound : OverlapCaseObligationsSound := by
   exact hw.obligationsSound m
 
 theorem overlapCaseTakenFinals : OverlapCaseTakenFinals := by
-  intro env m hno hr hf
+  intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
-  exact hw.finals hno hr hf
+  exact hw.finals hno hr hnt hf
 
 theorem overlapCaseInOrderFinals : OverlapCaseInOrderFinals := by
-  intro env m hno hr hf
+  intro env m hno hr hnt hf
   have hno' : NoExhaustion env.inOrder := hno
-  exact (overlapCaseTakenFinals env.inOrder m hno' hr hf).2
+  exact (overlapCaseTakenFinals env.inOrder m hno' hr hnt hf).2
 
 theorem overlapCaseOrdersCover : OverlapCaseOrdersCover := by
   intro env m hh he hr
@@ -167,7 +196,7 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     resources := hw.resources m }
 
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
-  intro T env m hno hr hc
+  intro T env m hno hr hc hnt
   exact {
     sound := overlapCaseSeparationSound
     permitted := overlapCasePermittedChoice env
@@ -178,6 +207,7 @@ theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
     faithful := overlapCaseStepsFaithful env m hr
     lawful := overlapCaseCellsLawful T env m
     covered := hc
+    notTerminated := hnt
     raceFree := ((overlapCaseSafe env).1 m (reaches_unordered hr)).2 }
 
 end Kernel
