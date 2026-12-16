@@ -829,6 +829,63 @@ private def sameName (first : Bool) : Program :=
 #guard bindingCycleFaults fixtureParams l3Fixture (sameName true) bundleModule ==
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
 
+-- Compare the ordered arguments with the reports on the original records.
+private def writer (d : DeclView) (others : List DeclView := []) : NameScope :=
+  let p := bundleProgram constructedFile { items := (others ++ [d]).map ItemView.decl }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def completeRecord (src : NameScope) : Bool :=
+  src.p.unitModules == [bundleModule] && src.p.untyped.records == src.p.records &&
+    (src.p.view src.f).decls.all (fun d =>
+      SourceRecord.shape d && SourceRecord.paths src.f (src.p.view src.f) d) &&
+    (type6Inventory src.pr src.l3 src.p src.m).isEmpty
+
+private def constantHeader (ty : TyW) : NameScope :=
+  writer (unitFnAt "f" 20 [{ name := "n", kind := "const", ty }]) [tag]
+
+-- A const parameter's type is a written item outside constHeader.
+#guard
+  let src := constantHeader (tyN "Tag")
+  completeRecord src && (rawItems src.d).contains (none, tyN "Tag", src.d.site) &&
+    !fitsNominal src tagId [] && (argumentFaults src).isEmpty
+#guard
+  let w := tyN "Run" [tyP "u8", tyP "u8"]
+  let src := constantHeader w
+  completeRecord src && (rawItems src.d).contains (none, w, src.d.site) &&
+    (FullArguments.read src none src.d.site [referentBody src none src.d.site w]).isNone &&
+    (argumentFaults src).isEmpty
+
+-- The constructor's header has a function position. Its type and const
+-- projections alone cannot tell the two argument lists apart.
+private def withFunction (args : List TyW) : NameScope :=
+  let box := { tag with header := { generics := [{ name := "h", kind := "fn", fnSig := some unitSigW }] } }
+  let c : CallW := { callee := here "Tag", site := cat 35 42, bare := args }
+  writer (fnView "make" {} [letCall "x" c (cat 30 45)] (cat 25 29)) [box, unitFnAt "leaf" 15]
+
+#guard
+  let src := withFunction []
+  completeRecord src && nominalHeader src tagId == some [.fn] && !fitsNominal src tagId [] &&
+    (argumentFaults src).isEmpty
+#guard
+  let src := withFunction [[.fnArg (here "leaf") 0]]
+  completeRecord src && (argumentFaults src).isEmpty
+
+-- OP-10 gives a direct exchange no written arguments.
+#guard
+  let src := writer (fnView "f" {} [unitCallAt "swap" [tyP "u8"] 30] (cat 15 22))
+  completeRecord src && fnTarget src (here "swap") (some 0) (cat 30 35) == some (.prel "swap") &&
+    directHeader src (.prel "swap") == some [] && (argumentFaults src).isEmpty
+
+-- The operation record has no ordinary function signature.
+#guard
+  let takeFn := unitFnAt "take" 2 [{ name := "h", kind := "fn", fnSig := some unitSigW }]
+  let w := [WTok.fnArg (here "place_back") 0]
+  let src := writer (fnView "f" {} [unitCallAt "take" [w] 30] (cat 15 22)) [takeFn]
+  completeRecord src && (functionHeader src (.prel "place_back")).isNone &&
+    (match FullArguments.read src (some 0) (cat 30 35) [w] with
+     | some [.function (.prel "place_back") []] => true
+     | _ => false) && (argumentFaults src).isEmpty
+
 end ArgumentOrigins
 
 -- A zero-member binding has no entry that could detect a wrong kind.
