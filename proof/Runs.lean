@@ -305,6 +305,8 @@ def sectionC (overlay : Except String (List Overlay.Case)) : IO SectionC := do
   | .error why => c := { c with problems := c.problems.push why }
   | .ok cases =>
     for pr in Fixtures.probes do
+      if pr.program.map Fixtures.runProbe == some .unfinished then
+        c := { c with problems := c.problems.push s!"{pr.id}: unfinished entry walk at fuel {Fixtures.probeFuel}" }
       if !pr.inManifest then
         c := { c with constructed := c.constructed + 1 }
         continue
