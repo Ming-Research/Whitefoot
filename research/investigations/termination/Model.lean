@@ -437,26 +437,26 @@ def Part.withoutOrigin (tree : Tree) : Part := ⟨none, tree⟩
 def Part.project (owner : Part) (path : List Nat) : Option Part :=
   (owner.value.select path).map (fun value => ⟨owner.origin.map (· ++ path), value⟩)
 
-theorem Tree.select_append (root : Tree) (prefix suffix : List Nat) :
-    root.select (prefix ++ suffix) = (root.select prefix).bind (Tree.select suffix) := by
-  induction prefix generalizing root with
+theorem Tree.select_append (root : Tree) (basePath suffix : List Nat) :
+    root.select (basePath ++ suffix) = (root.select basePath).bind (Tree.select suffix) := by
+  induction basePath generalizing root with
   | nil => rfl
-  | cons i prefix ih =>
+  | cons i basePath ih =>
       cases root with
       | node identity children =>
           cases selected : children[i]? with
           | none => simp [Tree.select, selected]
           | some child => simpa [Tree.select, selected] using ih child
 
-theorem Part.project_original {owner part : Part} (origin : owner.origin = some prefix)
-    (entryPart : entry.select prefix = some owner.value) (proper : prefix ++ path ≠ [])
+theorem Part.project_original {owner part : Part} (origin : owner.origin = some basePath)
+    (entryPart : entry.select basePath = some owner.value) (proper : basePath ++ path ≠ [])
     (projected : owner.project path = some part) : part.original entry := by
   cases found : owner.value.select path with
   | none => simp [Part.project, found] at projected
   | some value =>
       simp [Part.project, origin, found] at projected
       subst part
-      exact ⟨prefix ++ path, rfl, proper, by rw [entry.select_append, entryPart]; exact found⟩
+      exact ⟨basePath ++ path, rfl, proper, by rw [entry.select_append, entryPart]; exact found⟩
 
 /-- A reference captures the projected part while leaving the owner present. -/
 structure InteriorRef where
