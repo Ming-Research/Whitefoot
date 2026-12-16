@@ -92,11 +92,11 @@ private theorem childKeepsAfterGuard :
     · simp [conditions, h] at declared
   · simp
 
-private theorem observerStart (args : ValueArguments) :
+theorem observerStart (args : ValueArguments) :
     Start (fun _ _ => False) (fun _ => True) args [] [rootDuty] [rootDuty] [] := by
   simp [Start]
 
-private theorem relayCall : Call (fun _ => True) true [] [rootDuty] [] [rootDuty] [] := by
+theorem relayCall : Call (fun _ => True) true [] [rootDuty] [] [rootDuty] [] := by
   simp [Call]
 
 private def prefix (c : SourceCodeK) (n : Nat) : Machine SourcePt :=
@@ -125,6 +125,11 @@ private def holdsState (m : Machine SourcePt) (o : ObjId) (bits : Nat) (v : Int)
 
 private def handleArgument (args : List (String × Held)) (name : String) (o : ObjId) : Bool :=
   ((args.find? fun a => a.1 == name).map Prod.snd) == some (.owned (.handle o))
+
+private def sharesTo (c : SourceCodeK) (n : Nat) (o : ObjId) (dest : Place) : Bool :=
+  match controlAt c (prefix c n) [] with
+  | some (.share actual p _) => actual == o && p == dest
+  | _ => false
 
 private def boundJoin (c : SourceCodeK) (m : Machine SourcePt) : Bool :=
   match controlAt c m [] with
@@ -194,8 +199,17 @@ theorem relay_rows :
 theorem relay_obligations :
     Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧
     Creation conditions "Total" total (.int 8 false 0) [] ∧
-    AtomicExit conditions (fun _ => True) "Watched" cell (setTo (.int 8 false 7)) [rootDuty] [] ∧ Join [] :=
-  ⟨creationRecordsDuty _, totalCreatesNoDuty, restores _ (by decide), rfl⟩
+    GuardEntry conditions "Watched" (.condition ready nonzero) [] ∧
+    AtomicExit conditions (fun _ => True) "Total" total (setTo (.int 8 false 7)) [] [] ∧
+    AtomicExit conditions (fun _ => True) "Watched" cell (setTo (.int 8 false 7)) [rootDuty] [] ∧ Join [] := by
+  refine ⟨creationRecordsDuty _, totalCreatesNoDuty, guardedReader [] rfl, ?_, restores _ (by decide), rfl⟩
+  constructor
+  · intro n test ty declared
+    by_cases h : n = ready
+    · subst n
+      simp [ready] at ty
+    · simp [conditions, h] at declared
+  · simp
 
 private def watchedShare : Place := .binding ([], 1) (binderName "watched" [0])
 private def summedShare : Place := .binding ([], 1) (binderName "summed" [1])
@@ -204,6 +218,10 @@ private def sameObject (m : Machine SourcePt) (p q : Place) : Bool :=
   match m.store.get? p with
   | some (.owned (.handle o)) => holdsHandle m q o
   | _ => false
+
+theorem relayShares :
+    (sharesTo relayCode 3 ([], 0) watchedShare && sharesTo relayCode 4 ([], 1) summedShare) = true := by
+  decide +kernel
 
 /-- The §5 1a control uses the relay prefix's two shares and value arguments
 with a hypothetical entry duty on the child's `cell` parameter. -/
@@ -236,6 +254,7 @@ theorem unsupportedGuards :
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.earlyJoin_refused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
+  Probe.WaitRestoration.observerStart Probe.WaitRestoration.relayCall Probe.WaitRestoration.relayShares
   Probe.WaitRestoration.copiedHandleTransfer Probe.WaitRestoration.copiedHandleReachesParameter
   Probe.WaitRestoration.otherObjectRefused Probe.WaitRestoration.unsupportedGuards
 

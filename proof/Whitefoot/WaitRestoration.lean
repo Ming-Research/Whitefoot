@@ -79,8 +79,8 @@ def Start (sameObject : Place → Place → Prop) (stable : Place → Prop)
 /-- An ordinary call uses the callee's signature in the caller's places.
 `retained` are duties the callee did not take responsibility for. -/
 def Call (stable : Place → Prop) (mayWaitInternally : Bool)
-    (retained requires returns before after : List Duty) : Prop :=
-  before.Perm (retained ++ requires) ∧ after.Perm (retained ++ returns) ∧
+    (retained required returned before after : List Duty) : Prop :=
+  before.Perm (retained ++ required) ∧ after.Perm (retained ++ returned) ∧
   (mayWaitInternally = true → retained = []) ∧ ∀ d ∈ retained, stable d.place
 
 inductive Action where
@@ -90,7 +90,7 @@ inductive Action where
   | atomicExit (stateType : String) (p : Place) (change : StateChange)
   | join
   | start (args : ValueArguments) (transfers : List (Duty × Duty)) (childEntry : List Duty)
-  | call (mayWaitInternally : Bool) (retained requires returns : List Duty)
+  | call (mayWaitInternally : Bool) (retained required returned : List Duty)
   | leave (exported : List Duty)
 
 def Action.Passes (decls : Conditions) (stable : Place → Prop)
@@ -101,7 +101,7 @@ def Action.Passes (decls : Conditions) (stable : Place → Prop)
   | .atomicExit ty p change => AtomicExit decls stable ty p change before after
   | .join => Join before
   | .start args transfers childEntry => Start sameObject stable args transfers before after childEntry
-  | .call wait retained requires returns => Call stable wait retained requires returns before after
+  | .call wait retained required returned => Call stable wait retained required returned before after
   | .leave exported => before.Perm exported ∧ after = []
 
 /-- The proposed source view. A flow edge carries all incoming duties, which
