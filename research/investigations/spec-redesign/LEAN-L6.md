@@ -81,6 +81,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, at its body's entry node, two places the entry's row and contract hold apart select no overlapping places |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
+| `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
 | `LicensedSharesNone` | L3, L4; EFF-3, SHARE-3 | no such row reads or claims a one-word cell's word, closes a handle or begins an atomic statement |
 
@@ -136,8 +137,7 @@ among it, and the statement says nothing of a program that reaches one. The
 restated premise and statement, the compared side read as the argument's
 referent fixed at the call with the cover's steps in the later store, an
 L4 statement that OWN-7's judgment stays sound over the stores of a call,
-and the induction over the call's span, are asked of an item of their own,
-as the forwarded failure is of #882.
+and the induction over the call's span, are asked of an item of their own.
 
 No execution statement of this part yet speaks of a program in which an
 overlapped run's member completes. A member's activation ends only by a
@@ -146,7 +146,7 @@ return, whether the run is overlapped or executed in order, and
 and in the forwarding construct's failure continuation; the body's view
 marks no node where a member ends. So `CallStepsProgress`,
 `CompletesByReturn`, `WaitingOnlyUnderWaiting`, `CallRowComposes`,
-`ArgumentsDoNotInterfere`, `RowApartSound` and `PureLicenceSound` say
+`ArgumentsDoNotInterfere`, `RowApartSound`, `ForwardedFailureReturned` and `PureLicenceSound` say
 nothing of such a program, and `RowApartSound`'s member step speaks only of
 members that have not returned. Where a member ends is read off the
 construct table's rows for runs and counted loops [WAIT-2, GRAM-13], which
@@ -392,6 +392,9 @@ against the host's production of an outcome:
 - L6's `EndKeepsProducedEffects`: a production never ends the execution,
   and the termination keeps the trace, adds its event and writes no place,
   so both conclusions hold of it.
+- L6's `ForwardedFailureReturned` speaks of every finite prefix after
+  the exit. Termination can leave releases pending and the failure saved.
+  Only a return step that actually runs owes delivery to the caller.
 - L6's `PureLicenceSound`: the inputs of the deduplicated code may place the
   termination at a count shifted by the host calls it leaves out
   (`OnlyCountedInputsDiffer`), and the end status is compared, so a
@@ -498,10 +501,31 @@ against the host's production of an outcome:
   record, since the record is in no host execution event and so in no
   observable behavior. `PropagateForwards` says the dispatch hands a
   success's payload to the success continuation and the failure, unchanged,
-  to the failure continuation. The statement that the failure then reaches
-  the caller unchanged, after the releases the exit queues, is handed to
-  item #882, which writes it over `ReturnsWith`, `Evaluates` and
-  `NodeRealized` after this part merges.
+  to the failure continuation.
+- **Returning the failure (ERR-3, FN-1).** `ForwardedFailureReturned` in
+  `CallStatements.lean` is open for #508. At the step executing the row,
+  `Passes` fixes the operand in that step's store. The strand may have
+  reached the same point earlier with work still queued. `ReturnsWith`
+  allows immediate return or a write followed by a scope exit. In the
+  latter case the strand takes the queued releases and the steps they
+  generate, including the end of life of an object whose last handle
+  ends and the release of its state [EXEC-2, EXEC-6]. The sink consumes
+  the saved value. The statement covers the rows this relation realizes.
+  In particular, `Rows.lean`'s `returnWith` for a function with a
+  whole-statement start goes through a join before `returnRest` and
+  lies outside that relation.
+
+  `ResultUntouched` is owed along the chosen path, including intervening
+  host and cleanup steps. L2 gives the layout, L4 constrains the paths
+  that can reach the binding, and L12 constrains the other strands.
+  Their composition still owes isolation of the temporary. L4's
+  `EffectCover` covers external row writes, `WaitingDestApart` concerns
+  a waiting caller's destination, and `ReleaseFixedPerEdge` describes
+  the initial releases. None rules out every intervening access.
+  `Fixtures/CallsTesting.lean` runs two schedules from the same exit.
+  One returns the original error, the other writes the temporary from
+  another strand and returns the replacement. Even an equal write fails
+  the premise.
 - **`exit_now`.** HOST-2's context end by a waiting host call is a call event
   followed by the context end event in one step (`Control.endExecution`),
   as SKELETON's S3 lists them.
