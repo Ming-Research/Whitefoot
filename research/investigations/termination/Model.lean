@@ -459,12 +459,18 @@ theorem Part.project_original {owner part : Part} (origin : owner.origin = some 
       subst part
       exact ⟨basePath ++ path, rfl, proper, by rw [entry.select_append, entryPart]; exact found⟩
 
-/-- A reference captures the projected part while leaving the owner present. -/
+/-- A reference captures a selection in its owner and its entry origin. -/
 structure InteriorRef where
-  target : Part
+  path : List Nat
+  origin : Option (List Nat)
 
 def borrowPart (owner : Part) (path : List Nat) : Option InteriorRef :=
-  (owner.project path).map InteriorRef.mk
+  (owner.project path).map (fun part => ⟨path, part.origin⟩)
+
+/-- `current` is the current tree of the same owner. Validity of the
+reference at this read is the ordinary source ownership premise. -/
+def InteriorRef.readActual (reference : InteriorRef) (current : Tree) : Option Part :=
+  (current.select reference.path).map (fun value => ⟨reference.origin, value⟩)
 
 /-- The transfer receives this child while the destructuring consumes the
 owner. Sibling disposal and reference invalidation are abstracted. -/
@@ -498,11 +504,20 @@ theorem windowParts_original (entry : Tree) (slots : List Nat) :
 private def leaf (id : Nat) : Tree := .node id []
 private def entryTree : Tree := .node 0 [leaf 1, leaf 2]
 
--- The selector still reads the entry child after a disjoint sibling write.
-example : ∃ r, borrowPart (Part.atEntry (.node 0 [leaf 1, leaf 3])) [0] = some r ∧
-    sizeOf r.target.value < sizeOf entryTree := by
-  refine ⟨_, rfl, Part.smaller ?_⟩
-  exact ⟨[0], rfl, by simp, rfl⟩
+private def writeChild (root : Tree) (slot : Nat) (value : Tree) : Tree :=
+  match root with
+  | .node identity children => .node identity (children.set slot value)
+
+example (r : InteriorRef) (borrowed : borrowPart (Part.atEntry entryTree) [0] = some r) :
+    r.readActual (writeChild entryTree 1 (leaf 3)) = some ⟨some [0], leaf 1⟩ ∧
+    sizeOf (leaf 1) < sizeOf entryTree ∧
+    r.readActual (writeChild entryTree 0 (leaf 9)) = some ⟨some [0], leaf 9⟩ ∧
+    ¬ (Part.mk (some [0]) (leaf 9)).original entryTree := by
+  have fromEntry : InteriorRef.mk [0] (some [0]) = r := Option.some.inj borrowed
+  subst r
+  refine ⟨rfl, Part.smaller (part := ⟨some [0], leaf 1⟩) ?_, rfl, ?_⟩
+  · exact ⟨[0], rfl, by simp, rfl⟩
+  · simp [Part.original, Tree.select, entryTree, leaf]
 
 example : ∃ part, moveField (Part.atEntry entryTree) 0 = some part ∧
     sizeOf part.value < sizeOf entryTree := by
@@ -530,18 +545,13 @@ example (part : Part) (moved : moveField (Part.atEntry entryTree) 0 = some part)
   subst part
   exact ⟨rfl, by simp [Part.original, Part.withoutOrigin]⟩
 
-example (r : InteriorRef) (selected : borrowPart (Part.atEntry entryTree) [] = some r) :
-    ¬ r.target.original entryTree := by
-  have same : InteriorRef.mk (Part.atEntry entryTree) = r := Option.some.inj selected
+example (r : InteriorRef) (selected : borrowPart (Part.atEntry entryTree) [] = some r)
+    (read : r.readActual entryTree = some part) : ¬ part.original entryTree := by
+  have same : InteriorRef.mk [] (some []) = r := Option.some.inj selected
   subst r
+  have actual : Part.atEntry entryTree = part := Option.some.inj read
+  subst part
   simp [Part.original, Part.atEntry]
-
-example (r : InteriorRef) (selected :
-    borrowPart (Part.atEntry (.node 0 [leaf 9, leaf 2])) [0] = some r) :
-    ¬ r.target.original entryTree := by
-  have same : InteriorRef.mk ⟨some [0], leaf 9⟩ = r := Option.some.inj selected
-  subst r
-  simp [Part.original, Tree.select, entryTree, leaf]
 
 end Structural
 

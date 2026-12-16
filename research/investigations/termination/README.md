@@ -179,11 +179,18 @@ The active kernel describes `take_back` as moving the last filled slot
 and reducing the length, and its location walk records the removed value
 from the version before the operation. The model gives entry values a
 root path and extends it when projecting an interior reference or moving
-a field. Window slots are projected from the entry window, and
+a field. A reference records the path and its entry origin at formation.
+At the recursive transfer it reads the current tree of the same owner
+through that path, under the ordinary REF-2 validity premise. An in-place
+content write at the selected path can preserve reference validity and
+change the value supplied by the read. The model borrows `[0]` from the
+entry tree once. A write to `[1]` preserves the descent proof. A write
+to `[0]` produces a valid read of the replacement and fails the descent
+proof because the replacement differs from the entry value.
+Window slots are projected from the entry window, and
 `takeBack_keepsOrigins` transports their paths across successive removals
 to the values checked as recursive actuals. A reference to the root
-fails the proper-path check, and an overlapping replacement fails the
-entry-value check. Losing origin on a moved value and building a fresh
+fails the proper-path check. Losing origin on a moved value and building a fresh
 value with the same shape both supply an absent path to that check.
 A frame which first recurses and
 then updates the returned child can satisfy the descent obligation before
