@@ -760,16 +760,102 @@ def sRunU8 : TyW := tyN "S" [runU8]
 /-- The payload TYPE-8 gives `Run<u8>` written as a type argument. -/
 def runArgPayload : List String := ["Run<u8>", "type argument"]
 
+/-- A written `Run<u8>` gives one semantic TYPE-8 report and determines the
+program's verdict. -/
+private def expectRunRejection (p : Program) (d : DeclView) (position : String)
+    (site : Option Site := none) : IO Unit := do
+  let expected := ["Run<u8>", position]
+  let isExpected (r : Rejection) :=
+    r.rule == "TYPE-8" && r.payload == expected && (site.map (· == r.site)).getD true
+  let verdict := runProbe p
+  let rejects := match verdict with
+    | .reject r => isExpected r
+    | _ => false
+  let reports := (argFaults p d).filter (·.2.rule == "TYPE-8")
+  let singleReport := match reports with
+    | [(stage, r)] => stage == .semantic && isExpected r
+    | _ => false
+  unless rejects && singleReport do
+    let expectedSpan := (site.map fun s => s!" at bytes {s.start}..{s.stop}").getD ""
+    let actual := match verdict with
+      | .accept => "accepted"
+      | .reject r => s!"rejected by {r.rule} with {reprStr r.payload} at bytes {r.site.start}..{r.site.stop}"
+      | .input why => s!"input failure {why}"
+      | .unfinished => "unfinished"
+    throw <| IO.userError
+      s!"expected TYPE-8 with {reprStr expected}{expectedSpan}, got {actual}\nreports: {reprStr reports}"
+
 -- `f::<S<Run<u8>>>()` writes `Run<u8>` once, as a type argument: one TYPE-8
 -- report at the call, not one from each walk that reads the call.
 def runCallMain : DeclView := mainView [callStmt "f" [sRunU8] 800, exitWith "0" (cat 900 930)] (cat 780 790)
 #guard type8Reports (constructed [sNominal, .decl (unitDecl "f" [{ name := "T" }] 100), .decl runCallMain])
     runCallMain == [(cat 800 805, runArgPayload)]
 
--- The form written in a header parameter's type is judged once, by the
--- header's judgment: the walk of type arguments does not judge it again.
+-- In `x: S<Run<u8>>` the form is written once, as a type argument [TYPE-8].
 def runHeader : DeclView := unitDecl "k" [] 100 [] [{ name := "x", ty := sRunU8 }]
-#guard (type8Reports (constructed [sNominal, .decl runHeader]) runHeader).length == 1
+#eval expectRunRejection (constructed [sNominal, .decl runHeader, mainWith []])
+  runHeader "type argument"
+
+/-- `fn f<fn g ...>() -> r: unit pure`, with `sig` as `g`'s signature. -/
+private def runFormalDecl (sig : FnSigW) : DeclView :=
+  let d := unitDecl "f" [{ name := "g", kind := "fn", fnSig := some sig }] 100
+  -- The enclosing function's result precedes the formal's signature roots.
+  { d with
+    site := cat 100 120
+    argumentSites := [((1, 0), { argument := cat 104 111 }), ((2, 0), { argument := cat 112 119 })] }
+
+/-- `interface K` with a unit member followed by `get` with signature `sig`. -/
+private def runMemberDecl (sig : FnSigW) : DeclView :=
+  let d := ifaceView "K" [{ name := "empty", site := cat 112 119, sig := unitSig },
+    { name := "get", site := cat 120 150, sig }] (cat 110 151)
+  { d with argumentSites := [((1, 0), { argument := cat 124 131 }), ((2, 0), { argument := cat 136 143 })] }
+
+private def runValueSig : FnSigW := { unitSig with params := [{ name := "x", ty := runU8 }] }
+private def runResultSig : FnSigW :=
+  { unitSig with params := [{ name := "x", ty := tyP "u8" }], results := [{ name := "r", ty := runU8 }] }
+
+-- A bare `Run<u8>` in either kind of signature is refused at the complete
+-- written type, with its value parameter or result position [TYPE-8].
+#eval expectRunRejection (constructed [.decl (runFormalDecl runValueSig), mainWith []])
+  (runFormalDecl runValueSig) "value parameter" (some (cat 104 111))
+#eval expectRunRejection (constructed [.decl (runFormalDecl runResultSig), mainWith []])
+  (runFormalDecl runResultSig) "result" (some (cat 112 119))
+#eval expectRunRejection (constructed [.decl (runMemberDecl runValueSig), mainWith []])
+  (runMemberDecl runValueSig) "value parameter" (some (cat 124 131))
+#eval expectRunRejection (constructed [.decl (runMemberDecl runResultSig), mainWith []])
+  (runMemberDecl runResultSig) "result" (some (cat 136 143))
+
+-- The first value parameter is admitted. TYPE-8 also checks the second,
+-- where `fn g(first: u8, bad: Run<u8>) -> r: unit pure` writes the form.
+#guard
+  let d := runFormalDecl { unitSig with params := [{ name := "first", ty := tyP "u8" }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
+
+#eval do
+  let d := runFormalDecl { unitSig with
+    params := [{ name := "first", ty := tyP "u8" }, { name := "bad", ty := runU8 }] }
+  expectRunRejection (constructed [.decl d, mainWith []]) d "value parameter" (some (cat 112 119))
+
+/-- The second function formal returns `(r: unit, bad: Run<u8>)`. -/
+private def laterFormalResult : DeclView :=
+  let second := { unitSig with results := unitSig.results ++ [{ name := "bad", ty := runU8 }] }
+  let d := unitDecl "f"
+    [{ name := "g", kind := "fn", fnSig := some unitSig },
+     { name := "h", kind := "fn", fnSig := some second }] 150
+  -- The enclosing result and two ordinary formal results occupy the first three roots.
+  { d with
+    site := cat 150 170
+    argumentSites := [((3, 0), { argument := cat 160 167 })] }
+
+#eval expectRunRejection (constructed [.decl laterFormalResult, mainWith []])
+  laterFormalResult "result" (some (cat 160 167))
+
+-- TYPE-8 admits `&Run<u8>` in a member's parameter.
+#guard
+  let d := runMemberDecl { unitSig with params := [{ name := "x", kind := "&", ty := runU8 }] }
+  let p := constructed [.decl d, mainWith []]
+  accepted p && (type8Reports p d).isEmpty
 
 /-- `main`, which calls `h::<fn f::<fn g::<S<Run<u8>>>>>()`: the raw
 argument `fn f` at `cat 802 804`, and `fn g` inside it at `cat 806 808`. -/
@@ -800,6 +886,33 @@ def refFormal (referent : TyW) : DeclView :=
   let ref := refFormal (.run :: tyN "S" [tyP "u8"])
   let p := constructed [sNominal, .decl ref, mainWith []]
   accepted p && (type8Reports p ref).isEmpty
+
+-- In `x: &S<Run<u8>>`, TYPE-8 locates the complete inner type. The
+-- enclosing result is root zero, and `S` is token zero of the next root.
+#eval do
+  let ref := refFormal sRunU8
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 114 }),
+      ((1, 1), { argument := cat 106 113 })] }
+  expectRunRejection (constructed [sNominal, .decl d, mainWith []]) d "type argument" (some (cat 106 113))
+
+-- In `x: &S<fn helper::<u8>, Run<u8>>`, the function argument and its
+-- own type argument occupy tokens one and two. `Run<u8>` starts at three.
+#eval do
+  let s : DeclView := {
+    kind := .struct
+    name := "S"
+    site := cat 1 6
+    header := { generics := [{ name := "apply", kind := "fn", fnSig := some unitSig }, { name := "T" }] } }
+  let helper := unitDecl "helper" [{ name := "U" }] 60
+  let ref := refFormal (tyN "S" [.fnArg (here "helper") 1 :: tyP "u8", runU8])
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 131 }), ((1, 1), { argument := cat 106 121 }),
+      ((1, 2), { argument := cat 118 120 }), ((1, 3), { argument := cat 123 130 })] }
+  expectRunRejection (constructed [.decl s, .decl helper, .decl d, mainWith []])
+    d "type argument" (some (cat 123 130))
 
 /-- `interface K { fn get(x: &Run<Run<u8>>) -> r: unit pure; }`. -/
 def runRunMember : DeclView :=
