@@ -500,7 +500,7 @@ def inBlock (b t : SPos) : Bool := b.length < t.length && t.take b.length == b
 /-- Whether the statement at `q`, or a statement inside it, names the binding
 `binder` that the source name `x` stands for there: one of its own places
 has `x` as its base, and `x` resolves to `binder` at that statement. -/
-def namesBinding (body : List Tree) (q : SPos) (x binder : String) (executableOnly := false) : Bool :=
+def namesBinding (body : List Tree) (q : SPos) (x binder : String) (executableOnly : Bool := false) : Bool :=
   (positionsUnder body q).any fun p =>
     match stmtAt body p with
     | some s => (ownBases s.stmt executableOnly).contains x &&
