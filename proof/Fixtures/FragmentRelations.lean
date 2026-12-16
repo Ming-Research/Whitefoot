@@ -53,11 +53,6 @@ def oldTy? (t : Ty) : Option Whitefoot.Ty :=
   | .unit => some .unit
   | _ => if t.beq Ty.bool then some .bool else none
 
-/-- The number of slots of an array value. -/
-def slotsOf : Owned → Option Nat
-  | .agg _ _ ps => some ps.length
-  | _ => none
-
 /-- What the fragment's types give the relation language. -/
 def fragmentSetting : RelSetting where
   Ty := Whitefoot.Ty
@@ -86,8 +81,8 @@ def fragmentSetting : RelSetting where
     | .array t _ => some (.int t)
     | _ => none
   slot
-    | .array _ n, w, z =>
-      if decide (0 ≤ z) && decide (z < (n : Int)) && (slotsOf w).isSome then some z.toNat else none
+    | .array _ n, _, z =>
+      if decide (0 ≤ z) && decide (z < (n : Int)) then some z.toNat else none
     | _, _, _ => none
   hasMeasure ty m :=
     match ty with

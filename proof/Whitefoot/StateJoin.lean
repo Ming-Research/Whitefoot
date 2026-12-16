@@ -718,7 +718,7 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
       | some ty =>
         let hv := h.name ++ " " ++ r
         let pats := (h.writes.filter (·.1 == r)).map (·.2)
-        (st.addNode hv (.ver (.header ev pats)) ty).setRoot r hv
+        (st.addNode hv (.ver (.header ev pats (entering.projectionOf r).isSome)) ty).setRoot r hv
       | none => st
     | none => st) entering
   let st := h.summaries.foldl (fun (st : State σ) (r, ts) =>
