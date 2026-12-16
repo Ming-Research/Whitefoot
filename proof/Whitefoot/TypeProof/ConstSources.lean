@@ -688,7 +688,7 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
     | decl r d =>
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
     | prelude n _ => exact prelude_receiver n j ty
-    | module _ | variant .. => simp [slotReceiver]
+    | module _ | variant _ _ _ => simp [slotReceiver]
   · simp only [nominal, ↓reduceIte] at selected
     simp only [paramsAt, nominal, ↓reduceIte, functionParams, selected]
     cases target with
@@ -696,7 +696,7 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
     | prelude n _ =>
       cases sig : sc.l3.prelSig n <;> simp [sig, nominal, receiver_iff]
-    | module _ | variant .. => simp [slotReceiver]
+    | module _ | variant _ _ _ => simp [slotReceiver]
 
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
@@ -707,6 +707,289 @@ private theorem slot_receiver (app : ConstApplication sc root head pt s dom q it
   exact header_receiver agree _ _
 
 end Applications
+
+/-! ## Inverting a complete expansion -/
+
+section Expansion
+
+variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
+  {it : TyW} {xs : List Argument}
+
+private theorem split_expansion (e : Expands sc pt s (it :: items) xs) :
+    ∃ ys zs, Expands sc pt s [it] ys ∧ Expands sc pt s items zs ∧ xs = ys ++ zs := by
+  cases items with
+  | nil => exact ⟨xs, [], e, .nil _ _ _, (List.append_nil _).symm⟩
+  | cons x rest =>
+    cases e with
+    | append =>
+      rename_i first more
+      exact ⟨_, _, first, more, rfl⟩
+
+private def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
+  ∀ q k ts, it = WTok.name q k :: ts → groupTarget sc pt default q = none
+
+-- The atom rule reads a type. Even a successful const elaboration
+-- produces a const argument in the list, never a type.
+private theorem atom_not_const {ty : Ty} (read : elabTy sc pt s it = .ok ty) :
+    ∀ c, it ≠ [WTok.const c] := by
+  rintro c rfl
+  have arg : elabArgs sc pt s false 1 [.const c] = .ok ([.ty ty], []) := by
+    unfold elabTy at read
+    split at read <;> cases read
+    assumption
+  unfold elabArgs at arg
+  rw [elabItems.eq_def] at arg
+  dsimp only at arg
+  split at arg <;> cases arg
+
+-- Strip any trailing uses of append with an empty list. Retain just
+-- the evidence needed to identify positions, including the binding's
+-- two sublists in their original scopes.
+private inductive Single (sc : NameScope) (pt : Point) (s : Site) : TyW → List Argument → Prop where
+  | direct {c a} : elabConst sc pt s c = .ok a → Single sc pt s [.const c] [.constant a]
+  | other {w a} : Ordinary sc pt w → (∀ c, w ≠ [.const c]) →
+      (∀ c, a ≠ .constant c) → Single sc pt s w [a]
+  | group {q n} {rest : TyW} {args r d gi g} :
+      groupTarget sc pt default q = some (.iface r d) →
+      takeItems (rest.length + 1) n rest = some (args, []) →
+      introductionOf sc r args = some (gi, g) →
+      Single sc pt s (.name q n :: rest) (forwards sc gi g)
+  | binding {q r b src target args dst ys zs} :
+      groupTarget sc pt default q = some (.binding r b) →
+      scopeOf sc r b = some src → b.bindsTo = some (target, args) →
+      BindingTarget src target dst →
+      Expands src none (b.sitesAt 0 0 b.site).argument args ys →
+      ys.map (some ·.kind) = interfacePositions dst.d →
+      Expands src none b.site (b.entries.map entryItem) zs →
+      Single sc pt s [.name q 0] (ys ++ zs)
+
+private theorem single_of (e : Expands sc pt s items xs) :
+    ∀ it, items = [it] → Single sc pt s it xs := by
+  induction e with
+  | nil => intro _ h; contradiction
+  | append _ _ _ _ _ _ _ _ tail ih _ =>
+    intro it eq
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    cases tail
+    rw [List.append_nil]
+    exact ih _ rfl
+  | const _ _ _ _ _ ok => rintro _ ⟨⟩; exact .direct ok
+  | atom sc pt s w ty a plain read _ part =>
+    rintro _ ⟨⟩
+    refine .other ?_ (atom_not_const read) ?_
+    · intro q k ts head
+      rw [← group_site sc pt s]
+      exact plain q k ts head
+    · rintro c rfl
+      cases part
+  | nominal sc pt s q n rest _ _ _ _ _ plain _ _ _ _ =>
+    rintro _ ⟨⟩
+    rw [group_site] at plain
+    refine .other ?_ (by intro _ h; contradiction) (by intro _ h; contradiction)
+    rintro _ _ _ ⟨⟩
+    exact plain
+  | formal | function =>
+    rintro _ ⟨⟩
+    exact .other (by intro _ _ _ h; contradiction)
+      (by intro _ h; contradiction) (by intro _ h; contradiction)
+  | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
+    rintro _ ⟨⟩
+    rw [group_site] at group
+    exact .binding group scope target dst nested kinds entries
+  | group _ _ _ _ _ _ _ _ _ _ _ group take found =>
+    rintro _ ⟨⟩
+    rw [group_site] at group
+    exact .group group take found
+
+private theorem entry_positions {es : List Modules.BindEntry}
+    (e : Expands sc pt s (es.map entryItem) xs) :
+    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs := by
+  induction es generalizing xs with
+  | nil => cases e; simp
+  | cons entry es ih =>
+    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    obtain ⟨width, tail⟩ := ih more
+    unfold entryItem at first
+    cases single_of first _ rfl with
+    | other _ _ ne =>
+      refine ⟨congrArg Nat.succ width, fun c h => ?_⟩
+      exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+
+/-! ## Widths of interface applications and binding entries -/
+
+private theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope}
+    (read : scopeOf sc r d = some src) : src.d = d := by
+  obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
+  rfl
+
+private theorem declaration_count (p : Program) :
+    declCount p = (constDeclarations p).length := by
+  suffices ∀ (rs : List (FileId × Modules.RecordView)) (n : Nat),
+      rs.foldl (fun acc (_, v) => acc + v.decls.length) n =
+        n + (rs.flatMap fun (f, v) => v.decls.map (f, ·)).length by
+    exact (this p.records 0).trans (Nat.zero_add _)
+  intro rs
+  induction rs with
+  | nil => intro n; rfl
+  | cons x rs ih =>
+    obtain ⟨f, v⟩ := x
+    intro n
+    simp only [List.foldl_cons, List.flatMap_cons, ih, List.length_append, List.length_map,
+      Nat.add_assoc]
+
+private theorem flat_width {α β : Type} {f : α → List β} {ys : List α}
+    (one : ∀ y ∈ ys, (f y).length = 1) : (ys.flatMap f).length = ys.length := by
+  induction ys with
+  | nil => rfl
+  | cons y ys ih =>
+    rw [List.flatMap_cons, List.length_append, one y List.mem_cons_self,
+      ih (fun a h => one a (List.mem_cons_of_mem _ h)), List.length_cons, Nat.add_comm]
+
+private theorem interface_width (dst : NameScope) (d : DeclView)
+    (kinds : xs.map (some ·.kind) = interfacePositions d) :
+    (expandParams dst d.header.generics).length = xs.length := by
+  have len := congrArg List.length kinds
+  simp only [interfacePositions, List.length_map] at len
+  have filled : none ∉ interfacePositions d := by rw [← kinds]; simp
+  unfold expandParams
+  rw [flat_width]
+  · simp [indexed, len]
+  · rintro ⟨j, g⟩ mem
+    have hg := List.mem_iff_getElem?.mpr (indexed_iff.mp mem)
+    have ne : g.kind ≠ "interface" := by
+      intro eq
+      apply filled
+      exact List.mem_map.mpr ⟨g, hg, by simp [eq]⟩
+    simp only [beq_iff_eq, ne, ↓reduceIte]
+    split <;> (try split) <;> rfl
+
+private def InterfaceAgrees (src : NameScope) (target : Modules.Path) : Prop :=
+  ∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
+    lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)
+
+private theorem binding_width {src dst : NameScope} {target : Modules.Path}
+    (agree : InterfaceAgrees src target) (selected : BindingTarget src target dst)
+    (kinds : xs.map (some ·.kind) = interfacePositions dst.d) :
+    (nominalParams src target none).length = xs.length := by
+  obtain ⟨ir, iface, cls, group, found⟩ := agree
+  obtain ⟨r, d, chosen, scope⟩ := selected
+  rw [group_site, group] at chosen
+  cases chosen
+  rw [scope_decl scope] at kinds
+  unfold constNominalUse at found
+  simp only [nominalParams, found, scope]
+  exact interface_width _ _ kinds
+
+-- A valid introduction recognizes only single-token binders. Thus
+-- flattening the arguments in SuppliesConst.forward loses no boundaries.
+private theorem intro_tokens {r : Modules.DeclRef} {gi : Nat} {g : Modules.Generic}
+    (found : introductionOf sc r items = some (gi, g)) :
+    takeItems (items.flatten.length + 1) items.length items.flatten = some (items, []) := by
+  have eq : g.binders.map some = items.map itemName := by
+    unfold introductionOf at found
+    simpa using List.find?_some found
+  have names : ∀ it ∈ items, ∃ n, itemName it = some n := by
+    intro w mem
+    have seen : itemName w ∈ g.binders.map some := eq.symm ▸ List.mem_map_of_mem mem
+    obtain ⟨n, _, h⟩ := List.mem_map.mp seen
+    exact ⟨n, h.symm⟩
+  clear eq found
+  induction items with
+  | nil => rfl
+  | cons x xs ih =>
+    have tail := ih (fun w hw => names w (List.mem_cons_of_mem _ hw))
+    obtain ⟨n, hx⟩ := names x List.mem_cons_self
+    unfold itemName at hx
+    split at hx <;> try contradiction
+    all_goals
+      simp only [List.flatten_cons, List.singleton_append, List.length_cons, takeItems, tail,
+        List.flatten_nil, List.nil_append]
+
+private theorem forwarded_width (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
+    (forwardedArgs sc gi g).length = (forwards sc gi g).length ∧
+      g.binders.length ≤ (forwards sc gi g).length := by
+  simp only [forwardedArgs, forwards, List.length_append, List.length_map]
+  refine ⟨congrArg (g.binders.length + ·) ?_, Nat.le_add_right _ _⟩
+  generalize indexed (fnBinders sc) = fs
+  induction fs with
+  | nil => rfl
+  | cons x fs ih =>
+    obtain ⟨j, n⟩ := x
+    by_cases h : n.startsWith s!"#{gi}." = true <;> simp [h, ih]
+
+-- Width is needed for *any* derivation used by SuppliesConst.later.
+-- Only a binding needs an additional hypothesis about its header.
+private def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
+  ∀ q r b src target args, it = [WTok.name q 0] →
+    groupTarget sc pt default q = some (.binding r b) →
+    scopeOf sc r b = some src → b.bindsTo = some (target, args) → InterfaceAgrees src target
+
+private theorem head_headers {ds : List (FileId × DeclView)}
+    (inputs : ConstInputs sc pt ds (it :: items)) : BindingHeaders sc pt it := by
+  cases inputs with
+  | ordinary plain _ =>
+    rintro q r b src target args rfl group _ _
+    rw [plain q 0 [] rfl] at group
+    contradiction
+  | forward group _ _ _ _ =>
+    intro q r b src target args eq chosen _ _
+    have heads := (List.cons.inj eq).1
+    injection heads with same _
+    subst q
+    rw [group] at chosen
+    contradiction
+  | binding group scope target agree _ _ _ =>
+    intro q r b src t args eq chosen read written
+    have heads := (List.cons.inj eq).1
+    injection heads with same
+    subst q
+    rw [group] at chosen
+    cases chosen
+    rw [scope] at read
+    cases read
+    rw [target] at written
+    cases written
+    exact agree
+
+private theorem ordinary_steps (plain : Ordinary sc pt it)
+    (notConst : ∀ c, it ≠ [WTok.const c]) (tok : Nat) :
+    constItemSteps sc pt tok it = [.other] := by
+  cases it with
+  | nil => rfl
+  | cons t ts =>
+    cases t with
+    | name q k => simp only [constItemSteps, plain q k ts rfl]
+    | const c =>
+      cases ts with
+      | nil => exact (notConst c rfl).elim
+      | cons => rfl
+    | _ => rfl
+
+private theorem item_width (headers : BindingHeaders sc pt it)
+    (e : Expands sc pt s [it] xs) (tok : Nat) :
+    (constItemSteps sc pt tok it).length = xs.length := by
+  cases single_of e _ rfl with
+  | direct => rfl
+  | other plain ne _ => simp [ordinary_steps plain ne]
+  | @group q n rest args r d gi g group take found =>
+    have names : g.binders.map some = args.map itemName := by
+      unfold introductionOf at found
+      simpa using List.find?_some found
+    have len := congrArg List.length names
+    simp only [List.length_map] at len
+    obtain ⟨width, le⟩ := forwarded_width sc gi g
+    simp only [constItemSteps, group, take, found, List.length_append, List.length_map,
+      List.length_replicate, width]
+    rw [show (indexed args).length = args.length by simp [indexed]]
+    omega
+  | binding group scope target selected _ kinds entries =>
+    have agree := headers _ _ _ _ _ _ rfl group scope target
+    have width := binding_width agree selected kinds
+    have len := (entry_positions entries).1
+    simp only [constItemSteps, group, scope, target, List.length_append, List.length_map,
+      List.length_range, List.length_replicate, width, len]
+
+end Expansion
 
 end L3
 end Kernel
