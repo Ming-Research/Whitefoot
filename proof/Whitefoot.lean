@@ -386,6 +386,7 @@ import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
+import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
@@ -394,6 +395,8 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
