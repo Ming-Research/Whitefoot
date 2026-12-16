@@ -341,8 +341,8 @@ StartShares L4 proved startShares
 SuffixJudgmentSound L4 proved suffixJudgmentSound
 SuffixJudgmentAtAccess L4 proved suffixJudgmentAtAccess
 # Part 5c4b, OwnProofs/RowComparison.lean
-RowComparisonSound L4 open
-SharedTargetsApart L4 open
+RowComparisonSound L4 proved rowComparisonSound
+SharedTargetsApart L4 proved sharedTargetsApart
 # Part 5c4c, OwnProofs/RowPrefixes.lean
 RowPrefixCorrespondence L4 open
 # Part 5c4d, OwnProofs/RowEdit.lean
