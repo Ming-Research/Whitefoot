@@ -1252,7 +1252,10 @@ After sharing in `9342ea757`, `Fixtures.Chapter6Testing` passed, including
 counts 1, 2, 3 and 4 at each of the three construction steps and only
 one edge to `plain` at each level. The [build](https://github.com/Ming-Research/Whitefoot/actions/runs/49727456850/job/153185305973)
 then failed in `Fixtures.EntryChecks` on the old callback key and
-exchange law described below.
+exchange law described below. After adapting that fixture and the
+type and const readback proof in `ErasedRequests`, both `proof` and
+`static` passed on `a522c29ed`
+([run 49733335138](https://github.com/Ming-Research/Whitefoot/actions/runs/49733335138)).
 
 ### Typing's statements (#1059)
 
