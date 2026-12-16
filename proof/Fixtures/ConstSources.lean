@@ -41,6 +41,15 @@ private def hasInterface (sc : Kernel.NameScope) (q : Path) : Bool :=
   | some (.iface r i) => (Kernel.scopeOf sc r i).isSome
   | _ => false
 
+private theorem hasInterface_target (sc : Kernel.NameScope) (q : Path) (h : hasInterface sc q = true) :
+    ∃ dst, Kernel.L3.BindingTarget sc q dst := by
+  unfold hasInterface at h
+  split at h
+  · rename_i r i found
+    obtain ⟨dst, scope⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨dst, r, i, found, scope⟩
+  · cases h
+
 /-- No initializers, entries or raw function arguments. Check binding
 targets and the qualified-name premise at every type name. -/
 private def simpleNames (sc : Kernel.NameScope) : Bool :=
@@ -66,19 +75,14 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
   · simp [Kernel.L3.InitializersResolved, init]
   · intro q items eq
     rw [eq] at binds
-    change hasInterface sc q = true at binds
-    unfold hasInterface at binds
-    split at binds
-    · rename_i r i found
-      obtain ⟨dst, scope⟩ := Option.isSome_iff_exists.mp binds
-      exact ⟨dst, r, i, found, scope⟩
-    · contradiction
+    exact hasInterface_target sc q binds
   · intro root j pt w s q k hw ht _ _ miss
     have names := List.all_eq_true.mp roots (pt, w, s) (List.mem_of_getElem? hw)
     have ok := List.all_eq_true.mp names (.name q k) (List.mem_of_getElem? ht)
     change noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s)) = true at ok
     rw [miss] at ok
-    contradiction
+    change false = true at ok
+    cases ok
   · simp [raw]
   · simp [entries]
 
@@ -99,7 +103,7 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
 
 namespace BindingScope
 open Kernel.L3
-open VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
+open Kernel.Modules.Fixtures.VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
 
 private def receiver (g : Bool) (d : DeclView) :=
   Kernel.NameScope.of fixtureParams l3Fixture (boxedBinding g) Kernel.bundleModule mvFile d
