@@ -126,8 +126,8 @@ private theorem variant_name {x v : String}
       all_goals grind only
     · contradiction
   · split at h
-    · contradiction
-    · split at h <;> contradiction
+    · cases h
+    · split at h <;> cases h
 
 private theorem variant_ref (res : LookupExtendsResolve) {u : NameUse} {v : String} {c : DeclClass}
     (h : lookup sc u = .ok (.target (.variant r d v) c)) : RefFrom sc.p sc.m r := by

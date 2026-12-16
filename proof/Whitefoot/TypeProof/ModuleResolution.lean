@@ -761,7 +761,7 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
 
 /-- Qualified heads remain part of the path check even though expansion
 only sees their actual arguments. -/
-theorem call_coveredprivate theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
+theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
     (hc : c ∈ d.initializerCalls) : covered f (p.view f) .typeName c.callee = true := by
   simp only [paths, Bool.and_eq_true, and_assoc] at hp
   let w := WTok.name c.callee c.bare.length :: c.bare.flatten

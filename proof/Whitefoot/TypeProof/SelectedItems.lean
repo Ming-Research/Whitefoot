@@ -115,7 +115,7 @@ theorem written_expansion (h : (pt, ts, s) ∈ expansionItems d) : Written d ts 
   obtain ⟨w, hw, eq⟩ := List.mem_map.mp mem
   cases eq
   intro x hx
-  exact written_ctor hc x (List.mem_flatten.mpr ⟨w, hw, hx⟩)
+  exact written_ctor hc x (List.mem_flatten.mpr ⟨ts, hw, hx⟩)
 
 theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
   intro x hx q hq

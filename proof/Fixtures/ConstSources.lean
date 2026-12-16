@@ -845,6 +845,17 @@ private def failed (name : String) (args : List TyW) : Kernel.NameScope :=
 -- Only the declared type and the initializer's actual are written types.
 open Kernel.L3
 
+-- The old reconstructed root has no expansion. The actual type does,
+-- and the constructor supplying the outer nominal is Option's None.
+example : ¬ ∃ xs, Expands (noneScope [tyP "u8"]) none (cat 1 38)
+    [tyN "None" [tyP "u8"]] xs :=
+  FullArguments.absent.mp rfl
+
+example : Construction (noneScope [tyP "u8"]) (cat 1 38) (.prelude "Option") [.int 8 false] :=
+  ⟨none, { callee := here "None", bare := [tyP "u8"], site := cat 1 38 },
+    .inr ⟨rfl, List.mem_cons_self⟩, rfl, ⟨some "None", rfl⟩,
+    FullArguments.reads.1 _ _ _ _ _ rfl⟩
+
 private def nestedNone (actual : TyW) : Kernel.NameScope :=
   initScope (tyN "Option" [tyN "Pair" [tyP "u8", [.const one]]])
     [.construct (here "None") [actual] none []] [pair]
