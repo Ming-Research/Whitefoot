@@ -36,26 +36,7 @@ fn atomic_block_can_enter_an_endless_loop() {
     use std::process::Command;
     use std::time::Duration;
 
-    let program = build_termination_example(
-        "atomic-loop.wf",
-        br#"fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let argc = std::text::args_count(args: &inputs.args);
-  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
-  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
-  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
-  std::fs::close_directory(factory: &factory, directory: move directory_read);
-  let cell = shared_new::<u64>(value: 0_u64);
-  atomic value = &cell {
-    set value^ = 1_u64;
-    if argc > 1_u64 {
-      loop {
-      }
-    }
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
+    let program = super::support::build_program(&compile_program("termination-probe/atomic-loop.wf"));
 
     let control =
         super::support::run_command(Command::new(program.executable()).env("WF_DRIVERS", "1"));
@@ -76,53 +57,7 @@ fn recursion_can_enter_a_freshly_written_child() {
     use std::process::Command;
     use std::time::Duration;
 
-    let program = build_termination_example(
-        "fresh-child.wf",
-        br#"enum Tree {
-  Leaf();
-  Branch(left: Box<Tree>, right: Box<Tree>);
-}
-
-fn leaf() -> result: Box<Tree> pure {
-  let seed = Tree::Leaf();
-  let boxed = box_new::<Tree>(value: move seed);
-  return move boxed;
-}
-
-fn grow_branch(tree: &Box<Tree>, bounded: Bool, remaining: u64) -> result: unit writes(tree) {
-  let next = remaining;
-  if bounded {
-    if remaining == 0_u64 {
-      return unit;
-    }
-    set next = remaining - 1_u64;
-  }
-  let left = leaf();
-  let right = leaf();
-  set tree^.inner = Tree::Branch(left: move left, right: move right);
-  match tree^.inner {
-    Leaf() => {
-      return unit;
-    }
-    Branch(left: child, right: unused) => {
-      return musttail grow_branch(tree: child, bounded: bounded, remaining: next);
-    }
-  }
-}
-
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let argc = std::text::args_count(args: &inputs.args);
-  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
-  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
-  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
-  std::fs::close_directory(factory: &factory, directory: move directory_read);
-  let bounded = argc == 1_u64;
-  let tree = leaf();
-  grow_branch(tree: &tree, bounded: bounded, remaining: 8_u64);
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
+    let program = super::support::build_program(&compile_program("termination-probe/fresh-child.wf"));
 
     let mut command = Command::new("prlimit");
     command.args(["--as=1342177280", "--core=0", "--"]);
@@ -136,13 +71,62 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
 }
 
 #[cfg(target_os = "linux")]
-fn build_termination_example(name: &str, source: &[u8]) -> super::support::CompiledProgram {
-    let llvm = whitefoot::compile(
-        &[whitefoot::SourceInput::new(name, source)],
-        whitefoot::CompilerLimits::default(),
-    )
-    .expect("research witness must compile under the active rules");
-    super::support::build_program(&crate::support::sanitized(llvm))
+#[test]
+fn termination_research_finite_programs() {
+    for name in ["termination-probe/finite.wf", "recursive_tree.wf"] {
+        let output = compile_and_run(&compile_program(name));
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn termination_research_marked_controls() {
+    use std::io::ErrorKind;
+    use std::process::Command;
+    use std::time::Duration;
+
+    let service = super::support::build_program(&compile_program("termination-probe/service.wf"));
+    let finite = service.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(finite.status.code(), Some(0), "{finite:?}");
+    let waiting = service.run_with_settings_and_arguments(
+        None,
+        &[("WF_DRIVERS", "1")],
+        &[b"serve"],
+    );
+    assert!(!waiting.status.success(), "{waiting:?}");
+    let report = String::from_utf8_lossy(&waiting.stderr);
+    assert!(report.contains("waits for the guard"), "{report}");
+    assert!(report.contains("join the context"), "{report}");
+
+    let program =
+        super::support::build_program(&compile_program("termination-probe/unmeasured.wf"));
+    let control = program.run_with_workers(None);
+    assert_eq!(control.status.code(), Some(0), "{control:?}");
+    for count in 1..=4 {
+        let mode = std::iter::repeat_n("x", count);
+        let output = super::support::output_within(
+            Command::new(program.executable())
+                .env("WF_DRIVERS", "1")
+                .args(mode),
+            Duration::from_millis(200),
+        );
+        assert_eq!(
+            output.expect_err("child still running at deadline").kind(),
+            ErrorKind::TimedOut,
+            "{count} extra arguments"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn termination_research_concrete_callback_cycles() {
+    for name in ["termination-probe/callback", "termination-probe/callback-recursive"] {
+        let llvm = super::support::compile_corpus_module_program(name, "callback");
+        let output = compile_and_run(&llvm);
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+    }
 }
 
 #[test]

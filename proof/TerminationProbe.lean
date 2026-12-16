@@ -87,6 +87,7 @@ theorem finishesSeq {body : F → Cmd F S} {resume : Outcomes S}
         obtain ⟨command, store⟩ := start
         obtain ⟨newCommand, newStore⟩ := mid
         cases command <;> simp_all [advance, step]
+        all_goals exact move.2 ▸ move.1
   exact (lift _ _ first).trans (.more rfl second)
 
 structure Book (F S R : Type) where
@@ -242,7 +243,7 @@ structure IntegerDomain where
   offset : Int
 
 def IntegerDomain.values (d : IntegerDomain) : List Int :=
-  (List.range (2 ^ d.bits)).map (fun i => (i : Int) - d.offset)
+  (List.range (2 ^ d.bits)).map (fun i => Int.ofNat i - d.offset)
 
 inductive Expr (n : Nat) where
   | constant (value : Int)
@@ -304,10 +305,24 @@ def tupleLex : (arity : Nat) → Tuple arity → Tuple arity → Prop
   | 0 => fun _ _ => False
   | n + 1 => Prod.Lex (· < ·) (tupleLex n)
 
+theorem prodLex_wf {r : A → A → Prop} {s : B → B → Prop}
+    (wfA : WellFounded r) (wfB : WellFounded s) : WellFounded (Prod.Lex r s) := by
+  refine ⟨?_⟩
+  rintro ⟨a, b⟩
+  induction a using wfA.induction generalizing b with
+  | h a outer =>
+      induction b using wfB.induction with
+      | h b inner =>
+          refine .intro _ ?_
+          rintro ⟨c, d⟩ less
+          cases less with
+          | left _ _ h => exact outer _ h _
+          | right _ h => exact inner _ h
+
 theorem tupleLex_wf (arity : Nat) : WellFounded (tupleLex arity) := by
   induction arity with
   | zero => exact ⟨fun _ => .intro _ (fun _ h => False.elim h)⟩
-  | succ _ ih => exact Prod.Lex.wf Nat.lt_wfRel.wf ih
+  | succ _ ih => exact prodLex_wf Nat.lt_wfRel.wf ih
 
 def tupleCoordinates (domains : Fin n → IntegerDomain) (args : Fin n → Int) :
     (es : List (Expr n)) → Tuple es.length
@@ -315,8 +330,10 @@ def tupleCoordinates (domains : Fin n → IntegerDomain) (args : Fin n → Int) 
   | e :: es => (e.coordinate domains args, tupleCoordinates domains args es)
 
 inductive ExprLex (before after : Fin n → Int) : List (Expr n) → Prop where
-  | first : e.eval after < e.eval before → ExprLex before after (e :: es)
-  | later : e.eval after = e.eval before → ExprLex before after es → ExprLex before after (e :: es)
+  | first {e : Expr n} {es : List (Expr n)} :
+      e.eval after < e.eval before → ExprLex before after (e :: es)
+  | later {e : Expr n} {es : List (Expr n)} :
+      e.eval after = e.eval before → ExprLex before after es → ExprLex before after (e :: es)
 
 theorem ExprLex.ranked {before after : Fin n → Int} (less : ExprLex before after es)
     (domains : Fin n → IntegerDomain) (bounded : ∀ i, after i ∈ (domains i).values) :
@@ -336,7 +353,13 @@ def componentOrder (arity : Nat) : (Nat × Tuple arity) → (Nat × Tuple arity)
   Prod.Lex (· < ·) (tupleLex arity)
 
 theorem componentOrder_wf (arity : Nat) : WellFounded (componentOrder arity) :=
-  Prod.Lex.wf Nat.lt_wfRel.wf (tupleLex_wf arity)
+  prodLex_wf Nat.lt_wfRel.wf (tupleLex_wf arity)
+
+theorem ExprLex.componentRanked {before after : Fin n → Int} (less : ExprLex before after es)
+    (domains : Fin n → IntegerDomain) (bounded : ∀ i, after i ∈ (domains i).values) :
+    componentOrder es.length
+      (component, tupleCoordinates domains after es) (component, tupleCoordinates domains before es) :=
+  Prod.Lex.right _ (less.ranked domains bounded)
 
 end Numeric
 
@@ -346,7 +369,6 @@ section Structural
 only owned parts, never reference targets or the states of shared handles. -/
 inductive Tree where
   | node (identity : Nat) (children : List Tree)
-  deriving DecidableEq, Repr
 
 def Tree.select : List Nat → Tree → Option Tree
   | [], t => some t
@@ -377,16 +399,12 @@ theorem Tree.select_size (path : List Nat) {root item : Tree}
 structure Part where
   path : List Nat
   value : Tree
-  deriving DecidableEq
 
 def Part.original (entry : Tree) (part : Part) : Prop :=
   part.path ≠ [] ∧ entry.select part.path = some part.value
 
-instance (entry : Tree) (part : Part) : Decidable (part.original entry) := by
-  unfold Part.original
-  infer_instance
-
-theorem Part.smaller (origin : part.original entry) : sizeOf part.value < sizeOf entry :=
+theorem Part.smaller {part : Part} {entry : Tree}
+    (origin : part.original entry) : sizeOf part.value < sizeOf entry :=
   (Tree.select_size part.path origin.2).2 origin.1
 
 /-- Listed last slot first. A take moves the existing part and its origin,
@@ -402,8 +420,8 @@ theorem takeBack_keepsOrigins (h : takeBack window = some (part, rest))
   | nil => simp [takeBack] at h
   | cons last tail =>
       have equal := Option.some.inj h
-      cases equal
-      exact ⟨origins last (by simp), fun p hp => origins p (by simp [hp])⟩
+      rcases Prod.mk.inj equal with ⟨rfl, rfl⟩
+      exact ⟨origins _ (by simp), fun p hp => origins p (by simp [hp])⟩
 
 private def leaf (id : Nat) : Tree := .node id []
 private def entryTree : Tree := .node 0 [leaf 1, leaf 2]
@@ -412,18 +430,198 @@ private def rightPart : Part := ⟨[1], leaf 2⟩
 
 -- Interior projection after a sibling replacement, and the same part moved.
 example : (Tree.node 0 [leaf 1, leaf 3]).select [0] = some leftPart.value ∧
-    leftPart.original entryTree := by decide
-example : sizeOf leftPart.value < sizeOf entryTree := Part.smaller (by decide)
+    leftPart.original entryTree := by
+  simp [Part.original, Tree.select, leftPart, entryTree]
+
+example : sizeOf leftPart.value < sizeOf entryTree :=
+  Part.smaller (part := leftPart) (entry := entryTree) (by
+    simp [Part.original, Tree.select, leftPart, entryTree])
 
 -- The removed parts retain their entry positions after repeated takes.
 example : takeBack [rightPart, leftPart] = some (rightPart, [leftPart]) ∧
     takeBack [leftPart] = some (leftPart, []) ∧ rightPart.original entryTree ∧
-    leftPart.original entryTree := by decide
-example : ¬ (Part.mk [0] (leaf 9)).original entryTree := by decide
-example : ¬ (Part.mk [] entryTree).original entryTree := by decide
-example : ¬ (Part.mk [1] (leaf 1)).original entryTree := by decide
-example : ¬ (Part.mk [0] (leaf 1)).original (leaf 0) := by decide
+    leftPart.original entryTree := by
+  simp [takeBack, Part.original, Tree.select, leftPart, rightPart, entryTree]
+example : ¬ (Part.mk [0] (leaf 9)).original entryTree := by
+  simp [Part.original, Tree.select, entryTree, leaf]
+example : ¬ (Part.mk [] entryTree).original entryTree := by simp [Part.original]
+example : ¬ (Part.mk [1] (leaf 1)).original entryTree := by
+  simp [Part.original, Tree.select, entryTree, leaf]
+example : ¬ (Part.mk [0] (leaf 1)).original (leaf 0) := by
+  simp [Part.original, Tree.select, leaf]
 
 end Structural
+
+section Composition
+
+inductive Evidence where
+  | missing | failed | decreases
+  deriving DecidableEq, Repr
+
+inductive Target (functions formals : Nat) where
+  | named (id : Fin functions)
+  | formal (id : Fin formals)
+  deriving DecidableEq
+
+/-- A local call site records evidence against the declared target. The
+caller records this even when the eventual target lies outside a cycle. -/
+structure LocalEdge (functions formals : Nat) where
+  caller : Fin functions
+  callee : Target functions formals
+  evidence : Evidence
+  deriving DecidableEq
+
+structure Edge (functions : Nat) where
+  caller callee : Fin functions
+  evidence : Evidence
+  deriving DecidableEq
+
+def LocalEdge.resolve (binding : Fin formals → Fin functions)
+    (edge : LocalEdge functions formals) : Edge functions :=
+  let target := match edge.callee with
+    | .named id => id
+    | .formal id => binding id
+  ⟨edge.caller, target, edge.evidence⟩
+
+/-- Each round extends known paths by one edge. A reachable node has a simple
+path, so the size of the concrete inventory suffices. -/
+def reaches (edges : List (Edge n)) (goal : Fin n → Bool) : Fin n → Bool :=
+  Nat.rec goal (fun _ prior from =>
+    prior from || edges.any (fun e => e.caller == from && prior e.callee)) n
+
+def recursive (edges : List (Edge n)) (edge : Edge n) : Bool :=
+  reaches edges (· == edge.caller) edge.callee
+
+def compositionFailure (edges : List (Edge n)) (marked : Fin n → Bool) : Option (Edge n) :=
+  edges.find? fun edge =>
+    recursive edges edge && match edge.evidence with
+      | .decreases => false
+      | .missing => !(marked edge.caller)
+      | .failed => true
+
+def groundedMarks (edges : List (Edge n)) (marked declaredCause : Fin n → Bool) : Bool :=
+  let markedEdges := edges.filter fun e => marked e.caller && marked e.callee
+  let seed := fun f => declaredCause f ||
+    edges.any (fun e => e.caller == f && e.evidence == .missing && recursive edges e)
+  (List.finRange n).all fun f => marked f == reaches markedEdges seed f
+
+def acceptsActual (formalMarked actualMarked : Bool) : Bool := formalMarked || !actualMarked
+
+def acceptsMark (marked unmeasuredLoop unmeasuredCall calledMarked : Bool) : Bool :=
+  marked == (unmeasuredLoop || unmeasuredCall || calledMarked)
+
+def acceptsLoop (marked : Bool) (measure : Option Bool) : Bool :=
+  measure.getD marked
+
+def acceptsAtomic (guardCallsMarked bodyCallsMarked : Bool) (loops : List (Option Bool)) : Bool :=
+  !guardCallsMarked && !bodyCallsMarked && loops.all (acceptsLoop false)
+
+private def librarySite : LocalEdge 2 1 := ⟨0, .formal 0, .failed⟩
+private def bindClient : Fin 1 → Fin 2 := fun _ => 1
+private def clientBack : Edge 2 := ⟨1, 0, .decreases⟩
+private def forwarding := librarySite.resolve bindClient
+private def descending := ({librarySite with evidence := .decreases}).resolve bindClient
+
+-- One library edge and binding in both variants. Only composition sees the
+-- extra back edge in the new client body.
+example : compositionFailure [forwarding] (fun _ => false) = none := by decide
+example : compositionFailure [forwarding, clientBack] (fun _ => false) =
+    some forwarding := by decide
+example : compositionFailure [descending, clientBack] (fun _ => false) = none := by decide
+example : compositionFailure [forwarding, clientBack] (fun _ => true) =
+    some forwarding := by decide
+
+example : groundedMarks [descending, clientBack] (fun _ => true) (fun _ => false) =
+    false := by decide
+example : groundedMarks [descending, clientBack] (fun _ => true) (· == 1) =
+    true := by decide
+example : groundedMarks [{descending with evidence := .missing}, clientBack]
+    (fun _ => true) (fun _ => false) = true := by decide
+example : compositionFailure [{descending with evidence := .missing}, clientBack]
+    (fun _ => false) = some {descending with evidence := .missing} := by decide
+
+-- Separate form checks for use through a callable and mark propagation
+-- through a direct or spawned call. Counted loops have no loop obligation.
+example : acceptsLoop false none = false := by decide
+example : acceptsLoop true (some false) = false := by decide
+example : acceptsLoop false (some true) = true := by decide
+example : acceptsLoop true none = true := by decide
+example : acceptsActual false true = false ∧ acceptsActual true false = true := by decide
+example : acceptsMark false false false true = false ∧
+    acceptsMark true false false true = true := by decide
+example : acceptsMark true false false false = false := by decide
+example : acceptsAtomic false false [some true] = true := by decide
+example : acceptsAtomic false false [none] = false := by decide
+example : acceptsAtomic true false [] = false ∧ acceptsAtomic false true [] = false := by decide
+
+end Composition
+
+section ExecutionExamples
+
+private def noWait : Outcomes Nat := fun _ _ => none
+private def resolvedWait : Outcomes Nat := fun _ s => some s
+
+private def countdown : Book Unit Nat (Nat × Tuple 1) where
+  body := fun _ => .branch (fun n => decide (0 < n)) (.call () (· - 1)) .done
+  rank := fun _ n => (0, n, ())
+  waits := fun _ => false
+  marked := fun _ => false
+  pre := fun _ _ => True
+  post := fun _ _ n => n = 0
+
+private theorem countdownChecked :
+    CheckedBook countdown (componentOrder 1) noWait true := by
+  intro f start _ _ _
+  apply Checked.branch
+  · refine .call rfl (by simp [countdown]) ?_ (fun _ _ _ h => h)
+    intro n hn
+    have positive : 0 < n := of_decide_eq_true hn.2
+    have decreases : n - 1 < start := by
+      have same : n = start := hn.1
+      omega
+    exact ⟨True.intro, Prod.Lex.right _ (Prod.Lex.left _ _ decreases)⟩
+  · apply Checked.done
+    intro n hn
+    have zero : ¬ 0 < n := of_decide_eq_false hn.2
+    omega
+
+example (n : Nat) : ∃ t, Finishes countdown.body noWait (.call () id) n t ∧ t = 0 :=
+  (A (componentOrder_wf 1) countdownChecked rfl (by trivial)).1
+
+private def noFunctions : Book Empty Nat Nat where
+  body := Empty.elim
+  rank := Empty.elim
+  waits := Empty.elim
+  marked := Empty.elim
+  pre := Empty.elim
+  post := Empty.elim
+
+private def countLoop : Cmd Empty Nat := .loop (fun n => decide (0 < n)) (.update (· - 1))
+
+private theorem countLoopChecked :
+    Checked noFunctions (· < ·) noWait 0 false countLoop (fun _ => True) (· = 0) := by
+  apply Checked.loop id
+  · intro before
+    apply Checked.update
+    intro n hn
+    have positive : 0 < n := of_decide_eq_true hn.2.1
+    have same : n = before := hn.2.2
+    exact ⟨True.intro, by omega⟩
+  · intro n _ test
+    have zero : ¬ 0 < n := of_decide_eq_false test
+    omega
+
+example (n : Nat) : ∃ t, Finishes noFunctions.body noWait countLoop n t ∧ t = 0 :=
+  (B Nat.lt_wfRel.wf (fun f => f.elim) countLoopChecked (by trivial)).1
+
+example : advance noFunctions.body noWait (.await .host, 0) = none := by rfl
+example : advance noFunctions.body resolvedWait (.await .join, 2) = some (.done, 2) := by rfl
+
+end ExecutionExamples
+
+#print axioms A
+#print axioms B
+#print axioms ExprLex.componentRanked
+#print axioms Part.smaller
 
 end TerminationResearch
