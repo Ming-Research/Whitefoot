@@ -54,25 +54,34 @@ def Pending.sameB : Pending → Pending → Bool
   | .drop a, .drop a' => decide (a = a')
   | _, _ => false
 
-/-- Whether two strands are equal, their modes and pending steps compared by
-`Mode.sameB` and `Pending.sameB`. -/
-def Strand.sameB [DecidableEq P] (x y : Strand P) : Bool :=
-  decide (x.id = y.id) && decide (x.frames = y.frames) && x.mode.sameB y.mode &&
-    listSameB Pending.sameB x.pending y.pending && decide (x.holding = y.holding) &&
+/-- The fields shared by the raw and normalized strand comparisons. -/
+def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mode P → Bool)
+    (pending : Pending → Pending → Bool) (x y : Strand P) : Bool :=
+  decide (x.id = y.id) && decide (x.frames = y.frames) && mode x.frames x.mode y.mode &&
+    listSameB pending x.pending y.pending && decide (x.holding = y.holding) &&
     decide (x.readOnly = y.readOnly) && decide (x.completed = y.completed) &&
     decide (x.member = y.member) && decide (x.starter = y.starter) &&
     decide (x.redirect = y.redirect) && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
     decide (x.result = y.result) && decide (x.steps = y.steps)
 
-/-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
-def Machine.sameB [DecidableEq P] (m n : Machine P) : Bool :=
+def Strand.sameB [DecidableEq P] : Strand P → Strand P → Bool :=
+  Strand.compareWith (fun _ => Mode.sameB) Pending.sameB
+
+/-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
+def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
+    (walks : List (ObjId × (Owned → List ObjId)) → List (ObjId × (Owned → List ObjId)) → Bool)
+    (m n : Machine P) : Bool :=
   decide (m.store = n.store) && decide (m.objects = n.objects) &&
-    listSameB Strand.sameB m.strands n.strands && decide (m.trace = n.trace) &&
+    listSameB strand m.strands n.strands && decide (m.trace = n.trace) &&
     decide (m.record = n.record) && decide (m.ended = n.ended) &&
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
-    decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && m.walks.isEmpty &&
-    n.walks.isEmpty && decide (m.origins = n.origins) && decide (m.members = n.members)
+    decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
+    decide (m.origins = n.origins) && decide (m.members = n.members)
+
+/-- Compare machines with empty walk lists using `Strand.sameB` on their strands. -/
+def Machine.sameB [DecidableEq P] : Machine P → Machine P → Bool :=
+  Machine.compareWith Strand.sameB (fun xs ys => xs.isEmpty && ys.isEmpty)
 
 /-- Whether a list holds a machine equal to `m` by `Machine.sameB`. -/
 def Machine.memB [DecidableEq P] (S : List (Machine P)) (m : Machine P) : Bool :=
@@ -91,7 +100,7 @@ private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
       obtain ⟨he, ht⟩ := h
       rw [hf he, ih ht]
 
-private theorem Mode.eq_of_sameB [DecidableEq P] {x y : Mode P} (h : x.sameB y = true) :
+theorem Mode.eq_of_sameB [DecidableEq P] {x y : Mode P} (h : x.sameB y = true) :
     x = y := by
   cases x with
   | run => cases y <;> simp_all [Mode.sameB]
@@ -116,7 +125,7 @@ private theorem Strand.eq_of_sameB [DecidableEq P] {x y : Strand P} (h : x.sameB
     x = y := by
   cases x
   cases y
-  simp only [Strand.sameB, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
+  simp only [Strand.sameB, Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
   obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
   rw [Mode.eq_of_sameB hm, eq_of_listSameB Pending.eq_of_sameB hp]
 
@@ -126,7 +135,7 @@ theorem Machine.eq_of_sameB [DecidableEq P] {m n : Machine P} (h : m.sameB n = t
     m = n := by
   cases m
   cases n
-  simp only [Machine.sameB, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, and_assoc] at h
+  simp only [Machine.sameB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, and_assoc] at h
   obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
   rw [eq_of_listSameB Strand.eq_of_sameB hs]
 

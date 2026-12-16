@@ -19,12 +19,12 @@ namespace WalkOrder
 
 variable {P : Type} {m m' : Machine P}
 
-private theorem emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
+theorem emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).walks = m.walks := by
   unfold Machine.emit
   split <;> rfl
 
-private theorem claims_walks : ∀ (as : List Access) (m : Machine P),
+theorem claims_walks : ∀ (as : List Access) (m : Machine P),
     (m.noteClaims as).walks = m.walks
   | [], _ => rfl
   | a :: as, m => by
@@ -33,7 +33,7 @@ private theorem claims_walks : ∀ (as : List Access) (m : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-private theorem write_walks {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
+theorem write_walks {s : StrandId} {holding : List ObjId} {dest : Place} {v : Held}
     (h : lifecycleWrite m s holding dest v = .ok m') : m'.walks = m.walks := by
   simp only [lifecycleWrite] at h
   split at h
@@ -59,8 +59,8 @@ private theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List
 /-! A pending step may schedule more releases, but keeps the walks even
 when it ends the last handle or delivers the state to a receiver. -/
 
-private theorem end_walks {s : StrandId} {o : ObjId} {ps : List Pending}
-    (h : endHandle m s o none = .ok (m', ps)) : m'.walks = m.walks := by
+theorem end_walks {s : StrandId} {o : ObjId} {ps : List Pending} {r : Option Place}
+    (h : endHandle m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endHandle] at h
   repeat' split at h
   all_goals cases h
@@ -81,7 +81,7 @@ private theorem ends_walks {s : StrandId} {os : List ObjId} {ps : List Pending}
         cases h
         exact (ih h₂).trans (end_walks h₁)
 
-private theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps : List Pending}
+theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps : List Pending}
     (h : release w m s q = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [release] at h
   repeat' split at h
@@ -90,7 +90,7 @@ private theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Pla
     | (cases h; exact emit_walks _ _ _)
     | (rw [ends_walks h]; simp [emit_walks])
 
-private theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endOfLife m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endOfLife] at h
   repeat' split at h
@@ -110,14 +110,14 @@ private theorem pending_walks {st : Strand P} {p : Pending} {e : List Effect}
       | (rename_i m₂ _ hr; cases h; exact release_walks (m' := m₂) hr)
       | (rename_i m₂ _ hr; cases h; exact life_walks (m' := m₂) hr)
 
-private theorem create_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {k : ObjKind}
+theorem create_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {d : Place}
     (h : create m s holding o k w v d = .ok m') : m'.walks = m.walks ++ [(o, w)] := by
   simp only [create] at h
   rw [write_walks h, emit_walks]
 
 /-- A further handle adds no record. -/
-private theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
+theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d : Place}
     (h : Kernel.share m s holding o d = .ok m') : m'.walks = m.walks := by
   simp only [Kernel.share] at h
   repeat' split at h
@@ -126,7 +126,7 @@ private theorem share_walks {s : StrandId} {holding : List ObjId} {o : ObjId} {d
     | (rw [write_walks h, emit_walks]; rfl)
 
 /-- An atomic statement's begin adds no record. -/
-private theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m') :
+theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m') :
     m'.walks = m.walks := by
   simp only [beginStatement] at h
   repeat' split at h
@@ -135,7 +135,7 @@ private theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o
     | (cases h; rw [emit_walks]; rfl)
 
 /-- An atomic statement's completion adds no record. -/
-private theorem complete_walks {s : StrandId} :
+theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
       completeStatement m₁ s os = .ok (m₂, ps) → m₂.walks = m₁.walks
   | [], m₁, m₂, ps, h => by
@@ -163,7 +163,7 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
     | exact (write_walks h).trans (emit_walks _ _ _)
     | (cases h; exact emit_walks _ _ _)
 
-private theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
+theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
       reduceCells m₁ s r acts i cs = .ok m₂ → m₂.walks = m₁.walks
   | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
@@ -175,7 +175,7 @@ private theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId}
     · cases h
 
 /-- Writing the joined strands' results adds no record. -/
-private theorem results_walks {s : StrandId} {r : StrandReach} :
+theorem results_walks {s : StrandId} {r : StrandReach} :
     ∀ (ids : List StrandId) (m₁ m₂ : Machine P),
       joinResults m₁ s r ids = .ok m₂ → m₂.walks = m₁.walks
   | [], _, _, h => by simp only [joinResults] at h; cases h; rfl
