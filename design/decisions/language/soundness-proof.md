@@ -74,8 +74,8 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
 
 ### decision const-argument-sources-take-local-premises
-L3 proves const argument lookup and slot reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and checks each receiver against its declaration when the head lookups agree.
-- rejected: an agent proposed requiring complete expansion, well-formed groups, acyclic binding paths and lookup agreement throughout the program for all these conclusions; the architect rejected it for the owner, because a missing argument elsewhere would then prevent using even the guarantee that a failed name lookup is reported.
+L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
+- rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.
