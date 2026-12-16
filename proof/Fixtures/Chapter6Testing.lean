@@ -1,5 +1,6 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1455,5 +1456,25 @@ private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :
   Kernel.L3.encoding.pack ⟨fnOf "f", xs⟩ == Kernel.L3.encoding.pack ⟨fnOf "f", ys⟩ &&
     Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
 #guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
+
+-- The expansion law quantifies over arbitrary scopes, including one
+-- reading a different interface record from the module's inventory.
+-- The interface sees the second B, whose entry reads the first B in
+-- main.wf. Both have the same module and spelling.
+private def repeatedBindingScope : NameScope :=
+  let first := bindingView "B" "I" []
+    [{ member := "run", fn := here "plain", site := mainAt 62 65 }] (mainAt 60 61)
+  let second := bindingView "B" "I" []
+    [{ member := "run", fn := here "outer2", targs := [tyN "B"], site := mainAt 82 88 }] (mainAt 80 81)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second] }),
+     (rootMain, { items := [runIface, plainDef, outer2Def, first, second].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedBindingScope none default [tyN "B"] with
+  | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+#guard (expandArgs repeatedBindingScope none default [tyN "B"]).1.isSome
 
 end Kernel.Modules.Fixtures.Chapter6Testing
