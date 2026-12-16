@@ -1,5 +1,4 @@
-import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
+import Whitefoot.TypeProof.Execution
 
 /-!
 # The statements of chapter 6's rules
@@ -42,7 +41,7 @@ def LookupExtendsResolve : Prop :=
     | none => ∃ md ∈ u.domain.moduleDomains, Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path = some t
     | some name =>
       (∃ md ∈ u.domain.moduleDomains, Modules.resolveName sc.pr sc.p sc.m sc.f md name = some t) ∨
-        (name, c) ∈ sc.l3.prelExtra
+        (name, c) ∈ sc.l3.prelExtra ∧ t = .prelude name .typeName
 
 /-- TYPE-6's inventory conditions give part L13's premise: a module whose
 inventory passes conditions 1 to 5 declares each spelling once in each
@@ -65,9 +64,11 @@ def InventoryOrderFree : Prop :=
 /-- TYPE-2: a declaration whose modifier removes copy has no copy, and one
 whose modifier is `nodrop` has no drop either, at its own instance. -/
 def ModifierRemovesCapability : Prop :=
-  ∀ (own : List (String × Decl)) (n : String) (decl : Decl), (n, decl) ∈ own →
-    (decl.modifier ≠ .none → ¬ HasCopy (Inventory.of own) [] (ownInstance (.program bundleModule n) decl)) ∧
-      (decl.modifier = .nodrop → ¬ HasDrop (Inventory.of own) [] (ownInstance (.program bundleModule n) decl))
+  ∀ (inv : Inventory) (m : ModId) (n : String) (decl : Decl),
+    inv.find? (.program m n) = some decl →
+    let t := ownInstance (.program m n) decl
+    (decl.modifier ≠ .none → ¬ HasCopy inv [] t) ∧
+      (decl.modifier = .nodrop → ¬ HasDrop inv [] t)
 
 /-- TYPE-8: a declaration that typing accepts stores no reference: no field
 or payload field it declares is of a reference kind at any depth. -/
@@ -79,16 +80,36 @@ def NoReferenceStored : Prop :=
 /-- TYPE-2's condition 4 decides its definition: the walk finds a layout
 cycle exactly when the type has one. -/
 def LayoutCycleDecides : Prop :=
-  ∀ (inv : Inventory) (t : Ty), Inventory.WellFormed inv → ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t)
+  ∀ (inv : Inventory) (t : Ty), L3.Regular inv → L3.Applied inv t →
+    ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t) ∧
+    ∀ path, decideLayoutCycle inv t = some path → ∃ n, path ∈ layoutCycles inv t n [] t
 
-/-- TYPE-2: a type with no layout cycle has a layout ceiling. -/
+/-- A closed reset can take an open instance to a cycle strictly below it.
+The witness starts at the instance that returns to itself. -/
+def LayoutCyclesBelow : Prop :=
+  ∀ pr l3 p unit, Modules.boundUnit p = .ok unit → L3.PassesFN6 pr l3 p →
+    let inv := Inventory.ofProgram pr l3 p
+    L3.Declarations inv →
+    (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
+    let faults := fun m => layoutCycleFaults inv m ((moduleDecls p m).map Prod.snd)
+    (∀ m file d, (m, file, d) ∈ p.nominals → ∀ decl, inv.find? (.program m d.name) = some decl →
+      let t := ownInstance (.program m d.name) decl
+      L3.CyclicBelow inv t → ∃ owner ∈ p.unitModules, ∃ r ∈ faults owner,
+        L3.CycleReport pr l3 p unit owner t r) ∧
+    ∀ owner ∈ p.unitModules, ∀ r ∈ faults owner,
+      ∃ m file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
+        L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
+
+/-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when
+neither the demand nor a type it expands lies on a layout cycle. -/
 def LayoutAcyclicWellFormed : Prop :=
-  ∀ (own : List (String × Decl)) (t : Ty), Inventory.WellFormed (Inventory.of own) → t.paramsIn = [] →
-    ¬ LayoutCycle (Inventory.of own) t → (layoutOf (Inventory.of own) t).isSome = true
+  ∀ inv t, L3.Regular inv → L3.Stored inv t → ¬ L3.CyclicBelow inv t →
+    (layoutOf inv t).isSome = true
 
 /-- FN-2: a bound that admits an argument grants the capability it names. -/
 def BoundGrantsCapability : Prop :=
-  ∀ (inv : Inventory) (ctx : List Bound) (t : Ty),
+  ∀ (inv : Inventory) (ctx : List Bound) (nc : Nat) (t : Ty),
+    L3.Declarations inv → L3.ArgumentType inv ctx nc t →
     (Bound.admits inv ctx .copy t = true → HasCopy inv ctx t) ∧
       (Bound.admits inv ctx .drop t = true → HasDrop inv ctx t) ∧
       (Bound.admits inv ctx .eq t = true → IsEqType inv ctx t)
@@ -96,27 +117,100 @@ def BoundGrantsCapability : Prop :=
 /-- FN-2: an instantiation whose arguments every bound admits forms a type
 whose arguments are each admitted, at any depth. -/
 def InstantiationPreservesWellFormed : Prop :=
-  ∀ (inv : Inventory) (ctx : List Bound) (site : Site) (t : Ty), instantiationFaults inv ctx site t = [] →
+  ∀ (inv : Inventory) (ctx : List Bound) (nc : Nat) (site : Site) (t : Ty),
+    L3.Declarations inv → L3.ArgumentType inv ctx nc t → instantiationFaults inv ctx site t = [] →
     ∀ x ∈ t.withArgs, ∀ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl), x.beq (.named d ts cs) = true →
       inv.find? d = some decl → ∀ (k : Nat) (b : Bound) (a : Ty), decl.tparams[k]? = some b → ts[k]? = some a →
         Bound.admits inv ctx b a = true
 
 /-! ## FN-6 -/
 
-/-- FN-6: a program whose modules give no rejection of FN-6 forms finitely
-many instances: from every function, the closure walk ends within some
-bound. -/
-def InstancesFinite : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program),
-    (∀ m ∈ p.unitModules, ∀ x ∈ moduleStaged pr l3 p m, x.2.rule ≠ "FN-6") →
-    ∀ (e : DeclRef), ∃ fuel, Modules.closureEnds { pr with fuel } (p.typed pr l3) e = true
+/-- MOD-10 and PROG-2 select every function named by a use in a unit
+declaration or by the type of a constant it reads. -/
+def AllCallTargetsSelected : Prop :=
+  ∀ pr l3 p, L3.CallTargetsSelected pr l3 p
 
-/-- FN-6 gives part L13's premise: a program chapter 6's judgments accept
-has, from every function, a closure walk that ends within some bound. -/
+/-- Finiteness in the FN-6 domain. No restriction on expansion cost
+occurs in the reachability relation or in this statement. The module
+judgments supply the bound unit; an entry and a definition are found
+without it, and the selection of the modules a record names is MOD-10's. -/
+def InstancesFinite : Prop :=
+  ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
+    (∃ u, Modules.boundUnit (p.typed pr l3) = .ok u) →
+    L3.FiniteInstances pr l3 p ∧
+    ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
+      ∀ r, L3.Entry pr l3 p r → L3.Successors enc pr l3 p r
+
+/-! ### The parts of `InstancesFinite` and `PartTypesFinite`
+
+Each part's proof takes the others' statements only as premises. A
+cycle of calls through a function argument may cross modules, so the
+statements bound the written arcs: a growing argument is always written. -/
+
+/-- FN-6 and MOD-10: a cycle of written arcs stays in one module, whose
+own judgment sees it, since a module names only itself and its rows'
+dependencies and an accepted graph has no cycle. -/
+def WrittenCyclesStayInModule : Prop :=
+  ∀ pr l3 p u, L3.Formed pr l3 p → Modules.boundUnit p = .ok u →
+    ∀ x y, L3.WrittenArc pr l3 p x y → L3.Walk (L3.WrittenArc pr l3 p) y x →
+      ∃ m, L3.Arc pr l3 p m x y ∧ L3.Walk (L3.Arc pr l3 p m) y x
+
+/-- The unit's declarations, the uses each writes and the constant types
+each reads are finitely many, and a function's signature is read from what
+it writes. -/
+def WrittenUsesFinite : Prop :=
+  ∀ pr l3 p, L3.Formed pr l3 p →
+    (∃ scopes : List (DeclRef × NameScope), ∀ r sc, L3.ScopeOf pr l3 p r sc → (r, sc) ∈ scopes) ∧
+    ∀ r sc, L3.ScopeOf pr l3 p r sc →
+      L3.FiniteSet (fun x : Site × L3.Argument => L3.Use sc x.1 x.2) ∧
+      L3.FiniteSet (L3.ConstantItem sc) ∧
+      ∀ a, L3.SignatureItem sc a → ∃ s, L3.Use sc s a
+
+/-- FN-6: the terms the unit generates and those its nominals generate
+through their fields are finitely many. -/
+def GeneratedFinite : Prop :=
+  ∀ pr l3 p, L3.Formed pr l3 p → L3.PassesFN6 pr l3 p →
+    L3.FiniteSet (L3.FieldGenerated pr l3 p) ∧
+    L3.FiniteSet (L3.Generated pr l3 p)
+
+/-- Every instance an entry reaches is generated, and every call it makes
+is a dependency of the unit, a call through a function argument included. -/
+def CallsCovered : Prop :=
+  ∀ pr l3 p u, L3.Formed pr l3 p → Modules.boundUnit p = .ok u →
+    ∀ r, L3.Entry pr l3 p r →
+      (∀ i, L3.Reachable pr l3 p r i → L3.Generated pr l3 p (.function i.fn i.args)) ∧
+      ∀ i j s, L3.Reachable pr l3 p r i → L3.Requests pr l3 p i j s →
+        ∀ sc, L3.Defined pr l3 p j.fn sc →
+          ∃ e, L3.DependencyOf pr l3 p e ∧ e.src = i.fn ∧ e.dst = j.fn ∧ e.site = s
+
+/-- An applied type's owned parts are finitely many once the terms the
+nominals generate through their fields are. -/
+def PartTypesFromFields : Prop :=
+  ∀ pr l3 p, L3.Formed pr l3 p → L3.FiniteSet (L3.FieldGenerated pr l3 p) →
+    ∀ t, L3.Applied (Inventory.ofProgram pr l3 p) t →
+      L3.FiniteSet (OwnedPart (Inventory.ofProgram pr l3 p) t)
+
+/-- The same schedule gives MOD-9 independence and covers every reachable
+instance, including rejected instances. With no entries L13 checks only
+the unit's own modules and asks for no closure. Once the module stage
+passes, completed walks give coverage at every fuel. With L3's rows,
+some fuel ends them all. An accepting check read only walks that ended.
+This last implication needs no evidence that the input records came from syntax. -/
 def AcceptedClosureEnds : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select) (supplied : DeclRef → Bool) (p : Program),
-    Modules.check pr sel (chapter6Judgments pr l3) (chapter6InstanceCheck pr l3) supplied (p.typed pr l3) = .accept →
-    ∀ (e : DeclRef), ∃ fuel, Modules.closureEnds { pr with fuel } (p.typed pr l3) e = true
+  ∃ visit : L3.NominalVisits,
+    (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
+    ∀ pr l3 sel supplied p,
+      (∀ u, L3.ModulesPass pr l3 sel p u →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
+          ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
+            Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
+        ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
+      (∀ fuel, Modules.SelectsByContent sel →
+        Modules.check pr fuel sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
+          supplied (p.typed pr l3) = .accept →
+        ∀ e ∈ Modules.namedEntries (p.typed pr l3),
+          (∃ u, L3.RawModulesPass pr l3 sel p u) ∧
+          Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true)
 
 /-! ## CONST-1 -/
 
@@ -126,6 +220,7 @@ value in `u64` that lies in its parameter's type. -/
 def ConstArgInRange : Prop :=
   ∀ (sc : NameScope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg)
     (r : Except ConstFault Nat),
+    (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) = false →
     const1Faults sc c (some ty) pt site = [] → elabConst sc pt site c = .ok a →
       a.value (constNameInt sc pt site) = some r →
         ∃ v, r = .ok v ∧ ∀ bits signed, ty.intRange? = some (bits, signed) → inRange bits signed v = true
@@ -141,7 +236,8 @@ def ConstArgSymbolicIdentity : Prop :=
 /-- TYPE-5: typing gives each binder one mode and type, the one its
 initializer gives. -/
 def BinderTypeFunctional : Prop :=
-  ∀ (sc : NameScope) (inv : Inventory) (x : String × Point) (a b : LocalTy),
+  ∀ (sc : NameScope) (inv : Inventory) (x : String × Point × ScopeKey) (a b : LocalTy),
+    L3.CheckedScope sc inv → (typeDecl sc inv).1 = [] →
     (x, a) ∈ (typeDecl sc inv).2.locals → (x, b) ∈ (typeDecl sc inv).2.locals → a = b
 
 /-- SET-1: an assignment evaluates its right side first and stores once, last. -/
@@ -153,7 +249,11 @@ def AssignStoresOnce : Prop :=
 call its body writes, at that call's site. -/
 def TypingFillsView : Prop :=
   ∀ (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId) (d : DeclView),
-    ∀ c ∈ (typedDecl pr l3 inv p m f d).1.calls, c ∈ d.calls ∨ ∃ i cw, (i, cw) ∈ d.writtenCalls ∧ cw.site = c.site
+    d.kind = .func →
+    let sc := NameScope.of pr l3 p m f d
+    (typedDecl pr l3 inv p m f d).1.calls = d.writtenCalls.filterMap fun (i, c) =>
+      (calleeView sc (typeBinders d.header.generics).length i c).map fun ce =>
+        ({ callee := ce, site := c.site } : Modules.CallView)
 
 /-! ## What a module's verdict reads -/
 
@@ -161,8 +261,11 @@ def TypingFillsView : Prop :=
 records, the graph, the prelude and the interfaces reachable along its rows,
 another module's const included, whose value is its interface's. This is the
 premise part L13's `ModuleVerdictReadsOnlyInterfaces` takes of the other
-chapters' judgments. -/
+chapters' judgments. MOD-9 additionally preserves each judgment when
+the graph's entry list changes. -/
 def Chapter6ReadsOnlyInterfaces : Prop :=
-  ∀ (pr : Modules.Params) (l3 : L3Params), ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j
+  ∀ (pr : Modules.Params) (l3 : L3Params),
+    (∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly Modules.closureScope j) ∧
+    ∀ p, L3.EntryJudgmentsIndependent pr l3 p
 
 end Kernel

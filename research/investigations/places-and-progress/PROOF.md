@@ -1,6 +1,6 @@
 # What a successful Lean proof would say
 
-[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md)
+[Overview](DESIGN.md) · [Places](PLACES.md) · [Open obligations](PROGRESS.md) · [Schedules](SCHEDULES.md) · [Prediction](PREDICTION.md) · [First case](FIRST-CASE.md)
 
 This document separates an audit of the inspected draft from a proposed
 proof plan. Whitefoot base revision `fc02e246da112feb0686d8a7eaa121cb5a0d9f27`
@@ -41,7 +41,8 @@ The [source rows](../../../proof/Whitefoot/Rows.lean) exclude `spawn`
 from `callOf`. The [spawnLet case](../../../proof/Fixtures/ConcurrencyCases.lean)
 supplies start and join instructions by hand. Use the source rules to
 derive both instructions and their positions. A test that supplies them
-cannot detect a misplaced join in the translation.
+cannot detect a misplaced join in the translation. The rows now derive
+both; [FIRST-CASE.md](FIRST-CASE.md) records the statement built on them.
 
 ### The first proof and two separate checks
 
@@ -87,6 +88,10 @@ Vary the schedule. Record three separate results.
 | This source program has the stated behavior | Derive acceptance and execution from the same file. Prove safety over every reachable state and progress on fair executions. | Another program using the same constructs may behave differently. |
 | A rule works for a class of programs | Replace the fixed input by all accepted blocks of a stated form. Prove the reusable claim and apply it to the file. | Other constructs and their combinations still need proofs. |
 
+[The schedules record](SCHEDULES.md) has the first result. It holds the two
+schedules, the early and late joins, the full queue, the input orders and
+repeated contention as probes of the existing interpreter.
+
 ### What must agree before proofs split
 
 Start with one Lean statement about this file. Use the draft at the
@@ -110,15 +115,18 @@ All groups use the same start state, step relation and event meanings.
 | Truth of recorded facts | Derive [arrivals](../../../proof/Whitefoot/StateCode.lean) from the execution and prove that they cover each actual visit. One valuation must satisfy all applicable facts together. Identify a fact actually used and check that omitting its arrival fails the coverage test. |
 | Completion | State the progress claim separately. With resources available, no external stop, open orders and a fair schedule, every run must reach the completed join and a normal exit. Show the writes in the successive stores before release. [Atomic events](../../../proof/Whitefoot/Execution.lean) identify the object and the acting strand. The event alone carries no new value. |
 
-The [source rows](../../../proof/Whitefoot/Rows.lean) currently leave
-`atomic_stmt` outside the model. Derive the join after the parent's atomic
-block and before the loop back edge. Compare the result with the
+At the base revision the [source rows](../../../proof/Whitefoot/Rows.lean)
+left `atomic_stmt` outside the model. Derive the join after the parent's
+atomic block and before the loop back edge; [FIRST-CASE.md](FIRST-CASE.md)
+records the derivation. Compare the result with the
 [compiler test](../../../compiler/src/lowering/tests/contexts.rs). Retire
 each manual input as its source rule becomes available. As a first test of
 ownership, show that the parent's write preserves the waiting child's
 frame and handle, while the guard can change.
 
 ### Ways to make the experiment fail
+
+[The schedules record](SCHEDULES.md) gives the outcome of each probe below.
 
 - **Join too early.** In the script move only the join before the parent's
   write. Check safety again. Show the parent waiting on the child and the

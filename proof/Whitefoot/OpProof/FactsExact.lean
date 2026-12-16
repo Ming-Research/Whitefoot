@@ -879,6 +879,9 @@ theorem rel_subst_nil : ∀ r : Rel, r.substMany [] = r
       Rel.defined q (a.substMany []) (b.substMany []) = Rel.defined q a b)
   | .isV a neg v => congrArg (fun u => Rel.isV u neg v) (term_subst_nil a)
   | .unchanged a => congrArg Rel.unchanged (term_subst_nil a)
+  | .paired a b =>
+    (congr (congrArg Rel.paired (term_subst_nil a)) (term_subst_nil b) :
+      Rel.paired (a.substMany []) (b.substMany []) = Rel.paired a b)
   | .bare a => congrArg Rel.bare (term_subst_nil a)
 
 theorem fact_subst_nil : ∀ f : ResultFact, f.substMany [] = f

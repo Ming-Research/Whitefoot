@@ -27,8 +27,8 @@ CHECK_GROUPS := static unit corpus runtime
 # once, each part compiling for itself. The parts are named here and nowhere
 # else, with no host in the list: which host runs the parts and which the whole
 # group is the workflow's choice (.github/gate-matrix.sh). A part is `I/N` of
-# a group's tests by sorted name (unit), `walk-I/N` of the conformance walk's
-# cases (with the full changed-path receipt coverage test in `walk-2/3`),
+# the unit tests by shared setup and sorted name, `walk-I/N` of the conformance
+# walk and ledger (with full changed-path receipt coverage in `walk-2/3`),
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
@@ -119,6 +119,13 @@ _check-static:
 	@$(MAKE) -C compiler lint
 
 .PHONY: _check-unit
+# Keep the cold hosted build, libtest listing and exact run on the same
+# optimized profile without paying for local ThinLTO on each Linux part.
+ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
+ifneq ($(SHARD),all)
+_check-unit: export CARGO_PROFILE_GATE_LTO := off
+endif
+endif
 _check-unit:
 	@$(MAKE) -C compiler test-build-unit
 	@$(TOOLCHAIN_READY)
@@ -208,7 +215,6 @@ _repository-files:
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/junit.py --self-test
-	@perl .github/proof-summary.pl --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test

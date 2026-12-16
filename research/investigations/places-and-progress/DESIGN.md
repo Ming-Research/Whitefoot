@@ -4,7 +4,13 @@
 why some finite programs need interleaving, what Firn relies on and which
 claims still need checking. The [proof plan](PROOF.md#how-to-run-the-first-experiment)
 keeps the existing language features and tries the draft's single-object
-atomic rule. Use failed proofs and counterexamples to improve the draft.
+atomic rule. [The schedules record](SCHEDULES.md) runs its first program on
+the draft's interpreter, [the independent prediction](PREDICTION.md)
+states what the draft alone says the program does, and
+[FIRST-CASE.md](FIRST-CASE.md) states it in Lean with the premises that
+statement rests on. [OVERLAP-CASE.md](OVERLAP-CASE.md) is the research for
+the first case of automatic overlap. Use failed proofs and counterexamples
+to improve the draft.
 The other designs below remain alternatives.
 
 **Alternative experiment.** Keep ordinary code

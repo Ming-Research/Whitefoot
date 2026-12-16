@@ -192,12 +192,19 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
   unfold Machine.emit
   split
   · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
-      ⟨ks.map (fun k => (⟨s, k, m.originOf s⟩ : Event)), ?_, ?_⟩⟩
+      ⟨ks.map (fun k => (⟨s, k, m.originOf s, false⟩ : Event)), ?_, ?_⟩⟩
     · simp only [Array.toList_append, List.toList_toArray]
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
       exact ok k hk
   · exact .refl _
+
+theorem Quiet.mark (h : Quiet o ids m n) : Quiet o ids m (n.markHost m.trace.size) := by
+  obtain ⟨es, trace, localEvents⟩ := h.trace
+  refine ⟨h.strands, h.origins, h.members, h.store, ⟨_, Machine.markHost_append trace, ?_⟩⟩
+  intro e he
+  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp he
+  exact localEvents v hv
 
 theorem Quiet.claims (m : Machine P) (as : List Access) :
     Quiet o ids m (m.noteClaims as) := by
@@ -308,6 +315,27 @@ structure Operands (env : Env) (m : Machine P) (o : StrandId) (ctl : Control P) 
   places : ∀ p ∈ ctl.places, Local o p
   args : ∀ v ∈ ctl.passes, ∀ p ∈ v.places, Local o p
 
+/-- The pre-row invariant applies once to the source binding and again
+to its exact value, even when the binding and target have different owners. -/
+theorem Roots.passed {r : List (Place × Place)} {reads : List Access} {v : Held}
+    (roots : Roots s) (safe : Redirects a.1 r)
+    (sources : ∀ q ∈ v.sources s reads, LocalTo [s] a r q)
+    (hp : p ∈ v.places) : Local a.1 p := by
+  unfold Held.sources at sources
+  cases hx : reads.find? (forwardsRead s reads v) with
+  | none =>
+    rw [hx] at sources
+    exact roots.localTo safe (sources p hp)
+  | some x =>
+    rw [hx] at sources
+    have read := List.find?_some hx
+    unfold forwardsRead at read
+    have eq : s.root? x.place.root = some v :=
+      beq_iff_eq.mp (Bool.and_eq_true_iff.mp read).2
+    obtain ⟨b, n, atRoot, under⟩ := roots.lookup eq p hp
+    have fromBinding := roots.localTo safe (sources x.place List.mem_cons_self)
+    exact under.extend (fromBinding b n atRoot)
+
 theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     {ctl : Control P} {row : Row P}
     (roots : Roots m.store) (frame : f.act.1 = f.origin)
@@ -328,7 +356,8 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       exact roots.localTo safe (localAt p (by simp [hp]))
     · intro v hv p hp
       rw [← frame]
-      exact roots.localTo safe (localAt p (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hp⟩)))
+      exact roots.passed (a := f.act) (reads := ctl.argumentReads m f evs) (v := v) safe
+        (fun q hq => localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))) hp
   · have first : Quiet f.origin [] m { m with store := t } :=
       ⟨rfl, rfl, rfl, (rowStore valid atEvents run).2, .same rfl⟩
     refine first.trans ((Quiet.emit _ _ _ ?_).trans (Quiet.claims _ _))
@@ -341,12 +370,15 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       rw [← frame]
       exact atEvents _ (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)
 
-def Owed (o : StrandId) : Pending → Prop
+/-- A delayed tail drop belongs to the running origin and cannot
+remove an activation of any frame still on the strand's stack. -/
+def Owed (o : StrandId) (stack : List ActId) : Pending → Prop
   | .release p _ => Local o p
   | .endOfLife _ dest => ∀ p, dest = some p → Local o p
+  | .drop act => act.1 = o ∧ act ∉ stack
 
-def Queue (o : StrandId) (ps : List Pending) : Prop :=
-  ∀ p ∈ ps, Owed o p
+def Queue (o : StrandId) (stack : List ActId) (ps : List Pending) : Prop :=
+  ∀ p ∈ ps, Owed o stack p
 
 def Result (id : StrandId) (st : Strand P) : Prop :=
   (∀ d, st.resultTo = some d → Local id d) ∧

@@ -1,13 +1,15 @@
 import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
-# What the worked example's kernel checks mean
+# What the kernel checks of a literal record mean
 
-Each function the kernel checks evaluate (`WorkedChars.lean`) is the
-model's: a judgment over a token's characters is the judgment over its
-text, the segment starts of a source record are the offsets of its lines
-that are starts, and a record whose segments each form, pass terminal
-membership and derive passes segment judgment.
+Each function the kernel checks of a literal record evaluate
+(`WorkedChars.lean`) is the model's: a judgment over a token's characters
+is the judgment over its text, the segment starts of a source record are
+the offsets of its lines that are starts, a line test that reads only the
+lower word a line begins with is the test a choice over a record's words
+gives, and a record whose segments each form, pass terminal membership and
+derive passes segment judgment.
 -/
 
 namespace Kernel
@@ -43,14 +45,6 @@ theorem CTree.toTreeList_append (a b : List CTree) :
   induction a with
   | nil => rfl
   | cons c cs ih => simp [CTree.toTreeList, ih]
-
-/-- A token of some items of the example is a token of the example. -/
-theorem ctoks_sub (run : List CTree) (hrun : ∀ c ∈ run, c ∈ exItems) :
-    ∀ t ∈ CTree.ctoksList run, t ∈ CTree.ctoksList exItems := by
-  intro t ht
-  rw [CTree.ctoksList_eq] at ht ⊢
-  obtain ⟨c, hc, htc⟩ := List.mem_flatMap.mp ht
-  exact List.mem_flatMap.mpr ⟨c, hrun c hc, htc⟩
 
 /-! ## A token's judgments over its characters -/
 
@@ -125,36 +119,56 @@ theorem startsFrom_eq (kind : RecordKind) (bs : Bytes) : ∀ (acc : List Nat) (p
     | false => simp
     | true => cases h : isStart kind (b :: rest) <;> simp [h]
 
-/-- A line test that depends on the lower word alone and holds of no line
-without one takes, on a line of a word class below 4, its value on that
-class's word. -/
-theorem isStart_class (q : Bytes → Bool)
+/-- The value a line test that depends on the lower word alone takes on a
+line that begins with the word `v` of `ws` is what `wordPick` picks for `v`
+from the test's values on `ws`. -/
+theorem wordPick_eq (q : Bytes → Bool)
+    (hq : ∀ bs bs', lowerWordAt bs = lowerWordAt bs' → q bs = q bs') (bs : Bytes) :
+    ∀ (ws : List Bytes), (∀ w ∈ ws, lowerBytesAt w = some w) →
+      ∀ v, v ∈ ws → lowerBytesAt bs = some v → q bs = wordPick ws (ws.map q) v
+  | [], _, _, hv, _ => by simp at hv
+  | w :: ws, hW, v, hv, hb => by
+    simp only [List.map_cons, wordPick]
+    by_cases hvw : v = w
+    · rw [if_pos hvw]
+      apply hq
+      rw [lowerWordAt_eq, lowerWordAt_eq, hb, hW w (by simp), hvw]
+    · rw [if_neg hvw]
+      have hv' : v ∈ ws := by
+        cases List.mem_cons.mp hv with
+        | inl h => exact absurd h hvw
+        | inr h => exact h
+      exact wordPick_eq q hq bs ws (fun x hx => hW x (by simp [hx])) v hv' hb
+
+/-- On a line that begins with no lower word or with one of `ws`, a line
+test that depends on the lower word alone and holds of no line without one
+is the test `lineQ` its values on `ws` give. -/
+theorem lineQ_eq (q : Bytes → Bool)
     (hq : ∀ bs bs', lowerWordAt bs = lowerWordAt bs' → q bs = q bs')
     (hn : ∀ bs, lowerWordAt bs = none → q bs = false)
-    (bs : Bytes) (h : wordClass bs < 4) :
-    q bs = qOf (q aliasB) (q enumB) (q fnB) (wordClass bs) := by
-  have hw : ∀ v, lowerBytesAt bs = some v → lowerBytesAt v = some v → q bs = q v := by
-    intro v h1 h2
-    apply hq
-    rw [lowerWordAt_eq, lowerWordAt_eq, h1, h2]
-  unfold wordClass at h ⊢
-  by_cases ha : lowerBytesAt bs = some aliasB
-  · rw [ite_eq_left ha]
-    exact hw aliasB ha (by decide)
-  · rw [ite_eq_right ha] at h ⊢
-    by_cases he : lowerBytesAt bs = some enumB
-    · rw [ite_eq_left he]
-      exact hw enumB he (by decide)
-    · rw [ite_eq_right he] at h ⊢
-      by_cases hf : lowerBytesAt bs = some fnB
-      · rw [ite_eq_left hf]
-        exact hw fnB hf (by decide)
-      · rw [ite_eq_right hf] at h ⊢
-        by_cases h0 : lowerBytesAt bs = none
-        · rw [ite_eq_left h0]
-          exact hn bs (by simp [lowerWordAt_eq, h0])
-        · rw [ite_eq_right h0] at h
-          exact absurd h (Nat.lt_irrefl 4)
+    (ws : List Bytes) (hW : ∀ w ∈ ws, lowerBytesAt w = some w)
+    (bs : Bytes) (h : knownWords ws bs = true) : q bs = lineQ ws (ws.map q) bs := by
+  revert h
+  unfold knownWords lineQ
+  cases hb : lowerBytesAt bs with
+  | none =>
+    intro _
+    exact hn bs (by simp [lowerWordAt_eq, hb])
+  | some v =>
+    intro h
+    try dsimp only at h ⊢
+    obtain ⟨w, hw, hvw⟩ := List.any_eq_true.mp h
+    have hv : v ∈ ws := by
+      rw [of_decide_eq_true hvw]
+      exact hw
+    exact wordPick_eq q hq bs ws hW v hv hb
+
+/-- Every list of flags is a choice of its length. -/
+theorem mem_startChoices : ∀ c : List Bool, c ∈ startChoices c.length
+  | [] => by simp [startChoices]
+  | b :: c => by
+    simp only [List.length_cons, startChoices, List.mem_flatMap]
+    exact ⟨c, mem_startChoices c, by cases b <;> simp⟩
 
 /-- A token `tokEq` relates to a `CTok` is the token it stands for. -/
 theorem tokEq_eq {u : Tok} {t : CTok} (h : tokEq u t = true) : u = t.tok := by

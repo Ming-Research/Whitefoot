@@ -563,6 +563,7 @@ theorem certifiedTargetHolds : CertifiedTargetHolds := by
         exact hent (fun q hq => stepsHoldInEnteringState σ D C sc st (C.basis st s) steps rels f
           hB hF hV hM' hc q hq)
   | defined pl cl t => exact hB st (.defined pl cl t) f rfl h hM'
+  | scopedDefined pl cl bs t => exact hB st (.scopedDefined pl cl bs t) f rfl h hM'
   | routed cl n s => exact hB st (.routed cl n s) f rfl h hM'
   | entails ps g => exact hB st (.entails ps g) f rfl h hM'
 
@@ -771,6 +772,7 @@ def CertRelOk (B : List String) : Rel → Prop
   | .cmp _ a b => CertSubstOk B a ∧ CertSubstOk B b
   | .defined _ a b => CertSubstOk B a ∧ CertSubstOk B b ∧ CertTyOk B a ∧ CertTyOk B b
   | .isV t _ _ => CertSubstOk B t ∧ ¬ t.isBoundIn B
+  | .paired .. => False
   | .unchanged _ => False
   | .bare (.row _ _ args) => CertSubstsOk B args ∧ CertTysOk B args
   | .bare _ => False
@@ -1060,6 +1062,7 @@ theorem cert_subst_rel (hA : CertAgree σ f B pre m) :
     have h' : CertSubstOk B t ∧ ¬ t.isBoundIn B := h
     have ht := (cert_subst_term hA t h'.1).2 h'.2 false
     simp only [Rel.substMany, evalRel, ht]
+  | .paired _ _, h => (h : False).elim
   | .unchanged _, h => (h : False).elim
   | .bare t, h => by
     cases t with
@@ -1457,6 +1460,7 @@ theorem cert_defined_rel (hA : CertAgree σ f B pre m) :
   | .isV t _ _, h, hd => by
     have h' : CertSubstOk B t ∧ ¬ t.isBoundIn B := h
     exact cert_defined_term hA h'.1 hd
+  | .paired _ _, h, _ => (h : False).elim
   | .unchanged _, h, _ => (h : False).elim
   | .bare t, h, hd => by
     cases t with
@@ -1820,6 +1824,7 @@ theorem cert_formed_rel (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
           have hx : x ∈ B := hb
           simp [ht, cert_bound_ty hx, hV] at h
         | _ => exact hb
+  | .paired _ _, h => by simp [relFailure] at h
   | .unchanged t, h => by
     have hne : (k != PlaceKind.postcondition) = true := by
       first

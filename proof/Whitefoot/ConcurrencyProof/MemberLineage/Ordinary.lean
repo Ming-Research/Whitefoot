@@ -2,7 +2,7 @@ import Whitefoot.ConcurrencyProof.MemberLineage.Advance
 import Whitefoot.ConcurrencyProof.MemberLineage.Launch
 import Whitefoot.ConcurrencyProof.MemberLineage.Access
 
-/-! # Steps without activation changes
+/-! # Ordinary steps and pending work
 
 Object, host and input counters do not affect activation numbers or
 strand allocation. An ordinary step can therefore prove its new strand
@@ -23,13 +23,13 @@ structure Edit (m : Machine P) (st t : Strand P) : Prop where
   same : Continues st t
   sound : Sound m t
 
-theorem Edit.pending (h : Sound m st) (ps : List Pending) (ok : Queue st.origin ps) :
+theorem Edit.pending (h : Sound m st) (ps : List Pending) (ok : Queue st.origin (st.frames.map Frame.act) ps) :
     Edit m st { st with steps := st.steps + 1, pending := ps } :=
   ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
     h.stack, h.running, h.finished, ok, h.host, h.atomic, h.joining⟩
 
 theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
-    (queue : Queue f.origin ps) :
+    (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
     Edit m st { st with
       steps := st.steps + 1, mode := .run, pending := ps,
       frames := { f with point := next } :: fs } := by
@@ -53,7 +53,9 @@ theorem Edit.resume (h : Sound m st) (live : st.completed = false) (next : P) :
   exact Edit.go h frames next queue
 
 theorem Edit.mode (h : Sound m st) (mode : Mode P)
-    (host : ∀ d next, mode = .host d next → Local st.origin d)
+    (host : ∀ k d writes next produced, mode = .host k d writes next produced →
+    Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
+    (∀ v, produced = some v → v.targets = none))
     (atomic : ∀ o header seen next, mode = .atomic o header seen next →
       st.member = false ∧ seen.length ≤ header.words.length)
     (joining : ∀ js cells next, mode = .joining js cells next →
@@ -73,7 +75,7 @@ theorem Edit.atomic (h : Sound m st) (ctx : st.member = false) (o : ObjId)
 
 theorem Edit.hold (h : Sound m st) (frames : st.frames = f :: fs)
     (holding : List ObjId) (ro : Bool) (next : P)
-    (empty : st.member = true → holding = []) (queue : Queue f.origin ps) :
+    (empty : st.member = true → holding = []) (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
     Edit m st { st with
       steps := st.steps + 1, mode := .run, pending := ps, holding := holding, readOnly := ro,
       frames := { f with point := next } :: fs } := by
@@ -142,21 +144,59 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
   have owes := d.ok.pending
   rw [pending] at owes
   have head := owes _ List.mem_cons_self
-  have tail : Queue st.origin ps := fun x hx => owes x (List.mem_cons_of_mem _ hx)
+  have tail : Queue st.origin (st.frames.map Frame.act) ps := fun x hx => owes x (List.mem_cons_of_mem _ hx)
   cases p with
   | release place walk =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs release
-      obtain ⟨q, safe⟩ := Quiet.releasePlace (o := st.origin) head release
+      obtain ⟨q, safe⟩ := Quiet.releasePlace (stack := st.frames.map Frame.act) (o := st.origin) head release
       exact d.quiet q (.pending d.ok _ (safe.append tail)) run
     · cases run
   | endOfLife obj dest =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs life
-      obtain ⟨q, safe⟩ := Quiet.life (o := st.origin) head life
+      obtain ⟨q, safe⟩ := Quiet.life (stack := st.frames.map Frame.act) (o := st.origin) head life
       exact d.quiet q (.pending d.ok _ (safe.append tail)) run
     · cases run
+  | drop act =>
+    simp only [pendingStep] at run
+    split at run
+    · cases run
+    · let b := m.emit st.id (activationEnd m.store act)
+      let t := { st with steps := st.steps + 1, pending := ps }
+      change n = commit (({ b with store := b.store.dropActivation act } : Machine P).setStrand t) [] at run
+      have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
+      have pre := q.store d.state.roots
+      obtain ⟨origin, gone⟩ : act.1 = st.origin ∧ act ∉ st.frames.map Frame.act := head
+      have upd : Update m n t [] := by
+        refine ⟨?_, d.present, by simp⟩
+        rw [run]
+        simp only [commit, Machine.setStrand, q.strands, List.append_nil]
+      have counts : ∀ x, n.counts x = m.counts x := by
+        intro x
+        rw [run]
+        exact q.count x
+      have growth := upd.growth (fun x => by simp [counts]) (fun x => by simp [counts])
+      have members : n.members = m.members := by rw [run]; exact q.members
+      have keep : ∀ a, a ≠ act → (a ∈ m.store.acts ↔ a ∈ n.store.acts) := by
+        intro a ne
+        rw [run]
+        change _ ↔ a ∈ (b.store.dropActivation act).acts
+        simp [Store.dropActivation, pre.2, ne]
+      have stack : Stack n st.id st.frames := by
+        refine ⟨d.ok.stack.nodup, ?_⟩
+        intro f hf
+        have old := d.ok.stack.frame f hf
+        exact old.move growth ((keep f.act (fun eq => gone (List.mem_map.mpr ⟨f, hf, eq⟩))).mp old.live)
+      have edit := Edit.pending d.ok ps tail
+      have owner : Owner m st.id act.1 := by rw [origin]; exact d.ok.owner
+      refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha) growth
+        (by rw [run]; exact pre.1.drop act) (edit.sound.moveStack growth stack)
+        (fun _ live ne => survivesPop owner d.present live.present ne keep) (.none members) ?_
+      intro x live outside
+      exact protect (by rw [run]; exact q.trace) (.pop origin keep) (by simp) (by simp [Clear])
+        live (d.state.used live.present) outside
 
 end Kernel.Lineage

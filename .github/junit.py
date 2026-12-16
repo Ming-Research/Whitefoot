@@ -49,13 +49,6 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py needs --out FILE
-
-    The results of the jobs a job needs, read from the JSON of the `needs`
-    context in the variable NEEDS: a testsuite of each job's key, with an
-    error where the job did not pass. For workflows whose jobs report no test
-    of their own, so that every run uploads results the engine can read.
-
   junit.py --self-test
 
     The script's own tests.
@@ -65,6 +58,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -375,17 +369,6 @@ def job_results(job, logs, stamped, steps, tests_step,
     return suites
 
 
-def needs_results(needs):
-    suites = []
-    for key, value in needs.items():
-        result = (value or {}).get("result") or "unknown"
-        if result in ("success", "skipped"):
-            suites.append(suite(key))
-        else:
-            suites.append(suite(key, error=f"the job {key} ended in {result}; the run's list of jobs says which step"))
-    return suites
-
-
 def write(path, suites):
     directory = os.path.dirname(path)
     if directory:
@@ -412,17 +395,12 @@ def main(argv):
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
-    needs = commands.add_parser("needs")
-    needs.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    if args.command == "job":
-        named = [name for name in lines_of([args.named], False) if name] if args.named else []
-        refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
-                   if "\t" in line] if args.refused else []
-        write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                    named, listed(args.listed), args.cases_log, args.budget_out, refused))
-    else:
-        write(args.out, needs_results(json.loads(os.environ.get("NEEDS") or "{}")))
+    named = [name for name in lines_of([args.named], False) if name] if args.named else []
+    refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
+               if "\t" in line] if args.refused else []
+    write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
+                                named, listed(args.listed), args.cases_log, args.budget_out, refused))
     return 0
 
 
@@ -454,6 +432,74 @@ test result: FAILED. 3 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; 
 
 error: test failed, to rerun pass `--lib`
 """
+
+WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows")
+
+NEEDS_XML = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="scope" tests="0" failures="0" errors="0" skipped="0">
+  </testsuite>
+  <testsuite name="reason" tests="0" failures="0" errors="0" skipped="0">
+  </testsuite>
+  <testsuite name="completion-linux" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job completion-linux ended in failure; the run's list of jobs says which step">the job completion-linux ended in failure; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="completion-windows" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job completion-windows ended in cancelled; the run's list of jobs says which step">the job completion-windows ended in cancelled; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="sanitized" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job sanitized ended in unknown; the run's list of jobs says which step">the job sanitized ended in unknown; the run's list of jobs says which step</error>
+  </testsuite>
+  <testsuite name="odd" tests="0" failures="0" errors="1" skipped="0">
+    <error message="the job odd ended in unknown; the run's list of jobs says which step">the job odd ended in unknown; the run's list of jobs says which step</error>
+  </testsuite>
+</testsuites>
+"""
+
+NEEDS_SAMPLE = {"scope": {"result": "success"}, "reason": {"result": "skipped"},
+                "completion-linux": {"result": "failure"}, "completion-windows": {"result": "cancelled"},
+                "sanitized": {}, "odd": None}
+
+
+def results_job_steps(text):
+    """The steps, each a list of lines, of every job named `Test results` in a workflow's text.
+
+    Reads only the layout the repository's workflows use (jobs at two spaces,
+    their keys at four, steps at six), with no YAML library."""
+    jobs, current = [], None
+    for line in text.split("\n"):
+        if re.match(r"  [A-Za-z0-9_-]+:\s*$", line):
+            current = []
+            jobs.append(current)
+        elif re.match(r"\S", line):
+            current = None
+        if current is not None:
+            current.append(line)
+    found = []
+    for job in jobs:
+        if "    name: Test results" not in job:
+            continue
+        steps = []
+        for line in job[job.index("    steps:") + 1:]:
+            if line.startswith("      - "):
+                steps.append([])
+            if steps:
+                steps[-1].append(line)
+        found.append(steps)
+    return found
+
+
+def step_run(step):
+    """The text of the `run: |` block of a step, without its indentation."""
+    if "        run: |" not in step:
+        return ""
+    body = []
+    for line in step[step.index("        run: |") + 1:]:
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        body.append(line[10:])
+    return "\n".join(body).rstrip("\n") + "\n"
 
 
 class Tests(unittest.TestCase):
@@ -532,10 +578,42 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
-    def test_needs_say_each_job_that_did_not_pass(self):
-        text = "\n".join(needs_results({"scope": {"result": "success"}, "sanitized": {"result": "failure"}}))
-        self.assertIn('name="scope"', text)
-        self.assertIn('message="the job sanitized ended in failure', text)
+    def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
+        # The job `Test results` of a workflow says how each other job ended.
+        # It reads no file of the repository: a checkout of one needs github.com,
+        # and a runner that cannot reach it stalls the job to its time limit
+        # with no job of the run failed, as run 49665386792 of io-hosts.yml did.
+        found = {}
+        for name in sorted(os.listdir(WORKFLOWS)):
+            if name.endswith(".yml"):
+                with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as handle:
+                    for steps in results_job_steps(handle.read()):
+                        found[name] = steps
+        self.assertTrue({"io-hosts.yml", "sanitizers.yml", "proof.yml", "design-readiness.yml",
+                         "map-sanitizers.yml"} <= set(found), sorted(found))
+        runs = {}
+        for name, steps in found.items():
+            heads = [step[0].strip() for step in steps]
+            self.assertEqual(heads, ["- name: Name the results", "- uses: actions/upload-artifact@v4"],
+                             name + " has steps other than the named one and the upload")
+            runs[name] = step_run(steps[0])
+            self.assertTrue(runs[name], name + " has no run text in its named step")
+        self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
+        needs = NEEDS_SAMPLE
+        temp = tempfile.mkdtemp()
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            text = handle.read()
+        suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
+        self.assertEqual(list(suites), list(needs))
+        self.assertEqual([name for name, each in suites.items() if each.find("error") is None],
+                         ["scope", "reason"])
+        failed = "the job {} ended in {}; the run's list of jobs says which step"
+        for name, result in [("completion-linux", "failure"), ("completion-windows", "cancelled"),
+                             ("sanitized", "unknown"), ("odd", "unknown")]:
+            self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
+        self.assertEqual(text, NEEDS_XML)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
