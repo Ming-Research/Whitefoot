@@ -62,8 +62,23 @@ expects the same place.
 Each is a closed `Prop` with a row of part L14 in
 [theorems.txt](../../../proof/Whitefoot/theorems.txt). The rows of
 `FirstCaseParses`, `FirstCaseAccepted`, `FirstCaseReachable`,
-`FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds` are `proved`, and
-`FirstCaseProgress` is `open`.
+`FirstCaseSafe`, `FirstCaseNoStall`, `FirstCaseEnds` and
+`FirstCaseProgress` are `proved`.
+
+Part L6 (item #494) gave the machine two steps of the host: it produces the
+outcome of a waiting host call, and it terminates the execution with a
+status of its own [HOST-2]. When and with what status it terminates are
+inputs of the execution, so an environment may terminate the first case at
+its first step with status 7. `FirstCaseEnds`, `FirstCaseProgress` and the
+second clause of `GuardedDivisionSafe` therefore speak only of executions
+the host does not terminate (`m.endedByHost = false`; for
+`FirstCaseProgress`, at every machine of the execution). Read whole, each
+says that the execution ends with status 0 or the host terminates it. The
+owner chose this form on 2026-12-15 over restricting `Env.unordered`, which
+the safety statements of part L1 and the statements of part L12 also read.
+The first case calls no host function, so the host's production never
+steps in it. `proof/Fixtures/FirstCase.lean` runs that termination: the
+host's step at the start ends the execution with status 7.
 
 | Proposition | What it says |
 | --- | --- |
@@ -72,8 +87,8 @@ Each is a closed `Prop` with a row of part L14 in
 | `FirstCaseReachable` | Two schedules are reachable with every order open, and no execution passes both. In the first, the child's step that begins its atomic statement leaves the state at 0 with the root's statement not yet in effect, and the child's next step waits there. In the second, the root's statement has taken effect before that step, and the state is 1 before it and after it. In every order of the inputs no machine comes after a step of each kind. The proof of that last part rests on `StepsAppendToTheTrace` (part L1): each step of an execution only appends to the trace. |
 | `FirstCaseSafe` | `SafeRuns` holds for every `env`: no reachable machine under `env.unordered` has a stuck strand or a race. |
 | `FirstCaseNoStall` | For every `env`, no reachable machine under `env.unordered` is an `AllWait` stop: no strand steps, the execution has not ended, and every strand that has not completed waits for an atomic statement or for another strand, at least one of them [EXEC-8]. It says nothing of strands that wait on one another while another still steps. |
-| `FirstCaseEnds` | For every `env`, every reachable machine under `env.unordered` at which no strand steps has ended with status 0, and its trace has the shared object's end of life after every end of a handle of it and before the end (`lifeEndsBeforeEnd`). |
-| `FirstCaseProgress` | Every `Fair` execution under `env.unordered` passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
+| `FirstCaseEnds` | For every `env`, every reachable machine under `env.unordered` at which no source steps, and that the host did not end by terminating the execution, has ended with status 0, and its trace has the shared object's end of life after every end of a handle of it and before the end (`lifeEndsBeforeEnd`). |
+| `FirstCaseProgress` | Every `Fair` execution under `env.unordered` that the host never terminates passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its schedule names at each step a strand or one of the host's two steps. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
 `FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
 reading, its join points and the binding each referent root's reference is
@@ -393,7 +408,9 @@ check that the literal bytes are the lines' and where the lines differ.
   strand's next step reads the environment or is stuck (`envFree`,
   `noneStuck`), and at each end that the status is 0.
   [WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)'s `walk_safe`
-  carries the result to every environment. It holds of any code and chains
+  carries the result to every environment. There, an end the host reaches
+  by terminating the execution has the host's status, so the second clause
+  of `GuardedDivisionSafe` leaves such an end out. It holds of any code and chains
   five theorems of `Walk.lean` (item #1194): `walk_unordered_envFree`,
   `walk_reaches`, `stepStrand_envFree`, `walk_final` and `walk_ends`.
 - **The same interface on two programs.** `walk_safe` was applied whole,
@@ -439,7 +456,10 @@ with every order open, to 40 steps.
 
 - **At each machine** it tests `checked`
   ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
-  step reads the environment, and none is stuck.
+  step reads the environment, none is stuck, none takes more than one host
+  effect, and the host has not ended the execution. The empty environment
+  names no termination, so the walk follows every source's step without the
+  host's.
 - **Along each sequence of steps** it carries how far the shared state has
   got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2.
 - **At each machine where no strand has a step** it tests
@@ -451,10 +471,16 @@ with every order open, to 40 steps.
   progress the status, the order and the phase through
   `firstCaseEndsWell_progress`.
 - **To every environment.** `walk_safe` carries the walk to every
-  environment with every order open. It gives that no reachable machine has
-  a stuck strand, that every end passes `firstCaseEndsWell`, and that from
-  every reachable machine some execution ends. The progress carries it with
-  `walk_unordered_envFree` and then `walk_fair` (`Walk.lean`).
+  environment with every order open. Every machine an execution reaches
+  there is one the walk reaches, or the host's termination of one
+  (`reaches_empty`, `path_empty`): no strand of the first case waits on a
+  host outcome, so the host produces none, and another environment adds at
+  most the host's termination as the last step. `walk_safe` gives that no
+  reachable machine has a stuck strand, that every end the host did not
+  reach by terminating the execution passes `firstCaseEndsWell`, and that
+  from every reachable machine some execution ends. The progress carries it
+  with `walk_unordered_envFree` and then `walk_fair` (`Walk.lean`), for a
+  fair execution the host never terminates.
 - **Races.** A race of a reachable machine's trace would be a race of the
   trace of an end reached from it (`prefix_of_reaches`, now public beside
   `stepsAppendToTheTrace`, and `race_of_prefix`), which `racesE` would find

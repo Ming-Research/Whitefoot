@@ -1,30 +1,36 @@
 import Whitefoot.PremiseFormsProof
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # What a walk of every interleaving gives part L12's per-machine premises
 
-A walk under one environment `e₀` with every order open, whose test at each
-machine gives `premisesAt` (`PremiseForms.lean`), and every one of whose
-strands that reads the implementation's choice reads it at one key `k₀`,
-speaks of every environment `env` that chooses at `k₀` as `e₀` does
-(`PremisesWalked.of_walk`): every machine an execution under `env` reaches,
-with its orders or with every order open, passes `premisesAt`
-(`PremisesWalked.reached`), since a step the inputs allow is one with every
-order open (`openOrdersAllowEveryStep`) and the walk under `env` with every
-order open is the walk under `e₀` (`walk_unordered_choice`). A member's run
-alone, overlapping nothing, takes only steps an execution under `env` with
-every order open takes, since only the root strand reads the choice
-(`rootChoosesAt`) and no member is the root (`PremisesWalked.solo`): so its
-machines pass `premisesAt` too, with no walk of their own.
+A walk under one environment `e₀` with every order open, which names no
+termination, whose test at each machine gives `premisesAt`
+(`PremiseForms.lean`), and every one of whose strands that reads the
+implementation's choice reads it at one key `k₀`, speaks of every environment
+`env` that chooses at `k₀` as `e₀` does (`PremisesWalked.of_walk`): every
+machine an execution under `env` reaches, with its orders or with every order
+open, is one the walk reaches or the host's termination of one
+(`reaches_choice`), since a step the inputs allow is one with every order open
+(`openOrdersAllowEveryStep`). Every machine the walk reaches passes
+`premisesAt`. The host's termination of a machine keeps its strands, store,
+objects, counts and members and adds only its own event to the trace
+(`TerminatedFrom`), so the premises that speak of every machine an execution
+passes through hold at it too; a machine at which a step is taken is one the
+walk reaches (`PremisesWalked.live`). A member's run alone, overlapping
+nothing, takes only steps the walk takes, since only the root strand reads the
+choice (`rootChoosesAt`) and no member is the root (`PremisesWalked.solo`): so
+its machines pass `premisesAt` too, with no walk of their own.
 
 From the forms' soundness (`PremiseFormsProof.lean`) this gives part L12's
 per-machine premises at every machine an execution under `env` reaches:
 `StepsFaithful`, `CellsLawfulIn`, `ObligationsSound`, the members done at a
-final where the trusted base reports no exhaustion (`PremisesWalked.finals`:
-a machine with a step no order blocks is final under no such environment),
-and the parts of `MemberFacts` that are facts of the execution (`names`,
-`sites`, `resources`).
+final the host did not terminate (`HostTerminated`) where the trusted base
+reports no exhaustion (`PremisesWalked.finals`: a machine with a step no order
+blocks is final under no such environment, while the host may terminate an
+execution wherever its members are), and the parts of `MemberFacts` that are
+facts of the execution (`names`, `sites`, `resources`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
@@ -45,35 +51,208 @@ theorem premisesAt_parts {m : Machine P} (h : premisesAt c J S e₀ k₀ m = tru
       soloRowsAt c e₀.unordered m = true ∧ doneOrInnerStepB c e₀.unordered m = true ∧ resourcesB m = true := by
   simpa only [premisesAt, Bool.and_eq_true, and_assoc] using h
 
-/-- Every machine a true walk under `e₀` stands for passes its test: under
-an environment that chooses at `k₀` as `e₀` does, every machine an execution
-with every order open reaches. -/
-theorem node_of_walk {node : Machine P → Bool} {carry : α → Machine P → α} {leaf : α → Machine P → Bool}
-    {n : Nat} {a : α} (hw : walk c e₀.unordered node carry leaf n a (Machine.start c) = true)
-    (hnode : ∀ x, node x = true → premisesAt c J S e₀ k₀ x = true) {env : Env}
-    (hk : env.overlap k₀.1 k₀.2 = e₀.overlap k₀.1 k₀.2) {m : Machine P}
-    (hr : Reaches c env.unordered (Machine.start c) m) : node m = true := by
-  have hagree : ∀ x, node x = true → inputFree c x = true ∧ ∀ st ∈ x.strands, ∀ k',
-      choiceKey c x st = some k' → env.overlap k'.1 k'.2 = e₀.overlap k'.1 k'.2 := by
-    intro x hx
-    obtain ⟨hin, _, hch⟩ := checkedAt_parts x (premisesAt_parts (hnode x hx)).1
-    refine ⟨hin, fun st hst k' hk' => ?_⟩
-    rw [key_of_choiceAt hch hst hk']
-    exact hk
-  have he : walk c env.unordered node carry leaf n a (Machine.start c) = true := by
-    rw [walk_unordered_choice hagree]
-    exact hw
-  exact walk_reaches he hr
+/-- The parts of `premisesAt` that say how a machine reads the inputs and
+the choice. -/
+theorem premisesAt_reads {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
+    inputFree c m = true ∧ choiceAt c k₀ m = true := by
+  obtain ⟨hin, _, _, hch⟩ := checkedAt_parts m (premisesAt_parts h).1
+  exact ⟨hin, hch⟩
 
 end
 
-/-- What a walk under `e₀` gives an environment `env` that chooses at `k₀`
-as `e₀` does: every machine an execution under `env` with every order open
-reaches passes `premisesAt`. -/
+/-- A machine at which a strand steps has not ended. -/
+theorem ended_of_stepBy {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
+    (h : stepBy c env m s = some m') : m.ended = none := by
+  obtain ⟨_, _, hn⟩ := stepBy_next h
+  exact (stepStrand_next_shape hn).1
+
+/-- A machine at which the host produces an outcome has not ended. -/
+theorem ended_of_produce {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
+    (h : stepAt c env m (.host s) = some m') : m.ended = none := by
+  simp only [stepAt] at h
+  split at h
+  · rename_i hmay
+    simp only [Machine.hostMay, Bool.and_eq_true, Option.isNone_iff_eq_none] at hmay
+    exact hmay.1
+  · cases h
+
+/-! ## The host's termination of a machine -/
+
+/-- Machine `m` is the host's termination of machine `x`, which had not
+ended: it keeps `x`'s state but for its end, its counts of host effects and
+of ends, and its trace, to which it adds its one event where the trace is
+kept [HOST-2]. -/
+structure TerminatedFrom (x m : Machine P) : Prop where
+  store : m.store = x.store
+  objects : m.objects = x.objects
+  strands : m.strands = x.strands
+  origins : m.origins = x.origins
+  members : m.members = x.members
+  shared : m.shared = x.shared
+  hostDone : m.hostDone = x.hostDone + 1
+  ends : m.ends = x.ends + 1
+  live : x.ended = none
+  ended : m.ended.isSome = true
+  byHost : m.endedByHost = true
+  trace : ∃ v, m.trace = if x.record then
+    x.trace.push { strand := [], kind := .hostTermination v, origin := [], byHost := true } else x.trace
+
+theorem terminate_from {c : C} {env : Env} {x m : Machine P} (h : stepAt c env x .terminate = some m) :
+    TerminatedFrom x m := by
+  simp only [stepAt] at h
+  split at h
+  · rename_i hmay
+    have hxe : x.ended = none := by
+      simp only [Machine.hostMay, Bool.and_eq_true, Option.isNone_iff_eq_none] at hmay
+      exact hmay.1
+    unfold terminateStep at h
+    split at h
+    · rename_i k v _
+      split at h
+      · cases h
+        exact { store := rfl, objects := rfl, strands := rfl, origins := rfl, members := rfl,
+                shared := by first | rfl | simp [commit],
+                hostDone := by first | rfl | simp [commit],
+                ends := by first | rfl | simp [commit],
+                live := hxe, ended := rfl, byHost := rfl, trace := ⟨v, rfl⟩ }
+      · cases h
+    · cases h
+  · cases h
+
+/-- Where the machine at which the host produces outcomes and terminates
+holds no objects and has taken no ordered effect, orders naming one host
+effect and one end cover its termination. -/
+theorem ordersWithin_terminated {x m : Machine P} (h : TerminatedFrom x m) (hx : ordersWithin 0 0 0 x = true) :
+    ordersWithin 0 1 1 m = true := by
+  unfold ordersWithin at hx ⊢
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx ⊢
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hx
+  rw [h.shared, h.hostDone, h.ends, h.objects]
+  exact ⟨⟨⟨h1, by omega⟩, by omega⟩, h4⟩
+
+/-- Whether an event is at an index of the trace and the machine's release
+of an object there: what reads only the trace up to that index and the
+objects. -/
+theorem objectReleaseAt_eq {x m : Machine P} (hobj : m.objects = x.objects) {i : Nat}
+    (hget : m.trace[i]? = x.trace[i]?) (htake : m.trace.toList.take i = x.trace.toList.take i) :
+    m.objectReleaseAt i = x.objectReleaseAt i := by
+  unfold Machine.objectReleaseAt Machine.cleanupObject? Machine.obj?
+  rw [hget, htake, hobj]
+
+namespace TerminatedFrom
+
+variable {x m : Machine P}
+
+theorem counts_eq (h : TerminatedFrom x m) : m.counts = x.counts := by
+  funext o
+  simp only [Machine.counts, h.origins]
+
+theorem obj?_eq (h : TerminatedFrom x m) (o : ObjId) : m.obj? o = x.obj? o := by
+  simp only [Machine.obj?, h.objects]
+
+theorem not_live (h : TerminatedFrom x m) : m.ended ≠ none := by
+  intro he
+  have hs := h.ended
+  simp [he] at hs
+
+/-- Where the trace is kept, the host's termination is in it. -/
+theorem hostTerminated (h : TerminatedFrom x m) (hrec : x.record = true) : HostTerminated m := by
+  obtain ⟨v, htr⟩ := h.trace
+  rw [hrec, if_pos rfl] at htr
+  exact ⟨{ strand := [], kind := .hostTermination v, origin := [], byHost := true },
+    by rw [htr, Array.toList_push]; exact List.mem_append_right _ (List.mem_singleton_self _), v, rfl⟩
+
+theorem handlesHeld_eq (h : TerminatedFrom x m) (o : ObjId) : handlesHeld m o = handlesHeld x o := by
+  unfold handlesHeld Machine.joinsLater
+  rw [h.store, h.strands, h.byHost, h.live]
+  simp
+
+theorem handlesCountedAt_of (h : TerminatedFrom x m) (hx : handlesCountedAt x = true) :
+    handlesCountedAt m = true := by
+  unfold handlesCountedAt at hx ⊢
+  rw [List.all_eq_true] at hx ⊢
+  intro p hp
+  rw [h.objects] at hp
+  obtain ⟨o, ob⟩ := p
+  have hp' := hx (o, ob) hp
+  simpa only [h.handlesHeld_eq] using hp'
+
+theorem resourcesB_of (h : TerminatedFrom x m) (hx : resourcesB x = true) : resourcesB m = true := by
+  unfold resourcesB at hx ⊢
+  rw [h.store, h.strands]
+  exact hx
+
+theorem privateWord_eq (h : TerminatedFrom x m) (y : StrandId) (r : Root) :
+    m.privateWord y r = x.privateWord y r := by
+  cases r with
+  | word o =>
+    simp only [Machine.privateWord, Machine.handlesConfined, h.obj?_eq, h.store, h.strands, h.byHost,
+      h.live, Bool.true_or, Option.any, Bool.not_false, Bool.or_true]
+  | _ => rfl
+
+theorem wordCallsIn_of (h : TerminatedFrom x m) {V : Views Q} {J : Judges Q} (hx : wordCallsIn J V x = true) :
+    wordCallsIn J V m = true := by
+  obtain ⟨v, htr⟩ := h.trace
+  unfold wordCallsIn at hx ⊢
+  simp only [h.members, h.privateWord_eq, h.obj?_eq, htr]
+  split
+  · rw [Array.toList_push, List.all_append, Bool.and_eq_true]
+    exact ⟨hx, rfl⟩
+  · exact hx
+
+theorem coveredIn_of (h : TerminatedFrom x m) {V : Views Q} {den : Denotes Q} (hx : CoveredIn V den x) :
+    CoveredIn V den m := by
+  intro i e a y k hi hkind hrel hmem hpre
+  have hcov : AccessCovered V den m y k a ↔ AccessCovered V den x y k a := by
+    unfold AccessCovered
+    rw [h.members]
+  obtain ⟨v, htr⟩ := h.trace
+  have old : x.trace[i]? = some e ∧ x.objectReleaseAt i = false := by
+    split at htr
+    · by_cases hlt : i < x.trace.size
+      · have hget : m.trace[i]? = x.trace[i]? := by
+          rw [htr, ← Array.getElem?_toList, ← Array.getElem?_toList, Array.toList_push,
+            List.getElem?_append_left (by simpa using hlt)]
+        have htake : m.trace.toList.take i = x.trace.toList.take i := by
+          rw [htr, Array.toList_push,
+            List.take_append_of_le_length (by simpa using Nat.le_of_lt hlt)]
+        rw [hget] at hi
+        rw [objectReleaseAt_eq h.objects hget htake] at hrel
+        exact ⟨hi, hrel⟩
+      · exfalso
+        rw [htr, ← Array.getElem?_toList, Array.toList_push,
+          List.getElem?_append_right (by simp; omega)] at hi
+        cases hd : i - x.trace.toList.length with
+        | zero =>
+          rw [hd] at hi
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+          subst hi
+          cases hkind
+        | succ n =>
+          rw [hd] at hi
+          simp at hi
+    · have hget : m.trace[i]? = x.trace[i]? := by rw [htr]
+      have htake : m.trace.toList.take i = x.trace.toList.take i := by rw [htr]
+      rw [hget] at hi
+      rw [objectReleaseAt_eq h.objects hget htake] at hrel
+      exact ⟨hi, hrel⟩
+  exact hcov.mpr (hx i e a y k old.1 hkind old.2 (by rw [← h.members]; exact hmem) hpre)
+
+end TerminatedFrom
+
+/-- What a walk under `e₀`, which names no termination, gives an
+environment `env` that chooses at `k₀` as `e₀` does: every machine the walk
+reaches passes `premisesAt`, and every machine an execution under `env` with
+every order open reaches is one the walk reaches or the host's termination of
+one. -/
 structure PremisesWalked (c : C) (J : Judges Q) (S : SitesOf Q) (e₀ : Env) (k₀ : StrandId × Nat)
     (env : Env) : Prop where
   choice : env.overlap k₀.1 k₀.2 = e₀.overlap k₀.1 k₀.2
-  passes : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → premisesAt c J S e₀ k₀ m = true
+  free : e₀.inputs.termination = none
+  passes : ∀ m : Machine P, Reaches c e₀.unordered (Machine.start c) m → premisesAt c J S e₀ k₀ m = true
+  reach : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m →
+    Reaches c e₀.unordered (Machine.start c) m ∨
+      ∃ x, Reaches c e₀.unordered (Machine.start c) x ∧ stepAt c env.unordered x .terminate = some m
 
 namespace PremisesWalked
 
@@ -81,51 +260,82 @@ variable {c : C} {J : Judges Q} {S : SitesOf Q} {e₀ env : Env} {k₀ : StrandI
 
 theorem of_walk {node : Machine P → Bool} {carry : α → Machine P → α} {leaf : α → Machine P → Bool}
     {n : Nat} {a : α} (hw : walk c e₀.unordered node carry leaf n a (Machine.start c) = true)
-    (hnode : ∀ x, node x = true → premisesAt c J S e₀ k₀ x = true)
+    (hnode : ∀ x, node x = true → premisesAt c J S e₀ k₀ x = true) (h0 : e₀.inputs.termination = none)
     (hk : env.overlap k₀.1 k₀.2 = e₀.overlap k₀.1 k₀.2) : PremisesWalked c J S e₀ k₀ env :=
-  ⟨hk, fun _ hr => hnode _ (node_of_walk hw hnode hk hr)⟩
+  ⟨hk, h0, fun _ hm => hnode _ (walk_reaches hw hm),
+    fun _ hr => reaches_choice h0 hw (fun x hx => premisesAt_reads (hnode x hx)) hk hr⟩
 
-/-- Every machine an execution under `env` reaches passes `premisesAt`. -/
+/-- A machine an execution under `env` reaches that has not ended is one the
+walk reaches. -/
+theorem live (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P} (hr : Reaches c env (Machine.start c) m)
+    (he : m.ended = none) : Reaches c e₀.unordered (Machine.start c) m := by
+  rcases hw.reach m (reaches_unordered hr) with hm | ⟨_, _, ht⟩
+  · exact hm
+  · exact absurd he (terminate_from ht).not_live
+
+/-- Every machine an execution under `env` reaches passes `premisesAt`, or
+is the host's termination of a machine the walk reaches. -/
 theorem reached (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) : premisesAt c J S e₀ k₀ m = true :=
-  hw.passes m (reaches_unordered hr)
+    (hr : Reaches c env (Machine.start c) m) :
+    premisesAt c J S e₀ k₀ m = true ∨
+      ∃ x, Reaches c e₀.unordered (Machine.start c) x ∧ premisesAt c J S e₀ k₀ x = true ∧
+        TerminatedFrom x m := by
+  rcases hw.reach m (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
+  · exact .inl (hw.passes m hm)
+  · exact .inr ⟨x, hx, hw.passes x hx, terminate_from ht⟩
+
+/-- Every machine an execution under `env` passes through has the strands,
+store, counts and members of a machine that passes `premisesAt`. -/
+theorem passed (hw : PremisesWalked c J S e₀ k₀ env) {m₀ : Machine P}
+    (hr : Reaches c env (Machine.start c) m₀) :
+    ∃ m₁, premisesAt c J S e₀ k₀ m₁ = true ∧ m₀.strands = m₁.strands ∧ m₀.store = m₁.store ∧
+      m₀.counts = m₁.counts ∧ m₀.members = m₁.members := by
+  rcases hw.reached hr with hm | ⟨x, _, hm, ht⟩
+  · exact ⟨m₀, hm, rfl, rfl, rfl, rfl⟩
+  · exact ⟨x, hm, ht.strands, ht.store, ht.counts_eq, ht.members⟩
 
 /-- At a machine that passes `premisesAt`, each strand's next step with
 every order open under `env` is its step under `e₀`. -/
 theorem stepStrand_eq (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hm : premisesAt c J S e₀ k₀ m = true) (s : StrandId) :
     stepStrand c env.unordered m s = stepStrand c e₀.unordered m s := by
-  obtain ⟨hin, _, hch⟩ := checkedAt_parts m (premisesAt_parts hm).1
-  exact stepStrand_choice (readsInputs_of_inputFree hin s) fun st hst k' hk' => by
-    rw [key_of_choiceAt hch (mem_of_strand? hst) hk']
-    exact hw.choice
+  obtain ⟨hin, hch⟩ := premisesAt_reads hm
+  exact stepStrand_choice (readsInputs_of_inputFree hin s) (agree_of_choiceAt hch hw.choice s)
 
 /-- At a machine that passes `premisesAt`, a step the inputs of `env` allow
 is a step under `e₀` with every order open. -/
 theorem stepBy_walked (hw : PremisesWalked c J S e₀ k₀ env) {m m' : Machine P}
     (hm : premisesAt c J S e₀ k₀ m = true) {s : StrandId} (h : stepBy c env m s = some m') :
     stepBy c e₀.unordered m s = some m' := by
-  rw [← stepBy_of_stepStrand (hw.stepStrand_eq hm s)]
-  exact openOrdersAllowEveryStep _ _ c env m m' s h
+  obtain ⟨hin, hch⟩ := premisesAt_reads hm
+  exact stepBy_choice hw.free (readsInputs_of_inputFree hin s) (agree_of_choiceAt hch hw.choice s)
+    (stepBy_open h)
+
+/-- A strand's step that an execution under `env` takes is one the walk
+takes, from a machine it reaches. -/
+theorem step_walked (hw : PremisesWalked c J S e₀ k₀ env) {m m' : Machine P}
+    (hr : Reaches c env (Machine.start c) m) {s : StrandId} (h : stepBy c env m s = some m') :
+    Reaches c e₀.unordered (Machine.start c) m ∧ stepBy c e₀.unordered m s = some m' := by
+  have hm := hw.live hr (ended_of_stepBy h)
+  exact ⟨hm, hw.stepBy_walked (hw.passes m hm) h⟩
 
 /-- A strand that is not the root's takes, run alone overlapping nothing,
-only steps an execution under `env` with every order open takes: only the
-root strand reads the choice. -/
+only steps the walk takes: only the root strand reads the choice. -/
 theorem solo (hw : PremisesWalked c J S e₀ k₀ env) {y : StrandId} (hy : y ≠ [])
     {inside : Machine P → Prop} {start n : Machine P} (h : StepsAlone c env.solo y inside start n) :
-    Reaches c env.unordered (Machine.start c) start → Reaches c env.unordered (Machine.start c) n := by
+    Reaches c e₀.unordered (Machine.start c) start → Reaches c e₀.unordered (Machine.start c) n := by
   induction h with
   | refl _ => exact id
   | step u u' _ _ hs _ ih =>
     intro hr
     apply ih
     obtain ⟨hcheck, hroot, _⟩ := premisesAt_parts (hw.passes u hr)
-    obtain ⟨hin, _, _⟩ := checkedAt_parts u hcheck
+    obtain ⟨hin, _⟩ := checkedAt_parts u hcheck
     have hs' : stepBy c env.inOrder.unordered u y = some u' := hs
-    rw [stepBy_choice (env₁ := env.inOrder) (env₂ := env) (readsInputs_of_inputFree hin y)
+    have hs'' := stepBy_choice (env := env.inOrder) hw.free (readsInputs_of_inputFree hin y)
       (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
-        (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy)] at hs'
-    exact hr.tail hs'
+        (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy) hs'
+    exact hr.tail (s := .strand y) hs''
 
 /-! ## The premises at every machine -/
 
@@ -134,30 +344,43 @@ theorem sitesFaithful (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) 
   unfold SitesFaithfulIn
   refine ⟨?_, ?_, ?_⟩
   · intro m₀ st f callers s' accs members cells next hp hst hmode hpend hf hrow
-    obtain ⟨_, hroot, _, hsites, _⟩ := premisesAt_parts (hw.reached hp.1)
+    obtain ⟨m₁, hm, es, est, ec, _⟩ := hw.passed hp.1
+    rw [es] at hst
+    rw [est] at hrow
+    rw [ec]
+    obtain ⟨_, hroot, _, hsites, _⟩ := premisesAt_parts hm
     have hkey := (rootChoosesAt_site hroot hst hmode hpend hf hrow).2
     unfold sitesAtChoice at hsites
     simp only [Bool.and_eq_true] at hsites
     obtain ⟨hfit, hacc, hcells⟩ := siteChecks_site hsites.1 hst hmode hpend hf hrow
     refine ⟨?_, hacc, hcells⟩
     have h1 : f.origin = k₀.1 := congrArg Prod.fst hkey
-    have h2 : (m₀.counts f.origin).sites = k₀.2 := congrArg Prod.snd hkey
-    have hov : env.overlap f.origin (m₀.counts f.origin).sites =
-        e₀.overlap f.origin (m₀.counts f.origin).sites := by
+    have h2 : (m₁.counts f.origin).sites = k₀.2 := congrArg Prod.snd hkey
+    have hov : env.overlap f.origin (m₁.counts f.origin).sites =
+        e₀.overlap f.origin (m₁.counts f.origin).sites := by
       rw [h2, h1]
       exact hw.choice
     rw [hov]
     exact hfit
   · intro m₀ st f callers s' accs ctl y k hp hst hmode hpend hf hrow hwait hmem hpre
-    obtain ⟨_, _, _, hsites, _⟩ := premisesAt_parts (hw.reached hp.1)
+    obtain ⟨m₁, hm, es, est, _, em⟩ := hw.passed hp.1
+    rw [es] at hst
+    rw [est] at hrow
+    rw [em] at hmem
+    obtain ⟨_, _, _, hsites, _⟩ := premisesAt_parts hm
     unfold sitesAtChoice at hsites
     simp only [Bool.and_eq_true] at hsites
     exact siteChecks_waits hsites.1 hst hmode hpend hf hrow hwait hmem hpre
   · intro n hp
-    obtain ⟨_, _, _, hsites, _⟩ := premisesAt_parts (hw.reached hp.1)
-    unfold sitesAtChoice at hsites
-    simp only [Bool.and_eq_true] at hsites
-    exact hsites.2
+    rcases hw.reached hp.1 with hm | ⟨x, _, hm, ht⟩
+    · obtain ⟨_, _, _, hsites, _⟩ := premisesAt_parts hm
+      unfold sitesAtChoice at hsites
+      simp only [Bool.and_eq_true] at hsites
+      exact hsites.2
+    · obtain ⟨_, _, _, hsites, _⟩ := premisesAt_parts hm
+      unfold sitesAtChoice at hsites
+      simp only [Bool.and_eq_true] at hsites
+      exact ht.wordCallsIn_of hsites.2
 
 /-- No strand of a machine that passes `premisesAt` reads an input in the
 row at its running frame. -/
@@ -179,44 +402,58 @@ theorem rowsStayLocal (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) 
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro m₀ st f callers s' evs ctl ht hst hmode hp hf hrow
     obtain ⟨hreach, m₁, hstep, _⟩ := ht
-    have hm := hw.reached hreach
+    have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
     obtain ⟨_, _, hinput, _, hlocal, _⟩ := premisesAt_parts hm
     have hstep' := hw.stepBy_walked hm hstep
     have hsrc := rowsStayLocalAt_row hlocal hst hmode hp hf hrow (by simp [hstep'])
     exact rowSources_of_rowSourcesB hsrc (readsInputs_ctl hinput hst hf hrow)
-  · intro m₀ st dest next ht hst hmode _
-    obtain ⟨_, _, hinput, _⟩ := premisesAt_parts (hw.reached ht.1)
-    have h1 := List.all_eq_true.mp hinput st hst
+  · intro m₀ m₁ st k dest writes next hr₀ hstep _ hst hmode
+    have hm := hw.passes m₀ (hw.live hr₀ (ended_of_produce hstep))
+    obtain ⟨_, _, hinput, _⟩ := premisesAt_parts hm
+    have h1 := List.all_eq_true.mp hinput st (mem_of_strand? hst)
     simp [hmode] at h1
   · intro m₀ st f callers o hd seen next p ht hst hmode hp hf hwd
     obtain ⟨hreach, m₁, hstep, _⟩ := ht
-    have hm := hw.reached hreach
+    have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
     obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
     have hstep' := hw.stepBy_walked hm hstep
     exact rowsStayLocalAt_word hlocal hst hmode hp hf hwd (by simp [hstep'])
   · intro m₀ st f callers o hd seen next b reads hpass hst hmode hf hlen htest
-    have hm := hw.reached hpass.1
-    obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
-    obtain ⟨hhand, hloc⟩ := rowsStayLocalAt_test hlocal hst hmode hf hlen htest
-    refine ⟨fun ht => ?_, hloc⟩
-    obtain ⟨_, m₁, hstep, _⟩ := ht
-    exact hhand (by simp [hw.stepBy_walked hm hstep])
+    refine ⟨fun ht => ?_, ?_⟩
+    · obtain ⟨hreach, m₁, hstep, _⟩ := ht
+      have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
+      obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
+      exact (rowsStayLocalAt_test hlocal hst hmode hf hlen htest).1 (by simp [hw.stepBy_walked hm hstep])
+    · obtain ⟨m₁, hm, es, est, _, _⟩ := hw.passed hpass.1
+      rw [es] at hst
+      rw [est] at htest ⊢
+      obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
+      exact (rowsStayLocalAt_test hlocal hst hmode hf hlen htest).2
 
 theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) : StepsFaithful c env J S.view S.denotes m where
   covered := by
-    obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts (hw.reached hr)
-    exact coveredIn_of_coveredInB hcov
+    rcases hw.reached hr with hm | ⟨x, _, hm, ht⟩
+    · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm
+      exact coveredIn_of_coveredInB hcov
+    · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm
+      exact ht.coveredIn_of (coveredIn_of_coveredInB hcov)
   sites := hw.sitesFaithful m
   stayLocal := hw.rowsStayLocal m
   counted := fun m₀ hp => by
-    obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts (hw.reached hp.1)
-    exact handlesCounted_of_handlesCountedAt hcount
+    rcases hw.reached hp.1 with hm | ⟨x, _, hm, ht⟩
+    · obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts hm
+      exact handlesCounted_of_handlesCountedAt hcount
+    · obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts hm
+      exact handlesCounted_of_handlesCountedAt (ht.handlesCountedAt_of hcount)
 
 theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
     CellsLawfulIn c T env m := by
   intro m₀ st f callers s' accs members cells next cl hp hst hmode hpend hf hrow hcl
-  obtain ⟨_, _, _, _, _, _, hcells, _⟩ := premisesAt_parts (hw.reached hp.1)
+  obtain ⟨m₁, hm, es, est, _, _⟩ := hw.passed hp.1
+  rw [es] at hst
+  rw [est] at hrow
+  obtain ⟨_, _, _, _, _, _, hcells, _⟩ := premisesAt_parts hm
   rw [cells_nil_of_noCellsAt hcells hst hmode hpend hf hrow] at hcl
   cases hcl
 
@@ -249,7 +486,8 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
     ObligationsSound c J S.view S.denotes env m := by
   intro y k start hstart _ n hn
   obtain ⟨before, s, hbefore, hstep, _, _, hmem, _⟩ := hstart
-  have hrs : Reaches c env.unordered (Machine.start c) start := reaches_unordered (hbefore.tail hstep)
+  obtain ⟨hb, hstep'⟩ := hw.step_walked hbefore hstep
+  have hrs : Reaches c e₀.unordered (Machine.start c) start := hb.tail (s := .strand s) hstep'
   have hy : y ≠ [] := rootChoosesAt_member (premisesAt_parts (hw.passes start hrs)).2.1 hmem
   have hrn := hw.solo hy hn hrs
   have hnode := hw.passes n hrn
@@ -266,36 +504,48 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
     exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' (prefix_trans hz hpre)
 
 /-- Where the trusted base reports no exhaustion, every final machine an
-execution under `env` reaches has every taken member completed and every
-member returned. -/
+execution under `env` reaches that the host did not terminate has every
+taken member completed and every member returned. The host's termination of
+a machine keeps its trace's event (`TerminatedFrom.hostTerminated`): the
+walk's machines keep their trace. -/
 theorem finals (hw : PremisesWalked c J S e₀ k₀ env) (hno : NoExhaustion env) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) (hf : Final c env m) : MembersComplete m ∧ MembersReturned m := by
-  have hm := hw.reached hr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, hdone, _⟩ := premisesAt_parts hm
-  exact finals_of_doneOrInnerStepB hdone hno (hw.stepStrand_eq hm) hf
+    (hr : Reaches c env (Machine.start c) m) (hnt : ¬ HostTerminated m) (hf : Final c env m) :
+    MembersComplete m ∧ MembersReturned m := by
+  rcases hw.reach m (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
+  · have hm' := hw.passes m hm
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, hdone, _⟩ := premisesAt_parts hm'
+    exact finals_of_doneOrInnerStepB hdone hno (hw.stepStrand_eq hm') hf
+  · exact absurd ((terminate_from ht).hostTerminated
+      (FrameStep.inv_reaches hx (FrameStep.inv_start c)).record) hnt
 
 theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n y, StepTaken c env m n y → CopyNamesApart c n y := by
   intro n y ht
-  obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ := premisesAt_parts (hw.reached ht.1)
+  obtain ⟨hreach, _, hstep, _⟩ := ht
+  obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ :=
+    premisesAt_parts (hw.passes n (hw.live hreach (ended_of_stepBy hstep)))
   exact copyNamesApart_of_copyNamesAt hnames y
 
 theorem resources (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true → MemberResources n st := by
   intro n hp st hst _
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts (hw.reached hp.1)
-  exact memberResources_of_resourcesB hres hst
+  rcases hw.reached hp.1 with hm | ⟨x, _, hm, ht⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hm
+    exact memberResources_of_resourcesB hres hst
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hm
+    exact memberResources_of_resourcesB (ht.resourcesB_of hres) hst
 
 /-- Every launch on the path: its site lists no cell, so its targets hold
 with no cell, and each child's runs alone from its one start, the launch's
-own, are those of an execution under `env` with every order open. -/
+own, are runs the walk takes. -/
 theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
     ∀ b : MemberSite P, b.Occurs c env m → b.Targets S.view S.denotes T ∧ b.Contributions c env T := by
   intro b hocc
   obtain ⟨hreach, hpresent, hrun, hpend, ⟨fs, hframes⟩, ⟨evs, hrow⟩, _, hstep, _⟩ := hocc
-  obtain ⟨_, _, _, _, _, _, hcells, _⟩ := premisesAt_parts (hw.reached hreach)
+  obtain ⟨hb, hstep'⟩ := hw.step_walked hreach hstep
+  obtain ⟨_, _, _, _, _, _, hcells, _⟩ := premisesAt_parts (hw.passes _ hb)
   have hnil : b.cells = [] := cells_nil_of_noCellsAt hcells (mem_of_strand? hpresent) hrun hpend hframes hrow
-  have hrs : Reaches c env.unordered (Machine.start c) b.start := reaches_unordered (hreach.tail hstep)
+  have hrs : Reaches c e₀.unordered (Machine.start c) b.start := hb.tail (s := .strand b.starter.id) hstep'
   refine ⟨?_, ?_⟩
   · unfold MemberSite.Targets
     rw [hnil]

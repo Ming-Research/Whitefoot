@@ -23,7 +23,10 @@ at `a` (`Advances`): its count of steps is one more, since the step function
 raises the count before it builds any record, and a record with no frame
 gives one with none.
 
-`StepWalk.step` proves that by cases on the step function, once.
+`StepWalk.step` proves that by cases on the step function, once. The host's
+two steps, a production of a waiting call's outcome and a termination, compose
+the same operations and three of their own (`HostWalk`), and
+`StepWalk.source` proves the same of a step of any source.
 `ConcurrencyProof/MemberRestrict.lean` instantiates it for the facts of
 earlier accesses and the trace, `ConcurrencyProof/FrameStep.lean` for the
 frame statements, `OwnProofs/ConstantsKept.lean` for the named constants no
@@ -223,6 +226,24 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- The counts of the ordered effects. -/
   commit : ∀ {a m : Machine P} {es : List Effect}, R a m → R a (commit m es)
 
+/-- What a relation `R a m` is closed under besides the operations of a
+strand's step, for the host's two steps that concern strand `s`
+(`produceStep`, `terminateStep`), which also append events, write and commit
+as a strand's step does: the events appended since `a` marked as the host's,
+the record of `s` at `a` in another mode, and the end of the execution by the
+host with its event. -/
+structure HostWalk (s : StrandId) (R : Machine P → Machine P → Prop) : Prop where
+  /-- The events appended since `a`, marked as made by a step of the host. -/
+  mark : ∀ {a m : Machine P}, R a m → R a (m.markHost a.trace.size)
+  /-- The record strand `s` has at `a`, in another mode. -/
+  produced : ∀ {a m : Machine P} {x : Strand P} {md : Mode P}, R a a → R a m → a.strand? s = some x →
+    R a (m.setStrand { x with mode := md })
+  /-- The host's termination with the status `v` and its event. -/
+  hostEnded : ∀ {a m : Machine P} {v : Held}, R a m →
+    R a { m with ended := some v, endedByHost := true,
+                 trace := if m.record then m.trace.push
+                   { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace }
+
 namespace FramesFrom
 
 variable {x : Strand P} {o : StrandId} {k : Nat} {f g : Frame P} {callers fs : List (Frame P)}
@@ -402,6 +423,22 @@ theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId) :
   | nil => exact h
   | cons act rest ih => exact ih (w.drop h)
 
+/-- The lifecycle writes of places in order (`writePairs`). -/
+theorem writes (w : StepWalk c env s R) (h : R a m) {y : StrandId} {hs : List ObjId}
+    {ps : List (Place × Held)} (ok : writePairs m y hs ps = .ok n) : R a n := by
+  induction ps generalizing m with
+  | nil =>
+    rw [writePairs] at ok
+    cases ok
+    exact h
+  | cons pair ps ih =>
+    obtain ⟨p, v⟩ := pair
+    rw [writePairs] at ok
+    split at ok
+    · rename_i b hw
+      exact ih (w.write h hw) ok
+    · cases ok
+
 theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x)
     {f : Frame P} {callers : List (Frame P)} (e : x.frames = f :: callers)
     {ctl : Control P} {accs : List Access} {eff : List Effect}
@@ -416,22 +453,38 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
   case goto =>
     cases ok
     exact w.set h hs hid owesNone (.here e rfl) admitted (adv rfl)
-  case call entry args dest resume =>
+  case call entry args dests resume =>
     cases ok
     exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone (.cons e rfl (.here e rfl)) admitted (adv rfl)
-  case ret result =>
+  case ret results =>
     have exit := w.emit (y := st.id) (ks := activationEnd m.store f.act) h (quietExit _ _)
     repeat' split at ok
     all_goals first
       | (cases ok; done)
       | (cases ok; exact w.emit (w.ended h) (by simp [EvKind.endsLife]))
       | (cases ok; exact w.set h hs hid owesNone .nil admitted (adv rfl))
-      | (cases ok; exact w.set (w.drop exit) hs hid owesNone (.tail e) admitted (adv rfl))
-      | (cases ok; subst_vars; exact w.set (w.drop exit) hs rfl owesNone (.tail e) admitted (adv rfl))
-      | (rename_i _ hw; have out := w.write (w.drop exit) hw; cases ok
+      | (rename_i _ hw; have out := w.writes (w.drop exit) hw; cases ok
          first
            | exact w.set out hs hid owesNone (.tail e) admitted (adv rfl)
            | (subst_vars; exact w.set out hs rfl owesNone (.tail e) admitted (adv rfl)))
+  case tail entry args rel =>
+    split at ok
+    · cases ok
+    · split at ok
+      · cases ok
+      · rename_i allowed
+        cases ok
+        refine w.set (w.call h ho ⟨x, hs⟩) hs hid ?_ (.cons e rfl (.tail e)) ?_ (adv rfl)
+        · intro o r hr
+          simp [hp] at hr
+        · intro p wk hr
+          simp only [hp, List.nil_append, List.mem_append, List.mem_singleton, reduceCtorEq,
+            or_false] at hr
+          obtain ⟨⟨q, wq⟩, hq, he⟩ := List.mem_map.mp hr
+          cases he
+          refine ⟨st.writes, ?_⟩
+          simp only [Bool.not_eq_true, Bool.not_eq_false'] at allowed
+          exact List.all_eq_true.mp allowed _ hq
   case start entry args dest next =>
     cases ok
     exact w.set (w.start h ho ⟨x, hs⟩) hs hid owesNone (.here e rfl) admitted (adv rfl)
@@ -507,20 +560,23 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       cases ok
       exact w.complete h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl)
     · cases ok
-  case host =>
+  case host fn args waits dest writes next =>
+    have g := w.counts (k := { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }) h ho
+      (Nat.le_refl _) (Nat.le_refl _)
     split at ok
-    · cases ok
-    · cases ok
-      exact w.set (w.counts (w.emit h (by simp [EvKind.endsLife])) ho (by simp [counts_emit])
-        (by simp [counts_emit])) hs hid owesNone (.of_eq hfr) admitted (adv rfl)
-  case hostNow =>
-    split at ok
-    · rename_i _ hw
-      have g := w.write (w.emit (y := st.id) (ks := [.hostNow accs]) h (by simp [EvKind.endsLife])) hw
-      cases ok
-      exact w.set (w.counts g ho (by simp [lifecycleWrite_counts hw, counts_emit])
-        (by simp [lifecycleWrite_counts hw, counts_emit])) hs hid owesNone (.here e rfl) admitted (adv rfl)
-    · cases ok
+    · split at ok
+      · cases ok
+      · cases ok
+        exact w.set (w.emit g (by simp [EvKind.endsLife])) hs hid owesNone (.of_eq hfr) admitted (adv rfl)
+    · split at ok
+      · cases ok
+      · rename_i _ hw
+        split at ok
+        · rename_i _ hd
+          cases ok
+          exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.endsLife])) hw) hd) hs hid owesNone
+            (.here e rfl) admitted (adv rfl)
+        · cases ok
   case input =>
     split at ok
     · rename_i _ hw
@@ -528,9 +584,12 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
       exact w.set (w.counts (w.write h hw) ho (by simp [lifecycleWrite_counts hw])
         (by simp [lifecycleWrite_counts hw])) hs hid owesNone (.here e rfl) admitted (adv rfl)
     · cases ok
-  case endExecution =>
-    cases ok
-    exact w.emit (w.ended h) (by simp [EvKind.endsLife])
+  case endExecution fn args status =>
+    split at ok
+    · cases ok
+    · cases ok
+      exact w.counts (w.emit (w.ended h) (by simp [EvKind.endsLife])) ho
+        (by rw [counts_emit]; exact Nat.le_refl _) (by rw [counts_emit]; exact Nat.le_refl _)
 
 theorem rows (w : StepWalk c env s R) (h : R a a) (ok : rowStep c env a st = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hs : a.strand? s = some x)
@@ -606,17 +665,19 @@ theorem strandStep (w : StepWalk c env s R) (h : R m m) (ok : stepStrand c env m
             · rw [goto_pending]; exact admitted_of_nil (by simp)
           · cases ok
         · cases ok
-    case host dest next =>
+    case host k dest writes next produced =>
       split at ok
-      · rename_i _ hw
-        cases ok
-        refine w.set (w.write (w.emit h (by simp [EvKind.endsLife])) hw) hs ?_ ?_ ?_ ?_
-          (by apply Advances.goto; exact Advances.of_frames rfl rfl)
-        · rw [goto_id]; exact hid
-        · rw [goto_pending]; exact noLife_of_nil (by simp)
-        · exact FramesFrom.goto (.of_eq rfl) _
-        · rw [goto_pending]; exact admitted_of_nil (by simp)
       · cases ok
+      · split at ok
+        · rename_i _ hw
+          cases ok
+          refine w.set (w.write (w.emit h (by simp [EvKind.endsLife])) hw) hs ?_ ?_ ?_ ?_
+            (by apply Advances.goto; exact Advances.of_frames rfl rfl)
+          · rw [goto_id]; exact hid
+          · rw [goto_pending]; exact noLife_of_nil (by simp)
+          · exact FramesFrom.goto (.of_eq rfl) _
+          · rw [goto_pending]; exact admitted_of_nil (by simp)
+        · cases ok
     case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl
 
 /-- A step of `s` from `m` ends in a machine `R m` relates to, where `R m m`
@@ -628,6 +689,60 @@ theorem step (w : StepWalk c env s R) (h : R m m) (ok : stepBy c env m s = some 
   · cases ok
     exact w.commit (w.strandStep h raw)
   · cases ok
+
+/-- The host's production of the outcome of strand `s`'s waiting call: its
+event, the writes through the call's arguments, both marked as the host's, and
+the record of `s` with the outcome. -/
+theorem production (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
+    (ok : produceStep env m s = some n) : R m n := by
+  unfold produceStep at ok
+  split at ok <;> try contradiction
+  rename_i t get
+  split at ok <;> try contradiction
+  rename_i k dest writes next mode
+  split at ok <;> try contradiction
+  dsimp only at ok
+  split at ok <;> try contradiction
+  rename_i b made
+  unfold produce at made
+  generalize hpairs : writePairs _ _ _ _ = result at made
+  cases result with
+  | error => contradiction
+  | ok u =>
+    change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
+    cases made
+    cases ok
+    have g := hw.mark (w.writes (w.emit h (by simp [EvKind.endsLife])) hpairs)
+    exact w.commit (hw.produced h g get)
+
+/-- The host's termination of the execution. -/
+theorem termination (w : StepWalk c env s R) (hw : HostWalk s R) (h : R m m)
+    (ok : terminateStep env m = some n) : R m n := by
+  unfold terminateStep at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  cases ok
+  exact w.commit (hw.hostEnded h)
+
+/-- A step of any source from `m`, a strand's or one of the host's, ends in a
+machine `R m` relates to, where `R m m` holds and `R` is closed under what the
+step function and the host's steps compose. -/
+theorem source {src : StepSource} (w : StepWalk c env src.concerns R) (hw : HostWalk src.concerns R)
+    (h : R m m) (ok : stepAt c env m src = some n) : R m n := by
+  cases src with
+  | strand t =>
+    simp only [stepAt] at ok
+    exact w.step h ok
+  | host t =>
+    simp only [stepAt] at ok
+    split at ok
+    · exact w.production hw h ok
+    · cases ok
+  | terminate =>
+    simp only [stepAt] at ok
+    split at ok
+    · exact w.termination hw h ok
+    · cases ok
 
 end StepWalk
 

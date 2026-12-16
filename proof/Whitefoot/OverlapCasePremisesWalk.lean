@@ -9,8 +9,10 @@ from its start, by `decide +kernel`, under the choice that overlaps nothing
 (`overlapCase_premises_inOrder`) and under the one that takes its site
 (`overlapCase_premises_taken`), testing at each machine every form of part
 L12's per-machine premises (`premisesAt`, `PremiseForms.lean`) with the case's
-views and the places they stand for (`overlapCaseSitesOf`), and that orders
-naming one host effect and one end cover the machine (`ordersWithin`). Nothing
+views and the places they stand for (`overlapCaseSitesOf`), that orders
+naming one host effect and one end cover the machine (`ordersWithin`), and
+that a machine that has not ended has taken no ordered effect, so that those
+orders cover the host's termination of it too. Nothing
 is tested where no strand has a step beyond what each machine's test asks:
 the walks of `OverlapCaseWalk.lean` test the ends. No sequence of steps takes
 `overlapCaseWalkSteps` steps, as those walks show.
@@ -23,9 +25,13 @@ namespace Kernel
 /-- The views of the case's sites and the places their places stand for. -/
 def overlapCaseSitesOf : SitesOf SitePlace := { view := overlapCaseCode.views, place := sitePlace? }
 
-/-- The test at each machine of the case's code under the choice `e`. -/
+/-- The test at each machine of the case's code under the choice `e`: the
+premises' forms, orders naming one host effect and one end cover it, and,
+until it has ended, it has taken no ordered effect, so that the host's
+termination of it is covered too. -/
 def overlapCasePremisesNode (e : Env) (m : Machine SourcePt) : Bool :=
-  premisesAt overlapCaseCode overlapCaseCode.judges overlapCaseSitesOf e ([], 0) m && ordersWithin 0 1 1 m
+  premisesAt overlapCaseCode overlapCaseCode.judges overlapCaseSitesOf e ([], 0) m && ordersWithin 0 1 1 m &&
+    (m.ended.isSome || ordersWithin 0 0 0 m)
 
 /-- Every interleaving of the case's code under the choice that overlaps
 nothing, with every order open, passes `overlapCasePremisesNode` at each
