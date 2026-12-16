@@ -1,5 +1,6 @@
 import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.MapRows
+import Whitefoot.Prelude.Storage
 import Whitefoot.Release
 import Whitefoot.Realize
 
@@ -232,7 +233,8 @@ private def withReport (inputs : Inputs) (name : String) (args : List Held) (rep
 /-- Link the selected PRE-1 function to its machine implementation.
 The types read here are the instantiated parameter types. No source body
 is manufactured for a supplied definition. -/
-def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry next : P) :
+private def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
+    (types : List Ty) (consts : List CArg) (entry next : P) :
     Option (Definition P) := do
   guard (fn.boundary.supplied && !fn.host && fn.body.isNone && fn.boundary.results.length == 1)
   let ps := fn.boundary.params
@@ -254,7 +256,23 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
         .finish (.scopeExit [q.root] [(q, walk)] next)
     if fn.name == "map_clear" then
       return leaving fun a => .read (Place.binding a p.name) fun h => clearMap a h walk next
+  if let some row := windowRows.find? (·.op.spelling == fn.name) then
+    let tys := ps.map (·.type)
+    guard (row.admits tys == fn.boundary.results.head?)
+    guard (operandTypes fn.name tys == some types)
+    if row.consumes then
+      let [p] := ps | none
+      return leaving fun a => freeEmpty tc p.type (Place.binding a p.name) next
+    let first := fun a => takeArgs a ps fun args => window tc row tys a args next
+    if row.op == .clear then return leaving first
+    return { fn, entry, first }
+  let result ← fn.boundary.results.head?
+  if let some build := construction (P := P) tc fn.name types consts result then
+    return once build
   match fn.name with
+  | "swap" => return once fun
+    | [.ref x _, .ref y _] => .exchange x y (ret .unit)
+    | _ => .outside "an exchange needs two references"
   | "decision_cell_new" =>
     let initial ← variantValue "Open" []
     let walk := releaseWalk tc (Ty.prelude "DecisionState" [])
@@ -287,17 +305,27 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry n
     return { fn, entry, first, after := some after }
   | _ => none
 
+/-- L6 names each selected application separately. Keep arguments such as
+the element of paged_page_len that do not occur in the signature. -/
+structure Application where
+  id : String
+  name : String
+  types : List Ty
+  consts : List CArg := []
+
 /-- L6 names concrete instances separately. The resolved instance name
 is assigned after dispatch on the PRE-1 identity. A failed resolution or
 ambiguous instance name is a link failure, before the machine starts. -/
-def LinkedCode.ofInstances (tc : TypeCells Ty) (inputs : Inputs) (start : P)
-    (instances : List (String × Fn Ty RelClause))
+def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
+    (instances : List Application)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
     Option (LinkedCode P) := do
-  guard (instances.map Prod.fst).Nodup
-  let definitions ← instances.zipIdx.mapM fun ((id, fn), i) => do
-    let d ← supply tc inputs fn (CallPoint.enter (P := P) i) (.resume i)
-    return { d with fn := { fn with name := id } }
+  guard (instances.map (·.id)).Nodup
+  let tc := L3.actualCells inv L3.segmentsLengths
+  let definitions ← instances.zipIdx.mapM fun (app, i) => do
+    let fn ← instanceOf app.name app.types app.consts inv
+    let d ← supply tc inputs fn app.types app.consts (CallPoint.enter (P := P) i) (.resume i)
+    return { d with fn := { fn with name := app.id } }
   return { start, source := source definitions, definitions }
 
 end Kernel.Prelude

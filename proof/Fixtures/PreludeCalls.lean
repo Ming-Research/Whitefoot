@@ -14,7 +14,6 @@ private def mapTy := Ty.prelude "ConcurrentHashMap" [sharedByte]
 private def dbTy := Ty.named (.program bundleModule "Databases") [] []
 private def inv := Inventory.of [("Databases", {
   fields := [{ name := "dbs", ty := Ty.prelude "Array" [mapTy] [.lit 2] }] })]
-private def cells := L3.actualCells inv fun _ => none
 private def here := Place.binding ([], 0)
 private def first : ObjId := ([], 0)
 private def u8 : Ty := .int 8 false
@@ -42,11 +41,10 @@ private def returned (p : Place) : Row PC :=
     | _ => .outside "reference escaped"
 
 private def link (names : List (String × List Ty)) (caller : List (Definition PC) →
-    Nat → ActId → Row PC) (env : Env := {}) (consts : List CArg := []) : Option (LinkedCode Nat) := do
-  let instances ← names.zipIdx.mapM fun ((name, ts), i) => do
-    let fn ← instanceOf name ts consts inv
-    return (s!"{name}#{i}", fn)
-  LinkedCode.ofInstances cells env.inputs 0 instances caller
+    Nat → ActId → Row PC) (env : Env := {}) (consts : List CArg := []) : Option (LinkedCode Nat) :=
+  let instances := names.zipIdx.map fun ((name, types), i) =>
+    ({ id := s!"{name}#{i}", name, types, consts } : Prelude.Application)
+  LinkedCode.ofInstances inv env.inputs 0 instances caller
 
 /-- Exercise every declared name, with a concrete argument at each
 generic position, including the type absent from paged_page_len's row. -/
@@ -57,7 +55,7 @@ private def links (f : Prelude.Function) : Bool :=
   let ns := (f.header.generics.filter (·.kind == "const")).map fun _ => CArg.lit 2
   (link [(f.name, ts)] (fun _ _ _ => .finish (.ret [])) {} ns).isSome
 
-#guard functions.filter (fun f => !links f) |>.isEmpty
+#guard (Prelude.functions.filter (fun f => !links f)).map (·.name) == []
 
 private def viaWindow (fill : Bool) : Option Bool := do
   let t := Ty.prelude "Slots" [u8]

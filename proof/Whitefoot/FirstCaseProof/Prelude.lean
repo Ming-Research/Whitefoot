@@ -19,11 +19,10 @@ private def obj : ObjId := ([], 0)
 private def state : Place := ⟨.state obj, []⟩
 private def zero := Owned.int 64 false 0
 
-private def calls : Option (LinkedCode Nat) := do
-  let mk ← instanceOf "shared_new" [Ty.u64]
-  let dup ← instanceOf "shared_share" [Ty.u64]
-  let tc := L3.actualCells (Inventory.of []) fun _ => none
-  LinkedCode.ofInstances tc firstCaseEnv.inputs 0 [(mk.name, mk), (dup.name, dup)] fun defs i a =>
+private def calls : Option (LinkedCode Nat) :=
+  let instances := ["shared_new", "shared_share"].map fun name =>
+    ({ id := name, name, types := [Ty.u64] } : Application)
+  LinkedCode.ofInstances (Inventory.of []) firstCaseEnv.inputs 0 instances fun defs i a =>
     match defs, i with
     | [d, _], 0 =>
       d.invoke [⟨.byValue false none [] "", fun k => k (.owned zero)⟩]
@@ -60,10 +59,14 @@ private def atBinding (shared : Bool) : Bool := Id.run do
     called.store.get? q == (if shared then handle else none) &&
     effects direct == effects called && effects called == (if shared then created ++ copied else created)
 
-set_option maxHeartbeats 4000000 in
 /-- The direct rows at main [0] and [1,0,0] agree with the instantiated
 entries after the corresponding returns, before the start consumes the alias. -/
-theorem bindings_agree : atBinding false = true ∧ atBinding true = true := by
+def BindingsAgree : Prop := atBinding false = true ∧ atBinding true = true
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem bindings_agree : BindingsAgree := by
+  unfold BindingsAgree
   decide +kernel
 
 end Kernel.FirstCasePrelude

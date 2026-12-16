@@ -619,6 +619,14 @@ MemberPrefixesMatch L12 open
 # #822 supplies their proofs and registers the exact-type theorem.
 TakenMemberStepsDefined L12 open
 
+Prelude.InventoryAgreement L13 open
+Prelude.ConstructorEncoding L13 proved Prelude.constructorEncoding
+Prelude.EntryStorage L13 proved Prelude.entryStorage
+Prelude.SelectorAgreement L13 proved Prelude.selectorAgreement
+Prelude.ExchangeAgreement L13 proved Prelude.exchangeAgreement
+Prelude.LinkedEntriesConfined L13 open
+FirstCasePrelude.BindingsAgree L13 proved FirstCasePrelude.bindings_agree
+
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open

@@ -488,9 +488,9 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
     b.numbered = true
 
-/-- A condition on the trusted base that supplies appendix A's definitions
-[PRE-1, FN-1]; no part from L1 to L13 models a supplied definition, and part
-L14 lists this among the trusted base's conditions. The code of a function
+/-- A condition on the build's implementations of appendix A's definitions
+[PRE-1, FN-1]. The model links concrete entries in `Prelude/Supplied.lean`.
+Part L14 requires confinement of the implementation. The code of a function
 whose definition the build supplies and no host module declares stays among
 its own points, which the layout places at no node: it calls nothing,
 starts nothing, makes no host call, ends no execution and transfers
