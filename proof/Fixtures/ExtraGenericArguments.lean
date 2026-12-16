@@ -61,7 +61,20 @@ private def forwardedMember (asEntry : Bool) (args : List TyW) : Program :=
   let first := .decl (bindingView "A" "I" [] [{ member := "m", fn := here "f", site := cat 66 72 }]
     (cat 50 65))
   let use := if asEntry then binding boundMember args else rawIn boundMember args []
-  constructed [iface, unitGeneric "f" [] 140, takeDecl, first, use, mainWith []]
+  let main := if asEntry then mainWith [callStmt "take" [tyN "B"] 800]
+    else mainWith [callStmt "caller" [] 800]
+  constructed [iface, unitGeneric "f" [] 140, takeDecl, first, use, main]
+
+private def forwardedCalls (asEntry : Bool) : List Callee :=
+  let p := (forwardedMember asEntry []).typed fixtureParams l3Fixture
+  let owner := if asEntry then "main" else "caller"
+  let calls := ((p.view constructedFile).decls.find? (·.name == owner)).map DeclView.calls
+  (calls.getD []).filterMap fun c =>
+    match c.callee with
+    | .func q _ _ => if q == here "take" then some c.callee else none
+    | _ => none
+
+private def forwardedTarget : Callee := .func (here "take") [] [.ref (.decl Kernel.bundleModule "f") [] []]
 
 private def qualifiedInterface : Program :=
   let i := .decl (ifaceView "I" [{ name := "m", sig := unitSig, site := cat 20 30 }]
@@ -116,7 +129,10 @@ private def observe : String × Program × Expected → Bool × String
     (agrees expected verdict reports, s!"{label}: {repr stage}, {repr verdict}")
 
 private def verify : IO Unit := do
-  let results := examples.map observe
+  let actuals := [("raw forwarding", forwardedCalls false), ("binding forwarding", forwardedCalls true)]
+  let selections := actuals.map fun (label, calls) =>
+    (calls == [forwardedTarget], s!"{label}: {repr calls}")
+  let results := examples.map observe ++ selections
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 
