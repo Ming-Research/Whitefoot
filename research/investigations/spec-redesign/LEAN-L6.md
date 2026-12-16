@@ -481,7 +481,12 @@ against the host's production of an outcome:
   walked machine's state but its end and adds its event to the trace
   (`TerminatedFrom`, `PremiseWalk.lean`). Part L12's check that a word's
   handles stay within a member no longer reads the host's status as a
-  holder, as the handle count already did not. The limit is recorded in the
+  holder, as the handle count already did not. Guards run the
+  counterexamples: `Fixtures/OverlapStall.lean` a prefix of the variant the
+  host ended while a taken member runs, `Fixtures/PremiseForms.lean` an
+  execution that declines the site ended while a member's frame is on the
+  root's stack, and the overlap case's guard of a taken member not completed
+  serves `OverlapCaseTakenFinals`. The limit is recorded in the
   statements' doc comments and in
   [OVERLAP-CASE.md](../places-and-progress/OVERLAP-CASE.md#the-hosts-termination-of-the-premises-494).
 

@@ -118,4 +118,21 @@ def ninthMarks (q : String) : SiteView Path' :=
 #guard !siteChecksOf (ninthMarks "D") (launchCell 9)
 #guard siteChecksOf (ninthMarks "C") (launchCell 9)
 
+/-! ## The host's termination
+
+The host may terminate the case while a member runs [HOST-2]. Under the
+choice that declines the site and a host that terminates after no host
+effect with status 7, some execution the host ends has a frame of a member
+that has not returned, so `OverlapCaseInOrderFinals` takes an execution the
+host did not terminate. The ended machine takes no step (`endedTakesNoStep`),
+so it is final. -/
+
+/-- The choice that declines the site, the host terminating after no host
+effect with status 7. -/
+def hostEndsInOrder : Env :=
+  ({ inputs := { termination := some (0, .owned (exitStatusValue 7)) } } : Env).inOrder
+
+#guard anyWithin overlapCaseCode hostEndsInOrder.unordered
+  (fun m => OverlapCaseProbe.endedByHost7 m && !membersReturnedB m) 20 (Machine.start overlapCaseCode)
+
 end PremiseFormsControls

@@ -490,7 +490,11 @@ host may terminate the variant at any step, a member running among them
 history with the source executed in order, which the host terminates at its
 start; `OverlapStallRunsOn` takes the premise that the host has not
 terminated the prefix, as the returning case's statements of its ends do
-([above](#the-hosts-termination-494)). `NonCompletingIteration` in
+([above](#the-hosts-termination-494)). A guard of
+`proof/Fixtures/OverlapStall.lean` runs such a prefix: under the choice that
+takes the site and a host that terminates after no host effect with status
+7, some prefix the host ended has that status and a taken member not
+completed. `NonCompletingIteration` in
 `proof/Whitefoot/Concurrency.lean` requires a final machine with an
 incomplete member. The looping variant has a final machine only where the
 host terminated it.
@@ -770,7 +774,13 @@ Three statements were false of a terminated execution: the host may
 terminate one while a member runs, so `OverlapCaseInOrderFinals` and
 `OverlapCaseTakenFinals` fail there, and part L12's pieces take an execution
 the host did not terminate (`TakenFaithful.notTerminated`), so
-`OverlapCaseTakenFaithful` does. The architect chose for the owner, on
+`OverlapCaseTakenFaithful` does. Guards run the first two: under the
+choice that declines the site and a host that terminates after no host
+effect with status 7, `proof/Fixtures/PremiseForms.lean` finds an execution
+the host ended with a member's frame still on the root's stack, and under the
+choice that takes the site `proof/Fixtures/OverlapCase.lean` finds one with a
+taken member not completed ([above](#the-hosts-termination-494)). The
+architect chose for the owner, on
 2026-12-15, that these three speak only of an execution the host did not
 terminate (`¬ HostTerminated m`), as the case's statements of its ends do,
 and that the other five keep their text and speak of terminated executions
