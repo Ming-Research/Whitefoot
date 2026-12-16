@@ -2,7 +2,6 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.Sources
-import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Programs at the edge of where const arguments come from
@@ -13,78 +12,6 @@ the sufficient conditions for `L3.ArgumentsPass` below. Separate controls
 check the effect of extra prelude classes and distinguish the two lookups
 of a binding's interface without that premise (#1261).
 -/
-
-namespace Kernel.L3.SupplierProbe
-
-open Modules (Program Params Site Inst DeclRef TyRef Rejection)
-
-/-- A PRE-1 result before substitution. Only the signature's own binders
-can supply variable parts. Thus a program nominal at any depth must come
-from a type actual, and literal substitution leaves no const expression. -/
-def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
-  t.withArgs.all fun
-    | .param k => decide (k < nt)
-    | .run .. | .named (.program ..) .. => false
-    | .named id ts cs =>
-      (inv.find? id).any fun d =>
-        ts.length == d.tparams.length &&
-        (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
-        cs.all fun
-          | .param k => decide (k < nc)
-          | .lit n => decide (n < 2 ^ 64)
-          | _ => false
-    | x => primTy x.text == some x
-
-def preludeResults (cx : TCtx) (n : String) (site : Site) (sig : Modules.Sig) : Bool :=
-  let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
-    { kind := .func, name := n, header := sig, site }
-  sig.results.all fun x =>
-    x.kind != "&" && (elabTy sc none default x.ty).toOption.any
-      (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
-
-/-- Check the inputs at the same uses as callTy and exprTy. A table
-disagreement is a failed premise about the supplier, never a diagnostic. -/
-def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
-  let pt := some i
-  let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
-  let agrees := fun name args ts =>
-    cx.sc.l3.opResult name args ts == opRowType cx.inv cx.bounds name args ts
-  match e with
-  | .atom _ => true
-  | .infix op l r _ =>
-    match operand l, operand r with
-    | some x, some y => agrees op [] [x, y]
-    | _, _ => true
-  | .call c =>
-    match (Id.run ((resolveCallee cx pt c).run {})).1 with
-    | some (.op n) =>
-      let args := c.targs.filterMap fun w => (elabTy cx.sc pt c.site w).toOption
-      agrees n args (c.args.filterMap fun x => operand x.2)
-    | some (.prelude n) =>
-      match cx.sc.l3.prelSig n with
-      | some sig => preludeResults cx n c.site sig
-      | none => true
-    | _ => true
-
-/-- CONST-1 reads the receiving header independently of the result
-template. A literal has no name whose type could expose a noninteger
-receiver. Include raw function arguments and introduced interfaces. -/
-private def integerReceivers (sc : NameScope) : Bool :=
-  (sc.d.constSlots sc).all fun slot =>
-    match slot.receiver with
-    | some ty => ty.intRange?.isSome
-    | none => true
-
-def externalResults (pr : Modules.Params) (l3 : L3Params) (p : Program) : Bool :=
-  let inv := Inventory.ofProgram pr l3 p
-  p.unitModules.all fun m => (moduleDecls p m).all fun (f, d) =>
-    let sc := NameScope.of pr l3 p m f d
-    let cx := (typeDecl sc inv).2
-    integerReceivers sc && (d.header.generics.all fun g =>
-      g.kind != "interface" || (groupScope sc g).toList.all fun (_, src) => integerReceivers src) &&
-    (Modules.indexed d.stmts).all fun (i, s) => s.exprs.all (externalAt cx i)
-
-end Kernel.L3.SupplierProbe
 
 namespace Kernel.Modules.Fixtures.ConstSources
 
@@ -580,6 +507,8 @@ private def positions (p : Program) :=
   constructedFile .callable (here "cvt") |>.isNone
 #guard !VerdictInputs.clean fixtureParams l3Fixture (program (convert true))
 
+-- These calls add arguments after the selected callee. The interface
+-- qualifier that selects an introduction is a separate application.
 private def formalCall (args : List TyW) : Program :=
   program (callW (here "pick") (cat 50 62) [] args)
     [{ kind := "fn", name := "pick", fnSig := some unitSigW }]
@@ -606,30 +535,8 @@ private def isolatesArgument (build : List TyW → Program) : Bool :=
 #guard isolatesArgument exchangeCall
 #guard !VerdictInputs.clean fixtureParams l3Fixture (exchangeCall [symbolic])
 
-private def supplier := Kernel.L3.SupplierProbe.externalResults fixtureParams l3Fixture
-
-#guard supplier (program (makePair true))
-#guard supplier (program (convert true))
-#guard supplier (formalCall [symbolic])
-#guard supplier (memberCall [symbolic])
-#guard supplier (exchangeCall [symbolic])
-
-private def withoutSig : Program := program (callW (here "apply") (cat 50 65) [] [symbolic])
-
-private def withHeader : Kernel.L3Params :=
-  let sig : Sig := { generics := [{ name := "k", kind := "const", ty := tyP "u64" }],
-                     results := unitSigW.results, row := unitSigW.row }
-  { l3Fixture with prelSig := fun n => if n == "apply" then some sig else l3Fixture.prelSig n }
-
-#guard source withoutSig
-#guard VerdictInputs.clean callableOnly withHeader withoutSig
-#guard Kernel.L3.SupplierProbe.externalResults callableOnly withHeader withoutSig
-#guard (slotsOf callableOnly withHeader withoutSig "f").map (·.receiver) == [some Kernel.Ty.u64]
-#guard (slotsOf callableOnly l3Fixture withoutSig "f").any fun a =>
-  a.receiver.isNone && (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption == some (.param 0)
-#guard Kernel.L3.SupplierProbe.externalResults callableOnly l3Fixture withoutSig
-#guard !VerdictInputs.clean callableOnly l3Fixture withoutSig
-
+-- One written group fills two positions. The introduced const follows
+-- n in the caller, while the binding supplies a literal at its own site.
 private def groupedPair (forward : Bool) : Program :=
   let iface := ifaceView "G" [] (cat 10 13) pair.header.generics
   let introG : Generic :=
@@ -645,64 +552,15 @@ private def groupedPair (forward : Bool) : Program :=
 #guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
 #guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
 
-private def ordered (p : Program) : Bool :=
-  p.unitModules.any fun m => (Kernel.moduleDecls p m).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
-    d.writtenCalls.any fun (i, c) =>
-      (Kernel.expandArgs sc (some i) c.site c.bare).1.any
-        (Kernel.kindsAgree (Kernel.nominalParams sc c.callee (some i)))
-
-#guard ordered (program (makePair false))
-#guard !ordered (program (makePair true))
-#guard ordered (groupedPair true)
-#guard ordered (groupedPair false)
-
-private def allTypes (p : Program) : Bool :=
-  p.unitModules.any fun m => (Kernel.moduleDecls p m).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
-    d.writtenCalls.any fun (i, c) =>
-      (c.targs.mapM fun w => (Kernel.elabTy sc (some i) c.site w).toOption).isSome
-
-#guard allTypes (program (convert false))
-#guard !allTypes (program (convert true))
-
+-- Projecting to types and consts would drop this extra function and
+-- still leave one of each. The actual const occupies position two.
 private def insertedFunction : Program :=
   program { (makePair false) with bare := [[.fnArg (here "pick") 0], tyP "u8", symbolic] }
     [] [unitFnAt "pick" 16]
 
 #guard source insertedFunction
-#guard supplier insertedFunction
 #guard positions insertedFunction == [(2, none, some (.param 0))]
-#guard !ordered insertedFunction
 #guard !VerdictInputs.clean fixtureParams l3Fixture insertedFunction
-
-private def absentOwner := program { callee := here "BoxSlots", bare := [symbolic], site := cat 50 62 }
-
-#guard source absentOwner
-#guard supplier absentOwner
-#guard ((Kernel.Inventory.ofProgram fixtureParams l3Fixture absentOwner).find? (.prelude "BoxSlots")).isNone
-#guard positions absentOwner == [(0, none, some (.param 0))]
-#guard !VerdictInputs.clean fixtureParams l3Fixture absentOwner
-
-private def readKinds (p : Program) (pr : Params := fixtureParams) :=
-  p.unitModules.flatMap fun m => (Kernel.moduleDecls p m).flatMap fun (f, d) =>
-    let sc := Kernel.NameScope.of pr l3Fixture p m f d
-    d.writtenCalls.map fun (i, c) =>
-      (Kernel.L3.FullArguments.read sc (some i) c.site (c.bare ++ c.targs)).map
-        (List.map Kernel.L3.Argument.kind)
-
-#guard readKinds (program (makePair true)) == [some [.const, .ty]]
-#guard readKinds insertedFunction == [some [.fn, .ty, .const]]
-#guard readKinds (groupedPair true) == [some [.ty, .const]]
-#guard readKinds (groupedPair false) == [some [.ty, .const]]
-#guard readKinds (program (convert true)) == [some [.ty, .ty, .const]]
-#guard readKinds (formalCall [symbolic]) == [some [.const]]
-#guard readKinds (memberCall [symbolic]) == [some [.const]]
-#guard readKinds (exchangeCall [symbolic]) == [some [.const]]
-#guard readKinds withoutSig callableOnly == [some [.const]]
-#guard readKinds absentOwner == [some [.const]]
-#guard argumentsPass fixtureParams l3Fixture (program (makePair true))
-#guard argumentsPass fixtureParams l3Fixture (exchangeCall [symbolic])
 
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources

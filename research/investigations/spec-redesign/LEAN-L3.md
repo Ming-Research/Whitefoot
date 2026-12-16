@@ -1992,6 +1992,140 @@ with `entryRequestOps`, including on graphs with entries cleared.
 The number of different keys as a function of source size is a
 separate question.
 
+### Symbolic const arguments after module checking (#1379)
+
+At `120445b1d`, piece 9b still separates reporting from recovering a
+receiver. The consumer on #1342 at `1d8b7ed1e` states
+`ConstApplicationSources` in `TypeProof/Sources.lean`. Given `ModulesPass`,
+it asks about every selected declaration, including signatures. For a
+slot that elaborates to an open expression, either collected or supplied
+by `WrittenConst`, it needs agreement at the head, local source inputs
+and a full expansion of the particular list. In the collected case it
+also needs a declared const parameter at that position. The consumer's
+`written_of_slot` first recovers the application from the collector.
+It uses the declared parameter to recover the recorded receiver. Starting
+the proof from an already typed slot would lose exactly this direction.
+
+#### Observations
+
+In [ConstSources.lean](../../../proof/Fixtures/ConstSources.lean),
+`CallHeads` writes `n` in a function with `const n: u64`. Each row below
+has complete unfilled records with the paths and shapes checked by
+`SourceRecord`. [VerdictInputs.clean](../../../proof/Fixtures/VerdictInputs.lean)
+checks successful formation, empty chapter 5 and 6 reports across the
+selected modules and an empty unit verdict. The records passed these
+checks. The open expression was parameter 0 and the receiver was absent.
+Indices start at zero. These are executable record tests. They do not
+check the compiler or prove a negation in Lean.
+
+| Written change | Position | What the judgment loses |
+| --- | --- | --- |
+| `Pair<u8, n>()` becomes `Pair<n, u8>()` for `Pair<T, const k: u64>` | 0 | Relative order of the two kinds |
+| Insert `fn pick` before `u8, n` in the same construction | 2 | A function argument taking a position |
+| Append `n` to `cvt::<u8, u64>(1_u8)` inside the argument list after `::` | 2 | An item that cannot elaborate as a type |
+| Call a function parameter as `pick::<n>()` | 0 | The list after the callee |
+| Call an introduced member as `G::pick::<n>()` | 0 | The list after the member |
+| Supply `::<n>` on a direct `swap` of two references | 0 | A written argument on an implicit header |
+
+The [first run](https://github.com/Ming-Research/Whitefoot/actions/runs/49737724480/job/153218755997)
+at `fb743ccee` exposed the reversed construction and the conversion.
+In [run 49740070948](https://github.com/Ming-Research/Whitefoot/actions/runs/49740070948/job/153226389374)
+at `e06ce5444` the only Lean errors were the rejection guards at lines
+569, 580, 602, 604, 606 and 630. These cover all rows except the inserted
+function, plus a synthetic missing signature. A temporary copy of
+#1272's `externalResults` at `c3fc6be8f` held on all six. It inspects the
+same filtered operation arguments, accepts an absent receiver and skips
+a missing prelude signature. The shared statement above has no such
+premise.
+
+After #1344 merged, [run 49741176493](https://github.com/Ming-Research/Whitefoot/actions/runs/49741176493/job/153229986400)
+at `805130ba7` failed the six source rejection guards at lines 570, 581,
+603, 605, 607 and 677 and two synthetic ones at 631 and 685. The separate
+`readKinds` guards found a complete expansion on every row. In particular
+the first two gave `[const, type]` and `[fn, type, const]`, and the
+conversion gave `[type, type, const]`. The temporary supplier copy also
+had a name collision on `Program` at line 78 in this run. Its dependent
+errors give no further evidence about #1272. The temporary probes are
+preserved at the two commits. The source rejection guards remain red.
+
+The synthetic tests vary the supplied prelude. Advertising callable
+`apply` with no signature leaves `apply::<n>()` without a receiver.
+Adding the signature gives the same call a `u64` receiver. The fixture's
+`BoxSlots` constructor has no owner in the inventory and also passes
+with `n`. PRE-1 requires complete language-defined records. These tests
+concern the supplier boundary. #766 at `5e33749e9` derives names and
+signatures from the same declarations in `Prelude/Records.lean` and
+checks direct implicit arguments in `Typing.lean`. #1307 covers the
+extra constructor class. Recheck these cases on the integrated definitions
+before attributing any failure to a writer.
+
+#### Where to check the arguments
+
+`constructionTy` in [Typing.lean](../../../proof/Whitefoot/Typing.lean)
+counts types and consts after projection. Checking ordered expanded kinds
+against the selected header before projection distinguished both bad
+constructions in the probes. One forwarded `G<U, m>` and one concrete
+binding each supplied two positions and passed that comparison. Both
+gave position 1 with receiver `u64`, respectively parameter 1 and literal
+1. Counting written groups would reject both. Share the comparison with
+`initializerArgumentFaults` and use the owning enum for a variant.
+
+`callTy` uses `filterMap` on the conversion arguments. The surviving pair
+selects the original operation row. Requiring successful type elaboration
+of every item separated the two conversion cases. A general correction
+must retain group expansion and failed name diagnostics, enforce the
+row's written argument requirements and keep the result supplier in
+agreement. OP-7 assigns the extra argument to the call in the semantic
+stage. OP-10 disallows written arguments on direct exchange. A raw
+function argument and a binding entry still use their explicit headers.
+Prefer the existing role-specific judgments over a second traversal of
+slots. A check for absent receivers alone misses a bad list with no
+const, cannot classify an invalid header and would confuse incomplete
+records with source rejections.
+
+Two [draft](../../../spec/next/kernel-spec.md) rejection conditions need
+clarification. FN-2 condition 1 sends constructions to TYPE-5, whose
+condition 6 lists spelling, absence and count. The reversed pair has
+the right count. GRAM-5 permits a list after the callee. FN-5 says a
+bound member takes no further argument, but lists only a missing member
+and an omitted ambiguous application. Neither listed condition covers
+the extra list on a bound member or function parameter. FN-3 condition
+6 concerns a raw function argument. Keeping construction failures at
+the construction and bound-call failures at the callee would preserve
+the existing division of judgments. DIAG-4 can order established
+rejections only. These proposed clarifications require separate draft
+work.
+
+#### Proof obligations
+
+1. Relate each root and head of `DeclView.constRoots` to its own
+   judgment. Use complete item boundaries and #1283's binding and
+   application results at that declaration. A `WrittenItem` can be one
+   child of a reconstructed call. Recover its siblings, handle the
+   referent wrapper and transport expansion across sites.
+   `FullArguments.absent` characterizes failure. It cannot establish
+   success from module acceptance. The incomplete `shortField` above
+   already rules out using unrestricted `ArgumentsPass` for this step.
+2. Derive `ConstSourceInputs` along the actual path. Use token shape and
+   the introduction's order for binders. Resolve forwarded const names
+   locally. At a binding compare group and nominal lookup in its writing
+   scope, use the absence of a nonempty `BindingStep` cycle to remove
+   that declaration occurrence for descendants and restore it for siblings.
+3. Piece 9b gives a slot for every expanded const. For the converse,
+   use the receiver-independent equivalence in `ConstExpansion` to obtain
+   `SuppliesConst` for the collected slot. Induct through its direct,
+   later, forward and binding cases with the local inputs and expansion.
+   Earlier siblings add their entire expansion width, forwarded binders
+   precede members and binding arguments precede entries. This places a
+   const at the exact index.
+4. Match TYPE-6 to L13 for that head. `LookupExtendsResolve` allows
+   several module domains and extra prelude classes. Specialize it to
+   the role and use the module inventory and access checks to exclude
+   competitors. Compare ordered kinds in the selected declaration's
+   scope to recover `ReceivesConst`. A permitted omitted trailing
+   capacity cannot change an existing index. Keep the independent
+   reporting guarantees of piece 9b on arbitrary records.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
