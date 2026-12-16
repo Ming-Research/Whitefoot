@@ -73,7 +73,6 @@ fn atomic_block_can_enter_an_endless_loop() {
 #[cfg(target_os = "linux")]
 #[test]
 fn recursion_can_enter_a_freshly_written_child() {
-    use std::io::ErrorKind;
     use std::process::Command;
     use std::time::Duration;
 
@@ -130,13 +129,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     command.arg(program.executable()).env("WF_DRIVERS", "1");
     let control = super::support::run_command(&mut command);
     assert_eq!(control.status.code(), Some(0), "{control:?}");
-    let observed = super::support::output_within(command.arg("grow"), Duration::from_millis(200));
-    assert_eq!(
-        observed
-            .expect_err("child still running at deadline")
-            .kind(),
-        ErrorKind::TimedOut
-    );
+    let observed = super::support::output_within(command.arg("grow"), Duration::from_secs(2))
+        .expect("the capped child must report exhaustion within the observation window");
+    assert!(!observed.status.success(), "{observed:?}");
+    assert_eq!(observed.stderr, b"{\"resource\":\"heap\"}\n", "{observed:?}");
 }
 
 #[cfg(target_os = "linux")]
