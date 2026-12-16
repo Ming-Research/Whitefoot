@@ -1395,4 +1395,19 @@ def pairTargets (second : String) : List DeclRef :=
 #guard pairTargets "C" == [fnOf "pair", fnOf "pair"]
 #guard pairTargets "A" == [fnOf "pair", fnOf "plain"]
 
+/-- Two members of one binding both select `inner` with different arguments.
+Only the second is called. Reusing the first member for the second would
+omit the heap call (FN-3, MOD-17). -/
+def distinctMembers : Program :=
+  let member (name : String) (a : Nat) : MemberView := { name, sig := u8FnSig, site := mainAt a (a + 4) }
+  let entry (member leaf : String) (a : Nat) : BindEntry :=
+    { member, fn := here "inner", targs := [[.fnArg (here leaf) 0]], site := mainAt a (a + 7) }
+  nestedProgram
+    [ifaceView "I" [member "left" 52, member "right" 57] (mainAt 50 51),
+     bindingView "B" "I" [] [entry "left" "plain" 64, entry "right" "boxed" 72] (mainAt 62 63),
+     applyDef "inner" 100, applyDef "pick" 220 [u8Formal "skip"]]
+    (callW (here "pick") (mainAt 403 419) [] [tyN "B"])
+
+#guard (heapPath "members" distinctMembers ["main", "pick", "inner", "boxed"]).agrees
+
 end Kernel.Modules.Fixtures.Chapter6Testing
