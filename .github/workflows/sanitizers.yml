@@ -202,14 +202,12 @@ jobs:
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
       - name: Build the corpus test executable
-        working-directory: compiler
         shell: bash
         env:
           WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           began=$SECONDS
-          perl ../.github/run-check.pl compiler/test-build-sanitized-corpus \
-            cargo test --profile gate --test corpus --locked --offline --no-run
+          make -C compiler test-build-sanitized-corpus
           remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
           echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
 
