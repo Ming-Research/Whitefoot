@@ -415,8 +415,7 @@ private theorem segment_step [DecidableEq Ty] {u : Ty} {i : Sym}
                 unfold wordAt at hl
                 rw [ov_get_below hg] at hl
                 simp only [hk, ↓reduceIte] at shape
-                split at shape <;> try contradiction
-                simp [Layout.len, Owned.at?, Parts.get?] at hl
+                split at shape <;> contradiction
             | keyed => simp [fitsF] at fit
             | _ =>
               have hl := (ov_desc_words hd).1

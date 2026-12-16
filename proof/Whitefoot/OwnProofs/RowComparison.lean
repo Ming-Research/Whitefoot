@@ -232,11 +232,11 @@ theorem root_base (h : passedRefsOutside now act = true) (r : SRoot)
     | some w =>
       cases w with
       | owned | ref => simp [rootSel, hr] at he
-      | range a xs =>
+      | range a xs keys =>
         simp [rootSel, hr] at he
         obtain ⟨rfl, rfl⟩ := he
         have hp := List.all_eq_true.mp h _ (ov_root?_mem hr)
-        simp [passedOutside, ov_isEntryName, Held.base] at hp
+        simp [passedOutside, ov_isEntryName, Held.support, RefSupport.places, Held.base] at hp
         intro m eq
         simp [outsideAct, eq] at hp
 
@@ -663,7 +663,7 @@ theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String}
   have start : SibsO (some z) ∧ NodupO (some z) := by
     cases z with
     | one => exact ⟨trivial, trivial⟩
-    | elems b es => exact ov_range_ok (r := b.root) wf
+    | elems b es => exact ov_range_ok (r := b.root) (keys := []) wf
   obtain ⟨ax, ox⟩ := ov_stepsFrom ex sx
   obtain ⟨ay, oy⟩ := ov_stepsFrom ey sy
   have both := ov_besideFrom f.cells f.answers f.ranges hj start.1 (fun _ => start.2) ox oy
@@ -738,7 +738,7 @@ theorem above (hwf : rangesWellFormed now = true)
       have sz : SibsO (some z) := by
         cases z with
         | one => trivial
-        | elems b es => exact (ov_range_ok (r := b.root) wf).1
+        | elems b es => exact (ov_range_ok (r := b.root) (keys := []) wf).1
       have fx := (ov_stepsFrom ex (shaped ex)).1
       have fy := (ov_stepsFrom ey (shaped ey)).1
       exact ⟨(ov_suffixDepth hwf sz hd' fy).1, prefix_depth hwf sz hd hp fx fy⟩
@@ -797,8 +797,8 @@ theorem holder (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc 
       obtain ⟨y, hy, ht', he'⟩ : ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base := by
         cases held with
         | owned => cases ht
-        | ref z => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
-        | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
+        | ref z _ => cases ht; exact ⟨.one z, rfl, rfl, rfl⟩
+        | range b es _ => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
       refine ⟨l, hl, y, hy, (good.holders.paths h hm l hl).1, ?_, ?_⟩
       · rw [ht', he']
         exact hh
