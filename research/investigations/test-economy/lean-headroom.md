@@ -201,3 +201,113 @@ output file before relying on the saving.
   the earlier screening targets and report costs above the existing
   budgets. Check the unchanged statement, ordinary parallel build,
   coverage, axioms, theorem table and cases.
+
+## What the restored builds and the complete proof showed (2026-12-16)
+
+[Run 49774870377](https://github.com/Ming-Research/Whitefoot/actions/runs/49774870377)
+used the temporary workflow at `7c8791833` on the same proof tree as the
+first sample. The engine cancelled the workflow at 25 minutes. The memory
+job passed. In the restore job the case comparison and all four build
+commands below completed before cancellation during a final confirmation.
+There is no six-stage pass for the temporary import list in this run.
+
+### Row preparation
+
+The [restore job](https://github.com/Ming-Research/Whitefoot/actions/runs/49774870377/job/153342723265)
+on EPYC 7763 restored the exact main key ending in `4c072f9d`, with no
+module to rebuild. Each changed runner built in 12.20 s. Both builds and
+both runs exited 0. The case stage went from 65.09 to 35.49 s (45.5% saved,
+9.51 s spare), the long case from 59.648 to 30.109 s, and peak from 177 to
+186 MiB. The files of 91 records matched byte for byte and deleting the last
+record made the comparison exit 1. The long case kept all ten million
+steps and 3,333,333 invariant evaluations. Both runs kept all 10,000,493
+arrivals including 9,999,992 repeated decisions, and reported no problems
+on either schedule of the first concurrent case.
+
+This meets the screening criteria. The experiment prepares only the pure
+row of the initial activation at each source point of an outgoing symbolic
+edge. The point includes the caller. The table is private to the case.
+A different activation or missing key still constructs its row normally.
+The controller, store, choice of step and monitors still run on every
+visit. A table of machine outcomes would require a different key and
+would give no such evidence.
+
+### Imports and shared code
+
+In the same job append an identity theorem to `Whitefoot.TypeProof.ModuleVerdicts`,
+build, then append a function adding one and build again. For the second
+sequence reset that module and rebuild a seed with 18 fixture imports of
+`Whitefoot` redirected to `Fixtures.ModelImports`. That temporary file
+imports the same modules as the root except for its direct
+`Whitefoot.TypeProof.*` imports. Count actual Lean modules from the
+colon-free `Built` lines and include the fixture root in the fixture count.
+
+| Imports, edit | Predicted / actual | Fixtures | Shared link | Estimate / full (s) | Wall / budget (s) | Peak (MiB) |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Original, theorem | 88 / 88 | 83 | no | 168.075 / 568.183 | 293.95 / 125 | 2,704 |
+| Original, function | 88 / 109 | 103 | yes | 265.908 / 666.015 | 331.76 / 235 | 3,087 |
+| Reduced, theorem | 11 / 11 | 6 | no | 19.543 / 682.203 | 20.81 / 125 | 880 |
+| Reduced, function | 11 / 110 | 104 | yes | 17.670 / 680.958 | 330.99 / 125 | 3,084 |
+
+The theorem change cost 92.9% less with the narrower imports and rebuilt
+none of the seven atomic walk modules. The compiled edit still rebuilt
+all seven, saving only 0.23%. Each build recorded zero max and OOM events
+under a 13,935 MiB limit. Reject import narrowing alone for compiled edits.
+
+Two effects are distinct. First, the original graph had the same 88
+predicted jobs twice. The first estimate used timings from the restored
+directory. The second used timings refreshed by the first rebuild, so the
+same predicted set went from narrow to wide without a change of host.
+The [estimator](../../../.github/proof-check.sh) reads previous setup and
+trace timestamps. Its narrow label does not bound wall time. Second, the
+classifier sees source imports, whereas the compiled edit replaced
+`Whitefoot:shared`, adding work outside that graph. The link itself took
+0.246 and 0.242 s. Charging more time for linking alone misses the cost
+of rechecking its consumers. A wider label would still miss 235 s.
+
+### Phase-carrying walk under ordinary parallelism
+
+The [memory job](https://github.com/Ming-Research/Whitefoot/actions/runs/49774870377/job/153342723905)
+on EPYC 9V74 proved the same `firstCase_walk` statement. Induction on depth
+recombines the prefix with its remaining walks. Induction on the indexed
+list gives all remaining obligations from the four residues. The kernel
+checked each, with asynchronous elaboration off in that file alone.
+The builds retained the other files' parallelism.
+
+| Build | Actual Lean jobs | Wall / budget (s) | CPU seconds / 4 | Peak / cap (MiB) | Spare (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold, coverage built first | 554 plus 2 in coverage | 752.16 / 205 | 702.35 | 9,527 / 13,935 | 4,408 |
+| Theorem added to `Whitefoot.Modules.View` | 472 | 586.78 / 205 | 539.37 | 10,151 / 13,935 | 3,784 |
+
+All six stages exited 0 in both runs, including the three-axiom and
+theorem checks. Neither build reached the limit. The broad restore matched
+the predicted 472 modules and rebuilt no objects or libraries. Its work
+alone rules out native compilation and scheduling as sufficient remedies.
+Both peaks meet the memory target on this sample. The earlier cold control
+ran on a different CPU. The paired isolated measurements establish the
+reduction's effect, not the size of a whole-build saving. These runs had
+the original case runner (46.88 and 46.50 s of 45 s, 177 and 182 MiB).
+
+## A single library for native modules and fixtures
+
+In the pinned Lake source,
+[`Module.fetchImportLibs`](https://github.com/leanprover/lean4/blob/v4.35.0/src/lake/Lake/Build/Module.lean#L125-L149)
+loads per-module native code for precompiled imports in the same library
+and the whole shared library across that boundary. Turning precompilation
+off would give up the [earlier fixture speedup](../spec-redesign/LEAN-L2.md#density).
+Can one library keep it while isolating a compiled edit? This also means
+building native objects for more fixtures. A duplicate hand-maintained
+import list would grow stale. Use the temporary list once more to measure
+the possible effect, not as a proposed permanent list.
+
+The reference now includes the [first case's facts closures](../places-and-progress/FIRST-CASE-PROOF.md#results-of-measurement-6)
+at `3a83e5c75`. Their earlier fast build left as little as 949 MiB
+with both closures. Run the combined candidate with a cold directory to
+check the memory target with these added proofs, then the same two late
+edits on that seed. Require the full six commands, both fixture and
+library inventories, and the same theorem and monitor checks. Reject the
+library change if either small edit rebuilds the unrelated ownership
+walk, misses the 10% time margin for the narrow row or reaches the
+memory target's last 2 GiB. Report the cold time and additional native
+jobs. With different machines or sources do not quote a speed ratio
+against the earlier job. No budget is changed by the probe.
