@@ -560,7 +560,7 @@ def wordAt (st : Store) (p : Place) (i : Nat) : Option Nat :=
 
 /-- The slot places of logical offsets of the storage at `q`. -/
 def slotPlaces (sub : Subscript) (q : Place) (head cap : Nat) (offs : List Nat) : List Place :=
-  offs.map fun j => q.below [Layout.slots, sub.slot head cap j]
+  offs.map fun j => q.below (Layout.slotPath (sub.slot head cap j))
 
 /-- The offsets from `lo` up to `hi`, `hi` excluded. -/
 def offsets (lo hi : Nat) : List Nat := (List.range (hi - lo)).map (· + lo)

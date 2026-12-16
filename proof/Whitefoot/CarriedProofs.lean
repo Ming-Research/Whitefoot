@@ -717,68 +717,13 @@ theorem readAt_prefix (G : RelFrame σ) : ∀ (steps : List (PartStep σ.Ty)) (q
       exact isSome_bind h'
   | .index _ :: rest, q, [], h => readAt_prefix G rest q [] h
 
-theorem get?_snoc_isSome {s : Store} {pl : Place} {w : Owned} {k : Nat}
-    (hg : s.get? pl = some (.owned w)) (h : (s.get? ⟨pl.root, pl.path ++ [k]⟩).isSome = true) :
-    (w.at? [k]).isSome = true := by
-  obtain ⟨r, path⟩ := pl
-  obtain ⟨v0, h0, hv⟩ := rel_get?_owned hg
-  cases hw : w.at? [k] with
-  | some _ => rfl
-  | none =>
-    have hn : v0.at? (path ++ [k]) = none := by
-      rw [rel_at?_append, hv]
-      exact hw
-    have hgn : s.get? ⟨r, path ++ [k]⟩ = none := by
-      cases hpk : path ++ [k] with
-      | nil => simp at hpk
-      | cons i rest =>
-        rw [hpk] at hn
-        simp [Store.get?, h0, hn]
-    simp [hgn] at h
-
-/-- Where a cursor that holds a value has a part, the value has it. -/
-theorem part_at {c c' : Cursor} {w : Owned} {k : Nat} (hv : c.value? = some w)
-    (hp : c.part k = some c') : (w.at? [k]).isSome = true := by
-  cases c with
-  | held rt hd =>
-    cases hd with
-    | owned v =>
-      have hvw : v = w := Option.some.inj hv
-      subst hvw
-      cases hk : v.at? [k] with
-      | none =>
-        have : (Cursor.held rt (.owned v)).part k = none := by simp [Cursor.part, hk]
-        rw [this] at hp
-        cases hp
-      | some _ => rfl
-    | ref q => simp [Cursor.value?] at hv
-    | range b es => simp [Cursor.value?] at hv
-  | value v =>
-    have hvw : v = w := Option.some.inj hv
-    subst hvw
-    cases hk : v.at? [k] with
-    | none =>
-      have : (Cursor.value v).part k = none := by simp [Cursor.part, hk]
-      rw [this] at hp
-      cases hp
-    | some _ => rfl
-  | place s pl =>
-    have hg : s.get? pl = some (.owned w) := by
-      cases hg : s.get? pl with
-      | none => simp [Cursor.value?, hg] at hv
-      | some hd =>
-        cases hd with
-        | owned v =>
-          simp [Cursor.value?, hg] at hv
-          rw [hv]
-        | ref q => simp [Cursor.value?, hg] at hv
-        | range b es => simp [Cursor.value?, hg] at hv
-    have hsome : (s.get? ⟨pl.root, pl.path ++ [k]⟩).isSome = true := by
-      cases hq : (s.get? ⟨pl.root, pl.path ++ [k]⟩).isSome with
-      | false => simp [Cursor.part, hq] at hp
-      | true => rfl
-    exact get?_snoc_isSome hg hsome
-  | through s hd => simp [Cursor.value?] at hv
+theorem part_at {c c' : Cursor} {w : Owned} {k : Nat} {pre : Path} (hv : c.value? = some w)
+    (hp : c.part k pre = some c') : (w.at? (pre ++ [k])).isSome = true := by
+  have h := rel_part_value c w k pre hv
+  rw [hp] at h
+  cases hw : w.at? (pre ++ [k]) with
+  | none => rw [hw] at h; cases h
+  | some => rfl
 
 theorem subscriptsAt_value {c : Cursor} {w : Owned} (ty : σ.Ty) (hc : ∀ s hd, c ≠ .through s hd)
     (hv : c.value? = some w) : subscriptsAt σ present c ty = present ty w := by
@@ -804,7 +749,7 @@ theorem subscriptsAt_value {c : Cursor} {w : Owned} (ty : σ.Ty) (hc : ∀ s hd,
 there: a slot that holds a part of the value, or an offset of a range
 reference's referent. -/
 theorem index_present
-    (hsl : ∀ ty w z k, σ.slot ty w z = some k → (w.at? [k]).isSome = true → z ∈ present ty w)
+    (hsl : ∀ ty w z k, σ.slot ty w z = some k → (w.at? (σ.slotPath ty k)).isSome = true → z ∈ present ty w)
     {z : Int} {c : Cursor} {ty : σ.Ty} {e : Bool} {r : ReadSoFar σ}
     (h : stepIndex σ z (c, ty, e) = some r) : z ∈ subscriptsAt σ present c ty := by
   by_cases hth : ∃ s hd, c = .through s hd
@@ -843,7 +788,7 @@ theorem index_present
         cases hs : σ.slot ty w z with
         | none => simp [relIndexValue, hel, hv, hs] at h
         | some k =>
-          cases hp : c.part k with
+          cases hp : c.part k (σ.slotsPath ty) with
           | none => simp [relIndexValue, hel, hv, hs, hp] at h
           | some c' =>
             rw [subscriptsAt_value ty hc hv]
@@ -851,7 +796,7 @@ theorem index_present
 
 /-- A tuple at which the read of the part is defined is one the walk visits. -/
 theorem tuples_complete
-    (hsl : ∀ ty w z k, σ.slot ty w z = some k → (w.at? [k]).isSome = true → z ∈ present ty w) :
+    (hsl : ∀ ty w z k, σ.slot ty w z = some k → (w.at? (σ.slotPath ty k)).isSome = true → z ∈ present ty w) :
     ∀ (steps : List (PartStep σ.Ty)) (g : RelFrame σ) (p : Term) (ns : List String)
       (subs : List Int), ns.length = idx steps → subs.length = idx steps → ns.Nodup →
       (∀ x ∈ ns, x ∉ Frames.occ p) →
@@ -1016,7 +961,7 @@ range reference's referent, which the walk visits; elsewhere the instance
 holds as it stands. -/
 theorem liftMeansParts : LiftMeansParts := by
   intro base inp f t T c hsp _hc _hread
-  have hsl : ∀ ty w z k, inp.setting.slot ty w z = some k → (w.at? [k]).isSome = true →
+  have hsl : ∀ ty w z k, inp.setting.slot ty w z = some k → (w.at? (inp.setting.slotPath ty k)).isSome = true →
       z ∈ inp.present ty w :=
     fun ty w z k h1 h2 => (hsp ty w z).2 ⟨k, h1, h2⟩
   have hn : (c.names t).length = Carry.idx c.steps := by

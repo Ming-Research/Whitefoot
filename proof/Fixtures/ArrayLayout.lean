@@ -193,4 +193,26 @@ def readBack : Option Int := do
 #eval show IO Unit from do
   unless readBack == some 7 do throw <| IO.userError s!"subscript expected 7, got {readBack}"
 
+-- The source step gets the cell for its base. The actual machine reads
+-- the ring's two words in order, and no descriptors for direct indexing.
+def selectionReads (ring : Bool) : Option (List Path) := do
+  let name := if ring then "Ring" else "Slots"
+  let ty := Ty.prelude name [.int 64 false]
+  let op := if ring then winPlaceFront else winPlaceBack
+  let r ← op.eval Layouts.machine [ty, .int 64 false]
+    [OwnFixture.storage 1 2 0 [some (u64V 5), none], u64V 7]
+  let w ← r.windows.head?
+  let src := "fn pick(a: " ++ name ++ "<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"
+  let .derived t _ := judgeRecord .source (bytesOf src) | none
+  let prm := { Fixture.params with subscript := fun _ _ => OwnFixture.cells.subscript (name ++ "<u64>") }
+  let code := { codeOf (readSource t) with params := prm }
+  let row := Code.rowAt code { fn := "pick", pos := [0] } act
+  let .ok s es _ := execRow {} row (store.setRoot base.root (some (.owned w))) [] | none
+  let x := Place.binding act (binderName "x" [0])
+  guard (sameHeld (s.get? x) (some (.owned (u64V (if ring then 7 else 5)))))
+  return ((RowEvent.accesses es).filter (·.kind == .read)).map (·.place.path)
+
+#guard selectionReads false == some [[Layout.slots, 0]]
+#guard selectionReads true == some [[Layout.head], [Layout.cap], [Layout.slots, 1]]
+
 end ArrayLayoutProbe

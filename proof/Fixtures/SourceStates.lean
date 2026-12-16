@@ -38,15 +38,20 @@ def srcRange : Whitefoot.Ty → Option (Int × Int)
   | _ => none
 
 /-- Whether a value is a value of a type. -/
-def srcTyped : Owned → Whitefoot.Ty → Bool
+private def integerTyped : Owned → Whitefoot.Ty → Bool
   | .int b s z, .int t =>
     b == t.bits && s == t.signed &&
       match srcRange (.int t) with
       | some (lo, hi) => decide (lo ≤ z) && decide (z ≤ hi)
       | none => false
+  | _, _ => false
+
+def srcTyped : Owned → Whitefoot.Ty → Bool
+  | w, .int t => integerTyped w (.int t)
   | .agg false k .nil, .bool => decide (k ≤ 1)
   | .unit, .unit => true
-  | .agg _ _ ps, .array _ n => ps.length == n
+  | w, .array t n => w.arraySlots.any fun ps =>
+    ps.length == n && ps.toList.all fun p => p.any fun x => integerTyped x (.int t)
   | _, .named _ => true
   | _, _ => false
 

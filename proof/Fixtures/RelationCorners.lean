@@ -26,7 +26,7 @@ the place `ops` refers to holds `[Jump 1, Branch 2 3]` at entry and
 def shrunkPlace : Place := ⟨rootOf "shrunkPlace", []⟩
 def opsPlace : Place := ⟨rootOf "opsPlace", []⟩
 
-def insnArr (xs : List Owned) : Owned := .agg false 0 (Parts.ofList (xs.map some))
+def insnArr (xs : List Owned) : Owned := .fullArray xs
 
 def cEntry : Store :=
   { roots := [(rootOf "shrunkPlace", .owned (arrV [1, 50])),

@@ -43,7 +43,7 @@ def operation (row : String) (targs : List String) (xs : List Owned) : Except St
     match intWidth? t, n.toNat? with
     | some (b, s), some count =>
       if b == bits && s == signed then
-        .ok (Owned.agg false 0 (Parts.ofList (List.replicate count (some (Owned.int bits signed v)))))
+        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
       else .error "array_filled's value is not of its element type"
     | _, _ => .error "array_filled's type arguments are outside the provisional rows"
   | _, _, _ => tableOperation NanRule.canonical row targs xs

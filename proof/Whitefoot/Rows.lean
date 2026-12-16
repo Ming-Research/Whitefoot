@@ -1,6 +1,7 @@
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
+import Whitefoot.TypeCells
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
 import Std.Data.HashMap
@@ -188,6 +189,10 @@ structure Params where
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
+  /-- The subscript cell for the type of the base at this source step.
+  Ordinary arrays map offsets directly and read no descriptor words. -/
+  subscript : Source → Tree → Subscript :=
+    fun _ _ => { reads := false, injective := true, slot := fun _ _ i => i }
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
   `forwardOutcome` with the enum's two tags, on which the forwarding row
@@ -813,6 +818,19 @@ def tagOf : Owned → Option Nat
   | .agg _ t _ => some t
   | _ => none
 
+/-- TYPE-12 selects one physical slot. A ring reads its head and capacity
+in the same order as the ownership table. -/
+def withSlot {Q : Type} (sub : Subscript) (p : Place) (i : Nat) (k : Place → Row Q) : Row Q :=
+  let select := fun h c => k { p with path := p.path ++ Layout.slotPath (sub.slot h c i) }
+  if sub.reads then
+    .read { p with path := p.path ++ [Layout.head] } fun
+      | .owned (.int 64 false h) =>
+        .read { p with path := p.path ++ [Layout.cap] } fun
+          | .owned (.int 64 false c) => select h.toNat c.toNat
+          | _ => .outside "a capacity that is no u64"
+      | _ => .outside "a head that is no u64"
+  else select 0 0
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -901,7 +919,8 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
       else
         withAtom prm src act scope fuel a fun h =>
           match h with
-          | .owned (.int 64 false i) => withSteps prm src act scope fuel { p with path := p.path ++ [i.toNat] } rest k
+          | .owned (.int 64 false i) =>
+            withSlot (prm.subscript src s) p i.toNat fun q => withSteps prm src act scope fuel q rest k
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a place step of no form"
 end

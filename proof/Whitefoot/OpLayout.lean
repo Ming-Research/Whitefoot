@@ -76,9 +76,6 @@ def natAt? (w : Owned) (p : Path) : Option Nat :=
   | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
   | _ => none
 
-/-- A `u64` holding n. -/
-def u64V (n : Nat) : Owned := .int 64 false n
-
 namespace WindowLayout
 
 /-- The capacity a content holds. -/
