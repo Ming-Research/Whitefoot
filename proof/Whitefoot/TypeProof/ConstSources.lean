@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Sources
+import Whitefoot.TypeProof.PartTypes
 
 /-! # Sources and reports of CONST-1
 
@@ -689,13 +690,13 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
     | prelude n _ => exact prelude_receiver n j ty
     | module _ | variant _ _ _ => simp [slotReceiver]
-  · simp only [nominal, ↓reduceIte] at selected
-    simp only [paramsAt, nominal, ↓reduceIte, functionParams, selected]
+  · simp only [if_neg nominal] at selected
+    simp only [paramsAt, if_neg nominal, functionParams, selected]
     cases target with
     | decl r d =>
       cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
     | prelude n _ =>
-      cases sig : sc.l3.prelSig n <;> simp [sig, nominal, receiver_iff]
+      cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
 
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
@@ -714,6 +715,44 @@ section Expansion
 
 variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
   {it : TyW} {xs : List Argument}
+
+-- A binding's expansion uses its argument span. SuppliesConst.binding
+-- follows the same list at the declaration span, including earlier
+-- siblings read by SuppliesConst.later.
+private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
+    elabTy sc pt t it = .ok ty := by
+  have byRole : LookupByRoleOnly := by
+    intro scope u v path dom admits point
+    simp only [lookup, NameScope.candidates, path, dom, admits, point]
+  have same := PartTypes.type_site byRole sc pt s t it
+  rw [ok] at same
+  cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
+  rfl
+
+private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+    Expands sc pt t items xs := by
+  induction e with
+  | nil => exact .nil _ _ _
+  | append _ _ _ _ _ _ _ _ _ ih more => exact .append _ _ _ _ _ _ _ ih more
+  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ ((const_facts ok).1 t)
+  | atom sc pt s w ty a plain read ne part =>
+    refine .atom _ _ _ _ _ _ ?_ (read_at read t) ne part
+    intro q k ts head
+    rw [group_site, ← group_site sc pt s]
+    exact plain q k ts head
+  | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
+    rw [group_site] at plain
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (read_at read t) ih
+  | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
+  | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
+    exact .function _ _ _ _ _ _ _ _ _ missing found take ih
+  | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
+    rw [group_site] at group
+    exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
+      scope target dst nested kinds members entries
+  | group _ _ _ _ _ _ _ _ _ _ _ group take found =>
+    rw [group_site] at group
+    exact .group _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group) take found
 
 private theorem split_expansion (e : Expands sc pt s (it :: items) xs) :
     ∃ ys zs, Expands sc pt s [it] ys ∧ Expands sc pt s items zs ∧ xs = ys ++ zs := by
@@ -737,9 +776,7 @@ private theorem atom_not_const {ty : Ty} (read : elabTy sc pt s it = .ok ty) :
     unfold elabTy at read
     split at read <;> cases read
     assumption
-  unfold elabArgs at arg
-  rw [elabItems.eq_def] at arg
-  dsimp only at arg
+  simp only [elabArgs, List.length_cons, elabItems] at arg
   split at arg <;> cases arg
 
 -- Strip any trailing uses of append with an empty list. Retain just
@@ -785,13 +822,13 @@ private theorem single_of (e : Expands sc pt s items xs) :
   | nominal sc pt s q n rest _ _ _ _ _ plain _ _ _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at plain
-    refine .other ?_ (by intro _ h; contradiction) (by intro _ h; contradiction)
+    refine .other ?_ (by intro _ h; cases h) (by intro _ h; cases h)
     rintro _ _ _ ⟨⟩
     exact plain
   | formal | function =>
     rintro _ ⟨⟩
-    exact .other (by intro _ _ _ h; contradiction)
-      (by intro _ h; contradiction) (by intro _ h; contradiction)
+    exact .other (by intro _ _ _ h; cases h)
+      (by intro _ h; cases h) (by intro _ h; cases h)
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at group
@@ -855,7 +892,7 @@ private theorem interface_width (dst : NameScope) (d : DeclView)
   rw [flat_width]
   · simp [indexed, len]
   · rintro ⟨j, g⟩ mem
-    have hg := List.mem_iff_getElem?.mpr (indexed_iff.mp mem)
+    have hg : g ∈ d.header.generics := List.mem_iff_getElem?.mpr ⟨j, indexed_iff.mp mem⟩
     have ne : g.kind ≠ "interface" := by
       intro eq
       apply filled
@@ -903,7 +940,7 @@ private theorem intro_tokens {r : Modules.DeclRef} {gi : Nat} {g : Modules.Gener
     split at hx <;> try contradiction
     all_goals
       simp only [List.flatten_cons, List.singleton_append, List.length_cons, takeItems, tail,
-        List.flatten_nil, List.nil_append]
+        List.flatten_nil]
 
 private theorem forwarded_width (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
     (forwardedArgs sc gi g).length = (forwards sc gi g).length ∧
@@ -915,7 +952,9 @@ private theorem forwarded_width (sc : NameScope) (gi : Nat) (g : Modules.Generic
   | nil => rfl
   | cons x fs ih =>
     obtain ⟨j, n⟩ := x
-    by_cases h : n.startsWith s!"#{gi}." = true <;> simp [h, ih]
+    by_cases h : n.startsWith s!"#{gi}." = true
+    · simp only [List.filterMap_cons, if_pos h, List.length_cons, ih]
+    · simp only [List.filterMap_cons, if_neg h, ih]
 
 -- Width is needed for *any* derivation used by SuppliesConst.later.
 -- Only a binding needs an additional hypothesis about its header.
@@ -937,7 +976,7 @@ private theorem head_headers {ds : List (FileId × DeclView)}
     injection heads with same _
     subst q
     rw [group] at chosen
-    contradiction
+    cases chosen
   | binding group scope target agree _ _ _ =>
     intro q r b src t args eq chosen read written
     have heads := (List.cons.inj eq).1
@@ -989,7 +1028,588 @@ private theorem item_width (headers : BindingHeaders sc pt it)
     simp only [constItemSteps, group, scope, target, List.length_append, List.length_map,
       List.length_range, List.length_replicate, width, len]
 
+/-! ## Following one position
+
+A trace only records what the step reads. The receiving header and
+the diagnostic sites enter later, at the application. -/
+
+private structure Writer where
+  source : NameScope
+  point : Point
+  origin : Nat × Nat
+  value : Modules.ConstW
+
+private def writer (a : ConstSlot) : Writer := ⟨a.source, a.point, a.origin, a.value⟩
+
+private inductive Trace (sc : NameScope) (pt : Point) (root fuel : Nat) (w : Writer) :
+    Option ConstStep → Nat → Prop where
+  | direct {tok c} : w.source = sc → w.point = pt → w.origin = (root, tok) → w.value = c →
+      Trace sc pt root fuel w (some (.direct tok c)) tok
+  | binding {tok src k inner} :
+      bindingConst fuel src k = some (w.source, inner, w.value) →
+      w.point = none → w.origin = (0, inner) →
+      Trace sc pt root fuel w (some (.binding tok src k)) tok
+
+variable {root tok fuel j useTok : Nat} {steps : List ConstStep} {w : Writer}
+
+private theorem trace_bound (h : Trace sc pt root fuel w steps[j]? useTok) : j < steps.length := by
+  by_cases bad : j < steps.length
+  · exact bad
+  rw [List.getElem?_eq_none (Nat.le_of_not_lt bad)] at h
+  cases h
+
+private def Covered (sc : NameScope) (pt : Point) (root fuel : Nat)
+    (xs : List Argument) (steps : List ConstStep) : Prop :=
+  ∀ j c, xs[j]? = some (.constant c) →
+    ∃ w useTok, Trace sc pt root fuel w steps[j]? useTok ∧
+      ∀ site, elabConst w.source w.point site w.value = .ok c
+
+private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok fuel : Nat)
+    (items : List TyW) (xs : List Argument) (steps : List ConstStep) : Prop where
+  width : steps.length = xs.length
+  source : ∀ a j u, SuppliesConst a sc pt s root tok items j u ↔
+    Trace sc pt root fuel (writer a) steps[j]? u
+  cover : Covered sc pt root fuel xs steps
+
+-- The first item's width is independent of which derivation later uses.
+private theorem supplies_cons {a : ConstSlot} (headers : BindingHeaders sc pt it)
+    (first : Expands sc pt s [it] xs) :
+    SuppliesConst a sc pt s root tok (it :: items) j useTok ↔
+      SuppliesConst a sc pt s root tok [it] j useTok ∨
+      ∃ k, j = xs.length + k ∧ SuppliesConst a sc pt s root (tok + it.length) items k useTok := by
+  constructor
+  · intro supply
+    cases supply with
+    | direct =>
+      rename_i src point origin
+      exact .inl (.direct _ _ _ _ _ _ src point origin)
+    | later =>
+      rename_i earlier later
+      have eq := (item_width headers earlier tok).symm.trans (item_width headers first tok)
+      rw [eq]
+      exact .inr ⟨_, rfl, later⟩
+    | forward =>
+      rename_i group found arg src point origin
+      exact .inl (.forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin)
+    | binding =>
+      rename_i group scope args inner
+      exact .inl (.binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner)
+  · rintro (single | ⟨k, rfl, rest⟩)
+    · cases single with
+      | direct =>
+        rename_i src point origin
+        exact .direct _ _ _ _ _ _ src point origin
+      | later => rename_i empty; cases empty
+      | forward =>
+        rename_i group found arg src point origin
+        exact .forward _ _ _ _ _ _ _ _ _ _ _ _ _ group found arg src point origin
+      | binding =>
+        rename_i group scope args inner
+        exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ group scope args inner
+    · exact .later _ _ _ _ _ _ _ _ _ _ first rest
+
+private theorem positions_cons {ys : List Argument}
+    (headers : BindingHeaders sc pt it) (first : Expands sc pt s [it] xs)
+    (one : Positions sc pt s root tok fuel [it] xs (constItemSteps sc pt tok it))
+    (rest : Positions sc pt s root (tok + it.length) fuel items ys
+      (constSteps sc pt (tok + it.length) items)) :
+    Positions sc pt s root tok fuel (it :: items) (xs ++ ys) (constSteps sc pt tok (it :: items)) := by
+  rw [steps_cons]
+  refine ⟨by rw [List.length_append, List.length_append, one.width, rest.width], ?_, ?_⟩
+  · intro a j u
+    rw [supplies_cons headers first, one.source]
+    by_cases lt : j < xs.length
+    · rw [List.getElem?_append_left (by rwa [one.width])]
+      exact ⟨fun h => h.elim id (fun ⟨_, eq, _⟩ => by omega), Or.inl⟩
+    · rw [List.getElem?_append_right (by rw [one.width]; omega), one.width]
+      constructor
+      · rintro (early | ⟨k, eq, later⟩)
+        · have bound := trace_bound early
+          rw [one.width] at bound
+          exact (lt bound).elim
+        · rw [show j - xs.length = k by omega]
+          exact (rest.source _ _ _).mp later
+      · intro trace
+        exact .inr ⟨j - xs.length, by omega, (rest.source _ _ _).mpr trace⟩
+  · intro j c got
+    by_cases lt : j < xs.length
+    · rw [List.getElem?_append_left lt] at got
+      rw [List.getElem?_append_left (by rwa [one.width])]
+      exact one.cover j c got
+    · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at got
+      rw [List.getElem?_append_right (by rw [one.width]; omega), one.width]
+      exact rest.cover _ _ got
+
+private theorem before_members {n : Nat}
+    (h : Trace sc pt root fuel w (steps ++ List.replicate n .other)[j]? useTok) :
+    j < steps.length := by
+  by_cases lt : j < steps.length
+  · exact lt
+  have bound := trace_bound h
+  rw [List.length_append, List.length_replicate] at bound
+  rw [List.getElem?_append_right (Nat.le_of_not_lt lt),
+    List.getElem?_eq_getElem (by rw [List.length_replicate]; omega), List.getElem_replicate] at h
+  cases h
+
+private theorem forward_at {q : Modules.Path} {r : Modules.DeclRef} {d : DeclView}
+    {gi : Nat} {g : Modules.Generic} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.iface r d))
+    (found : introductionOf sc r args = some (gi, g)) (arg : args[j]? = some it) (tok : Nat) :
+    (constItemSteps sc pt tok (.name q args.length :: args.flatten))[j]? =
+      some (match it with
+        | [.const c] => ConstStep.direct (tok + 1 + j) c
+        | _ => .other) := by
+  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp arg
+  simp only [constItemSteps, group, intro_tokens found, found]
+  rw [List.getElem?_append_left (by simpa [indexed] using lt),
+    List.getElem?_eq_getElem (by simpa [indexed] using lt), List.getElem_map]
+  unfold indexed
+  rw [List.getElem_zip, List.getElem_range]
+  rfl
+
+-- Only the binding case of a singleton source can need a recursive
+-- hypothesis. A successful introduction suffices to reconstruct its
+-- argument boundaries, even before checking the kinds of the binders.
+private def FollowBinding (sc : NameScope) (pt : Point) (root tok fuel : Nat) (it : TyW) : Prop :=
+  ∀ q r b src target args a j inner, it = [WTok.name q 0] →
+    groupTarget sc pt default q = some (.binding r b) →
+    scopeOf sc r b = some src → b.bindsTo = some (target, args) →
+    SuppliesConst a src none b.site 0 1 args j inner →
+    Trace sc pt root fuel (writer a) (constItemSteps sc pt tok it)[j]? tok
+
+private theorem trace_single {a : ConstSlot} (follow : FollowBinding sc pt root tok fuel it)
+    (supply : SuppliesConst a sc pt s root tok [it] j useTok) :
+    Trace sc pt root fuel (writer a) (constItemSteps sc pt tok it)[j]? useTok := by
+  cases supply with
+  | direct =>
+    rename_i src point origin
+    exact .direct src point origin rfl
+  | later => rename_i empty; cases empty
+  | forward =>
+    rename_i group found arg src point origin
+    rw [group_site] at group
+    rw [forward_at group found arg]
+    exact .direct src point origin rfl
+  | binding =>
+    rename_i group scope args inner
+    rw [group_site] at group
+    exact follow _ _ _ _ _ _ _ _ _ rfl group scope args inner
+
+private theorem ordinary_positions (plain : Ordinary sc pt it)
+    (e : Expands sc pt s [it] xs) :
+    Positions sc pt s root tok fuel [it] xs (constItemSteps sc pt tok it) := by
+  have follow : FollowBinding sc pt root tok fuel it := by
+    rintro q _ _ _ _ _ _ _ _ rfl group
+    rw [plain q 0 [] rfl] at group
+    cases group
+  cases single_of e _ rfl with
+  | @direct c arg read =>
+    refine ⟨rfl, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+    · intro h
+      cases j with
+      | zero =>
+        change Trace _ _ _ _ _ (some (.direct tok c)) _ at h
+        cases h with
+        | direct src point origin value =>
+          change a.value = c at value
+          subst c
+          exact .direct _ _ _ _ _ _ src point origin
+      | succ j =>
+        change Trace _ _ _ _ _ ([] : List ConstStep)[j]? _ at h
+        simp only [List.getElem?_nil] at h
+        cases h
+    · intro j c' got
+      cases j with
+      | succ j => simp at got
+      | zero =>
+        cases got
+        exact ⟨⟨sc, pt, (root, tok), c⟩, tok, .direct rfl rfl rfl rfl, (const_facts read).1⟩
+  | @other item arg _ ne other =>
+    refine ⟨by rw [ordinary_steps plain ne]; rfl, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+    · intro h
+      rw [ordinary_steps plain ne] at h
+      cases j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil] at h <;> cases h
+    · intro j c got
+      have mem : Argument.constant c ∈ [arg] := List.mem_iff_getElem?.mpr ⟨j, got⟩
+      exact (other c (List.mem_singleton.mp mem).symm).elim
+  | group group _ _ | binding group _ _ _ _ _ _ =>
+    rw [plain _ _ _ rfl] at group
+    cases group
+
+/-! ## Forwarded binders -/
+
+private theorem forwarded_list {q : Modules.Path} {r : Modules.DeclRef} {d : DeclView}
+    {gi : Nat} {g : Modules.Generic} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.iface r d))
+    (found : introductionOf sc r args = some (gi, g))
+    (e : Expands sc pt s [.name q args.length :: args.flatten] xs) :
+    xs = forwards sc gi g := by
+  generalize eq : WTok.name q args.length :: args.flatten = item at e
+  cases single_of e _ rfl with
+  | direct => cases eq
+  | other plain _ _ =>
+    rw [plain _ _ _ eq.symm] at group
+    cases group
+  | group chosen take selected =>
+    cases eq
+    rw [group] at chosen
+    cases chosen
+    rw [intro_tokens found] at take
+    cases take
+    rw [found] at selected
+    cases selected
+    rfl
+  | binding chosen _ _ _ _ _ _ =>
+    have heads := (List.cons.inj eq).1
+    injection heads with same _
+    cases same
+    rw [group] at chosen
+    cases chosen
+
+private theorem forwarded_const {gi : Nat} {g : Modules.Generic} {c : CArg}
+    (got : (forwards sc gi g)[j]? = some (.constant c)) :
+    ∃ n, g.binders[j]? = some n ∧ Modules.isTypeId n = false ∧
+      c = .param (constParamIndex sc.d n) := by
+  unfold forwards at got
+  by_cases lt : j < g.binders.length
+  · rw [List.getElem?_append_left (by simpa using lt), List.getElem?_map,
+      List.getElem?_eq_getElem lt, Option.map_some] at got
+    refine ⟨_, List.getElem?_eq_getElem lt, ?_⟩
+    cases h : Modules.isTypeId g.binders[j] <;> rw [h] at got <;> cases got
+    exact ⟨rfl, rfl⟩
+  · rw [List.getElem?_append_right (by simpa using Nat.le_of_not_lt lt)] at got
+    have mem := List.mem_iff_getElem?.mpr ⟨_, got⟩
+    obtain ⟨⟨k, n⟩, _, bad⟩ := List.mem_filterMap.mp mem
+    dsimp only at bad
+    split at bad <;> cases bad
+
+private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : DeclView}
+    {gi : Nat} {g : Modules.Generic} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.iface r d))
+    (found : introductionOf sc r args = some (gi, g))
+    (written : args = g.binders.map binderItem) (names : ForwardedNames sc pt g)
+    (e : Expands sc pt s [.name q args.length :: args.flatten] xs) :
+    Positions sc pt s root tok fuel [.name q args.length :: args.flatten] xs
+      (constItemSteps sc pt tok (.name q args.length :: args.flatten)) := by
+  have noBinding : ∀ q' r' b', WTok.name q args.length :: args.flatten = [WTok.name q' 0] →
+      groupTarget sc pt default q' ≠ some (.binding r' b') := by
+    intro q' r' b' eq chosen
+    have heads := (List.cons.inj eq).1
+    injection heads with same _
+    subst q'
+    rw [group] at chosen
+    cases chosen
+  have follow : FollowBinding sc pt root tok fuel (.name q args.length :: args.flatten) := by
+    intro q' r' b' _ _ _ _ _ _ eq chosen
+    exact (noBinding q' r' b' eq chosen).elim
+  have headers : BindingHeaders sc pt (.name q args.length :: args.flatten) := by
+    intro q' r' b' _ _ _ eq chosen
+    exact (noBinding q' r' b' eq chosen).elim
+  refine ⟨item_width headers e tok, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+  · intro h
+    have lt : j < args.length := by
+      simp only [constItemSteps, group, intro_tokens found, found] at h
+      simpa [indexed] using before_members h
+    have harg := List.getElem?_eq_getElem lt
+    rw [forward_at group found harg] at h
+    generalize args[j] = item at h harg
+    split at h
+    · cases h with
+      | direct src point origin value =>
+        simp only [writer] at value
+        rw [← value] at harg
+        exact .forward _ _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
+          found harg src point origin
+    · cases h
+  · intro j c got
+    rw [forwarded_list group found e] at got
+    obtain ⟨n, index, kind, rfl⟩ := forwarded_const got
+    obtain ⟨l, localName⟩ := names n (List.mem_iff_getElem?.mpr ⟨j, index⟩) kind
+    have arg : args[j]? = some [.const { left := .name n }] := by
+      simp only [written, List.getElem?_map, index, Option.map_some, binderItem, kind, Bool.false_eq_true,
+        ↓reduceIte]
+    rw [forward_at group found arg]
+    refine ⟨⟨sc, pt, (root, tok + 1 + j), {left := .name n}⟩, tok + 1 + j,
+      .direct rfl rfl rfl rfl, ?_⟩
+    refine (const_facts (s := default) ?_).1
+    simp only [elabConst, elabCTerm, localName]
+    rfl
+
+/-! ## Binding paths -/
+
+-- The outer use has its own token. The origin and point are those
+-- of the innermost writer, even when that writer forwards a binder.
+private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : List TyW}
+    (written : src.d.bindsTo = some (target, args)) :
+    Trace sc pt root (fuel + 1) w (some (.binding tok src j)) useTok ↔
+      useTok = tok ∧ ∃ inner, Trace src none 0 fuel w (constSteps src none 1 args)[j]? inner := by
+  have step : bindingConst (fuel + 1) src j =
+      match (constSteps src none 1 args)[j]? with
+      | some (.direct k c) => some (src, k, c)
+      | some (.binding _ next k) => bindingConst fuel next k
+      | _ => none := by
+    rw [bindingConst, written]
+    rfl
+  generalize (constSteps src none 1 args)[j]? = next at step ⊢
+  constructor
+  · intro h
+    cases h with
+    | binding read point origin =>
+      refine ⟨rfl, ?_⟩
+      rw [step] at read
+      cases next with
+      | none => cases read
+      | some part =>
+        cases part with
+        | other => cases read
+        | binding => exact ⟨_, .binding read point origin⟩
+        | direct =>
+          simp only [Option.some.injEq, Prod.mk.injEq] at read
+          obtain ⟨owner, atTok, value⟩ := read
+          rw [← atTok] at origin
+          exact ⟨_, .direct owner.symm point origin value.symm⟩
+  · rintro ⟨eq, inner, h⟩
+    rw [eq]
+    cases h with
+    | direct owner point origin value =>
+      refine .binding ?_ point origin
+      rw [step, owner, value]
+    | binding read point origin =>
+      exact .binding (step.trans read) point origin
+
+private theorem binding_list {q target : Modules.Path} {r : Modules.DeclRef} {b : DeclView}
+    {src : NameScope} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.binding r b))
+    (scope : scopeOf sc r b = some src) (written : b.bindsTo = some (target, args))
+    (agree : InterfaceAgrees src target) (e : Expands sc pt s [[.name q 0]] xs) :
+    ∃ ys zs, xs = ys ++ zs ∧ Expands src none b.site args ys ∧
+      (nominalParams src target none).length = ys.length ∧
+      zs.length = b.entries.length ∧ ∀ c, Argument.constant c ∉ zs := by
+  cases single_of e _ rfl with
+  | other plain _ _ =>
+    rw [plain _ _ _ rfl] at group
+    cases group
+  | group chosen _ _ =>
+    rw [group] at chosen
+    cases chosen
+  | binding chosen read supplied dst nested kinds entries =>
+    rw [group] at chosen
+    cases chosen
+    rw [scope] at read
+    cases read
+    rw [written] at supplied
+    cases supplied
+    exact ⟨_, _, rfl, expansion_at nested _, binding_width agree dst kinds, entry_positions entries⟩
+
+private theorem binding_at {q target : Modules.Path} {r : Modules.DeclRef} {b : DeclView}
+    {src : NameScope} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.binding r b))
+    (scope : scopeOf sc r b = some src) (written : b.bindsTo = some (target, args))
+    (lt : j < (nominalParams src target none).length) (tok : Nat) :
+    (constItemSteps sc pt tok [.name q 0])[j]? = some (.binding tok src j) := by
+  simp only [constItemSteps, group, scope, written]
+  rw [List.getElem?_append_left (by simpa using lt), List.getElem?_eq_getElem (by simpa using lt),
+    List.getElem_map, List.getElem_range]
+
+private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef} {b : DeclView}
+    {src : NameScope} {args : List TyW}
+    (group : groupTarget sc pt default q = some (.binding r b))
+    (scope : scopeOf sc r b = some src) (written : b.bindsTo = some (target, args))
+    (agree : InterfaceAgrees src target) (e : Expands sc pt s [[.name q 0]] xs)
+    (inside : ∀ ys, Expands src none b.site args ys →
+      Positions src none b.site 0 1 fuel args ys (constSteps src none 1 args)) :
+    Positions sc pt s root tok (fuel + 1) [[.name q 0]] xs (constItemSteps sc pt tok [.name q 0]) := by
+  obtain ⟨ys, zs, rfl, nested, width, len, members⟩ := binding_list group scope written agree e
+  have body := inside ys nested
+  have written' : src.d.bindsTo = some (target, args) := by rw [scope_decl scope, written]
+  have follow : FollowBinding sc pt root tok (fuel + 1) [.name q 0] := by
+    intro q' r' b' src' target' args' a j inner eq chosen read supplied supply
+    cases eq
+    rw [group] at chosen
+    cases chosen
+    rw [scope] at read
+    cases read
+    rw [written] at supplied
+    cases supplied
+    have h := (body.source _ _ _).mp supply
+    have lt := trace_bound h
+    rw [body.width, ← width] at lt
+    rw [binding_at group scope written lt]
+    exact (binding_trace written').mpr ⟨rfl, inner, h⟩
+  refine ⟨?_, fun a j u => ⟨trace_single follow, ?_⟩, ?_⟩
+  · simp only [constItemSteps, group, scope, written, List.length_append, List.length_map,
+      List.length_range, List.length_replicate, width, len]
+  · intro h
+    have lt : j < (nominalParams src target none).length := by
+      simp only [constItemSteps, group, scope, written] at h
+      simpa using before_members h
+    rw [binding_at group scope written lt] at h
+    obtain ⟨eq, inner, trace⟩ := (binding_trace written').mp h
+    rw [eq]
+    exact .binding _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
+      scope written ((body.source _ _ _).mpr trace)
+  · intro j c got
+    by_cases lt : j < ys.length
+    · rw [List.getElem?_append_left lt] at got
+      obtain ⟨w, u, trace, ok⟩ := body.cover j c got
+      rw [← width] at lt
+      rw [binding_at group scope written lt]
+      exact ⟨w, tok, (binding_trace written').mpr ⟨rfl, u, trace⟩, ok⟩
+    · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at got
+      exact (members c (List.mem_iff_getElem?.mpr ⟨_, got⟩)).elim
+
+-- Induction on the written paths permits reuse in a sibling list.
+-- Only the path through a binding consumes a declaration and a unit
+-- of bindingConst's fuel.
+private theorem position_sources {ds : List (FileId × DeclView)} (inputs : ConstInputs sc pt ds items) :
+    ∀ {s xs root tok fuel}, ds.length ≤ fuel → Expands sc pt s items xs →
+      Positions sc pt s root tok fuel items xs (constSteps sc pt tok items) := by
+  induction inputs with
+  | nil =>
+    intro s xs root tok fuel _ e
+    cases e
+    refine ⟨rfl, ?_, ?_⟩
+    · intro a j u
+      change SuppliesConst _ _ _ _ _ _ [] _ _ ↔ Trace _ _ _ _ _ ([] : List ConstStep)[j]? _
+      rw [List.getElem?_nil]
+      constructor <;> intro h <;> cases h
+    · intro j c got
+      simp at got
+  | ordinary plain tail ih =>
+    intro s xs root tok fuel le e
+    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    exact positions_cons (head_headers (.ordinary plain tail)) first
+      (ordinary_positions plain first) (ih le more)
+  | forward group found written names tail ih =>
+    intro s xs root tok fuel le e
+    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    exact positions_cons (head_headers (.forward group found written names tail)) first
+      (forward_positions group found written names first) (ih le more)
+  | binding group scope written agree smaller nested tail deep ih =>
+    intro s xs root tok fuel le e
+    obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
+    refine positions_cons (head_headers (.binding group scope written agree smaller nested tail))
+      first ?_ (ih le more)
+    rw [smaller, List.length_append, List.length_cons] at le
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      apply binding_positions group scope written agree first
+      intro args expansion
+      exact deep (by rw [List.length_append]; omega) expansion
+
+/-! ## From positions to application slots -/
+
+variable {head : Nat} {ps : List XParam} {dom : Modules.Domain} {q : Modules.Path}
+
+private theorem step_of_trace {step : Option ConstStep}
+    (h : Trace sc pt root (declCount sc.p) w step useTok)
+    (s : Site) (head j : Nat) (ps : List XParam) :
+    ∃ st, step = some st ∧ stepSlot sc pt s root head ps j st =
+      some ⟨root, head, j, useTok, sc.d.sitesAt root useTok s,
+        w.source, w.origin, w.point, w.value, slotReceiver ps j⟩ := by
+  cases h with
+  | direct src point origin value =>
+    refine ⟨_, rfl, ?_⟩
+    simp only [stepSlot, src, origin, point, value]
+  | binding read point origin =>
+    refine ⟨_, rfl, ?_⟩
+    simp only [stepSlot, read, Option.map_some, origin, point]
+
+private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
+    (h : stepSlot sc pt s root head ps j step = some a) :
+    Trace sc pt root (declCount sc.p) (writer a) (some step) a.token := by
+  cases step with
+  | direct => cases h; exact .direct rfl rfl rfl rfl
+  | binding =>
+    simp only [stepSlot] at h
+    obtain ⟨⟨owner, atTok, value⟩, read, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact .binding read rfl rfl
+  | other => cases h
+
+private theorem sources_at (app : ConstApplication sc root head pt s dom q items)
+    (pos : Positions sc pt s root (head + 1) (declCount sc.p) items xs
+      (constSteps sc pt (head + 1) items))
+    (a : ConstSlot) (hr : a.root = root) (hh : a.head = head) :
+    (SuppliesConst a sc pt s root (head + 1) items a.position a.token ∧
+      a.sites = sc.d.sitesAt root a.token s ↔
+      ∃ receiver, {a with receiver} ∈ sc.d.constSlots sc) := by
+  rw [pos.source]
+  constructor
+  · rintro ⟨h, sites⟩
+    obtain ⟨st, atPos, slot⟩ := step_of_trace h s head a.position (paramsAt sc pt s dom q)
+    let receiver := slotReceiver (paramsAt sc pt s dom q) a.position
+    refine ⟨receiver, (application_mem (a := {a with receiver}) app hr hh).mpr ?_⟩
+    refine app_mem.mpr ⟨st, atPos, ?_⟩
+    rw [slot]
+    simp only [writer, ← sites, ← hr, ← hh, receiver]
+  · rintro ⟨receiver, mem⟩
+    obtain ⟨st, atPos, slot⟩ :=
+      app_mem.mp ((application_mem (a := {a with receiver}) app hr hh).mp mem)
+    change (constSteps sc pt (head + 1) items)[a.position]? = some st at atPos
+    rw [atPos]
+    exact ⟨trace_of_step slot, (step_fields slot).2.2.2.1⟩
+
+private theorem complete_application {errors : List Staged}
+    (reports : ∀ a ∈ sc.d.constSlots sc, ∀ ty, a.receiver = some ty → WrittenReports a ty errors)
+    (app : ConstApplication sc root head pt s dom q items)
+    (inputs : ConstInputs sc pt (constDeclarations sc.p) items)
+    (e : Expands sc pt s items xs) :
+    ConstExpansion sc errors root head pt s dom q items xs := by
+  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := declCount sc.p)
+    (Nat.le_of_eq (declaration_count sc.p).symm) e
+  have sources := sources_at app pos
+  refine ⟨sources, ?_, ?_⟩
+  · intro j c got
+    obtain ⟨w, u, h, ok⟩ := pos.cover j c got
+    obtain ⟨st, atPos, slot⟩ := step_of_trace h s head j (paramsAt sc pt s dom q)
+    let a : ConstSlot := ⟨root, head, j, u, sc.d.sitesAt root u s,
+      w.source, w.origin, w.point, w.value, slotReceiver (paramsAt sc pt s dom q) j⟩
+    refine ⟨a, ?_, rfl, rfl, rfl, ok _⟩
+    exact (application_mem (a := a) app rfl rfl).mpr (app_mem.mpr ⟨st, atPos, slot⟩)
+  · intro agree a ty hr hh
+    have typed : a ∈ sc.d.constSlots sc ∧ a.receiver = some ty ↔ WrittenConst sc a ty := by
+      constructor
+      · rintro ⟨mem, recv⟩
+        have someSlot : ∃ receiver, {a with receiver} ∈ sc.d.constSlots sc := ⟨a.receiver, mem⟩
+        obtain ⟨supply, sites⟩ := (sources a hr hh).mpr someSlot
+        refine ⟨recv, pt, s, dom, q, items, ?_⟩
+        rw [hr, hh]
+        exact ⟨app, supply, sites, (slot_receiver app agree mem hr hh ty).mp recv⟩
+      · rintro ⟨recv, pt', s', dom', q', items', other, supply, sites, receives⟩
+        rw [hr, hh] at other supply
+        rw [hr] at sites
+        obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := application_unique app other
+        obtain ⟨receiver, mem⟩ := (sources a hr hh).mp ⟨supply, sites⟩
+        have chosen : receiver = some ty :=
+          (slot_receiver app agree mem hr hh ty).mpr receives
+        rw [chosen, ← recv] at mem
+        exact ⟨mem, recv⟩
+    refine ⟨typed, fun h => ?_⟩
+    obtain ⟨mem, recv⟩ := typed.mpr h
+    exact reports a mem ty recv
+
+private theorem const_coverage {errors : List Staged}
+    (incl : ∀ a ∈ sc.d.constSlots sc, ∀ bad ∈ a.faults, bad ∈ errors) :
+    ConstCoverage sc errors := by
+  have reports : ∀ a ∈ sc.d.constSlots sc, ∀ ty, a.receiver = some ty → WrittenReports a ty errors :=
+    fun a mem _ recv => typed_reports (incl a mem) recv
+  refine ⟨keys_unique sc, reports, ?_⟩
+  intro root head pt s dom q items app
+  exact ⟨written_tokens app, fun agree _ mem => slot_receiver app agree mem,
+    fun inputs _ e => complete_application reports app inputs e⟩
+
 end Expansion
 
 end L3
+
+/-- CONST-1 checks the argument in its writer's scope at the receiving
+application. Its lookup and diagnostic guarantees also hold on partial
+applications. -/
+theorem constArgumentSources : ConstArgumentSources := by
+  intro pr l3 p m _ f d hd
+  let sc := NameScope.of pr l3 p m f d
+  exact ⟨L3.lookup_reports hd, L3.written_root sc, L3.slot_reports hd,
+    L3.const_coverage (sc := sc) (L3.slot_reports hd)⟩
+
 end Kernel

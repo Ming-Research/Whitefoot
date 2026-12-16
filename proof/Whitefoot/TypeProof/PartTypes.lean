@@ -796,7 +796,8 @@ private theorem items_site (lr : LookupByRoleOnly)
               rintro ⟨as, r⟩
               exact same_bind (ih _ _ _) (fun _ => same _)
 
-private theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
+/-- A successful type reading is independent of the diagnostic site. -/
+theorem type_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
     (s t : Site) (w : TyW) :
     (elabTy sc pt s w).toOption = (elabTy sc pt t w).toOption := by
   have args (binding : DeclRef → DeclView → ItemElab (List TArg)) :
