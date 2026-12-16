@@ -638,6 +638,45 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
     checkScopeTrace operand 7 [cell, item, received] expected
       (runText s (releasing [("main", binderName "cell" [1, 0, 0])]))
 
+-- When the initializer itself occupies the enclosing block's tail, the
+-- delivery leaves both scopes and ends the receiver after the branch locals.
+#eval expectNone "scope exit after a delivery crosses two blocks" <|
+  let outer := mainBinding "outer" [1, 0, 0]
+  let received := mainBinding "received" [1, 0, 1]
+  let cell := mainBinding "cell" [1, 0, 1, 0, 0]
+  let item := mainBinding "item" [1, 0, 1, 0, 1]
+  let first : ObjId := ([], 0)
+  let second : ObjId := ([], 1)
+  let after := mainBinding "after" [2]
+  let read := bindingAccess .read
+  let write := bindingAccess .write
+  let consume := bindingAccess .consume
+  ["item", "echo(value: item)"].flatMap fun operand =>
+    let s := textOf (echoLines ++ [
+      "fn selected(value: u8) -> result: Bool pure { return value == 1_u8; }",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let flag = echo(value: 1_u8);",
+      "  if flag == 1_u8 {",
+      "    let outer = shared_new::<u8>(value: 0_u8);",
+      "    let received = if selected(value: flag) {",
+      "      let cell = shared_new::<u8>(value: 0_u8);",
+      "      let item = 7_u8;",
+      s!"      give {operand};",
+      "    } else {",
+      "      give 0_u8;",
+      "    }",
+      "  }",
+      "  let after = flag;",
+      "  return std::process::exit_status(code: after);",
+      "}"])
+    let expected := [.create first, write outer, .create second, write cell, write item, read item,
+      write received, .scopeEnd [item.root, cell.root, received.root, outer.root],
+      consume cell, .handleEnd second, .endOfLife second false,
+      consume outer, .handleEnd first, .endOfLife first false, write after, read after]
+    checkScopeTrace operand 1 [outer, received, cell, item, after] expected
+      (runText s (releasing [("main", binderName "outer" [1, 0, 0]),
+        ("main", binderName "cell" [1, 0, 1, 0, 0])]))
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
