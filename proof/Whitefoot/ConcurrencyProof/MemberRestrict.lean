@@ -566,7 +566,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   ended := fun h => h.finish _
   drop := fun h => h.store _
   write := fun h ok => h.write ok
-  counts := fun h _ _ _ => h.counts _ _
+  counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
     intro a m y o entry args dest h _ _
@@ -580,7 +580,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
       · exact quiet (StepWalk.quietArgs _ args) _ hb
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h ok => h.create ok
+  create := fun h _ ok => (h.create ok).counts _ _
   share := fun h ok => h.share ok
   close := by
     intro a m n y hs h d pend x st hm ok _ _ hp _ _
@@ -599,7 +599,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
   mark := fun h => h.mark
   produced := by
-    intro a m x md here h hs
+    intro a m x md here h hs _
     exact h.install (h.keeps.queued (here.queued x (List.mem_of_find?_eq_some hs)))
   hostEnded := fun h => h.termination _
 
