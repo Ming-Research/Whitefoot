@@ -526,9 +526,13 @@ private theorem atomEq (pt : Point) (a : AtomW) :
     atomTy (inContext es cx) pt a = atomTy cx pt a := by
   cases a <;> simp only [atomTy, elabEq, cxBounds, placeEq, cxInv, ↓boolBranch]
 
+theorem resolveInEq (pt : Point) (c : CallW) :
+    resolveCalleeIn (inScope es sc) pt c = resolveCalleeIn sc pt c := by
+  simp only [resolveCalleeIn, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
+
 private theorem resolveEq (pt : Point) (c : CallW) :
     resolveCallee (inContext es cx) pt c = resolveCallee cx pt c := by
-  simp only [resolveCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
+  simp only [resolveCallee, cxScope, resolveInEq]
 
 private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
@@ -709,7 +713,7 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
+  simp only [calleeView, resolveInEq, bindersEq, memberAppEq, scL3, functionView, resolvedEq]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :

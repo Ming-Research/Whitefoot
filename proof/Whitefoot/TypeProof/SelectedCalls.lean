@@ -80,7 +80,7 @@ private theorem callee {cx : TCtx} {c : CallW} {m f d}
     (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
     m ∈ u.modules := by
-  simp only [resolveCallee] at h
+  simp only [resolveCallee, resolveCalleeIn] at h
   split at h
   · split at h
     · split at h <;> simp only [pure_result] at h <;> cases h

@@ -196,7 +196,7 @@ private def CalleeFrom (sc : NameScope) : Option CalleeIs → Prop
 
 private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     CalleeFrom cx.sc (Id.run ((resolveCallee cx pt c).run {})).1 := by
-  simp only [resolveCallee]
+  simp only [resolveCallee, resolveCalleeIn]
   split
   · split
     · rename_i hl

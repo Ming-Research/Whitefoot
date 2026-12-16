@@ -135,13 +135,7 @@ private theorem boundaryEq (r : DeclRef) :
 
 private theorem calleeEq (sc : NameScope) (pt : Point) (c : CallW) :
     callee (inScope [] sc) pt c = callee sc pt c := by
-  -- Resolution consults the scope alone. The inventory enters later in typing.
-  have independent (inv inv' : Inventory) :
-      resolveCallee (TCtx.of sc inv) pt c = resolveCallee (TCtx.of sc inv') pt c := by
-    simp only [resolveCallee, TCtx.of, ↓boolBranch]
-  unfold callee
-  dsimp only
-  rw [resolveAtEq, independent _ (Inventory.ofProgram sc.pr sc.l3 sc.p)]
+  simp only [callee, resolveCallee, TCtx.of, resolveInEq]
 
 private theorem forwardsEq (sc : NameScope) (i : Nat) (g : Modules.Generic) :
     forwards (inScope [] sc) i g = forwards sc i g := by

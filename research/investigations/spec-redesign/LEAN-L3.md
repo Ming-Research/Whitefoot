@@ -1380,6 +1380,40 @@ types of parameters, results and every value a statement evaluates, the
 types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
 then holds of an unbound result too.
 
+### Calls and types at an instance (#1271)
+
+[Run 49775462747](https://github.com/Ming-Research/Whitefoot/actions/runs/49775462747)
+checked `proof/Fixtures/Views.lean` at `5848aec8f`. The module premises
+passed, including the source format, binding, report selection and
+verdict. The following comparisons failed in the Lean build.
+
+- Changing just the supplied result of `imin(1_u8, 2_u8)` to the declared
+  type `Hidden` puts it in the entry's value types with no request for it.
+  The guard sought a direct request. The proof of `missingSource` in that
+  revision rules out every `Needed` witness, including field descent and
+  other reachable instances, and refutes the version of `ViewSources`
+  requiring only `ModulesPass`. The proof uses only the three standard
+  axioms. The fixture keeps the stronger result that no encoder gives
+  this input a view. The shared input condition belongs to #1272.
+  When `main` supplies `Hidden` to `slots_new::<Hidden, 4>()`, there is a
+  request at that site for the nominal inside the result.
+- The written calls `g::<6>()` in `main` and `g::<n + 1>()` in `f::<5>`
+  select the same key under CONST-1 and FN-2. Only the literal call
+  recorded it. The same comparison failed for the callback inside
+  `outer::<fn inner::<fn g::<n + 1>>>()` and the type of the unbound
+  `slots_new::<Hidden, n + 1>()` result. `CArg.subst` evaluates a pair
+  of literals. The former `Modules.substTy` only replaced parameters.
+  The prefix substitution now reads the original tokens from right to
+  left and uses `CArg.foldOp` on substituted operands.
+- TYPE-6 condition 1 rejects a source declaration named `imin`. A
+  prelude callable is outside that inventory. Adding `swap` to the
+  operation names lost its call even though lookup selected the
+  exchange. Giving the exchange and a source function `g` a prelude
+  operation kind lost both calls. These are tests of the metadata
+  allowed by the model. The record projection now uses the same
+  scoped resolution as typing and consults the kind only for a
+  prelude call other than the exchange.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries

@@ -1,5 +1,6 @@
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Step
+import Whitefoot.Types
 
 /-!
 # Module verdicts, composition and the no-heap requirement (part L13)
@@ -234,11 +235,26 @@ instance : DecidableEq Inst := fun a b =>
       let pair := ShareCommon.shareCommon' (a, b)
       Inst.decEq pair.1 pair.2
 
-/-- A type with the instance's type actuals put for its type parameters. -/
+/-- The binary heads of CONST-1 in the prefix representation. -/
+def constOperator (h : String) : Option String :=
+  ["+", "-", "*", "/", "%"].find? fun op => "const " ++ op == h
+
+def foldOperands (op : String) : TyRef → Option TyRef
+  | .const a :: .const b :: rest => (CArg.foldOp op a b).map fun n => .const n :: rest
+  | _ => none
+
+/-- Read one original token with its operands already substituted. A
+failed operation retains its head and both operands for the const check. -/
+def substTok (actuals : List TyRef) (tok : TyTok) (rest : TyRef) : TyRef :=
+  match tok with
+  | .param k => actuals[k]?.getD [.param k] ++ rest
+  | .head h 2 => ((constOperator h).bind fun op => foldOperands op rest).getD (tok :: rest)
+  | _ => tok :: rest
+
+/-- Substitute type and const actuals and evaluate symbolic capacities.
+Only the original stream is traversed, so inserted actuals are final. -/
 def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
-  t.flatMap fun
-    | .param k => actuals[k]?.getD [.param k]
-    | tok => [tok]
+  t.foldr (substTok actuals) []
 
 /-- The definition of a function: the declaration that writes its body, in
 its module's implementation records or a source bundle's. A pending

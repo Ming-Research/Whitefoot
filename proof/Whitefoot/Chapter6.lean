@@ -643,6 +643,11 @@ def fnArgsOf (nt : Nat) : List XArg → StateM (List (EntryId × FnArg)) (List F
     return arg :: (← fnArgsOf nt xs)
   | _ :: xs => fnArgsOf nt xs
 
+/-- A resolved source or prelude call with all the arguments it supplies. -/
+def functionView (sc : NameScope) (nt i : Nat) (c : CallW) : Option Callee := do
+  let xs ← (resolveFns sc (some i) c.site c.targs).run' []
+  return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
+
 -- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
@@ -650,29 +655,25 @@ function arguments, each resolved where the call writes it (`resolveFns`)
 with its own at every depth; a function parameter by position; or a
 construction record or other operation with its declared result type. -/
 def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
-  let fns := fnBinders sc
-  let name := (c.callee.comps.getLast?).getD ""
-  if c.callee.single?.isSome && fns.contains name then (fns.findIdx? (· == name)).map Callee.formal
-  else if c.member.isSome then
-    -- a qualified member call: the function parameter of its member of the
-    -- introduction it selects
-    match lookup sc { path := c.callee, domain := .nominal, admits := [.interface], role := "construction type name",
-                      point := some i, site := c.site } with
-    | .ok (.target (.decl r iface) _) =>
-      match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == c.member.getD "") with
-      | .ok (gi, _), some (j, mem) => (fns.findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
-      | _, _ => none
-    | _ => none
-  else if isTypeSpelling name then none
-  else if c.callee.single?.isSome && sc.l3.opNames.contains name then some (.op .other [])
-  else if let (some n, some k) := (c.callee.single?, c.callee.single?.bind sc.l3.opKind) then
-    let declared := match sc.l3.prelSig n with
-      | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
-      | none => []
-    some (.op k declared)
-  else do
-    let xs ← (resolveFns sc (some i) c.site c.targs).run' []
-    return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
+  match (Id.run ((resolveCalleeIn sc (some i) c).run {})).1 with
+  | some (.formal g) => ((fnBinders sc).findIdx? (· == g.name)).map Callee.formal
+  | some (.member r iface name) =>
+    match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == name) with
+    | .ok (gi, _), some (j, mem) =>
+      ((fnBinders sc).findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
+    | _, _ => none
+  | some (.source ..) => functionView sc nt i c
+  | some (.prelude n) =>
+    if sc.l3.exchange n then functionView sc nt i c
+    else match sc.l3.opKind n with
+      | none => functionView sc nt i c
+      | some k =>
+        let declared := match sc.l3.prelSig n with
+          | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
+          | none => []
+        some (.op k declared)
+  | some (.op _) => some (.op .other [])
+  | _ => none
 
 mutual
 /-- A type and every type argument in it, at any depth. -/

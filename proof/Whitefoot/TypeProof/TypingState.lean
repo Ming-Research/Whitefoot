@@ -129,7 +129,7 @@ private theorem growsExpect {site m n} : Grows (expect site m n) := by
 
 set_option maxHeartbeats 800000 in
 private theorem growsResolve {cx pt c} : Grows (resolveCallee cx pt c) := by
-  unfold resolveCallee
+  unfold resolveCallee resolveCalleeIn
   repeat' grow_step
 
 private theorem growsExpanded {cx pt site ts} : Grows (expandedArgs cx pt site ts) := by

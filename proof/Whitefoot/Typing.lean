@@ -480,13 +480,13 @@ to an enum, whose variant it constructs, or to an interface, whose member it
 calls; any other in the lexical domain's callables to a function, a
 function parameter or an operation family. A failed callee lookup is
 OP-7's; a failed construction type name TYPE-6's. -/
-def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) := do
+def resolveCalleeIn (sc : NameScope) (pt : Point) (c : CallW) : TM (Option CalleeIs) := do
   let name := (c.callee.comps.getLast?).getD ""
   match c.member with
   | some v =>
     let use : NameUse := { path := c.callee, domain := .nominal, admits := [.nominalType, .interface],
                            role := "construction type name", point := pt, site := c.site }
-    match lookup cx.sc use with
+    match lookup sc use with
     | .ok (.target (.decl r d) _) =>
       if d.kind == .interface then pure (some (.member r d v))
       else pure (some (.construct (DeclId.ofRef r) (some v)))
@@ -501,7 +501,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
     if isTypeSpelling name then
       let use : NameUse := { path := c.callee, domain := .constructor, admits := [.structCtor, .enumVariant],
                              role := "construction type name", point := pt, site := c.site }
-      match lookup cx.sc use with
+      match lookup sc use with
       | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
       | .ok (.target (.prelude n _) .enumVariant) =>
         match Prelude.variantOwner n with
@@ -517,24 +517,28 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
     else
       let use : NameUse := { path := c.callee, domain := .lexical, admits := [.function, .fnParam],
                              role := "callee name", rule := "OP-7", point := pt, site := c.site }
-      match lookup cx.sc use with
+      match lookup sc use with
       | .ok (.local l) =>
-        match cx.sc.d.header.generics.find? (·.name == l.name) with
+        match sc.d.header.generics.find? (·.name == l.name) with
         | some g => pure (some (.formal g))
         | none => pure none
       | .ok (.target (.decl r d) _) =>
-        match declSource cx.sc.p r d with
+        match declSource sc.p r d with
         | some (m, f) => pure (some (.source m f d))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.prelude n))
       | .ok _ => pure none
       | .error miss =>
-        if c.callee.single?.isSome && cx.sc.l3.opNames.contains name then pure (some (.op name))
+        if c.callee.single?.isSome && sc.l3.opNames.contains name then pure (some (.op name))
         else
           match missRejection use miss with
           | some r => emit .resolution { r with payload := ["no family"] ++ r.payload }
           | none => pure ()
           pure none
+
+/-- Resolution reads the declaration scope alone, before operand typing. -/
+def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
+  resolveCalleeIn cx.sc pt c
 
 /-- A callee's signature read at the call: its parameters' and results'
 modes and types with the written type and const arguments put for its

@@ -877,12 +877,12 @@ private theorem constructor_result {cx : TCtx} {c : CallW}
     | error miss =>
       have ne : miss ≠ .qualified := by intro h; subst miss; exact memberOK get
       unfold memberUse at get
-      simp only [resolveCallee, hm, get]
+      simp only [resolveCallee, resolveCalleeIn, hm, get]
       cases miss <;> first | contradiction | exact .inr ⟨rfl, List.cons_ne_nil _ _⟩
     | ok x =>
       have valid := construction_lookup (u := memberUse c) locals head (.inl rfl) (.inl rfl) get
       unfold memberUse at get
-      simp only [resolveCallee, hm, get]
+      simp only [resolveCallee, resolveCalleeIn, hm, get]
       cases x with
       | «local» => exact False.elim valid
       | target t cls =>
@@ -900,12 +900,12 @@ private theorem constructor_result {cx : TCtx} {c : CallW}
     | error miss =>
       have ne : miss ≠ .qualified := by intro h; subst miss; exact bareOK get
       unfold bareUse at get
-      simp only [resolveCallee, hm, spelling, ↓reduceIte, get]
+      simp only [resolveCallee, resolveCalleeIn, hm, spelling, ↓reduceIte, get]
       cases miss <;> first | contradiction | exact .inr ⟨rfl, List.cons_ne_nil _ _⟩
     | ok x =>
       have valid := construction_lookup (u := bareUse c) locals head (.inr rfl) (.inr rfl) get
       unfold bareUse at get
-      simp only [resolveCallee, hm, spelling, ↓reduceIte, get]
+      simp only [resolveCallee, resolveCalleeIn, hm, spelling, ↓reduceIte, get]
       cases x with
       | «local» => exact False.elim valid
       | target t cls =>

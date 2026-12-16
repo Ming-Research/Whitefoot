@@ -9,10 +9,160 @@ application from the supplying argument before forming its demand.
 -/
 
 namespace Kernel.L3.ViewProof
-open Modules (Params Program DeclRef Site)
+open Modules (Params Program DeclRef Site TyRef substTok substTy constOperator foldOperands)
 
 variable {pr : Params} {l3 : L3Params} {p : Program} {r : DeclRef} {i : Instance}
   {s : Site} {a b : Argument} {t x : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg}
+
+/-! ## Prefix substitution
+
+The accumulator can be any suffix. In particular, the next token after
+an operand may already be a literal belonging to a different argument.
+-/
+
+private theorem operator_head (o : String) (args : List TyRef) (rest : TyRef) :
+    substTok args (.head ("const " ++ o) 2) rest =
+      (foldOperands o rest).getD (.head ("const " ++ o) 2 :: rest) := by
+  cases h : constOperator ("const " ++ o) with
+  | some op =>
+    have same : op = o := (String.append_right_inj "const ").mp
+      (eq_of_beq (List.find?_some (show ["+", "-", "*", "/", "%"].find?
+        (fun x => "const " ++ x == "const " ++ o) = some op from h)))
+    subst op
+    simp [substTok, h]
+  | none =>
+    have absent : o ∉ ["+", "-", "*", "/", "%"] := by
+      intro mem
+      unfold constOperator at h
+      have miss := List.find?_eq_none.mp h o mem
+      simp at miss
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at absent
+    obtain ⟨h₁, h₂, h₃, h₄, h₅⟩ := absent
+    have invalid (x y : Nat) : CArg.evalOp o x y = none := by
+      unfold CArg.evalOp
+      split <;> first | rfl | contradiction
+    have unchanged : foldOperands o rest = none := by
+      unfold foldOperands
+      split
+      · simp [CArg.foldOp, invalid]
+      · rfl
+    simp [substTok, h, unchanged]
+
+private def refs (σ : List Ty) (ρ : List CArg) : List TyRef :=
+  σ.map (Ty.toTyRef 0) ++ ρ.map (CArg.toTyRef 0)
+
+variable {σ : List Ty} {ρ : List CArg} {inv : Inventory}
+
+theorem const_prefix (σ : List Ty) {c : CArg} (scope : ConstScoped ρ.length c) (tail : TyRef) :
+    (c.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
+      (c.subst ρ).toTyRef 0 ++ tail := by
+  induction c generalizing tail with
+  | lit | named => rfl
+  | param k =>
+    change k < ρ.length at scope
+    simp only [CArg.toTyRef, List.foldr_cons, List.foldr_nil, substTok, refs, CArg.subst]
+    rw [List.getElem?_append_right (by simp)]
+    simp [List.getD_eq_getElem?_getD, scope]
+  | op o a b ha hb =>
+    rw [ConstScoped] at scope
+    simp only [CArg.toTyRef, List.foldr_append, List.foldr_cons, ha scope.1, hb scope.2,
+      operator_head]
+    rw [CArg.subst]
+    cases a.subst ρ <;> cases b.subst ρ <;>
+      simp only [CArg.toTyRef, List.cons_append, List.nil_append, List.append_assoc,
+        foldOperands, Option.getD_none]
+    all_goals
+      split <;> simp_all only [Option.map_some, Option.map_none, Option.getD_some,
+        Option.getD_none, CArg.toTyRef, List.cons_append, List.nil_append]
+
+private theorem consts_prefix (σ : List Ty) (scope : ∀ c ∈ cs, ConstScoped ρ.length c)
+    (tail : TyRef) :
+    (cs.flatMap (CArg.toTyRef σ.length)).foldr (substTok (refs σ ρ)) tail =
+      (cs.map (CArg.subst ρ)).flatMap (CArg.toTyRef 0) ++ tail := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [List.flatMap_cons, List.foldr_append, const_prefix σ (scope c List.mem_cons_self),
+      ih (fun x hx => scope x (List.mem_cons_of_mem _ hx)), List.map_cons,
+      List.flatMap_cons, List.append_assoc]
+
+-- The nominal head can also have arity two and two literal children.
+-- The table and the module separator rule out each arithmetic spelling.
+private theorem nominal_operator {d : Decl} (program : ProgramInventory inv)
+    (found : inv.find? id = some d) : constOperator id.text = none := by
+  have mem := find_mem found
+  obtain ⟨own, eq⟩ := program
+  rw [eq] at mem
+  rcases List.mem_append.mp mem with fixed | localDecl
+  · have table : (Prelude.decls ++ Host.decls).all
+        (fun x => (constOperator x.1.text).isNone) = true := by decide +kernel
+    exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp table (id, d) fixed)
+  · obtain ⟨⟨m, n, decl⟩, _, same⟩ := List.mem_map.mp localDecl
+    have key : DeclId.program m n = id := congrArg Prod.fst same
+    subst id
+    have colon : ':' ∈ (DeclId.program m n).text.toList := by
+      simp [DeclId.text, Modules.DeclRef.text, String.toList_append,
+        show ':' ∈ (toString ":").toList by decide]
+    apply List.find?_eq_none.mpr
+    intro op hx
+    have plain : ["+", "-", "*", "/", "%"].all
+        (fun s => !("const " ++ s).toList.contains ':') = true := by decide
+    have noColon : ':' ∉ ("const " ++ op).toList := by
+      simpa using List.all_eq_true.mp plain op hx
+    have ne : "const " ++ op ≠ (DeclId.program m n).text := fun e => noColon (e.symm ▸ colon)
+    simp [ne]
+
+private theorem keep_head {h : String} (miss : constOperator h = none) (n : Nat)
+    (args : List TyRef) (rest : TyRef) :
+    substTok args (.head h n) rest = .head h n :: rest := by
+  match n with
+  | 0 | 1 | _ + 3 => rfl
+  | 2 => simp [substTok, miss]
+
+private theorem types_prefix (ts : List Ty)
+    (each : ∀ u ∈ ts, ∀ tail : TyRef,
+      (u.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
+        (u.subst σ ρ).toTyRef 0 ++ tail) (tail : TyRef) :
+    (Ty.toTyRefList σ.length ts).foldr (substTok (refs σ ρ)) tail =
+      Ty.toTyRefList 0 (Ty.substList σ ρ ts) ++ tail := by
+  induction ts with
+  | nil => rfl
+  | cons u us ih =>
+    rw [Ty.toTyRefList, List.foldr_append, each u List.mem_cons_self,
+      ih (fun v hv => each v (List.mem_cons_of_mem _ hv)),
+      Ty.substList, Ty.toTyRefList, List.append_assoc]
+
+theorem type_prefix (program : ProgramInventory inv) (ok : Applied inv t)
+    (scope : Scoped σ.length ρ.length t) (tail : TyRef) :
+    (t.toTyRef σ.length).foldr (substTok (refs σ ρ)) tail =
+      (t.subst σ ρ).toTyRef 0 ++ tail := by
+  induction t using tyInduction generalizing tail with
+  | int | float | unit => rfl
+  | param k =>
+    have hk := scope.1 k (by simp [Ty.paramsIn])
+    simp only [Ty.toTyRef, List.foldr_cons, List.foldr_nil, substTok, refs, Ty.subst]
+    rw [List.getElem?_append_left (by simpa using hk)]
+    simp [List.getD_eq_getElem?_getD, hk]
+  | run b u ih =>
+    simp only [Ty.toTyRef, Ty.subst, List.foldr_cons, List.cons_append,
+      ih (applied_run.mp ok) (scoped_run.mp scope)]
+    rfl
+  | named d us ds ih =>
+    obtain ⟨⟨_, found, _⟩, apps⟩ := applied_named.mp ok
+    obtain ⟨scopes, consts⟩ := scoped_named.mp scope
+    have children := types_prefix us (fun u hu => ih u hu (apps u hu) (scopes u hu))
+    have len : (Ty.substList σ ρ us).length = us.length := by simp [substList_eq_map]
+    simp only [Ty.toTyRef, Ty.subst, List.foldr_append, List.foldr_cons, children,
+      consts_prefix σ consts, keep_head (nominal_operator program found), len, List.length_map,
+      List.cons_append, List.append_assoc]
+
+theorem subst_type (program : ProgramInventory inv) (ok : Applied inv t)
+    (scope : Scoped (typeParts i.args).length (constants i.args).length t) :
+    substTy (encoding.pack i).tys (t.toTyRef (typeParts i.args).length) =
+      (AtInstance i t).toTyRef 0 := by
+  exact (type_prefix program ok scope []).trans (List.append_nil _)
+
+/-! ## Provenance of nominal applications -/
 
 private theorem named_part (h : typePart a = some (.named id ts cs)) :
     ∃ xs, a = .nominal id xs ∧ typeParts xs = ts ∧ constants xs = cs := by

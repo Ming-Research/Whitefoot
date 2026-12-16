@@ -187,17 +187,11 @@ private theorem noView (enc : Encoding) : ¬ ViewOf enc fixtureParams altered sc
   obtain ⟨_, key, _⟩ := roots hidden scalarRoot hidden List.mem_cons_self
   exact noKey key
 
-private theorem missingSource : ¬ ViewSources := by
-  obtain ⟨sel, passed⟩ := scalarPass
-  rintro ⟨enc, _, view⟩
-  exact noView enc (view fixtureParams altered sel scalar bound passed)
-
-#print axioms missingSource
-
--- With no calls to instances or field parents, a request for Hidden
--- would have to be a direct request at main.
-#guard (Discovery.direct FullArguments.read fixtureParams altered scalar (root entry)).any
-  (fun d => typePart d.term == some hidden)
+-- No encoder can supply a missing request. Module acceptance alone
+-- therefore cannot guarantee a view for an arbitrary result supplier.
+example : (∃ sel, ModulesPass fixtureParams altered sel scalar bound) ∧
+    ∀ enc, ¬ ViewOf enc fixtureParams altered scalar :=
+  ⟨scalarPass, noView⟩
 
 /-! ## Calls of one instance, and a result at the same capacity
 
