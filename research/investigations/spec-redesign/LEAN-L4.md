@@ -2572,8 +2572,17 @@ in `SuffixCounterexamples` still replayed on segmented storage.
 capacity, rejected the direct segment at the join and failed to
 distinguish valid segment indices from invalid extents. Reversed
 slices still formed. The run checker reported no unsupported answers
-even on the shared window. Each guard checks a finite input. The
-general implications in `OwnProofs/Interface.lean` remain open.
+even on the shared window.
+
+The [proof job on `5f7c9ca3d`](https://github.com/Ming-Research/Whitefoot/actions/runs/49707785511/job/153120591705)
+passed with the shared conditions. Both `joinedSegment` inputs have
+one location meeting both tests at node 7. The short ring fails at
+the first selection after installation, while a hole in another slot
+leaves the selection usable. In `emptyAtTake` the unsupported answer
+fails at both running nodes. Removing it ends the holder. With distinct
+windows and the compared entries, the holder keeps its bound. These
+guards check finite inputs. The general statements for 5c4b through
+5c4e in `OwnProofs/Interface.lean` remain open.
 
 **One step.** The segment offset cell of [TYPE-12] requires `i < len`.
 This is the same `.ltLen` question that `boundedIn` asks for an element
@@ -2675,10 +2684,10 @@ event. Only structural writes need the proper-prefix test.
 
 **Depth.** `rootSel` in `Places.lean` starts a binding, constant or state
 at one place. A reference parameter can start at one place or at captured
-elements. Compare the possible machine depths from the same starting kind
-on each side, alongside the logical levels. In particular an index into
-captured elements adds no depth. Keep the range base when the elements are
-empty. Merely substituting `suffixMayReach` in the proper-prefix test
+elements. `pathDepthMayReach` compares the possible machine depths from
+the same starting kind on both sides, alongside the logical levels.
+An index into captured elements adds no depth. The base is retained
+even for an empty range. Substituting `suffixMayReach` in the proper-prefix test
 would flag even two identical paths containing a referent step.
 `ContentWriteKeepsValidity` covers every syntactic extension on one root.
 `mayProperPrefix` preserves that case and uses machine depths for
