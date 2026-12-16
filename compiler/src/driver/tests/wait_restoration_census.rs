@@ -6,7 +6,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use crate::driver::draft_rules::record_wait_restoration_entry;
-use crate::semantic::kernel::state::recording::Recording;
+use crate::semantic::kernel::state::recording::{Recording, StateRecord};
 use crate::semantic::kernel::wait_restoration::{Assessment, RestorationAnnotation, assess, assess_annotated};
 use crate::{CompilationFailure, CompilerLimits, ModuleEntry, RuleSet, SourceInput, check_module_entry_under,
     check_under, discover_module_sources, form_module_program_graph};
@@ -250,6 +250,34 @@ fn the_wait_census_checks_a_signature_on_the_original_timer_writer() {
     assert_eq!(Verdict::of(false, &annotated), Verdict::Accepted, "{:?} {:?}", annotated.rejected, annotated.undetermined);
 }
 
+#[test]
+fn a_missing_forwarder_form_makes_both_census_trials_undetermined() {
+    let failure = crate::semantic::SemanticCompilerFailure::AnalysisFormBuild { function: 27 };
+    let error = crate::semantic::kernel::state::StateFailure(format!("{failure:?}"));
+    let failure = StateRecord {
+        function: "forward".to_owned(), outcome: Err(error.clone()), derivation: Err(error), sources: Vec::new(),
+    };
+    let mut baseline = Assessment::default();
+    let mut annotated = Assessment::default();
+    add_form_failures([failure], &mut baseline, Some(&mut annotated));
+    assert_eq!(Verdict::of(false, &baseline), Verdict::Undetermined);
+    assert_eq!(Verdict::of(false, &annotated), Verdict::Undetermined);
+    assert_eq!(baseline.undetermined, annotated.undetermined);
+}
+
+fn add_form_failures(failures: impl IntoIterator<Item = StateRecord>, baseline: &mut Assessment, annotated: Option<&mut Assessment>) {
+    for failure in failures {
+        if let Err(error) = failure.outcome {
+            baseline.undetermined.insert(format!("{}: {}", failure.function, error.0));
+        }
+    }
+    if let Some(annotated) = annotated {
+        annotated.undetermined.extend(baseline.undetermined.iter().filter(|finding| {
+            finding.starts_with("recording stopped:") || finding.contains("analysis form")
+        }).cloned());
+    }
+}
+
 fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet, bool) -> Result<(), CompilationFailure>) -> Report {
     if input.corpus == "firn" { println!("WAIT CENSUS firn active front end"); }
     let active = check(RuleSet::Active, false).err().map(|error| error.to_string());
@@ -274,20 +302,13 @@ fn compare_inputs(input: &Input, could_have_guards: bool, check: impl Fn(RuleSet
         }
         assessment = assess(&forms, summaries);
         if let Err(error) = recorded { assessment.undetermined.insert(format!("recording stopped: {error}")); }
-        for failure in failures {
-            if let Err(error) = failure.outcome { assessment.undetermined.insert(format!("{}: {}", failure.function, error.0)); }
-        }
         if !captured && draft.is_none() {
             assessment.undetermined.insert("guard candidate reached no analysis form".to_owned());
         }
         if rules == RuleSet::Active {
             assessment.undetermined.insert("draft front end stopped; condition and rejection rows describe the active-source observation".to_owned());
         }
-        if let Some(annotated) = &mut annotated {
-            annotated.undetermined.extend(assessment.undetermined.iter().filter(|finding| {
-                finding.starts_with("recording stopped:") || finding.contains("analysis form")
-            }).cloned());
-        }
+        add_form_failures(failures, &mut assessment, annotated.as_mut());
     } else if let Some(annotated) = &mut annotated {
         annotated.undetermined.insert("the annotated input has no guard candidate".to_owned());
     }

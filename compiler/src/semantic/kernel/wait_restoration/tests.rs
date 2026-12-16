@@ -159,6 +159,29 @@ fn an_unfired_cancellation_source_is_reported_at_creation() {
 }
 
 #[test]
+fn a_programs_cancel_state_has_its_own_type_identity() {
+    let source = r#"struct CancelState {
+  ready: Bool;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  std::time::close_cancel_source(source: move source);
+  let initial = CancelState(ready: True());
+  let cell = shared_new::<CancelState>(value: initial);
+  atomic state = &cell when state^.ready {
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let forms = forms(source, &[]);
+    let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+    assert_eq!(assessment.annotations.len(), 1);
+    assert!(assessment.rejected.is_empty() && assessment.undetermined.is_empty(),
+        "{:?} {:?}", assessment.rejected, assessment.undetermined);
+}
+
+#[test]
 fn a_boolean_guard_with_no_prototype_predicate_is_undetermined() {
     let source = "fn wait(cell: Shared<Bool>) -> result: unit pure waits {\n  atomic value = &cell when bnot(value^) {\n  }\n  return unit;\n}\n";
     let forms = forms(source, &["wait"]);
