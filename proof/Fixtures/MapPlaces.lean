@@ -190,6 +190,69 @@ private def aliasMatches (v : Held) : Bool :=
 -- A selection is indexed in the order of the captured keys. Neither an
 -- empty view nor one with adjacent offsets becomes ordinary run storage.
 private def viewTy := Ty.prelude "Entries" [Ty.u8]
+
+-- The map and both equal sets exist before any reference is formed.
+-- Resolve the selector through an alias in the same node. The node must
+-- account for the set read and the recorded binding, in that order.
+private def localMap := Place.binding act "table"
+private def selectionBody : Body Ty :=
+  { params := [("table", mapOf Ty.u8, .own), ("keys", keySetTy, .own), ("other", keySetTy, .own)]
+    locals := [("alias", keySetTy, .ref), ("picked", viewTy, .ref), ("one", item, .ref)] }
+private def selectionCtx : Ctx Ty := { ctx with body := selectionBody }
+private def tablePath : RPlace Ty := wholeOf "table"
+private def selector : RPlace Ty := ⟨.binding "alias", [.deref]⟩
+private def selectionEvents : List (Ev Ty) :=
+  [.formRef "alias" (wholeOf "keys"), .read selector, .formRef "picked" tablePath]
+
+private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool) : Bool := Id.run do
+  let alias := Place.binding act "alias"
+  let dest := Place.binding act "picked"
+  let s : Store :=
+    { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
+        (first.root, .owned keys.owned), (second.root, .owned keys.owned)] }
+  let row : Row Unit := .write alias (.ref first) (.read alias fun h =>
+    .mapEntries (.ref localMap) h fun v =>
+      match v with
+      | .range b es _ =>
+        .write dest (.range b (if reverse then es.reverse else es) [recorded]) (.finish (.goto ()))
+      | _ => .outside "expected a selection")
+  let .ok after es _ := execRow {} row s [] | return false
+  let input := entryState selectionBody
+  let val : Valuation := fun _ => 0
+  let before := fun i => some (if i == 0 then s else s.setRoot alias.root (some (.ref first)))
+  let caps := nodeCaptures selectionCtx val act before input selectionEvents
+  let accesses := nodeAccesses selectionCtx input selectionEvents
+  return accessesMatch tc val s before act [] (RowEvent.accesses es) accesses &&
+    accessesHeld selectionCtx val s before act es accesses &&
+    refBindsMatch selectionCtx val s after act input selectionEvents es caps &&
+    boundRefsHeld tc val s act after caps
+
+private def two : Prelude.KeySet := { keys := [[], [0,255]] }
+#guard selectionMatches two first false
+#guard selectionMatches {} first false
+#guard !selectionMatches two second false
+#guard !selectionMatches {} second false
+#guard !selectionMatches two first true
+
+private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
+  let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
+  let p : RPlace Ty := ⟨.binding "picked", [.deref, .index viewTy 1]⟩
+  let (a, []) := evStep selectionCtx s (.formRef "one" p) | return false
+  let changed := (callStep selectionCtx a [.ref written] [written] none).1
+  let useRef := fun r => accessRejection selectionCtx changed ⟨.binding r, [.deref]⟩
+  return ["picked", "one"].all fun r => (useRef r).map (·.rule) == some "REF-2"
+
+#guard invalidAfter selector
+#guard invalidAfter (wholeOf "keys")
+#guard !invalidAfter (wholeOf "other")
+
+-- A captured byte key has a place even when capacity and support are zero.
+#guard match resolveFormation selectionCtx (fun _ => Sparse.index [97])
+    { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] } act []
+    (tablePath.extend [.index (mapOf Ty.u8) 0]) with
+  | some (.one q) => q == localMap.entry [97]
+  | _ => false
+
 private def selected : Held := .range base [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
