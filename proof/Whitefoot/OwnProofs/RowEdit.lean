@@ -422,7 +422,12 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           cases h : st.get? q with
           | none => simp [partAt, h]
           | some v => cases v <;> simp [partAt, h]
-        rw [fold, fold, partAt_put (tc := tc) put hn]
+        change (match u.get? q with
+          | some (.owned v) => (partTy tc t v i).bind fun a => route tc u (q.below [i]) a rest
+          | _ => none) = (match s.get? q with
+          | some (.owned v) => (partTy tc t v i).bind fun a => route tc s (q.below [i]) a rest
+          | _ => none)
+        rw [fold u, fold s, partAt_put (tc := tc) put hn]
         congr 1
         funext a
         apply route_put put safe
@@ -528,7 +533,7 @@ private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
       simp only [hb, Place.below, List.length_append, List.length_singleton] at lt
       omega
     have subpath : q.path <+: b.path := by
-      rcases ov_prefix_total q.path b.path (b.path ++ [Layout.len]) ⟨tail, paths⟩ ⟨_, rfl⟩ with
+      rcases ov_prefix_total q.path b.path (b.path ++ [Layout.len]) ⟨tail, paths.symm⟩ ⟨_, rfl⟩ with
         h | ⟨extra, he⟩
       · exact h
       · have len := congrArg List.length he
@@ -540,13 +545,16 @@ private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
     have ne : l ≠ [] := by
       rintro rfl
       have sameBase : b = q := by simpa [Place.below] using hl
-      exact avoid step (sameBase ▸ here)
+      apply avoid step
+      rw [sameBase]
+      exact here
     obtain ⟨bt, _, _⟩ := storage_facts bv
     obtain ⟨j, rest, ep⟩ := typed_tail (by rw [← hl]; exact bt) ne
     refine ⟨j, rest ++ [Layout.len], ?_⟩
     have epath : b.path = q.path ++ l := congrArg Place.path hl
-    rw [epath, ep, List.append_assoc] at paths
-    exact (List.append_cancel_left paths).symm
+    have splitPath : q.path ++ (Layout.slots :: j :: (rest ++ [Layout.len])) = q.path ++ tail := by
+      simpa [epath, ep, List.append_assoc] using paths
+    exact (List.append_cancel_left splitPath).symm
 
 private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty}
@@ -849,14 +857,14 @@ private theorem protected_ancestor {a : Access} {w : RowSelection Ty}
       exact .inl (by simp [eq'])
     | range b es =>
       have hm : b ∈ w.held.base := by simp [eq, Held.base]
-      exact .inr ⟨b, hm, hb b hm⟩
+      exact .inr ⟨b, by simp [Held.base], hb b hm⟩
   have covers : (∃ p ∈ w.targets, q.covers p = true) ∨ ∃ b ∈ w.held.base, q.covers b = true := by
     rcases existsPlace with ne | hr
     · cases eq : w.targets with
       | nil => exact (ne eq).elim
       | cons p ps =>
         have hp : p ∈ w.targets := by simp [eq]
-        exact .inl ⟨p, hp, (ht p hp).1⟩
+        exact .inl ⟨p, by simp, (ht p hp).1⟩
     · exact .inr hr
   refine ⟨covers, fun wr => ?_⟩
   obtain ⟨pt, pb⟩ := kept_positions keep wr
@@ -908,7 +916,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
     have bt : storageAt tc s rt q = some t := by
       simpa [RowEdit.slotBase, ht, beq_iff_eq] using typed_at_step typed hn hq
     obtain ⟨_, ok⟩ := checks n step (.one q) hn hq
-    exact ⟨safe, covers, observe_slot law bt (included q step use) classified safe effect ok⟩
+    exact ⟨safe, covers, observe_slot law bt (included q step ⟨slot, n, hn, hq⟩) classified safe effect ok⟩
   exact ⟨fun q step h => (one q step h).1, root, fun q step h => (one q step h).2⟩
 
 private theorem observed_step {a : Access} {act : ActId} {w : RowSelection Ty}
@@ -964,7 +972,8 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
     cases z with
     | one q =>
       have hq := safe q step ⟨ov_isSlot_of_baseTy hty, n, hn, hz⟩ wr
-      simp only [RowEdit.slotBase, hty, storageAt_put (tc := tc) (rt := rt) put (by simp [hq])]
+      have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
+      simp only [RowEdit.slotBase, hty, same]
     | elems q es =>
       have hs := sibs_at_prefix (tc := tc) (val := val) wf startSibs (ss := ss.take n)
       rw [hz] at hs
@@ -974,7 +983,8 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
       rw [hz] at hp
       obtain ⟨ht, hb⟩ := encloses_slots hp hs
       have hq := (protected_ancestor keep ht hb hold).2 wr
-      simp only [RowEdit.slotBase, hty, storageAt_put (tc := tc) (rt := rt) put (by simp [hq])]
+      have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
+      simp only [RowEdit.slotBase, hty, same]
 
 private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
@@ -1086,11 +1096,19 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
   | ref p =>
     have eq : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using targets
     have tx := addressTy_put (tc := tc) (rt := rt) put (ht p (by simp [eq]))
-    simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, tx] using qualified
+    cases hd : b.decl? h.name with
+    | none => simp [x, Held.qualified, hd] at qualified
+    | some decl =>
+      obtain ⟨t, mode⟩ := decl
+      cases mode <;> simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] using qualified
   | range p es =>
     have hp := hb p (by simp [x, Held.base])
-    have tx := storageAt_put (tc := tc) (rt := rt) put (by simp [hp])
-    simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, tx] using qualified
+    have tx := storageAt_put (tc := tc) (rt := rt) (q := p) put (by simp [hp])
+    cases hd : b.decl? h.name with
+    | none => simp [x, Held.qualified, hd] at qualified
+    | some decl =>
+      obtain ⟨t, mode⟩ := decl
+      cases mode <;> simpa [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] using qualified
 
 private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : RowSelection Ty}
     (bindings : RowEdit.bindingsKept act h.name w.loc.root a) (hd : .deref ∉ w.loc.known.steps)
@@ -1108,7 +1126,8 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
   by_cases hr : a.kind = .read
   · simp [wordsKept, hr]
   have noHold := offRoot _ hold (Place.binding act h.name) rfl
-  simp only [wordsKept, hr, beq_iff_eq, Bool.false_or, noHold, Bool.not_eq_true']
+  have notRead : (a.kind == .read) = false := by cases h : a.kind <;> simp_all
+  simp only [wordsKept, notRead, Bool.false_or, noHold, Bool.not_eq_true']
   apply Bool.eq_false_iff.mpr
   intro bad
   obtain ⟨p, hp, cover⟩ := List.any_eq_true.mp bad
@@ -1178,7 +1197,11 @@ private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
     simpa only [eq, locSelects, same] using selects
   | cover p t steps =>
     simp only [eq, Loc.known] at same
-    cases hb : w.held.base <;> simpa only [eq, hb, locSelects, concretizesB, same] using selects
+    have covers : concretizesB tc val u act (.cover p t steps) =
+        concretizesB tc val s act (.cover p t steps) := by
+      funext q
+      simp only [concretizesB, same]
+    cases hb : w.held.base <;> simpa only [eq, hb, locSelects, covers, same] using selects
 
 private theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
     {a : Access} {act : ActId} {w : RowSelection Ty} {strand origin : StrandId}
@@ -1274,7 +1297,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
         have sibs : SibsO (some start) := by
           cases start with
           | one => trivial
-          | elems q es => exact (ov_range_ok well).1
+          | elems q es => exact (ov_range_ok (r := q.root) well).1
         obtain ⟨x, hx, hp, hb⟩ := held_selection hold
         have xy : x = y := Option.some.inj (hx.symm.trans (selects_iff.mp rd))
         subst x
@@ -1299,7 +1322,9 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
           hold keep effect root classified incl
         have routed : stepsFrom tc val u start ss = some y := by
           rw [← raw_eq_steps checksAfter]
-          exact (by simpa only [List.take_length] using same ss.length : _).trans raw
+          have eq : rawFrom tc val u (some start) ss = rawFrom tc val s (some start) ss := by
+            simpa only [List.take_length] using same ss.length
+          exact eq.trans raw
         refine ⟨⟨root, ?_⟩, ?_⟩
         · intro q a h
           rcases h with known | ⟨slot, p', id', ss', start', n, hloc, hmap, hn, hq⟩
