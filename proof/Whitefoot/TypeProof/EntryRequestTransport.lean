@@ -8,7 +8,7 @@ step of discovery.
 -/
 
 namespace Kernel
-open Modules (Program Params Site DeclRef CallW TyW withEntries)
+open Modules (Params Site DeclRef CallW TyW withEntries)
 open EntryChange
 namespace L3.Discovery
 
@@ -107,7 +107,7 @@ private theorem readerEq (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW
 
 /-! ## Transport of the executable lists -/
 
-variable (pr : Params) (l3 : L3Params) (p : Program)
+variable (pr : Params) (l3 : L3Params) (p : Modules.Program)
 
 private theorem through_map {α β γ : Type} (f : α → β) (g : β → List γ) (o : Option α) :
     through (o.map f) g = through o (fun a => g (f a)) := by
@@ -217,7 +217,7 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
   rw [demands, demands, List.map_flatMap]
   congr 1
   funext b
-  cases b <;> rw [records, records] <;> try rfl
+  cases b <;> simp only [records] <;> try rfl
   rw [hn, List.map_filterMap]
   congr 1
   funext x
@@ -243,13 +243,13 @@ private theorem fieldsEq (hu : (withEntries p []).unitModules = p.unitModules)
 /-! ## From a mapped list back to the original witnesses -/
 
 omit hr
-variable {pr : Params} {l3 : L3Params} {p q : Program} {i : Instance} {d : NominalDemand}
+variable {pr : Params} {l3 : L3Params} {p q : Modules.Program} {i : Instance} {d : NominalDemand}
 
 private theorem home (h : d.scope.p = p) : d.inProgram p = d := by
   rw [← h]
   rfl
 
-private theorem roundTrip (q : Program) (h : d.scope.p = p) :
+private theorem roundTrip (q : Modules.Program) (h : d.scope.p = p) :
     (d.inProgram q).inProgram p = d := home h
 
 private theorem requestedScope (h : Requested pr l3 p i d) :

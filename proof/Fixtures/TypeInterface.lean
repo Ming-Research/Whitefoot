@@ -291,7 +291,8 @@ private def importedItem : Program :=
     kind := .struct, name := "Parent", generic := true, site := cat 2 10,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "child", ty := tyN "Child" [tyN "T"], site := cat 12 22 }] }
-  let child := { parent with name := "Child", site := cat 23 31,
+  let child := { parent with
+    name := "Child", site := cat 23 31,
     fields := [{ name := "g", ty := tyN "Grandchild", site := cat 32 43 }] }
   let p := constructed [.decl parent, .decl child,
     .decl { kind := .struct, name := "Grandchild", site := cat 44 55 }]

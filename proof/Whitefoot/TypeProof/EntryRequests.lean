@@ -9,7 +9,7 @@ through its fields keeps that site.
 -/
 
 namespace Kernel
-open Modules (Program Params Site DeclRef CallW TyW withEntries)
+open Modules (Params Site DeclRef CallW TyW withEntries)
 namespace L3
 namespace Discovery
 
@@ -36,7 +36,7 @@ def atSite (s : Site) (xs : List α) := xs.map (s, ·)
 
 theorem mem_atSite {s t : Site} {xs : List α} {a : α} :
     (s, a) ∈ atSite t xs ↔ s = t ∧ a ∈ xs := by
-  simp [atSite, eq_comm]
+  simp [atSite, eq_comm, and_comm]
 
 /-- Keep all matching indices, including in headers with repeated names. -/
 def positions (xs : List α) (f : Nat → α → List β) : List β :=
@@ -138,14 +138,14 @@ theorem mem_targets {i : Nat} {c : CallW} :
     | source => simp only [mem_through, List.mem_singleton, hr.exactly]
     | prelude n =>
       by_cases h : sc.l3.exchange n = true ∨ sc.l3.opKind n = none
-      · simp only [if_pos h, h, true_and, mem_through, List.mem_singleton, hr.exactly]
+      · simp only [h, ↓reduceIte, true_and, mem_through, List.mem_singleton, hr.exactly]
       · simp [h]
     | member r iface name =>
-      cases memberApp sc r c with
-      | error => simp
+      cases he : memberApp sc r c with
+      | error => simp [he]
       | ok pair =>
         obtain ⟨gi, g⟩ := pair
-        simp only [mem_positions, Except.ok.injEq, Prod.mk.injEq]
+        simp only [he, mem_positions, Except.ok.injEq, Prod.mk.injEq]
         constructor
         · rintro ⟨j, mem, hj, ha⟩
           split at ha
@@ -154,7 +154,7 @@ theorem mem_targets {i : Nat} {c : CallW} :
             exact ⟨gi, g, ⟨rfl, rfl⟩, j, k, mem, hj, hn, hk, eq⟩
           · cases ha
         · rintro ⟨_, _, ⟨rfl, rfl⟩, j, k, mem, hj, hn, hk, eq⟩
-          exact ⟨j, mem, hj, by rw [if_pos hn]; exact mem_binders.mpr ⟨k, hk, eq⟩⟩
+          exact ⟨j, mem, hj, by rw [ite_eq_left hn]; exact mem_binders.mpr ⟨k, hk, eq⟩⟩
 
 theorem mem_calls : (s, a) ∈ calls read sc ↔ Call sc s a := by
   simp only [calls, List.mem_flatMap, existsPair, mem_atSite, mem_targets hr, Call]
@@ -202,7 +202,7 @@ theorem mem_constructions : (s, a) ∈ constructions read sc ↔
   have sites (pt : Point) (c : CallW) : (pt, c) ∈ constructionSites sc ↔
       (∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨
         (pt = none ∧ c ∈ sc.d.initializerCalls) := by
-    simp [constructionSites, existsPair, eq_comm, and_comm, and_left_comm, and_assoc]
+    simp [constructionSites, eq_comm, and_comm, and_assoc]
   simp only [constructions, List.mem_flatMap, existsPair, sites, mem_atSite, mem_constructs hr]
   constructor
   · rintro ⟨pt, c, hc, rfl, d, xs, hv, he, rfl⟩
@@ -218,14 +218,14 @@ end Uses
 
 /-! ## One step from a concrete function or a nominal -/
 
-def definition (pr : Params) (l3 : L3Params) (p : Program) (r : DeclRef) : Option NameScope :=
+def definition (pr : Params) (l3 : L3Params) (p : Modules.Program) (r : DeclRef) : Option NameScope :=
   (Modules.definitionOf p r).map fun x => NameScope.of pr l3 p x.1 x.2.1 x.2.2
 
 def asFunction : Argument → Option Instance
   | .function r xs => some ⟨r, xs⟩
   | _ => none
 
-def edges (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : List (Site × Instance) :=
+def edges (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : List (Site × Instance) :=
   through (definition pr l3 p i.fn) fun sc =>
     (calls read sc).flatMap fun x =>
       through (substitute i.args x.2) fun b => atSite x.1 (asFunction b).toList
@@ -242,19 +242,19 @@ def signature (sc : NameScope) : List Argument :=
     (((sc.d.header.params ++ sc.d.header.results).map (·.ty)) ++ formalTypes sc.d).flatMap
       (items read sc none sc.d.site)
 
-def inferred (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : List (Site × Argument) :=
+def inferred (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : List (Site × Argument) :=
   through (definition pr l3 p i.fn) (constantsRead read) ++
     through (boundaryScope pr l3 p i.fn) fun sc =>
       atSite sc.d.site ((signature read sc).filterMap (substitute i.args))
 
-def sources (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : List (Site × Argument) :=
+def sources (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : List (Site × Argument) :=
   (through (boundaryScope pr l3 p i.fn) fun sc => [(sc.d.site, .function i.fn i.args)]) ++
     (inferred read pr l3 p i ++ through (definition pr l3 p i.fn) fun sc =>
       applied i.args (uses read sc))
 
 open GeneratedProof (parts partsList constParts Head)
 
-def records (pr : Params) (l3 : L3Params) (p : Program) (s : Site) :
+def records (pr : Params) (l3 : L3Params) (p : Modules.Program) (s : Site) :
     Argument → List NominalDemand
   | .nominal id xs =>
     p.nominals.filterMap fun x =>
@@ -263,10 +263,10 @@ def records (pr : Params) (l3 : L3Params) (p : Program) (s : Site) :
       else none
   | _ => []
 
-def demands (pr : Params) (l3 : L3Params) (p : Program) (s : Site) (a : Argument) :=
+def demands (pr : Params) (l3 : L3Params) (p : Modules.Program) (s : Site) (a : Argument) :=
   (parts a).flatMap (records pr l3 p s)
 
-def direct (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :=
+def direct (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) :=
   (sources read pr l3 p i).flatMap fun x => demands pr l3 p x.1 x.2
 
 def fields (d : NominalDemand) :=
@@ -274,7 +274,7 @@ def fields (d : NominalDemand) :=
     demands d.scope.pr d.scope.l3 d.scope.p d.request x.2
 
 section Membership
-variable {pr : Params} {l3 : L3Params} {p : Program} {i j : Instance}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {i j : Instance}
 variable {s : Site} {a : Argument} {sc : NameScope} {d : NominalDemand}
 
 theorem mem_option {x : α} {o : Option α} : x ∈ o.toList ↔ o = some x := by
@@ -309,7 +309,7 @@ theorem constParts_only {c : CArg} (h : a ∈ constParts c) : ∃ v, a = .consta
     rcases List.mem_cons.mp h with eq | h
     · exact ⟨_, eq⟩
     · exact (List.mem_append.mp h).elim ihx ihy
-  | _ => rw [constParts] at h; exact ⟨_, List.mem_singleton.mp h⟩
+  | _ => simp [constParts] at h; exact ⟨_, h⟩
 
 mutual
 theorem part_subterm (a : Argument) (head : Head) (ys : List Argument)
@@ -331,7 +331,7 @@ theorem part_subterm (a : Argument) (head : Head) (ys : List Argument)
     rw [parts] at h
     obtain ⟨_, eq⟩ := constParts_only h
     cases head <;> cases eq
-  | _ => rw [parts] at h; rw [List.mem_singleton.mp h]; exact .self _
+  | _ => simp [parts] at h; rw [h]; exact .self _
 
 theorem list_subterm (xs : List Argument) (head : Head) (ys : List Argument)
     (h : head.term ys ∈ partsList xs) : ∃ x ∈ xs, Subterm x (head.term ys) := by
@@ -351,7 +351,7 @@ theorem mem_records : d ∈ records pr l3 p s a ↔
     a = d.term ∧ d.request = s := by
   constructor
   · intro h
-    cases a <;> rw [records] at h <;> try exact False.elim (List.not_mem_nil h)
+    cases a <;> simp only [records] at h <;> try exact False.elim (List.not_mem_nil h)
     obtain ⟨⟨m, f, decl⟩, hm, eq⟩ := List.mem_filterMap.mp h
     dsimp only at eq
     split at eq
