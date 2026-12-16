@@ -701,7 +701,7 @@ including the memo returned by a successful binding expansion. -/
 
 open Modules (Site TyW DeclRef)
 
-private theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
+theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
     (s t : Site) (c : Modules.ConstW) :
     (elabConst sc pt s c).toOption = (elabConst sc pt t c).toOption := by
   have term (a : Modules.CTerm) :
