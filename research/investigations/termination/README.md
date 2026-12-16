@@ -190,8 +190,8 @@ proof because the replacement differs from the entry value.
 Window slots are projected from the entry window, and
 `takeBack_keepsOrigins` transports their paths across successive removals
 to the values checked as recursive actuals. A reference to the root
-fails the proper-path check. Losing origin on a moved value and building a fresh
-value with the same shape both supply an absent path to that check.
+fails the proper-path check. Losing origin on a moved value and building
+a fresh value with the same shape both supply an absent path to that check.
 A frame which first recurses and
 then updates the returned child can satisfy the descent obligation before
 the update. A later call must separately establish the entry origin and
@@ -377,8 +377,8 @@ Ownership is modeled as a finite tree with a checked relation to its
 selected parts. Its correspondence to every Whitefoot storage operation,
 the modular evidence interface, and C and D are paper arguments.
 
-The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49786578517)
-on `f5334548bcbe06db550a7e2f1f87c3662dc09b85` checked the model with
+The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49787952060)
+on `6161702cddb94f44fea4886fe75c8f8ad69cf06b` checked the model with
 `perl ../.github/run-check.pl proof-build lean TerminationProbe.lean` from
 `proof/`, using Lean 4.35.0 and a byte-identical copy of the research model.
 Lean reported only `propext` and `Quot.sound` for the five printed results.
@@ -392,6 +392,10 @@ decrease, accepting an ungrounded mark, letting a mark excuse a failed
 written measure, or accepting the shifted callback measure. The positive
 controls cover a resolved host wait and join, a false guard followed by
 success, and two entries of the same inner loop with fresh ranks.
+In the [earlier reference probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49787697656),
+the same regression failed because the model kept reading the old child
+after the in-place content write. The current model passes both write
+cases with the reference formed before either write.
 
 ## Runnable examples
 
