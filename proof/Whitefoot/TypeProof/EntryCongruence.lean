@@ -714,7 +714,7 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
   simp only [calleeView, resolveInEq, bindersEq, memberAppEq, scL3, functionView, resolvedEq,
-    Modules.resolveFn, scPr, scProgram, scModule, scFile, pathEq]
+    Modules.resolveFn, scPr, scProgram, scModule, scFile, pathEq, ↓boolBranch]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :
