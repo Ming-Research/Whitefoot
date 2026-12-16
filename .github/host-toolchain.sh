@@ -36,10 +36,10 @@
 # On Linux a `wait` with no `start` fails: the clang the image holds is not the
 # one .github/llvm-major pins.
 #
-# Environment: HOST_TOOLCHAIN_DIR (the log and the status file; default under
-# RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds `wait` waits for the install;
-# default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to install, read once when
-# the install command is printed, and must be a number; default the major
+# Environment: HOST_TOOLCHAIN_DIR (the log and install timing files; default
+# under RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds from the install's start
+# to its completion; default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to
+# install, read once when the command is printed, and must be a number; default the major
 # .github/llvm-major beside this script pins, and compiler-release names its
 # source commit's pin here),
 # and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
@@ -50,6 +50,11 @@ set -u
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${HOST_TOOLCHAIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/host-toolchain}
 limit=${HOST_TOOLCHAIN_LIMIT:-600}
+clock_program='print int(clock_gettime(CLOCK_MONOTONIC) * 1000), "\n"'
+
+clock_millis() {
+    perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$clock_program"
+}
 
 # The hosted Ubuntu image's sources supply dependencies. Only those sources
 # and the signed apt.llvm.org entry for the pinned major are needed. APT
@@ -128,49 +133,62 @@ start() {
     [ "${RUNNER_OS:-}" = Linux ] || return 0
     install=${HOST_TOOLCHAIN_INSTALL:-$(install_command "$1")} || return 1
     mkdir -p "$dir" || return 1
-    rm -f "$dir/status" "$dir/status.tmp"
-    : > "$dir/log"
-    # The status file appears, whole, only once the install has ended.
+    rm -f "$dir/status" "$dir/status.tmp" || return 1
+    : > "$dir/log" || return 1
+    started=$(clock_millis) || return 1
+    printf '%s\n' "$started" > "$dir/started" || return 1
+    # Publish the exit code and completion time together.
     nohup sh -c '
         sh -c "$1"
         code=$?
-        echo "$code" > "$2.tmp"
-        mv "$2.tmp" "$2"
-    ' sh "$install" "$dir/status" > "$dir/log" 2>&1 < /dev/null &
+        finished=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e "$3") || exit 1
+        printf "%s %s\n" "$code" "$finished" > "$2.tmp" && mv "$2.tmp" "$2"
+    ' sh "$install" "$dir/status" "$clock_program" > "$dir/log" 2>&1 < /dev/null &
     echo "host toolchain: install started in the background"
 }
 
 wait_for_install() {
-    # No log means no install was started: on Linux the LLVM the job needs is
-    # not there to wait for, and whatever clang the image holds is not the one
-    # .github/llvm-major pins; elsewhere `start` installs nothing.
-    if [ ! -f "$dir/log" ]; then
+    # Linux needs a start record for the LLVM version .github/llvm-major pins.
+    # On other hosts `start` installs nothing.
+    if [ ! -f "$dir/started" ]; then
         if [ "${RUNNER_OS:-}" = Linux ]; then
             echo "host toolchain: the install was not started (run \`start\` first)" >&2
             return 1
         fi
         return 0
     fi
-    # Both the limit and the printed time come from the clock, not from a count
-    # of polls: each poll takes its sleep plus the shell's own time, so a count
-    # would fall short of the real wait by an amount that grows with its length.
-    began=$(date +%s)
+    read -r started < "$dir/started" || return 1
+    began=$(clock_millis) || return 1
+    deadline=$((started + limit * 1000))
     while [ ! -f "$dir/status" ]; do
-        if [ "$(($(date +%s) - began))" -ge "$limit" ]; then
-            echo "host toolchain: the install did not end in $limit s" >&2
-            show_log
-            return 1
-        fi
+        now=$(clock_millis) || return 1
+        [ "$now" -lt "$deadline" ] || break
         sleep 0.2
     done
-    status=$(cat "$dir/status")
+    # A caller may have spent the whole interval compiling. Compare the
+    # install's own finish time even when the status was ready before wait.
+    if [ ! -f "$dir/status" ]; then
+        install_timed_out
+        return 1
+    fi
+    read -r status finished < "$dir/status" || return 1
+    if [ "$finished" -gt "$deadline" ]; then
+        install_timed_out
+        return 1
+    fi
     # For people reading the log; nothing parses this line.
-    echo "host toolchain: waited $(($(date +%s) - began)) s for the install"
+    now=$(clock_millis) || return 1
+    echo "host toolchain: waited $(((now - began) / 1000)) s for the install"
     show_log
     if [ "$status" != 0 ]; then
         echo "host toolchain: the install ended with status $status" >&2
         return 1
     fi
+}
+
+install_timed_out() {
+    echo "host toolchain: the install did not end in $limit s" >&2
+    show_log
 }
 
 show_log() {
