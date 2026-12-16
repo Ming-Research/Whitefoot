@@ -1458,6 +1458,34 @@ private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
   ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
   [some (true, true, true), some (true, true, false), some (true, false, false)]
 
+#eval expectEq "exchange: a redirected second write fails the saved-address check"
+  (firstUnrealized (exchangeSlot 1 1)) (some "function 0 node 1: what it leaves")
+
+private def exchangeBindings (same : Bool) : Lowered :=
+  let rhs := if same then "x" else "y"
+  let p := Place.binding oneAct "x"
+  let q := Place.binding oneAct rhs
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2])))] [1],
+        nd [.swap (B "x") (B rhs)] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ => .read p fun x => .read q fun y =>
+      .write p y (.write q x (.finish (.goto (0, 2)))))] }
+
+private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
+  let L := exchangeBindings same
+  let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
+  let expected := if same then [1, 2] else [2, 1]
+  return ((firstUnrealized L).isNone,
+    (["x", "y"].map fun x => store.root? (.binding f.act x)) ==
+      (expected.map fun i => some (.owned (full [u i]))))
+
+#eval expectEq "exchange: same place and disjoint places"
+  ([true, false].map exchangedBindings) [some (true, true), some (true, true)]
+
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
 The fixture lowering has no selectRef row. Read the cursor once and
