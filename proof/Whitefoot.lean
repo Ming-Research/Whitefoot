@@ -163,6 +163,7 @@ import Whitefoot.Concurrency
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
+import Whitefoot.StateWitness
 import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
@@ -232,6 +233,8 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ReadyArrivalsProof
+import Whitefoot.FactsStep
+import Whitefoot.FactsClosure
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
@@ -246,6 +249,12 @@ import Whitefoot.ReferentOperand
 import Whitefoot.SyntaxProof.ReferentOperand
 import Whitefoot.FirstCaseProof.DivisorRead
 import Whitefoot.FirstCaseDivisionWalk
+import Whitefoot.FirstCasePredicted
+import Whitefoot.FirstCaseDivisionFacts
+import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseProof.FactsClosure
+import Whitefoot.FirstCaseProof.DivisionClosure
+import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
@@ -464,10 +473,14 @@ which fills L7's `Derivation` with its states and what they describe, with
 what other parts give it collected in `StateSetting`, the symbolic code of a
 source read beside the construct table's rows (`StateSource.lean`,
 `StateSourceEdges.lean`, `StateSourceCode.lean`), with what typing and the
-declarations give it collected in `SourceStateParams`, and the statement
+declarations give it collected in `SourceStateParams`, the statement
 that an execution's arrivals are, machine by machine, the strands that
 execute a row next (`ReadyArrivals.lean`, proved in
-`ReadyArrivalsProof.lean`); part L9 the one
+`ReadyArrivalsProof.lean`), the check of those strands' cover at one machine
+(`FactsStep.lean`, with the valuation of `StateWitness.lean`), and the
+closure that runs it once at each distinct key an execution reaches, which,
+when the kernel finds it true, proves cover of every execution
+(`FactsClosure.lean`); part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
 (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
 statements under `DerivationProof/`; part L10 chapter 11's certificates, with
@@ -477,8 +490,14 @@ L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
 concurrency and overlap permission, with the statements its proofs share in
 `ConcurrencyLemmas.lean` and one file for each block of those proofs under
-`ConcurrencyProof/`; part L13, under `Modules/`, chapter 5's module graph,
-packages, module verdicts and composition; part L14 chapter 1's safety
+`ConcurrencyProof/`. Part L13 covers chapter 5's module graph, packages,
+module verdicts and composition in `Modules/`. Appendix A's declarations
+come from `Prelude.decls` in `Types.lean` and the function records in
+`Prelude/Records.lean`. `Prelude/Boundary.lean` instantiates them and
+`Prelude/Supplied.lean` links the resulting calls to machine rows.
+`Sparse.lean` proves stability of map entries. `Prelude/Maps.lean` and
+`Prelude/MapRows.lean` give key-set and scan behavior, including the
+inputs an execution can choose. Part L14 covers chapter 1's safety
 statement, stated first of one program, `tests/programs/bound_context_block_end.wf`
 (`FirstCase.lean`), whose judgments read the views of `SourceViews.lean` and
 whose arrivals are those of `Arrivals.lean` and whose symbolic code is
@@ -499,7 +518,14 @@ context divides by the shared state, with and without its atomic
 statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 `FirstCaseDivisionStuck.lean` and whose guarded one's safety, by a walk, in
 `FirstCaseDivisionWalk.lean`, with each variant's bytes deriving its tree
-proved in `FirstCaseProof/Division.lean`; and the first case of automatic overlap,
+proved in `FirstCaseProof/Division.lean` and OP-17's judgment of each
+variant's division, read from its state there, in
+`FirstCaseDivisionFacts.lean`, and the first case's facts in
+`FirstCaseFacts.lean`. The two kernel proofs in `FirstCaseProof/FactsClosure.lean`
+and `FirstCaseProof/DivisionClosure.lean` establish coverage for the first case
+and the guarded variant. `FirstCaseWhole.lean` joins these results.
+
+The first case of automatic overlap is
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose

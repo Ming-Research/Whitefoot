@@ -15,8 +15,13 @@ theorems of where the join is, are under [FirstCaseProof/](../../../proof/Whitef
 runs what no theorem states natively: one execution's event order and
 values, the early join, the arrivals, the memo-backed rows and three more
 programs. [Fixtures/FirstCaseCorners.lean](../../../proof/Fixtures/FirstCaseCorners.lean)
-runs the same derivation on other source forms. Item #1175 proves the other
-propositions. The draft is `spec/next/` at main `5e92af0d4`.
+runs the same derivation on other source forms. Item #1175 proves
+[`firstCaseWhole`](../../../proof/Whitefoot/FirstCaseWhole.lean) for the
+case and its two division variants. Each program comes with a proof that
+its bytes derive its tree. The examples there witness a fair execution,
+a reachable end without host termination and a parent write while the
+child waits.
+The original reading used `spec/next/` at main `5e92af0d4`.
 
 ## One program, one reading
 
@@ -59,11 +64,8 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt). The rows of
-`FirstCaseParses`, `FirstCaseAccepted`, `FirstCaseReachable`,
-`FirstCaseSafe`, `FirstCaseNoStall`, `FirstCaseEnds` and
-`FirstCaseProgress` are `proved`.
+Each is a closed `Prop` with a proved row of part L14 in
+[theorems.txt](../../../proof/Whitefoot/theorems.txt).
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a
@@ -90,17 +92,33 @@ host's step at the start ends the execution with status 7.
 | `FirstCaseEnds` | For every `env`, every reachable machine under `env.unordered` at which no source steps, and that the host did not end by terminating the execution, has ended with status 0, and its trace has the shared object's end of life after every end of a handle of it and before the end (`lifeEndsBeforeEnd`). |
 | `FirstCaseProgress` | Every `Fair` execution under `env.unordered` that the host never terminates passes a machine whose shared state holds 1, then one where it holds 2, and ends with status 0. Its schedule names at each step a strand or one of the host's two steps. Its trace holds, in this order, the start, the root's atomic effect, the child's atomic effect, the end of one of the child's handles, the join, the object's end of life and the end. An atomic effect's event carries no value, so the values come from the stores. |
 
-`FirstCaseFactsWith` takes the symbolic code part L8 derives, its history
-reading, its join points and the binding each referent root's reference is
-held in as parameters. It says that every arrival `arrivalsOf` reads from an
-execution is covered [STATE-1]. Part L8 now gives the symbolic code of a
-`Source` (`srcCode`, `Whitefoot/StateSourceCode.lean`), and `firstCaseSym`
-(`Whitefoot/FirstCaseState.lean`) is the first case's, its join points
-`firstCaseSym.joinOf`, their predecessors `firstCaseSym.preds`, and its
-referent roots' bindings `referentBinding` (`Whitefoot/StateSource.lean`).
-Its points are `SPt`, which add to the rows' points the points the walk
-passes without a step, so closing `FirstCaseFacts`, the sixth proposition,
-reads each arrival at `SPt.of` its point.
+[FirstCaseFacts.lean](../../../proof/Whitefoot/FirstCaseFacts.lean)
+states `FirstCaseFacts` for every environment with every order open. At
+every machine of every execution, the state of each ready strand's point
+covers what the strand sees there [STATE-1]. This includes machines reached
+while other strands step. The kernel checks the
+[closure](../../../proof/Whitefoot/FirstCaseProof/FactsClosure.lean) of
+machines with their arrival records and witnesses. `factsClosure_covers`
+then gives `firstCaseFacts_hold`. `FirstCaseArrivalsCovered` follows by
+`covered_arrivals`, including repeated arrivals at the same point.
+This leaves to L8 the general question of how `Describes` accounts for
+writes by another strand between two arrivals.
+
+Both statements fix the symbolic code. Part L8's `srcCode` reads the same
+`firstCaseSource` as the machine to give `firstCaseSym`
+([FirstCaseState.lean](../../../proof/Whitefoot/FirstCaseState.lean)).
+It supplies the join points and their predecessors. `SPt.of` maps a machine
+point to its symbolic point, `referentBinding` identifies the binding
+holding a reference, and the history reading is constant. A separate
+theorem, [`FirstCaseStatesAsPredicted`](../../../proof/Whitefoot/FirstCasePredicted.lean),
+checks the states against [the independent prediction](PREDICTION.md)
+and proves that a ready strand reaches each point it names.
+
+Item #1175 covers the first case's symbolic code, facts and division
+judgments. Its parts cover arrivals (#1213), the check of one state
+(#1214), symbolic rules (#1215), the variants' syntax (#1256), the divisor
+read through a reference (#1257) and machine comparison (#1338). Item #762
+generalizes these results to the full corpus.
 
 `arrivalsOf` is defined from the machines alone, read from the execution's
 start. `Execution` lists the machines newest first, and every statement
@@ -153,8 +171,8 @@ proved by an instance of the step walk of its own,
 [OwnStep.lean](../../../proof/Whitefoot/ConcurrencyProof/OwnStep.lean):
 a strand's step leaves its record as it was or advances its count of steps
 and keeps it framed (`ownStep`), and the strands of a reached machine have
-distinct ids (`strandIds_nodup`, the first conjunct of the open
-`ReachableWellFormed`).
+distinct ids (`strandIds_nodup`, the first conjunct of
+`ReachableWellFormed`, proved in `Reachability.lean`).
 
 ## Premises
 
@@ -174,7 +192,7 @@ distinct ids (`strandIds_nodup`, the first conjunct of the open
 | The join point joins `pending`, and its edge ends the scope of `pending` and `handle` and goes to the counted loop's update | `firstCase_join_row` | proved |
 | That join is the only one of the code | `firstCase_join_scan`: over every statement position of both functions and phases 0 to 9, the only row whose first control, after the writes before it, joins is that join point's; `firstCase_no_whole_starts`: neither function starts a call as a whole statement | the two theorems proved; that together they cover every row is a source reading of `sourceRowWith` |
 | A tree with one production renamed and the same tokens is not derived | `firstCaseMut_item_refused`, `firstCaseMut_not_derived` | proved |
-| An activation joins its contexts before it leaves (item #494's `ChildrenJoinedBeforeLeave` on its unmerged branch) | implied for this code by `FirstCaseSafe`, which has no stuck step at all | source reading |
+| An activation joins its contexts before it leaves (`ChildrenJoinedBeforeLeave` in `Realize.lean`) | implied for this code by `FirstCaseSafe`, which has no stuck step at all | source reading |
 
 The kernel proved each of these theorems with Lean's standard axioms only.
 The checks of data are `decide +kernel`; `firstCase_join_scan` runs under a
@@ -217,8 +235,8 @@ identity and count, destination values and ordered accesses at both points.
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
-| `firstCaseStateParams` | typing read from the tree: declared parameter and result types, a literal's suffix type, a binding's its initializer's, the instantiated PRE-1 result for creation and sharing, a reference to the state for an atomic binding; the declared functions the source's and `exit_status` as appendix B declares it, each contract empty, as no declaration writes a clause | chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | every point of `firstCaseSym` |
-| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives nothing and the theory step finds nothing contradictory | OP-17, DER-1 | L5, L9 | every state of `firstCaseSym` |
+| `stateParamsOf` | Reads parameter and result types from declarations, literal types from suffixes and binding types from initializers. An atomic binding refers to the state. Creation and sharing use the instantiated PRE-1 result. Other calls use source declarations and appendix B's `exit_status`, all with empty contracts in these programs. | PRE-1, chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | `firstCaseSym` and both division variants |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives only that a comparison of two integer constants holds where it is true of their values, a part of what DER-3's theory step derives, and the theory step finds nothing contradictory | OP-17, DER-1, DER-3 | L5, L9 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -226,9 +244,9 @@ identity and count, destination values and ordered accesses at both points.
 | --- | --- | --- |
 | Typing of the source | chapter 6 | L3 (#762) |
 | The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
-| Ownership with `spawn` and atomic events | chapter 9 | L4. Its event view `Ev` has neither, and `reached_shape` holds of one strand only. |
-| Calls and effects | WAIT-1, EFF-5 | L6 (#494, unmerged) |
-| Facts at each point over every execution | chapter 11 | L8: its states are `firstCaseSym`'s; `FirstCaseFacts` is not proved |
+| Ownership with `spawn` and atomic events | chapter 9 | L4's `firstAtomic_realizes` covers a hand transcription in [the ownership fixture](../../../proof/Fixtures/OwnershipAtomicRealizes.lean). The statements here use `firstCaseCode`. |
+| Calls and effects | WAIT-1, EFF-5 | L6 (#494) |
+| Facts for arbitrary source programs | chapter 11 | L8 supplies the symbolic rules. Item #1175 proves coverage and the division judgments for the first case and its variants. Item #762 generalizes the rules and judgments. |
 
 The rows also leave one construct unmodeled. A `break`, `continue`,
 delivery, return or propagation inside an atomic block leaves the block,
@@ -306,8 +324,9 @@ take the same `leavesBlock` and `returnWith` as a return does.
   used fact needs cannot fail here. Item #1174 proposes a variant with
   `2_u64 / value^` in the child's block for `FirstCaseFacts`. Item #1204
   built that variant, with and without the child's guard, and proved what
-  the machine does with each ([below](#the-division-variants)). Which of the
-  two the checker accepts is still open.
+  the machine does with each. The [division judgments](#the-division-variants)
+  use the facts at the operation itself. OP-17 rejects the unguarded
+  occurrence and accepts the guarded one under `stateDerive`.
 
 ## The three predictions compared
 
@@ -321,13 +340,20 @@ from the source.
 | Verdict | the modeled judgments accept it (`firstCaseAccepted`, proved) | — | accepted (source reading) |
 | Join | derived after the root's atomic statement, before the loop's update | placed there by hand | at the loop body's end, WAIT-3 sentence 5 |
 | Events and values | start; root sets 1; child sets 2 (read from the stores); child's handle ends; join; object's end of life; end | values 0, 1, 2; status 0 | start before the child; root's effect before the child's; child done before the join |
-| Schedules | both occur in the interpreter's execution | both | both reachable |
+| Schedules | each is reachable and no execution passes both (`FirstCaseReachable`) | both | both reachable |
 | Join moved before the root's write | stops, root at the join and child at its guard | legal waits in every interleaving | legal waits, EXEC-8 |
 | Status | 0 | 0 | 0 |
 
 The three agree on every claim. Item #1174 also notes that the model
 completes the root's statement before the child's takes effect. The trace
 above shows that order too.
+
+`FirstCaseStatesAsPredicted` checks #1174's predictions about the symbolic
+states. The header has `0 <= index <= 1`, the body has `index < 1` and
+the exit has `index >= 1`. The root writes 1. The child has `value^ != 0`
+at block entry and writes 2. Each statement drops its shared state root
+on exit. The result and facts about it are absent before the join.
+The proof also supplies a reachable ready strand for every point checked.
 
 Two findings of #1174 bear on the language, not on this file:
 
@@ -367,7 +393,9 @@ This review was written 1 h 42 min after the three items started, at
 | `FirstCaseNoStall`, `FirstCaseEnds` | proved (`firstCaseNoStall`, `firstCaseEnds`, same run and walk) |
 | `FirstCaseProgress` | proved on 2026-12-15 (`firstCaseProgress`, [FirstCaseProgress.lean](../../../proof/Whitefoot/FirstCaseProgress.lean); commit `b21bbbb21`, `proof` check of fast workflow run 49507579401). The kernel walks every interleaving of the file once ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean), `firstCase_walk`, `decide +kernel`; first proved on commit `11a1cc81b`, run 49503418365, by a walk of its own tests, then with them folded into #1201's walk): at each machine no strand's next step reads the environment or is stuck (`checked`); along each sequence of steps it carries how far the shared state has got, 1 and then 2; at each end, besides #1201's tests ([below](#the-walk-of-every-interleaving)), the trace holds `firstCaseOrder` in order and the state got to 2. `walk_unordered_envFree` makes the walk true under every environment, and `walk_fair` (`Walk.lean`), by `fair_ends_where_bounded`, makes every fair execution stop at an end that passes those tests. The longest execution takes 28 steps and the walk passes 2595 machines (a probe on commit `f7b458f4e`, fast workflow run 49498838663, removed after it ran). The premise is met by at least one execution (`firstCase_fair_exists`, proved on commit `a47ae9ecc`, run 49489162521) |
 | The early join derived from the source (`let early = pending;` before the root's atomic statement) stops with the root at the join and the child at its guard, and chapter 12's views pass it | the stop proved on 2026-12-15 for every interleaving (same run): the first case's walk run on the variant, with the same environment, test at each machine, carried phase and number of steps, is false with the first case's test at each end (`earlyJoin_progress_walk_false`) and true with the test that the execution has not ended, the root waits at the join, the child at its atomic statement and the root's atomic statement never took effect (`earlyJoin_stops_walk`), both kernel theorems in `Fixtures/FirstCaseProgress.lean`; one execution and chapter 12's views run |
-| `FirstCaseFactsWith` | open; at every arrival of two executions, the one `run` picks (the first schedule) and one through the second schedule, `firstCaseSym`'s state covers the arrival under the witness its edges give, read from the stores (`Fixtures/FirstCaseStates.lean`), with six controls that each break one rule and fail where it matters (commit `182b1eb99`, `proof` check of fast workflow run 49542656621) |
+| Coverage on the two schedules | run at every arrival of the execution `run` picks and one through the second schedule, with witnesses read from the stores and six controls that each break one rule and fail where it matters (`Fixtures/FirstCaseStates.lean`, commit `182b1eb99`, `proof` check of fast workflow run 49542656621) |
+| Coverage under every environment and schedule, and agreement with the independent prediction | proved by `firstCaseFacts_hold`, `firstCaseArrivalsCovered` and `firstCaseStatesAsPredicted`. The six controls compare the first failure in the closure with the same failure on an execution. |
+| OP-17 at the two divisions | proved by `guardedDivisionDerived` and `unguardedDivisionRefused`. Removing only the guard fact from the guarded code leaves `/defined` unproved in the fixture. |
 | The unguarded division variant: a schedule reaches the child stuck at `2_u64 / value^` while the object it holds is 0, so the variant is not `SafeRuns` | proved on 2026-12-15 (`unguardedDivisionStuck`, `unguardedDivision_not_safe`, commit `9918e6557`, `proof` check of fast workflow run 49498725952) |
 | The guarded division variant waits at its guard at that point of the schedule, and is not stuck there | proved (`guardedDivisionWaitsAtZero`, `guardedDivision_waitsSchedule_not_stuck`, same run) |
 | The guarded division variant: under every environment no execution has a stuck strand, every end has status 0, and every machine reaches an end | proved (`guardedDivisionSafe`, by the walk and `walk_safe`, same run) |
@@ -420,6 +448,25 @@ check that the literal bytes are the lines' and where the lines differ.
   2595 machines of the guarded variant, none stuck, and 2599 of the
   unguarded one, four stuck. That is #1175's record `FIRST-CASE-PROOF.md`,
   commit `a8716b8d7` on that item's branch.
+- **As judged.** #1175's
+  [FirstCaseDivisionFacts.lean](../../../proof/Whitefoot/FirstCaseDivisionFacts.lean)
+  reads OP-17's occurrence of `/` from each variant's state at the division
+  and judges it. `DeriveSoundAt` reads the obligation on the machine, the
+  same way for both variants: where it is derived, no ready strand there is
+  stopped by the row's Domain. On the unguarded variant the schedule above
+  leaves the started context ready at the division and stopped, so no
+  derivation for which that holds derives the obligation, and OP-17 rejects
+  the occurrence under every one (`UnguardedDivisionRefused`). On the guarded
+  variant OP-17 accepts the occurrence under a stand-in for part L9's
+  derivation that reads an unconditional comparison with an integer from
+  the state. [`guardedDivisionDerived`](../../../proof/Whitefoot/FirstCaseProof/DivisionClosure.lean)
+  proves its soundness at this occurrence. The guarded variant's closure
+  supplies coverage and excludes copies that could redirect the read.
+  The guard excludes zero, a type fact ensures the version has content,
+  and the operand proof identifies it with the divisor the row reads.
+  `divisionSafe_of_covered` uses these facts independently of
+  `guardedDivisionSafe`. This leaves open what the full L9 derivation
+  derives and whether its theory step finds any contradictory states.
 - **Time.** The whole `proof` job took 141 s on the commit with the
   schedule proofs alone (fast workflow run 49497548600). It took 168 s on
   the commit that adds the walk and `walk_safe` (run 49498725952). Which
@@ -581,8 +628,8 @@ writes `cell`'s state from inside `run`.
 
 | Item | Uses | Dependency |
 | --- | --- | --- |
-| #1175 | the seven propositions, `firstCaseCode`, `arrivalsOf` and these premises | yes |
+| #1175 | the source judgments, schedules, machine results and coverage joined in `FirstCaseWhole` | yes |
 | #766 | supplies the resolved operations and instantiated result types for creation and sharing | yes |
-| #762 | moves the views and rows to the record view, and closes `FirstCaseFacts` with L8 | inherits the views |
-| #494 | its `ChildrenJoinedBeforeLeave`; whichever merges second reconciles `Rows.lean` | none |
+| #762 | moves the views and rows to the record view, and generalizes to every case the first case's symbolic code, facts and division judgment, which #1175 gives | inherits the views |
+| #494 | `ChildrenJoinedBeforeLeave` | none |
 | #824 to #834, #777 | nothing | none: their statements hold over any code, and this work adds no constructor of `Control`, `Mode` or `EvKind` |

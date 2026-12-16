@@ -120,11 +120,31 @@ predecessors of the point it came from at its latest arrival there. -/
 structure ArrivalRecord (P : Type) where
   entry : Store
   last : P
-  took : String → Option Nat
+  took : List (String × Nat)
 
-/-- The records of an execution's arrivals so far, by strand and
-activation. -/
-abbrev ArrivalState (P : Type) := StrandId → ActId → Option (ArrivalRecord P)
+/-- The records of an execution's arrivals so far, by strand and activation,
+each pair once, in the order of their first arrivals. -/
+abbrev ArrivalState (P : Type) := List ((StrandId × ActId) × ArrivalRecord P)
+
+/-- The record of strand `s`'s activation `act`, if it has arrived. -/
+def ArrivalState.get {P : Type} (w : ArrivalState P) (s : StrandId) (act : ActId) :
+    Option (ArrivalRecord P) :=
+  (w.find? fun e => e.1 == (s, act)).map (·.2)
+
+/-- The records with that of strand `s`'s activation `act` set to `r`: in
+place where the pair has one, after the others where it has none. -/
+def ArrivalState.put {P : Type} (w : ArrivalState P) (s : StrandId) (act : ActId) (r : ArrivalRecord P) :
+    ArrivalState P :=
+  if w.any fun e => e.1 == (s, act) then w.map fun e => if e.1 == (s, act) then ((s, act), r) else e
+  else w ++ [((s, act), r)]
+
+/-- The edges joins took with join `j`'s set to the index `i`, none where
+`i` is none: in place where `j` has one, after the others where it has
+none. -/
+def setTook (took : List (String × Nat)) (j : String) : Option Nat → List (String × Nat)
+  | some i => if took.any (·.1 == j) then took.map fun e => if e.1 == j then (j, i) else e
+    else took ++ [(j, i)]
+  | none => took.filter (·.1 != j)
 
 /-- The records after arrival `a`, in machine `m`. The record of the arrival's
 strand and activation begins with `m`'s store as its entry where it has none;
@@ -134,14 +154,14 @@ def arrivalStep {P : Type} [BEq P] (joinOf : P → Option String) (preds : P →
     (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
   let here := a.frame.point
   let next : ArrivalRecord P :=
-    match w a.strand a.frame.act with
-    | none => { entry := m.store, last := here, took := fun _ => none }
+    match w.get a.strand a.frame.act with
+    | none => { entry := m.store, last := here, took := [] }
     | some r =>
       { entry := r.entry, last := here,
         took := match joinOf here with
-          | some j => fun x => if x == j then (preds here).findIdx? (· == r.last) else r.took x
+          | some j => setTook r.took j ((preds here).findIdx? (· == r.last))
           | none => r.took }
-  fun s act => if s = a.strand ∧ act = a.frame.act then some next else w s act
+  w.put a.strand a.frame.act next
 
 /-- The records after the arrivals `as` of one step, into machine `m`, in
 order. -/
@@ -165,7 +185,7 @@ def arrivalRecords {P : Type} [BEq P] (joinOf : P → Option String) (preds : P 
     List (Machine P) → List (ArrivalState P)
   | [] => []
   | m₀ :: rest =>
-    let w₀ := arrivalsInto joinOf preds (fun _ _ => none) (startArrivals m₀) m₀
+    let w₀ := arrivalsInto joinOf preds [] (startArrivals m₀) m₀
     w₀ :: recordsAfter joinOf preds w₀ m₀ rest
 
 /-- What STATE-1 reads of an arrival of strand `s` in frame `f` at machine `m`
@@ -176,9 +196,9 @@ record has `m`'s store as its entry and has taken no edge. -/
 def arrivalRead {P : Type} (σ : StateSetting) (hist : Array Event → σ.History)
     (referent : String → Option String) (w : Option (ArrivalState P)) (s : StrandId) (f : Frame P)
     (m : Machine P) : ArrivalAt σ :=
-  let r := w.bind fun w => w s f.act
+  let r := w.bind fun w => w.get s f.act
   { store := m.store, entry := (r.map (·.entry)).getD m.store, history := hist m.trace,
-    place := placesAt m.store f.act referent, took := (r.map (·.took)).getD fun _ => none }
+    place := placesAt m.store f.act referent, took := fun j => r.bind fun r => r.took.lookup j }
 
 /-- The arrivals of an execution whose machines `l` lists from its start, each
 with its point and what STATE-1 reads of it, from the records after its

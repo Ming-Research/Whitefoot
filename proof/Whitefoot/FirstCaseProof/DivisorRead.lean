@@ -11,9 +11,13 @@ assignment. Compare the store's value there with what the stop implies.
 
 namespace Kernel
 
-private def divisionPoint : SourcePt := { fn := "wait_until_set", pos := [0, 0, 0] }
+/-- The started context's assignment in its atomic block, at which the
+division variants divide by the shared state. -/
+def divisionPoint : SourcePt := { fn := "wait_until_set", pos := [0, 0, 0] }
 
-private def valueBinding : String := binderName "value" [0, 0]
+/-- The atomic statement's binding, whose referent is the shared state the
+division reads. -/
+def valueBinding : String := binderName "value" [0, 0]
 
 theorem divisionDomainFails_eq : divisionDomainFails = domainFailureText "/" := by decide +kernel
 
