@@ -1218,29 +1218,6 @@ private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
       (fun name eq => nameOk name _ (.inr ⟨o, mode, by rw [hop, eq], rfl⟩))
     exact ⟨.op (o ++ mode) a b, by simp only [ha, hb]; rfl, And.intro ca cb⟩
 
-private theorem prefixItems {fuel k : Nat} {rest tail : TyW} {ws : List TyW}
-    (read : takeItems fuel k rest = some (ws, tail)) : rest = ws.flatten ++ tail := by
-  induction fuel generalizing k rest ws tail with
-  | zero =>
-    cases k <;> cases read
-    rfl
-  | succ fuel ih =>
-    cases k with
-    | zero => cases read; rfl
-    | succ k =>
-      cases rest with
-      | nil => cases read
-      | cons tok rest =>
-        rw [takeItems.eq_def] at read
-        dsimp only at read
-        split at read <;> try contradiction
-        rename_i children rem h
-        split at read <;> try contradiction
-        rename_i siblings suffix e
-        cases read
-        rw [ih h, ih e]
-        simp
-
 /-- A complete declaration from the same unit and with the same external
 interfaces. File membership matters when two records declare the same name. -/
 private def RecordAt (sc dst : NameScope) : Prop :=
@@ -1327,15 +1304,16 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
       ConstScoped (ncOf sc) a := by
   obtain ⟨_, pt, s, dom, q, ws, app, supplies, _, _⟩ := written
   obtain ⟨w, pre, rest, tail, root, _, read, how⟩ := app
+  have parts := (Selection.partition_items read).symm
   have hw : (pt, w, s) ∈ sc.d.constRoots := List.mem_iff_getElem?.mpr ⟨_, root⟩
   have inside (tok : WTok) (ht : tok ∈ ws.flatten) : WrittenToken sc pt tok := by
     refine ⟨w, s, hw, ?_⟩
-    rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> rw [prefixItems read] <;> simp [ht]
+    rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> rw [parts] <;> simp [ht]
   have paths : Selection.Written sc.d w.tail := Selection.written_root_tail hw
   have args : Selection.Written sc.d ws.flatten := by
     intro tok ht
     apply paths tok
-    have hr : tok ∈ rest := by rw [prefixItems read]; exact List.mem_append_left _ ht
+    have hr : tok ∈ rest := by rw [parts]; exact List.mem_append_left _ ht
     rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> cases pre <;> simp [hr]
   obtain ⟨hwritten, selected, src⟩ := suppliedToken supplies origin args inside
   obtain ⟨checked, clean, bound⟩ := sources slot.source selected src
