@@ -16,9 +16,11 @@
 # workflow, which checked the same revision a moment ago, and runs otherwise.
 # A manual run never skips here, so a successful one checked what the change
 # needs (.github/change-scope.sh); the runs of other events do not count,
-# because a run that skipped also succeeds. A scheduled run on main's head
-# checks: nightly.yml calls each of these workflows every night, which checks
-# main whole and is what checks an engine merge's push, skipped below.
+# because a run that skipped also succeeds. The weekly run of weekly.yml, which
+# the engine starts and which calls io-hosts.yml and sanitizers.yml on main's
+# head, is a manual run to them, and so checks main whole: it is what checks
+# an engine merge's push, skipped below, for those two (the gate needs no such
+# run: it is not narrowed, and the engine checked the merged commit with it).
 #
 # A pull request opened after a push starts its own run on its head, so the
 # push run counts only pull requests created no later than itself: a branch
@@ -57,7 +59,7 @@
 # request's head and that the pull request is the engine's; that the engine
 # checked that head is trusted, as it is for a push to a work's branch. A
 # `work-*` pull request merged by hand on the web is skipped as well, and the
-# nightly run covers it. Anything the queries do not show (another branch
+# weekly run covers it for the I/O hosts and the sanitizers. Anything the queries do not show (another branch
 # name, a fork, a head with one parent or another tree, a commit with no pull
 # request yet recorded) is checked as a push to main always was, so a doubtful
 # push errs toward checking; a failed query fails the step.
@@ -124,9 +126,6 @@ engine_branch() {
 case "$GITHUB_EVENT_NAME" in
     workflow_dispatch)
         decide true 'manual run'
-        ;;
-    schedule)
-        decide true 'nightly run on main'
         ;;
     pull_request)
         action=$(event .action)
@@ -196,7 +195,7 @@ case "$GITHUB_EVENT_NAME" in
             merged=$(engine_merge)
             if [ -n "$merged" ]; then
                 set -- $merged
-                decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the nightly run checks main whole"
+                decide false "push to main, the merge of $1, a work of the wf-agents engine, which checked its commit $(printf '%.12s' "$2") by hand and whose tree the merge keeps; the weekly run checks main whole"
             else
                 decide true 'push to main'
             fi

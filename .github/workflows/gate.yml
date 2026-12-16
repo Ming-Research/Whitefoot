@@ -16,7 +16,7 @@
 #
 # A run checks a revision that is about to merge: a push to main that is not
 # the engine's merge of a work (the engine checked that commit by hand before
-# it merged it, and nightly.yml checks main every night), a push to a branch
+# it merged it), a push to a branch
 # with an open ready pull request, the opening or reopening of a ready pull
 # request, the event of marking one ready, and a manual run. A draft pull
 # request is still being written, so a push to its branch, like a push to a
@@ -51,7 +51,7 @@
 # (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
 # workflow file exists in the checked head: a temporary workflow never merges,
 # and the last run before a merge, started by hand, is the one that stops a
-# forgotten one; the nightly run stops one that got in.
+# forgotten one.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -74,25 +74,6 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
-  # nightly.yml calls this workflow every night on main's head.
-  workflow_call:
-    inputs:
-      macos:
-        type: boolean
-        required: false
-        default: false
-      commit:
-        type: string
-        required: false
-        default: ''
-      call:
-        type: string
-        required: false
-        default: ''
-      runner:
-        type: string
-        required: false
-        default: 'github'
   workflow_dispatch:
     inputs:
       macos:
@@ -138,13 +119,9 @@ permissions:
 # commit, and a group keeps only one pending run, so a shared main group would
 # cancel the run of every merge but the last of a quick succession.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it. A run called by nightly.yml,
-# whether scheduled or by hand, has a group of its own too, marked by that
-# workflow's name (`github.workflow` is the caller's in a called workflow), so
-# it neither cancels a push run of the same commit nor is cancelled by one or
-# by a person's manual run of this workflow.
+# is never cancelled: the engine waits for it.
 concurrency:
-  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: gate-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && (inputs.macos && 'manual-macos-' || 'manual-') || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
@@ -420,9 +397,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
-      # Include report-only macOS overruns and unknown Linux CPU notes in the
-      # summary; the verdict fails only on enforcing entries. The stages
-      # themselves kept their own statuses.
+      # Include the overruns and unknown Linux CPU notes in the summary; the
+      # verdict fails only on a missing budget or an unreadable table, and the
+      # engine judges the overruns before a merge. The stages themselves kept
+      # their own statuses.
       - name: Hold every stage to its time budget
         id: budget
         if: always()
@@ -449,12 +427,18 @@ jobs:
         env:
           JOB: ${{ matrix.name }} (${{ matrix.os }}) of ${{ inputs.commit }}
           STAGE: ${{ matrix.name }}
+          STAGE_OS: ${{ matrix.os }}
           STAGE_OUTCOME: ${{ steps.stage.outcome }}
           BUDGET_OUTCOME: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job "$JOB" --out "$RUNNER_TEMP/junit/$JOB.xml" \
             --log "$RUNNER_TEMP/stage.log" --stamped --tests-step "$STAGE" \
             --step "$STAGE_OUTCOME" "$STAGE" --step "$BUDGET_OUTCOME" "Hold every stage to its time budget"
+          # The seconds and the budget of each stage of this job, as the two
+          # files the engine reads beside the results. Their unit is the
+          # job's name, which tells apart the machines whose budgets differ.
+          python3 -B .github/junit.py stages --command gate --unit "$STAGE ($STAGE_OS)" \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && inputs.call }}

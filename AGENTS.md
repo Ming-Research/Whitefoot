@@ -96,9 +96,9 @@ Whitefoot's extra merge preconditions:
    report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
    `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
-   `main` that is not an engine merge and every night in `nightly.yml`, which
-   covers an engine merge, since the engine checked its commit by hand before
-   merging it. The owner decided the narrowing on
+   `main` that is not an engine merge and every week in `weekly.yml`, which the
+   engine starts and which covers an engine merge, since the engine checked its
+   commit by hand before merging it. The owner decided the narrowing on
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
@@ -263,8 +263,8 @@ program execution.
   lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
   is not the merge of a work of the wf-agents engine (a commit with two
   parents whose tree is its second parent's, from a `work-*` branch of this
-  repository: the engine checked that commit by hand before merging it, and
-  `nightly.yml` checks `main` every night), a push to a branch with an open
+  repository: the engine checked that commit by hand before merging it), a
+  push to a branch with an open
   ready pull request, the opening or reopening of a ready pull request, the
   event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
@@ -302,11 +302,10 @@ program execution.
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
   jobs read (`.github/change-scope.sh`), and whole on each push to `main`
-  that is not an engine merge and in `nightly.yml`, which calls `gate.yml`,
-  `io-hosts.yml` and `sanitizers.yml` on `main`'s head every night, so that a
-  stage over its time budget fails there; the engine reads its runs
-  (`ci.nightly` of `wf-agents.toml`) and says `main` is red while the latest
-  fails, `map-sanitizers.yml` on every push to a PR that changes the concurrent
+  that is not an engine merge and in `weekly.yml`, which calls `io-hosts.yml`
+  and `sanitizers.yml` on `main`'s head and which the engine starts once a
+  week (`start_every` of `ci.nightly` in `wf-agents.toml`); the engine reads
+  its runs and says `main` is red while the latest fails, `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
@@ -387,11 +386,12 @@ use the stage's largest Linux budget, with a note. macOS overruns are
 report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
 (comma-separated labels, for a stage whose time a change of the runner's image
 moves); Windows rows keep their rule.
-The final CI verdict fails on a missing row or an unreadable table for any host,
-and on a Linux or Windows overrun only on main, in a push to it and in the
-nightly run (`nightly.yml`, on `main`); in the check before a merge (a manual
-run, a pull request, a push to another branch) it lists the overrun in the
-summary and passes, and its first line names the mode it judged by. On a
+The final CI verdict fails on a missing row or an unreadable table for any host
+and on no overrun: it lists the overrun in the summary and passes, on `main`
+too. Each job uploads the seconds of its stages and their budgets
+(`.github/junit.py stages`), and the wf-agents engine judges them in the check
+before a merge and names the work in an observation that does not block the
+merge. On a
 self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
@@ -399,8 +399,7 @@ inspect the recorded PID and command before removing a stale lock.
 When a stage exceeds its budget, look at what the change adds to it and at the
 job's slowest cases and host; fix a cause you find or bring the raise to the
 owner, and re-run once when you cannot tell; an overrun the change plainly
-cannot cause is reported as runner variance, and a run on main that failed on
-an overrun is cleared by a passing re-run. A raise is the owner's decision; recompute Linux
+cannot cause is reported as runner variance. A raise is the owner's decision; recompute Linux
 values by the rule above; Windows raises add 10 s to the stage and its group,
 if any. Lower a budget when a change makes its stage much faster, and give a
 new labeled stage a budget. The `gate` Cargo profile builds the Rust compiler

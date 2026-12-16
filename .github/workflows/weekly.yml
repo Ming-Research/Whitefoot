@@ -1,0 +1,54 @@
+# The check of main's head that the pushes to main no longer make for the
+# wf-agents engine's merges, once a week.
+#
+# The engine checks the commit it is about to merge, whole, by hand
+# (`ci.full` of wf-agents.toml), and merges it only where the merge commit has
+# that commit's tree. So the push to main of such a merge starts no gate, I/O
+# host or sanitizer run (.github/gate-scope.sh). The gate needs no second run:
+# it is not narrowed by what a change touches, so each commit that reaches main
+# has had it whole, and a change of GitHub's machine image shows in the next
+# work's check. The I/O hosts and the sanitizers are narrowed
+# (.github/change-scope.sh): a change is checked only where it touches a path
+# their jobs read. This workflow checks main whole in their place, so it guards
+# two things: a change of GitHub's machine image, and a path that the
+# table of change-scope.sh should list and does not.
+#
+# It calls io-hosts.yml and sanitizers.yml on main's head; each decides to
+# check, because the event is a manual run, and checks main whole where it
+# narrows a change (.github/change-scope.sh: the head is on main). It judges
+# no stage's time budget: the engine does, before a merge, from the seconds and
+# budgets each job uploads (.github/junit.py `stages`).
+#
+# The wf-agents engine starts it once a week (`start_every` of `[ci.nightly]` in
+# wf-agents.toml), reads its runs on main, and says main is red while its latest
+# run that judged anything failed. GitHub's own schedule started it 14 to 16
+# hours after the time it was given, so it has none. The engine reads no other
+# workflow's runs as this one's, so the runs the engine asks io-hosts.yml and
+# sanitizers.yml for by hand on main are never taken for them.
+#
+# A called workflow's `github.workflow` is this one's name, which the two
+# workflows' concurrency groups use to keep a weekly run apart from a push run
+# of the same commit and from a person's manual run of the workflow. The event
+# in a called workflow is this one's too, so a by-hand run of this workflow also
+# carries the `manual-` mark of `workflow_dispatch` in those groups and does not
+# cancel the engine's run of the same commit. A manual run of this workflow on a
+# branch is a check of that branch's head as a manual run of each of the two
+# would be.
+name: weekly
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  io-hosts:
+    name: io-hosts
+    uses: ./.github/workflows/io-hosts.yml
+
+  sanitizers:
+    name: sanitizers
+    uses: ./.github/workflows/sanitizers.yml

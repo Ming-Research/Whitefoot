@@ -217,6 +217,27 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages). Their unit is this job's name, so no
+      # two jobs give one stage the same key. The job `Test results` puts them
+      # in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          UNIT: proof
+        run: |
+          python3 -B .github/junit.py stages --command proof --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: ignore
+
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
   # The job writes the XML itself from the `needs` JSON and fetches nothing
@@ -251,6 +272,15 @@ jobs:
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
           PY
+      # The stage seconds and budgets that the stage jobs wrote, which the
+      # engine reads from the same artifact. A job that wrote none leaves
+      # nothing here, and the results stand without them.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: stages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/junit
       - uses: actions/upload-artifact@v4
         with:
           name: test-results

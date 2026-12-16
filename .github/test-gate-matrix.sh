@@ -69,6 +69,10 @@ has "$matrix" 'all(.[]; .shard == "all" and .name == .group and .os == "macos-15
 has "$matrix" "map(.group) == ($inventory | map(.group) | reduce .[] as \$g ([]; if index(\$g) then . else . + [\$g] end))" 'macOS groups are not the inventory groups once, in order'
 output "$both"
 has "$jobs" 'map(select(endswith("(macos-15)"))) | length >= 1' 'a run asking for macOS has no macOS job'
+# The seconds and budgets each job uploads are keyed by the job's name
+# (`<name> (<os>)`, the unit of .github/junit.py stages), and the engine refuses
+# an artifact that gives one step two budgets: no two jobs of a run share a name.
+has "$jobs" 'length == (unique | length)' 'two jobs of a run asking for macOS have one name, so their stage budgets would share a key'
 
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.

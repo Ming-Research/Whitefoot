@@ -14,18 +14,17 @@ runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_CHECK_STAGE_GROUP WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
-# The final verdict reads the CI event, the workflow's name and the ref, and
-# this test itself runs in CI, in a push to main and in nightly.yml's run among
-# them: no case may inherit the event it runs in. Every case that runs the
-# verdict names the event and ref it stands for, and the workflow where it
-# stands for the nightly run.
+# The final verdict does not read the CI event, the workflow's name or the ref:
+# an overrun never fails a job wherever it runs. The test itself runs in CI, in
+# a push to main among others, so a case that names an event names it itself
+# and no case may inherit the one it runs in.
 unset GITHUB_EVENT_NAME GITHUB_REF GITHUB_WORKFLOW
 
 # The final verdict of a record, as the event and ref name it.
 verdict_as() {
     env GITHUB_EVENT_NAME="$1" GITHUB_REF="$2" perl "$runner" --budget-verdict "$3"
 }
-# As a push to main judges it, and as the check before a merge does (the
+# As a push to main runs it, and as the check before a merge does (the
 # engine's manual run of a workflow on a work's branch).
 verdict_main() { verdict_as push refs/heads/main "$1"; }
 verdict_premerge() { verdict_as workflow_dispatch refs/heads/work-1 "$1"; }
@@ -230,10 +229,11 @@ group_record() {
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" malformed true > "$dir/malformed.log" 2>&1
     grep -q "malformed needs seconds or - for fast" "$record"
 
+    # The record holds table faults beside the overruns: it fails, and says so.
     status=0
     verdict_main "$record" > "$dir/verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
-    grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict.log"
+    grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"
     : > "$dir/empty-record"
     verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
     verdict_main "$dir/absent-record" > "$dir/verdict-absent.log" 2>&1
@@ -315,24 +315,23 @@ group_macos() {
     test "$status" -eq 1
 }
 
-# Linux and Windows overruns fail the verdict of a push to main.
+# Linux and Windows overruns are listed and fail no job, on main too.
 group_hosts() {
     test_table
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/linux-record perl "$work/run-host.pl" linux "$runner" over true > "$dir/linux.log" 2>&1
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" over true > "$dir/windows.log" 2>&1
     for platform in linux windows; do
         grep -q '^  ENFORCED: over took' "$dir/$platform-record"
-        status=0
-        verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1 || status=$?
-        test "$status" -eq 1
+        verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1
+        grep -q '^  ENFORCED: over took' "$dir/$platform-verdict.log"
     done
 
     # Both Linux columns oppose the host's value, so selecting either Linux
-    # column fails even when the macOS final verdict would still report success.
+    # column would record an overrun here that the host's own column does not.
     for budget_host in macos windows; do
         case "$budget_host" in
-            macos) platform=darwin; kind=REPORT-ONLY; mode=report-only; expected=0 ;;
-            windows) platform=MSWin32; kind=ENFORCED; mode=enforced; expected=1 ;;
+            macos) platform=darwin; kind=REPORT-ONLY; mode=report-only ;;
+            windows) platform=MSWin32; kind=ENFORCED; mode=enforced ;;
         esac
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-within-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
@@ -344,16 +343,14 @@ group_hosts() {
         grep -q "== OVER BUDGET: $mode: host-over took [0-9.]* s, over its 0 s $budget_host budget ==" "$dir/$budget_host-over.log"
         grep -q "^  $kind: host-over took [0-9.]* s, over its 0 s $budget_host budget$" "$dir/$budget_host-over-record"
         if grep -q '^  NOTE:' "$dir/$budget_host-over-record"; then exit 1; fi
-        status=0
-        verdict_main "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1 || status=$?
-        test "$status" -eq "$expected"
+        verdict_main "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1
         grep -q "^  $kind: host-over took" "$dir/$budget_host-over-verdict.log"
     done
 }
 
-# WHITEFOOT_BUDGET_REPORT_ONLY reports only the labels it names, on Linux too;
-# an unnamed label's overrun stays enforced, and so does a named label with no
-# budget (a table fault).
+# WHITEFOOT_BUDGET_REPORT_ONLY records the labels it names as report-only, on
+# Linux too; an unnamed label's overrun stays an enforced entry, and a named
+# label with no budget is still a table fault. No such overrun fails the job.
 group_report_only() {
     test_table
     WHITEFOOT_BUDGET_REPORT_ONLY=over WHITEFOOT_TIME_BUDGET_RECORD=$dir/named-record \
@@ -361,12 +358,11 @@ group_report_only() {
     grep -q '== OVER BUDGET: report-only: over took' "$dir/named.log"
     grep -q '^  REPORT-ONLY: over took' "$dir/named-record"
     verdict_main "$dir/named-record" > "$dir/named-verdict.log" 2>&1
-    status=0
     WHITEFOOT_BUDGET_REPORT_ONLY=other WHITEFOOT_TIME_BUDGET_RECORD=$dir/unnamed-record \
         perl "$work/run-host.pl" linux "$runner" over true > "$dir/unnamed.log" 2>&1
     grep -q '^  ENFORCED: over took' "$dir/unnamed-record"
-    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1 || status=$?
-    test "$status" -eq 1
+    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1
+    grep -q '^  ENFORCED: over took' "$dir/unnamed-verdict.log"
     WHITEFOOT_BUDGET_REPORT_ONLY=unlisted WHITEFOOT_TIME_BUDGET_RECORD=$dir/nowhere-record \
         perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/nowhere.log" 2>&1
     grep -q '^  TABLE: unlisted has no linux budget' "$dir/nowhere-record"
@@ -521,9 +517,12 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 2
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 3
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
+    # The step that writes the stage seconds for the engine states no flag: it
+    # reads the records and is not timed.
+    grep -qx 'untimed ' "$dir/windows-steps"
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -640,46 +639,6 @@ group_windows_shell() {
     test ! -e "$dir/lock"
 }
 
-# The nightly run on main judges a stage over its budget. The push to main of
-# an engine merge starts no gate (.github/gate-scope.sh), so the time budgets of
-# main are judged in nightly.yml's run, whose called workflows read the
-# caller's event (`schedule`, or `workflow_dispatch` of nightly.yml) and its
-# name in GITHUB_WORKFLOW, however the verdict does not fail the check before a
-# merge. A run of nightly.yml on another ref is a person's check of that
-# revision and is not judged; a missing budget fails it as it fails every run.
-group_nightly_verdict() {
-    printf '  ENFORCED: over took 99.0 s, over its 10 s linux budget\n' > "$dir/over-record"
-    printf '  TABLE: unlisted has no linux budget in the table\n' > "$dir/table-record"
-    : > "$dir/clean-record"
-    for event in schedule workflow_dispatch; do
-        status=0
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-over.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$event-over.log"
-        grep -q "^time budgets judged as: nightly run on main (event $event, workflow nightly, ref refs/heads/main)\$" "$dir/$event-over.log"
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$dir/clean-record" > "$dir/$event-clean.log" 2>&1
-        grep -q '^time budgets judged as: nightly run on main ' "$dir/$event-clean.log"
-        # By hand on a branch it is reported, not judged; a missing budget
-        # fails there too.
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-branch.log" 2>&1
-        grep -q "^time budgets judged as: report only (event $event, workflow nightly, ref refs/heads/work-1)\$" "$dir/$event-branch.log"
-        grep -q '^  ENFORCED: over took' "$dir/$event-branch.log"
-        status=0
-        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$dir/table-record" > "$dir/$event-table.log" 2>&1 || status=$?
-        test "$status" -eq 1
-    done
-    # The mode is the workflow's, not the event's: the same event and ref in
-    # another workflow's run, as a person's manual run of the gate on main
-    # is, is reported only.
-    env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_WORKFLOW=gate GITHUB_REF=refs/heads/main \
-        perl "$runner" --budget-verdict "$dir/over-record" > "$dir/gate-over.log" 2>&1
-    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow gate, ref refs/heads/main)$' "$dir/gate-over.log"
-}
-
 run_windows_verdict() {
     env "$@" bash --noprofile --norc -eo pipefail "$dir/verdict-step.sh"
 }
@@ -705,13 +664,11 @@ group_windows_verdict() {
     printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
     printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
     printf '  ENFORCED: windows-corpus took 99.0 s, over its 10 s windows budget\n' > "$record.programs"
-    status=0
-    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1 || status=$?
-    test "$status" -eq 1
-    grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict-over.log"
-    # The same record in the check before a merge is reported, not judged.
+    # The overruns of the three records are listed whatever the event, and
+    # fail nothing.
+    run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 > "$dir/verdict-premerge.log" 2>&1
-    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
+    grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/verdict-premerge.log"
     for log in "$dir/verdict-over.log" "$dir/verdict-premerge.log"; do
         for label in windows-checks windows-image-imports windows-corpus; do
             test "$(grep -c "^  ENFORCED: $label took" "$log")" -eq 1
@@ -907,52 +864,36 @@ PAYLOAD
     test ! -e "$dir/lock"
 }
 
-# The final verdict fails on an overrun only on main: in a push to main, and in
-# the nightly run on main (group nightly_verdict). In the check before a merge
-# it lists the overrun and passes, a missing budget or an unreadable table fails
-# everywhere, and the first line names the mode in every case, with or without
-# an overrun.
+# The final verdict fails on no overrun, on whatever event and ref the job
+# runs, main included: the engine judges the budgets before a merge. A missing
+# budget or an unreadable table fails everywhere, and the first line says where
+# overruns are judged whether or not a stage overran.
 group_verdict_mode() {
     test_table
     for host in linux MSWin32; do
         record=$dir/$host-record
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" "$host" "$runner" over true > "$dir/$host.log" 2>&1
         grep -q '^  ENFORCED: over took' "$record"
-        verdict_premerge "$record" > "$dir/$host-premerge.log" 2>&1
-        grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/$host-premerge.log"
-        grep -q 'overruns are reported and not judged here' "$dir/$host-premerge.log"
-        grep -q '^  ENFORCED: over took' "$dir/$host-premerge.log"
-        if grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-premerge.log"; then exit 1; fi
-        # An event on main without the nightly run's workflow name is reported
-        # only, as a person's manual run of a workflow on main is.
-        for event in 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' 'push refs/heads/mainline' \
-            'push refs/tags/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main'; do
+        # The same overrun passes on every event, among them the events that
+        # failed it before the engine judged the budgets: a push to main, and
+        # a scheduled or by-hand run on main.
+        for event in 'workflow_dispatch refs/heads/work-1' 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' \
+            'push refs/heads/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main' 'push refs/tags/main'; do
             # shellcheck disable=SC2086
-            verdict_as $event "$record" > "$dir/$host-other.log" 2>&1
-            grep -q '^time budgets judged as: report only (event ' "$dir/$host-other.log"
+            verdict_as $event "$record" > "$dir/$host-event.log" 2>&1
+            grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/$host-event.log"
+            grep -q '^  ENFORCED: over took' "$dir/$host-event.log"
+            if grep -q 'TABLE FAULT' "$dir/$host-event.log"; then exit 1; fi
         done
-        status=0
-        verdict_main "$record" > "$dir/$host-main.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q '^time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)$' "$dir/$host-main.log"
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-main.log"
-        status=0
-        env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
-            perl "$runner" --budget-verdict "$record" > "$dir/$host-nightly.log" 2>&1 || status=$?
-        test "$status" -eq 1
-        grep -q '^time budgets judged as: nightly run on main (event schedule, workflow nightly, ref refs/heads/main)$' "$dir/$host-nightly.log"
-        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-nightly.log"
-        # The variables of the event this test runs in change nothing: the
-        # case names its own event.
-        status=0
+        # The workflow's name changes nothing either.
+        env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=weekly GITHUB_REF=refs/heads/main \
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-weekly.log" 2>&1
+        grep -q '^  ENFORCED: over took' "$dir/$host-weekly.log"
+        # The variables of the event this test runs in change nothing.
         env GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
-            env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 \
-            perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1 || status=$?
-        test "$status" -eq 0
-        grep -q '^time budgets judged as: report only' "$dir/$host-inherited.log"
-        # No variables at all, as on a contributor's machine: reported only.
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1
         env -u GITHUB_EVENT_NAME -u GITHUB_REF -u GITHUB_WORKFLOW perl "$runner" --budget-verdict "$record" > "$dir/$host-unset.log" 2>&1
-        grep -q '^time budgets judged as: report only (event unset, workflow unset, ref unset)$' "$dir/$host-unset.log"
+        grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/$host-unset.log"
     done
 
     # A missing budget and an unreadable table are faults, not noise.
@@ -974,17 +915,49 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # The mode line is the verdict's first line whether or not a stage overran
-    # or ran at all. The group runs under set -x, whose trace lines (they begin
-    # with "+") share the captured stream, so the first line is read past them.
+    # The first line is the verdict's whether or not a stage overran or ran at
+    # all. The group runs under set -x, whose trace lines (they begin with "+")
+    # share the captured stream, so the first line is read past them.
     : > "$dir/empty-record"
     for record in "$dir/empty-record" "$dir/absent-record"; do
-        verdict_premerge "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)'
-        grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
-        verdict_main "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)'
+        for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
+            # shellcheck disable=SC2086
+            verdict_as $event "$record" > "$dir/mode-clean.log" 2>&1
+            test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets: overruns are listed here and judged by the engine before a merge'
+            grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
+        done
     done
+}
+
+# Every stage that ends appends its label, seconds and budget to the file
+# beside the overrun record: a stage within its budget, one over it, one with a
+# "-" or no row for the host, one held to another row. The overrun record itself
+# holds no line of it, and without a record nothing is written.
+group_stages() {
+    test_table
+    record=$dir/stage-record
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" within true > "$dir/within.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" over true > "$dir/over.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" nowhere true > "$dir/nowhere.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row within other true > "$dir/row.log" 2>&1
+    test "$(wc -l < "$record.stages")" -eq 5
+    awk -F '\t' '
+        NF != 3 { bad = 1 }
+        $1 == "within" && $2 ~ /^[0-9]+\.[0-9][0-9][0-9]$/ && $3 == "600" { within = 1 }
+        $1 == "over" && $3 == "0" { over = 1 }
+        $1 == "unlisted" && $3 == "" { unlisted = 1 }
+        $1 == "nowhere" && $3 == "" { nowhere = 1 }
+        $1 == "other" && $3 == "600" { row = 1 }
+        END { exit (bad || !(within && over && unlisted && nowhere && row)) }
+    ' "$record.stages"
+    if grep -q 'within\|other' "$record"; then exit 1; fi
+    # The host's own column gives the budget: Windows holds `within` to 0 s.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" within true > "$dir/windows.log" 2>&1
+    awk -F '\t' '$1 == "within" && $3 == "0" { found = 1 } END { exit !found }' "$dir/windows-record.stages"
+    # A run with no record writes no file.
+    perl "$work/run-host.pl" linux "$runner" within true > "$dir/unrecorded.log" 2>&1
+    test "$(ls "$dir" | grep -c 'stages$')" -eq 2
 }
 
 # --row ROW holds a stage to the budget row ROW instead of the row of its
@@ -1031,9 +1004,9 @@ group_row() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan status exclusion parallelism nightly_verdict \
+for group in timeout grace cancelled signal orphan status exclusion parallelism \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages row; do
     mkdir "$work/$group"
     (
         dir=$work/$group

@@ -202,15 +202,19 @@ exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
 # slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). Every other overrun is an
-# ENFORCED entry, which budget_verdict fails on only on main (a push or the
-# nightly run); a missing budget or a table problem is a TABLE entry, which it
-# fails on everywhere. The command's own exit status never changes: CI appends
-# typed entries to WHITEFOOT_TIME_BUDGET_RECORD and judges them after every
-# stage has run. Without a record, print only.
+# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). No overrun fails a job: CI
+# lists them, and the wf-agents engine judges each stage's seconds against its
+# budget in the check before a merge and names the work (.github/junit.py
+# `stages` writes both for it). A missing budget or a table problem is a TABLE
+# entry, which budget_verdict fails on everywhere. The command's own exit
+# status never changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD
+# and judges them after every stage has run. Every stage that ends also appends
+# its seconds and budget to the file `$WHITEFOOT_TIME_BUDGET_RECORD.stages`
+# (see record_stage). Without a record, print only.
 sub check_budget {
     my ($label, $elapsed) = @_;
     my ($budget, $problem, $note) = budget_for($row // $label);
+    record_stage($label, $elapsed, !defined $problem && defined $budget && $budget ne '-' ? $budget : '');
     my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
@@ -235,6 +239,17 @@ sub check_budget {
     }
     warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
     record_budget($kind, $verdict);
+}
+
+# One line for every stage that ends, tab-separated: its label, its seconds and
+# its budget in seconds (empty when it has none), in the file beside the
+# overrun record. The file is the engine's input, not part of the verdict.
+sub record_stage {
+    my ($stage, $seconds, $budget) = @_;
+    return if $budget_record eq '';
+    open my $record, '>>', "$budget_record.stages" or die "record stage in $budget_record.stages: $!\n";
+    printf {$record} "%s\t%.3f\t%s\n", $stage, $seconds, $budget;
+    close $record;
 }
 
 sub record_budget {
@@ -292,52 +307,30 @@ sub budget_for {
     return (undef, undef);
 }
 
-# The final verdict of a job. A single overrun of a stage's budget is often
-# runner noise (research/investigations/test-economy/time-budgets.md, "An
-# overrun no longer fails the check before a merge"), so it fails the verdict
-# only where main is judged: a push to main, and a run of nightly.yml on main
-# (a scheduled one, or one started by hand there), whose called workflows read
-# the caller's name in GITHUB_WORKFLOW and its event, as nightly.yml's header
-# says. In the check before a merge (a manual run, a pull request, a push to
-# another branch, a by-hand run of nightly.yml on a branch) an overrun is
-# listed and the verdict passes. The line printed first names the mode, the
-# event, the workflow and the ref, so a run's log shows how it was judged
-# whether or not a stage overran. A budget that is missing or a table that
-# cannot be read is a fault, not noise, and fails everywhere, as does an entry
-# of a kind this script does not write.
+# The final verdict of a job. An overrun of a stage's budget is listed and
+# never fails the job, wherever the job runs: the engine judges the budgets in
+# the check before a merge and names the work. A budget that is missing or a
+# table that cannot be read is a fault, not noise, and fails everywhere, as does
+# an entry of a kind this script does not write.
 sub budget_verdict {
     my ($record) = @_;
-    my $event = $ENV{GITHUB_EVENT_NAME} // '';
-    my $workflow = $ENV{GITHUB_WORKFLOW} // '';
-    my $ref = $ENV{GITHUB_REF} // '';
-    my $mode = 'report only';
-    if ($ref eq 'refs/heads/main') {
-        $mode = 'push to main' if $event eq 'push';
-        $mode = 'nightly run on main' if $workflow eq 'nightly';
-    }
-    my $judged = $mode ne 'report only';
-    printf "time budgets judged as: %s (event %s, workflow %s, ref %s)\n",
-        $mode, $event ne '' ? $event : 'unset', $workflow ne '' ? $workflow : 'unset',
-        $ref ne '' ? $ref : 'unset';
+    print "time budgets: overruns are listed here and judged by the engine before a merge\n";
     my $over = read_file($record);
     if ($over eq '') {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
     my @entries = grep { /\S/ } split /\n/, $over;
-    my @overruns = grep { /^  ENFORCED: / } @entries;
     my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED): / } @entries;
-    if (!@fixed && (!@overruns || !$judged)) {
-        my $heading = @overruns
-            ? "time budgets: overruns are reported and not judged here; the verdict fails on them only on main (a push or the nightly run)\n"
-            : "time budgets: no enforcing budget violations; reports and notes follow\n";
-        print $heading, $over;
+    if (!@fixed) {
+        my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
+        print(($overruns
+            ? "time budgets: overruns are listed and do not fail the job\n"
+            : "time budgets: no overruns; notes follow\n"), $over);
         exit 0;
     }
-    print "== TIME BUDGETS EXCEEDED ==\n$over",
-        "Find what grew (the gate lists each job's ten slowest tests)\n",
-        "and make it cheaper, or revise the measured CPU budgets in .github/time-budgets.txt\n",
-        "with the owner's approval. macOS overruns and the stages named in\n",
-        "WHITEFOOT_BUDGET_REPORT_ONLY are report-only.\n";
+    print "== TIME BUDGET TABLE FAULT ==\n$over",
+        "A budget row is missing or the table cannot be read; fix .github/time-budgets.txt.\n",
+        "Overruns themselves are judged by the engine before a merge, not here.\n";
     exit 1;
 }

@@ -24,8 +24,8 @@
 # first job with both checks skipped; the author starts this workflow by hand
 # once, after the review has passed (AGENTS.md, "Checks").
 #
-# A revision on main is checked whole: a push to main, the nightly run of
-# nightly.yml (which calls this workflow on main's head, and checks what an
+# A revision on main is checked whole: a push to main, the weekly run of
+# weekly.yml (which calls this workflow on main's head, and checks what an
 # engine merge's push, skipped by gate-scope.sh, leaves) and a manual run on
 # main. Of any other revision the checks run only where its
 # change from its merge base with main touches a path these jobs read, as
@@ -52,7 +52,7 @@ on:
   push:
   pull_request:
     types: [opened, reopened, ready_for_review]
-  # nightly.yml calls this workflow every night on main's head.
+  # weekly.yml calls this workflow on main's head, once a week.
   workflow_call:
     inputs:
       commit:
@@ -99,12 +99,12 @@ permissions:
 # would cancel the run of every merge but the last of a quick succession, and
 # the cancelled commit would show red on the main line.
 # A run the engine asked for has a group of its own, named by its `call`, and
-# is never cancelled: the engine waits for it. A run called by nightly.yml has
+# is never cancelled: the engine waits for it. A run called by weekly.yml has
 # a group of its own too, marked by that workflow's name (`github.workflow` is
 # the caller's in a called workflow), so it neither cancels a push run of the
 # same commit nor is cancelled by one or by a person's manual run.
 concurrency:
-  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'nightly' && 'nightly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: io-hosts-${{ inputs.call && format('call-{0}-', inputs.call) || '' }}${{ github.workflow == 'weekly' && 'weekly-' || '' }}${{ github.event.action == 'ready_for_review' && 'ready-' || github.event_name == 'pull_request' && 'opened-' || github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
@@ -263,6 +263,23 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages). Their unit is this job's name, so no
+      # two jobs give one stage the same key. The job `Test results` puts them
+      # in the artifact `test-results`.
+      - name: Write the stage seconds
+        if: ${{ !cancelled() && inputs.call }}
+        run: |
+          python3 -B .github/junit.py stages --command io-hosts --unit 'completion-linux (ubuntu-24.04)' \
+            --out-dir "$RUNNER_TEMP/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call }}
+        with:
+          name: stages-io-hosts-completion-linux
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: ignore
+
   completion-windows:
     name: completion-windows (windows-latest)
     needs: scope
@@ -284,7 +301,7 @@ jobs:
         # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
         # __run_2, ... for a step without one, so a step added without an id
         # or without a row in the table fails the final verdict for want of a
-        # budget. The two steps that say `shell: bash` below are not timed.
+        # budget. The three steps that say `shell: bash` below are not timed.
         shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
     steps:
       - uses: actions/checkout@v4
@@ -702,6 +719,26 @@ jobs:
           perl .github/run-check.pl --budget-verdict "$merged" || status=$?
           exit "$status"
 
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as on the Linux job. The records are the three the
+      # verdict above reads; the Python that writes the files is the runner's
+      # own, which reads the Windows form of their paths, and a failure here
+      # leaves the results without the seconds and fails nothing else.
+      - name: Write the stage seconds
+        if: ${{ !cancelled() && inputs.call }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
+          python -B .github/junit.py stages --command io-hosts --unit 'completion-windows (windows-latest)' \
+            --out-dir "$RUNNER_TEMP/stages" --record "$record" --record "$record.native" --record "$record.programs"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call }}
+        with:
+          name: stages-io-hosts-completion-windows
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: ignore
+
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
   # The job writes the XML itself from the `needs` JSON and fetches nothing
@@ -736,6 +773,15 @@ jobs:
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
           PY
+      # The stage seconds and budgets that the stage jobs wrote, which the
+      # engine reads from the same artifact. A job that wrote none leaves
+      # nothing here, and the results stand without them.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: stages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/junit
       - uses: actions/upload-artifact@v4
         with:
           name: test-results
