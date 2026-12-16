@@ -129,7 +129,7 @@ merged part's lemmas and takes a parallel part's statement as a premise.
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
-| 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
+| 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
 | 5c4c2, source records | `OwnProofs/RowPrefixBindings.lean` | `RowPrefixBindings` gives source record positions, lookup agreement and formations | 5c4c1 |
 | 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1 and the source record facts of 5c4c2 |
 | 5c4c4, window and covering selections | `OwnProofs/RowPrefixWindows.lean` | `RowPrefixWindows` gives `endTake` at each pop and `RowComparisons` before every access and at the finish | 5c4c1 |
@@ -2879,22 +2879,26 @@ changed.
 
 **Proof dependencies.** At `ea74cefff`, the theorem table lists
 `RowComparisonSound` and `SharedTargetsApart` as proved and
-`RowPrefixCorrespondence` as open. The proposed interfaces share the
-original `RowContext`. The numbered proof steps still need checking in Lean.
+`RowPrefixCorrespondence` as open. The four statements in
+`OwnProofs/Interface.lean` share the original `RowContext`. Steps 2
+through 7 below describe the remaining proof obligations.
 
 * **5c4c1** covers step 1. It supplies the first conjunct of
   `RowPrefixCorrespondence`, the counts, state, snapshot, append and
   last-event clauses of `prefixFacts`, and the decomposition and first
   four clauses of `factsAt`. The latter clauses hold for every matching
-  decomposition. It also projects the two checks of `eventSelectionsMatch`
-  at their own positions for 5c4c3 and 5c4c4.
+  decomposition. `RowContext.preparedAt` and `RowContext.takeAddresses`
+  give the two checks of `eventSelectionsMatch` at their own positions
+  for 5c4c3 and 5c4c4.
 * **5c4c2** covers steps 2 and 3. Lookup at event boundaries alone
   would not tell 5c4c3 which formation supplied a range written inside
   the event. Give the position of the source write and its record in
   `RowAccess.added`. For a batch of `b` source bindings ending at access
   count `stop`, binder `i < b` uses access `stop - b + i` and the common
-  incoming snapshot. Distinguish temporaries and atomic bindings. Give
-  5c4c3 just this record fact as a premise from a parallel proof.
+  incoming snapshot (`RowAccess.sourceAt`). `RowContext.sourceRecords`
+  also accounts for every record in the other direction, distinguishing
+  temporaries and atomic bindings. This is the only premise from
+  5c4c2 that 5c4c3 takes.
 * **5c4c3** covers steps 4 and 5, the next two clauses of `factsAt`.
   **5c4c4** covers steps 6 and 7, the pop clause of `prefixFacts`,
   the last clause of `factsAt` and the comparison at the finish.
