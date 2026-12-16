@@ -5520,6 +5520,32 @@ def selects (h : HeaderInfo) (i : Nat) (steps : List RangeStep) :=
   let h := SelfSlice.withCover (info (sources ++ extra))
   h.formedIn entering [back h] && selects h 0 [.range]
 
+-- Move the join one level up the path. The new slice itself has no
+-- condition. Its parent supplies the two mutually exclusive paths.
+def below : List (Act cx) :=
+  [.read "parent" "r" [], SlicePositions.cut "sub" (slice "i0" "i0" (some "parent")) 0,
+   .write "r" [] (.value "sub") "r2"]
+def nested := entering.applyAll below
+def paths := (nested.targetsOf nested.nodes.length "r2").map fun t => { t with coversSlices := true }
+def loop := info paths
+def headState := header cx never nested loop
+def edge := headState.applyAll (SelfSlice.body "i0")
+def witness (i : Nat) := (inputs i).supply [("sub", some SelfSlice.emptyRange), ("sub len", some (o 0))]
+def initial (i : Nat) := loop.withSummaries nested nested (after i) (witness i)
+#guard entering.actsFormed below && paths.map (·.cond) == [[]] && loop.formedIn nested [edge] &&
+  headState.actsFormed (SelfSlice.body "i0") && edge.WellFormed && [0, 1].all fun i =>
+    covers nested (after i) (witness i) && summaryHolds nested loop (initial i) (after i) &&
+      covers edge (after i) (SelfSlice.supplied (initial i))
+-- Exactly the taken parent's static path and its cover are available.
+#guard [0, 1].all fun i =>
+  let keys := loop.choiceNames nested "r" paths
+  keys.length == 4 && (keys.filter (loop.enabled nested (initial i) "r" paths)).length == 2
+#guard [0, 1].all fun i =>
+  let w := loop.withSummaries nested edge (after i) (SelfSlice.supplied (initial i))
+  let ts := (headState.targetsOf headState.nodes.length "H r").filter (RefTarget.selected w (evalAll cx w headState))
+  summaryHolds nested loop w (after i) &&
+    ts.map (·.parentSteps) == [some (List.replicate (i + 2) RangeStep.range ++ [.cover])]
+
 end GuardedSlice
 
 /-! ## Page and segment indices supplied on a back edge -/
