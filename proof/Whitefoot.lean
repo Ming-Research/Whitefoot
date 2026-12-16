@@ -288,6 +288,7 @@ import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.HandleCount
+import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.Numeric
 import Whitefoot.Float
