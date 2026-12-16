@@ -70,17 +70,20 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
   | none => false
   | some c =>
     let machines := picked c {} 100 (Machine.start c)
-    let waitsAfter (kind : EvKind) (isOwed : Pending → Bool) := machines.any fun m =>
+    let waitsAfter (kind : EvKind) (isOwed : List Pending → Bool) := machines.any fun m =>
       match m.trace.toList.getLast?, m.strand? [0], stepStrand c {} m [] with
       | some e, some child, .stop (.waits (.join [0])) =>
         e.strand == [0] && e.kind == kind && child.frames.isEmpty &&
-          (child.pending.head?).any isOwed
+          isOwed child.pending
       | _, _, _ => false
     waitsAfter (.handleEnd obj) (fun
-      | .endOfLife o none => o == obj
+      | .endOfLife o none :: _ => o == obj
       | _ => false) &&
     waitsAfter (.endOfLife obj false) (fun
-      | .release p _ => p == statePlace obj
+      | .release p _ :: _ => p == statePlace obj
+      | _ => false) &&
+    waitsAfter (stateRelease obj) (fun
+      | [.drop act] => act == (obj.1, 0)
       | _ => false)
 
 #eval expectNone "WAIT-3 result release" <|
@@ -90,7 +93,7 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
     [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
      ([0], stateRelease obj), ([], .join [0])] ++
   problem (waitsDuringCleanup discarded typedParams obj)
-    "discarded Shared: the starter must wait for both pending stages of object cleanup" ++
+    "discarded Shared: the starter must wait through object cleanup and the activation drop" ++
   check "bound Shared" (program handleFn "let received = spawn new_handle();") [sharedByte]
     (typedParams [("main", binderName "received" [0])])
     [([0], .create obj), ([], .join [0]), ([], .handleEnd obj), ([], .endOfLife obj false),
