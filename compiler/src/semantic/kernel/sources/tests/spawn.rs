@@ -3,8 +3,10 @@
 
 use super::{Atom, CheckedType, Claim, Derivation, Disposition, Goal, Judged, Outcome, Point, RecordKind};
 use super::{Relation, State, ValueId, Written, answer_of, forms_from_source, kept, sum};
+use crate::ir::{IrConstant, IrInstruction, IrOperation};
 use crate::semantic::kernel::derive::{self, Shortcuts, number::Num};
 use crate::semantic::kernel::sources::Answer;
+use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::StateFailure;
 
 /// These starters owe relations over integer values. Fail if a case
@@ -74,6 +76,88 @@ fn joined_guarantees_prove_the_division() {
     let answer = starter(case, &source(case), RecordKind::IntegerDomain);
     assert_eq!(answer.outcome, Outcome::Proved);
     assert_eq!(answer.payload, None);
+}
+
+fn header_answers(form: &KeptForm) -> Vec<(Point, Answer)> {
+    let mut state = form.state().expect("the loop's state");
+    let sources = form.sources(&mut state, &mut Relations).expect("the loop's facts");
+    let records = form
+        .function
+        .obligations
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| super::super::obligations::kind(&form.function, record) == RecordKind::HeaderInvariant)
+        .map(|(index, _)| &sources.answers[index])
+        .collect::<Vec<_>>();
+    match records.as_slice() {
+        [super::Slot::Inputs(inputs)] => inputs.clone(),
+        other => panic!("expected answers for one header invariant, got {other:?}"),
+    }
+}
+
+/// [STATE-5] A break on every path leaves exactly the initial input.
+#[test]
+fn a_loop_that_breaks_checks_the_delivered_value_once() {
+    let text = source("pos-delivery-at-loop-header");
+    let forms = forms_from_source(text.as_bytes(), &["main"]);
+    let inputs = header_answers(kept(&forms, "main"));
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert_eq!(inputs[0].1.outcome, Outcome::Proved);
+}
+
+#[test]
+fn a_loop_that_breaks_rejects_an_unproved_initial_input() {
+    let text = source("pos-delivery-at-loop-header").replace("pending >= 0_u8", "pending >= 1_u8");
+    assert!(text.contains("pending >= 1_u8"));
+    let forms = forms_from_source(text.as_bytes(), &["main"]);
+    let inputs = header_answers(kept(&forms, "main"));
+    assert_eq!(inputs.len(), 1, "{inputs:?}");
+    assert!(matches!(inputs[0].1.outcome, Outcome::Open { .. }), "{inputs:?}");
+    assert_eq!(inputs[0].1.payload.as_ref().unwrap().rule, "REL-6");
+}
+
+/// [STATE-5] The source gives three inputs even when the counter update
+/// has only one outgoing edge. Only the assignment of 9 breaks x < i + 1.
+#[test]
+fn counted_continue_and_body_end_have_separate_answers() {
+    for (on_continue, at_end, bad) in [("i", "9_u64", 2), ("9_u64", "i", 1)] {
+        let text = format!(
+            "fn count(flag: Bool) -> r: u64 pure {{
+  let x = 0_u64;
+  for (
+    i in 1_u64..3_u64,
+    invariant ready: x < i
+  ) {{
+    if flag {{
+      set x = {on_continue};
+      continue;
+    }}
+    set x = {at_end};
+  }}
+  return x;
+}}
+{}", super::MAIN
+        );
+        let forms = forms_from_source(text.as_bytes(), &["count"]);
+        let form = kept(&forms, "count");
+        let inputs = header_answers(form);
+        assert_eq!(inputs.len(), 3, "base, continue, body end: {inputs:?}");
+        for (index, (point, answer)) in inputs.iter().enumerate() {
+            if index == bad {
+                assert!(form.form.blocks[point.block.index()].instructions.iter().any(|inst| matches!(
+                    inst,
+                    IrInstruction::Define {
+                        operation: IrOperation::Constant(IrConstant::Integer { bits: 9, .. }),
+                        ..
+                    }
+                )), "{inputs:?}");
+                assert_eq!(answer.outcome, Outcome::Refuted, "{inputs:?}");
+                assert_eq!(answer.payload.as_ref().unwrap().rule, "REL-6");
+            } else {
+                assert_eq!(answer.outcome, Outcome::Proved, "{inputs:?}");
+            }
+        }
+    }
 }
 
 #[test]
