@@ -1212,8 +1212,9 @@ private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .write p h next => .write p h (changeFirstArgument sibling next)
   | row => row
 
-private def twicePrepared (change : Bool) : Lowered :=
+private def twicePrepared (change : Bool) (rebind : Bool := false) : Lowered :=
   let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] none true
+  let between : List (Ev T) := if rebind then [.formRef "cur" (via "p" [.field 1])] else []
   { prog := [{
       locals := [("x", "Pair", .own)],
       nodes := [
@@ -1226,7 +1227,7 @@ private def twicePrepared (change : Bool) : Lowered :=
         nd [.branch (B "more")] [1, 6],
         nd [.formRef "cur" (via "p" [.field 0])] [2],
         nd [.branch (B "more")] [3, 5],
-        nd [prepare, prepare, .scopeExit [["more", "r", "p", "cur"]]] [4],
+        nd ([prepare] ++ between ++ [prepare, .scopeExit [["more", "r", "p", "cur"]]]) [4],
         nd [.transfer 1 3] [],
         nd [.formRef "cur" (via "p" [.field 1]), .scopeExit []] [] (some 2),
         nd [retUnit] []] }],
@@ -1272,6 +1273,22 @@ private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
   (some [true, true, true, true, true, true, true, false])
 #eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
   (some "function 1 node 3: what it leaves")
+
+-- A check against the last temporary alone would conflate the two
+-- selections when a source binding changes between preparations.
+private def differentPreparations : Option (List Bool) := do
+  let L := twicePrepared false true
+  let (m, f, .ok store _ _) ← stepAt L (1, 3) | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 3
+  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
+  let r := Root.binding f.act (tempName "arg" 1)
+  let some (.ref first) := now.root? r | none
+  let some (.ref last) := store.root? r | none
+  return [first.root == last.root, first.path == [0], last.path == [1],
+    premisesHold L, OwnTesting.runChecks L]
+
+#eval expectEq "rebind between preparations" differentPreparations
+  (some [true, true, true, true, true])
 
 /-! ## A take through a ring [OP-10]
 
