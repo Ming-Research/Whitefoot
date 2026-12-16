@@ -139,8 +139,8 @@ commit() { # commit MESSAGE: commits everything
     git_in add -A
     git_in commit -q -m "$1"
 }
-scope() { # scope WORKFLOW: the decision for HEAD
-    (cd "$repo" && sh "$script" "$1") > "$work/out" 2> "$work/err"
+scope() { # scope WORKFLOW [MANIFEST]: the decision for the fixture's HEAD
+    (cd "$repo" && WHITEFOOT_LOT_MANIFEST=${2:-} sh "$script" "$1") > "$work/out" 2> "$work/err"
 }
 mkdir -p "$repo/compiler/src" "$repo/docs"
 echo a > "$repo/compiler/src/a.c"
@@ -182,6 +182,20 @@ scope sanitizers || fail 'a move out of the compiler: the decision failed'
 expect 'a move out of the compiler' true 'it touches compiler/src/a.c, which its jobs read'
 grep -q '^  docs/old/a.c: row docs, -$' "$work/err" ||
     fail 'a move out of the compiler: its new name was not listed'
+
+# A checked batch uses its own base even when its tail is already on main.
+head=$(git_in rev-parse HEAD^)
+tail=$(git_in commit-tree "$head^{tree}" -p "$moved" -p "$head" -m 'land the docs change')
+git_in checkout -q --detach "$tail"
+git_in update-ref refs/remotes/origin/main "$tail"
+manifest=$(jq -cn --arg base "$moved" --arg head "$head" --arg tail "$tail" \
+    '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+digest=$(printf '%s' "$manifest" | shasum -a 256)
+batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+for workflow in $workflows; do
+    scope "$workflow" "$batch" || fail "$workflow, batch on main: the decision failed"
+    expect "$workflow, batch on main" false "the change from $(printf '%.12s' "$moved") touches none"
+done
 
 # --- The table against the repository.
 
