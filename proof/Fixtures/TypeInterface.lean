@@ -1105,7 +1105,7 @@ private def bindingTypeFixture (arg : TyW) (consumer : Option DeclView) : Progra
     argumentSites := [((0, 0), { argument := cat 22 32 }), ((0, 1), { argument := cat 24 31 })] }
   constructed ([.decl i, .decl b] ++ consumer.toList.map ItemView.decl)
 
-private def bindingTypeReports (p : Program) : List (Stage × String × Site) :=
+private def bindingReports (p : Program) : List (Stage × String × Site) :=
   (moduleStaged fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
 
 -- The two names in `binding B : I<Missing, Missing> {}` have distinct
@@ -1118,7 +1118,7 @@ private def bindingTypeReports (p : Program) : List (Stage × String × Site) :=
   let s : DeclView := {
     kind := .struct, name := "S", site := cat 58 88,
     fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 69 86 }] }
-  let reports := bindingTypeReports (constructed [.decl i, .decl b, .decl s])
+  let reports := bindingReports (constructed [.decl i, .decl b, .decl s])
   let expected := [(Stage.resolution, "TYPE-5", cat 37 44), (.resolution, "TYPE-5", cat 46 53)]
   unless reports == expected do
     throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
@@ -1127,7 +1127,7 @@ private def bindingTypeReports (p : Program) : List (Stage × String × Site) :=
 -- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
 -- the missing type in `binding B : I<Missing> {}`.
 private def missingBindingType (consumer : Option DeclView) : Bool :=
-  bindingTypeReports (bindingTypeFixture (tyN "Missing") consumer) ==
+  bindingReports (bindingTypeFixture (tyN "Missing") consumer) ==
     [(.resolution, "TYPE-5", cat 24 31)]
 
 #guard missingBindingType none
@@ -1145,39 +1145,27 @@ private def missingBindingType (consumer : Option DeclView) : Bool :=
 #guard
   let s := bindingTypeField (tyN "Missing")
   let p := bindingTypeFixture (tyP "u8") (some s)
-  (bindingTypeReports p).contains (.resolution, "TYPE-5", cat 45 62)
+  (bindingReports p).contains (.resolution, "TYPE-5", cat 45 62)
 
-private def bindingFunctionReports (entry : Bool) (callee : String) (arg : TyW) : List (Stage × String × Site) :=
+private def bindingRawArgumentReports (callee : String) (arg : TyW) : List (Stage × String × Site) :=
   let pick := fnView "pick" { generics := [{ name := "T" }] } [] (cat 13 20)
-  if entry then
-    let i := ifaceView "I" [{ name := "run", site := cat 7 10, sig := {} }] (cat 2 12)
-    let b := { bindingView "B" "I" []
-      [{ member := "run", fn := here callee, site := cat 40 62, targs := [arg] }] (cat 31 64) with
-      argumentSites := [((1, 1), { argument := cat 51 58 })] }
-    bindingTypeReports (constructed [.decl i, .decl pick, .decl b])
-  else
-    let i := ifaceView "I" [] (cat 2 12) [{ name := "T" }]
-    let holder : DeclView := {
-      kind := .struct, name := "Holder", site := cat 21 29,
-      header := { generics := [{ name := "choose", kind := "fn", fnSig := some {} }] } }
-    let actual : TyW := .fnArg (here callee) 1 :: arg
-    let b := { bindingView "B" "I" [tyN "Holder" [actual]] [] (cat 31 64) with
-      rawArgSites := [(0, cat 42 59)]
-      argumentSites := [((0, 3), { argument := cat 51 58 })] }
-    bindingTypeReports (constructed [.decl i, .decl pick, .decl holder, .decl b])
+  let i := ifaceView "I" [] (cat 2 12) [{ name := "T" }]
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", site := cat 21 29,
+    header := { generics := [{ name := "choose", kind := "fn", fnSig := some {} }] } }
+  let actual : TyW := .fnArg (here callee) 1 :: arg
+  let b := { bindingView "B" "I" [tyN "Holder" [actual]] [] (cat 31 64) with
+    rawArgSites := [(0, cat 42 59)]
+    argumentSites := [((0, 3), { argument := cat 51 58 })] }
+  bindingReports (constructed [.decl i, .decl pick, .decl holder, .decl b])
 
--- `run = pick::<Missing>` and `I<Holder<fn pick::<Missing>>>` report the
--- type name at its written occurrence.
-#guard bindingFunctionReports true "pick" (tyN "Missing") == [(.resolution, "TYPE-5", cat 51 58)]
-#guard bindingFunctionReports false "pick" (tyN "Missing") == [(.resolution, "TYPE-5", cat 51 58)]
+-- `I<Holder<fn pick::<Missing>>>` reports the type at its written occurrence.
+#guard bindingRawArgumentReports "pick" (tyN "Missing") == [(.resolution, "TYPE-5", cat 51 58)]
+#guard bindingRawArgumentReports "absent" (tyP "u8") == [(.resolution, "FN-3", cat 42 59)]
+#guard bindingRawArgumentReports "pick" [.const { left := .num 1 }] == [(.semantic, "FN-3", cat 42 59)]
 
-#guard bindingFunctionReports true "absent" (tyP "u8") == [(.resolution, "FN-3", cat 40 62)]
-#guard bindingFunctionReports false "absent" (tyP "u8") == [(.resolution, "FN-3", cat 42 59)]
-#guard bindingFunctionReports false "pick" [.const { left := .num 1 }] == [(.semantic, "FN-3", cat 42 59)]
-
--- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
--- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
-private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
+private def entryUse (callee : String) (targs : List TyW) (sites : List (Nat × ArgumentSites)) :
+    Program × DeclView :=
   let hdr : Sig := { generics := [{ name := "T" }] }
   let i := ifaceView "I" [{ name := "run", site := cat 3 5, sig := {} }] (cat 2 9)
   let j := ifaceView "J" [] (cat 10 14) hdr.generics
@@ -1185,12 +1173,32 @@ private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 20 25, header := hdr }
   let f := fnView "pick" hdr [] (cat 26 30)
   let b := bindingView "B" "I" []
-    [{ member := "run", fn := here "pick", site := cat 40 60, targs := [tyN "Tag" [tyN "A" args]] }] (cat 31 62)
-  let d := { b with argumentSites := [((1, 2), { argument := cat 48 52 })] }
-  shapeReports (constructed [.decl i, .decl j, .decl a, .decl tag, .decl f, .decl d]) d shape
+    [{ member := "run", fn := here callee, site := cat 40 72, targs }] (cat 31 74)
+  let d := { b with argumentSites := sites.map fun (j, s) => ((1, j), s) }
+  (constructed [.decl i, .decl j, .decl a, .decl tag, .decl f, .decl d], d)
 
-#guard entryUse [[.const { left := .num 2 }]] appliedBinding
-#guard entryUse [] []
+-- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
+-- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
+private def entryGroupUse (args : List TyW) (shape : List Staged) : Bool :=
+  let (p, d) := entryUse "pick" [tyN "Tag" [tyN "A" args]] [(2, { argument := cat 48 52 })]
+  shapeReports p d shape
+
+#guard entryGroupUse [[.const { left := .num 2 }]] appliedBinding
+#guard entryGroupUse [] []
+
+private def entryReports (callee : String) (targs : List TyW) : List (Stage × String × Site) :=
+  let (p, _) := entryUse callee targs [(1, { argument := cat 52 59 }), (2, { argument := cat 61 68 })]
+  bindingReports p
+
+-- The binding has no consumer. The report belongs at the type name, and
+-- two separate uses of the same spelling each keep their own report.
+#guard entryReports "pick" [tyN "Missing"] == [(.resolution, "TYPE-5", cat 52 59)]
+#guard entryReports "pick" [tyP "u8"] == []
+#guard entryReports "absent" [tyP "u8"] == [(.resolution, "FN-3", cat 40 72)]
+#guard entryReports "absent" [tyN "Missing"] ==
+  [(.resolution, "TYPE-5", cat 52 59), (.resolution, "FN-3", cat 40 72)]
+#guard entryReports "pick" [tyN "Missing", tyN "Missing"] ==
+  [(.resolution, "TYPE-5", cat 52 59), (.resolution, "TYPE-5", cat 61 68)]
 
 -- The same use under a construction statement, `Outer<Tag<A<2>>>()`, and
 -- in every stage: the program differs from the one with a bare A by A's
