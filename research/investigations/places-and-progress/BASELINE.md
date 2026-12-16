@@ -67,7 +67,7 @@ Removing just `let producer =` would let the starter reach the consumer.
 This is a deduction from WAIT-3. A bare start joins on leaving the function
 activation. A bound start joins before the first later statement of its
 block that names the result or contains an edge leaving the block, or at
-block end. See the [join planner](../../../compiler/src/semantic/permission.rs).
+block end. See the [join planner at the revision studied](https://github.com/Ming-Research/Whitefoot/blob/fc02e246da112feb0686d8a7eaa121cb5a0d9f27/compiler/src/semantic/permission.rs#L963).
 The [echo server](../../../tests/programs/tcp_contexts.wf) depends on the
 bare form across successive accepts. Firn [fires cancellation before using
 a bound result](https://github.com/Ming-Research/Firn-wf/blob/4ae418e0d61dde1d6069189796a4b3193045abf3/firn/server/promoted.wf#L83-L92).
