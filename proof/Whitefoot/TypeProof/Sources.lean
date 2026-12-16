@@ -238,20 +238,99 @@ def WrittenReports (a : ConstSlot) (ty : Ty) (errors : List Staged) : Prop :=
         evalConstArg (some ty) (constNameInt a.source a.point site) arg = some (.error fault) →
         (Modules.Stage.semantic, condRej "CONST-1" 4 site (c.spelling :: fault.payload)) ∈ errors
 
-/-- Complete coverage of the expanded list includes positions without
-a literal token in the caller. Two identical spellings can never
-discharge one another's requirement. -/
-def ConstCoverage (sc : NameScope) : Prop :=
+def constNominalUse (q : Modules.Path) (pt : Point) : NameUse :=
+  let u := typeNameUse q pt default
+  { u with admits := .interface :: u.admits }
+
+/-- Compare the targets selected for the application head before reading
+any parameters. A local type parameter can compete with an interface
+alias in TYPE-6 even when L13 resolves the alias. -/
+def ConstHeadAgrees (sc : NameScope) (pt : Point) (s : Site) (dom : Modules.Domain)
+    (q : Modules.Path) : Prop :=
+  let u := if dom == .typeName then constNominalUse q pt else fnArgUse q pt s
+  ∃ t cls, Modules.resolvePath sc.pr sc.p sc.m sc.f dom q = some t ∧
+    lookup sc u = .ok (.target t cls)
+
+/-- A forwarding use writes one token per binder in introduction order. -/
+def binderItem (n : String) : Modules.TyW :=
+  if Modules.isTypeId n then [.name ⟨.here, [n]⟩ 0] else [.const { left := .name n }]
+
+def ForwardedNames (sc : NameScope) (pt : Point) (g : Modules.Generic) : Prop :=
+  ∀ n ∈ g.binders, Modules.isTypeId n = false →
+    ∃ l, lookup sc (constNameUse n pt default) = .ok (.local l)
+
+/-- Record occurrences distinguish declarations in different files. -/
+def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) :=
+  p.records.flatMap fun (f, v) => v.decls.map (f, ·)
+
+/-- Local FN-3 inputs along the binding paths of a written list. Each
+descent removes the declaration it visits. Siblings may use it again.
+Expands.atom already excludes an ordinary reading of a group. -/
+inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+    List Modules.TyW → Prop where
+  | nil {sc pt ds} : ConstSourceInputs sc pt ds []
+  | ordinary {sc pt ds it rest} :
+      (∀ q k ts, it = Modules.WTok.name q k :: ts → groupTarget sc pt default q = none) →
+      ConstSourceInputs sc pt ds rest → ConstSourceInputs sc pt ds (it :: rest)
+  | forward {sc pt ds q r iface gi g args rest} :
+      groupTarget sc pt default q = some (.iface r iface) →
+      introductionOf sc r args = some (gi, g) →
+      args = g.binders.map binderItem → ForwardedNames sc pt g →
+      ConstSourceInputs sc pt ds rest →
+      ConstSourceInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
+  | binding {sc pt ds q r b src target args rest before after} :
+      groupTarget sc pt default q = some (.binding r b) →
+      scopeOf sc r b = some src → b.bindsTo = some (target, args) →
+      (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
+        lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
+      ds = before ++ (src.f, b) :: after →
+      ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
+      ConstSourceInputs sc pt ds ([.name q 0] :: rest)
+
+/-- Direct and forwarded tokens keep their own check even if another
+item fails. Bare tokens outside any argument position have no such use. -/
+def ConstTokens (sc : NameScope) (pt : Point) (s : Site) (root head : Nat)
+    (items : List Modules.TyW) : Prop :=
+  let placed := fun tok c => ∃ a ∈ sc.d.constSlots sc,
+    a.root = root ∧ a.head = head ∧ a.token = tok ∧ a.value = c
+  ∀ (i : Nat) it, items[i]? = some it →
+    let off := head + 1 + (items.take i).flatten.length
+    (∀ c, it = [.const c] → placed off c) ∧
+    ∀ q k ts r iface args gi g (j : Nat) c, it = .name q k :: ts →
+      groupTarget sc pt s q = some (.iface r iface) →
+      takeItems (ts.length + 1) k ts = some (args, []) →
+      introductionOf sc r args = some (gi, g) → args[j]? = some [.const c] →
+      placed (off + 1 + j) c
+
+/-- Compare source, origin, use, position and sites before asking whether
+the receiving parameter is a const. Only the typed specialization also
+needs agreement about the final head. -/
+def ConstExpansion (sc : NameScope) (errors : List Staged) (root head : Nat) (pt : Point)
+    (s : Site) (dom : Modules.Domain) (q : Modules.Path) (items : List Modules.TyW)
+    (xs : List Argument) : Prop :=
+  let slots := sc.d.constSlots sc
+  (∀ a : ConstSlot, a.root = root → a.head = head →
+    (SuppliesConst a sc pt s root (head + 1) items a.position a.token ∧
+      a.sites = sc.d.sitesAt root a.token s ↔ ∃ receiver, { a with receiver } ∈ slots)) ∧
+  (∀ (j : Nat) c, xs[j]? = some (.constant c) →
+    ∃ a ∈ slots, a.root = root ∧ a.head = head ∧ a.position = j ∧
+      elabConst a.source a.point a.sites.argument a.value = .ok c) ∧
+  (ConstHeadAgrees sc pt s dom q → ∀ (a : ConstSlot) ty, a.root = root → a.head = head →
+    (a ∈ slots ∧ a.receiver = some ty ↔ WrittenConst sc a ty) ∧
+    (WrittenConst sc a ty → WrittenReports a ty errors))
+
+/-- Keys and written positions survive partial applications. Receiver
+agreement and complete expansion have separate input conditions. -/
+def ConstCoverage (sc : NameScope) (errors : List Staged) : Prop :=
   let slots := sc.d.constSlots sc
   (slots.map fun a => (a.root, a.head, a.position)).Nodup ∧
-  (∀ a, a ∈ slots ↔ ∃ ty, WrittenConst sc a ty) ∧
-  (∀ (root tok : Nat) pt w s c, sc.d.constRoots[root]? = some (pt, w, s) →
-    w[tok]? = some (Modules.WTok.const c) →
-    ∃ a ∈ slots, a.root = root ∧ a.token = tok ∧ a.value = c) ∧
+  (∀ a ∈ slots, ∀ ty, a.receiver = some ty → WrittenReports a ty errors) ∧
   ∀ root head pt s dom q items, ConstApplication sc root head pt s dom q items →
-    ∀ xs, Expands sc pt s items xs → ∀ (j : Nat) c, xs[j]? = some (.constant c) →
-      ∃ a ∈ slots, a.root = root ∧ a.head = head ∧ a.position = j ∧
-        elabConst a.source a.point a.sites.argument a.value = .ok c
+    ConstTokens sc pt s root head items ∧
+    (ConstHeadAgrees sc pt s dom q → ∀ a ∈ slots, a.root = root → a.head = head →
+      ∀ ty, a.receiver = some ty ↔ ReceivesConst sc dom q a.position ty) ∧
+    (ConstSourceInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
+      ConstExpansion sc errors root head pt s dom q items xs)
 
 /-- The template itself and each introduced interface supply separate
 sources. FN-3's ordered forwarding determines the member substitution. -/
@@ -313,9 +392,9 @@ def EntryJudgmentsIndependent (pr : Params) (l3 : L3Params) (p : Program) : Prop
 
 end L3
 
-/-- Resolution requires no application premise. Successful
-argument formation includes initializer shapes and binding acyclicity,
-and still allows semantic CONST-1 failures. -/
+/-- Module reports include failed lookups and slot faults even when the
+application is incomplete. Coverage states the local inputs for tracing
+an expanded argument through FN-3 and checking its receiving type. -/
 def ConstArgumentSources : Prop :=
   ∀ pr l3 (p : Modules.Program), ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
     let sc := NameScope.of pr l3 p m f d
@@ -324,8 +403,7 @@ def ConstArgumentSources : Prop :=
     (∀ pt s w, L3.WrittenItem sc pt s w → ∀ c, Modules.WTok.const c ∈ w →
       ∃ t site, (pt, t, site) ∈ d.constRoots ∧ Modules.WTok.const c ∈ t) ∧
     (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
-    (L3.ArgumentsPass pr l3 p → L3.ConstCoverage sc ∧
-      ∀ slot ty, L3.WrittenConst sc slot ty → L3.WrittenReports slot ty errors)
+    L3.ConstCoverage sc errors
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
