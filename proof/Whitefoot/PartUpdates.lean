@@ -89,14 +89,15 @@ theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Own
       obtain ⟨s', rfl, same⟩ := Sparse.set_spec h
       obtain ⟨hself, hapart⟩ := ih k child changed x hchanged
       constructor
-      · simp only [Owned.at?, same, ite_eq_left rfl, hself]
+      · rw [Owned.at?, same, ite_eq_left rfl]
+        exact hself
       · intro q h1 h2
         cases q with
         | nil => exact False.elim (h2 ⟨i :: k :: ks, rfl⟩)
         | cons j tail =>
           by_cases he : j = i
           · subst j
-            simp only [Owned.at?, same, ite_eq_left rfl, hchild]
+            simp only [Owned.at?, same, ↓reduceIte, hchild]
             apply hapart
             · rintro ⟨suffix, hs⟩
               exact h1 ⟨suffix, by rw [List.cons_append, hs]⟩
