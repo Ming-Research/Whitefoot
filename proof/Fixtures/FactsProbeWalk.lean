@@ -1,16 +1,18 @@
 import Fixtures.FactsProbeBase
 
-/-! A part of measurement 4 (`FactsProbeBase.lean`), not a check: the kernel's facts walk of every interleaving of the first case (W). -/
+/-! A part of measurement 4 (`FactsProbeBase.lean`), not a check: the kernel's walk of the first case with `walkWith true true`, only the strands that arrived at each step checked. -/
 
 namespace FactsProbe
 
 open Kernel
 
-#eval stamp "FactsProbeWalk begins" (cpu := true)
+#eval stamp "FactsProbeWalkArrivals begins" (cpu := true)
 
-example : walkOf firstCaseCode = true := by
+#eval report s!"natively walkWith true true: {walkWith true true firstCaseCode}"
+
+example : walkWith true true firstCaseCode = true := by
   decide +kernel
 
-#eval stamp "FactsProbeWalk ends"
+#eval stamp "FactsProbeWalkArrivals ends"
 
 end FactsProbe

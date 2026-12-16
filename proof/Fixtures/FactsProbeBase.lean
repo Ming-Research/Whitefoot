@@ -168,3 +168,36 @@ def probeSteps (ks : List Nat) : MetaM Unit := do
   throwError ("\n".intercalate out.toList)
 
 end FactsProbe
+
+namespace FactsProbe
+
+open Kernel
+
+/-- `readyProblems` with only the strands that arrived at the step checked
+where `arrOnly`, and no strand's cover checked unless `check`. -/
+def readyProblemsWith (check arrOnly : Bool) (F : FactsSpec firstCaseStateSetting) (records : ArrivalState SourcePt)
+    (wits : List (ActId × Wit)) (found : List (StrandId × String)) (arrived : List StrandId)
+    (m : Machine SourcePt) : List FactsProblem :=
+  ((readyOf m).filter fun (sf : StrandId × Frame SourcePt) => !arrOnly || arrived.contains sf.1).flatMap
+    fun (sf : StrandId × Frame SourcePt) =>
+      (((found.filter fun (p : StrandId × String) => p.1 == sf.1).map (·.2)) ++
+          (if check then readyCheck F records wits m sf.1 sf.2 else [])).map
+        fun t => ({ point := sf.2.point, strand := sf.1, arrived := arrived.contains sf.1, text := t } : FactsProblem)
+
+/-- `factsStep` with `readyProblemsWith`. -/
+def stepWith (check arrOnly : Bool) (F : FactsSpec firstCaseStateSetting) (k : FactsCarry) (m : Machine SourcePt) :
+    FactsCarry :=
+  let as := stepArrivals k.prev m
+  { prev := m,
+    records := arrivalsInto F.sym.joinOf F.sym.preds k.records as m,
+    wits := (witsAfter F m k.wits as).1,
+    problems := k.problems ++
+      readyProblemsWith check arrOnly F (arrivalsInto F.sym.joinOf F.sym.preds k.records as m)
+        (witsAfter F m k.wits as).1 (witsAfter F m k.wits as).2 (as.map (·.strand)) m }
+
+/-- The walk of `c` with `stepWith`. -/
+def walkWith (check arrOnly : Bool) (c : SourceCodeK) : Bool :=
+  walk c env0 (envFree c) (stepWith check arrOnly (specOf c.source)) factsLeaf 40
+    (factsStart (specOf c.source) (Machine.start c)) (Machine.start c)
+
+end FactsProbe
