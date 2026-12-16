@@ -9,6 +9,5 @@ and the step of a strand that is joining, as `x_of (h₁ : S₁) … : X` with `
 left open in `theorems.txt`. The frame statements of writes and records are
 proved whole in `FrameStep.lean`. May take as
 premises: nothing (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`,
-section 7). Its proof splits the step function by cases, so it is written
-after part L6's model (#494) has merged.
+section 7). Its proof splits the step function by cases.
 -/

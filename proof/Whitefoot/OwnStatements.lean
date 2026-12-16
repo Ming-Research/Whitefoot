@@ -415,12 +415,12 @@ often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
 
 /-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's and a starting call's arguments, a return's value
+row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
 def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .call _ args _ _ => args.flatMap fun a => a.2.handleList
   | .start _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .ret r => (r.map Owned.handles).getD []
+  | .ret rs => rs.flatMap Owned.handles
   | .create _ _ v _ _ => v.handles
   | _ => []
 
@@ -534,9 +534,11 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
     | _ => true) &&
   tailCallsTransfer prog && scopesNameDeclared prog
 
-/-- Clause 2 of `ReleasedExactlyOnce`, at a handle-free exit. -/
+/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
+status. Host termination leaves the outstanding handles in place. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
     ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
@@ -554,8 +556,12 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.
 
-- No handle is ended twice, and when the execution has ended, its status
-  holding no handle, every handle of every object has been ended exactly once.
+- No handle is ended twice, and when the execution has ended by the root
+  context's return, its status holding no handle, every handle of every
+  object has been ended exactly once. An execution the host terminates ends
+  with its handles as they are [HOST-2], so the clause speaks only of a trace
+  with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
+  reads the clause with the same condition.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.
@@ -730,7 +736,8 @@ included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
 place the call only reads is read-only for that duration. The call's written
 paths are its callee's `writes` entries, substituted with its arguments
-(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges).
+(`writesFromRows`, a premise of `RealizesProgram` that follows from EFF-5's
+judgment once #762 reads chapter 7's and chapter 9's views from one program).
 The caller resumes at a successor or along a backedge. Since several
 call sites can resume there, the proof must fix the site that made the
 call before choosing a witness for each write. It takes the frame
@@ -751,10 +758,11 @@ def CallAliasing : Prop :=
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
 storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The program's rows cover what each body
-reaches through its reference parameters (`rowsCover`, a premise of
-`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). The same selected
-place gives the cover below an entry target in `WritesUnderRow`. -/
+function's effect row names there. The `rowsCover` premise of
+`RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
+Deriving it from the resolved accesses that part L6 judges requires #762
+to read chapter 7's and chapter 9's views from one program. The same
+selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →

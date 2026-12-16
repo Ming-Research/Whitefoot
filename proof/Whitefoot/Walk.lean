@@ -4,29 +4,34 @@ import Whitefoot.FairEnd
 /-!
 # The walk of every interleaving, and what a true walk proves
 
-`walk` takes every step each strand of a machine has, from each machine it
-reaches, up to a number of steps. At each machine it applies a test the
+`walk` takes every step each source of a machine has, a strand or one of the
+host's steps (`stepSources`), from each machine it reaches, up to a number of
+steps. At each machine it applies a test the
 caller gives (`node`); along each sequence of steps it carries a value the
-caller updates at each step (`carry`); at each machine where no strand has a
+caller updates at each step (`carry`); at each machine where no source has a
 step it tests that value and the machine (`leaf`). It is a `Bool` the kernel
 can evaluate (`decide +kernel`) for one code and one environment.
 
 A true walk proves, of every execution from its machine: every machine it
 reaches passes `node` (`walk_reaches`); every sequence of steps that ends
-where no strand has a step passes `leaf` with the value carried along it
+where no source has a step passes `leaf` with the value carried along it
 (`walk_final`); every sequence of steps is shorter than the walk's number of
 steps (`walk_bound`); from every machine it reaches some sequence of
-steps ends where no strand has a step (`walk_ends`); and every fair execution
-(`Fair`) reaches a machine where no strand has a step and stays there, which
+steps ends where no source has a step (`walk_ends`); and every fair execution
+(`Fair`) reaches a machine where no source has a step and stays there, which
 passes `leaf` with the value carried along the steps the execution took
 (`walk_fair`).
 
 A walk runs under one environment. `envFree` tests that no strand's next
-step reads the environment beyond its orders and its exhaustion. Under
-`Env.unordered`, a machine that passes it takes the same steps under every
-environment (`stepBy_envFree`), so a walk whose `node` includes it is true
-under one environment exactly when it is true under every other
-(`walk_unordered_envFree`).
+step reads the environment beyond its orders and its exhaustion, and no
+strand waits for a host outcome. Under `Env.unordered`, a strand of a machine
+that passes it takes the same step under every environment
+(`stepStrand_envFree`), and the empty environment, which names no
+termination, allows each step another environment allows (`stepBy_empty`):
+another environment may only stop a step at the place of its termination.
+So a walk under the empty environment whose `node` includes `envFree` covers
+every execution under every other environment but for a last step, the
+host's termination (`reaches_empty`, `WalkSafe.lean`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's first case and for part L12.
@@ -36,9 +41,15 @@ namespace Kernel
 
 variable {C P α : Type} [Code C P]
 
-/-- The machines one step of a strand of `m` gives, in strand order. -/
+/-- The sources of a step at `m`: each strand's own step, the host's
+production of each strand's outcome, and the host's termination. -/
+def stepSources (m : Machine P) : List StepSource :=
+  m.strands.map (fun st => .strand st.id) ++ m.strands.map (fun st => .host st.id) ++ [.terminate]
+
+/-- The machines one step of a source of `m` gives, in the order of
+`stepSources`. -/
 def nextMachines (c : C) (env : Env) (m : Machine P) : List (Machine P) :=
-  m.strands.filterMap fun st => stepBy c env m st.id
+  (stepSources m).filterMap (stepAt c env m)
 
 /-- Whether every machine reached from `m` in fewer than `n` steps passes
 `node`, every machine reached where no strand has a step passes `leaf` with
@@ -52,21 +63,22 @@ def walk (c : C) (env : Env) (node : Machine P → Bool) (carry : α → Machine
       if (nextMachines c env m).isEmpty then leaf a m
       else (nextMachines c env m).all fun m' => walk c env node carry leaf n (carry a m') m'
 
-/-- The value carried along the steps of the strands `w` from `m`, from `a`. -/
+/-- The value carried along the steps of the sources `w` from `m`, from `a`. -/
 def carryAlong (c : C) (env : Env) (carry : α → Machine P → α) :
-    α → Machine P → List StrandId → α
+    α → Machine P → List StepSource → α
   | a, _, [] => a
   | a, m, s :: w =>
-    match stepBy c env m s with
+    match stepAt c env m s with
     | some m' => carryAlong c env carry (carry a m') m' w
     | none => a
 
 /-- Whether a control reads the environment beyond its orders and
 exhaustion: an overlap site reads the implementation's choice, a host call
-completing at once its outcome, and an input its value. -/
+completing at once its outcome and what the host writes, and an input its
+value. A host call that waits reads none of them, and is counted with them. -/
 def Control.readsEnv : Control P → Bool
   | .overlap _ _ _ => true
-  | .hostNow _ _ => true
+  | .host _ _ _ _ _ _ => true
   | .input _ _ => true
   | _ => false
 
@@ -80,18 +92,19 @@ def rowReadsEnv (c : C) (m : Machine P) (st : Strand P) : Bool :=
     | .ok _ _ ctl => ctl.readsEnv
     | .stuck _ => false
 
-/-- Whether strand `s`'s next step reads the environment beyond its orders
-and exhaustion: it waits for a host outcome, or the row it executes ends
-with an overlap site, a host call completing at once or an input. -/
+/-- Whether strand `s`'s next step, or the host's production of its outcome,
+reads the environment beyond its orders and exhaustion: it is at a host call,
+whose outcome the host produces, or the row it executes ends with an overlap
+site, a host call or an input. -/
 def readsEnv (c : C) (m : Machine P) (s : StrandId) : Bool :=
   m.ended.isNone &&
     match m.strand? s with
     | none => false
     | some st =>
-      !st.completed && st.pending.isEmpty &&
+      !st.completed &&
         match st.mode with
-        | .host _ _ => true
-        | .run => rowReadsEnv c m st
+        | .host _ _ _ _ _ => true
+        | .run => st.pending.isEmpty && rowReadsEnv c m st
         | _ => false
 
 /-- Whether no strand of the machine reads the environment in its next step. -/
@@ -112,8 +125,8 @@ theorem walk_succ {n : Nat} {a : α} {m : Machine P} :
         else (nextMachines c env m).all fun m' => walk c env node carry leaf n (carry a m') m') :=
   rfl
 
-theorem carryAlong_cons {a : α} {m m' : Machine P} {s : StrandId} {w : List StrandId}
-    (hs : stepBy c env m s = some m') :
+theorem carryAlong_cons {a : α} {m m' : Machine P} {s : StepSource} {w : List StepSource}
+    (hs : stepAt c env m s = some m') :
     carryAlong c env carry a m (s :: w) = carryAlong c env carry (carry a m') m' w := by
   simp [carryAlong, hs]
 
@@ -128,16 +141,38 @@ theorem strand_of_stepBy {m m' : Machine P} {s : StrandId} (h : stepBy c env m s
     have hf : m.strands.find? (·.id == s) = some st := hs
     exact ⟨st, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
 
-theorem mem_nextMachines {m m' : Machine P} {s : StrandId} (h : stepBy c env m s = some m') :
-    m' ∈ nextMachines c env m := by
-  obtain ⟨st, hst, hid⟩ := strand_of_stepBy h
-  subst hid
-  show m' ∈ m.strands.filterMap fun st => stepBy c env m st.id
-  exact List.mem_filterMap.mpr ⟨st, hst, h⟩
+/-- A source that steps is one of the machine's sources. -/
+theorem source_of_stepAt {m m' : Machine P} {src : StepSource} (h : stepAt c env m src = some m') :
+    src ∈ stepSources m := by
+  unfold stepSources
+  cases src with
+  | strand s =>
+    simp only [stepAt] at h
+    obtain ⟨st, hst, hid⟩ := strand_of_stepBy (c := c) (env := env) h
+    subst hid
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨st, hst, rfl⟩))
+  | host s =>
+    simp only [stepAt] at h
+    split at h
+    · unfold produceStep at h
+      split at h
+      · cases h
+      · rename_i st hs
+        have hf : m.strands.find? (·.id == s) = some st := hs
+        have hid : st.id = s := by simpa using List.find?_some hf
+        subst hid
+        exact List.mem_append_left _
+          (List.mem_append_right _ (List.mem_map.mpr ⟨st, List.mem_of_find?_eq_some hf, rfl⟩))
+    · cases h
+  | terminate => exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
+
+theorem mem_nextMachines {m m' : Machine P} {s : StepSource} (h : stepAt c env m s = some m') :
+    m' ∈ nextMachines c env m :=
+  List.mem_filterMap.mpr ⟨s, source_of_stepAt h, h⟩
 
 theorem final_of_nextMachines {m : Machine P} (h : nextMachines c env m = []) : Final c env m := by
   intro s
-  cases hs : stepBy c env m s with
+  cases hs : stepAt c env m s with
   | none => rfl
   | some m' =>
     have hm := mem_nextMachines hs
@@ -148,20 +183,20 @@ theorem nextMachines_of_final {m : Machine P} (h : Final c env m) : nextMachines
   cases hn : nextMachines c env m with
   | nil => rfl
   | cons x xs =>
-    have hx : x ∈ m.strands.filterMap fun st => stepBy c env m st.id := by
+    have hx : x ∈ (stepSources m).filterMap (stepAt c env m) := by
       show x ∈ nextMachines c env m
       rw [hn]
       simp
-    obtain ⟨st, _, hst⟩ := List.mem_filterMap.mp hx
-    rw [h st.id] at hst
+    obtain ⟨src, _, hst⟩ := List.mem_filterMap.mp hx
+    rw [h src] at hst
     cases hst
 
 theorem walk_succ_of_final {n : Nat} {a : α} {m : Machine P} (h : Final c env m) :
     walk c env node carry leaf (n + 1) a m = (node m && leaf a m) := by
   (rw [walk_succ, nextMachines_of_final h]) <;> rfl
 
-theorem walk_succ_of_step {n : Nat} {a : α} {m m' : Machine P} {s : StrandId}
-    (h : stepBy c env m s = some m') :
+theorem walk_succ_of_step {n : Nat} {a : α} {m m' : Machine P} {s : StepSource}
+    (h : stepAt c env m s = some m') :
     walk c env node carry leaf (n + 1) a m =
       (node m && (nextMachines c env m).all fun m' => walk c env node carry leaf n (carry a m') m') := by
   obtain ⟨x, xs, hx⟩ : ∃ x xs, nextMachines c env m = x :: xs := by
@@ -175,8 +210,8 @@ theorem walk_succ_of_step {n : Nat} {a : α} {m m' : Machine P} {s : StrandId}
 
 /-- A true walk is true from each machine one step reaches, with one step
 less. -/
-theorem walk_step {n : Nat} {a : α} {m m' : Machine P} {s : StrandId}
-    (h : walk c env node carry leaf (n + 1) a m = true) (hs : stepBy c env m s = some m') :
+theorem walk_step {n : Nat} {a : α} {m m' : Machine P} {s : StepSource}
+    (h : walk c env node carry leaf (n + 1) a m = true) (hs : stepAt c env m s = some m') :
     walk c env node carry leaf n (carry a m') m' = true := by
   rw [walk_succ_of_step hs] at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -184,8 +219,8 @@ theorem walk_step {n : Nat} {a : α} {m m' : Machine P} {s : StrandId}
 
 /-- A true walk is true at the end of each sequence of steps from its
 machine, with the value carried along it and as many steps less. -/
-theorem walk_path {n : Nat} {a : α} {m m' : Machine P} {w : List StrandId}
-    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepBy c env) m w m') :
+theorem walk_path {n : Nat} {a : α} {m m' : Machine P} {w : List StepSource}
+    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepAt c env) m w m') :
     w.length < n ∧ walk c env node carry leaf (n - w.length) (carryAlong c env carry a m w) m' = true := by
   induction w generalizing n a m with
   | nil =>
@@ -205,7 +240,7 @@ theorem walk_path {n : Nat} {a : α} {m m' : Machine P} {w : List StrandId}
 
 /-- `Reaches` is a sequence of steps. -/
 theorem reaches_iff_path {m m' : Machine P} :
-    Reaches c env m m' ↔ ∃ w, Confluence.Path (stepBy c env) m w m' := by
+    Reaches c env m m' ↔ ∃ w, Confluence.Path (stepAt c env) m w m' := by
   constructor
   · intro h
     induction h with
@@ -231,9 +266,9 @@ theorem walk_reaches {n : Nat} {a : α} {m m' : Machine P}
   exact hw.1
 
 /-- Every sequence of steps from a true walk's machine that ends where no
-strand has a step passes `leaf` with the value carried along it. -/
-theorem walk_final {n : Nat} {a : α} {m m' : Machine P} {w : List StrandId}
-    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepBy c env) m w m')
+source has a step passes `leaf` with the value carried along it. -/
+theorem walk_final {n : Nat} {a : α} {m m' : Machine P} {w : List StepSource}
+    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepAt c env) m w m')
     (hf : Final c env m') : leaf (carryAlong c env carry a m w) m' = true := by
   obtain ⟨hlt, hw⟩ := walk_path h hp
   obtain ⟨k, hk⟩ : ∃ k, n - w.length = k + 1 := ⟨n - w.length - 1, by omega⟩
@@ -243,8 +278,8 @@ theorem walk_final {n : Nat} {a : α} {m m' : Machine P} {w : List StrandId}
 
 /-- Every sequence of steps from a true walk's machine is shorter than the
 walk's number of steps. -/
-theorem walk_bound {n : Nat} {a : α} {m m' : Machine P} {w : List StrandId}
-    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepBy c env) m w m') :
+theorem walk_bound {n : Nat} {a : α} {m m' : Machine P} {w : List StepSource}
+    (h : walk c env node carry leaf n a m = true) (hp : Confluence.Path (stepAt c env) m w m') :
     w.length < n :=
   (walk_path h hp).1
 
@@ -256,29 +291,62 @@ theorem walk_ends_from :
     cases hn : nextMachines c env m with
     | nil => exact ⟨m, Reaches.refl m, final_of_nextMachines hn⟩
     | cons x xs =>
-      have hx : x ∈ m.strands.filterMap fun st => stepBy c env m st.id := by
+      have hx : x ∈ (stepSources m).filterMap (stepAt c env m) := by
         show x ∈ nextMachines c env m
         rw [hn]
         simp
-      obtain ⟨st, _, hs⟩ := List.mem_filterMap.mp hx
+      obtain ⟨src, _, hs⟩ := List.mem_filterMap.mp hx
       obtain ⟨m', hr, hf⟩ := walk_ends_from k (carry a x) x (walk_step h hs)
-      exact ⟨m', Reaches.step m x m' st.id hs hr, hf⟩
+      exact ⟨m', Reaches.step m x m' src hs hr, hf⟩
 
 /-- From every machine a true walk's machine reaches, some sequence of steps
-ends where no strand has a step. -/
+ends where no source has a step. -/
 theorem walk_ends {n : Nat} {a : α} {m m' : Machine P}
     (h : walk c env node carry leaf n a m = true) (hr : Reaches c env m m') :
     ∃ m'', Reaches c env m' m'' ∧ Final c env m'' := by
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr
   exact walk_ends_from _ _ _ (walk_path h hp).2
 
+/-- Where every sequence of steps from `m₀` is shorter than `B`, from every
+machine a sequence of steps from `m₀` reaches, some sequence of steps ends
+where no source has a step. -/
+theorem ends_of_bounded {B : Nat} {m₀ : Machine P}
+    (hb : ∀ w m', Confluence.Path (stepAt c env) m₀ w m' → w.length < B) :
+    ∀ (k : Nat) (w : List StepSource) (m : Machine P), B - w.length ≤ k →
+      Confluence.Path (stepAt c env) m₀ w m → ∃ m', Reaches c env m m' ∧ Final c env m' := by
+  intro k
+  induction k with
+  | zero =>
+    intro w m hk hp
+    have := hb w m hp
+    omega
+  | succ k ih =>
+    intro w m hk hp
+    rcases Classical.em (Final c env m) with hf | hf
+    · exact ⟨m, Reaches.refl m, hf⟩
+    · have hsrc : ∃ src, (stepAt c env m src).isSome = true := by
+        apply Classical.byContradiction
+        intro hn
+        apply hf
+        intro src
+        cases hs : stepAt c env m src with
+        | none => rfl
+        | some y => exact (hn ⟨src, by simp [hs]⟩).elim
+      obtain ⟨src, hsome⟩ := hsrc
+      obtain ⟨m₁, hm₁⟩ := Option.isSome_iff_exists.mp hsome
+      have hp₁ := Confluence.Path.append hp (Confluence.Path.cons _ _ _ _ _ hm₁ (Confluence.Path.nil _))
+      have hlt := hb _ _ hp₁
+      obtain ⟨m', hr, hf'⟩ := ih (w ++ [src]) m₁
+        (by simp only [List.length_append, List.length_singleton] at hlt ⊢; omega) hp₁
+      exact ⟨m', Reaches.step m m₁ m' src hm₁ hr, hf'⟩
+
 /-! ## What a true walk proves of a fair execution -/
 
 /-- The value carried along a sequence of steps and one step more is the
 value at its end carried to the machine that step gives. -/
-theorem carryAlong_append_step {s : StrandId} {m'' : Machine P} :
-    ∀ {w : List StrandId} {a : α} {m m' : Machine P},
-      Confluence.Path (stepBy c env) m w m' → stepBy c env m' s = some m'' →
+theorem carryAlong_append_step {s : StepSource} {m'' : Machine P} :
+    ∀ {w : List StepSource} {a : α} {m m' : Machine P},
+      Confluence.Path (stepAt c env) m w m' → stepAt c env m' s = some m'' →
       carryAlong c env carry a m (w ++ [s]) = carry (carryAlong c env carry a m w) m''
   | [], a, m, m', hp, hs => by
     cases hp
@@ -290,13 +358,13 @@ theorem carryAlong_append_step {s : StrandId} {m'' : Machine P} :
 
 /-- At each turn of an execution that follows its schedule, the value carried
 along the steps it took stays, or is carried to that turn's machine. -/
-theorem carryAlong_takenSteps_succ {ms : Nat → Machine P} {sched : Nat → StrandId} {a : α}
-    (hstep : ∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) (n : Nat) :
+theorem carryAlong_takenSteps_succ {ms : Nat → Machine P} {sched : Nat → StepSource} {a : α}
+    (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) (n : Nat) :
     carryAlong c env carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
         carryAlong c env carry a (ms 0) (takenSteps c env ms sched n) ∨
       carryAlong c env carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
         carry (carryAlong c env carry a (ms 0) (takenSteps c env ms sched n)) (ms (n + 1)) := by
-  cases h : stepBy c env (ms n) (sched n) with
+  cases h : stepAt c env (ms n) (sched n) with
   | none =>
     left
     simp only [takenSteps, h]
@@ -307,10 +375,47 @@ theorem carryAlong_takenSteps_succ {ms : Nat → Machine P} {sched : Nat → Str
     rw [e]
     exact carryAlong_append_step (path_takenSteps c env ms sched hstep n) h
 
+/-- Two sequences of the same steps from one machine end at one machine. -/
+theorem path_unique {M L : Type} {step : M → L → Option M} :
+    ∀ {m x y : M} {w : List L}, Confluence.Path step m w x → Confluence.Path step m w y → x = y := by
+  intro m x y w hx hy
+  induction hx generalizing y with
+  | nil m => cases hy; rfl
+  | cons m m₁ x a w h₁ _ ih =>
+    obtain ⟨m₂, h₂, hy'⟩ := Confluence.Path.uncons hy
+    rw [h₁] at h₂
+    cases h₂
+    exact @ih _ hy'
+
+/-- The value carried under an environment `env'` along the steps an
+execution under `env` took stays at each turn, or is carried to that turn's
+machine, where those steps are, turn by turn, a sequence of steps under
+`env'`. -/
+theorem carryAlong_takenSteps_other {env' : Env} {ms : Nat → Machine P} {sched : Nat → StepSource}
+    {a : α}
+    (hp : ∀ n, Confluence.Path (stepAt c env') (ms 0) (takenSteps c env ms sched n) (ms n)) (n : Nat) :
+    carryAlong c env' carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
+        carryAlong c env' carry a (ms 0) (takenSteps c env ms sched n) ∨
+      carryAlong c env' carry a (ms 0) (takenSteps c env ms sched (n + 1)) =
+        carry (carryAlong c env' carry a (ms 0) (takenSteps c env ms sched n)) (ms (n + 1)) := by
+  cases h : stepAt c env (ms n) (sched n) with
+  | none =>
+    left
+    simp only [takenSteps, h]
+  | some m' =>
+    right
+    have hpn := hp (n + 1)
+    simp only [takenSteps, h] at hpn ⊢
+    obtain ⟨z, hz, hlast⟩ := Confluence.Path.split _ _ _ _ hpn
+    rw [path_unique hz (hp n)] at hlast
+    obtain ⟨m₁, hs1, hnil⟩ := Confluence.Path.uncons hlast
+    cases hnil
+    exact carryAlong_append_step (hp n) hs1
+
 /-- A fair execution from a true walk's machine reaches a machine where no
-strand has a step and stays there, and that machine passes `leaf` with the
+source has a step and stays there, and that machine passes `leaf` with the
 value carried along the steps the execution took to it. -/
-theorem walk_fair {n : Nat} {a : α} {ms : Nat → Machine P} {sched : Nat → StrandId}
+theorem walk_fair {n : Nat} {a : α} {ms : Nat → Machine P} {sched : Nat → StepSource}
     (h : walk c env node carry leaf n a (ms 0) = true) (hf : Fair c env ms sched) :
     ∃ N, Final c env (ms N) ∧ (∀ k, N ≤ k → ms k = ms N) ∧
       leaf (carryAlong c env carry a (ms 0) (takenSteps c env ms sched N)) (ms N) = true := by
@@ -367,7 +472,7 @@ theorem stepStrand_unordered {env₁ env₂ : Env} {m : Machine P} {s : StrandId
               ite_false]
             exact rowStep_env hrow
           | joining _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
-          | host _ _ => simp [readsEnv, he, hst, hc, hp, hm] at h
+          | host _ _ _ _ _ => simp [readsEnv, he, hst, hc, hm] at h
           | atomic _ _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
 
 theorem readsEnv_of_envFree {m : Machine P} {st : Strand P} (h : envFree c m = true)
@@ -375,12 +480,10 @@ theorem readsEnv_of_envFree {m : Machine P} {st : Strand P} (h : envFree c m = t
   have := List.all_eq_true.mp h st hst
   simpa using this
 
-/-- With every order open, no strand of a machine that passes `envFree`
-takes a step that differs between two environments; a strand the machine
-does not have takes none under either. -/
-theorem stepStrand_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c m = true)
-    (s : StrandId) : stepStrand c env₁.unordered m s = stepStrand c env₂.unordered m s := by
-  apply stepStrand_unordered
+/-- No strand of a machine that passes `envFree` reads the environment in
+its next step; a strand the machine does not have reads nothing. -/
+theorem readsEnv_free {m : Machine P} (h : envFree c m = true) (s : StrandId) :
+    readsEnv c m s = false := by
   cases hs : m.strand? s with
   | none => simp [readsEnv, hs]
   | some st =>
@@ -389,50 +492,81 @@ theorem stepStrand_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c 
     rw [← hid]
     exact readsEnv_of_envFree h (List.mem_of_find?_eq_some hf)
 
-private theorem filterMap_congr_mem {β γ : Type} {f g : β → Option γ} {l : List β}
-    (h : ∀ x ∈ l, f x = g x) : l.filterMap f = l.filterMap g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.filterMap_cons, h x (by simp), ih fun y hy => h y (by simp [hy])]
+/-- With every order open, no strand of a machine that passes `envFree`
+takes a step that differs between two environments; a strand the machine
+does not have takes none under either. -/
+theorem stepStrand_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c m = true)
+    (s : StrandId) : stepStrand c env₁.unordered m s = stepStrand c env₂.unordered m s :=
+  stepStrand_unordered (readsEnv_free h s)
 
-theorem stepBy_of_stepStrand {env₁ env₂ : Env} {m : Machine P} {s : StrandId}
-    (h : stepStrand c env₁.unordered m s = stepStrand c env₂.unordered m s) :
-    stepBy c env₁.unordered m s = stepBy c env₂.unordered m s := by
-  unfold stepBy
-  (rw [h]) <;> rfl
+theorem unordered_hostOrder (env : Env) : env.unordered.inputs.hostOrder = [] := rfl
+theorem unordered_sharedOrder (env : Env) : env.unordered.inputs.sharedOrder = [] := rfl
+theorem unordered_handleEndOrder (env : Env) (o : ObjId) : env.unordered.inputs.handleEndOrder o = [] := rfl
+theorem unordered_firstEnd (env : Env) : env.unordered.inputs.firstEnd = [] := rfl
+theorem terminatesBy_unordered (env : Env) (n : Nat) : terminatesBy env.unordered n = terminatesBy env n := rfl
+theorem terminatesBy_empty (n : Nat) : terminatesBy ({} : Env) n = false := rfl
 
-theorem stepBy_unordered {env₁ env₂ : Env} {m : Machine P} {s : StrandId}
-    (h : readsEnv c m s = false) :
-    stepBy c env₁.unordered m s = stepBy c env₂.unordered m s :=
-  stepBy_of_stepStrand (stepStrand_unordered h)
+/-- With every order open, an effect other than a host effect is in turn,
+and a host effect is in turn unless the host has terminated at its place. -/
+theorem inTurn_unordered (env : Env) (m : Machine P) (s : StrandId) (k : Nat) (x : Effect)
+    (hx : x = .host → terminatesBy env (m.hostDone + k) = false) :
+    inTurn env.unordered m s k x = true := by
+  cases x with
+  | inner => rfl
+  | shared => simp [inTurn, unordered_sharedOrder, namesNext]
+  | host => simp [inTurn, unordered_hostOrder, namesNext, terminatesBy_unordered, hx rfl]
+  | handleEnd o =>
+    simp only [inTurn]
+    split <;> simp [unordered_handleEndOrder, namesNext]
+  | ending => simp [inTurn, unordered_firstEnd, namesNext]
 
-theorem stepBy_envFree {env₁ env₂ : Env} {m : Machine P} (h : envFree c m = true) (s : StrandId) :
-    stepBy c env₁.unordered m s = stepBy c env₂.unordered m s :=
-  stepBy_of_stepStrand (stepStrand_envFree h s)
+/-- Under the empty environment with every order open, every effect is in
+turn: it names no termination. -/
+theorem stepInTurn_empty (m : Machine P) (s : StrandId) (e : List Effect) :
+    stepInTurn ({} : Env).unordered m s e = true := by
+  unfold stepInTurn
+  rw [List.all_eq_true]
+  intro i _
+  split
+  · exact inTurn_unordered _ _ _ _ _ fun _ => terminatesBy_empty _
+  · rfl
 
-/-- A walk whose `node` holds only where no strand reads the environment is
-the same under every environment with every order open. -/
-theorem walk_unordered {env₁ env₂ : Env} {n : Nat} {a : α} {m : Machine P}
-    (h : ∀ x, node x = true → ∀ st ∈ x.strands, readsEnv c x st.id = false) :
-    walk c env₁.unordered node carry leaf n a m = walk c env₂.unordered node carry leaf n a m := by
-  induction n generalizing a m with
-  | zero => rfl
-  | succ k ih =>
-    cases hn : node m with
-    | false => (rw [walk_succ, walk_succ, hn]) <;> rfl
-    | true =>
-      have hnext : nextMachines c env₁.unordered m = nextMachines c env₂.unordered m := by
-        unfold nextMachines
-        exact filterMap_congr_mem fun st hst => stepBy_unordered (h m hn st hst)
-      rw [walk_succ, walk_succ, hnext]
-      simp only [ih]
+/-- With every order open, a strand that does not read the environment takes
+under the empty environment each step it takes under another. -/
+theorem stepBy_empty {env : Env} {m m' : Machine P} {s : StrandId} (h : readsEnv c m s = false)
+    (hs : stepBy c env.unordered m s = some m') : stepBy c ({} : Env).unordered m s = some m' := by
+  have he := stepStrand_unordered (c := c) (env₁ := env) (env₂ := ({} : Env)) h
+  unfold stepBy at hs ⊢
+  rw [← he]
+  cases hst : stepStrand c env.unordered m s with
+  | next n e =>
+    rw [hst] at hs
+    dsimp only at hs ⊢
+    rw [stepInTurn_empty]
+    split at hs
+    · simpa using hs
+    · cases hs
+  | stop _ => rw [hst] at hs; cases hs
+  | completed => rw [hst] at hs; cases hs
+  | absent => rw [hst] at hs; cases hs
 
-/-- A walk whose `node` includes `envFree` is the same under every
-environment with every order open. -/
-theorem walk_unordered_envFree {env₁ env₂ : Env} {n : Nat} {a : α} {m : Machine P}
-    (h : ∀ x, node x = true → envFree c x = true) :
-    walk c env₁.unordered node carry leaf n a m = walk c env₂.unordered node carry leaf n a m :=
-  walk_unordered fun x hx _ hst => readsEnv_of_envFree (h x hx) hst
+/-- The host produces no outcome for a strand that does not read the
+environment: it waits for no host outcome. -/
+theorem produceStep_none {env : Env} {m : Machine P} {s : StrandId}
+    (h : readsEnv c m s = false) (he : m.ended = none) : produceStep env m s = none := by
+  unfold produceStep
+  split
+  · rfl
+  · rename_i st hs
+    split
+    · rename_i k dest writes next hm
+      split
+      · rename_i hcond
+        have hc : st.completed = false := by
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+          exact hcond.1
+        simp [readsEnv, he, hs, hc, hm] at h
+      · rfl
+    · rfl
 
 end Kernel

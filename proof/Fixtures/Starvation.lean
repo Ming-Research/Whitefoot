@@ -73,13 +73,15 @@ def stepOrStay (c : Script) (env : Env) (s : StrandId) (m : Machine Pt) : Machin
   (stepBy c env m s).getD m
 
 /-- The unbounded execution from `m` under the schedule `sched`, as `Fair`
-reads one: at each turn the scheduled strand steps where it can. -/
-def execution (c : Script) (env : Env) (sched : Nat → StrandId) (m : Machine Pt) : Nat → Machine Pt
+reads one: at each turn the scheduled source, a strand or one of the host's
+steps, steps where it can. -/
+def execution (c : Script) (env : Env) (sched : Nat → StepSource) (m : Machine Pt) : Nat → Machine Pt
   | 0 => m
-  | n + 1 => stepOrStay c env (sched n) (execution c env sched m n)
+  | n + 1 => (stepAt c env (execution c env sched m n) (sched n)).getD (execution c env sched m n)
 
-theorem execution_succ (c : Script) (env : Env) (sched : Nat → StrandId) (m : Machine Pt) (n : Nat) :
-    execution c env sched m (n + 1) = stepOrStay c env (sched n) (execution c env sched m n) := rfl
+theorem execution_succ (c : Script) (env : Env) (sched : Nat → StepSource) (m : Machine Pt) (n : Nat) :
+    execution c env sched m (n + 1) =
+      (stepAt c env (execution c env sched m n) (sched n)).getD (execution c env sched m n) := rfl
 
 /-- The contention script whose root's rounds are atomic statements alone. -/
 def code : Script := contention false
@@ -90,13 +92,16 @@ def env : Env := ({} : Env).unordered
 /-- The start, keeping no trace: no step reads it. -/
 def start : Machine Pt := Machine.start code (record := false)
 
-/-- `[0]` begins its statement at turn 3; every other turn is the root's. -/
-def starvingTurns (n : Nat) : StrandId := if n = 3 then [0] else []
+/-- `[0]` begins its statement at turn 3; every other turn is the root's.
+No turn is the host's: the script makes no waiting host call and `env`
+names no termination, so neither of the host's steps is ever defined
+(`host_none`, `terminate_none`). -/
+def starvingTurns (n : Nat) : StepSource := if n = 3 then .strand [0] else .strand []
 
 /-- `[0]` takes turns 3 to 8, in which it begins its statement, takes effect,
 ends the statement's block, releases its handle and returns; every other
 turn is the root's. -/
-def servingTurns (n : Nat) : StrandId := if 3 ≤ n ∧ n ≤ 8 then [0] else []
+def servingTurns (n : Nat) : StepSource := if 3 ≤ n ∧ n ≤ 8 then .strand [0] else .strand []
 
 /-- The starving execution. -/
 def starved : Nat → Machine Pt := execution code env starvingTurns start
@@ -104,9 +109,9 @@ def starved : Nat → Machine Pt := execution code env starvingTurns start
 /-- The served execution. -/
 def served : Nat → Machine Pt := execution code env servingTurns start
 
-theorem starvingTurns_ne {k : Nat} (h : k ≠ 3) : starvingTurns k = [] := if_neg h
+theorem starvingTurns_ne {k : Nat} (h : k ≠ 3) : starvingTurns k = .strand [] := if_neg h
 
-theorem servingTurns_late {k : Nat} (h : 9 ≤ k) : servingTurns k = [] := if_neg (by omega)
+theorem servingTurns_late {k : Nat} (h : 9 ≤ k) : servingTurns k = .strand [] := if_neg (by omega)
 
 theorem starved_succ (n : Nat) (h : 7 ≤ n) : starved (n + 1) = stepOrStay code env [] (starved n) := by
   have e := execution_succ code env starvingTurns start n
@@ -161,6 +166,12 @@ def atNoStatement (st : Strand Pt) : Bool :=
   | .atomic .. => false
   | _ => true
 
+/-- Whether a strand waits on no host outcome. -/
+def notOnHost (st : Strand Pt) : Bool :=
+  match st.mode with
+  | .host .. => false
+  | _ => true
+
 -- The round's shape, natively: `starved` starts a round at turns 7 and 10,
 -- alike but for the counters; in `served`, `[0]` has not completed after
 -- turn 8 and has after turn 9, and turns 12 and 15 are alike but for the
@@ -203,6 +214,10 @@ kernel_rfl starvedIdle2 : ∀ a b c : Nat, stepBy code env (bump a b c R2) [0] =
 
 kernel_rfl starvedIds2 : ∀ a b c : Nat, (bump a b c R2).strands.all knownId = true
 
+-- No strand waits on a host outcome at the first machine of a round of
+-- `starved`.
+kernel_rfl starvedNoHost0 : ∀ a b c : Nat, (bump a b c R0).strands.all notOnHost = true
+
 -- The rounds of `served`.
 kernel_rfl servedStart : bump 0 0 0 S0 = served 12
 
@@ -218,6 +233,9 @@ kernel_rfl servedStep2 : ∀ a b c : Nat,
 kernel_rfl servedIdle0 : ∀ a b c : Nat, stepBy code env (bump a b c S0) [0] = none
 
 kernel_rfl servedIds0 : ∀ a b c : Nat, (bump a b c S0).strands.all knownId = true
+
+-- Nor at the first machine of a round of `served`.
+kernel_rfl servedNoHost0 : ∀ a b c : Nat, (bump a b c S0).strands.all notOnHost = true
 
 -- At the second, the root is at its statement and `[0]` has completed.
 kernel_rfl servedWait1 : ∀ a b c : Nat, (bump a b c S1).strands.all Strand.doneOrWaiting = true
@@ -333,6 +351,30 @@ theorem ended_none_of_stepBy {m m' : Machine Pt} {s : StrandId} (h : stepBy code
 theorem exhausted_env (m : Machine Pt) : m.exhausted env = false := by
   simp [Machine.exhausted, env, Env.unordered, Exhaust.never]
 
+/-- Where no strand waits on a host outcome, the host produces none [HOST-2]. -/
+theorem host_none {m : Machine Pt} (hall : m.strands.all notOnHost = true) (s : StrandId) :
+    stepAt code env m (.host s) = none := by
+  have hp : produceStep env m s = none := by
+    unfold produceStep
+    split
+    · rfl
+    · rename_i st h
+      have hn : notOnHost st = true := holds_of_strand hall h
+      split
+      · exfalso
+        simp_all [notOnHost]
+      · rfl
+  simp only [stepAt, hp, ite_self]
+
+theorem host_none_of {X : Machine Pt} (hall : ∀ a b c, (bump a b c X).strands.all notOnHost = true)
+    (s : StrandId) (a b c : Nat) : stepAt code env (bump a b c X) (.host s) = none :=
+  host_none (hall a b c) s
+
+/-- `env` names no termination, so the host terminates no execution. -/
+theorem terminate_none (m : Machine Pt) : stepAt code env m .terminate = none := by
+  have h : terminateStep env m = none := rfl
+  simp only [stepAt, h, ite_self]
+
 /-! ## The starving execution -/
 
 theorem starvedRounds (r : Nat) :
@@ -345,13 +387,20 @@ theorem starvedRounds (r : Nat) :
 the root's rounds; `[0]` and any other strand cannot step at the third
 machine of each round. -/
 theorem starved_fair : Fair code env starved starvingTurns := by
-  refine ⟨fun n => execution_succ code env starvingTurns start n, fun n s _ => ?_⟩
-  by_cases e : s = []
-  · subst e
-    refine ⟨7 + 3 * n, by omega, Or.inl ⟨starvingTurns_ne (k := 7 + 3 * n) (by omega), ?_⟩⟩
-    simp only [(starvedRounds n).1, starvedStep0, Option.isSome_some]
-  · refine ⟨7 + 3 * n + 1 + 1, by omega, Or.inr ?_⟩
-    simp only [(starvedRounds n).2.2, none_of_ids starvedIdle2 starvedIds2 e, Option.isNone_none]
+  refine ⟨fun n => execution_succ code env starvingTurns start n, fun n src _ => ?_⟩
+  cases src with
+  | strand s =>
+    by_cases e : s = []
+    · subst e
+      refine ⟨7 + 3 * n, by omega, Or.inl ⟨starvingTurns_ne (k := 7 + 3 * n) (by omega), ?_⟩⟩
+      simp only [(starvedRounds n).1, stepAt, starvedStep0, Option.isSome_some]
+    · refine ⟨7 + 3 * n + 1 + 1, by omega, Or.inr ?_⟩
+      simp only [(starvedRounds n).2.2, stepAt, none_of_ids starvedIdle2 starvedIds2 e, Option.isNone_none]
+  | host s =>
+    refine ⟨7 + 3 * n, by omega, Or.inr ?_⟩
+    simp only [(starvedRounds n).1, host_none_of starvedNoHost0, Option.isNone_none]
+  | terminate =>
+    exact ⟨n, Nat.le_refl n, Or.inr (by simp only [terminate_none, Option.isNone_none])⟩
 
 /-- At the second machine of each round both strands are at a statement. -/
 theorem starved_reachesWaits : ReachesWaits env starved := by
@@ -397,13 +446,20 @@ theorem servedRounds (r : Nat) :
 /-- The root is given its turn and can step at the first machine of each
 round, at which `[0]`, completed, and any other strand cannot step. -/
 theorem served_fair : Fair code env served servingTurns := by
-  refine ⟨fun n => execution_succ code env servingTurns start n, fun n s _ => ?_⟩
-  by_cases e : s = []
-  · subst e
-    refine ⟨12 + 3 * n, by omega, Or.inl ⟨servingTurns_late (k := 12 + 3 * n) (by omega), ?_⟩⟩
-    simp only [(servedRounds n).1, servedStep0, Option.isSome_some]
-  · refine ⟨12 + 3 * n, by omega, Or.inr ?_⟩
-    simp only [(servedRounds n).1, none_of_ids servedIdle0 servedIds0 e, Option.isNone_none]
+  refine ⟨fun n => execution_succ code env servingTurns start n, fun n src _ => ?_⟩
+  cases src with
+  | strand s =>
+    by_cases e : s = []
+    · subst e
+      refine ⟨12 + 3 * n, by omega, Or.inl ⟨servingTurns_late (k := 12 + 3 * n) (by omega), ?_⟩⟩
+      simp only [(servedRounds n).1, stepAt, servedStep0, Option.isSome_some]
+    · refine ⟨12 + 3 * n, by omega, Or.inr ?_⟩
+      simp only [(servedRounds n).1, stepAt, none_of_ids servedIdle0 servedIds0 e, Option.isNone_none]
+  | host s =>
+    refine ⟨12 + 3 * n, by omega, Or.inr ?_⟩
+    simp only [(servedRounds n).1, host_none_of servedNoHost0, Option.isNone_none]
+  | terminate =>
+    exact ⟨n, Nat.le_refl n, Or.inr (by simp only [terminate_none, Option.isNone_none])⟩
 
 /-- At the second machine of each round the root is at its statement and
 `[0]` has completed. -/
@@ -428,7 +484,7 @@ theorem served_starvationFree : StarvationFree env served := by
 `StarvationFree`: `[0]`'s begun statement, which has no guard, never takes
 effect. -/
 theorem contention_fair_not_starvationFree :
-    ∃ (ms : Nat → Machine Pt) (sched : Nat → StrandId),
+    ∃ (ms : Nat → Machine Pt) (sched : Nat → StepSource),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
       ReachesWaits ({} : Env).unordered ms ∧ ¬ StarvationFree ({} : Env).unordered ms :=
@@ -438,7 +494,7 @@ theorem contention_fair_not_starvationFree :
 `Fair`, every strand in it keeps reaching a legal wait, and it is
 `StarvationFree`. -/
 theorem contention_served_fair_starvationFree :
-    ∃ (ms : Nat → Machine Pt) (sched : Nat → StrandId),
+    ∃ (ms : Nat → Machine Pt) (sched : Nat → StepSource),
       ms 0 = Machine.start (contention false) (record := false) ∧
       Fair (contention false) ({} : Env).unordered ms sched ∧
       ReachesWaits ({} : Env).unordered ms ∧ StarvationFree ({} : Env).unordered ms :=
@@ -453,7 +509,7 @@ execution that stays at the ended machine meets it, which the root's strand
 alone would not give. -/
 
 /-- A script whose root returns at once. -/
-def returns : Script := ⟨[[fun _ => .finish (.ret (some (statusOwned 0)))]]⟩
+def returns : Script := ⟨[[fun _ => .finish (.ret [statusOwned 0])]]⟩
 
 /-- The machine after that return. -/
 def returned : Machine Pt := stepOrStay returns env [] (Machine.start returns (record := false))
