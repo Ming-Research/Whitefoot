@@ -121,6 +121,86 @@ private def returnOrdinals (values : List Held) : Row Probe.Pt :=
   | some results => .finish (.ret results)
   | none => .outside whyReturnRef
 
+/-- A start at the end of a nested block leaves the starter's local scope
+before the next statement, while its join belongs to the function exit
+[STOR-3, WAIT-3]. -/
+private def startAtBlockEnd (call : String) : String := textOf (handleFn ++ giveBackLines ++ [
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  if 0_u8 == 0_u8 {",
+  "    let cell = shared_new::<u8>(value: 1_u8);",
+  s!"    spawn {call};",
+  "  }",
+  "  let after = 0_u8;",
+  "  return std::process::exit_status(code: after);",
+  "}"])
+
+private def checkBlockEnd (call : String) (hasHandle : Bool) : List String :=
+  let name := binderName "cell" [0, 0, 0]
+  let cell := Place.binding ([], 0) name
+  let after := Place.binding ([], 0) (binderName "after" [1])
+  let localObj : ObjId := ([], 0)
+  let childObj : ObjId := ([0], 0)
+  let expected : List EvKind := [.scopeEnd [cell.root], .access { kind := .consume, place := cell },
+    .handleEnd localObj, .endOfLife localObj false, stateRelease localObj,
+    .access { kind := .write, place := after }, .join [0]]
+  let o := runText (startAtBlockEnd call) (typedParams [("main", name)])
+  let trace := traceOf o
+  let root := (trace.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
+  let child := (relevant trace).filterMap fun (s, e) => if s == [0] then some e else none
+  let childExpected : List EvKind := if hasHandle then
+    [.create childObj, .handleEnd childObj, .endOfLife childObj false, stateRelease childObj] else []
+  problem (endsWith o 0) s!"{call}: {shown o}" ++
+    problem (root == expected) s!"{call}: expected the starter's scope cleanup before its next statement and join" ++
+    problem (child == childExpected) s!"{call}: unexpected child cleanup"
+
+#eval expectNone "WAIT-3 block-end start and scope exit" <|
+  checkBlockEnd "give_back(x: 5_u8)" false ++ checkBlockEnd "new_handle()" true
+
+/-- After a self-tail transfer the replacement activation returns an outer
+handle. The state of that object is the sole handle to another object
+[FN-10, WAIT-3, EXEC-2]. -/
+private def tailResult : Probe.Script := ⟨[
+  [fun _ => .finish (.start (1, 0) [("phase", .owned (Probe.u8 0))] none (0, 1)
+      (some (releaseWalk typeCells (Ty.prelude "Shared" [sharedByte])))),
+   fun _ => .finish (.join (0, 2)),
+   fun _ => .finish (.ret [Probe.statusOwned 0])],
+  [fun act => .read (Probe.v act "phase") fun
+      | .owned (.int _ _ 0) => .finish (.tail (1, 0) [("phase", .owned (Probe.u8 1))] [])
+      | _ => .finish (.goto (1, 1)),
+   fun act => .finish (.create .shared (releaseWalk typeCells byte) (Probe.u8 5) (Probe.v act "inner") (1, 2)),
+   fun act => .consume (Probe.v act "inner") fun
+      | .owned v => .finish (.create .shared (releaseWalk typeCells sharedByte) v (Probe.v act "outer") (1, 3))
+      | _ => .outside whyReturnRef,
+   fun act => .consume (Probe.v act "outer") fun result => returnOrdinals [result]]]⟩
+
+#eval expectNone "WAIT-3 result release after self-tail transfer" <|
+  let first : ActId := ([0], 0)
+  let replacement : ActId := ([0], 1)
+  let inner : ObjId := ([0], 0)
+  let outer : ObjId := ([0], 1)
+  let machines := picked tailResult {} 100 (Machine.start tailResult)
+  let waitsOnInnerState := machines.any fun m =>
+    match m.trace.toList.getLast?, m.strand? [0], stepStrand tailResult {} m [] with
+    | some e, some st, .stop (.waits (.join [0])) =>
+      e.strand == [0] && e.kind == .endOfLife inner false && st.frames.isEmpty &&
+        !m.store.acts.contains first && m.store.acts.contains replacement &&
+        (match st.pending with
+        | .release p _ :: [.drop act] => p == statePlace inner && act == replacement
+        | _ => false)
+    | _, _, _ => false
+  match Kernel.run tailResult {} 100 with
+  | .ended status m =>
+    problem (status == Probe.status 0) "expected status 0" ++
+    problem (relevant m.trace.toList ==
+      [([0], .create inner), ([0], .create outer), ([0], .handleEnd outer),
+       ([0], .endOfLife outer false), ([0], stateRelease outer), ([0], .handleEnd inner),
+       ([0], .endOfLife inner false), ([0], stateRelease inner), ([], .join [0])])
+      "expected ordered nested cleanup before the join" ++
+    problem waitsOnInnerState "the starter must wait while the inner state release is pending" ++
+    problem (!m.store.acts.contains replacement) "the replacement activation must be retired"
+  | .stopped stops _ => [s!"stopped with {reprStr stops}"]
+  | .outOfFuel _ => ["ran out of steps"]
+
 /-- Return separate values in ordinal order as `ReturnsHeld` does. With
 two handles, return them in reverse creation order. -/
 private def ordinalResults (twoHandles : Bool) : Probe.Script := ⟨[
