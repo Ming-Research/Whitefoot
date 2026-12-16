@@ -849,9 +849,27 @@ private def constantHeader (ty : TyW) : NameScope :=
 private def runTy := tyN "Run" [tyP "u8", tyP "u8"]
 private def runScope := constantHeader runTy
 
+private def runFacts : Bool :=
+  (runScope.p.view constructedFile).decls.all (fun d =>
+    SourceRecord.paths constructedFile (runScope.p.view constructedFile) d && SourceRecord.shape d) &&
+  ConstSources.argumentsPass fixtureParams l3Fixture runScope.p &&
+  (FullArguments.read runScope none runScope.d.site
+    [referentBody runScope none runScope.d.site runTy]).isNone
+
+#guard runFacts
+
 -- The program has only one implementation file and no interface record.
 set_option maxRecDepth 4096 in
-example : SourceFormat runScope.p := by
+example (h : runFacts = true) :
+    SourceFormat runScope.p ∧ ArgumentsPass fixtureParams l3Fixture runScope.p ∧
+    WrittenItem runScope none runScope.d.site runTy ∧
+    ¬ ∃ xs, Expands runScope none runScope.d.site [referentBody runScope none runScope.d.site runTy] xs := by
+  unfold runFacts at h
+  obtain ⟨h, miss⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨all, ok⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨?_, ConstSources.argumentsPass_sound _ _ _ ok,
+    .inl (List.mem_cons_of_mem _ (List.mem_cons_self ..)),
+    FullArguments.absent.mp (Option.isNone_iff_eq_none.mp miss)⟩
   apply SourceRecord.program_format
   · intro n
     have empty : runScope.p.view n.interfaceFile = {} := by
@@ -869,18 +887,7 @@ example : SourceFormat runScope.p := by
     rw [show runScope.p.records = [(constructedFile, runScope.p.view constructedFile)] from rfl] at mem
     cases List.mem_singleton.mp mem
     refine ⟨rfl, ?_⟩
-    have all : (runScope.p.view constructedFile).decls.all (fun d =>
-        SourceRecord.paths constructedFile (runScope.p.view constructedFile) d && SourceRecord.shape d) = true := rfl
     exact fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d hd)
-
-set_option maxRecDepth 4096 in
-example : ArgumentsPass fixtureParams l3Fixture runScope.p :=
-  ConstSources.argumentsPass_sound _ _ _ rfl
-
-set_option maxRecDepth 4096 in
-example : WrittenItem runScope none runScope.d.site runTy ∧
-    ¬ ∃ xs, Expands runScope none runScope.d.site [referentBody runScope none runScope.d.site runTy] xs := by
-  exact ⟨.inl (by decide), FullArguments.absent.mp rfl⟩
 
 -- A const parameter's type is a written item outside constHeader.
 #guard
