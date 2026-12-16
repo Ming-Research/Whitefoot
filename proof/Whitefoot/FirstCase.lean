@@ -449,19 +449,4 @@ context's write while the started context, in its one frame, waits at its
 guard. -/
 def FirstCaseWaitingChildMet : Prop := WaitingChildMet firstCaseCode firstCaseEnv 1
 
-/-- The facts the first case's states owe at each arrival, for a symbolic
-code `sym` of its source with points `SourcePt`, its history read `hist`, its
-join points and their predecessors, and the binding that holds the reference
-each referent root stands for (`referent`, read by `placesAt`): every arrival
-of every execution, read from its start (`fromStart`), meets the state part
-L8 derives for its point [STATE-1]. It becomes the closed `FirstCaseFacts`
-once part L8 gives the symbolic code of a `Source` (#762), which fixes `sym`,
-`hist`, `joinOf`, `preds` and `referent`. -/
-def FirstCaseFactsWith (σ : StateSetting) {C : Type} [SymCode C SourcePt σ] (sym : C)
-    (hist : Array Event → σ.History) (derives : State σ → Obligation → Bool)
-    (joinOf : SourcePt → Option String) (preds : SourcePt → List SourcePt)
-    (referent : String → Option String) : Prop :=
-  ∀ env, NoExhaustion env →
-    Describes σ sym firstCaseCode env derives fun ms => arrivalsOf σ hist joinOf preds referent (fromStart ms)
-
 end Kernel
