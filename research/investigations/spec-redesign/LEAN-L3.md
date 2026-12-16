@@ -1339,6 +1339,39 @@ be circular in `moduleVerdictSources_of_parts`, which uses the fields to
 construct `Declarations`. The shared scope bound and declaration keys
 keep the implication from `Expands` independent of those premises.
 
+**Proposed proof of the application projection.** In
+[`Declarations.lean`](../../../proof/Whitefoot/Declarations.lean),
+`elabItems` already takes the operation for reading a child binding as
+an argument. Its binding branch propagates a failed child and depends
+only on the returned arguments on success. Factor the checks on a cache
+miss in `bindingItems` the same way, keeping the depth test, cache lookup
+and publication in the caller. A single simulation lemma can then lift
+preservation of successful child results through both operations, including
+the unconsumed tokens and a relation on the two final memo states.
+
+For the proof, fix the program and its parameters. Let `R 0` be everywhere
+absent and `R (n+1)` apply those checks once with child lookups in `R n`.
+An empty successful list counts as present. The simulation gives inclusion
+of successive partial maps, preserving the value at every old key. Map
+each full reader key `(m, f, d)` to `(.decl m d.name, d)`. By the name and
+declaration test in `declSource`, this list covers every successful key.
+Counting its positions that are present works even with duplicates. A
+strict step increases that count, and an equal step repeats forever.
+Thus at `bindingBound` the map is fixed. The executable checker need
+never enumerate these maps.
+
+The simulation has two different directions. An actual success at any
+depth from a memo whose entries agree with the fixed map belongs to that
+map. Conversely, success in `R n` should give success at depth `n` from
+any such memo. Both steps preserve memo agreement. Claiming equality at
+each intermediate depth would fail on `sharedFileScope false`. After
+the successful depth-8 read of A, its memo contains A, so depth 1 can
+return it immediately. From an empty memo the same call must read B
+at depth 0, which fails before lookup. This follows from the two
+branches of `bindingItems`. The simulation and stabilization still
+need Lean proofs. This argument concerns the application cache alone.
+The separate entry reader marks active bindings before visiting them.
+
 ### Typing's statements (#1059)
 
 #1059's research read piece 11's five statements against the model of
