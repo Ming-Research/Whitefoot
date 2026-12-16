@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.PartsWalk
+import Whitefoot.TypeProof.ConstSources
 
 /-! # CONST-1 at the instances of an entry
 
@@ -142,14 +143,40 @@ private def Fails (σ : List CArg) (slot : ConstSlot) (ty : Ty) (bad : Rejection
     evalConstArg (some ty) (constNameInt slot.source slot.point site) (a.subst σ) = some (.error fault) ∧
     bad = condRej "CONST-1" 4 (slot.sites.instanceSite.getD site) (slot.value.spelling :: fault.payload)
 
-private theorem local_failure {src : NameScope} (coverage : ConstCoverage src)
+-- Look up the declared receiver before specializing coverage to a type.
+-- A zero divisor alone says nothing about the existence of a receiver.
+private theorem written_of_slot {src : NameScope} {errors : List Staged}
+    (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
+    {slot : ConstSlot} {a : CArg} (mem : slot ∈ src.d.constSlots src)
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a)
+    (sym : a.closed = false) : ∃ ty, WrittenConst src slot ty := by
+  obtain ⟨pt, s, dom, q, items, app⟩ := constApplication_of_mem mem
+  obtain ⟨agree, inputs, ⟨xs, expanded⟩, receiver⟩ :=
+    facts slot a elaborated sym (.inl mem) pt s dom q items app
+  obtain ⟨ty, receives⟩ := receiver mem
+  obtain ⟨_, lookup, trace⟩ := coverage.2.2 _ _ _ _ _ _ _ app
+  have recv := (lookup agree slot mem rfl rfl ty).mpr receives
+  have typed := (trace inputs xs expanded).2.2 agree slot ty rfl rfl
+  exact ⟨ty, typed.1.mp ⟨mem, recv⟩⟩
+
+private theorem slot_of_written {src : NameScope} {errors : List Staged}
+    (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
+    {slot : ConstSlot} {a : CArg} {ty : Ty} (written : WrittenConst src slot ty)
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a)
+    (sym : a.closed = false) : slot ∈ src.d.constSlots src := by
+  obtain ⟨pt, s, dom, q, items, app, _⟩ := written.2
+  obtain ⟨agree, inputs, ⟨xs, expanded⟩, _⟩ :=
+    facts slot a elaborated sym (.inr ⟨ty, written⟩) pt s dom q items app
+  have trace := (coverage.2.2 _ _ _ _ _ _ _ app).2.2 inputs xs expanded
+  exact ((trace.2.2 agree slot ty rfl rfl).1.mpr written).1
+
+private theorem local_failure {src : NameScope} {errors : List Staged}
+    (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
     (σ : List CArg) (bad : Rejection) :
     bad ∈ localConstQuestions src σ ↔ ∃ slot ty, WrittenConst src slot ty ∧ Fails σ slot ty bad := by
   rw [localConstQuestions, List.mem_filterMap]
   constructor
   · rintro ⟨slot, mem, report⟩
-    obtain ⟨ty, written⟩ := (coverage.2.1 slot).mp mem
-    refine ⟨slot, ty, written, ?_⟩
     dsimp only at report
     split at report
     next sym =>
@@ -159,12 +186,14 @@ private theorem local_failure {src : NameScope} (coverage : ConstCoverage src)
         simp only [elaborated, Except.toOption, Option.bind_some] at report
         split at report
         next ready =>
+          have openArg := (symbolic elaborated).mp sym
+          obtain ⟨ty, written⟩ := written_of_slot coverage facts mem elaborated openArg
           obtain ⟨fault, eval, eq⟩ := (fault_iff slot ty (a.subst σ) bad written.1).mp report
-          exact ⟨a, fault, elaborated, (symbolic elaborated).mp sym, (inputsReady_iff σ a).mp ready, eval, eq⟩
+          exact ⟨slot, ty, written, a, fault, elaborated, openArg, (inputsReady_iff σ a).mp ready, eval, eq⟩
         next => cases report
     next => cases report
   · rintro ⟨slot, ty, written, a, fault, elaborated, sym, inputs, eval, eq⟩
-    refine ⟨slot, (coverage.2.1 slot).mpr ⟨ty, written⟩, ?_⟩
+    refine ⟨slot, slot_of_written coverage facts written elaborated sym, ?_⟩
     dsimp only
     simp only [(symbolic elaborated).mpr sym, ↓reduceIte, elaborated, Except.toOption, Option.bind_some,
       (inputsReady_iff σ a).mpr inputs]
@@ -189,12 +218,12 @@ private theorem member_source {g : Generic} {r : DeclRef} {src : NameScope}
     · cases h
   · cases h
 
-private theorem context_coverage (sources : ConstArgumentSources) (args : ArgumentsPass pr l3 p)
+private theorem context_coverage (applications : ConstApplications pr l3 p)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
     {ρ src σ} (ctx : ConstContext (NameScope.of pr l3 p m f d) ρ src σ) :
-    ConstCoverage src := by
+    ConstApplicationFacts src ∧ ConstCoverage src (moduleStaged pr l3 p src.m) := by
   rcases ctx with ⟨rfl, rfl⟩ | ⟨gi, g, r, index, _, group, rfl⟩
-  · exact ((sources pr l3 p m hm f d hd).2.2.2 args).1
+  · exact ⟨applications m hm f d hd, (constArgumentSources pr l3 p m hm f d hd).2.2.2⟩
   cases bound : Modules.boundUnit p with
   | reject | input => simp [Modules.Program.unitModules, bound] at hm
   | ok u =>
@@ -213,7 +242,8 @@ private theorem context_coverage (sources : ConstArgumentSources) (args : Argume
       rw [← program]
       exact List.mem_flatMap.mpr ⟨_, v.file, List.mem_map.mpr ⟨_, v.decl, rfl⟩⟩
     rw [eq]
-    exact ((sources pr l3 p src.m home src.f src.d listed).2.2.2 args).1
+    exact ⟨applications src.m home src.f src.d listed,
+      (constArgumentSources pr l3 p src.m home src.f src.d listed).2.2.2⟩
 
 /-! ## The arity of each incoming vector -/
 
@@ -290,7 +320,7 @@ def WrittenValues (pr : Params) (l3 : L3Params) (p : Modules.Program) : Prop :=
           evalConstArg (some ty) (constNameInt slot.source slot.point s) (a.subst σ) = some (.ok n) ∧
           ty.intRange? = some (bits, signed) ∧ inRange bits signed n = true
 
-private theorem checked_scope (sources : ConstArgumentSources) (args : ArgumentsPass pr l3 p)
+private theorem checked_scope (applications : ConstApplications pr l3 p)
     (written : WrittenValues pr l3 p) {r : DeclRef} (scope : ScopeOf pr l3 p r sc)
     {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
     CheckedConsts sc (constants xs) := by
@@ -304,12 +334,12 @@ private theorem checked_scope (sources : ConstArgumentSources) (args : Arguments
     rw [constQuestions_mem]
     constructor
     · rintro ⟨src, σ, ctx, report⟩
-      have cover := context_coverage sources args hm hd ctx
-      obtain ⟨slot, ty, use, a, fault, failed⟩ := (local_failure cover σ bad).mp report
+      obtain ⟨facts, cover⟩ := context_coverage applications hm hd ctx
+      obtain ⟨slot, ty, use, a, fault, failed⟩ := (local_failure cover facts σ bad).mp report
       exact ⟨src, σ, slot, ty, a, fault, ctx, use, failed⟩
     · rintro ⟨src, σ, slot, ty, a, fault, ctx, use, failed⟩
-      have cover := context_coverage sources args hm hd ctx
-      exact ⟨src, σ, ctx, (local_failure cover σ bad).mpr ⟨slot, ty, use, a, fault, failed⟩⟩
+      obtain ⟨facts, cover⟩ := context_coverage applications hm hd ctx
+      exact ⟨src, σ, ctx, (local_failure cover facts σ bad).mpr ⟨slot, ty, use, a, fault, failed⟩⟩
 
 /-- A supplied body determines the scope. A pending function still has
 the const expressions written in its signature. -/
@@ -322,8 +352,9 @@ def ConstChecksAt (e : EntryCase) : Prop :=
     (∀ sc, e.constScope i sc → CheckedConsts sc (constants i.args)) ∧
     ∀ d, e.requests i d → CheckedConsts d.scope (constants d.args)
 
-theorem entryConstChecksAt (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
-    (once : InventoryConditionsGiveOnce) (e : EntryCase) (written : WrittenValues e.pr e.l3 e.p) :
+theorem entryConstChecksAt (verdicts : ModuleVerdictSources)
+    (once : InventoryConditionsGiveOnce) (e : EntryCase)
+    (applications : ConstApplications e.pr e.l3 e.p) (written : WrittenValues e.pr e.l3 e.p) :
     ConstChecksAt e := by
   intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
@@ -333,16 +364,16 @@ theorem entryConstChecksAt (sources : ConstArgumentSources) (verdicts : ModuleVe
   · intro sc selected
     obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
     rcases selected with defined | ⟨_, signature⟩
-    · exact checked_scope sources args written (reachable_definition_scope bound e.entry reach defined)
+    · exact checked_scope applications written (reachable_definition_scope bound e.entry reach defined)
         (headers sc (.inl defined)).1
     · have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
         intro m n eq
         exact reachable_module bound e.entry reach m n (GeneratedProof.Head.function.inj eq)
-      exact checked_scope sources args written (GeneratedProof.boundary_scope home signature)
+      exact checked_scope applications written (GeneratedProof.boundary_scope home signature)
         (headers sc (.inr signature)).1
   · intro d request
     obtain ⟨a, source⟩ := requested_source request
-    exact checked_scope sources args written (PartTypes.scope_of_demand source)
+    exact checked_scope applications written (PartTypes.scope_of_demand source)
       (requested_header once args source (full d request))
 
 /-- Use literal propagation and the const reports of the same entry
@@ -367,11 +398,15 @@ end L3
 open L3
 
 /-- Project the definition and nominal clauses for the shared composition. -/
-theorem entryConstChecks_of (sources : ConstArgumentSources) (verdicts : ModuleVerdictSources)
+theorem entryConstChecks_of
+    (sources : ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ConstApplications pr l3 p)
+    (verdicts : ModuleVerdictSources)
     (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
     EntryConstChecks := by
   intro e i reach
-  obtain ⟨fn, nominal⟩ := entryConstChecksAt sources verdicts once e (written e) i reach
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have applications := sources e.pr e.l3 sel e.p u passed
+  obtain ⟨fn, nominal⟩ := entryConstChecksAt verdicts once e applications (written e) i reach
   exact ⟨fun sc defined => fn sc (.inl defined), nominal⟩
 
 end Kernel

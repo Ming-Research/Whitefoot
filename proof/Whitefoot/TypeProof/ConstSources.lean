@@ -485,6 +485,75 @@ section Applications
 variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
   {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
 
+private theorem taken_count {fuel n : Nat} {ts tail : TyW}
+    (h : takeItems fuel n ts = some (items, tail)) : items.length = n := by
+  induction n generalizing fuel ts items tail with
+  | zero =>
+    simp only [takeItems, Option.some.injEq, Prod.mk.injEq] at h
+    rw [← h.1]
+    rfl
+  | succ n ih =>
+    cases fuel with
+    | zero => cases h
+    | succ fuel =>
+      cases ts with
+      | nil => cases h
+      | cons t ts =>
+        rw [takeItems] at h
+        split at h <;> try contradiction
+        split at h <;> try contradiction
+        rename_i more rest take
+        cases h
+        exact congrArg Nat.succ (ih take)
+
+private theorem slot_prefix {a : ConstSlot} {ts : TyW}
+    (mem : a ∈ slotsIn sc pt s root head ts) :
+    ∃ (pre : TyW) (t : WTok) (rest : TyW), ts = pre ++ t :: rest ∧
+      a ∈ slotsAt sc pt s root (head + pre.length) t rest := by
+  induction ts generalizing head with
+  | nil => simp [slotsIn] at mem
+  | cons t ts ih =>
+    rw [slotsIn, List.mem_append] at mem
+    rcases mem with here | later
+    · exact ⟨[], t, ts, rfl, here⟩
+    obtain ⟨pre, u, rest, rfl, found⟩ := ih later
+    refine ⟨t :: pre, u, rest, rfl, ?_⟩
+    rw [List.length_cons, show head + (pre.length + 1) = head + 1 + pre.length by omega]
+    exact found
+
+/-- Collection records a parsed application even when its items cannot
+expand or the header supplies no const at this position. -/
+theorem constApplication_of_mem {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) :
+    ∃ pt s dom q items, ConstApplication sc a.root a.head pt s dom q items := by
+  obtain ⟨⟨root, pt, w, s⟩, listed, inside⟩ := List.mem_flatMap.mp mem
+  obtain ⟨pre, t, rest, rfl, here⟩ := slot_prefix inside
+  rw [Nat.zero_add] at here
+  obtain ⟨hr, hh⟩ := (head_block sc pt s root pre.length t rest).2 a here
+  rw [hr, hh]
+  cases t with
+  | fnArg q k =>
+    cases take : takeItems (rest.length + 1) k rest with
+    | none => simp [slotsAt, take] at here
+    | some pair =>
+      obtain ⟨items, tail⟩ := pair
+      obtain rfl := taken_count take
+      exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+        rfl, take, .inl ⟨rfl, rfl⟩⟩
+  | name q k =>
+    cases take : takeItems (rest.length + 1) k rest with
+    | none => simp [slotsAt, take] at here
+    | some pair =>
+      obtain ⟨items, tail⟩ := pair
+      obtain rfl := taken_count take
+      refine ⟨pt, s, .typeName, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+        rfl, take, .inr ⟨rfl, rfl, ?_⟩⟩
+      by_cases first : pre.length = 0
+      · exact .inl first
+      cases group : groupTarget sc pt s q with
+      | none => exact .inr rfl
+      | some _ => simp [slotsAt, take, first, group] at here
+  | _ => simp [slotsAt] at here
+
 private theorem root_mem {w : TyW} (atRoot : sc.d.constRoots[root]? = some (pt, w, s))
     {a : ConstSlot} (hr : a.root = root) :
     a ∈ sc.d.constSlots sc ↔ a ∈ slotsIn sc pt s root 0 w := by
