@@ -626,6 +626,42 @@ def variantProgram (name : String) : Program :=
 #guard sourceRecords (variantProgram "local") && !constName importedKey
 #guard !sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey)
 
+-- A spelling offered as an extra prelude variant without any owning enum.
+-- The written type is an alias of a package enum, whose path also names
+-- a host row. Keep CONST-2's evaluation separate from callee resolution.
+def extraVariant : L3Params :=
+  { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
+
+def instantItem : DeclView :=
+  let args : List TyW := [[.const { left := .num 1 }]]
+  constItem "stamp" (tyN "Chosen" args)
+    [.construct (here "Chosen") args none ["ticks"], .num 0 "u64"] (mainAt 28 75)
+
+def instantProgram : Program :=
+  let file : FileId := (["time"], "module.wfm")
+  let instant : DeclView :=
+    { kind := .enum, name := "Instant", variants := ["Start"], isPublic := true, site := ⟨file, 0, 40⟩,
+      header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  moduleProgram [[], ["time"]] [rootMain, rootIface, graphFile, file]
+    { rows := [row ["time"] [], row [] [pkgP ["time"]]] }
+    [(file, { items := [.decl instant] }), (rootIface, {}),
+     (rootMain, { items := [pathAlias "Chosen" true ["time", "Instant"] rootMain 0 27, .decl instantItem] })]
+
+#guard sourceRecords instantProgram &&
+  instantProgram.unitModules.all (interfaceRecorded instantProgram)
+#guard
+  let inv := Inventory.ofProgram fixtureParams extraVariant instantProgram
+  let cp := constProgramOf fixtureParams extraVariant instantProgram inv rootMod []
+  (judgeConst2 inv cp).accepts && (evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
+#guard
+  let sc := NameScope.of fixtureParams extraVariant instantProgram rootMod rootMain instantItem
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams extraVariant instantProgram)
+  match sc.d.initializerCalls with
+  | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
+  | _ => false
+#guard !judgedClean instantProgram
+#guard !clean fixtureParams extraVariant instantProgram
+
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
 spelling of the outer argument with the single binder field of the view.
 Keep a failed derivation distinct from a failed format check. -/
