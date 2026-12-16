@@ -31,10 +31,10 @@ private theorem first_slot {xs : List String} (nd : xs.Nodup) (name : String) (j
         have ne : xs[k]? ≠ some name := fun get => fresh (List.mem_of_getElem? get)
         simp [ne]
     · cases j with
-      | zero => cases h : xs.findIdx? (· == name) <;> simp [same, h]
+      | zero => cases xs.findIdx? (· == name) <;> simp [same]
       | succ k =>
         rw [List.getElem?_cons_succ, ih tail k]
-        cases h : xs.findIdx? (· == name) <;> simp [same, h]
+        cases xs.findIdx? (· == name) <;> simp [same]
 
 private theorem filter_blocks {α β γ : Type} (xs : List α) (f : α → List β)
     (key : β → Option γ) (g : α → List γ)
@@ -70,7 +70,6 @@ private theorem written_unique {sc : NameScope} {inv : Inventory} (checked : Che
     exact h
   refine take gens ?_
   intro g
-  dsimp only
   cases group : g.kind == "interface" with
   | true =>
     simp only [written, eq_of_beq group, show ("interface" == "fn") = false by decide,
@@ -78,13 +77,13 @@ private theorem written_unique {sc : NameScope} {inv : Inventory} (checked : Che
     apply List.filterMap_eq_nil_iff.mpr
     intro x hx
     obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx
-    unfold Modules.groupBinder
-    split <;> rfl
+    cases ty : Modules.isTypeId b <;> simp only [Modules.groupBinder, ty, Bool.false_eq_true,
+      ↓reduceIte] <;> rfl
   | false =>
     cases const : g.kind == "const" with
     | true => simp only [written, eq_of_beq const] <;> rfl
     | false =>
-      cases fn : g.kind == "fn" <;> simp only [written, group, const, fn, Bool.false_eq_true,
+      cases fn : g.kind == "fn" <;> simp only [written, fn, Bool.false_eq_true,
         ↓reduceIte] <;> rfl
 
 /-! ## Names reserved to expanded introductions -/
@@ -102,12 +101,13 @@ private theorem hash_invalid (s : String) : SourceRecord.token [.ident] ("#" ++ 
     | false => rfl
     | true =>
       have bad := List.all_eq_true.mp all _ (List.contains_iff_mem.mp h)
-      simp [first] at bad
+      rw [first] at bad
+      contradiction
   have fail (bs : Bytes) : formAt 0 (35 :: bs) =
       .defect "FORM-1" 0 1 s!"the byte {35} begins no form" := by
     simp only [formAt, no]
     rfl
-  rw [SourceRecord.token, bytes, formSegment, formTokens, fail] <;> rfl
+  rw [SourceRecord.token, bytes, formSegment, formTokens, fail] <;> first | rfl | simp
 
 private def memberName (i j : Nat) (name : String) := s!"#{i}.{j} {name}"
 
@@ -227,7 +227,7 @@ private theorem project_blocks (sc : NameScope) :
       apply List.filterMap_eq_nil_iff.mpr
       intro x hx
       obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx
-      split <;> rfl
+      cases ty : Modules.isTypeId b <;> rfl
     | some pair =>
       obtain ⟨ref, dst⟩ := pair
       rw [List.filterMap_append]
@@ -236,8 +236,7 @@ private theorem project_blocks (sc : NameScope) :
         intro x hx
         obtain ⟨⟨j, b⟩, _, rfl⟩ := List.mem_map.mp hx
         dsimp only
-        repeat' split
-        all_goals rfl
+        cases dst.d.header.generics[j]? <;> cases Modules.isTypeId b <;> rfl
       · unfold groupNames
         generalize indexed dst.d.members = ms
         induction ms with
@@ -249,7 +248,7 @@ private theorem project_blocks (sc : NameScope) :
     cases const : g.kind == "const" with
     | true => simp only [written, eq_of_beq const] <;> rfl
     | false =>
-      cases fn : g.kind == "fn" <;> simp only [written, group, const, fn, Bool.false_eq_true,
+      cases fn : g.kind == "fn" <;> simp only [written, fn, Bool.false_eq_true,
         ↓reduceIte] <;> rfl
 
 /-- The first lookup and the declarative choice of an ordinal agree

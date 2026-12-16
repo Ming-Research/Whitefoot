@@ -1,5 +1,4 @@
 import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.ConstSources
@@ -229,7 +228,8 @@ private theorem prelude_path {md : Domain} (lex : Lexical sc q (.prelude n md) c
         | some d =>
           have test := List.find?_some hit
           have func := (Bool.and_eq_true_iff.mp test).2
-          have kind := GeneratedProof.func_of_beq func
+          have kind : d.kind = .func := by
+            cases h : d.kind <;> rw [h] at func <;> first | rfl | cases func
           have bad := first (.decl sc.m (q.comps.getLast?.getD "")) d (by rw [hit]) kind
           cases bad
         | none => simp only [ite_eq_left row]
