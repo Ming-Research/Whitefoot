@@ -238,6 +238,12 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     ∀ st' f', m'.strand? s = some st' → f' ∈ st'.frames → f'.act = f.act → f'.point = b →
     ∀ p, view.stable f.point b p →
       keepsPlace meaning m.store m'.store f.act p
+  /-- A live strand's top frame keeps its duty places through another
+  strand's step or a host step, including production for its own call. -/
+  interleavedStable : ∀ (env : Env) m m' src, Reaches c env.unordered (Machine.start c) m →
+    stepAt c env.unordered m src = some m' →
+    ∀ st ∈ m.strands, st.completed = false → src ≠ .strand st.id → ∀ f ∈ st.frames.head?,
+      keepsDutyPlaces meaning m.store m'.store f.act (view.owing f.point)
   /-- A successor's duties survive every step while its releases are pending,
   including any further work those releases queue [STOR-3, EXEC-6]. -/
   pendingStable : ∀ (env : Env) m m' src, Reaches c env.unordered (Machine.start c) m →

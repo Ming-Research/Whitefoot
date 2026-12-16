@@ -90,9 +90,13 @@ The source agreement links each shared creation's destination to the
 handle and state just written for the new object. An atomic exit checks
 the identity of the held object through its responsible place. A stable
 place keeps both its resolved location and its value. That requirement
-also covers each queued release step, including any further cleanup it
-queues, and each state of an ordinary call while the caller retains a
-duty. A state change outside a hold must keep the declared conditions.
+applies to a live strand's top frame while another strand or the host
+steps, including host production for that strand. It also covers each
+queued release step, including any further cleanup it queues, and each
+state of an ordinary call while the caller retains a duty. The relay
+comparison `otherStrandCannotRetargetDuty` checks that a child binding
+its own parameters cannot make the agreement count the parent's duty on
+another object. A state change outside a hold must keep the declared conditions.
 A supplied implementation with an unheld change therefore needs
 preservation evidence from its shared effects.
 
