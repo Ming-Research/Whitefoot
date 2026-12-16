@@ -10,7 +10,7 @@ open Kernel
 open Lean Elab Command in
 run_cmd show CommandElabM Unit from do
   let c := probeChoice firstAtomic
-  let p : Term := quote c.2.1
+  let p : TSyntax `term := quote c.2.1
   let n := Syntax.mkNumLit (toString (34 - c.1))
   let s0 ← IO.monoMsNow
   elabCommand (← `(command| set_option Elab.async false in set_option maxHeartbeats 0 in

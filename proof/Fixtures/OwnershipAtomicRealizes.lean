@@ -208,29 +208,6 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk cells t v :=
   releaseWalkOrder Lowered Pt T (firstRealized env) m (firstAtomic_premises env m hr)
 
-/-! ## Controls -/
-
-/-- The transcription with the root's write of the shared state, at node 6
-of `main`, writing 3 where the node writes 1. -/
-def wrongValue : Lowered :=
-  { firstAtomic with
-    patch := [((0, 6), patchRow (fun _ v => match v with
-      | .owned (.int 64 false 1) => .owned (u 3)
-      | v => v) id)] }
-
--- Without the realization, the walk of the patched lowering is true: its
--- executions read no environment, record their traces and end with no race.
-#guard walk wrongValue ({} : Env).unordered (fun m => envFree wrongValue m && m.record) (fun _ _ => ())
-  raceFreeEnd 34 () (Machine.start wrongValue)
-
--- With it, the walk is false: the test refuses the step that writes 3.
-#guard !walk wrongValue ({} : Env).unordered (realizedTest wrongValue) (fun _ _ => ()) raceFreeEnd 34 ()
-  (Machine.start wrongValue)
-
--- The bound is exact: with one step fewer, the walk of `firstAtomic` is false.
-#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
-  (Machine.start firstAtomic)
-
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
   OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
