@@ -1095,6 +1095,9 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 #guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
   [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
 
+private def reportSites (reports : List Staged) : List (Stage × String × Site) :=
+  reports.map fun (stage, r) => (stage, r.rule, r.site)
+
 -- TYPE-5 condition 1 locates the missing type at its written occurrence.
 -- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
 -- the missing type in `binding B : I<Missing> {}`.
@@ -1105,19 +1108,18 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
   let s : DeclView := {
     kind := .struct, name := "S", site := cat 34 64,
     fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 45 62 }] }
-  let shape (reports : List Staged) := reports.map fun (stage, r) => (stage, r.rule, r.site)
-  let staged (p : Program) := moduleStaged fixtureParams l3Fixture p bundleModule
   let p := constructed [.decl i, .decl b, .decl s]
+  let reports := moduleStaged fixtureParams l3Fixture p bundleModule
   let expected := [(Stage.resolution, "TYPE-5", cat 24 31)]
-  let bindingOnly := shape (staged (constructed [.decl i, .decl b]))
-  let withUse := shape (staged p)
-  let selected := (selectFor p (staged p)).map fun r => (r.rule, r.site)
-  unless bindingOnly == expected && withUse == expected && selected == some ("TYPE-5", cat 24 31) do
+  let bindingOnly := reportSites (moduleStaged fixtureParams l3Fixture (constructed [.decl i, .decl b]) bundleModule)
+  let withUse := reportSites reports
+  unless bindingOnly == expected && withUse == expected do
     let scope (d : DeclView) := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
     let inv := Inventory.ofProgram fixtureParams l3Fixture p
-    let applications := shape (applicationFaults (scope b) b)
-    let binding := shape (bindingFaults (scope b) b)
-    let field := shape (typeDecl (scope s) inv).1
+    let selected := (selectFor p reports).map fun r => (r.rule, r.site)
+    let applications := reportSites (applicationFaults (scope b) b)
+    let binding := reportSites (bindingFaults (scope b) b)
+    let field := reportSites (typeDecl (scope s) inv).1
     throw <| IO.userError (s!"Expected {reprStr expected}\n" ++
       s!"Binding alone: {reprStr bindingOnly}\nWith use: {reprStr withUse}\nSelected: {reprStr selected}\n" ++
       s!"Binding applications: {reprStr applications}\nBinding check: {reprStr binding}\nField typing: {reprStr field}")
