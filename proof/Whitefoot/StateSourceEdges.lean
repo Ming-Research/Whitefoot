@@ -61,19 +61,31 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Opt
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
     | none => ({ src := pt, k, dst, passed, acts := acts ++ leaves, branch, owns } : SymEdge σ)
 
-/-- A whole write through a borrow or a bare reference with a known
-root gives the written version that root's content on return [CALL-6,
-STATE-3]. Its one unconditional target has index 0 in `State.writeThrough`.
-A write of a proper part has no whole root holding the written value. -/
+/-- The place of a reference formed or read by this edge [REF-1].
+For a bare reference, resolve the holder in the scope of the read. -/
+def targetOfActs {σ : StateSetting} (referent : String → Option String) (acts : List (Act σ))
+    (ref : String) : Option (String × SPath) :=
+  acts.findSome? fun
+    | .form name root path _ _ => if name == ref then some (root, path) else none
+    | .read name holder [] => if name == ref then (referent holder).map (·, []) else none
+    | _ => none
+
+/-- The substituted places of writes with a single static path [CALL-6].
+The same paths give the loop header's writes and the whole roots the
+arrival can record. Target 0 is the one unconditional target, checked
+against the evaluated arguments before use in source acceptance. -/
+def callWritePlaces {σ : StateSetting} (referent : String → Option String)
+    (args : List (Act σ)) (info : CallInfo σ) : List (String × String × SPath) :=
+  (callWrites σ info).zipIdx.filterMap fun ((r, row), i) => do
+    guard (row.selection == .whole)
+    let (root, path) ← targetOfActs referent args r
+    return (State.writtenVersion (info.writeName i) 0, root, path ++ row.path ++ row.suffix)
+
+/-- Only a whole root can supply the written value directly [STATE-3]. -/
 def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)) (info : CallInfo σ) :
     List (String × String) :=
-  (callWrites σ info).zipIdx.filterMap fun
-    | ((r, ⟨[], .whole, []⟩), i) => args.findSome? fun
-      | .form name root [] _ _ =>
-        if name == r then some (State.writtenVersion (info.writeName i) 0, root) else none
-      | .read name holder [] =>
-        if name == r then (rd.referent holder).map (State.writtenVersion (info.writeName i) 0, ·) else none
-      | _ => none
+  (callWritePlaces rd.referent args info).filterMap fun
+    | (ver, root, []) => some (ver, root)
     | _ => none
 
 /-- The type a starting call's result has: its callee's declared result. -/

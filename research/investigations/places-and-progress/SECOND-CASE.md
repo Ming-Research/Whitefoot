@@ -546,6 +546,25 @@ still need a projection of their current targets.
 The [proof job on `df4b138b8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782460667/job/153368941393)
 passed these controls before integration with #1358.
 
+Two further checks in `Fixtures/SecondCase.lean` follow a call's write
+to its consumers.
+
+- For `let p = &a` and `let q = p`, the write through `q` needs the
+  contents of `a` on return [REF-1, STATE-3]. `referentAt` follows each
+  stable alias in the scope of its initializer. `writesRecorded` checks
+  the root and version on every outgoing edge against the targets of
+  the evaluated arguments. Removing the record alone must prevent
+  acceptance. The source witness can supply an unconditional whole root.
+  Other writes that need a different witness leave the projection
+  incomplete.
+- A call inside a counted loop writes 5 into an element previously
+  bounded by 4. The next call, after the loop, needs that bound for
+  its count [REL-6]. `continuingWrites` follows the body's edges
+  backwards from the header and collects assignments and substituted
+  call writes on paths reaching it [STATE-5]. The second call must
+  lose the bound. When the write leads only to a `break`, the header
+  must keep its entering version.
+
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before
 the caller's witness advances. This includes the discarded result of
