@@ -427,3 +427,63 @@ of 290 s and 3,202 of 13,653 MiB. It would have missed the narrow
 for the long case. All six commands exited 0. This is a real use of
 the time estimate on a change below a third by count, even though
 neither classification guarantees a time bound.
+
+## Does a long fast job mean the build was stopped?
+
+Take the 250 newest distinct proof jobs by run number with recorded
+durations and pass or fail results through 49787782565 in the engine's
+Whitefoot work records on December 16. Join `timed` to `timed_jobs` by
+work and position, deriving the project from the work's item. This
+includes 241 jobs named `proof` in fast.yml and nine named `Lean model
+and proofs` in proof.yml. Of the former, 33 ran for at least 900 s
+and 19 of those failed. The formal job over 900 s passed. These are job
+lengths, including setup and execution of other commands.
+
+Read the command exits in the ten newest such long jobs' four failures.
+
+| Fast run | Build (s) | Exit | What the log records |
+| --- | ---: | ---: | --- |
+| [49785952191](https://github.com/Ming-Research/Whitefoot/actions/runs/49785952191/job/153380937764) | 798.24 | 1 | Errors in `Fixtures.SecondCase` |
+| [49785406650](https://github.com/Ming-Research/Whitefoot/actions/runs/49785406650/job/153379042539) | 902.12 | 124 | `STOP proof-build-cached-wide: deadline exceeded` |
+| [49784090683](https://github.com/Ming-Research/Whitefoot/actions/runs/49784090683/job/153374544665) | 826.73 | 1 | Error in `Fixtures.TypeInterface`, syntax also failed |
+| [49783432195](https://github.com/Ming-Research/Whitefoot/actions/runs/49783432195/job/153372294277) | 836.14 | 1 | Errors in `Fixtures.ConstSources` |
+
+The stopped build was on EPYC 7763. Its work cache had 310 changed
+sources and a predicted 520 of 568 modules to rebuild. The log records
+12,810 of 13,935 MiB. The stop is real on the existing layout. There
+is no completed duration for that build. In contrast, the
+[fast success on 9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/49784820156/job/153377043224)
+took 886.35 s out of 900 at the build, with 424 MiB left in the cgroup.
+The job took 1,013 s. Neither example estimates the frequency of a stop.
+
+The [formal check of 68b460a62](https://github.com/Ming-Research/Whitefoot/actions/runs/49784300866/job/153376005249)
+restored the main key ending in `c0cdfc` on EPYC 7763 and predicted
+505 of 567 modules. The build took 872.96 s against 235 s, with
+13,657 of 13,935 MiB used and 278 MiB left. Its processor time divided
+by four was (3,026.06 + 193.03) / 4 = 804.77 s. Runs took 64.50 s
+against 45 s, with 58.803 s in the long case and 189 MiB peak for
+the stage. All six commands passed. The push above checked that same
+revision with a newer cache and a different CPU. Cache contents and
+CPU both matter when interpreting a class label.
+
+## Does concurrent elaboration inside each file cost the build?
+
+The grouped kernel proof already runs its checks in sequence. Before
+adopting that setting for more files, test whether it saves processor
+time on other expensive jobs while Lake can still build modules in
+parallel. Use one exact main cache of `68b460a62` on one hosted runner.
+Select six independent fixtures and six independent draft modules from
+the work seen in 49784300866. The latter include the two longest
+draft jobs apart from the phase-carrying walk. Use just the named targets
+in the temporary workflow. Rebuild each set twice, changing a comment
+to force the ordinary elaboration and setting `Elab.async false` in
+the other arm. Reverse the order for the second set. Log the actual
+Lake targets, command exits, user and system seconds, elapsed seconds,
+peak and memory events. Reject an incomplete or unequal set of builds.
+
+Advance a setting for a set only if it saves at least 10% of processor
+time, grows elapsed time by at most 5% and leaves at least 2 GiB with
+no limit hits. A saving in one set alone would justify only a scoped
+change. A full build would still have to show the effect. This is a
+screen for a cheap reduction in build work, with no change to any time
+budget or to the number of processors available to Lake.
