@@ -82,9 +82,18 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
 
+### decision l3-scope-uses-original-module-reports
+L3's module verdict proof supplies the original records' placement reports to the scope proof. The scope work corrects the shared application check for each const formal's own type, keeping the same occurrence numbers for the argument proofs.
+- rejected: an agent proposed proving the transfer of placement reports in the scope work. The architect rejected it for the owner because that would repeat the module selection proof.
+- rejected: an agent proposed leaving the const formal correction to the argument work. The architect rejected it for the owner because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
+
+### decision entry-walk-completion-uses-typed-interfaces
+L3's sufficient-fuel guarantee for the parts and entry walks assumes that operations preserve complete, in-scope types and that prelude signatures elaborate to such types in their own scope. Coverage at a completed fuel and the consequences of acceptance remain independent of these assumptions.
+- rejected: proving completion for arbitrary external type results would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
 
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.

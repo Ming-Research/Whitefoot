@@ -826,8 +826,10 @@ walks for every entry in that list.
 
 `AcceptedClosureEnds` and `ActualEntryChecks` separate a common sufficient
 fuel for all selected entries from `EntryCoverage` at each completed fuel.
-The existence proof uses TYPE-12 rows and the
-[selection of the call targets](#instance-finiteness-1061).
+The existence proof uses TYPE-12 rows, the
+[selection of the call targets](#instance-finiteness-1061) and
+[`RowsInDomain`](#value-types-in-their-declaration-scopes-1270) for
+operations and prelude signatures.
 `ModulesPass` supplies the bound unit. With `CallTargetsSelected`,
 `InstancesFinite` supplies finite sets of reachable functions and needed
 nominals. Only the bounds on their walks require those sets.
@@ -853,6 +855,17 @@ For completion, `rootWalksDecide_of` instead uses `ScopeTypes` at the
 definition in the bound unit and substitutes the closed arguments from
 `ViewOf`. Every reachable root is then `Applied` and scoped at zero,
 which suffices for `PartTypesFinite` and readback even on a failing entry.
+
+The scope premise became visible at the application in `root_domain` on
+`e2052e6b6` ([proof 49694382744](https://github.com/Ming-Research/Whitefoot/actions/runs/49694382744)).
+`UsesRows` fixes only the two heap columns. It says nothing about the
+types supplied by operations or by prelude signatures. The out-of-scope
+parameter and incomplete `Option` in #1270 refute the unrestricted type
+claim. Neither example establishes a nonterminating walk. The extra
+input reaches `RootWalksDecide` and the sufficient-fuel implications
+through `heap_bound` and `all_end`. The proof of coverage at a completed
+fuel and the proof that acceptance requires completed walks use neither
+of those bounds.
 
 `acceptedClosureEnds_of_parts` fixes the completed list of callers,
 takes bounds on that list's schedule and type roots and combines them
