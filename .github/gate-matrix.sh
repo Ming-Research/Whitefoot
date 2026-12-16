@@ -4,7 +4,8 @@
 #
 #   sh .github/gate-matrix.sh '["ubuntu-24.04","macos-15"]'
 #
-# With --changed after the platforms, read the changed paths from stdin.
+# With --changed after the platforms, take changed paths from stdin or, if a
+# base is supplied, from that commit to HEAD in the current checkout.
 # Prints lines for gate.yml to append to $GITHUB_OUTPUT:
 #   matrix=<JSON array of {group, shard, name, os}, one object a job>
 #   jobs=<JSON array of "<name> (<os>)", the jobs the final job requires>
@@ -22,8 +23,27 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 inventory=$(make -C "$root" --no-print-directory --silent check-parts)
 
 groups=all
+reason='This run requires the full inventory.'
 case "${2:-}" in
-    --changed) groups=$(sh "$root/.github/change-scope.sh" --gate-groups) ;;
+    --changed)
+        if [ "$#" -eq 3 ]; then
+            paths=$(git -c core.quotePath=false diff --name-only --no-renames "$3" HEAD --)
+            groups=$(printf '%s\n' "$paths" | sh "$root/.github/change-scope.sh" --gate-groups)
+        else
+            groups=$(sh "$root/.github/change-scope.sh" --gate-groups)
+        fi
+        if [ "$groups" = all ]; then
+            reason='A changed path requires the full inventory. The selection log names the paths and their group requirements.'
+        else
+            unmapped=$(printf '%s' "$inventory" | jq -c 'map(.group) | unique - ["static","unit","corpus","runtime"]')
+            if [ "$unmapped" != '[]' ]; then
+                groups=all
+                reason="The full inventory covers groups with unmapped dependencies: $unmapped."
+            else
+                reason='Static always runs. The selection log names the paths that require other groups. Skipped groups have no matching paths.'
+            fi
+        fi
+        ;;
     '') ;;
     *) echo "gate-matrix: unknown option $2" >&2; exit 1 ;;
 esac
@@ -34,15 +54,15 @@ matrix=$(jq -cn --argjson platforms "$platforms" --argjson inventory "$inventory
         if any(.[]; .group == $part.group) then .
         else . + [{group: $part.group, shard: "all", name: $part.group}] end);
     ($groups | split(" ")) as $selected
-    | ($inventory | if $groups == "all" or any(.[]; .group as $g |
-          ["static", "unit", "corpus", "runtime"] | index($g) == null)
-        then . else map(select(.group as $g | $selected | index($g))) end) as $parts
+    | ($inventory | if $groups == "all" then .
+        else map(select(.group as $g | $selected | index($g))) end) as $parts
     | [$platforms[] as $os
         | ($parts | if $split | index($os) then . else whole end)[]
         | . + {os: $os}]')
 test "$(printf '%s' "$matrix" | jq 'length')" -gt 0
 echo "matrix=$matrix"
 echo "jobs=$(printf '%s' "$matrix" | jq -c 'map("\(.name) (\(.os))")')"
+echo "reason=$reason"
 echo "selected=$(printf '%s' "$matrix" | jq -c 'map(.group) | unique')"
 echo "skipped=$(printf '%s' "$matrix" | jq -c --argjson inventory "$inventory" \
     '($inventory | map(.group) | unique) - (map(.group) | unique)')"

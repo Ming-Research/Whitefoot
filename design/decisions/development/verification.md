@@ -100,10 +100,13 @@ Local correctness checks and the hosted correctness jobs use one Makefile group 
 
 ### decision a-green-hosted-gate-is-make-check
 The hosted gate requires the path-selected groups on the exact head and merge base for engine and automatic PR checks, and the full inventory for author, main, nightly and release checks.
+- replaced: Running the full inventory in every hosted gate was on main; the architect changed it for the owner, because both kinds of automatic pre-merge check can save CI work and authors can keep their full manual check.
+- rejected: An agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
+- rejected: An agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
 ### decision branch-checks-share-one-merge-base
-The checks that compare a branch with main read the merge base of origin/main and HEAD, which one script fetches first unless GITHUB_ACTIONS=true, then reads as checked out, and names in each run.
+Branch checks use the merge base of origin/main and HEAD, fetching main outside CI, and the gate pins the base it chose for the matrix through the static checks and verdict.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.

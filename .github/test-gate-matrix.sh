@@ -91,8 +91,10 @@ for path in tests/conformance/manifest.jsonl .github/workflows/gate.yml unforese
     has "$matrix" "map(del(.os)) == $inventory" "$path did not keep the whole inventory"
 done
 
-# A move out of a compiler input still affects its readers. Derive the paths
-# from a two-commit batch instead of passing a list assembled by the test.
+# Use the same merge-base and net-diff path as an engine check. A reverted
+# compiler edit in a batch needs no compiler tests. A later move across the
+# boundary still includes the old compiler path, even if the last commit
+# only changes proof.
 repo=$work/batch
 git init -q -b main "$repo"
 batch_git() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
@@ -104,13 +106,30 @@ mkdir "$repo/proof" "$repo/compiler"
 printf 'source\n' > "$repo/compiler/example.rs"
 batch_commit main
 base=$(batch_git rev-parse HEAD)
+batch_git update-ref refs/remotes/origin/main "$base"
+printf 'temporary edit\n' >> "$repo/compiler/example.rs"
+batch_commit edit
+batch_git checkout -q "$base" -- compiler/example.rs
 printf 'proof\n' > "$repo/proof/Whitefoot.lean"
 batch_commit proof
+selected_base=$(cd "$repo" && GITHUB_ACTIONS=true sh "$here/merge-base.sh")
+[ "$selected_base" = "$base" ] || fail 'the batch scope did not start at main'
+batch_matrix() {
+    (cd "$repo" && sh "$script" "$linux" --changed "$1") > "$work/out"
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+batch_matrix "$selected_base"
+has "$matrix" 'map(.group) == ["static"]' 'a reverted compiler edit counted in the net change'
 batch_git mv compiler/example.rs proof/example.rs
 batch_commit move
-paths=$(batch_git diff --name-only --no-renames "$base" HEAD)
-scoped "$paths"
+printf 'proof edit\n' >> "$repo/proof/Whitefoot.lean"
+batch_commit proof-edit
+batch_matrix "$selected_base"
 has "$matrix" "map(del(.os)) == $inventory" 'moving a compiler input into proof lost its readers'
+if (cd "$repo" && sh "$script" "$linux" --changed missing-base) > "$work/out" 2> "$work/err"; then
+    fail 'an unreadable diff produced a matrix'
+fi
+[ ! -s "$work/out" ] && grep -q 'bad revision' "$work/err" || fail 'an unreadable diff failed for an unexpected reason'
 
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.
@@ -132,6 +151,9 @@ standin "$both"
 has "$matrix" 'map(select(.os == "macos-15")) | map(.shard) == ["all","all","all"]' 'stand-in: macOS ran a part'
 standin "$macos"
 [ "$jobs" = '["a (macos-15)","b (macos-15)","c (macos-15)"]' ] || fail "stand-in macOS: wrong jobs $jobs"
+printf '%s\n' proof/Whitefoot.lean | PATH=$work/bin:$PATH sh "$script" "$macos" --changed > "$work/out"
+[ "$(sed -n 's/^jobs=//p' "$work/out")" = "$jobs" ] || fail 'unmapped groups did not trigger the full inventory'
+grep -qF 'groups with unmapped dependencies: ["a","b","c"]' "$work/out" || fail 'the matrix did not explain the unmapped groups'
 
 # An empty inventory is no gate: the script must not print an empty matrix.
 cat > "$work/bin/make" <<'STANDIN'

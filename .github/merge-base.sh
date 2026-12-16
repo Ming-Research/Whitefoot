@@ -23,6 +23,8 @@
 # previous tip. The Makefile prefers that base for the design tree checks
 # (DESIGN_REVIEW_BASE) and passes this one to every other check.
 #
+# `--verify HEAD BASE` checks a previously chosen base without consulting main.
+# Both arguments are full commit IDs, and HEAD must be the checked-out commit.
 # `--self-test` builds a remote and clones and requires each case to be judged
 # as intended.
 set -eu
@@ -30,7 +32,7 @@ LC_ALL=C
 export LC_ALL
 
 usage() {
-    echo 'usage: merge-base.sh | --self-test' >&2
+    echo 'usage: merge-base.sh | --verify HEAD BASE | --self-test' >&2
     exit 2
 }
 
@@ -54,6 +56,14 @@ resolve() {
         "$(git rev-parse --short "$base")" "$(git rev-parse --short "$remote")" \
         "$(git rev-parse --short "$head")" >&2
     printf '%s\n' "$base"
+}
+
+verify() {
+    head=$(git rev-parse --verify HEAD) || fail 'cannot read the checked-out commit'
+    [ "$1" = "$head" ] || fail "expected checkout $1, found $head"
+    base=$(git rev-parse --verify --quiet --end-of-options "$2^{commit}") || fail "cannot read pinned base $2"
+    [ "$2" = "$base" ] || fail "pinned base $2 must be a full commit ID"
+    git merge-base --is-ancestor "$base" "$head" || fail "pinned base $base is not an ancestor of $head"
 }
 
 self_test() {
@@ -266,6 +276,7 @@ self_test() {
 }
 
 case "${1:-}" in
+    --verify) test "$#" -eq 3 || usage; verify "$2" "$3" ;;
     --self-test) test "$#" -eq 1 || usage; self_test ;;
     '') resolve ;;
     *) usage ;;

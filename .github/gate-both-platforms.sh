@@ -116,7 +116,7 @@ list() {
         cat "$work/answer" >> "$work/jobs.tsv"
     done
     awk -F '\t' -v base="${GATE_REVIEW_BASE:-}" -v review="Review $HEAD_SHA against ${GATE_REVIEW_BASE:-}" '
-        $3 != "cancelled" && (base == "" || $2 !~ /^static \(/ || $4 == review)
+        $3 != "cancelled" && (base == "" || $2 !~ /^static / || $4 == review)
     ' "$work/jobs.tsv" | sort -r > "$work/sorted.tsv"
 }
 

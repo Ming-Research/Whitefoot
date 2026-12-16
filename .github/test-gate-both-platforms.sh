@@ -308,8 +308,10 @@ want m3 '^ok      corpus proof receipts (ubuntu-24.04)$'
 newcase review-base
 static_only='["static (ubuntu-24.04)"]'
 printf '2026-10-13T10:00:00Z\tstatic (ubuntu-24.04)\tsuccess\tReview abc123 against old\n' > "$FAKE_DIR/jobs.1"
+printf '2026-10-13T10:00:01Z\tstatic (ubuntu-24.04)\tsuccess\tReview def456 against new\n' >> "$FAKE_DIR/jobs.1"
+printf '2026-10-13T10:00:02Z\tstatic (ubuntu-24.04)\tsuccess\t\n' >> "$FAKE_DIR/jobs.1"
 gate GATE_JOBS="$static_only" GATE_REVIEW_BASE=new
-[ "$status" -ne 0 ] || fail 'a static job at the old base decided the current gate'
+[ "$status" -ne 0 ] || fail 'a static job without a matching review decided the current gate'
 want review-base '^MISSING static (ubuntu-24.04): no gate job$'
 printf '2026-10-13T10:01:00Z\tstatic (ubuntu-24.04)\tsuccess\tReview abc123 against new\n' >> "$FAKE_DIR/jobs.1"
 gate GATE_JOBS="$static_only" GATE_REVIEW_BASE=new
