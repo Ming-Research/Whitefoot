@@ -235,8 +235,8 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
       have desc : descriptor u q = descriptor s q := by rw [descriptor, len, head, cap, descriptor]
       suffices formationStep tc val u (.one q) a = formationStep tc val s (.one q) a by
         exact this.trans ok
-      suffices ((Sel.one q).stepBound val u a && (Sel.one q).stepShaped tc val u a) =
-          ((Sel.one q).stepBound val s a && (Sel.one q).stepShaped tc val s a) ∧
+      suffices ((Sel.one q).stepBound tc val u a && (Sel.one q).stepShaped tc val u a) =
+          ((Sel.one q).stepBound tc val s a && (Sel.one q).stepShaped tc val s a) ∧
           selStep tc val u (.one q) a = selStep tc val s (.one q) a by
         unfold formationStep
         rw [this.1, this.2]
@@ -254,7 +254,7 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
           cases hdsc : descriptor s q <;>
             simp [Sel.stepBound, Sel.len?, Sel.stepShaped, selStep, len, desc, hdsc, h, h', ← he]
         | deref => contradiction
-        | _ => simp [Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
+        | _ => simp [Sel.stepBound, Sel.len?, Sel.pageBound, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
     · cases a <;> first | contradiction | exact ok
 
 /-- A known path starts at its resolved root. A suffix starts at the
@@ -292,7 +292,7 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
 
 /-- Each selected field comes from the common snapshot. Earlier
 bindings of the name do not participate in the uniqueness check. -/
-theorem select_source (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
+theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (unique : (bs.map Prod.fst).Nodup) (h : Holder Ty)
     (member : h ∈ (selectRef st p v bs).holders) (name : h.name ∈ bs.map Prod.fst) :
     ∃ i, bs.find? (·.1 == h.name) = some (h.name, i) ∧

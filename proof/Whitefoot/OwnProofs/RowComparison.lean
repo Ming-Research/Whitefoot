@@ -823,7 +823,6 @@ open Joins
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {now : Store}
   {act : ActId} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {x : Sel} {c : Ctx Ty}
 
-omit [DecidableEq Ty] in
 /-- Read the location once. A different candidate at a join may satisfy
 the anchor condition alone. -/
 theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _ => True) a)
