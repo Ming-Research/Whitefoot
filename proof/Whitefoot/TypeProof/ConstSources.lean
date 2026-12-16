@@ -740,7 +740,7 @@ private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
     elabTy sc pt t it = .ok ty := by
   have byRole : LookupByRoleOnly := by
     intro scope u v path dom admits point
-    simp only [lookup, NameScope.candidates, path, dom, admits, point]
+    simp only [lookup, qualifiedMiss, NameScope.candidates, path, dom, admits, point]
   have same := PartTypes.type_site byRole sc pt s t it
   rw [ok] at same
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
