@@ -1516,17 +1516,22 @@ private def successiveBindings : Option (List Bool) := do
   ["x", "x", "y"].zipIdx.mapM fun (name, i) => do
     let e ← node.evs[i]?
     let pre := capturesThrough c Sym.own f.act before a (node.evs.take i)
+    let next := capturesThrough c Sym.own f.act before a (node.evs.take (i + 1))
     let x ← xs[pre.accesses]?
+    let write ← xs[next.accesses - 1]?
+    let after ← before next.accesses
     let p ← e.formedPlace c "r"
     let held := Held.ref (Place.binding f.act name)
     let (_, sel, _) ← captureSelection c Sym.own f.act pre (before pre.accesses) e "r"
+    let [.access _ _, .refBind root targets base] := write.added | none
     let (t, .ref) ← c.body.decl? "r" | none
     let check := sourceTyped c Sym.own m.store x.before (frameTypes L st.frames x.before) f.act
-    return held.selects sel &&
+    return held.selects sel && root == .binding f.act "r" && targets == sel.places && base == sel.base? &&
+      (after.root? root).any (·.selects sel) &&
       check pre.refs p t && check (boundSoFar f.act x.prior) p t &&
       (resolveFormation c Sym.own x.before f.act (boundSoFar f.act x.prior) p).any held.selects
 
-#eval expectEq "successive bindings resolve through the earlier records"
+#eval expectEq "successive bindings agree at formation, in the write record and at the next boundary"
   successiveBindings (some [true, true, true])
 
 /-! ## A primitive write under a variant [REF-1, REF-2]
