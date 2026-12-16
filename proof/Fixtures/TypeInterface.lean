@@ -240,6 +240,13 @@ private def pendingSign : Program :=
 #guard (definitionOf pendingSign (.decl dataMod "sign_of")).isNone
 #guard (boundaryScope fixtureParams l3Fixture pendingSign (.decl dataMod "sign_of")).map
   (fun sc => (sc.f, sc.d.header.results.map (·.ty))) == some (dataIface, [tyN "Sign"])
+#guard
+  let p := pendingSign.typed fixtureParams l3Fixture
+  let r := DeclRef.decl dataMod "sign_of"
+  (definitionOf p r).isNone &&
+    (boundaryScope fixtureParams l3Fixture p r).any (fun sc =>
+      sc.f == dataIface && sc.d.header.results.map (·.ty) == [tyN "Sign"]) &&
+    (chapter6InstanceCheck fixtureParams l3Fixture p ⟨r, [], []⟩).isEmpty
 
 -- Substitution at the signature keeps a function inside the result key.
 #guard match substitute [.function (.decl dataMod "sign_of") []]
