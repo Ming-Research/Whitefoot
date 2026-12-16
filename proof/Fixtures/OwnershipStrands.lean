@@ -173,7 +173,7 @@ def r1 : Lowered := patched f1 (0, 2) fun
 
 /-- R2: the start passes a reference. -/
 def r2 : Lowered := patched f1 (0, 0) fun
-  | .start e args d n => .start e (args.map fun (x, _) => (x, .ref (Place.binding ([], 0) "z"))) d n
+  | .start e args d n w => .start e (args.map fun (x, _) => (x, .ref (Place.binding ([], 0) "z"))) d n w
   | c => c
 
 /-- R2: a start of a function with a reference parameter. -/

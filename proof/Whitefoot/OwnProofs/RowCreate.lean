@@ -728,9 +728,14 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
       exact ⟨h.record, h.strands, h.tracked⟩
     cases fs with
     | nil =>
-      simp only [applyControl] at he
+      simp only [applyControl, hw] at he
       repeat' split at he
-      all_goals first | (cases he; done) | (cases he; exact ended) | (cases he; exact h.install hw hj)
+      all_goals first
+        | (cases he; done)
+        | (cases he; exact ended)
+        | (rename_i write; have saved := h.write write; cases he
+           exact saved.install hw (by simp [Jobs, NoReceiver]))
+        | (cases he; exact h.install hw hj)
     | cons g rest =>
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by

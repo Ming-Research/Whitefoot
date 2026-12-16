@@ -80,7 +80,7 @@ theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den
     (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
     Advance c env last m n st.id := by
-  obtain ⟨f, fs, frames⟩ := d.ok.running d.live
+  obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
   have current : { st with steps := st.steps + 1 } = running st := by
     unfold running
     rw [← mode, ← pending]
