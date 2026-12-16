@@ -341,27 +341,58 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
     rawArgFaults sc pt site q k rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
+/-- A nested signature locates each rejected form in the written token
+stream. Raw function arguments have their own pass, so skip their items. -/
+private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
+    (position : Option String) (w : TyW) : List Rejection :=
+  match elabTy sc none parent w with
+  | .error _ => []
+  | .ok t =>
+    let site := (sc.d.sitesAt root 0 parent).argument
+    let outer := (position.bind fun pos => type8Fault inv pos site t).toList
+    if (argumentForms inv t).isEmpty then outer
+    else outer ++ nested 1 w.tail w.tail.length
+where
+  nested (tok : Nat) (w : TyW) : Nat → List Rejection
+    | 0 => []
+    | n + 1 =>
+      match w with
+      | [] => []
+      | .fnArg _ k :: rest =>
+        match takeItems (rest.length + 1) k rest with
+        | some (_, tail) => nested (tok + w.length - tail.length) tail n
+        | none => []
+      | _ :: rest =>
+        let fault := do
+          let (items, _) ← takeItems (w.length + 1) 1 w
+          let item ← items.head?
+          let site := (sc.d.sitesAt root tok parent).argument
+          let .ok t := elabTy sc none site item | none
+          type8Fault inv "type argument" site t
+        fault.toList ++ nested (tok + 1) rest n
+
 -- spec TYPE-8 acc21b2701511f6b
 -- spec TYPE-8 7a5b27870c590870
 -- spec TYPE-8 616a256b916854d6
-/-- TYPE-8 at the type arguments of every item a declaration writes other
-than its header's and fields' types, which `headerFaults` judges: an item
-written as a type argument, a call's, a construction's, a destructuring's, a
-binding application's, an entry's or a raw function argument's at any depth,
-is judged whole; a type a function parameter's or a member's signature writes,
-or a const item's type, is judged below its top, where a form is a type
-argument. Each item is elaborated at its own point and judged at its site. An
-item that elaborates to no type, a const, a group or a function argument,
-holds no form of its own: a group's lists are judged where they are written,
-a function argument's items as raw function arguments' items, and a failed
-lookup is its own rule's. -/
-def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
+/-- TYPE-8 for written items beyond the declaration parameters, results and
+fields that `headerFaults` judges. Function formals and interface members
+use each signature type's position, and a const item's type contributes its
+type arguments. An explicit type argument is judged whole. An item with no
+elaborated type of its own contributes no form here. A group's lists are
+judged where written, and a function argument's items are judged at that
+argument. -/
+def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
   let d := sc.d
-  let judge (forms : Ty → List Ty) (item : Point × TyW × Site) : List Staged :=
+  let semantic (rs : List Rejection) : List Staged := rs.map fun r => (Modules.Stage.semantic, r)
+  let judge (position : Option String) (item : Point × TyW × Site) : List Staged :=
     let (pt, w, site) := item
     match elabTy sc pt site w with
-    | .ok t => (forms t).map fun u => (Modules.Stage.semantic, plainRej "TYPE-8" site [u.text, "type argument"])
+    | .ok t => semantic (type8Faults inv position site t)
     | .error _ => []
+  let start := d.constHeaderPrefix.length
+  let signatures := (Modules.indexed d.signatureTypeRoots).flatMap fun (i, site, p, isResult) =>
+    let position := if isResult then some "result" else type8ParameterPosition p
+    semantic (signatureType8Faults sc inv (start + i) site position p.ty)
   let atSite (pt : Point) (s : Site) (items : List TyW) : List (Point × TyW × Site) :=
     items.map fun w => (pt, w, s)
   let whole : List (Point × TyW × Site) :=
@@ -375,11 +406,8 @@ def typeArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :=
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
     (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
-  let below : List (Point × TyW × Site) :=
-    atSite none d.site (L3.formalTypes d) ++
-    d.members.flatMap (fun mem => atSite none mem.site (L3.signatureTypes mem.sig)) ++
-    (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
-  whole.flatMap (judge (noPlaceForms inv)) ++ below.flatMap (judge (argumentForms inv))
+  whole.flatMap (judge (some "type argument")) ++ signatures ++
+    (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
 /-- Only shapes with both a cell-content and an inline row can omit
 the final capacity argument [TYPE-12]. -/
@@ -456,7 +484,7 @@ both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
   let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
     sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
-    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ typeArgumentFaults sc inv
+    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names

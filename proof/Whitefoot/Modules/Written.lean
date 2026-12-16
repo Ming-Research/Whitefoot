@@ -6,7 +6,7 @@ Selection and typing read the same occurrences, including the arguments of
 calls before typing has computed their instance keys. -/
 
 namespace Kernel
-open Modules (DeclView Site FnSigW AtomW ExprW CallW TyW WTok)
+open Modules (DeclView Site Param FnSigW AtomW ExprW CallW TyW WTok)
 
 /-- A point where a name is written: the declaration's header (`none`) or
 statement `j` of its body. -/
@@ -78,15 +78,23 @@ abbrev ConstRoot := Point × TyW × Site
 private def appRoot (pt : Point) (s : Site) (head : Nat → WTok) (args : List TyW) : ConstRoot :=
   (pt, head args.length :: args.flatten, s)
 
-/-- A binding supplies its application from root zero in its own record.
-An interface member's signature retains its writing scope. -/
-def Modules.DeclView.constHeader (d : DeclView) : List ConstRoot :=
-  let ofSig (s : Site) (sig : FnSigW) : List ConstRoot :=
-    (sig.params ++ sig.results).map fun x => (none, x.ty, s)
+/-- Header roots preceding the nested signatures. A binding supplies its
+application from root zero in its own record. -/
+def Modules.DeclView.constHeaderPrefix (d : DeclView) : List ConstRoot :=
   (d.bindsTo.toList.map fun (q, args) => appRoot none d.site (WTok.name q) args) ++
-    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-    (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
-    d.members.flatMap (fun mem => ofSig mem.site mem.sig) ++
+    ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site))
+
+/-- Nested signature roots in argument-site order, with their enclosing site
+and whether each root is a result. -/
+def Modules.DeclView.signatureTypeRoots (d : DeclView) : List (Site × Param × Bool) :=
+  let ofSig (site : Site) (sig : FnSigW) :=
+    (sig.params.map fun p => (site, p, false)) ++ (sig.results.map fun p => (site, p, true))
+  (d.header.generics.filterMap (·.fnSig)).flatMap (ofSig d.site) ++
+    d.members.flatMap (fun mem => ofSig mem.site mem.sig)
+
+/-- The header roots of a declaration in argument-site order. -/
+def Modules.DeclView.constHeader (d : DeclView) : List ConstRoot :=
+  d.constHeaderPrefix ++ (d.signatureTypeRoots.map fun (site, p, _) => (none, p.ty, site)) ++
     d.fields.map (fun f => (none, f.ty, f.site)) ++
     (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
 
