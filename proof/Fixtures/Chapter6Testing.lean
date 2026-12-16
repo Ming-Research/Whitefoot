@@ -887,6 +887,16 @@ def refFormal (referent : TyW) : DeclView :=
   let p := constructed [sNominal, .decl ref, mainWith []]
   accepted p && (type8Reports p ref).isEmpty
 
+-- In `x: &S<Run<u8>>`, TYPE-8 locates the complete inner type. The
+-- enclosing result is root zero, and `S` is token zero of the next root.
+#eval do
+  let ref := refFormal sRunU8
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 114 }),
+      ((1, 1), { argument := cat 106 113 })] }
+  expectRunRejection (constructed [sNominal, .decl d, mainWith []]) d "type argument" (some (cat 106 113))
+
 /-- `interface K { fn get(x: &Run<Run<u8>>) -> r: unit pure; }`. -/
 def runRunMember : DeclView :=
   ifaceView "K"
