@@ -53,33 +53,35 @@ inductive ConstStep where
   | binding (tok : Nat) (src : NameScope) (index : Nat)
   | other
 
+/-- The expanded positions contributed by a single written item. -/
+def constItemSteps (sc : NameScope) (pt : Point) (tok : Nat) (it : TyW) : List ConstStep :=
+  match it with
+  | [.const c] => [.direct tok c]
+  | .name q k :: rest =>
+    match groupTarget sc pt default q with
+    | some (.binding r b) =>
+      match scopeOf sc r b, b.bindsTo with
+      | some src, some (target, _) =>
+        let n := (nominalParams src target none).length
+        (List.range n).map (ConstStep.binding tok src) ++ List.replicate b.entries.length .other
+      | _, _ => []
+    | some (.iface r _) =>
+      match takeItems (rest.length + 1) k rest with
+      | some (args, []) =>
+        match introductionOf sc r args with
+        | some (gi, g) =>
+          (indexed args).map (fun (j, a) => match a with
+            | [.const c] => ConstStep.direct (tok + 1 + j) c
+            | _ => .other) ++
+            List.replicate ((forwardedArgs sc gi g).length - args.length) .other
+        | none => []
+      | _ => []
+    | none => [.other]
+  | _ => [.other]
+
 def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : List ConstStep :=
-  let step (tok : Nat) (it : TyW) : List ConstStep :=
-    match it with
-    | [.const c] => [.direct tok c]
-    | .name q k :: rest =>
-      match groupTarget sc pt default q with
-      | some (.binding r b) =>
-        match scopeOf sc r b, b.bindsTo with
-        | some src, some (target, _) =>
-          let n := (nominalParams src target none).length
-          (List.range n).map (ConstStep.binding tok src) ++ List.replicate b.entries.length .other
-        | _, _ => []
-      | some (.iface r _) =>
-        match takeItems (rest.length + 1) k rest with
-        | some (args, []) =>
-          match introductionOf sc r args with
-          | some (gi, g) =>
-            (indexed args).map (fun (j, a) => match a with
-              | [.const c] => ConstStep.direct (tok + 1 + j) c
-              | _ => .other) ++
-              List.replicate ((forwardedArgs sc gi g).length - args.length) .other
-          | none => []
-        | _ => []
-      | none => [.other]
-    | _ => [.other]
   let parts := items.foldl (fun (acc : Nat × List (List ConstStep)) it =>
-    (acc.1 + it.length, step acc.1 it :: acc.2)) (start, [])
+    (acc.1 + it.length, constItemSteps sc pt acc.1 it :: acc.2)) (start, [])
   parts.2.reverse.flatten
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
@@ -108,40 +110,50 @@ structure ConstSlot where
   value : ConstW
   receiver : Option Ty
 
+def slotReceiver (ps : List XParam) (j : Nat) : Option Ty :=
+  match ps[j]? with
+  | some (XParam.c _ ty) => some ty
+  | _ => none
+
+/-- The check for a single expanded position, when it supplies a const. -/
+def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
+    (root head : Nat) (ps : List XParam) (j : Nat) (step : ConstStep) : Option ConstSlot :=
+  let slot (tok : Nat) (src : NameScope) (origin : Nat × Nat) (point : Point) (c : ConstW) : ConstSlot :=
+    ⟨root, head, j, tok, sc.d.sitesAt root tok parent, src, origin, point, c, slotReceiver ps j⟩
+  match step with
+  | .direct tok c => some (slot tok sc (root, tok) pt c)
+  | .binding tok src k =>
+    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+      slot tok owner (0, atTok) none c
+  | .other => none
+
 def applicationSlots (sc : NameScope) (pt : Point) (parent : Site)
     (root head : Nat) (ps : List XParam) (items : List TyW) : List ConstSlot :=
   (indexed (constSteps sc pt (head + 1) items)).filterMap fun (j, step) =>
-    let slot (tok : Nat) (src : NameScope) (origin : Nat × Nat) (point : Point) (c : ConstW) : ConstSlot :=
-      let receiver := match ps[j]? with
-        | some (XParam.c _ ty) => some ty
-        | _ => none
-      ⟨root, head, j, tok, sc.d.sitesAt root tok parent, src, origin, point, c, receiver⟩
-    match step with
-    | .direct tok c => some (slot tok sc (root, tok) pt c)
-    | .binding tok src k =>
-      (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
-        slot tok owner (0, atTok) none c
-    | .other => none
+    stepSlot sc pt parent root head ps j step
 
 /-- A nested group contributes positions to its parent. Its binders
 are checked against that header. A binding declaration's own interface
 application is a root and checks its arguments there too. -/
+def slotsAt (sc : NameScope) (pt : Point) (site : Site) (root head : Nat)
+    (tok : WTok) (rest : TyW) : List ConstSlot :=
+  match tok with
+  | .name q k | .fnArg q k =>
+    if k == 0 then [] else
+    match takeItems (rest.length + 1) k rest with
+    | none => []
+    | some (items, _) =>
+      match tok with
+      | .fnArg .. => applicationSlots sc pt site root head (functionParams sc (fnArgUse q pt site)) items
+      | _ =>
+        if head != 0 && (groupTarget sc pt site q).isSome then []
+        else applicationSlots sc pt site root head (nominalParams sc q pt) items
+  | _ => []
+
 def slotsIn (sc : NameScope) (pt : Point) (site : Site) (root : Nat) : Nat → TyW → List ConstSlot
   | _, [] => []
   | head, tok :: rest =>
-    let here : List ConstSlot := match tok with
-      | .name q k | .fnArg q k =>
-        if k == 0 then [] else
-        match takeItems (rest.length + 1) k rest with
-        | none => []
-        | some (items, _) =>
-          match tok with
-          | .fnArg .. => applicationSlots sc pt site root head (functionParams sc (fnArgUse q pt site)) items
-          | _ =>
-            if head != 0 && (groupTarget sc pt site q).isSome then []
-            else applicationSlots sc pt site root head (nominalParams sc q pt) items
-      | _ => []
-    here ++ slotsIn sc pt site root (head + 1) rest
+    slotsAt sc pt site root head tok rest ++ slotsIn sc pt site root (head + 1) rest
 
 def Modules.DeclView.constSlots (sc : NameScope) (d : DeclView) : List ConstSlot :=
   (indexed d.constRoots).flatMap fun (root, pt, w, s) => slotsIn sc pt s root 0 w
@@ -324,7 +336,7 @@ below zero among them, a zero divisor or a value outside P's range condition
 4, judged where it is written when it names no const generic, and otherwise
 at each instance. A named const that CONST-2 gives no value leaves the
 argument with none, and CONST-2 refuses that const. -/
-private def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
+def constSemantics (sc : NameScope) (c : ConstW) (p : Option Ty) (pt : Point)
     (sites : Modules.ArgumentSites) : List Staged :=
   let site := sites.argument
   let terms := c.left :: (c.op.map (·.2.2)).toList

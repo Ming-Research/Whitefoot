@@ -1319,14 +1319,12 @@ private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : Lis
 /-- The argument's site belongs to the application. Its names belong
 to the source of the supplied token, even through a chain of bindings. -/
 private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
-    (origin : RecordAt sc sc) (coverage : ConstCoverage sc)
-    (sources : ∀ a ∈ sc.d.constSlots sc, RecordAt sc a.source →
-      (a.source = sc ∨ a.source.d.bindsTo.isSome = true) →
-      CheckedScope a.source inv ∧ ConstLookups a.source [] ∧ ncOf a.source ≤ ncOf sc)
+    (origin : RecordAt sc sc)
+    (sources : ∀ dst, RecordAt sc dst → (dst = sc ∨ dst.d.bindsTo.isSome = true) →
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
     ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
       ConstScoped (ncOf sc) a := by
-  have mem := (coverage.2.1 slot).mpr ⟨ty, written⟩
   obtain ⟨_, pt, s, dom, q, ws, app, supplies, _, _⟩ := written
   obtain ⟨w, pre, rest, tail, root, _, read, how⟩ := app
   have hw : (pt, w, s) ∈ sc.d.constRoots := List.mem_iff_getElem?.mpr ⟨_, root⟩
@@ -1340,7 +1338,7 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
     have hr : tok ∈ rest := by rw [prefixItems read]; exact List.mem_append_left _ ht
     rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> cases pre <;> simp [hr]
   obtain ⟨hwritten, selected, src⟩ := suppliedToken supplies origin args inside
-  obtain ⟨checked, clean, bound⟩ := sources slot mem selected src
+  obtain ⟨checked, clean, bound⟩ := sources slot.source selected src
   exact scopedAtToken lr unique checked bound clean hwritten
 
 /-! ## The two spellings of a run referent -/
@@ -2309,11 +2307,10 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
-  have coverage := ((consts pr l3 p m hm f d hd).2.2.2 pass).1
   refine ⟨typed, placements decides decls typed reads.field clear,
-    writtenConst (inv := inv) lr unique current coverage ?_⟩
-  intro a _ selected src
-  by_cases eq : a.source = sc
+    writtenConst (inv := inv) lr unique current ?_⟩
+  intro dst selected src
+  by_cases eq : dst = sc
   · rw [eq]
     exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
   · have binding := src.resolve_left eq

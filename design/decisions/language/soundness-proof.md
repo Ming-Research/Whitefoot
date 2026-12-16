@@ -120,6 +120,10 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 L3's sufficient-fuel guarantee for the parts and entry walks assumes that operations preserve complete, in-scope types and that prelude signatures elaborate to such types in their own scope. Coverage at a completed fuel and the consequences of acceptance remain independent of these assumptions.
 - rejected: an agent proposed proving completion for arbitrary external type results. The architect rejected it for the owner because it would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
 
+### decision const-argument-sources-take-local-premises
+L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
+- rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
+
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.

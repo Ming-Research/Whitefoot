@@ -11,6 +11,12 @@ Nodes: language/soundness-proof
 
 Summary: In #1270 the architect chose to transfer placement reports once in the module verdict proof and to repair the missing application check on const formals in the scope work (questions module-reports and const-formal, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer, waiting for the argument work and proving completion separately for malformed types.
 
+## 2026-12-15 L3 proves each const argument guarantee on its own inputs
+
+Nodes: language/soundness-proof
+
+Summary: The architect chose local premises for the owner in question coverage-domain. A new decision records which conclusions need complete expansion and which need lookup agreement. Requiring a complete program for every conclusion is recorded as rejected.
+
 ## 2026-12-15 Lean proves that written call targets belong to selected modules
 
 Nodes: language/soundness-proof
