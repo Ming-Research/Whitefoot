@@ -1,6 +1,5 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.CarriedProofs
 import Whitefoot.CertProofs
 
@@ -613,48 +612,6 @@ private theorem RowContext.source_alignment (d : RowContext C P Ty)
 
 end Alignment
 
-section Selections
-
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- Every checked step extends the place or range already selected. The
-enclosure includes a range's base independently of its ordered elements. -/
-private theorem formation_enclosed {tc : TypeCells Ty} {val : Valuation} {s : Store}
-    {start selected : Sel} (steps : List (StepR Ty)) {origin : Option Sel}
-    (hd : .deref ∉ steps)
-    (h : steps.foldl (fun o step => o.bind fun sel => formationStep tc val s sel step) (some start) = some selected)
-    (initial : Joins.Encloses origin start.places start.base?) :
-    Joins.Encloses origin selected.places selected.base? := by
-  induction steps generalizing start with
-  | nil =>
-    have eq : start = selected := Option.some.inj h
-    simpa [eq] using initial
-  | cons step steps ih =>
-    cases he : formationStep tc val s start step with
-    | none =>
-      have empty (ss : List (StepR Ty)) :
-          ss.foldl (fun o step => o.bind fun sel => formationStep tc val s sel step) none = none := by
-        induction ss with
-        | nil => rfl
-        | cons _ _ ih => exact ih
-      simp only [List.foldl_cons, Option.bind_some, he, empty] at h
-      contradiction
-    | some next =>
-      simp only [List.foldl_cons, Option.bind_some, he] at h
-      exact ih (fun hm => hd (List.mem_cons_of_mem _ hm)) h
-        (RowComparison.encloses_step (fun eq => hd (eq ▸ List.mem_cons_self)) he initial)
-
-private theorem cover_whole {p : Place} {r : Root} (h : p.covers ⟨r, []⟩ = true) :
-    p = ⟨r, []⟩ := by
-  obtain ⟨same, len⟩ := ov_covers_iff.mp h
-  have nil : p.path = [] := by
-    have := len.length_le
-    exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero this)
-  cases p
-  simp_all
-
-end Selections
-
 section StoreOrigin
 
 /-- A reference surviving a write came from the untouched root, or was
@@ -856,6 +813,7 @@ private theorem RowContext.designated_at (d : RowContext C P Ty) {pre post : Lis
     List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp hi).1)]
   exact zipIdx_at hi
 
+omit [DecidableEq Ty] in
 private theorem capture_snapshot {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
     {snap : Option Store} {e : Ev Ty} {x : String} {now : Store} {sel : Sel}
     {reads : List (Nat × Place)}
@@ -1653,7 +1611,7 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
         | none => rfl
         | some y =>
           obtain ⟨name, sel⟩ := y
-          have ne := h (name, sel) rfl
+          have ne : x ≠ name := h (name, sel) rfl
           simp [List.lookup, ne]
       | cons y es ih =>
         obtain ⟨name, sel⟩ := y
@@ -1734,6 +1692,7 @@ private theorem RowContext.event_source_checks (d : RowContext C P Ty) {pre post
       exact ih (cap s hd) (Bool.and_eq_true_iff.mp h).2
   exact suffix pre (d.captures []) all
 
+omit [DecidableEq Ty] in
 private theorem formed_name {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty}
     (hp : e.formedPlace c x = some p) {name : String} (root : p.root = .binding name) :
     name ∈ e.names := by
@@ -1831,11 +1790,11 @@ private theorem RowContext.formation_entry_agrees (d : RowContext C P Ty)
     have root : rootSel s d.f.act (.refParam name) ≠ none := by
       intro empty
       rw [empty] at formed
-      have none : steps.foldl walk none = none := by
-        induction steps with
+      have none (ss : List (StepR Ty)) : ss.foldl walk none = none := by
+        induction ss with
         | nil => rfl
         | cons a ss ih => exact ih
-      rw [none] at formed
+      rw [none steps] at formed
       contradiction
     cases saved : s.root? (.binding d.f.act (entryName name)) with
     | none => simp [rootSel, saved] at root
@@ -1850,6 +1809,7 @@ private theorem RowContext.formation_entry_agrees (d : RowContext C P Ty)
         simpa [formationStore, rootSel, Store.root?_setRoot_self, before, saved] using formed
   | _ => exact formed
 
+omit [DecidableEq Ty] in
 private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {s : Store}
     {act : ActId} {p : RPlace Ty} {xs ys : List (String × Option Sel)}
     (same : ∀ x, p.root = .binding x → xs.lookup x = ys.lookup x) :
@@ -1876,8 +1836,8 @@ private theorem capture_selection_place {c : Ctx Ty} {val : Valuation} {act : Ac
   obtain ⟨p, hp, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨r, _, h⟩ := Option.bind_eq_some_iff.mp h
-  have eq := congrArg (fun p : Store × Sel × List (Nat × Place) => p.2.1) (Option.some.inj h)
-  exact ⟨p, hp, eq ▸ hv⟩
+  have eq : v = sel := congrArg (fun p : Store × Sel × List (Nat × Place) => p.2.1) (Option.some.inj h)
+  exact ⟨p, hp, hv.trans (congrArg some eq)⟩
 
 private theorem lookup_map_capture {α : Type} (f : String → α) (xs : List String)
     {name : String} (h : name ∈ xs) :
@@ -1887,9 +1847,10 @@ private theorem lookup_map_capture {α : Type} (f : String → α) (xs : List St
   | cons x xs ih =>
     by_cases eq : name = x
     · subst x
-      simp [List.lookup]
+      simp
     · have mem := (List.mem_cons.mp h).resolve_left eq
-      simpa [List.lookup, eq] using ih mem
+      have miss : (name == x) = false := by simp [eq]
+      simpa only [List.map_cons, List.lookup, miss] using ih mem
 
 private theorem RowContext.new_capture_lookup (d : RowContext C P Ty) {pre : List (Ev Ty)}
     {e : Ev Ty} {x : String} {s : Store} {sel : Sel} {reads : List (Nat × Place)}
@@ -1907,6 +1868,7 @@ private theorem RowContext.new_capture_lookup (d : RowContext C P Ty) {pre : Lis
   rw [append]
   simp only [CaptureState.refs, captureEvent, List.map_append, List.map_reverse, List.map_map,
     Function.comp_def, nonempty, Bool.false_eq_true, ite_false, hs]
+  rw [← List.map_reverse]
   change (((e.boundRefs.reverse).map fun name => (name, f name)) ++ _).lookup x = _
   have head := lookup_map_capture f e.boundRefs.reverse (by simpa using hb)
   rw [cert_lookup_append_some head]
