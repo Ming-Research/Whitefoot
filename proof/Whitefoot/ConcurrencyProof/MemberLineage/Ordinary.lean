@@ -165,7 +165,8 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
     split at run
     · cases run
     · let b := m.emit st.id (activationEnd m.store act)
-      let t := { st with steps := st.steps + 1, pending := ps }
+      let t := { st with steps := st.steps + 1, pending := ps,
+        completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
       change n = commit (({ b with store := b.store.dropActivation act } : Machine P).setStrand t) [] at run
       have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
       have pre := q.store d.state.roots

@@ -24,7 +24,8 @@ def pending (W : Owned → List ObjId) : Pending → Pending
   | other => other
 
 def strand (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (x : Strand P) : Strand P :=
-  { x with mode := mode hdr x.frames x.mode, pending := x.pending.map (pending W) }
+  { x with mode := mode hdr x.frames x.mode, pending := x.pending.map (pending W),
+    resultRelease := x.resultRelease.map fun _ => W }
 
 /-- An atomic header needs its frame. A nonempty join may contain a combining function. -/
 def sameMode [DecidableEq P] (fs : List (Frame P)) (x y : Mode P) : Bool :=
@@ -37,6 +38,9 @@ def samePending : Pending → Pending → Bool
   | .release p _, .release q _ => decide (p = q)
   | x, y => x.sameB y
 
+/-- Under the common-walk premise only the presence of a walk is data. -/
+def sameResultRelease (x y : Option (Owned → List ObjId)) : Bool := x.isSome == y.isSome
+
 end MachineKey
 
 open MachineKey
@@ -47,7 +51,7 @@ def Machine.fixUp (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (m :
   { m with strands := m.strands.map (strand hdr W), walks := m.walks.map fun e => (e.1, W) }
 
 def Machine.sameKeyB [DecidableEq P] : Machine P → Machine P → Bool :=
-  Machine.compareWith (Strand.compareWith sameMode samePending)
+  Machine.compareWith (Strand.compareWith sameMode samePending sameResultRelease)
     (fun xs ys => decide (xs.map Prod.fst = ys.map Prod.fst))
 
 /-- Reachable machines already carry exactly the functions supplied by the code. -/
@@ -90,14 +94,19 @@ private theorem mode_same {fs : List (Frame P)} {x y : Mode P} (h : sameMode fs 
       rfl
     · cases h
 
+private theorem resultRelease_same {x y : Option (Owned → List ObjId)} (h : sameResultRelease x y = true) :
+    x.map (fun _ => W) = y.map (fun _ => W) := by
+  cases x <;> cases y <;> simp_all [sameResultRelease]
+
 private theorem strand_same {x y : Strand P}
-    (h : Strand.compareWith sameMode samePending x y = true) :
+    (h : Strand.compareWith sameMode samePending sameResultRelease x y = true) :
     strand hdr W x = strand hdr W y := by
   cases x
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
-  simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp]
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp,
+    resultRelease_same W hw]
 
 theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
     m.fixUp hdr W = n.fixUp hdr W := by
@@ -107,7 +116,7 @@ theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
   obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
-  simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending)
+  simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending sameResultRelease)
     (f := strand hdr W) (strand_same hdr W) hs, he]
 
 end Kernel

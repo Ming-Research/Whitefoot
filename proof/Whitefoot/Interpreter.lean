@@ -374,21 +374,23 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck whyReturnReleaseWork)
     else if !received && results.any Owned.releaseWork then
-      if callers.isEmpty && !st.member then
-        match st.resultRelease, results with
-        | some walk, [v] =>
-          let p := Place.binding f.act "%spawn-result"
-          match lifecycleWrite m s st.writes p (.owned v) with
-          | .ok m =>
-            .next (m.setStrand {
-              st with
-              frames := []
-              resultRelease := none
-              pending := [.release p walk, .drop f.act]
-            }) eff
-          | .error e => .stop (.stuck e)
-        | _, _ => .stop (.stuck whyResultReleaseWork)
-      else .stop (.stuck whyResultReleaseWork)
+      match callers with
+      | _ :: _ => .stop (.stuck whyResultReleaseWork)
+      | [] =>
+        if st.member then .stop (.stuck whyResultReleaseWork) else
+          match st.resultRelease, results with
+          | some walk, [v] =>
+            let p := Place.binding f.act "%spawn-result"
+            match lifecycleWrite m s st.writes p (.owned v) with
+            | .ok m =>
+              .next (m.setStrand {
+                st with
+                frames := []
+                resultRelease := none
+                pending := [.release p walk, .drop f.act]
+              }) eff
+            | .error e => .stop (.stuck e)
+          | _, _ => .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
@@ -556,7 +558,7 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
       .stop (.stuck whyTailRelease)
     else
       let m : Machine P := m.emit st.id (activationEnd m.store act)
-      let st := if st.frames.isEmpty && st.pending.isEmpty then { st with completed := true } else st
+      let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
       .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the

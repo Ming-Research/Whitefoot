@@ -245,6 +245,8 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 carried by a control came from, before considering any particular program. -/
 def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
+  | .start _ args dest _ walk =>
+    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧ ∃ f, walk = if dest.isNone then prm.resultRelease pt f else none
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
@@ -301,7 +303,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         | (apply RowFinishes.finish
            refine ⟨?_, True.intro⟩
            first
-             | (apply ownedAll_some; assumption)
+             | exact ⟨ownedAll_some (by assumption), ⟨_, rfl⟩⟩
              | exact Exists.intro _ (Exists.intro _ rfl)
              | (apply header_eq <;> assumption)
              | (apply creation_source <;> assumption))
@@ -340,7 +342,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/

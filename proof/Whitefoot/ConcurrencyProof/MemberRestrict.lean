@@ -554,7 +554,7 @@ variable {C : Type} [Code C P] {c : C} {env : Env}
 /-- `Progress` is closed under every operation a step composes. -/
 private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _ _ _
+    intro a n x st p es h hs ok _ hp _ _ _ _
     have owed := h.queued x (List.mem_of_find?_eq_some hs)
     rw [hp] at owed
     exact h.pending owed ok
@@ -569,7 +569,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
-    intro a m y o entry args dest h _ _
+    intro a m y o entry args dest walk h _ _ _
     apply Progress.emit
     · apply Progress.counts
       apply (h.store _).more
@@ -583,12 +583,12 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   create := fun h _ ok _ => (h.create ok).counts _ _
   share := fun h ok => h.share ok
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
   begin := fun h ok => h.beginAtomic ok
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
     exact g.install (by rw [hp]; exact q)
   reduce := fun h ok => h.reduceAll ok
