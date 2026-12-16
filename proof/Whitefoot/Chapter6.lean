@@ -371,7 +371,7 @@ def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
     atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
     d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
 
-private def rawIn (pt : Point) (s : Site) :
+def rawIn (pt : Point) (s : Site) :
     Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
   | [] => []
   | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest

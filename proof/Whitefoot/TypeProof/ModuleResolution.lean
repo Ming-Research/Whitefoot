@@ -1,0 +1,472 @@
+import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.PartTypes
+
+/-! # Name resolution from source module verdicts (L3, piece 11, part 4c)
+
+A qualified miss belongs to the module checks. Recover those checks at
+the written paths before interpreting the declaration's own reports. -/
+
+namespace Kernel.L3.Resolution
+open Modules (Program Params ModId FileId DeclView DeclRef Site Path Domain CallW TyW WTok CVTok)
+open SourceRecord
+
+variable {pr : Params} {l3 : L3Params} {p : Program} {m n : ModId} {f : FileId}
+  {d : DeclView} {q : Path} {s : Site} {pt : Point} {sc : NameScope}
+
+/-! ## Qualified paths -/
+
+private theorem path_eq {u : Modules.UseKind} {dom : Domain}
+    (h : (u == .path dom q) = true) : u = .path dom q := by
+  cases u with
+  | path md a =>
+    change (md == dom && a == q) = true at h
+    obtain ⟨hd, ha⟩ := Bool.and_eq_true_iff.mp h
+    have : md = dom := by cases md <;> cases dom <;> first | rfl | contradiction
+    subst md
+    rcases a with ⟨r, xs⟩
+    rcases q with ⟨t, ys⟩
+    change (r == t && xs == ys) = true at ha
+    obtain ⟨hr, hs⟩ := Bool.and_eq_true_iff.mp ha
+    have : r = t := by
+      cases r <;> cases t <;> first | rfl | contradiction | exact congrArg _ (eq_of_beq hr)
+    rw [this, eq_of_beq hs]
+  | _ => contradiction
+
+private theorem accessible {dom : Domain} {site : Site}
+    (root : q.root ≠ .here) (std : q.root = .std → m.pkg ≠ p.stdRoot)
+    (h : Modules.mod5Path p m f dom q site = none) :
+    Modules.mod5Path p m f dom q default = none ∧
+    ∃ target, Modules.resolvePath pr p m f dom q = some target := by
+  have a : (q.root == .here) = false := by cases he : q.root <;> first | rfl | exact (root he).elim
+  have b : (q.root == .std && m.pkg == p.stdRoot) = false := by
+    cases he : q.root <;> first | rfl | simp [std he]
+  simp only [Modules.mod5Path, Modules.resolvePath, a, b, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte] at h ⊢
+  split at h <;> try contradiction
+  rename_i dest eq
+  rw [eq]
+  split at h <;> try contradiction
+  rename_i yes
+  have may : p.mayName m dest = true := by simpa using yes
+  split at h <;> try contradiction
+  rename_i decl found
+  simp only [may, found, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+  exact ⟨h, _, rfl⟩
+
+private def Proper (q : Path) : Prop := q.single? = none → q.root ≠ .here
+
+private theorem proper (h : pathShape q = true) : Proper q := by
+  intro miss eq
+  simp [pathShape, eq, miss] at h
+
+private theorem noMiss {u : NameUse} {dom : Domain}
+    (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (valid : Proper u.path) (cov : covered f (p.view f) dom u.path = true)
+    (one : u.domain.qualifiedDomains u.admits = [dom]) :
+    lookup (NameScope.of pr l3 p m f d) u ≠ .error .qualified := by
+  let sc := NameScope.of pr l3 p m f d
+  cases hs : u.path.single? with
+  | some name =>
+    simp only [lookup, hs]
+    repeat' split
+    all_goals simp
+  | none =>
+    simp only [covered, hs, Option.isSome_none, Bool.false_or, List.any_eq_true] at cov
+    obtain ⟨use, hu, test⟩ := cov
+    have ⟨ok, std⟩ := checks.paths f hf use hu dom u.path (path_eq (Bool.and_eq_true_iff.mp test).2)
+    obtain ⟨clean, t, found⟩ := accessible (pr := pr) (valid hs) std ok
+    have b : (u.path.root == .std && m.pkg == p.stdRoot) = false := by
+      cases he : u.path.root <;> first | rfl | simp [std he]
+    have miss : qualifiedMiss sc u ≠ .qualified := by
+      simp [qualifiedMiss, sc, NameScope.of, one, b, clean, found]
+    change lookup sc u ≠ _
+    simp only [lookup, hs]
+    split <;> simp [miss]
+
+/-! ## Paths in the recorded token streams -/
+
+private def SoundToken : WTok → Prop
+  | .name a _ | .fnArg a _ => Proper a
+  | _ => True
+
+private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
+
+private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w := by
+  induction w generalizing k with
+  | nil => simp [Sound]
+  | cons t w ih =>
+    cases k with
+    | zero => simp [arguments] at h
+    | succ n =>
+      rw [Sound, List.forall_mem_cons]
+      cases t <;> simp only [arguments, Bool.and_eq_true, SoundToken] at h ⊢
+      · exact ⟨trivial, ih h.2⟩
+      · exact ⟨proper (Bool.and_eq_true_iff.mp h.1).1, ih h.2⟩
+      · exact ⟨trivial, ih h.2⟩
+      · exact ⟨proper h.1, ih h.2⟩
+      · contradiction
+
+private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w := by
+  cases w with
+  | nil => contradiction
+  | cons t w =>
+    cases t <;> simp only [typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h <;> try contradiction
+    · simp [h.2, Sound, SoundToken]
+    · exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp h.1).1, args_sound h.2⟩
+
+private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps rs = true)
+    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty := by
+  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
+  rcases List.mem_append.mp mem with hp | hr
+  · have good := List.all_eq_true.mp pars a hp
+    unfold parameter at good
+    split at good
+    · rename_i tail eq
+      rw [eq]
+      exact List.forall_mem_cons.mpr ⟨trivial, type_sound (Bool.and_eq_true_iff.mp good).2⟩
+    · exact type_sound (Bool.and_eq_true_iff.mp good).2
+  · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
+
+private theorem generic_ok (h : genericHeader d = true) {g : Modules.Generic}
+    (hg : g ∈ d.header.generics) : genericParam g = true := by
+  unfold genericHeader at h
+  split at h <;> first | exact List.all_eq_true.mp h g hg | simp [List.isEmpty_iff.mp h] at hg
+
+private theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
+    (h : genericParam g = true) (e : g.fnSig = some sig) :
+    signature sig.params sig.results = true := by
+  unfold genericParam at h
+  rw [e] at h
+  split at h <;> simp_all
+
+private theorem generic_const_ok {g : Modules.Generic}
+    (h : genericParam g = true) (e : g.kind = "const") : typeTokens g.ty = true := by
+  unfold genericParam at h
+  rw [e] at h
+  split at h <;> simp_all
+
+private theorem items_sound {xs : List TyW} (h : items xs = true) : Sound xs.flatten := by
+  intro t ht
+  obtain ⟨w, hw, inside⟩ := List.mem_flatten.mp ht
+  exact args_sound (List.all_eq_true.mp h _ hw) t inside
+
+private theorem value_shape {vs : List CVTok} {n : Nat} {args : List TyW}
+    {v : Option String} {fields : List String}
+    (h : values n vs = true) (mem : CVTok.construct q args v fields ∈ vs) :
+    typePath q = true ∧ items args = true := by
+  induction vs generalizing n with
+  | nil => contradiction
+  | cons t ts ih =>
+    cases n with
+    | zero => simp [values] at h
+    | succ n =>
+      rcases List.mem_cons.mp mem with rfl | later
+      · simp only [values, Bool.and_eq_true] at h
+        exact ⟨h.1.1.1.1, h.1.2⟩
+      · cases t <;> simp only [values, Bool.and_eq_true] at h
+        all_goals first | exact ih h later | exact ih h.2 later | split at h <;> first | contradiction | exact ih h later
+
+private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
+    ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue := by
+  obtain ⟨⟨_, a, xs, v⟩, mem, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨t, ht, eq⟩ := List.mem_filterMap.mp (List.of_mem_zip mem).2
+  cases t <;> simp at eq
+  obtain ⟨rfl, rfl, rfl⟩ := eq
+  exact ⟨_, ht⟩
+
+private theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
+    typePath c.callee = true ∧ items c.bare = true := by
+  obtain ⟨fields, mem⟩ := call_token hc
+  simp only [shape, Bool.and_eq_true, and_assoc] at hd
+  have init := hd.2.2.2.2.1
+  split at init
+  · exact value_shape (Bool.and_eq_true_iff.mp init).2 mem
+  · rw [List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp init).2] at mem
+    contradiction
+
+private theorem literal_sound {text : String} {w : TyW} (h : literal text w = true) : Sound w := by
+  unfold literal at h
+  split at h
+  · simp [Sound]
+  · simp [Sound, SoundToken]
+  · rename_i a
+    simp only [Sound, List.mem_singleton, forall_eq, SoundToken]
+    intro he
+    simp [he] at h
+  · contradiction
+
+private theorem raw_sound {w : TyW} (hd : shape d = true) (hw : (pt, w, s) ∈ rawItems d) :
+    Sound w := by
+  have ds := hd
+  simp only [shape, Bool.and_eq_true, and_assoc] at hd
+  obtain ⟨gens, sig, members, fields, con, _, bind, entries, calls, stmts⟩ := hd
+  simp only [rawItems, List.mem_append] at hw
+  rcases hw with (((((wr | form) | member) | entry) | bound) | ctor)
+  · simp only [Modules.DeclView.writtenTypes, List.mem_append] at wr
+    rcases wr with (((((par | gen) | field) | ct) | st) | call)
+    · obtain ⟨a, ha, eq⟩ := List.mem_map.mp par
+      cases eq
+      exact signature_sound sig ha
+    · obtain ⟨g, hg, eq⟩ := List.mem_map.mp gen
+      cases eq
+      obtain ⟨mem, kind⟩ := List.mem_filter.mp hg
+      exact type_sound (generic_const_ok (generic_ok gens mem) (eq_of_beq kind))
+    · obtain ⟨a, ha, eq⟩ := List.mem_map.mp field
+      cases eq
+      exact type_sound (List.all_eq_true.mp fields _ ha)
+    · split at ct <;> try contradiction
+      rename_i nonempty
+      cases List.mem_singleton.mp ct
+      split at con
+      · exact type_sound (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp con).1).2
+      · exact (nonempty (Bool.and_eq_true_iff.mp con).1).elim
+    · obtain ⟨⟨i, stmt⟩, hm, inside⟩ := List.mem_flatMap.mp st
+      have good := List.all_eq_true.mp stmts stmt (List.of_mem_zip hm).2
+      obtain ⟨atoms, rest⟩ := Bool.and_eq_true_iff.mp good
+      rcases List.mem_append.mp inside with lit | destr
+      · obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp lit
+        have ok := List.all_eq_true.mp atoms a ha
+        cases a <;> try contradiction
+        split at eq <;> cases eq
+        exact literal_sound ok
+      · split at destr <;> try contradiction
+        rename_i _ _ _ _ _ _ he
+        simp only [he, Bool.and_eq_true, List.isEmpty_iff] at rest
+        simp [rest.2] at destr
+    · obtain ⟨⟨i, c⟩, hm, inside⟩ := List.mem_flatMap.mp call
+      obtain ⟨a, ha, eq⟩ := List.mem_map.mp inside
+      cases eq
+      have good := List.all_eq_true.mp calls (i, c) hm
+      simp only [Bool.and_eq_true] at good
+      rcases List.mem_append.mp ha with hb | ht
+      · exact args_sound (List.all_eq_true.mp good.1.2 _ hb)
+      · exact args_sound (List.all_eq_true.mp good.2 _ ht)
+  · obtain ⟨_, h, eq⟩ := List.mem_map.mp form
+    cases eq
+    obtain ⟨sig, hs, hw⟩ := List.mem_flatMap.mp h
+    obtain ⟨g, hg, found⟩ := List.mem_filterMap.mp hs
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hw
+    exact signature_sound (formal_ok (generic_ok gens hg) found) ha
+  · obtain ⟨x, hx, inside⟩ := List.mem_flatMap.mp member
+    obtain ⟨_, hw, eq⟩ := List.mem_map.mp inside
+    cases eq
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hw
+    exact signature_sound (List.all_eq_true.mp members x hx) ha
+  · obtain ⟨e, he, inside⟩ := List.mem_flatMap.mp entry
+    obtain ⟨_, hw, eq⟩ := List.mem_map.mp inside
+    cases eq
+    exact args_sound (List.all_eq_true.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e he)).2 _ hw)
+  · obtain ⟨_, hw, eq⟩ := List.mem_map.mp bound
+    cases eq
+    cases e : d.bindsTo with
+    | none => simp [e] at hw
+    | some a =>
+      simp only [e, Option.map_some, Option.getD_some] at hw
+      simp only [e, Option.all_some, Bool.and_eq_true] at bind
+      exact args_sound (List.all_eq_true.mp bind.2 _ hw)
+  · obtain ⟨c, hc, eq⟩ := List.mem_map.mp ctor
+    cases eq
+    have ok := call_shape ds hc
+    exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp ok.1).1, items_sound ok.2⟩
+
+private theorem raw_token {x : Point} {y : Site} {k : Nat} {rest : TyW} {w : TyW}
+    (h : (pt,s,q,k,rest) ∈ rawIn x y w) : WTok.fnArg q k ∈ w := by
+  induction w with
+  | nil => contradiction
+  | cons t w ih =>
+    cases t <;> simp only [rawIn, List.mem_cons] at h ⊢
+    all_goals try exact .inr (ih h)
+    rcases h with eq | later
+    · cases eq
+      exact .inl rfl
+    · exact .inr (ih later)
+
+private theorem raw_origin {k : Nat} {rest : TyW}
+    (h : (pt,s,q,k,rest) ∈ rawTokens d) :
+    ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k ∈ w := by
+  obtain ⟨⟨_, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
+  cases eq
+  obtain ⟨⟨x,w,y⟩, hw, inside⟩ := List.mem_flatMap.mp (List.of_mem_zip mem).2
+  exact ⟨x, w, y, hw, raw_token inside⟩
+
+/-- Separate streams in rawItems reappear concatenated in an application.
+The synthetic head of a call or destructuring has no argument role. -/
+private def Written (d : DeclView) (q : Path) (k : Nat) : Prop :=
+  ∃ pt w site, (pt,w,site) ∈ rawItems d ∧ WTok.name q k ∈ w
+
+private theorem from_args {xs : List TyW} {k : Nat}
+    (mem : WTok.name q k ∈ xs.flatten) (src : ∀ w ∈ xs, (pt,w,s) ∈ rawItems d) :
+    Written d q k := by
+  obtain ⟨w, hw, inside⟩ := List.mem_flatten.mp mem
+  exact ⟨_, w, _, src w hw, inside⟩
+
+private theorem from_header {w : TyW} {k : Nat}
+    (hw : (pt,w,s) ∈ d.constHeader) (hit : WTok.name q k ∈ w) :
+    Written d q k ∨ ∃ args, d.bindsTo = some (q,args) := by
+  simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, List.mem_append] at hw
+  rcases hw with ((((b | par) | sig) | fld) | con)
+  · obtain ⟨⟨a,xs⟩, hm, he⟩ := List.mem_map.mp b
+    cases he
+    have h : d.bindsTo = some (a,xs) := by simpa using hm
+    rcases List.mem_cons.mp hit with head | nested
+    · cases head
+      exact .inr ⟨_, h⟩
+    · left
+      apply from_args (pt := none) (s := d.site) nested
+      intro w hw
+      simp only [rawItems, List.mem_append]
+      exact .inl (.inr (List.mem_map.mpr ⟨w, by simpa [h] using hw, rfl⟩))
+  · refine .inl ⟨pt, w, s, ?_, hit⟩
+    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, par, or_true, true_or]
+  · obtain ⟨⟨site,a,flag⟩, hm, he⟩ := List.mem_map.mp sig
+    cases he
+    simp only [Modules.DeclView.signatureTypeRoots, List.mem_append] at hm
+    rcases hm with g | member
+    · obtain ⟨sig, hs, ha⟩ := List.mem_flatMap.mp g
+      simp only [List.mem_append, List.mem_map, Prod.mk.injEq] at ha
+      have eq : d.site = site := by grind
+      subst site
+      refine .inl ⟨none, _, d.site, ?_, hit⟩
+      simp only [rawItems, List.mem_append]
+      have hb : a.ty ∈ signatureTypes sig := by
+        simp [signatureTypes]
+        grind
+      exact .inl (.inl (.inl (.inl (.inr (List.mem_map.mpr
+        ⟨a.ty, List.mem_flatMap.mpr ⟨sig,hs,hb⟩, rfl⟩)))))
+    · obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp member
+      simp only [List.mem_append, List.mem_map, Prod.mk.injEq] at ha
+      have eq : x.site = site := by grind
+      subst site
+      refine .inl ⟨none, _, x.site, ?_, hit⟩
+      simp only [rawItems, List.mem_append]
+      have hb : a.ty ∈ signatureTypes x.sig := by
+        simp [signatureTypes]
+        grind
+      exact .inl (.inl (.inl (.inr (List.mem_flatMap.mpr
+        ⟨x,hx,List.mem_map.mpr ⟨a.ty,hb,rfl⟩⟩))))
+  · refine .inl ⟨pt, w, s, ?_, hit⟩
+    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, fld, or_true, true_or]
+  · refine .inl ⟨pt, w, s, ?_, hit⟩
+    simp only [rawItems, Modules.DeclView.writtenTypes, List.mem_append, con, or_true, true_or]
+
+private theorem from_call {i j k : Nat} {c : CallW} {xs : List TyW} {head : WTok}
+    (hc : (i,c) ∈ d.writtenCalls) (sub : ∀ w ∈ xs, w ∈ c.bare ++ c.targs)
+    (pos : j ≠ 0) (hit : (head :: xs.flatten)[j]? = some (.name q k)) : Written d q k := by
+  cases j with
+  | zero => contradiction
+  | succ j =>
+    refine from_args (pt := some i) (s := c.site) (List.mem_of_getElem? hit) ?_
+    intro w hw
+    have listed : (some i,w,c.site) ∈ d.writtenTypes := by
+      apply List.mem_append.mpr
+      exact .inr (List.mem_flatMap.mpr ⟨(i,c), hc, List.mem_map.mpr ⟨w, sub w hw, rfl⟩⟩)
+    simp only [rawItems, List.mem_append, listed, true_or]
+
+private theorem from_root {root j k : Nat} {w : TyW}
+    (hw : d.constRoots[root]? = some (pt,w,s)) (hit : w[j]? = some (.name q k))
+    (pos : j ≠ 0 ∨ root < d.constHeader.length) :
+    Written d q k ∨ ∃ args, d.bindsTo = some (q,args) := by
+  have hmem := List.mem_of_getElem? hit
+  by_cases early : root < d.constHeader.length
+  · simp only [Modules.DeclView.constRoots, ← List.append_assoc] at hw
+    repeat' rw [List.getElem?_append_left (by simp only [List.length_append]; omega)] at hw
+    exact from_header (List.mem_of_getElem? hw) hmem
+  have nz := pos.resolve_right early
+  have mem := List.mem_of_getElem? hw
+  simp only [Modules.DeclView.constRoots, List.mem_append] at mem
+  rcases mem with ((((((header | ctor) | call) | destr) | entry) | const) | lit)
+  · exact from_header header hmem
+  · obtain ⟨c,hc,eq⟩ := List.mem_map.mp ctor
+    cases eq
+    refine .inl ⟨none, _, c.site, ?_, hmem⟩
+    exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨c,hc,rfl⟩))
+  · obtain ⟨⟨i,c⟩,hc,inside⟩ := List.mem_flatMap.mp call
+    left
+    rcases List.mem_append.mp inside with fn | bare
+    · split at fn <;> try contradiction
+      cases List.mem_singleton.mp fn
+      exact from_call (xs := c.targs) (head := .fnArg c.callee c.targs.length)
+        hc (fun _ h => List.mem_append.mpr (.inr h)) nz hit
+    · split at bare <;> try contradiction
+      cases List.mem_singleton.mp bare
+      exact from_call (xs := c.bare) (head := .name c.callee c.bare.length)
+        hc (fun _ h => List.mem_append.mpr (.inl h)) nz hit
+  · obtain ⟨⟨i,t⟩,ht,inside⟩ := List.mem_flatMap.mp destr
+    split at inside <;> try contradiction
+    rename_i a xs _ _ _ _ eq
+    cases List.mem_singleton.mp inside
+    cases j with
+    | zero => contradiction
+    | succ j =>
+      left
+      refine from_args (pt := some i) (s := t.site) (xs := xs) (List.mem_of_getElem? hit) ?_
+      intro x hx
+      have listed : (some i,x,t.site) ∈ d.writtenTypes := by
+        refine List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
+          (List.mem_flatMap.mpr ⟨(i,t),ht,List.mem_append.mpr (.inr ?_)⟩))))
+        simp only [eq]
+        exact List.mem_map.mpr ⟨x,hx,rfl⟩
+      simp only [rawItems, List.mem_append, listed, true_or]
+  · obtain ⟨e,he,eq⟩ := List.mem_map.mp entry
+    cases eq
+    cases j with
+    | zero => contradiction
+    | succ j =>
+      left
+      refine from_args (pt := none) (s := e.site) (xs := e.targs) (List.mem_of_getElem? hit) ?_
+      intro x hx
+      simp only [rawItems, List.mem_append]
+      exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
+  · have listed : (pt,w,s) ∈ d.writtenTypes := by
+      simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
+    refine .inl ⟨pt,w,s,?_,hmem⟩
+    simp only [rawItems, List.mem_append, listed, true_or]
+  · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
+    have listed : (pt,w,s) ∈ d.writtenTypes := by
+      exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
+        (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
+    refine .inl ⟨pt,w,s,?_,hmem⟩
+    simp only [rawItems, List.mem_append, listed, true_or]
+
+/-- Coverage is independent of the site used in the lookup. -/
+private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hd : shape d = true) (hp : paths f (p.view f) d = true)
+    (binding : ∀ a xs, d.bindsTo = some (a,xs) →
+      ∃ dst, BindingTarget (NameScope.of pr l3 p m f d) a dst) :
+    ArgumentNamesResolved (NameScope.of pr l3 p m f d) := by
+  simp only [paths, Bool.and_eq_true, and_assoc] at hp
+  obtain ⟨raw, bound, entries, _⟩ := hp
+  have fmt := hd
+  simp only [shape, Bool.and_eq_true, and_assoc] at fmt
+  refine ⟨binding, ?_, ?_, ?_⟩
+  · intro i j point w site a k hw ht pos _
+    apply noMiss (dom := .typeName) checks hf _ _ rfl
+    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+      · exact raw_sound hd hy _ mem
+      · have ok := fmt.2.2.2.2.2.2.1
+        simp only [hb, Option.all_some, Bool.and_eq_true] at ok
+        exact proper (Bool.and_eq_true_iff.mp ok.1).1
+    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+      · have tok := List.all_eq_true.mp raw _ hy
+        have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
+        exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
+          from role) .typeName (by decide)
+      · rw [hb] at bound
+        exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
+          from bound) .typeName (by decide)
+  · intro point site a k rest ht
+    obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
+    have tok := List.all_eq_true.mp raw _ hw
+    have role := List.all_eq_true.mp (show tokensCovered f (p.view f) w = true from tok) _ mem
+    exact noMiss (u := fnArgUse a point site) (dom := .callable) checks hf
+      (raw_sound hd hw _ mem) (List.all_eq_true.mp (show
+        roleCovered f (p.view f) (fnArgUse a none default) = true from role) .callable (by decide)) rfl
+  · intro e he
+    have ok := List.all_eq_true.mp fmt.2.2.2.2.2.2.2.1 e he
+    have cov := List.all_eq_true.mp entries e he
+    exact noMiss (u := fnArgUse e.fn none e.site) (dom := .callable) checks hf
+      (proper (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2)
+      (List.all_eq_true.mp (show roleCovered f (p.view f) (fnArgUse e.fn none default) = true
+        from cov) .callable (by decide)) rfl
+
+end Kernel.L3.Resolution

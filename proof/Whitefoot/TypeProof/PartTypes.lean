@@ -945,12 +945,12 @@ private theorem nominal_candidate {sc : NameScope} {n : String} {dst : Modules.T
   obtain rfl := List.mem_singleton.mp hm
   exact ⟨found, (List.mem_filter.mp hcl).1⟩
 
-private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
+def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
   match q.single? with
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
   | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
 
-private theorem target_source {sc : NameScope} {u : NameUse}
+theorem target_source {sc : NameScope} {u : NameUse}
     (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}
     (get : lookup sc u = .ok (.target dst c)) :
     resolved sc u.path = some dst ∧ c ∈ targetClasses sc.pr sc.l3 dst ∧ c ∈ u.admits := by
