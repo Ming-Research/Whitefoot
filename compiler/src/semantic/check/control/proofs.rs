@@ -354,11 +354,12 @@ impl<'unit> Checker<'_, 'unit> {
         let spelling = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
             .ok()?
             .to_owned();
-        let usage = self
-            .types
-            .declarations
-            .use_at(site.check_context, step, LexicalUseRole::ProofValue)
-            .ok()?;
+        let declarations = &self.types.declarations;
+        let roles = &[LexicalUseRole::ProofValue];
+        if let Some(read) = declarations.pending_read(site.check_context, step, roles) {
+            return Some(Multiplicity::Pending(Box::new(read)));
+        }
+        let usage = declarations.use_at_roles(site.check_context, step, roles).ok()?;
         match usage.target() {
             ResolvedTarget::Source {
                 declaration,

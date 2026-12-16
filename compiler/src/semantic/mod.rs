@@ -1297,6 +1297,10 @@ pub enum SemanticIssueKind {
         reason: RelationRefusal,
         /// The refused form, as written.
         form: String,
+        /// The unavailable binding, its declaration and its executable join [REL-3].
+        binding: Option<String>,
+        declared_at: Option<SemanticLocation>,
+        join: Option<SemanticLocation>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
