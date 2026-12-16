@@ -215,15 +215,15 @@ ExtentBounds L3 proved extentBounds
 SegmentReadback L3 proved segmentReadback
 
 # #1061 TypeProof/Instances.lean: the parts of InstancesFinite and
-# PartTypesFinite (Chapter6Statements.lean), each proved by a later item that
-# takes the others' statements as premises; part 13f joins them with
-# typedUnitOk and successors_of_view
+# PartTypesFinite (Chapter6Statements.lean). Each part takes only the
+# statements it needs from other parts. Part 13f joins the proofs with
+# typedUnitOk and successors_of_view.
 # Part 13a (#1274) TypeProof/WrittenCycles.lean
 # writtenCyclesStayInModule_of_lookup gives it from LookupExtendsResolve
 # and Modules.AcceptedGraphAcyclic
 WrittenCyclesStayInModule L3 open
-# Part 13b, from ExpandedArguments and LookupByRoleOnly
-WrittenUsesFinite L3 open
+# Part 13b, TypeProof/WrittenUses.lean
+WrittenUsesFinite L3 proved writtenUsesFinite
 # Part 13c, #1276 TypeProof/Generated.lean: generatedFinite_of_parts proves it
 # from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
 GeneratedFinite L3 open
