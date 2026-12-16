@@ -138,6 +138,10 @@ Part L3's instance key and nominal checks identify two instances that differ onl
 L3's key stores types and consts separately, so its identity law assumes matching kind order inside nominal arguments of the same declaration and retained length.
 - rejected: an agent proposed storing the kind order in the key; the architect rejected it for the owner, because distinguishing orders FN-2 already refuses would change the type representation and its readers and require their proofs to be checked again.
 
+### decision lean-reachable-instance-keys-agree-across-views
+Every L3 view assigns each reachable instance the model's concrete key, so the same full request can be traced to the same closure row in every view.
+- rejected: an agent proposed tracing requests only in the view used to recover the closure rows; the architect rejected it for the owner, because another view could assign the request to another row and the report proof would lose its guarantee about the requester.
+
 ### decision l3-instance-finiteness-is-proved-in-parts
 L3's piece 13 states five parts, 13a to 13e, that later items prove, each taking the others' statements as premises, and a sixth part joins them.
 - rejected: an agent proposed proving all of piece 13 in one item, with piece 10's statements as premises; the architect rejected it for the owner, because the corrections would reach main only with every proof, pieces reading the old statements might redo work, and one writer would take longest.

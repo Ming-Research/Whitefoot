@@ -401,6 +401,7 @@ import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.BindingTable
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
