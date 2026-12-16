@@ -77,7 +77,6 @@ README.zh-CN.md                           read        read
 .github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
 .github/time-budgets.txt                  read        read
-.github/junit.py                          read        read
 .github/toolchain/fetch-llvm-mingw.sh     -           read
 .github/toolchain/llvm-assets.json        -           read
 #
