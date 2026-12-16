@@ -13,7 +13,7 @@ written and, for one that names a const generic, at each instance.
 
 namespace Kernel
 
-open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
+open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
   TyW WTok ConstW CTerm Target DeclRef Sig MemberView BindEntry STok Generic indexed)
 
 /-! ## The calls a body writes -/
@@ -820,6 +820,22 @@ def fnArgEdges (sc : NameScope) (plain : XArg → EdgeArg) (i : Nat) (site : Sit
       | _ => []
     | _ => []
 
+/-- A function argument is closed exactly when its leaves expand without
+caller parameters. An interface with header binders writes those parameters
+as leaves. An interface without binders is itself a leaf whose FN-3
+expansion can still supply member formals. Read leaves at every depth before
+projecting nominal types, which would erase their function arguments.
+Binding entries are closed in the caller's scope. -/
+private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : Bool :=
+  let leaves := items.flatMap fun ts => ts.filterMap fun tok =>
+    match tok with
+    | .name _ 0 | .fnArg _ 0 | .const _ => some [tok]
+    | _ => none
+  (expandArgs sc pt site leaves).1.any fun xs => xs.all fun
+    | .formal _ | .ty (.param _) => false
+    | .c a => a.closed
+    | _ => true
+
 -- spec FN-6 fa5e69e93f85fae1
 /-- A template's edges, its lists expanded by FN-3 first: its calls of source
 functions with their type, const and function arguments; each function
@@ -834,24 +850,14 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     d.fields.map fun f => (elabTy! sc none f.ty, f.site)
   let nominal := sigTys.flatMap fun (t, s) => tyEdges s t
   let fns := fnBinders sc
-  let binders := genericBinders d.header.generics
-  let names (q : Modules.Path) : Bool := q.single?.any binders.contains
-  let term : Modules.CTerm → Bool := fun
-    | .name x => binders.contains x
-    | .num _ => false
-  let mentions : WTok → Bool := fun
-    | .name q _ | .fnArg q _ => names q
-    | .const k => term k.left || k.op.any fun (_, _, r) => term r
-    | _ => false
-  -- an argument as an edge supplies it, without the edges of its own
-  let plain (a : XArg) : EdgeArg :=
-    match a with
-    | .ty t => .ty t
-    | .c x => .c x
-    | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
-    | .entry r _ => .fn ⟨.here, [r.text]⟩ none true
-    | .raw q items => .fn q none (!items.any (·.any mentions))
   let calls := d.writtenCalls.flatMap fun (i, c) =>
+    -- An argument as an edge supplies it, without the edges of its own.
+    let plain : XArg → EdgeArg := fun
+      | .ty t => .ty t
+      | .c x => .c x
+      | .formal k => .fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true
+      | .entry r _ => .fn ⟨.here, [r.text]⟩ none true
+      | .raw q items => .fn q none (fnItemsClosed sc (some i) c.site items)
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                       point := some i, site := c.site } with
     | .ok (.target (.decl r _) _) =>

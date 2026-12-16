@@ -1063,6 +1063,11 @@ What changed:
   `h::<fn k::<fn f::<fn g::<fn w>>>>()` had no edge from `f` to `f`, so FN-6
   admitted it, while the closure, now carrying nested actuals, has an
   instance of `f` at every depth.
+- `fnItemsClosed` checks a function argument's leaves after FN-3 expansion
+  in the writer's scope. A group with header parameters writes the forwarded
+  binders as leaves. A group without them is itself a leaf and can still
+  forward function parameters. Reading the leaves at every depth also
+  covers function arguments that the nominal type projection erases.
 - `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
   then consts) and `encodeFns` (each function argument's key, at every
   depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
@@ -1120,13 +1125,20 @@ Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
 the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
 a call's top-level function arguments alone
 ([run 49693714477](https://github.com/Ming-Research/Whitefoot/actions/runs/49693714477)).
-`e327269f5` adds the nested edges, and every guard holds on it.
+`e327269f5` adds the nested edges. These guards passed on `216f6bc73`
+([run 49709525892](https://github.com/Ming-Research/Whitefoot/actions/runs/49709525892)).
 
-Not tested: a function argument naming another module's function, nested or
-not. No fixture or draft case writes one. `fnTarget`, which now resolves it
-for the closure, is the lookup `lookup sc (fnArgUse q pt site)` that FN-3's
-`rawArgFaults` makes of every raw argument before a program is accepted, and
-that FN-6's edges already used.
+The review found another growth case on the nested edge from `f` to `f`.
+`f<interface I>` introduces the member `run` with no header binders. The
+old scan of explicit names missed the function parameter that `I` forwards
+in `fn g::<I>`. On `183fd5515`, only the `nestedGroupRecursion` guard asking
+for FN-6 at that call with changed argument `fn g` failed. Forwarding `I`
+at its own position and supplying `fn g::<B>` with the binding `B.run = plain`
+both passed ([run 49711995359](https://github.com/Ming-Research/Whitefoot/actions/runs/49711995359)).
+
+The closure guards do not exercise a nested function argument naming a
+function of another module. `fnTarget` uses `lookup sc (fnArgUse q pt site)`
+as do FN-3's `rawArgFaults` and FN-6's edges.
 
 ### Typing's statements (#1059)
 
