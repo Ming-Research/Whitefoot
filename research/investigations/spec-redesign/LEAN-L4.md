@@ -123,10 +123,10 @@ lemmas and takes a parallel part's statement as a premise.
 | 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` over the two valuations related by `CapturesCarried` as in `EdgeKeepsAgreement` (#1149), and `StartShares` | E's lemmas, including #1149's `locHolds_atHeader` and `Retains.atHeader` |
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
 | 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
-| 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | Separation of the actual selections for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
-| 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | The event, access, store, operands and observations at a cut in the row | part 2's prefix and matching lemmas |
-| 5c4d, one edit | `OwnProofs/RowEdit.lean` | A binding extends one witness and a surviving selection retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
-| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowKeepsSharing`, `RowCoversApart` for part 5b and the comparison at a call for 5c5 | parts 5c4b to 5c4d |
+| 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
+| 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | part 2's prefix and matching lemmas |
+| 5c4d, one edit | `OwnProofs/RowEdit.lean` | `RowBindingShares` extends one witness and `RowEditShares` retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
+| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b to 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -2564,8 +2564,16 @@ here of a source program receiving it from the derivation.
 
 #### The shared conditions for the row proofs (5c4a)
 
-The examples above exercise the earlier definitions. The proposed
-interface for the three parallel proofs follows.
+The examples above exercise the earlier definitions. On `fa05254aa`
+the [proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/49697694752/job/153086974021)
+ran the new expectations against those definitions. The two indices
+in `SuffixCounterexamples` still replayed on segmented storage.
+`OwnershipTargets` found the missed ancestry, accepted the shorter
+capacity, rejected the direct segment at the join and failed to
+distinguish valid segment indices from invalid extents. Reversed
+slices still formed. The run checker reported no unsupported answers
+even on the shared window. Each guard checks a finite input. The
+general implications in `OwnProofs/Interface.lean` remain open.
 
 **One step.** The segment offset cell of [TYPE-12] requires `i < len`.
 This is the same `.ltLen` question that `boundedIn` asks for an element
@@ -2578,20 +2586,19 @@ An extent returned by a cell must have ordered endpoints within the
 element total. The check on the index is needed even for a cell returning
 an in-bounds extent at the first index past the count.
 
-Use one test on the selection before each step, shared by formation,
-access matching and replay. On a single storage place, a step using
-length for slot offsets requires a non-segmented storage and length at
-most capacity. A segment uses the segmented type and its actual extent.
-On captured elements, lookup and re-slicing use their own length. Keep
-the full test of occupied slots in value fit. Testing it at every step
-would also test an unrelated slot during an edit. Keep the raw
-`selStep` for the overlap walk and for the examples of what unchecked
-selection can do.
+`Sel.stepShaped` tests the selection before each step in formation,
+access matching and replay. `Sel.stepBound` reads the concrete bound
+in formation and replay. `boundedIn` asks the corresponding question
+at each prefix in `Loc.boundedAt`. On a single storage place, a step
+using length for slot offsets requires a non-segmented storage and
+length at most capacity. On captured elements, lookup and re-slicing
+use their own length. Value fit checks occupancy. Repeating that test
+on every step would include an unrelated slot during an edit. The
+overlap walk and the wrapping counterexample retain raw `selStep`.
 
 The proof consequence is local. In `OwnProofs/Overlap.lean`,
-`ov_apart_segments` currently takes the shape of the left run and uses
-it for both extents. With a test of just the selected extent it needs
-both step facts. Both are available in `ov_sep` and `ov_walkFrom`.
+`ov_apart_segments` takes the two step facts available in `ov_sep`
+and `ov_walkFrom`. Each supplies its own extent bound.
 In `OwnProofs/OccupiedSlots.lean`, `advance` has a successful step and
 `FitsIfPresent`. The step gives the owned run, so the fit supplies full
 shape there. The extent bound and `filledEnd` then give the premise of
@@ -2601,23 +2608,20 @@ shape there. The extent bound and `filledEnd` then give the premise of
 uses of the answer premise in `ov_sep` reduce to `ov_holds_ne`,
 `ov_holds_lt` and `ov_holds_le`. All three read only the valuation.
 The window part comparisons get the actual bounds from the two steps,
-as in part 5c3 above. Give that premise its own store parameter through
-`ov_walkFrom` and `ov_prefixWalkFrom`. A row can then use the answers
-at entry with the same valuation and the selections, bounds and range
-facts immediately before the access. The existing theorems can supply
-one store for both. The different-root branch of `judge` can use
-`.apart`, which reads both selections. That answer still needs proof
+as in part 5c3 above. The entry store is independent of the selection store
+in `ov_walkFrom`, `ov_prefixWalkFrom` and `SuffixJudgmentAtAccess`.
+`SuffixJudgmentSound` specializes the latter to one store. The different-root
+branch of `judge` can use `.apart`, which reads both selections. That answer still needs proof
 in the store of the comparison, including at a cut of the paths.
 
-**Which comparison protects a window bound?** On the L4 side, check the
-ground of a positive `.apart` answer at a running node in
-`RealizesProgram`. Keep `ProvesHolds` on the paths asked about. For
-two different reference parameters, search the body's row for the pair
-that covers those paths, with at least one write. Factor the entry test
-out of `underRow` so the check can keep the two witnesses. Check
-`Query.holds` of `.apart` on that very pair of covering paths at node
-entry too. This is a check on the supplied answers. It needs neither
-an extra answer in the fixture nor a new conjunct of `frameAgrees`.
+**Which comparison protects a window bound?** On the L4 side,
+`RealizesProgram` now requires `apartGround` at a running node.
+`ProvesHolds` still checks the paths asked about. For two different
+reference parameters, `entryCovers` identifies a pair of covering
+entries in the body's row, at least one a write. `comparedApart`
+requires both paths to select and checks `Query.holds` on that pair
+at node entry. This needs neither an extra answer in the fixture nor
+a new conjunct of `frameAgrees`.
 `rowsApartHeld` alone checks pairs of places, of which an empty range
 has none. A general ban on equal range bases would also lose disjoint
 slices of one array [OWN-7].
@@ -2628,14 +2632,17 @@ unsupported answer gives the second run. The third has both entries,
 and the two windows are the distinct bindings `y` and `x`.
 `refArgsApart` compares the substituted entries [EFF-5]. This use of
 the row is specific to L4's `RowStep`, cut before positions and window
-parts. At `8a5b7f717` on item 494, `Calls.lean`'s `rowApart` also
+parts. In L6, `rowApart` in `Calls.lean` also
 accounts for a written path beside a constant and for requirement reads
 in `comparedCovers`. Preserve the constant case [CONST-2] and keep the
 full L6 comparison, including its contract footprint, at that boundary.
 
 The following transfer is a proof obligation. At the actual cut that
-`judge` uses, 5c4c supplies the two covering selections and the window
-of the end take. A row path derives its places from the parameter's
+`judge` uses, 5c4c supplies the two covering selections through
+`RowComparisons` and the window through `RowContext.endTake`.
+`AtComparedCut` allows the filled part to extend that window by one
+step, so the comparison in `CompareAt` applies to the window itself.
+A row path derives its places from the parameter's
 entry binding by field, payload and measure steps alone. Their addresses
 survive the prefix under the entry-root convention of `formationStore`.
 Follow the checked walks in the current store, using `enclose_prefix`
@@ -2650,10 +2657,16 @@ slots has a descendant target or a range base at or below the window.
 This applies both to the known walk and to the walk from the map.
 Re-slicing captured elements reads their captured length. Link the
 consumption of `last` to the later write of `len` in that same event.
-The comparison and these walk facts must justify protection of the
-read before replay, including when there is no element to examine.
-The one-edit statement cannot take that protection as a further run
-premise.
+`RowEditShares` takes the local comparison and access facts. Its
+conclusion protects each descriptor read before replay, including when
+there is no element to examine. `RowBindingShares` takes the snapshot
+that all binders of an event share. Both use `RowSelection.Witness`
+for the binding, ordered targets, location and walk from the map.
+`RowSharingInduction` carries those witnesses across event boundaries
+and gives the tests for an arbitrary surviving `RowSelected`. It does
+not assume `RowInvalidationSound`. `RowCallApart` uses the actual call
+bindings and the substituted writes in the state before the last
+event. Only structural writes need the proper-prefix test.
 
 **Depth.** `rootSel` in `Places.lean` starts a binding, constant or state
 at one place. A reference parameter can start at one place or at captured
@@ -2663,8 +2676,9 @@ captured elements adds no depth. Keep the range base when the elements are
 empty. Merely substituting `suffixMayReach` in the proper-prefix test
 would flag even two identical paths containing a referent step.
 `ContentWriteKeepsValidity` covers every syntactic extension on one root.
-Keep that case, and use the depth argument for resolved paths, which
-have no such step. Roots of unknown relative depth still need separation.
+`mayProperPrefix` preserves that case and uses machine depths for
+resolved paths, which have no such step. Roots of unknown relative
+depth still need separation.
 
 **Two consumers on other branches.** At `07257298e` (#1136),
 `ReadsSame.step` in `OwnProofs/RowKept.lean` eliminates a segment by
@@ -2673,12 +2687,12 @@ length. That alone cannot establish that a boundary stayed fixed.
 The edit proof needs the location of the write. For a disjoint edit the
 run stays the same. For an edit within a slot,
 `LawfulCells.segmentExtent_setAt` gives the equality, even for a hole.
-The access protection must justify that distinction on every segment
-read, including those after a cover's anchor. At `10020f87e` (#930)
+`RowSelection.observations` requires `SegmentSlotEdit` on both walks.
+`SegmentSlotEdit.extent` supplies the resulting equality. At `10020f87e` (#930)
 `SelectedArgument` in `OwnProofs/CallSteps.lean` uses a separate
 `segmentsResolved` switch and `segmentBound` compares the end with
-`len`. The common bound and the element total above should serve that
-branch too. These are integration points in the named revisions.
+`len`. Use the common bound and `ov_segment_facts` for the element total
+when adapting that branch. These are integration points in the named revisions.
 
 ### Block E's corrections (#818)
 
