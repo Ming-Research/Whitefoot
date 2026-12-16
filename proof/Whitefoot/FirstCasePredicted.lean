@@ -12,7 +12,7 @@ states of the first case's symbolic code (`firstCaseSym`), and
 `predictedPoints` lists the points they name, each of which some execution
 reaches with a strand ready there (`FirstCaseStatesAsPredicted`), both
 decided by the kernel. That the facts these states hold are true at every
-actual arrival is the facts walk's.
+actual arrival is the facts closure's.
 
 A predicted relation is read as a comparison between two sides, each an
 integer constant, a value by its name, or the content of a version, the

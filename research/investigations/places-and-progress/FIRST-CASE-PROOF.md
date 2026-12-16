@@ -488,7 +488,7 @@ to the machine's step.
 
 **Question.** Can the proof check carry a facts walk of the first case and
 one of the guarded division variant, which check every ready strand's cover
-at every machine (`factsWalk`, `FactsWalk.lean`), within the proof stages'
+at every machine (`factsWalk`, `FactsWalk.lean` at `3d4017055`), within the proof stages'
 time budgets and memory limit?
 
 **Comparison.** The probe's modules, each run in `proof/Fixtures/` as a
@@ -655,3 +655,51 @@ each program.
 **Criterion.** The closure is built only if the keys are at most 10% of the
 nodes in each program; otherwise the numbers go to the owner. The
 transitions are recorded for measurement 6 and decide nothing.
+
+**Results.** One run of the fast workflow's `proof` check on `d359f81b1`
+(run 49696376601, AMD EPYC 9V74), the probe `first-case-walk/ClosureCounts.lean`
+built in `proof/Fixtures/` for that run only:
+
+| Program | Nodes | Depth | Machines | Keys | Keys, lists as sets | Transitions |
+| --- | --- | --- | --- | --- | --- | --- |
+| First case | 2595 | 28 | 83 | 113 | 83 | 163 |
+| Guarded division variant | 2595 | 28 | 83 | 113 | 83 | 163 |
+
+At every node of both trees the list records agreed with the walk's
+records, and no node had a join that reduces into cells, so a comparison
+that declines such joins loses nothing here.
+
+**Verdict.** The criterion holds: 113 keys are 4.4% of 2595 nodes in each
+program. The closure is built. Comparing the records and witnesses in order
+rather than as sets adds 30 keys, which the closure keeps: it compares them
+in order.
+
+## The facts closure as built
+
+`FactsClosure.lean` checks a set of keys, each the machine with its trace
+reduced to its external history (`Machine.dropTrace`), the strands' counts
+of steps kept, the records as a list (`Arrivals.lean`, changed in place) and
+the witnesses. The question `split` (version 14) split out the comparison:
+#1338 gives the normalization and the comparison, and this item's closure
+takes them as parameters `fix` and `same` with three properties as
+premises: keys `same` finds alike have one `fix`; `fix` keeps a trace it is
+given; and `fix` leaves each machine an execution reaches as it is.
+
+The plan's step lemma, that a step commutes with reducing the trace counts
+kept (I3), is proved in a narrower form. Main's `stepBy_forget` gives the
+step from the reduced machine up to its trace and counts. The counts agree
+where the step left every other strand's record as it was (part L12's
+`FrameStep.Rel`), began each strand it started with no step taken
+(`FreshSteps`, a walk over every kind of step), and advanced the stepping
+strand's count, which `OwnStep.Kept` gives where the strand's record changed
+other than in its count. The closure checks the last at every edge it
+takes (`stepVisible`): the step ended the execution, or the strand's frames,
+pending steps, completion, held objects or mode's shape changed. A program
+with a step that changes only a count fails the check, which is sound and
+names the edge. The general relation, a step from machines alike but for
+their traces giving machines alike but for their traces, would repeat
+`ForgetProof.lean`'s proof over every operation of a step with counts kept.
+
+Measurement 4's walk, `factsWalk` and `FactsWalk.lean`, stood at
+`3d4017055`; the closure replaced it, and the check of one step it shared
+with the fixture's fold is `FactsStep.lean`.

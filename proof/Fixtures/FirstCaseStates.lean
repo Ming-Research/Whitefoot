@@ -1,6 +1,6 @@
 import Fixtures.FirstCase
 import Whitefoot.RootPlaces
-import Whitefoot.FactsWalk
+import Whitefoot.FactsStep
 import Whitefoot.FirstCasePredicted
 
 /-!
@@ -11,8 +11,8 @@ import Whitefoot.FirstCasePredicted
 the one `run` picks, the first schedule of `FirstCaseReachable`, and one
 that passes the second, and decide STATE-1 at every arrival `arrivalsOf`
 reads from each execution's start, with the machine's stores as the oracle,
-by the step of the kernel's facts walk (`factsStep`,
-`Whitefoot/FactsWalk.lean`) folded along each execution (`walkCovers`): at
+by the step of the kernel's facts closure (`factsStep`,
+`Whitefoot/FactsStep.lean`) folded along each execution (`walkCovers`): at
 each arrival the activation's witness is what the edge it took gives
 (`SrcCode.arrive`, `witnessOver`), each value of its own and each version
 with no cases read from the store at the place of the root that holds it,
@@ -68,19 +68,19 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !((secondMachines.zip secondMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m')
 #guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
 
-/-- What the facts walk reads of the first case under a symbolic code `c`,
+/-- What the facts check reads of the first case under a symbolic code `c`,
 `referent` naming the binding that holds the reference a root stands for
 (`placesAt`), the library's by default. -/
 def factsOf (c : SrcCode σ1) (referent : String → Option String := referentBinding) : FactsSpec σ1 :=
   { src := firstCaseSource, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent }
 
-/-- A problem of the facts walk as the fixtures and the state monitor's
+/-- A problem of the facts check as the fixtures and the state monitor's
 comparison read it: its point, then what failed. -/
 def problemText (p : FactsProblem) : String :=
   s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
-/-- STATE-1 decided at every arrival of an execution, by the facts walk's
-step (`factsStep`, `Whitefoot/FactsWalk.lean`) folded along it: each problem
+/-- STATE-1 decided at every arrival of an execution, by the facts check's
+step (`factsStep`, `Whitefoot/FactsStep.lean`) folded along it: each problem
 found where a strand arrived, with the point where it arose. The machines
 `ms` are the execution's from its start. -/
 def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
@@ -100,7 +100,7 @@ def walkCovers (c : SrcCode σ1) (ms : List (Machine SourcePt))
 #guard walkCovers firstCaseSym firstMachines == [] && walkCovers firstCaseSym secondMachines == []
 
 -- At every machine of both executions every ready strand, arrived there or
--- not, meets its state, as the kernel's facts walk checks of every
+-- not, meets its state, as the kernel's facts closure checks of every
 -- execution.
 #guard [firstMachines, secondMachines].all fun ms =>
   match ms with
@@ -367,7 +367,7 @@ example : ((stateAt (srcCode firstCaseParams (stateParamsOf firstCaseParams firs
 /-! ## Row names
 
 A row node's value reads the row's spelling and type arguments from its
-name (`rowKeyParts`), which the kernel reduces: the facts walk's cover check
+name (`rowKeyParts`), which the kernel reduces: the facts check's cover check
 evaluates the row nodes of a state, the started context's guard `!=` first
 on the first case's first strand's path. -/
 

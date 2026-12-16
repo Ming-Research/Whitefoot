@@ -20,7 +20,7 @@ valuation whose places and join choices are the arrival's, and
 `witnessValuation` takes both from the arrival.
 
 Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L8's state, read by the facts walk (`FactsWalk.lean`)
+machinery over part L8's state, read by the facts check (`FactsStep.lean`)
 and by the first case's fixture (`Fixtures/FirstCaseStates.lean`).
 -/
 

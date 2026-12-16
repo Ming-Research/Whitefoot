@@ -212,6 +212,21 @@ counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
 `arrivalsOf` reads is covered. The statements import no proof file, so a
 statement that reads them needs none of part L12's proofs.
 
+The records `arrivalRecords` keeps are data: a list of strand and
+activation pairs, each with its entry store, its latest point and the edge
+each join took as a list (`ArrivalState`, `ArrivalRecord`), so two records
+compare. `FactsClosure.lean` decides `CoveredRuns` of a source program by
+checking each distinct key an execution reaches once, a key being the
+machine with its trace reduced to its history and its counts of steps kept,
+the records and the activations' witnesses, with the check of one step that
+the first case's fixture folds along an execution (`FactsStep.lean`). Its
+comparison of machines and the machines its checks read are parameters with
+three properties as premises; `FactsClosureCovered` says, for any code, that
+a passing set of keys gives `CoveredRuns` under every environment with every
+order open. The research record
+[`FIRST-CASE-PROOF.md`](../places-and-progress/FIRST-CASE-PROOF.md) has the
+count of keys it rests on (measurement 5) and the step lemma it proves.
+
 ## What the checks cover
 
 ### The probes

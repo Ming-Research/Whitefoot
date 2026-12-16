@@ -204,7 +204,8 @@ import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ReadyArrivalsProof
-import Whitefoot.FactsWalk
+import Whitefoot.FactsStep
+import Whitefoot.FactsClosure
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
@@ -411,10 +412,11 @@ source read beside the construct table's rows (`StateSource.lean`,
 declarations give it collected in `SourceStateParams`, the statement
 that an execution's arrivals are, machine by machine, the strands that
 execute a row next (`ReadyArrivals.lean`, proved in
-`ReadyArrivalsProof.lean`), and the walk of every interleaving that checks
-each of those strands' cover at every machine, which, when the kernel finds
-it true, proves it of every execution (`FactsWalk.lean`, with the valuation
-of `StateWitness.lean`); part L9 the one
+`ReadyArrivalsProof.lean`), the check of those strands' cover at one machine
+(`FactsStep.lean`, with the valuation of `StateWitness.lean`), and the
+closure that runs it once at each distinct key an execution reaches, which,
+when the kernel finds it true, proves cover of every execution
+(`FactsClosure.lean`); part L9 the one
 derivation of chapter 11, its ceilings and the redundancy basis
 (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
 statements under `DerivationProof/`; part L10 chapter 11's certificates, with

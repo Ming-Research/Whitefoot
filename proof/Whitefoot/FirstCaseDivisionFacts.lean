@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseProof.DivisorRead
-import Whitefoot.FactsWalk
+import Whitefoot.FactsStep
 import Whitefoot.FirstCaseState
 import Whitefoot.OpJudgments
 import Whitefoot.WalkChoice
@@ -526,12 +526,12 @@ theorem divisionSafe_of_covered {sym : SrcCode firstCaseStateSetting} {c : Sourc
     (hguard : (stateAt sym derives (SPt.of pt)).map (divisorGuarded · (referentName r)) = some true)
     (hsite : referentOperandSite? c.params c.source posInfo pt = some ("/", r))
     (hop : ∀ vs, c.params.operation "/" [] vs = tableOperation n "/" [] vs)
-    {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m)
+    {ms : List (Machine SourcePt)} (ex : Execution c env ms) {m : Machine SourcePt} (hm : m ∈ ms)
     (hred : ∀ x ∈ m.strands, x.redirect = [])
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (hpt : f.point = pt) :
     stepStrand c env m s ≠ .stop (.stuck (domainFailureText "/")) := by
   intro stuck
-  obtain ⟨w, st, hst, hcov⟩ := covered_of_reaches cov reach ready
+  obtain ⟨w, st, hst, hcov⟩ := covered_of_execution cov ex hm ready
   rw [hpt] at hst
   have hg : divisorGuarded st (referentName r) = true := by
     rw [hst] at hguard
@@ -579,7 +579,7 @@ theorem deriveSoundAt_of_covered {c : SourceCodeK} {pt : SourcePt} {r : String} 
   intro _ env ms ex m hm s f ready hpt
   have reach := reaches_of_mem_execution ex hm
   rw [divisionDomainFails_eq]
-  exact divisionSafe_of_covered (cov env) hguard hsite hop reach (hred env m reach) ready hpt
+  exact divisionSafe_of_covered (cov env) hguard hsite hop ex hm (hred env m reach) ready hpt
 
 /-! ## The unguarded variant -/
 
@@ -591,9 +591,26 @@ def readyStuckAt (c : SourceCodeK) (pre : List StrandId) (s : StrandId) (pt : So
   | some m => (readyOf m).any (fun x => x.1 == s && x.2.point == pt) && stuckFor c m s divisionDomainFails
   | none => false
 
+/-- The machine the steps of the strands `ss` reach from the newest machine
+of an execution is the newest of another. -/
+theorem execution_of_stepsAlong {C P : Type} [Code C P] {c : C} {env : Env} :
+    ∀ (ss : List StrandId) (m₀ n : Machine P) (ms : List (Machine P)), Execution c env (m₀ :: ms) →
+      stepsAlong c env ss m₀ = some n → ∃ ms', Execution c env (n :: ms')
+  | [], m₀, n, ms, hms, h => by
+    have e : m₀ = n := by simpa [stepsAlong] using h
+    subst e
+    exact ⟨ms, hms⟩
+  | s :: ss, m₀, n, ms, hms, h => by
+    cases hs : stepBy c env m₀ s with
+    | none => simp [stepsAlong, hs] at h
+    | some m₁ =>
+      have h' : stepsAlong c env ss m₁ = some n := by simpa [stepsAlong, hs] using h
+      exact execution_of_stepsAlong ss m₁ n (m₀ :: ms)
+        (show (∃ s, stepBy c env m₀ s = some m₁) ∧ Execution c env (m₀ :: ms) from ⟨⟨s, hs⟩, hms⟩) h'
+
 theorem readyStuck_holds {c : SourceCodeK} {pre : List StrandId} {s : StrandId} {pt : SourcePt}
     (h : readyStuckAt c pre s pt = true) :
-    ∃ m f, Reaches c firstCaseEnv.unordered (Machine.start c) m ∧ Ready m s f ∧ f.point = pt ∧
+    ∃ m f ms, Execution c firstCaseEnv.unordered (m :: ms) ∧ Ready m s f ∧ f.point = pt ∧
       stepStrand c firstCaseEnv.unordered m s = .stop (.stuck divisionDomainFails) := by
   unfold readyStuckAt at h
   split at h
@@ -607,7 +624,8 @@ theorem readyStuck_holds {c : SourceCodeK} {pre : List StrandId} {s : StrandId} 
     have hmem : (s, x.2) ∈ readyOf m := by
       rw [← h1]
       exact hx
-    exact ⟨m, x.2, reach, (readyOf_iff (strandIds_nodup reach)).mp hmem, h2, stuckFor_stop hst⟩
+    obtain ⟨ms, ex⟩ := execution_of_stepsAlong (env := firstCaseEnv.unordered) pre (Machine.start c) m [] rfl hm
+    exact ⟨m, x.2, ms, ex, (readyOf_iff (strandIds_nodup reach)).mp hmem, h2, stuckFor_stop hst⟩
   · contradiction
 
 /-- On the unguarded variant, the schedule to the stuck division leaves the
@@ -640,8 +658,7 @@ theorem unguardedDivisionRefused : UnguardedDivisionRefused := by
     simp only [DivisionSite.occ, hshape.1, hshape.2]
   rw [hocc] at hacc
   have hder := accepts_divOccurrence (by decide) hacc
-  obtain ⟨m, f, reach, ready, hpt, stuck⟩ := readyStuck_holds unguardedDivision_readyStuck
-  obtain ⟨ms, ex⟩ := execution_of_reaches reach
+  obtain ⟨m, f, ms, ex, ready, hpt, stuck⟩ := readyStuck_holds unguardedDivision_readyStuck
   exact sound hder firstCaseEnv (m :: ms) ex m (by simp) [0] f ready hpt stuck
 
 /-! ## The guarded variant's state and judgment
