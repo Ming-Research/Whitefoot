@@ -246,8 +246,20 @@ theorem choiceHolds_congr {memo memo' : List (String × Option Held)} (c : Optio
     choiceHolds memo c = choiceHolds memo' c := by
   cases c with
   | none => rfl
-  | some c =>
-    simp only [choiceHolds, h c.capture (by simp [choiceReads]), h c.candidate (by simp [choiceReads])]
+  | some c => simp only [choiceHolds, h c (by simp [choiceReads])]
+
+theorem activeChoice_congr {memo memo' : List (String × Option Held)} (cs : List TargetChoice)
+    (h : ∀ x ∈ cs, contentIn memo x = contentIn memo' x) :
+    activeChoice memo cs = activeChoice memo' cs := by
+  unfold activeChoice
+  have eq : cs.filter (fun c => (contentIn memo c).isSome) =
+      cs.filter (fun c => (contentIn memo' c).isSome) := by
+    induction cs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.filter_cons, h x List.mem_cons_self,
+        ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+  rw [eq]
 
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
@@ -266,7 +278,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
   cases kind with
   | val sv =>
     cases sv with
-    | own => rfl
+    | own | summary _ => rfl
+    | guarded cs src =>
+      change ∀ x ∈ cs ++ src.toList, contentIn memo x = contentIn memo' x at hm
+      have hc := activeChoice_congr (memo := memo) (memo' := memo') cs
+        (fun x hx => hm x (List.mem_append_left _ hx))
+      cases src with
+      | none => simp only [nodeContent, hc]
+      | some x => simp only [nodeContent, hc, hm x (by simp)]
     | lit w => rfl
     | row r args =>
       have hr : (⟨nm, .val (.row r args), ty⟩ : SNode σ).reads = args := rfl

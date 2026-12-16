@@ -561,7 +561,7 @@ def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
   | .ver (.cond c _ _ _) => condNamesJoin c j
-  | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
   | _ => false
 
 namespace State
@@ -671,29 +671,43 @@ def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPa
 
 def HeaderInfo.indices (h : HeaderInfo) : List String :=
   (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
-    if t.capture == .plain then (h.indexPath r t.root t.path).subscripts else []).eraseDups
+    (h.indexPath r t.root t.path).subscripts).eraseDups
 
-def HeaderInfo.captureName (h : HeaderInfo) (r : String) : String :=
-  h.name ++ " capture " ++ readComponent r
+/-- Distinguish ranges on one base, including the endpoint nodes and
+the parent of a subrange. Source aliases are already resolved. -/
+def Capture.key (c : Capture) : String :=
+  let kind := match c with
+    | .plain => "plain"
+    | .formal .contiguous => "formal"
+    | .formal .run => "formal run"
+    | .interval .contiguous .. => "interval"
+    | .interval .run .. => "run"
+    | .page .. => "page"
+    | .segment .. => "segment"
+    | .all => "all"
+  kind ++ String.join (c.operands.map fun x => "@" ++ readComponent x)
 
-def HeaderInfo.candidateName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
-  h.name ++ " candidate " ++ readComponent r ++ "@" ++ readComponent t.root ++ t.path.key
+/-- This identity ignores branch order and the version number of
+the incoming edge. Physical equality cannot identify a formal root. -/
+def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " choice " ++ readComponent r ++ "@" ++ readComponent t.root ++
+    "@" ++ readComponent (h.indexPath r t.root t.path).key ++ "@" ++ t.capture.key ++
+    (t.projection.map fun x => " projection " ++ readComponent x).getD ""
 
-/-- A description is instantiated against the version of this iteration.
-Every alternative reads the same snapshot of the holder. -/
+/-- Check the disjunction of the original guards when installing and
+checking the choice. Publish one alternative per converted target. -/
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : State σ)
     (r : String) (ts : List RefTarget) : List RefTarget :=
   ((entering.summaryTargets ts).map fun t =>
-    if t.capture != .plain then t else
-      let t := { t with
-        path := h.indexPath r t.root t.path
-        ver := (bases.rootVer t.root).getD t.ver }
-      { t with choice := some ⟨h.captureName r, h.candidateName r t⟩ }).eraseDups
+    { t with
+      cond := []
+      choice := some (h.choiceName r t)
+      path := h.indexPath r t.root t.path
+      ver := (bases.rootVer t.root).getD t.ver }).eraseDups
 
-/-- Each shape needs one candidate, even if branches guard it differently. -/
-def HeaderInfo.candidates (ts : List RefTarget) : List (String × RefTarget) :=
-  (ts.filterMap fun t => t.choice.map fun c =>
-    (c.candidate, { t with cond := [], choice := none })).eraseDups
+def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  ((entering.summaryTargets ts).map (h.choiceName r)).eraseDups
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -761,10 +775,8 @@ def headerSummaries {σ : StateSetting} (entering : State σ) (h : HeaderInfo) :
     | some ty =>
       let hv := h.name ++ " " ++ r
       let targets := h.targets entering bases r ts
-      let candidates := HeaderInfo.candidates targets
-      let st := if candidates.isEmpty then st else st.addNode (h.captureName r) (.val .own) ty
-      let st := candidates.foldl (fun st (key, t) => st.addNode key (.val (.ref [t])) ty) st
-      let st := st.addValue (h.summaryName r) (.ref targets) ty
+      let st := (h.choiceNames entering r ts).foldl (fun st key => st.addNode key (.val .own) ty) st
+      let st := st.addValue (h.summaryName r) (.summary targets) ty
       (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
     | none => st) bases
 
@@ -824,9 +836,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let written := h.overlayRoots
   let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
   let bases := headerBases entering h
-  let captures := h.summaries.flatMap fun (r, ts) =>
-    let cs := HeaderInfo.candidates (h.targets entering bases r ts)
-    if cs.isEmpty then [] else h.captureName r :: cs.map Prod.fst
+  let captures := h.summaries.flatMap fun (r, ts) => h.choiceNames entering r ts
   let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
   noRepeat batch && batch.all entering.fresh &&
@@ -842,8 +852,8 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
       t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
       (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
     h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
-      t.capture != .plain ||
-        (bases.rootVer t.root == some t.ver && bases.isVer t.ver &&
+      bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
+        (t.capture != .plain ||
           (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>

@@ -610,6 +610,16 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     let st := st.readVer key ver t.path
     (st, m, some (st.canon key))
 
+/-- A header binding may still have its old contents after invalidation.
+Expose a read only while the binding has a selected target. -/
+def guardRead (st : State σ) (cs : List TargetChoice) (src : Option String) : State σ × Option String :=
+  match cs, src.bind st.tyOf with
+  | [], _ => (st, src)
+  | _, none => (st, none)
+  | _, some ty =>
+    let key := st.unused ("guarded " ++ src.getD "")
+    (st.addNode key (.val (.guarded cs src)) ty, some key)
+
 /-- The two legs are independent. Only an explicit entry version
 can authorize an entry read. The length belongs to the capture. -/
 def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
@@ -624,17 +634,20 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
       else
         let z := st.unused ("length " ++ ref)
         (st.addValue z (.extent (st.canon ref)) (σ.int 64 false), some z)
+    let (st, current) := st.guardRead t.choice.toList current
+    let (st, initial) := st.guardRead t.choice.toList initial
+    let (st, len) := st.guardRead t.choice.toList len
     (st, { m with
       deref := fun y => if y == x then current else m.deref y
       entryDeref := fun y => if y == x then initial else m.entryDeref y
       length := fun y => if y == x then len else m.length y })
   | _, _ => (st, m)
 
-/-- Several ordinary header paths can name different root versions.
+/-- Several header paths can name different root versions.
 Only a checked choice permits a frame observation in that case. -/
 def hasAlternatives (st : State σ) (ref : String) : Bool :=
   match st.targetsOf st.nodes.length ref with
-  | t :: u :: ts => (t :: u :: ts).all fun a => a.capture == .plain && a.choice.isSome
+  | t :: u :: ts => (t :: u :: ts).all fun a => a.choice.isSome
   | _ => false
 
 def readsTarget (st : State σ) (ref : String) : Bool :=
@@ -649,7 +662,10 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
   | none => (st, m)
   | some ty =>
     let ts := st.targetsOf st.nodes.length ref
-    [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
+    let choices := (ts.filterMap (·.choice)).eraseDups
+    let isRange := ts.all (·.capture != .plain)
+    let ty := if isRange then σ.projectionTy ty else ty
+    let (s, m) := [false, true].foldl (fun (acc : State σ × ReadMap) atEntry =>
       let (s, m) := acc
       let version := if atEntry then entryVers else st.rootVer
       if (m.requested x atEntry).any List.isEmpty ||
@@ -660,7 +676,13 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
         let m := if atEntry then
             { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
           else { m with deref := fun y => if y == x then some name else m.deref y }
-        (s.addNode name (.val .own) ty, m)) (st, m)
+        (s.addNode name (.val (.guarded choices none)) ty, m)) (st, m)
+    if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
+    else
+      let z := s.unused ("length " ++ ref)
+      let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
+      let (s, len) := s.guardRead choices (some z)
+      (s, { m with length := fun y => if y == x then len else m.length y })
 
 /-- Read a single target from its version, or a choice between
 header paths from the requested store of the frame. -/
@@ -1150,7 +1172,7 @@ def placementFresh (st : State σ) (root : String) : Bool :=
   (st.rootVer root).isNone && !st.has (entryVerName root) &&
     st.nodes.all fun n =>
       match n.kind with
-      | .val (.ref ts) => ts.all (·.root != root)
+      | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
       | .val (.slot _ src _) | .val (.projection _ src)
       | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
       | _ => true

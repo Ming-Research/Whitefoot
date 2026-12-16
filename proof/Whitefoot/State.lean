@@ -214,7 +214,8 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.projection ver src) => ver :: src.ref :: src.projection.toList
   | .val (.extent ref) => [ref]
   | .val (.measure x _) => [x]
-  | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
+  | .val (.guarded cs src) => cs ++ src.toList
+  | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
   | .ver .base => []
   | .ver (.value x) => [x]
   | .ver (.write old place w) =>
@@ -432,10 +433,10 @@ def contentValue (memo : List (String × Option Held)) (x : String) : Option Own
 reference is later copied, projected or used after another write. -/
 def choiceHolds (memo : List (String × Option Held)) : Option TargetChoice → Bool
   | none => true
-  | some c =>
-    match contentIn memo c.capture, contentIn memo c.candidate with
-    | some (.ref p), some (.ref q) => p == q
-    | _, _ => false
+  | some c => (contentIn memo c).isSome
+
+def activeChoice (memo : List (String × Option Held)) (cs : List TargetChoice) : Bool :=
+  (cs.filter fun c => (contentIn memo c).isSome).length == 1
 
 def RefTarget.selected (v : SValuation) (memo : List (String × Option Held)) (t : RefTarget) : Bool :=
   v.holds t.cond && choiceHolds memo t.choice
@@ -714,6 +715,13 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     match contentValue memo x, tyOf x with
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
     | _, _ => none
+  | .val (.summary _) => v.own n.name
+  | .val (.guarded cs src) =>
+    if activeChoice memo cs then
+      match src with
+      | some x => contentIn memo x
+      | none => v.own n.name
+    else none
   | .val (.ref ts) =>
     match ts.find? (RefTarget.selected v memo) with
     | some t =>
@@ -1272,7 +1280,7 @@ def targetsOf (st : State σ) : Nat → String → List RefTarget
   | 0, _ => []
   | n + 1, x =>
     match st.node? (st.canon x) with
-    | some ⟨_, .val (.ref ts), _⟩ => ts
+    | some ⟨_, .val (.summary ts), _⟩ | some ⟨_, .val (.ref ts), _⟩ => ts
     | some ⟨_, .val (.read ver []), _⟩ => st.targetsOf n ver
     | some ⟨_, .ver (.value y), _⟩ => st.targetsOf n y
     | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => st.targetsOf n y

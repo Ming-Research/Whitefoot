@@ -156,15 +156,11 @@ structure FormalReads where
 
 def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 
-/-- At a loop header the captured reference selects the candidate
-whose resolved place is the one held at this arrival. -/
-structure TargetChoice where
-  capture : String
-  candidate : String
-  deriving DecidableEq, Repr
+/-- The name of the input for this particular header target. Only
+the target delivered by a live binding has a capture at this name. -/
+abbrev TargetChoice := String
 
-def choiceReads (choice : Option TargetChoice) : List String :=
-  choice.toList.flatMap fun c => [c.capture, c.candidate]
+def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
@@ -217,6 +213,10 @@ inductive SVal where
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)
+  /-- The binding survives invalidation, independently of its usable paths. -/
+  | summary (targets : List RefTarget)
+  /-- A read of an active summary, from a version or an observation. -/
+  | guarded (choices : List TargetChoice) (source : Option String)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written

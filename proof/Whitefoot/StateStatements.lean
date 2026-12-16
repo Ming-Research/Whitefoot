@@ -151,26 +151,27 @@ next-header input whose state covers it, which differs from the previous
 header arrival only at the places the header lists as written and keeps the
 input each join before the loop took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
-endpoint; at each, every summary names the path its root holds, and the
-reads of the endpoints and of the invariants, in the state each batch is
-derived in, hold values. -/
+endpoint. The incoming state supplies a path for each live holder.
+An expired binding keeps its contents without a usable path. The reads
+of the endpoints and of the invariants hold values where each batch is
+derived. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
-    ArrivalAt σ → SValuation → Prop
+    State σ → ArrivalAt σ → SValuation → Prop
   | base (a : ArrivalAt σ) (v : SValuation) :
       CoversUnder σ entering a v → CarriedHold σ entering v a.entry a.store a.history →
-      BinderHolds σ h entering a false → SummaryInputs σ entering h v a →
+      BinderHolds σ h entering a false → SummaryInputs σ entering entering h v a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
-      HeaderArrival σ entering h nexts a v
-  | next (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
-      HeaderArrival σ entering h nexts prev u → st ∈ nexts →
+      HeaderArrival σ entering h nexts entering a v
+  | next (previous : State σ) (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
+      HeaderArrival σ entering h nexts previous prev u → st ∈ nexts →
       CoversUnder σ st a v → KeepsInputs entering u v →
       UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
-      SummaryInputs σ entering h v a →
+      SummaryInputs σ entering st h v a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
-      HeaderArrival σ entering h nexts a v
+      HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
 arbitrary iteration of a loop. Where its invariants' formation, base batch
@@ -183,10 +184,11 @@ def HeaderCoversEveryIteration : Prop :=
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
-    ReadsAvailable σ (headerValues σ derives entering h) a h.stated →
-    ∀ v, HeaderArrival σ entering h nexts a v →
+    ReadsAvailable σ (headerValues σ derives entering h) a h.stated
+      (fun w => SummaryHolds σ entering h w a) →
+    ∀ input v, HeaderArrival σ entering h nexts input a v →
       ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
-        SummaryHolds σ entering h w a ∧
+        SummaryFrom σ entering input h v w a ∧
         CarriedHold σ (header σ derives entering h) w a.entry a.store a.history
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the

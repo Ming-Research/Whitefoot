@@ -182,6 +182,7 @@ def effectPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   if t.capture != .plain && path.isEmpty then
     let src := st.rangeSource t.root ref
     let memo := evalAll σ v st
+    guard (t.selected v memo)
     let some (.range _ es) := contentIn memo src.ref | none
     let parent := src.projection.bind (contentIn memo)
     guard (es.all fun p => (src.relative (v.place src.root) parent p).isSome)
@@ -199,6 +200,7 @@ def rowPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
     effectPlaces σ st v s ref t (row.path ++ row.suffix)
   else
     let memo := evalAll σ v st
+    guard (t.selected v memo)
     let src := st.rangeSource t.root ref
     let h ← contentIn memo src.ref
     let ty ← (st.tyOf src.ref).bind σ.referent
@@ -811,10 +813,13 @@ def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
         SelectedSource σ st v (if atEntry then a.entry else a.store) ver e.held ty
 
 /-- Formation of a source relation and its reads are supplied by
-the program's typing and realization, independently of derivability. -/
-def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : List Stated) : Prop :=
+the program's typing and realization, independently of derivability.
+At a header the valuation must also realize the incoming summaries.
+Coverage of the stored binding alone cannot identify its live path. -/
+def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : List Stated)
+    (realized : SValuation → Prop := fun _ => True) : Prop :=
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
-  ∀ v, CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
+  ∀ v, realized v → CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
 
 /-- At a concrete return only the selected clauses read the frame.
 The source is the argument supplied by the caller. The history is
@@ -965,42 +970,75 @@ the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
   ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
 
-/-- Check a summary in the same graph that publishes it. The header
-must select exactly one enabled description. For an ordinary reference
-both the symbolic walk and the walk in the current store must find the
-captured address. There is no successful match between absent values. -/
+/-- For an ordinary range, check the ordered projection made by the
+selector on its backing store. A formal range already has an immutable
+capture from entry. Checking the empty list also checks its base. -/
+def summaryRange (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (t : RefTarget) (actual : Held) : Bool := Id.run do
+  if let .formal _ := t.capture then
+    let some d := st.formal? t.root | return false
+    return sameHeld (a.capture d) (some actual)
+  let some tc := σ.rangeCells | return false
+  let some ty := st.versionType t.root t.path | return false
+  let base := if t.path.isEmpty then v.place t.root else placeAtPath σ st v t.root t.path
+  let some b := base | return false
+  return sameHeld (selectionAt tc a.store b ty (contentIn (evalAll σ v st)) t.capture) (some actual)
+
+/-- The same normalized target may occur under several source guards.
+It is enabled once when any such guard holds. -/
+def HeaderInfo.enabled {σ : StateSetting} (h : HeaderInfo) (st : State σ)
+    (v : SValuation) (r : String) (ts : List RefTarget) (key : String) : Bool :=
+  (st.summaryTargets ts).any fun t => h.choiceName r t == key && v.holds t.cond
+
+/-- The holder keeps its capture even when REF-2 has ended its use.
+Only a live holder must select a unique enabled target and resolve it
+in both the header versions and the current physical store. -/
 def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation)
     (a : ArrivalAt σ) : Bool :=
   let s := headerSummaries st h
   let memo := evalAll σ v s
-  h.summaries.all fun (r, _) =>
+  h.summaries.all fun (r, ts) => Id.run do
     let name := h.summaryName r
+    let some p := a.place r | return false
+    let some actual := a.store.get? p | return false
+    let some refTy := s.tyOf name | return false
+    let some ty := σ.referent refTy | return false
+    if !sameHeld (some actual) (contentIn memo name) then return false
     let selected := (s.targetsOf s.nodes.length name).filter (RefTarget.selected v memo)
-    match (a.place r).bind a.store.get?, (s.tyOf name).bind σ.referent, selected with
-    | some actual, some ty, [t] =>
-      sameHeld (some actual) (v.own name) && sameHeld (some actual) (contentIn memo name) &&
-        (t.capture != .plain || t.path.subscripts.all fun x =>
-          match contentIn memo x with
-          | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
-          | _ => false) &&
-        targetAt σ s v a.store t actual ty
-    | _, _, _ => false
+    if !σ.refValid a.history p.root then
+      return selected.isEmpty && (match actual with | .ref _ | .range .. => true | _ => false)
+    let [t] := selected | return false
+    let some key := t.choice | return false
+    if !h.enabled st v r ts key || !sameHeld (contentIn memo key) (some actual) then return false
+    if !t.path.subscripts.all (fun x => match contentIn memo x with
+      | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
+      | _ => false) then return false
+    if !targetAt σ s v a.store t actual ty then return false
+    if t.capture != .plain then return summaryRange σ s v a t actual
+    return sameHeld (some actual)
+      (nodeContent σ v memo s.tyOf { name, kind := .val (.ref [t]), ty := refTy })
 
 def SummaryHolds (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   summaryAgreement σ st h v a = true
 
-/-- Install only the captures that the header binds. The ordinary
-snapshot precedes all choices depending on it in the node order. -/
-def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (a : ArrivalAt σ)
-    (v : SValuation) : SValuation :=
+/-- Read the incoming symbolic target before replacing any header
+inputs. Clear every unused choice, including a previous iteration's.
+Two formal roots can have the same place but different identities. -/
+def HeaderInfo.withSummaries {σ : StateSetting} (h : HeaderInfo) (st input : State σ)
+    (a : ArrivalAt σ) (v : SValuation) : SValuation :=
+  let memo := evalAll σ v input
   v.supply (h.summaries.flatMap fun (r, ts) =>
     let actual := (a.place r).bind a.store.get?
-    (h.summaryName r, actual) ::
-      (if ts.any (·.capture == .plain) then [(h.captureName r, actual)] else []))
+    let live := (a.place r).any fun p => σ.refValid a.history p.root
+    let incoming := (input.rootVer r).toList.flatMap (input.targetsOf input.nodes.length)
+    let active := input.summaryTargets (incoming.filter (RefTarget.selected v memo))
+    let keys := (active.map (h.choiceName r)).eraseDups
+    (h.summaryName r, actual) :: ((h.choiceNames st r ts).map fun key =>
+      (key, if live && keys == [key] && h.enabled st v r ts key then actual else none)))
 
 /-- The iteration supplies the written roots and the offsets of its
 chosen paths. It cannot reassign entering operands or join decisions. -/
-def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st : State σ) (a : ArrivalAt σ)
+def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st input : State σ) (a : ArrivalAt σ)
     (v : SValuation) (indices : String → Option Held) : SValuation :=
   let roots := h.overlayRoots.filterMap fun r =>
     if (st.rootVer r).isNone then none else
@@ -1008,12 +1046,20 @@ def HeaderInfo.atArrival {σ : StateSetting} (h : HeaderInfo) (st : State σ) (a
         | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
         | none => (a.place r).bind a.store.get?
       some (h.name ++ " " ++ r, value)
-  h.withSummaries a (v.supply (roots ++ h.indices.map fun key => (key, indices key)))
+  (h.withSummaries st input a v).supply (roots ++ h.indices.map fun key => (key, indices key))
 
 /-- L4 witnesses the offsets afresh at each arrival. -/
-def SummaryInputs (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : SValuation)
+def SummaryInputs (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v : SValuation)
     (a : ArrivalAt σ) : Prop :=
-  ∃ indices, SummaryHolds σ st h (h.atArrival st a v indices) a
+  ∃ indices, SummaryHolds σ st h (h.atArrival st input a v indices) a
+
+/-- Publication keeps the exact incoming identity, including when two
+descriptions name the same physical place. -/
+def SummaryFrom (σ : StateSetting) (st input : State σ) (h : HeaderInfo) (v w : SValuation)
+    (a : ArrivalAt σ) : Prop :=
+  SummaryHolds σ st h w a ∧
+    ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.choiceNames st r ts,
+      w.own key = (h.withSummaries st input a v).own key
 
 /-- A transfer may add new inputs, without reassigning any of the
 values that were live before it. -/
@@ -1026,7 +1072,7 @@ Only the values from outside the loop are retained across iterations. -/
 def FromHeader {σ : StateSetting} (entering input : State σ) (h : HeaderInfo)
     (a : ArrivalAt σ) (prior : SValuation → Prop) (w : SValuation) : Prop :=
   ∃ v, prior v ∧ CoversUnder σ input a v ∧ KeepsInputs entering v w ∧
-    SummaryHolds σ entering h w a
+    SummaryFrom σ entering input h v w a
 
 /-- A returning call preserves the caller's inputs, including argument
 temporaries and the captured indices of waiting bindings. -/
@@ -1078,9 +1124,10 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
       ActsTaken σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
-        SummaryInputs σ (st.applyAll acts) h v a') →
+        SummaryInputs σ (st.applyAll acts) (st.applyAll acts) h v a') →
       (headerValues σ derives (st.applyAll acts) h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-      ReadsAvailable σ (headerValues σ derives (st.applyAll acts) h) a' h.stated →
+      ReadsAvailable σ (headerValues σ derives (st.applyAll acts) h) a' h.stated
+        (fun w => SummaryHolds σ (st.applyAll acts) h w a') →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState (st.applyAll acts) h) a'
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
@@ -1093,9 +1140,10 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
-      ReadsAvailable σ (headerValues σ derives (est.applyAll eacts) h) a' h.stated →
+      ReadsAvailable σ (headerValues σ derives (est.applyAll eacts) h) a' h.stated
+        (fun w => SummaryHolds σ (est.applyAll eacts) h w a') →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
-        SummaryInputs σ (est.applyAll eacts) h v a' ∧
+        SummaryInputs σ (est.applyAll eacts) (st.applyAll acts) h v a' ∧
         ∀ u, last u → CoversUnder σ (header σ derives (est.applyAll eacts) h) prev u →
           KeepsInputs (est.applyAll eacts) u v) →
       ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
