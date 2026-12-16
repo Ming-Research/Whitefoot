@@ -420,6 +420,21 @@ private def memberScope : NameScope :=
 #guard checksConsts memberScope [1, 0] [condRej "CONST-1" 4 (cat 10 20) ["n - 1", "-1", "u64"]]
 #guard checksConsts memberScope [0, 1] []
 
+-- FN-3 projects only m into Pick. The unavailable z cannot suppress
+-- the member's check, and a missing m cannot take z's value.
+private def checkMember (n : Nat) (expected : List Rejection) : Bool :=
+  let sc := memberScope
+  let ρ := [CArg.named "unavailable", .lit n]
+  let inst : Inst := {
+    fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0),
+    fns := [{ fn := .decl sc.m "supply", tys := [[.const n]] }] }
+  constQuestions sc ρ == expected &&
+    chapter6InstanceCheck fixtureParams l3Fixture (sc.p.typed fixtureParams l3Fixture) inst == expected
+
+#guard checkMember 0 [condRej "CONST-1" 4 (cat 10 20) ["n - 1", "-1", "u64"]]
+#guard checkMember 1 []
+#guard (constQuestions memberScope [.lit 0]).isEmpty
+
 -- take has no const parameter. The inner helper supplies the range of k.
 private def nestedScope (width : String) : NameScope :=
   let c : ConstW := { left := .name "n", op := some ("+", "", .num 1) }
@@ -575,9 +590,9 @@ private def missingConsts : List Staged :=
      (.semantic, condRej "CONST-1" 4 (cat 64 67) ["256", "256", "u8"])]
 
 -- The template's instantiating argument and the two requests remain distinct.
-#guard
+private def checkReportSite (instanceSite : Option Site) (expected : Site) : Bool :=
   let b := { bufferScope.d with argumentSites := [((0, 2),
-    { argument := cat 17 22, instanceSite := some (cat 16 23) })] }
+    { argument := cat 17 22, instanceSite })] }
   let p := withMake b
   let typed := p.typed fixtureParams l3Fixture
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
@@ -585,11 +600,14 @@ private def missingConsts : List Staged :=
   let checks := entryChecks (fun _ _ _ _ _ => (#[[], visits], true)) fixtureParams l3Fixture p
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    (entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e).map
-      (fun (_, r) => (r.rule, r.site, r.payload.reverse.take 4)) ==
-      [("CONST-1", cat 16 23, [reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
-        reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text])]
+    (entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e).map Prod.snd ==
+      [condRej "CONST-1" 4 expected ["n - 1", "-1", "u64", bundleModule.text, "Buffer",
+        (DeclRef.decl bundleModule "make").text, reprStr (cat 40 50),
+        (DeclRef.decl bundleModule "main").text, reprStr (cat 80 90)]]
   | _, _ => false
+
+#guard checkReportSite (some (cat 16 23)) (cat 16 23)
+#guard checkReportSite none (cat 17 22)
 
 -- The formation premise and the module must see the same shape errors.
 -- Only the module checks the range of a well-positioned const.
