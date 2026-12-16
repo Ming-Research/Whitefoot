@@ -327,8 +327,8 @@ supply, so its row names piece 11 as a whole.
 | 11 #1059 | `Typing.lean` | Part 1: the repairs of [Typing's statements](#typings-statements-1059), `AssignStoresOnce`, `TypingFillsView`, `L3.valueType_iff`, and `typedViewSources_of_parts`, which gives `TypedViewSources` from the statements of parts 3 to 7 | None |
 | 11 #1267 | `TypingState.lean` | Part 2 proves `NoReferenceStored` (`noReferenceStored`) and `BinderTypeFunctional` (`binderTypeFunctional`) | None |
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
-| 11 #1269 | `ModuleVerdicts.lean` | Part 4: `ModuleVerdictSources`, `Formed`, `PassesFN6`, `Regular` and the selected entries from module acceptance | 2, 10 |
-| 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources` |
+| 11 #1269 | `ModuleVerdicts.lean` | Part 4 gives `ModuleReportSources` for the original records and `ModuleVerdictSources` for `Formed`, `PassesFN6`, `Regular` and the selected entries | 2, 10 |
+| 11 #1270 | `ScopeTypes.lean` | Part 5 covers [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
 | 11 #1272 | `Roots.lean` | Part 7: `SuccessfulRootsHold`, whose statement takes `ViewOf` as a hypothesis | 6, 16 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -1137,6 +1137,66 @@ reports and uses. The proof uses these facts to compare the inventories
 and the records produced by typing. The bound unit of a module program
 reads its module paths from graph rows and its file lists from the host,
 so filling the typed records leaves that unit unchanged.
+
+### Value types in their declaration scopes (#1270)
+
+Three temporary fixtures exercised the inputs to `ScopeTypes` before
+the repairs. Each checked the type itself where a verdict could hide
+a wrong type.
+
+- At `e015d9806` ([proof 49670989641](https://github.com/Ming-Research/Whitefoot/actions/runs/49670989641)),
+  destructuring a `Pair<u8>` in `main` bound the field at free parameter
+  zero. GRAM-4 writes no argument list on a destructuring. Under OWN-13
+  and TYPE-5 the struct must match the operand and its fields use that
+  operand's type and const arguments. `destrTy` now obtains both from
+  `placeTy` and projects with `fieldOf`. TYPE-7 still requires an explicit
+  referent step and refuses a whole run as a value. The same probe let
+  an operation return parameter five to a caller with no parameters.
+- At `a9af186de` ([proof 49673822574](https://github.com/Ming-Research/Whitefoot/actions/runs/49673822574)),
+  an alias for a constant gave the reader's `Parcel<T>` with zero
+  arguments in place of the declaring module's `Parcel`. MOD-4 brings in
+  the constant name. `placeTy` and `ctermTy` now read the CONST-2 type
+  in the constant's own record. A prelude result of `Option` without
+  its argument also reached the value list.
+- At `18e32f35c` ([proof 49676530646](https://github.com/Ming-Research/Whitefoot/actions/runs/49676530646)),
+  an uncalled function could read `n` in `f<const n: Option>` without
+  an FN-2 report. An ordinary parameter of that type got condition 1.
+  For #1050 and the argument proofs, `isTypeRoot` now includes the
+  const formals and literal suffixes after the application roots.
+  `applicationFaults`, `NominalAt` and `ArgumentNamesResolved` use the
+  same test. Every `argumentSites` index keeps its meaning. Application
+  heads with their own constructor or binding judgment keep that judgment.
+  This probe also found that a caller declaring `T` changed the result of
+  `box_new<u8>` from `Box<u8>` to `unit` and caused TYPE-5 condition 4.
+  The prelude signature now has its own scope under FN-1 and TYPE-6.
+  Actual arguments keep the caller's scope.
+
+The two bundle probes at `a9af186de` cover both directions of the
+selection change. Filling calls from statements dropped a pre-filled
+call to `std::snapshot`, hiding the TYPE-9 refusal of a `Paged<u64>`
+field. A call written only as a statement added that module, leaving
+the original inventory without its result type `Token`. Part 4 (#1269)
+supplies the original module reports. Part 5 reads each `judgeType9`
+answer there and uses `PlacementDecides` to obtain `PlacementHolds`.
+Selection of written call targets alone cannot transfer those reports.
+
+The permanent guards in `Fixtures/Chapter6Testing.lean` failed at
+13 assertions on `550367cf7` ([proof 49680479702](https://github.com/Ming-Research/Whitefoot/actions/runs/49680479702))
+and passed unchanged on `25e76f7ee` ([proof 49680482173](https://github.com/Ming-Research/Whitefoot/actions/runs/49680482173)).
+They check the substituted field and the actual `u8` in the rejection
+at a `u16` parameter, the capacity of an array field, operand identity,
+reference and run diagnostics, both const formal cases, the imported
+identity with and without a name collision, and both callers of `box_new`.
+
+`RowsInDomain` states what chapter 6 needs from the supplied interfaces.
+An operation preserves the domain of its inputs. Each prelude parameter
+and result, including a referent, must elaborate successfully in the
+signature scope and have the right arities and parameter indices there.
+An unknown result name in the third probe recovered as `unit` or a
+reference to `unit`. That recovery satisfies the type condition alone.
+Conversely, the bare `Option` result elaborates but fails the arity check.
+`Fixtures/TypeInterface.lean` separates these failures and gives
+`fixture_rows` for the supplied signatures and operations.
 
 ### Instance finiteness (#1061)
 

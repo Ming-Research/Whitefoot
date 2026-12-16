@@ -186,6 +186,7 @@ BinderTypeFunctional L3 proved binderTypeFunctional
 TypedViewsEntryFree L3 proved typedViewsEntryFree
 
 # #1269, piece 11's part 4: what the module verdicts give
+ModuleReportSources L3 open
 ModuleVerdictSources L3 open
 
 # #1270, piece 11's part 5: ScopeTypes

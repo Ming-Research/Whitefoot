@@ -1952,7 +1952,8 @@ private theorem fromCall (reads : Readings sc inv) (groups : Introductions sc in
     (source : ∀ m f d, resolved sc inv (some i) c = some (.source m f d) →
       Readings (NameScope.of sc.pr sc.l3 sc.p m f d) inv)
     (member : ∀ r iface name, resolved sc inv (some i) c = some (.member r iface name) →
-      ∀ g dst, groupScope sc g = some (r, dst) → ∀ src, scopeOf sc r iface = some src → dst = src) :
+      ∀ j g, memberApp sc r c = .ok (j, g) →
+      ∀ dst, groupScope sc g = some (r, dst) → ∀ src, scopeOf sc r iface = some src → dst = src) :
     CallSource sc inv (some i) c := by
   apply reads.call hc
   cases e : resolved sc inv (some i) c with
@@ -1968,7 +1969,7 @@ private theorem fromCall (reads : Readings sc inv) (groups : Introductions sc in
       have inside := memberIntro app
       obtain ⟨hg, kind⟩ := fromIntro inside
       obtain ⟨dst, scope⟩ := memberGroup inside
-      obtain rfl := member r iface name e g dst scope src get
+      obtain rfl := member r iface name e j g app dst scope src get
       have same : dst.d = iface := by
         obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp get
         rfl
@@ -2022,6 +2023,108 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
         List.mem_map.mpr ⟨c, (call_iff stmt c).mpr he, rfl⟩⟩)
   · intro i stmt mem q bare bs rest src moved eq
     exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
+
+/-! ## Reading the original module reports -/
+
+/-- The file matters here. The same module can contain both the published
+signature and its definition, with different aliases. -/
+def RecordAt (sc dst : NameScope) : Prop :=
+  ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
+    dst = NameScope.of sc.pr sc.l3 sc.p m f d
+
+/-- Record identities used by this declaration. For calls covered by
+FN-6, the written application suffices to select the destination module.
+Only bindings and named constants have no generic list by GRAM-2. -/
+structure Records (sc : NameScope) : Prop where
+  groups : ∀ g ∈ sc.d.header.generics, g.kind = "interface" →
+    ∀ r dst, groupScope sc g = some (r, dst) → RecordAt sc dst ∧
+      ∀ h ∈ dst.d.header.generics,
+        h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface"
+  constants : ∀ s dst, (s, dst) ∈ constantSources sc →
+    RecordAt sc dst ∧ dst.d.header.generics = []
+  bindings : ∀ a ∈ sc.d.constSlots sc, a.source.d.bindsTo.isSome = true →
+    RecordAt sc a.source ∧ a.source.d.header.generics = []
+  calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → ∀ m f d,
+    ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {}).1 =
+      some (.source m f d) →
+    (f, d) ∈ moduleDecls sc.p m ∧
+      (m ∈ sc.p.unitModules ∨ ∃ r xs, ScopeOf sc.pr sc.l3 sc.p r sc ∧ Expands sc (some i) c.site c.targs xs)
+  members : ∀ i c, (i, c) ∈ sc.d.writtenCalls → ∀ r iface name,
+    ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {}).1 =
+      some (.member r iface name) →
+    ∀ j g, memberApp sc r c = .ok (j, g) →
+    ∀ dst, groupScope sc g = some (r, dst) → ∀ src, scopeOf sc r iface = some src → dst = src
+
+private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
+    (records : Records sc) {i m f d} (hc : (i, c) ∈ sc.d.writtenCalls)
+    (get : resolved sc (Inventory.ofProgram sc.pr sc.l3 sc.p) (some i) c = some (.source m f d)) :
+    RecordAt sc (NameScope.of sc.pr sc.l3 sc.p m f d) := by
+  obtain ⟨mem, selected⟩ := records.calls i c hc m f d get
+  refine ⟨m, ?_, f, d, mem, rfl⟩
+  rcases selected with ok | ⟨r, xs, src, args⟩
+  · exact ok
+  have call : Call sc c.site (.function (.decl m d.name) xs) := by
+    refine ⟨i, c, hc, rfl, ?_⟩
+    have eq : (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+        (some i) c).run {})).1 = some (.source m f d) := get
+    simp only [TargetOf, eq]
+    exact ⟨xs, args, rfl⟩
+  exact targets r sc src _ m d.name xs (.inl ⟨_, .inl call⟩) (.self _)
+
+/-- All three conclusions concern the original declaration. The only
+TYPE-9 input from part 4 is the absence of a rejection. -/
+theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (decides : PlacementDecides) (consts : ConstArgumentSources)
+    (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
+    (rows : RowsInDomain pr l3) (targets : CallTargetsSelected pr l3 p)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
+    (records : Records (NameScope.of pr l3 p m f d)) :
+    ScopeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
+  let sc := NameScope.of pr l3 p m f d
+  let inv := Inventory.ofProgram pr l3 p
+  obtain ⟨decls, pass⟩ := (verdicts pr l3 sel p u passed).1
+  have original := reports pr l3 sel p u passed
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have known (dst : NameScope) (src : RecordAt sc dst) :
+      Readings dst inv ∧ CheckedScope dst inv ∧ ConstLookups dst [] := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    have checked := ((scopes n hn).2.2 file decl mem).2
+    have names := (consts pr l3 p n hn file decl mem).1
+    rw [(original n hn).2.staged] at names
+    exact ⟨readings ea unique lr checked pass, checked, names⟩
+  have reads := (known sc current).1
+  have groups : Introductions sc inv := by
+    intro g hg kind r dst get
+    obtain ⟨src, legal⟩ := records.groups g hg kind r dst get
+    have other := (known dst src).1
+    obtain ⟨nt, nc⟩ := groupLengths reads hg get legal other
+    exact ⟨hg, kind, other, nt, nc⟩
+  have localInputs : Inputs sc inv := by
+    refine inputs reads groups ?_ ?_
+    · intro s dst mem
+      obtain ⟨src, empty⟩ := records.constants s dst mem
+      exact ⟨(known dst src).1, empty⟩
+    · intro i c hc
+      refine fromCall reads groups hc ?_ (records.members i c hc)
+      intro n file decl get
+      exact (known _ (callRecord targets records hc get)).1
+  have typed := values decls rows localInputs
+  have clear := ((original m hm).2.declarations f d hd).type9
+  have coverage := ((consts pr l3 p m hm f d hd).2.2.2 pass).1
+  refine ⟨typed, placements decides decls typed reads.field clear,
+    writtenConst (inv := inv) lr unique coverage ?_⟩
+  intro a mem src
+  rcases src with eq | binding
+  · rw [eq]
+    exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
+  · obtain ⟨selected, empty⟩ := records.bindings a mem binding
+    obtain ⟨_, checked, names⟩ := known _ selected
+    refine ⟨checked, names, ?_⟩
+    unfold ncOf
+    rw [empty]
+    exact Nat.zero_le _
 
 end Scope
 end Kernel.L3

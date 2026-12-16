@@ -88,6 +88,36 @@ def argumentFaults (sc : NameScope) : List Staged :=
 def bindingCycleFaults (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : Modules.ModId) : List Staged :=
   bindingCycles ((moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d))
 
+/-- Reports at a declaration before entry checks. In particular TYPE-9's
+search found no rejection at any occurrence. The separate placement
+theorem interprets that result. -/
+structure DeclarationReports (sc : NameScope) : Prop where
+  arguments : argumentFaults sc = []
+  typing : (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1 = []
+  slots : ∀ slot ∈ sc.d.constSlots sc, slot.faults = []
+  type9 : let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+          ∀ q s, (q, s) ∈ type9Questions sc (typeDecl sc inv).2 →
+            (judgeType9 inv [q]).toRejection s = none
+
+/-- The source module's checks, before typing extended its uses. -/
+structure ModuleReports (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) : Prop where
+  aliases : Modules.mod4 pr p m = []
+  access : Modules.mod5 p m = []
+  prefixes : Modules.mod10StdPrefix p m = []
+  paths : ∀ f ∈ p.recordsOf m, ∀ use ∈ (p.view f).uses, ∀ dom q,
+    use.kind = .path dom q →
+    Modules.mod5Path p m f dom q use.site = none ∧ (q.root = .std → m.pkg ≠ p.stdRoot)
+  inventory : type6Inventory pr l3 p m = []
+  staged : moduleStaged pr l3 p m = []
+  cycles : bindingCycleFaults pr l3 p m = []
+  declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
+    DeclarationReports (NameScope.of pr l3 p m f d)
+
+def OriginalReports (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (u : Modules.BoundUnit) : Prop :=
+  ∀ m ∈ p.unitModules, m ∈ u.modules ∧ ModuleReports pr l3 p m
+
 def BindingTarget (sc : NameScope) (q : Modules.Path) (dst : NameScope) : Prop :=
   ∃ r i, groupTarget sc none (sc.d.sitesAt 0 0 sc.d.site).argument q = some (.iface r i) ∧
     scopeOf sc r i = some dst
