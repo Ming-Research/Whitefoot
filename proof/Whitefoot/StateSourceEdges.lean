@@ -49,20 +49,13 @@ structure SymEdge (σ : StateSetting) where
   owns : List (String × String) := []
 
 -- spec STATE-3 c439e6559372cdb0
-/-- The roots that leave scope on an edge from one point to another [REF-2]:
-the bindings in scope at the first and not at the second, as the rows give
-each point's scope (`pointScopeBy`). -/
-def leavingRoots (f : SourceFn) (src dst : SourcePt) : List String :=
-  let there := pointScopeBy posInfo f dst.pos dst.phase
-  (pointScopeBy posInfo f src.pos src.phase).filter fun b => !there.contains b
-
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
 then each root that leaves scope on it leaving the state. -/
 def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Option Arrival) (acts : List (Act σ))
     (call : Option (SymCall σ)) (branch : Option Bool) (owns : List (String × String)) : List (SymEdge σ) :=
   q.toList.map fun ((pos, phase), passed) =>
     let dst : SourcePt := { fn := pt.fn, pos, phase }
-    let leaves : List (Act σ) := (leavingRoots f pt dst).map Act.leave
+    let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase).map Act.leave
     match call with
     | some c =>
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, branch, owns } : SymEdge σ)
@@ -89,6 +82,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
     let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
     let next := followingWith f.body pt.pos
+    let resume := next.map (stmtContinuation posInfo f pt.pos)
     let edge := mkEdge (σ := σ) f pt
     let again : Option Arrival := some ((pt.pos, 1), [])
     let returned : Option Arrival := some ((pt.pos, 4), [])
@@ -158,7 +152,8 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         let root := binderName x.text pt.pos
         let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
         match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
-        | some dc, _, _ => callEdge 0 next dc (bind (nm0 "result")) none (some root)
+        | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
+            (bind (nm0 "result")) none (some root)
         | none, some (_, as), _ =>
           -- A starting call evaluates its arguments; its join binds.
           match (as.mapM fun (n, a) => atomActs rd (nm s!"argument {n}") fuel a) with
@@ -168,7 +163,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           -- An object's creation or a further handle: a value of its own.
           match atomActs rd (nm "argument") fuel a, sp.exprTy f pt.pos e with
           | some (acts, _), some ty =>
-            edge 0 next (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none none [(nm "object", root)]
+            edge 0 resume (acts ++ [.own (nm "object") ty] ++ bind (nm "object")) none none [(nm "object", root)]
           | _, _ => []
         | none, none, some _ => []
         | none, none, none =>
@@ -176,6 +171,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | some (acts, v) => edge 0 next (acts ++ bind v) none none []
           | none => []
       | _, _, _ => []
+    | "let_stmt", 1 => edge 0 next [] none none []
     | "set_stmt", 0 =>
       match s.kids.find? (·.prod == "place"), expr? s with
       | some p, some e =>
@@ -207,7 +203,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
       match s.kids with
       | c :: _ =>
         match declaredCall? prm sp src (.node "expr" [c]) with
-        | some dc => callEdge 0 next dc [] none none
+        | some dc => callEdge 0 (if dc.enters then resume else next) dc [] none none
         | none =>
           if (spawnOf prm src (.node "expr" [c])).isSome then []
           else
@@ -215,6 +211,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
             | some (acts, _) => edge 0 next acts none none []
             | none => []
       | [] => []
+    | "expr_stmt", 1 => edge 0 next [] none none []
     | "return_stmt", 0 =>
       if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
       else
