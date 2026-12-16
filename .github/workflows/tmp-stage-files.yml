@@ -3,9 +3,11 @@
 # that reach its artifact `test-results`.
 name: tmp-stage-files
 
+# The engine pushes each commit it checks to a branch of this name, which is
+# what starts the run.
 on:
   push:
-    branches: [work-1292-26e0fade]
+    branches: ['wf-try/work-1292-26e0fade/**']
 
 permissions:
   actions: write
