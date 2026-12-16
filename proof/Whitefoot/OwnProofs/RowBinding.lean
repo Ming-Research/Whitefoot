@@ -15,6 +15,7 @@ namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {h : Holder Ty} (hm : h ∈ (a.bindRef name ls).holders) (hn : h.name = name) :
     h.targets = ls := by
@@ -44,17 +45,19 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       cases root <;> simpa [holderOf, RPlace.extend] using hd
     | cons first rest =>
       cases he : holderOf c ⟨root, first :: rest⟩ <;>
-        simpa [RPlace.extend, List.cons_append, Ne.symm nd] using
-          (show .deref ∉ (writtenSteps c ⟨root, first :: rest⟩).2 from base)
+        simp only [writtenSteps, he] at base <;>
+        simp [RPlace.extend, List.cons_append, Ne.symm nd, base]
   cases e with
   | formRef name q =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
     have ep : q = p := by simpa [Ev.formedPlace, eq] using hp
     subst p
     simp only [evStep, formRef] at clean hm
-    split at clean hm
-    · contradiction
-    · exact ⟨bind_targets hm eq, FirstEvent.formation ‹_›, by simpa [Ev.referentFormed] using formed⟩
+    cases check : formationRejection c a q with
+    | some _ => simp [check] at clean
+    | none =>
+      rw [check] at hm
+      exact ⟨bind_targets hm eq, FirstEvent.formation check, by simpa [Ev.referentFormed] using formed⟩
   | formRange name base lo hi =>
     have eq : h.name = name := by simpa [Ev.boundRefs] using hn
     cases ht : c.body.placeTy c.tc base with
@@ -63,19 +66,23 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       have ep : base.extend [.range t lo hi] = p := by simpa [Ev.formedPlace, eq, ht] using hp
       subst p
       simp only [evStep, formRange, ht, formRef] at clean hm
-      split at clean hm
-      · contradiction
-      · exact ⟨bind_targets hm eq, FirstEvent.formation ‹_›,
+      cases check : formationRejection c a (base.extend [.range t lo hi]) with
+      | some _ => simp [check] at clean
+      | none =>
+        rw [check] at hm
+        exact ⟨bind_targets hm eq, FirstEvent.formation check,
           extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | selectRef q tag bs =>
     have unique : (bs.map Prod.fst).Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1
     simp only [evStep] at clean hm
-    split at clean hm
-    · contradiction
-    · obtain ⟨i, pick, targets⟩ := RowEdit.select_source a q tag bs unique h hm hn
+    cases check : accessRejection c a q with
+    | some _ => simp [check] at clean
+    | none =>
+      rw [check] at hm
+      obtain ⟨i, pick, targets⟩ := RowEdit.select_source a q tag bs unique h hm hn
       have ep : q.extend [.payload tag i] = p := by simpa [Ev.formedPlace, pick] using hp
       subst p
-      have read := FirstEvent.access (c := c) (a := a) (p := q) ‹_›
+      have read := FirstEvent.access check
       refine ⟨?_, ⟨?_, ?_⟩, extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
       · rw [targets]
         rcases q with ⟨root, steps⟩
@@ -100,7 +107,7 @@ private def heldOf : Sel → Held
 private theorem record_held {held : Held} {ts : List Place} {sel : Sel}
     (targets : held.targets = some ts) (record : recordSel ts held.base = some sel) :
     held = heldOf sel := by
-  cases held <;> simp [Held.targets, Held.base] at targets
+  cases held <;> simp [Held.targets] at targets
   all_goals subst ts
   all_goals simp [recordSel, Held.base] at record
   all_goals subst sel
@@ -135,7 +142,7 @@ private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
     have split : RowEvent.accesses (x.prior ++ x.added) =
         RowEvent.accesses x.prior ++ RowEvent.accesses x.added := List.filterMap_append
     rw [split, x.advance.one_access]
-  simpa only [appended, List.length_append, List.length_singleton] using h
+  simpa only [RowContext.snapshot, appended, List.length_append, List.length_singleton] using h
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
@@ -156,6 +163,179 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     rw [index] at after
     rw [Nat.add_succ, after, Option.map_some, kept x (by omega) (by omega)]
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
+
+private theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
+    {access : SAccess Ty} (h : access ∈ resolveAccesses c a p) : access.kind = .read := by
+  have symbol (i : Sym) : ∀ x ∈ symRead (Ty := Ty) c.body i, (x : SAccess Ty).kind = .read := by
+    intro x hx
+    unfold symRead at hx
+    split at hx <;> simp_all
+  unfold resolveAccesses at h
+  rcases List.mem_append.mp h with head | rest
+  · cases hf : holderOf c p <;> cases hr : p.root <;> simp_all
+  · obtain ⟨i, _, hi⟩ := List.mem_flatMap.mp rest
+    dsimp only at hi
+    split at hi <;> simp_all [List.mem_append, wordRead] <;> try grind
+    all_goals split at hi <;> simp_all [wordRead] <;> grind
+
+private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none⟩
+
+private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
+    {prog : Program Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
+    {name : String} (member : name ∈ e.boundRefs) :
+    ∃ p, evAccesses c a k e = resolveAccesses c a p ++ e.boundRefs.map binderWrite ∧ e.boundRefs.Nodup := by
+  cases e with
+  | formRef name p => exact ⟨p, rfl, by simp [Ev.boundRefs]⟩
+  | formRange name base lo hi =>
+    cases ht : c.body.placeTy c.tc base with
+    | none => simp [evTyped, ht] at typed
+    | some t => exact ⟨base.extend [.range t lo hi], by simp [evAccesses, ht, Ev.boundRefs, binderWrite],
+        by simp [Ev.boundRefs]⟩
+  | selectRef p _ bs =>
+    exact ⟨p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
+      of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
+  | _ => simp [Ev.boundRefs] at member
+
+private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
+    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
+    (kind : a.kind = .read) : u = s := by
+  cases step <;> try rfl
+  all_goals simp_all
+
+private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} {name : String}
+    (hi : xs[i]? = some name) (hj : xs[j]? = some name) : i = j := by
+  induction xs generalizing i j with
+  | nil => simp at hi
+  | cons x xs ih =>
+    obtain ⟨absent, rest⟩ := List.nodup_cons.mp unique
+    cases i <;> cases j
+    · rfl
+    · simp at hi
+      exact (absent (hi.symm ▸ List.mem_of_getElem? hj)).elim
+    · simp at hj
+      exact (absent (hj.symm ▸ List.mem_of_getElem? hi)).elim
+    · exact congrArg Nat.succ (ih rest hi hj)
+
+section Event
+
+variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+
+private theorem same_access_stores (x y : RowAccess d)
+    (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
+    x.before = y.before ∧ x.after = y.after := by
+  have before := x.path.storeBefore
+  rw [index] at before
+  have after := snapshot_after x
+  rw [index] at after
+  exact ⟨Option.some.inj (before.symm.trans y.path.storeBefore),
+    Option.some.inj (after.symm.trans (snapshot_after y))⟩
+
+/-- An event's operand reads and whole-reference writes determine the
+root lookups at the next boundary, independently of the choice of holder. -/
+private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
+    {prior later : List RowEvent} {name : String}
+    (events : d.node.evs = pre ++ e :: post) (member : name ∈ e.boundRefs)
+    (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
+    (records : d.sourceRecords) :
+    (∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = s.root? r) ∧
+    (∀ n ∈ e.boundRefs, ∃ sel reads,
+      captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e n = some (s, sel, reads) ∧
+      u.root? (.binding d.f.act n) = some (heldOf sel)) := by
+  let a := d.captures pre
+  let stop := (d.captures (pre ++ [e])).accesses
+  let start := a.accesses
+  have he : e ∈ d.node.evs := by simp [events]
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  obtain ⟨p, batch, unique⟩ := binder_accesses (c := d.context) (a := a.input) (k := a.index) typed member
+  let reads := resolveAccesses d.context a.input p
+  have endIndex : stop = start + reads.length + e.boundRefs.length := by
+    have h : d.captures (pre ++ [e]) = captureEvent d.context (d.R.val d.m d.f) d.f.act d.snapshot a e := by
+      simp [RowContext.captures, capturesThrough, a, List.foldl_append]
+    simp only [stop, h, captureEvent, batch, List.length_append, List.length_map, start, reads]
+    omega
+  have startStore : d.snapshot start = some s := (d.position_of_boundary pre s prior before).2.2.2.1
+  have stopStore : d.snapshot stop = some u :=
+    (d.position_of_boundary (pre ++ [e]) u later after).2.2.2.1
+  have limit : stop ≤ (RowEvent.accesses d.events).length := by
+    have hx := (d.capturePositions (pre ++ [e])).2.1
+    have splitEvents : d.node.evs = (pre ++ [e]) ++ post := by simpa [List.append_assoc] using events
+    rw [d.access_count, splitEvents, (d.capturePositions (pre ++ [e])).2.2.2 post,
+      List.length_append, ← hx]
+    exact Nat.le_add_right _ _
+  have emit {i : Nat} {n : String} (hn : e.boundRefs[i]? = some n) :
+      ∃ (w : RowAccess d) sel pageReads,
+        (RowEvent.accesses w.prior).length = start + reads.length + i ∧
+        captureSelection d.context (d.R.val d.m d.f) d.f.act a (some s) e n = some (s, sel, pageReads) ∧
+        w.after = w.before.setRoot (.binding d.f.act n) (some (heldOf sel)) := by
+    obtain ⟨w, ts, base, _, index, record, captured, sel, pageReads, snap, capture, pick⟩ :=
+      records.1 pre e post events i n hn
+    have eq : captured = s := Option.some.inj (snap.symm.trans startStore)
+    subst captured
+    exact ⟨w, sel, pageReads, by dsimp only [start, stop, a, reads] at endIndex index ⊢; omega,
+      capture, recorded_write w.advance record pick⟩
+  have effect (x : RowAccess d) (lo : start ≤ (RowEvent.accesses x.prior).length)
+      (hi : (RowEvent.accesses x.prior).length < stop) :
+      x.after = x.before ∨ ∃ i n sel, e.boundRefs[i]? = some n ∧
+        (RowEvent.accesses x.prior).length = start + reads.length + i ∧
+        x.after = x.before.setRoot (.binding d.f.act n) (some (heldOf sel)) := by
+    let ix := (RowEvent.accesses x.prior).length
+    obtain ⟨otherPre, otherEvent, sa, atEvent⟩ := x.positions.1
+    have atGlobal := RowAccess.static_at atEvent
+    have pos : (nodeAccesses d.context d.input pre).length = start := (d.capturePositions pre).2.1.symm
+    have global : nodeAccesses d.context d.input d.node.evs =
+        (nodeAccesses d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)) ++
+        nodeAccessesFrom d.context (a.index + 1) (evStep d.context a.input e).1 post := by
+      rw [events, (d.capturePositions pre).2.2.2 _, nodeAccessesFrom, batch, List.append_assoc]
+    have inBatch : ix < (nodeAccesses d.context d.input pre ++ (reads ++ e.boundRefs.map binderWrite)).length := by
+      simp only [List.length_append, List.length_map, pos]
+      exact hi.trans_le (Nat.le_of_eq endIndex)
+    have atBatch : (reads ++ e.boundRefs.map binderWrite)[ix - start]? = some sa := by
+      rw [global, List.getElem?_append_left inBatch, List.getElem?_append_right (pos.symm ▸ lo), pos] at atGlobal
+      exact atGlobal
+    by_cases first : ix - start < reads.length
+    · rw [List.getElem?_append_left first] at atBatch
+      have kind := resolution_reads _ _ _ (List.mem_of_getElem? atBatch)
+      have matchKind := (x.positions.2 _ _ _ atEvent).2.1
+      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchKind
+      exact .inl (read_store x.advance (matchKind.1.1.1.trans kind))
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt first), List.getElem?_map] at atBatch
+      obtain ⟨n, nn, _⟩ := Option.map_eq_some_iff.mp atBatch
+      obtain ⟨w, sel, _, index, _, write⟩ := emit nn
+      have current : ix = start + reads.length + (ix - start - reads.length) := by omega
+      obtain ⟨beforeEq, afterEq⟩ := same_access_stores x w (current.trans index.symm)
+      exact .inr ⟨_, n, sel, nn, current, by rw [beforeEq, afterEq, write]⟩
+  constructor
+  · intro r unaffected
+    have result := root_interval d (root := r) (count := stop - start) startStore (by omega) (by
+      intro x lo hi
+      rcases effect x lo (by omega) with read | ⟨i, n, sel, hn, index, write⟩
+      · rw [read]
+      · rw [write, Store.root?_setRoot_other _ _ (unaffected n (List.mem_of_getElem? hn))])
+    rwa [show start + (stop - start) = stop by omega, stopStore, Option.map_some, Option.some.injEq] at result
+  · intro n hn
+    obtain ⟨i, atName⟩ := List.mem_iff_getElem?.mp hn
+    obtain ⟨w, sel, pageReads, index, capture, write⟩ := emit atName
+    have next := snapshot_after w
+    rw [index] at next
+    let cut := start + reads.length + i + 1
+    have bound : cut ≤ stop := by have := (List.getElem?_eq_some_iff.mp atName).1; omega
+    have result := root_interval d (root := .binding d.f.act n) (count := stop - cut) next (by omega) (by
+      intro x lo hi
+      rcases effect x (by omega) (by omega) with read | ⟨j, y, other, hy, index', write'⟩
+      · rw [read]
+      · rw [write', Store.root?_setRoot_other]
+        intro eq
+        have same : n = y := by simpa using eq
+        subst y
+        have := unique_index unique atName hy
+        omega)
+    have output : u.root? (.binding d.f.act n) = some (heldOf sel) := by
+      rw [show cut + (stop - cut) = stop by omega, stopStore, Option.map_some, Option.some.injEq,
+        write, Store.root?_setRoot_self] at result
+      exact result
+    exact ⟨sel, pageReads, capture, output⟩
+
+end Event
 
 section TypedWalk
 
@@ -181,10 +361,13 @@ private theorem route_eq (q : Place) (t : Ty) (ps : Path)
       · cases rest with
         | nil => rfl
         | cons j tail =>
-          split <;> try rfl
-          exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+          by_cases hi : (i == Layout.slots) = true
+          · simp only [hi, if_true]
+            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+          · simp [hi]
 termination_by ps.length
 
+omit [DecidableEq Ty] in
 private theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {q : Place} (typed : (rt q.root).isSome = true) : u.get? q = s.get? q := by
   simp only [Store.get?, same q.root typed]
@@ -196,7 +379,7 @@ private theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s
   | none => rfl
   | some t =>
     simp only [Option.bind_some]
-    exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simpa [hp, h]))
+    exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
 
 private theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (q : Place) : RowEdit.storageAt tc u rt q = RowEdit.storageAt tc s rt q := by
