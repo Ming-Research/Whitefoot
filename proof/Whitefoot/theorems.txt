@@ -190,9 +190,9 @@ ActualEntryChecks L3 open
 AssignStoresOnce L3 proved assignStoresOnce
 TypingFillsView L3 proved typingFillsView
 
-# #1267, piece 11's part 2
-NoReferenceStored L3 open
-BinderTypeFunctional L3 open
+# #1267 TypeProof/TypingState.lean, piece 11's part 2
+NoReferenceStored L3 proved noReferenceStored
+BinderTypeFunctional L3 proved binderTypeFunctional
 
 # #1268, piece 11's part 3: entry independence
 TypedViewsEntryFree L3 open
