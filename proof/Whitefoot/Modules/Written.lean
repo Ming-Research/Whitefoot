@@ -208,16 +208,29 @@ private def Use.pathSite? (u : Use) : Option (Path × Site) :=
 private def CallW.writesPath (c : CallW) (q : Path) : Bool :=
   c.callee == q || c.targs.any fun ts => ts.any fun t => t.path? == some q
 
+/-- A view can give the path's span on the construct or as a separate
+use within it. Keep every explicit use. Only use the enclosing site when
+it represents the path itself and no separate use supplies its span. -/
+private def pathAt (uses : List (Path × Site)) (q : Path) (parent : Site) (span : Option Site) :
+    Option (Path × Site) :=
+  match span with
+  | some s => some (q, s)
+  | none =>
+    if uses.any (fun (p, s) => p == q && s.file == parent.file &&
+        decide (parent.start ≤ s.start ∧ s.stop ≤ parent.stop)) then none
+    else some (q, parent)
+
 /-- MOD-10 uses the same two token indices as typing. A binding entry or
-a call with arguments has a head at offset zero of its application root.
-Only a call without arguments lacks such a root. Nested function arguments
-use their own raw token spans, which a typed template does not retain. -/
-def DeclView.pathSites (d : DeclView) : List (Path × Site) :=
+a call with type arguments has a head at offset zero of its application
+root. Other callees and group introductions carry their own path spans.
+Nested function arguments use the raw spans absent from typed templates. -/
+def DeclView.pathSites (d : DeclView) (uses : List (Path × Site) := []) : List (Path × Site) :=
   let calls := d.writtenCalls
+  let clients := d.clientNames.filterMap (fun u => u.1.pathSite?)
   let templates := d.calls.flatMap fun c =>
     c.callee.paths.filterMap fun q =>
       if calls.any (fun w => w.2.site == c.site && w.2.writesPath q) then none
-      else some (q, c.site)
+      else pathAt uses q c.site none
   let applications := (indexed d.constRoots).flatMap fun (root, _, ts, parent) =>
     (indexed ts).filterMap fun (j, t) =>
       match j, t with
@@ -225,16 +238,18 @@ def DeclView.pathSites (d : DeclView) : List (Path × Site) :=
       | _, _ => none
   templates ++
     (calls.filterMap fun (_, c) =>
-      if c.bare.isEmpty && c.targs.isEmpty then some (c.callee, c.site) else none) ++
-    d.header.generics.filterMap (fun g => g.group.map (·, d.site)) ++
-    d.clientNames.filterMap (fun u => u.1.pathSite?) ++ applications ++
+      if c.bare.isEmpty && c.targs.isEmpty then pathAt uses c.callee c.site c.calleeSite else none) ++
+    d.header.generics.filterMap (fun g =>
+      g.group.bind fun q => pathAt (clients ++ uses) q d.site g.groupSite) ++
+    clients ++ applications ++
     (L3.rawTokens d).map (fun (_, s, q, _, _) => (q, s))
 
 /-- Keep each occurrence with its own source coordinate in either role. -/
 def RecordView.pathSites (r : RecordView) : List (Path × Site) :=
-  r.uses.filterMap Use.pathSite? ++ r.items.flatMap fun
-    | .aliasItem a => [(a.path, a.site)]
-    | .decl d => d.pathSites
+  let uses := r.uses.filterMap Use.pathSite?
+  uses ++ r.items.flatMap fun
+    | .aliasItem a => (pathAt uses a.path a.site a.pathSite).toList
+    | .decl d => d.pathSites uses
     | .heap _ => []
 
 end Kernel.Modules
