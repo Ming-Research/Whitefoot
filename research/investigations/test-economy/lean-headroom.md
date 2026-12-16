@@ -846,3 +846,62 @@ grammar's table. Retain the 2,048 MiB requirement inside the existing
 limit for both builds. A module's isolated peak saving cannot be
 subtracted from the peak of parallel jobs. The combined replay must
 show that both Select and FirstCaseWalk actually built in each run.
+
+### Combined replay with the grammar choice change (2026-12-16)
+
+Both jobs in run 49810461195 checked `13280755eed3b94351d9a30b92cf2997086b6a6f`,
+`proof/` tree `54431e5ed7196bc0c438a328c92194a1806af342`, with Lean 4.35.0
+(`eb6cafb7290e8bd5f2937522d8d804f58f02bafc`) and four Xeon 6975P-C
+processors. The production definitions and proof terms match the tested
+transformation in run 49808897695. The combined jobs used a no-swap cap of
+14,316,793,856 bytes. [Workflow run](https://github.com/Ming-Research/Whitefoot/actions/runs/49810461195)
+
+The paired job restored main's key ending in
+`53d9f310815b87239b1abd08d579424fe257369a61f791abc71ac79a8fd402bb`
+and compiled the common imports. It used `094788df3` for the original
+walk and runner. Each runner was built before its timed case invocation.
+[Paired stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49810461195/artifacts/17007482342)
+
+| Paired command | Exit | Wall (s) | User (s) | System (s) | Peak (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original walk | 0 | 57.24 | 54.64 | 2.59 | 11,264,364,544 |
+| Grouped walk | 0 | 61.05 | 59.53 | 1.57 | 3,832,971,264 |
+| Original cases | 0 | 39.82 | 39.62 | 0.22 | 189,272,064 |
+| Prepared cases | 0 | 22.99 | 22.87 | 0.20 | 187,326,464 |
+
+The grouped proof used 66.0% less peak memory and took 6.7% more time.
+The prepared runner took 42.3% less time and used 1.86 MiB less peak
+memory. All 91 case records matched, including the 10,000,000-step case.
+Both concurrent schedules reported zero monitor problems. The failed
+prefix, missing group, caller collision, wrong row and missing report
+record controls produced their expected results. The lookup theorem
+used only Lean's standard three axioms.
+
+The cold job started without a Lake cache. Coverage built two Lean
+modules. The cold build built 565 Lean modules, 479 C objects, 431
+dynamic libraries, four executables and one shared library. The wide job
+used those products and the same `headroomViewChange` theorem addition in
+`Whitefoot.Modules.View`. It built 483 Lean modules, as predicted, and no
+native targets. Both builds compiled `FirstCaseWalk` (101 and 104 s),
+`Select` (28 s each) and `Recognize` (3.0 and 3.4 s).
+
+| Start | Stage | Exit | Wall / budget (s) | User (s) | System (s) | Peak (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | `proof-coverage` | 0 | 3.09 / 10 | 3.21 | 0.36 | 229,531,648 |
+| Cold | `proof-build` | 0 | 689.32 / 290 | 2,439.45 | 130.75 | 10,483,965,952 |
+| Cold | `proof-theorems` | 0 | 2.10 / 10 | 1.86 | 0.31 | 270,381,056 |
+| Cold | `proof-conformance` | 0 | 3.52 / 10 | 3.32 | 0.11 | 137,064,448 |
+| Cold | `proof-runs` | 0 | 23.19 / 45 | 23.09 | 0.18 | 188,911,616 |
+| Cold | `proof-syntax` | 0 | 3.32 / 10 | 3.18 | 0.19 | 174,559,232 |
+| Wide | `proof-coverage` | 0 | 0.94 / 10 | 0.72 | 0.11 | 125,173,760 |
+| Wide | `proof-build-cached-wide` | 0 | 562.04 / 290 | 1,951.32 | 99.73 | 9,459,757,056 |
+| Wide | `proof-theorems` | 0 | 2.10 / 10 | 1.91 | 0.29 | 281,907,200 |
+| Wide | `proof-conformance` | 0 | 3.49 / 10 | 3.28 | 0.12 | 133,648,384 |
+| Wide | `proof-runs` | 0 | 23.04 / 45 | 22.90 | 0.20 | 188,911,616 |
+| Wide | `proof-syntax` | 0 | 3.30 / 10 | 3.14 | 0.21 | 174,555,136 |
+
+Every stage recorded zero `max`, `oom` and `oom_kill` events. The cold
+build had 3,655.27 MiB spare and the wide build 4,632.03 MiB. Both exceeded
+their 290 s build budget. The same job also passed the formal proof
+workflow's restored-artifact cleanup regression.
+[Build stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49810461195/artifacts/17009065847)
