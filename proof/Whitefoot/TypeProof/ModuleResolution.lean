@@ -7,11 +7,11 @@ A qualified miss belongs to the module checks. Recover those checks at
 the written paths before interpreting the declaration's own reports. -/
 
 namespace Kernel.L3.Resolution
-open Modules (Program Params ModId FileId DeclView DeclRef Site Path Domain CallW TyW WTok CVTok)
+open Modules (Params ModId FileId DeclView DeclRef Site Domain CallW TyW WTok CVTok)
 open SourceRecord
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m n : ModId} {f : FileId}
-  {d : DeclView} {q : Path} {s : Site} {pt : Point} {sc : NameScope}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : FileId}
+  {d : DeclView} {q : Modules.Path} {s : Site} {pt : Point} {sc : NameScope}
 
 /-! ## Qualified paths -/
 
@@ -53,7 +53,7 @@ private theorem accessible {dom : Domain} {site : Site}
   simp only [may, found, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.map_some]
   exact ⟨h, _, rfl⟩
 
-private def Proper (q : Path) : Prop := q.single? = none → q.root ≠ .here
+private def Proper (q : Modules.Path) : Prop := q.single? = none → q.root ≠ .here
 
 private theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
@@ -130,7 +130,7 @@ private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps r
 private theorem generic_ok (h : genericHeader d = true) {g : Modules.Generic}
     (hg : g ∈ d.header.generics) : genericParam g = true := by
   unfold genericHeader at h
-  split at h <;> first | exact List.all_eq_true.mp h g hg | simp [List.isEmpty_iff.mp h] at hg
+  cases e : d.kind <;> rw [e] at h <;> first | exact List.all_eq_true.mp h g hg | rw [List.isEmpty_iff.mp h] at hg; contradiction
 
 private theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
@@ -291,7 +291,7 @@ private theorem raw_origin {k : Nat} {rest : TyW}
 
 /-- Separate streams in rawItems reappear concatenated in an application.
 The synthetic head of a call or destructuring has no argument role. -/
-private def Written (d : DeclView) (q : Path) (k : Nat) : Prop :=
+private def Written (d : DeclView) (q : Modules.Path) (k : Nat) : Prop :=
   ∃ pt w site, (pt,w,site) ∈ rawItems d ∧ WTok.name q k ∈ w
 
 private theorem from_args {xs : List TyW} {k : Nat}
