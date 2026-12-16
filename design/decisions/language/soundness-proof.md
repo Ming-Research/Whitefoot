@@ -81,10 +81,10 @@ L3 has one shared interface, 21 pieces in `proof/Whitefoot/TypeProof/` joined on
 - replaced: piece 11, typing's five statements, as one item was on main; the architect changed it for the owner, because its corrections would reach main only with all its proofs while pieces 13 to 15 and the composition read them, and its successful roots need pieces 6 and 16.
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
-- rejected: an agent proposed proving the module verdicts in one item; the architect rejected it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
+- replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's module verdicts give source typing premises for records with no prefilled typing results, with qualified uses in their own records and with complete written token streams.
+L3's `ModulesPass` requires the raw module verdict and evidence that source records have no prefilled typing results, list each qualified use in its own file and contain complete token streams.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 
 ### decision lean-type-checks-erase-typing-results
