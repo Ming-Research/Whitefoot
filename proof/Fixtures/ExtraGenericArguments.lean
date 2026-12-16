@@ -106,15 +106,20 @@ private def agrees (expected : Expected) (verdict : Verdict) (reports : List Ker
       r.payload.head? == some s!"condition {condition}" && fields.all r.payload.contains
   | _, _ => false
 
-#eval do
-  let results := examples.map fun (label, p, expected) =>
+private def observe : String × Program × Expected → Bool × String
+  | (label, p, expected) =>
     let verdict := runProbe p
     let reports := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
-    let stage := match verdict with
-      | .reject r => (reports.find? (fun (report : Kernel.Staged) => report.2 == r)).map Prod.fst
+    let stage : Option Stage := match verdict with
+      | .reject r => (reports.find? (fun report => report.2 == r)).map Prod.fst
       | _ => none
     (agrees expected verdict reports, s!"{label}: {repr stage}, {repr verdict}")
+
+private def verify : IO Unit := do
+  let results := examples.map observe
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
+
+#eval verify
 
 end Kernel.Modules.Fixtures.ExtraGenericArguments
