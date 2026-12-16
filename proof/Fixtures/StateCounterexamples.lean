@@ -53,7 +53,7 @@ no content for `StateLaws.parts` to type. -/
 def wordParts (ps : Parts) : Bool :=
   ps.toList.all fun p => p.all fun w => tTyped w u64
 
-/-- Check every present part of a flat array at its element type.
+/-- Check every present slot or projected element at its element type.
 The backing store used by the range probes has three descriptor words
 and a separate vector of slots. -/
 def cxTyped (value : Owned) (ty : T) : Bool :=
@@ -62,14 +62,15 @@ def cxTyped (value : Owned) (ty : T) : Bool :=
   | .agg _ t _, .bool => decide (t ≤ 1)
   | .agg _ t ps, .insn => decide (t ≤ 2) && wordParts ps
   | .agg _ _ ps, .pair => wordParts ps
-  | .agg _ _ ps, .arr ty => ps.toList.all fun p => p.all fun w => cxTyped w ty
+  | w, .arr ty => w.arraySlots.any fun ps => ps.toList.all fun p => p.all fun x => cxTyped x ty
+  | .agg false 0 ps, .projection ty => ps.toList.all fun p => p.all fun w => cxTyped w ty
   | .agg _ _ (.full l (.full c (.full start (.full (.agg _ _ slots) .nil)))), .wordStorage =>
     tTyped l u64 && tTyped c u64 && tTyped start u64 && wordParts slots
   | _, _ => false
 termination_by structural ty
 
 /-- The layout exercised by range formation uses the machine's
-descriptor and slots. The relation probes also use flat arrays. -/
+descriptor and slots. A projection has no machine type cell. -/
 def arrayCells : TypeCells T where
   copy _ := false
   drop _ := false
@@ -87,11 +88,6 @@ def arrayCells : TypeCells T where
   releaseAction _ := false
   word := u64
 
-/-- Capturing a range projects the machine's slots into logical order. -/
-def projectionType : T → T
-  | .wordStorage => .arr u64
-  | ty => ty
-
 /-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
     (sup : List Rel → Term → Option Int := fun _ _ => none) : StateSetting :=
@@ -99,6 +95,7 @@ def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ =>
     truth := T.bool
     rangeCells := some arrayCells
     projectionTy := projectionType
+    measurePath := tMeasurePath
     typed := cxTyped
     range := tRange
     rowCmp := cmp
@@ -2296,8 +2293,8 @@ def sigU : EntrySig cxI :=
     contract := { params := ["rows", "i"], result := "result", requires := [], ensures := [] }, ctx := {} }
 
 /-- Two rows, of two elements and of one, and one row of three. -/
-def rowsA : Owned := .agg false 0 (Parts.ofList [some (arrV [1, 2]), some (arrV [3])])
-def rowsB : Owned := .agg false 0 (Parts.ofList [some (arrV [1, 2, 3])])
+def rowsA : Owned := .fullArray [arrV [1, 2], arrV [3]]
+def rowsB : Owned := .fullArray [arrV [1, 2, 3]]
 
 def base : CxI := (stateAtEntry cxI sigU).applyAll [.read "vi" "i" []]
 def wroteA : CxI := base.applyAll [.lit "A" rowsA (T.arr (T.arr u64)), .write "rows" [] (.value "A") "rows1"]
@@ -3518,7 +3515,7 @@ namespace EqualExtents
 def xs := arrV [3, 7]
 def a : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
 def later := storeOf [("xs", .owned (arrV [3, 9]))]
-def captured (lo : Nat) : Held := .range (pl "xs") [⟨rootOf "xs", [lo]⟩]
+def captured (lo : Nat) : Held := .range (pl "xs") [⟨rootOf "xs", [Layout.slots, lo]⟩]
 def fieldFrame (lo : Nat) (s : Store) : RelFrame cx.toRelSetting :=
   { now := s, entry := a.entry, history := a.history,
     roots := [entryOf "r" (T.ref (T.arr u64)) (captured lo)] }
@@ -3546,12 +3543,13 @@ def actual := frameOf cx recorded memo a.entry a.store a.history
 
 -- The physical store supplies the slots in the order of the capture.
 -- An absent element and an absent offset are different observations.
-def p0 := (pl "xs").below [0]
-def p1 := (pl "xs").below [1]
-#guard (projectRange a.store [p0, p1]).same xs
-#guard !(projectRange a.store [p1, p0]).same xs
-#guard (projectRange later [p1]).same (arrV [9])
-#guard (projectRange later []).same (arrV [])
+def p0 := (pl "xs").below [Layout.slots, 0]
+def p1 := (pl "xs").below [Layout.slots, 1]
+def projected := projV [3, 7]
+#guard (projectRange a.store [p0, p1]).same projected
+#guard !(projectRange a.store [p1, p0]).same projected
+#guard (projectRange later [p1]).same (projV [9])
+#guard (projectRange later []).same (projV [])
 #guard ((projectSlots (storeOf []) [p1]).get? 0).isSome
 #guard ((projectSlots later [p1]).get? 1).isNone
 
@@ -3567,10 +3565,11 @@ def published : Cx := seven.addFact "seven" [] (.rel (.cmp .eq (n "old") (lit 7)
 -- Check REF-4 on a machine array whose slots live below the descriptor.
 -- In particular the place of offset zero is not the length word.
 def storage (second : Int) : Owned :=
-  .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (arrV [3, second])])
-#guard cxTyped (storage 7) T.wordStorage && !cxTyped (storage 7) (T.arr u64)
-#guard cxTyped xs (T.arr u64) && !cxTyped xs T.wordStorage
-#guard asT (cx.projectionTy T.wordStorage) == T.arr u64
+  .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (projV [3, second])])
+#guard cxTyped (storage 7) T.wordStorage && !cxTyped (storage 7) (T.projection u64)
+#guard cxTyped projected (T.projection u64) && !cxTyped projected T.wordStorage
+#guard cxTyped xs (T.arr u64) && !cxTyped projected (T.arr u64)
+#guard asT (cx.projectionTy T.wordStorage) == T.projection u64
 def machine : ArrivalAt cx :=
   { arriveCx [("xs", .owned (storage 7))] with history := [rootOf "r"] }
 def slot (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
@@ -3708,10 +3707,10 @@ def parentHeld : Option Held := some (.range (pl "xs") [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs") [slot 1])
 #guard logical.relative none parentHeld (slot 1) == some [1]
 #guard (logical.relative none childHeld (slot 0)).isNone
-#guard (logical.contents none parentHeld childHeld (some xs)).any (·.same (arrV [7]))
-#guard (logical.replace none parentHeld childHeld (some xs) (some (arrV [9]))).any
-  (·.same (arrV [3, 9]))
-#guard (logical.replace none parentHeld childHeld (some xs) (some xs)).isNone
+#guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
+#guard (logical.replace none parentHeld childHeld (some projected) (some (projV [9]))).any
+  (·.same (projV [3, 9]))
+#guard (logical.replace none parentHeld childHeld (some projected) (some projected)).isNone
 
 def oldRead : Stated := .rel (.cmp .eq (atOffset 0) (lit 7))
 def beforeWrite : Cx :=
@@ -3976,7 +3975,8 @@ read/write control are overlappingRangeArgs in OwnershipCounterexamples. -/
 
 namespace OverlappingActuals
 
-def slot (i : Nat) := (pl "xs").below [i]
+def slot (i : Nat) := (pl "xs").below [Layout.slots, i]
+def versionOf (isRange : Bool) (xs : List Int) := if isRange then projV xs else arrV xs
 def capture (isRange : Bool) : Held :=
   if isRange then .range (pl "xs") [slot 0, slot 1] else .ref (pl "xs")
 def a (isRange : Bool) : ArrivalAt stSetting :=
@@ -3984,7 +3984,7 @@ def a (isRange : Bool) : ArrivalAt stSetting :=
     place := fun r => if r == "q^" then some (slot 1) else if r == "p^" then some (pl "xs") else some (pl r)
     history := [rootOf "p", rootOf "q"] }
 def v (isRange : Bool) := witness (a isRange)
-  [("entry p^", EqualExtents.xs), ("entry q^", u 7)] [("&p", capture isRange)]
+  [("entry p^", versionOf isRange [3, 7]), ("entry q^", u 7)] [("&p", capture isRange)]
 def fSig (r : Bool) : EntrySig stSetting :=
   { sig [("p", T.ref (T.arr u64), true), ("q", T.ref u64, true)]
       [.rel (.cmp .eq (deref "q") (lit 7))] with
@@ -4000,10 +4000,9 @@ def left (isRange : Bool) : ArrivalAt stSetting :=
 
 private theorem put_second (r : Bool) :
     (a r).store.put (slot 1) (some (o 9)) = some (left r).store := by
-  have hw : EqualExtents.xs.setAt [1] (some (u 9)) = some (arrV [3, 9]) := by
-    unfold EqualExtents.xs arrV
-    rw [Owned.setAt] <;> rfl
-  change (EqualExtents.xs.setAt [1] (some (u 9))).map
+  have hw : EqualExtents.xs.setAt [Layout.slots, 1] (some (u 9)) = some (arrV [3, 9]) := by
+    rfl
+  change (EqualExtents.xs.setAt [Layout.slots, 1] (some (u 9))).map
     (fun w => (a r).store.setRoot (rootOf "xs") (some (.owned w))) = _
   rw [hw] <;> rfl
 
@@ -4025,7 +4024,7 @@ private theorem put_second (r : Bool) :
     placeUnder stSetting st (v r) "q^" [] == some (slot 1) &&
     sameHeld (contentIn (evalAll stSetting (v r) st) "nine") (some (o 9)) && (put r).isSome &&
     t.rootVer "p^" == some "entry p^" && t.rootVer "q^" == some "written?0" &&
-    sameHeld (contentIn m "entry p^") (some (.owned EqualExtents.xs)) &&
+    sameHeld (contentIn m "entry p^") (some (.owned (versionOf r [3, 7]))) &&
     sameHeld (contentIn m "entry q^") (some (o 7)) && sameHeld (contentIn m "written?0") (some (o 9)) &&
     sameHeld (f.now.get? (pl "xs")) (some (.owned (arrV [3, 9]))) &&
     sameHeld (f.now.get? (pl "p")) (some (capture r)) &&
@@ -4050,7 +4049,7 @@ def describesAfter (r : Bool) : Bool :=
 -- An unchanged capture cannot cover a false snapshot. The activation
 -- records the selected slots even when no contract reads them.
 #guard [false, true].all fun r =>
-  let bad := { v r with base := fun x => if x == "entry p^" then some (arrV [3, 9]) else (v r).base x }
+  let bad := { v r with base := fun x => if x == "entry p^" then some (versionOf r [3, 9]) else (v r).base x }
   !covered (after r) (left r) bad &&
     !(modelsProblems (after r) (pointFrame stSetting (after r) bad (left r)) bad).isEmpty
 #guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs") [slot 1, slot 0]) }
@@ -4086,13 +4085,15 @@ def compared (r : Bool) (idx : Term) (entryOnly : Bool := false) : St :=
 def pairSlot := slot 1
 def lo := pairSlot.below [0]
 def hi := pairSlot.below [1]
-def pairs := storeOf [("xs", .owned (.agg false 0 (Parts.ofList [none, some (arrV [3, 7])])))]
+def pairs := storeOf [("xs", .owned (.arrayParts 2 (Parts.ofList [none, some (pairV 3 7 0)])))]
 #guard pairSlot.overlaps hi && !lo.overlaps hi && hi.overlaps hi
 #guard (pairs.put hi (some (o 9))).any fun s =>
   sameHeld (pairs.get? lo) (some (o 3)) && sameHeld (s.get? lo) (some (o 3)) &&
     sameHeld (s.get? hi) (some (o 9)) && !sameHeld (pairs.get? pairSlot) (s.get? pairSlot)
 
-def pairArray : Owned := .agg false 0 (Parts.ofList [some (pairV 1 2 0), some (pairV 3 7 0)])
+def pairArray : Owned := .fullArray [pairV 1 2 0, pairV 3 7 0]
+def pairVersion (r : Bool) : Owned :=
+  if r then .agg false 0 (Parts.ofList [some (pairV 1 2 0), some (pairV 3 7 0)]) else pairArray
 def fields (r : Bool) (field : Option String) : St :=
   let fs := sig [("p", T.ref (T.arr T.pair), true)]
   let selected := Term.index (deref "p") (lit 1)
@@ -4108,7 +4109,7 @@ def fieldsAt (r : Bool) : ArrivalAt stSetting :=
 #guard [false, true].all fun r =>
   let start := fieldsAt r
   let finish := { start with store := (start.store.put hi (some (o 9))).getD start.store }
-  let v0 := witness start [("entry p^", pairArray)] [("&p", capture r)]
+  let v0 := witness start [("entry p^", pairVersion r)] [("&p", capture r)]
   let lower := fields r (some "lo")
   let upper := fields r (some "hi")
   let whole := fields r none
@@ -4142,7 +4143,7 @@ def pairedObservation (r : Bool) (actual : Int) : Bool :=
   let st := after r
   let (t, m) := st.valuesFor ["p"] (before r).rootVer
   (m.deref "p").any fun name =>
-    let w := (v r).supply [(name, some (.owned (arrV [3, actual])))]
+    let w := (v r).supply [(name, some (.owned (versionOf r [3, actual])))]
     let f := frameOf stSetting t (evalAll stSetting w t) (left r).entry (left r).store (left r).history
     let current := Term.index (deref "p") (lit 1)
     let initial := Term.index (.deref (.entry (n "p"))) (lit 1)
@@ -4169,7 +4170,7 @@ def pairedObservation (r : Bool) (actual : Int) : Bool :=
   m.inputs.length == 1 && (m.entryDeref "p").isNone &&
     (m.batch stSetting { f with history := [] }).all (·.2.isNone) &&
     (m.deref "p").any (fun x => !st.has x && t.isVal x &&
-      sameHeld (w.own x) (some (.owned (arrV [3, 9]))) && (m'.deref "p").any (· != x)) &&
+      sameHeld (w.own x) (some (.owned (versionOf r [3, 9]))) && (m'.deref "p").any (· != x)) &&
     covered t (left r) w && (s.checkedValues stSetting m).any (decideStated setting g)
 
 -- Agreement with lo does not authorize a second use of this
@@ -4177,7 +4178,7 @@ def pairedObservation (r : Bool) (actual : Int) : Bool :=
 #guard [false, true].all fun r =>
   let start := fieldsAt r
   let finish := { start with store := (start.store.put hi (some (o 9))).getD start.store }
-  let w := witness start [("entry p^", pairArray)] [("&p", capture r)]
+  let w := witness start [("entry p^", pairVersion r)] [("&p", capture r)]
   let lower := fields r (some "lo")
   let select := Term.field (.index (deref "p") (lit 1))
   let s := Stated.rel (.unchanged (select "lo"))
@@ -4205,7 +4206,7 @@ def forwardOK (r : Bool) : Bool :=
   let supply (x : String) :=
     if x == "answer" then some (o 0)
     else if State.has (after r) x then old.own x
-    else some (.owned (arrV [3, 9]))
+    else some (.owned (versionOf r [3, 9]))
   let w := { old with own := supply }
   forwarded.argumentsFormed (after r) && t.sameFormals (after r) &&
     (t.facts.any (·.id == "forward postcondition 0")) &&
@@ -4241,7 +4242,7 @@ def indexed (r : Bool) : St :=
   let out := callContinuation stSetting st setAtInfo
   let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
   out.WellFormed && out.sameFormals st &&
-    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (arrV [3, 9])))
+    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
 -- Install the inputs from the actual return frame. The two legs
 -- use two distinct names even when the callee did not write.
@@ -4255,9 +4256,9 @@ def indexed (r : Bool) : St :=
   let w := (v r).supply (("answer", some (o 0)) :: batch)
   let t := callContinuation stSetting st forwarded
   batch.length == 2 && decide (batch.map Prod.fst).Nodup &&
-    batch.all (fun (x, h) => !st.has x && sameHeld h (some (.owned (arrV [3, 9])))) &&
+    batch.all (fun (x, h) => !st.has x && sameHeld h (some (.owned (versionOf r [3, 9])))) &&
     (m.batch stSetting { f with history := [] }).all (·.2.isNone) &&
-    sameHeld (contentIn (evalAll stSetting w t) "entry p^") (some (.owned EqualExtents.xs)) &&
+    sameHeld (contentIn (evalAll stSetting w t) "entry p^") (some (.owned (versionOf r [3, 7]))) &&
     t.WellFormed && covered t (left r) w
 
 -- A formed call with both legs. The actual write stores 9 again.
@@ -4292,7 +4293,7 @@ def indexed (r : Bool) : St :=
   let t := callContinuation stSetting src aliased
   let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (o 9))]
   !missing.formedIn st && aliased.formedIn src && t.WellFormed &&
-    sameHeld (contentIn (evalAll stSetting w t) "set write 0?0") (some (.owned (arrV [3, 9])))
+    sameHeld (contentIn (evalAll stSetting w t) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
 -- The only attributed write is to the second slot through q. Check
 -- the actual transfer, including the store update and the frame.
@@ -4337,7 +4338,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 #guard
   let s := (a false).store
   let wrong := s.setRoot (rootOf "xs")
-    (some (.owned (.agg false 1 (Parts.ofList [some (u 3), some (u 9)]))))
+    (some (.owned (.agg false 1 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (projV [3, 9])]))))
   sameHeld (wrong.get? (slot 0)) (s.get? (slot 0)) &&
     sameHeld (wrong.get? (slot 1)) (some (o 9)) &&
     !ancestorsKept s wrong (slot 1) && ancestorsKept s (left false).store (slot 1)
@@ -4413,7 +4414,7 @@ def setSliceInfo : CallInfo stSetting :=
   let st := (indexed r).perform (.lit "stop" (u 2) u64)
   let info := setSliceInfo
   let out := callContinuation stSetting st info
-  let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (.owned (arrV [88, 9])))]
+  let w := (v r).supply [("returned", some (o 0)), ("set write 0#0", some (.owned (versionOf r [88, 9])))]
   let ps := [entryOf "p" (T.ref (T.arr u64)) (capture r), entryOf "i" u64 (o 1), entryOf "j" u64 (o 2)]
   let row : RowRegion := { path := [], selection := .interval "position" "stop" }
   info.formedIn st && callWrites stSetting info == [("&p", row)] &&
@@ -4421,7 +4422,7 @@ def setSliceInfo : CallInfo stSetting :=
     (st.singleTarget "&p").any (fun t =>
       rowPlaces stSetting st (v r) (a r).store "&p" t row == some [slot 1]) &&
     out.WellFormed && out.sameFormals st &&
-    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (arrV [3, 9])))
+    sameHeld (contentIn (evalAll stSetting w out) "set write 0?0") (some (.owned (versionOf r [3, 9])))
 
 end OverlappingActuals
 
@@ -4570,20 +4571,24 @@ def lengthWord (a : Owned) : Option Int := do
 def layout : StateSetting :=
   { stSetting with
     toRelSetting := { setting with
+      slotsPath := fun _ => []
       slot := fun _ a z => do
         let k ← lengthWord a
         guard (0 ≤ z ∧ z < k)
         return z.toNat + 1
       measure := fun _ m a => if m == "len" then lengthWord a else none }
+    typed := fun w ty => match ty with
+      | .arr _ => w.tag?.isSome
+      | _ => tTyped w ty
     measurePath := fun _ _ m => if m == "len" then some [0] else none }
 def initial : ArrivalAt layout :=
-  let s := storeOf [("xs", .owned (arrV [1, 3, 7])), ("p", .ref (pl "xs"))]
+  let s := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))]
   { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
     place := fun x => some (pl (if x == "p^" then "xs" else x)) }
 def finalStore (xs : List Int) : ArrivalAt layout :=
-  { initial with store := initial.store.setRoot (rootOf "xs") (some (.owned (arrV xs))) }
+  { initial with store := initial.store.setRoot (rootOf "xs") (some (.owned (projV xs))) }
 def contents : SValuation :=
-  { base := fun _ => some (arrV [1, 3, 7]), own := fun _ => none, place := initial.place, took := initial.took }
+  { base := fun _ => some (projV [1, 3, 7]), own := fun _ => none, place := initial.place, took := initial.took }
 def st := entryRoots layout
   { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
     contract :=
@@ -4594,21 +4599,21 @@ def agrees (a : ArrivalAt layout) := (checkCovers layout st a contents (fun _ =>
 #guard agrees initial && agrees (finalStore [1, 3, 9])
 #guard storeTyped layout st (finalStore [0, 3, 7]) && !agrees (finalStore [0, 3, 7])
 #guard apart st initial "q^" ((pl "xs").below [2])
-#guard !apart st initial "q^" EqualExtents.p1
-#guard !apart st initial "q^" EqualExtents.p0
+#guard !apart st initial "q^" ((pl "xs").below [1])
+#guard !apart st initial "q^" ((pl "xs").below [0])
 
 -- An extra start word is protected even on a failed lookup. Neither
 -- descriptor is among the effect's written places.
 def withStart := { layout with layoutSupport := fun _ _ _ => [[2]] }
 def firstSlot : RowRegion := { path := [.index "i"] }
 def protects (k : Int) (i : Nat) :=
-  (firstSlot.parts withStart (fun _ => some k) (T.arr u64) (some (arrV [1, 3, 7])) false).any
+  (firstSlot.parts withStart (fun _ => some k) (T.arr u64) (some (projV [1, 3, 7])) false).any
     fun p => p.path == [i] && p.support && !p.prefixOnly
 
 #guard protects 0 0 && protects 0 2 && !protects 0 1
 #guard protects 1 0 && protects 1 2
 #guard firstSlot.places withStart (fun _ => some 0) (T.arr u64) (.ref (pl "xs"))
-  (some (arrV [1, 3, 7])) == some [EqualExtents.p1]
+  (some (projV [1, 3, 7])) == some [((pl "xs").below [1])]
 
 end IndexSupport
 
@@ -4806,7 +4811,7 @@ open EqualExtents
 def source := (entryRoots cx lookupSig).perform (.lit "zero" (u 0) u64)
 def fromSlot : Act cx := .form "point" "p^" [.index "zero"] (T.ref u64) none
 def formedPoint := source.perform fromSlot
-def projection := val receiving [("entry p^", arrV [7])] [("&p", passed)]
+def projection := val receiving [("entry p^", projV [7])] [("&p", passed)]
 
 #guard covers source receiving projection && fromSlot.formedIn source && formedPoint.WellFormed
 #guard placeUnder cx source projection "p^" [.index "zero"] == some (slot 1)
@@ -4921,7 +4926,7 @@ def loop : HeaderInfo :=
   { name := "H", writes := [("r", [])], summaries := [("r", [target "i" 0, target "j" 1])] }
 def onlySummary : HeaderInfo := { loop with writes := [] }
 def atSlot (i : Nat) : ArrivalAt cx :=
-  { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref ((pl "xs").below [i]))] [("choice", i)]
+  { arriveCx [("xs", .owned EqualExtents.xs), ("r", .ref (EqualExtents.slot i))] [("choice", i)]
     with entry := EqualExtents.a.entry, history := [rootOf "r"] }
 
 def offsetAt (h : HeaderInfo) (i : Nat) (key : String) : Option Held :=
@@ -5176,7 +5181,7 @@ def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "
 #guard ["xs", "ys"].all fun r =>
   let (st, m) := hdr.valuesFor ["r"]
   let w := (witness r).supply (m.batch cx (pointFrame cx hdr (witness r) (visit (cap r))))
-  sameHeld ((m.deref "r").bind (contentIn (evalAll cx w st))) (some (.owned (arrV [if r == "xs" then 7 else 8])))
+  sameHeld ((m.deref "r").bind (contentIn (evalAll cx w st))) (some (.owned (projV [if r == "xs" then 7 else 8])))
 #guard ["xs", "ys"].all fun r =>
   let st := hdr.perform storeNine
   let read := fun x => (st.rootVer x).bind (contentIn (evalAll cx (witness r) st))
@@ -5371,7 +5376,7 @@ def cells (pages : Bool) : TypeCells T :=
 def env (pages : Bool) : StateSetting := { cx with rangeCells := some (cells pages) }
 def selector (pages : Bool) (index : String) : Capture :=
   if pages then .page index else .segment index
-def full : Owned := .agg false 0 (Parts.ofList [some (u 4), some (u 4), some (u 0), some (arrV [3, 7, 8, 9])])
+def full : Owned := arrV [3, 7, 8, 9]
 def changes (pages : Bool) : Bool × Bool :=
   let σ := env pages
   let data := if pages then full else storage 7
@@ -5461,7 +5466,7 @@ def later (cap : Held) := h.atArrival seed hdr (visit cap) advanced (fun _ => no
   let (st, m) := hdr.valuesFor ["r"]
   let memo := evalAll env (later saved) st
   sameHeld ((m.length "r").bind (contentIn memo)) (some (o 1)) &&
-    sameHeld ((m.deref "r").bind (contentIn memo)) (some (.owned (arrV [3])))
+    sameHeld ((m.deref "r").bind (contentIn memo)) (some (.owned (projV [3])))
 
 end CapturedPage
 
@@ -5610,7 +5615,7 @@ def rangeNodes (root : String) : List Cx :=
   let src : RangeSource := ⟨root, "cap", none⟩
   let s := values.addValue "cap" .own EqualExtents.refTy
   [s.addValue "item" (.slot "old" src [.index "seven"]) u64,
-   s.addValue "items" (.projection "old" src) (T.arr u64),
+   s.addValue "items" (.projection "old" src) (T.projection u64),
    s.addNode "store" (.ver (.slots "old" src [] .effect)) u64,
    s.addNode "effect" (.ver (.region "old" src { path := [] })) u64]
 #guard (rangeNodes "s").all fun t => t.WellFormed && (bindRoot "r").formedIn t
@@ -5665,15 +5670,21 @@ end IndependentExtent
 
 /-! ## STATE-2. The selected type determines the length
 
-For the flat array [1,7] the length is two. Reading it instead as
-descriptor storage takes its first word as a length of one. Exercise
-both ways a whole read can return an older name. -/
+The array [1,7] has length two. The other type in this fixture
+uses the first slot as its length word, giving one. Exercise both
+ways a whole read can return an older name. -/
 namespace ReusedExtent
 
 def layout : StateSetting :=
-  { cx with toRelSetting := { setting with
+  { cx with
+    toRelSetting := { setting with
       measure := fun t m w =>
-        if setting.sameTy t T.wordStorage && m == "len" then IndexSupport.lengthWord w else tMeasure t m w } }
+        if setting.sameTy t T.wordStorage && m == "len" then
+          (w.at? [Layout.slots]).bind IndexSupport.lengthWord
+        else tMeasure t m w }
+    measurePath := fun t w m =>
+      if setting.sameTy t T.wordStorage && m == "len" then some [Layout.slots, 0]
+      else tMeasurePath t w m }
 def xs := arrV [1, 7]
 def here : ArrivalAt layout :=
   let s := storeOf [("xs", .owned xs)]
@@ -5710,7 +5721,8 @@ def falseEquation (whole : Bool) : Bool :=
     (checkCovers layout out here inputs (fun _ => "")).problems.any
       (·.startsWith "the fact ref:formation ")
 
-#guard layout.measure (T.arr u64) "len" xs == some 2 && layout.measure T.wordStorage "len" xs == some 1
+#guard layout.typed xs (T.arr u64) && layout.typed xs T.wordStorage &&
+  layout.measure (T.arr u64) "len" xs == some 2 && layout.measure T.wordStorage "len" xs == some 1
 #guard [false, true].all fun whole =>
   let st := input whole (T.arr u64)
   taken st && correct st && (st.perform act).canon "target ref" == "old"
@@ -5854,7 +5866,7 @@ def accepted (row : RowRegion) := (info row).formedIn (caller row)
   let a := arriveCx [("xs", .owned OverlappingActuals.pairArray)]
   let t : RefTarget := { root := "xs", ver := "xs0", cond := [], path := [] }
   rowPlaces (env lastHi) (caller lastHi) (val a []) a.store "ptr" t lastHi ==
-    some [(pl "xs").below [1, 1]]
+    some [(pl "xs").below [Layout.slots, 1, 1]]
 #guard accepted lastHi
 #guard accepted { lastHi with suffix := [] }
 #guard !accepted { lastHi with selection := .whole }
@@ -6069,7 +6081,7 @@ def loIsWord (w : Owned) : Bool :=
   p.1 == [0] && asT p.2 == u64
 #guard !cxTyped bad T.pair || loIsWord bad
 
-def singleton (w : Owned) : Owned := .agg false 0 (Parts.ofList [some w])
+def singleton (w : Owned) : Owned := .fullArray [w]
 def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), some w])
 
 #guard cxTyped (singleton (pairV 1 2 0)) (T.arr T.pair) && cxTyped (branchWith (u 2)) T.insn

@@ -451,8 +451,8 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         | some x =>
           have h1 := hm x (mem_of_getElem? ins i x hx)
           simp only [nodeContent, hj, hx, h1]
-    | header entering pats =>
-      have hr : (⟨nm, .ver (.header entering pats), ty⟩ : SNode σ).reads = [entering] := rfl
+    | header entering pats projected =>
+      have hr : (⟨nm, .ver (.header entering pats projected), ty⟩ : SNode σ).reads = [entering] := rfl
       rw [hr] at ht hv
       have h2 := ht entering List.mem_cons_self
       have h3 := hv entering List.mem_cons_self
@@ -1319,8 +1319,8 @@ theorem flag (h : StableRead a b) : StableRead (a.map (relFlag true)) (b.map (re
   | same => exact .same _
   | placed s t p ty e hp => exact .placed s t p ty true hp
 
-theorem part (h : StableRead a b) (sel : τ.Ty → Option Owned → Option (Nat × τ.Ty)) :
-    StableRead (a.bind (RelSubst.partStep sel)) (b.bind (RelSubst.partStep sel)) := by
+theorem part (h : StableRead a b) (parents : τ.Ty → Path) (sel : τ.Ty → Option Owned → Option (Nat × τ.Ty)) :
+    StableRead (a.bind (RelSubst.partStep parents sel)) (b.bind (RelSubst.partStep parents sel)) := by
   cases h with
   | same => exact .same _
   | placed s t p ty e hp =>
@@ -1331,10 +1331,10 @@ theorem part (h : StableRead a b) (sel : τ.Ty → Option Owned → Option (Nat 
     | none => exact .same _
     | some res =>
       obtain ⟨i, u⟩ := res
-      let q : Place := ⟨p.root, p.path ++ [i]⟩
+      let q : Place := ⟨p.root, p.path ++ (parents ty ++ [i])⟩
       have hq : s.get? q = t.get? q := get?_of_same_root q hp
-      simp only [Option.bind_some, Cursor.part, show s.get? ⟨p.root, p.path ++ [i]⟩ =
-        t.get? ⟨p.root, p.path ++ [i]⟩ from hq]
+      simp only [Option.bind_some, Cursor.part, show s.get? ⟨p.root, p.path ++ (parents ty ++ [i])⟩ =
+        t.get? ⟨p.root, p.path ++ (parents ty ++ [i])⟩ from hq]
       split
       · exact .placed s t q u e hp
       · exact .same _
@@ -1348,7 +1348,7 @@ theorem index (h : StableRead a b) (z : Int) :
           (by rintro c u d he; cases he; intro s' hd hbad; cases hbad),
         RelSubst.bind_index (σ := τ) z (some (.place t p, ty, e))
           (by rintro c u d he; cases he; intro s' hd hbad; cases hbad)]
-    exact (StableRead.placed (τ := τ) s t p ty e hp).part _
+    exact (StableRead.placed (τ := τ) s t p ty e hp).part _ _
 
 theorem subscript {t i : Term} {e : Bool} (hi : evalVal τ f i = evalVal τ g i)
     (ht : StableRead (readAt τ f e t) (readAt τ g e t)) :
@@ -1439,10 +1439,10 @@ theorem read (h : StableFrame f g) :
     exact (read h t true hs).flag
   | .field t fl, e, hs => by
     rw [rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
-    exact (read h t e hs).part _
+    exact (read h t e hs).part _ _
   | .payload t v fl, e, hs => by
     rw [rel_readAt_payload, rel_readAt_payload, RelSubst.stepPayload_eq]
-    exact (read h t e hs).part _
+    exact (read h t e hs).part _ _
   | .index t i, e, hs => by
     simp only [Term.stable, Bool.and_eq_true] at hs
     exact StableRead.subscript (val h i hs.2) (read h t e hs.1)
@@ -1459,11 +1459,11 @@ theorem val (h : StableFrame f g) :
   | .entry t, hs => entryVal h t hs
   | .field t fl, hs => by
     rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
-    exact ((read h t false hs).part _).value
+    exact ((read h t false hs).part _ _).value
   | .payload t v fl, hs => by
     rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload,
         RelSubst.stepPayload_eq]
-    exact ((read h t false hs).part _).value
+    exact ((read h t false hs).part _ _).value
   | .deref _, hs => by simp [Term.stable] at hs
   | .index t i, hs => by
     simp only [Term.stable, Bool.and_eq_true] at hs
@@ -1491,11 +1491,11 @@ theorem entryVal (h : StableFrame f g) :
   | .field t fl, hs => by
     rw [rel_evalVal_entry_field, rel_evalVal_entry_field, rel_readAt_field, rel_readAt_field,
         RelSubst.stepField_eq]
-    exact ((read h t true hs).part _).value
+    exact ((read h t true hs).part _ _).value
   | .payload t v fl, hs => by
     rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, rel_readAt_payload, rel_readAt_payload,
         RelSubst.stepPayload_eq]
-    exact ((read h t true hs).part _).value
+    exact ((read h t true hs).part _ _).value
   | .deref _, hs => by simp [Term.stable] at hs
   | .index t i, hs => by
     simp only [Term.stable, Bool.and_eq_true] at hs

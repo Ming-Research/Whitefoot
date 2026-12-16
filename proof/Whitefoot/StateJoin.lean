@@ -818,7 +818,7 @@ def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : Sta
       | some ty =>
         let hv := h.name ++ " " ++ r
         let pats := (h.writes.filter (·.1 == r)).map (·.2)
-        (st.addNode hv (.ver (.header ev pats)) ty).setRoot r hv
+        (st.addNode hv (.ver (.header ev pats (entering.projectionOf r).isSome)) ty).setRoot r hv
       | none => st
     | none => st) entering
   let addIndex := fun (s : State σ) key => s.addNode key (.val .own) (σ.int 64 false)

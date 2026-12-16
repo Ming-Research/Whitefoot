@@ -265,8 +265,9 @@ inductive Ver where
   | joined (join : String) (inputs : List String)
   /-- A loop's header version, one for every iteration: a value of its own
   along each path at or below a place the body may write, and the entering
-  version's read along every other path [STATE-5]. -/
-  | header (entering : String) (writes : List SPath)
+  version's read along every other path [STATE-5]. A projected version
+  holds the elements of a range formal in capture order. -/
+  | header (entering : String) (writes : List SPath) (projected : Bool)
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
