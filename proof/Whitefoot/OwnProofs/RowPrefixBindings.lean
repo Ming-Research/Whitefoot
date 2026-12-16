@@ -23,9 +23,9 @@ private def sourceRecord (other : Root → List Place → Option Place → Bool)
   | .refBind r ts base => !other r ts base
   | .access .. => false
 
+omit [DecidableEq Ty] in
 /-- A matching capture fixes the entire selection, including the base
 and element order when the reference denotes a range. -/
-omit [DecidableEq Ty] in
 private theorem capture_of_match {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {act : ActId} {b : RefCapture Ty} {ts : List Place} {base : Option Place}
     (h : b.matchesRecord tc val st act ts base = true) :
@@ -45,10 +45,10 @@ private theorem capture_of_match {tc : TypeCells Ty} {val : Valuation} {st : Sto
       rw [beq_iff_eq.mp h.2.1, beq_iff_eq.mp h.2.2]
       rfl
 
+omit [DecidableEq Ty] in
 /-- In a successful match there is exactly one source record for each
 capture, in capture order. The consumer skips every access and each
 non-source binding. -/
-omit [DecidableEq Ty] in
 private theorem match_source_records
     {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
     {other : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
@@ -303,10 +303,7 @@ private theorem event_binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : 
       exact ⟨resolveAccesses c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
   | selectRef p _ bs =>
     exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
-  | _ =>
-    refine ⟨_, ?_⟩
-    simp only [Ev.boundRefs, List.map_nil, List.append_nil]
-    rfl
+  | _ => exact ⟨_, (List.append_nil _).symm⟩
 
 variable {C P : Type} [Code C P]
 
@@ -321,6 +318,7 @@ private theorem RowContext.binding_batch (d : RowContext C P Ty) {pre post : Lis
   apply event_binding_batch
   rintro base lo hi name rfl
   change evTyped d.R.tc d.R.prog d.fn d.b (.formRange name base lo hi) = true at ht
+  change (d.b.placeTy d.R.tc base).isSome = true
   cases h : d.b.placeTy d.R.tc base with
   | none => simp [evTyped, h] at ht
   | some => rfl
@@ -355,6 +353,67 @@ private theorem RowContext.binding_position (d : RowContext C P Ty) {pre post : 
     Nat.add_sub_cancel_left, List.getElem?_append_left (by simpa using (List.getElem?_eq_some_iff.mp hi).1)]
   simp [hi]
 
+private def RowContext.designatedBindings (d : RowContext C P Ty) :
+    List (Ev Ty) → List (Ev Ty) → List (String × Nat)
+  | _, [] => []
+  | pre, e :: tail =>
+    let next := pre ++ [e]
+    let stop := (d.captures next).accesses
+    e.boundRefs.zipIdx (stop - e.boundRefs.length) ++ d.designatedBindings next tail
+
+private theorem zipIdx_names {α : Type} (xs : List α) (i : Nat) :
+    (xs.zipIdx i).map Prod.fst = xs := by
+  induction xs generalizing i with
+  | nil => rfl
+  | cons a xs ih => simp [List.zipIdx_cons, ih]
+
+private theorem RowContext.designated_names (d : RowContext C P Ty) (pre tail : List (Ev Ty)) :
+    (d.designatedBindings pre tail).map Prod.fst = tail.flatMap Ev.boundRefs := by
+  induction tail generalizing pre with
+  | nil => rfl
+  | cons e tail ih => simp [RowContext.designatedBindings, zipIdx_names, ih]
+
+private theorem RowContext.binding_start_le (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
+    (d.captures pre).accesses + e.boundRefs.length ≤ (d.captures (pre ++ [e])).accesses := by
+  obtain ⟨lead, batch⟩ := d.binding_batch he
+  have count : (d.captures (pre ++ [e])).accesses =
+      (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length := by
+    simp [RowContext.captures, capturesThrough, List.foldl_append, captureEvent]
+  rw [count, batch, List.length_append, List.length_map]
+  omega
+
+private theorem RowContext.designated_order (d : RowContext C P Ty) (pre tail : List (Ev Ty))
+    (he : d.node.evs = pre ++ tail) :
+    (d.designatedBindings pre tail).Pairwise (fun p q => p.2 < q.2) ∧
+      ∀ p ∈ d.designatedBindings pre tail, (d.captures pre).accesses ≤ p.2 := by
+  induction tail generalizing pre with
+  | nil => simp [RowContext.designatedBindings]
+  | cons e tail ih =>
+    let stop := (d.captures (pre ++ [e])).accesses
+    have start := d.binding_start_le he
+    have start' : (d.captures pre).accesses + e.boundRefs.length ≤ stop := start
+    have later := ih (pre ++ [e]) (by simpa [List.append_assoc] using he)
+    have here (p : String × Nat) (hp : p ∈ e.boundRefs.zipIdx (stop - e.boundRefs.length)) :
+        (d.captures pre).accesses ≤ p.2 ∧ p.2 < stop := by
+      obtain ⟨x, i⟩ := p
+      obtain ⟨hn, hx⟩ := (Carry.mem_zipIdx_iff _ _ _ _).mp hp
+      have hi := (List.getElem?_eq_some_iff.mp hx).1
+      change (d.captures pre).accesses ≤ i ∧ i < stop
+      omega
+    change
+      (e.boundRefs.zipIdx (stop - e.boundRefs.length) ++ d.designatedBindings (pre ++ [e]) tail).Pairwise
+          (fun p q => p.2 < q.2) ∧
+        ∀ p ∈ e.boundRefs.zipIdx (stop - e.boundRefs.length) ++ d.designatedBindings (pre ++ [e]) tail,
+          (d.captures pre).accesses ≤ p.2
+    refine ⟨List.pairwise_append.mpr ⟨Carry.zipIdx_pairwise _ _, later.1, ?_⟩, ?_⟩
+    · intro p hp q hq
+      exact Nat.lt_of_lt_of_le (here p hp).2 (later.2 q hq)
+    · intro p hp
+      rcases List.mem_append.mp hp with hh | hl
+      · exact (here p hh).1
+      · exact Nat.le_trans (by omega) (later.2 p hl)
+
 end StaticPositions
 
 section Occurrences
@@ -388,8 +447,8 @@ private theorem occurrences_append (other : Root → List Place → Option Place
   | nil => simp [RowEvent.accesses, bindingOccurrences]
   | cons ev prior ih =>
     cases ev with
-    | access =>
-      have count : (RowEvent.accesses (.access _ _ :: prior)).length =
+    | access a value =>
+      have count : (RowEvent.accesses (.access a value :: prior)).length =
           (RowEvent.accesses prior).length + 1 := by rfl
       simp only [List.cons_append, bindingOccurrences, count]
       rw [ih]
@@ -484,7 +543,7 @@ section OrderedLists
 order. This is used on positions, so repeated binder names are immaterial. -/
 private theorem sublist_from_positions {xs ys : List Nat}
     (hx : xs.Pairwise (· < ·)) (hy : ys.Pairwise (· < ·))
-    (inside : ∀ x ∈ xs, x ∈ ys) : xs <+ ys := by
+    (inside : ∀ x ∈ xs, x ∈ ys) : xs.Sublist ys := by
   induction ys generalizing xs with
   | nil =>
     cases xs with
