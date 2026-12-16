@@ -1304,4 +1304,110 @@ private def payloadEdit (L : Lowered) : Option (Bool × Bool × Bool × Bool) :=
   ([false, true].map fun other => payloadEdit (payloadWrite other))
   [some (true, true, true, true), some (true, false, false, false)]
 
+/-! ## A joined location that reads a field as a length
+
+The third field of x is a record. Its last field is a pair at the
+same offsets as two slots. The branch taken binds y to the first
+member of the pair. The other branch would bind y through cur. Once
+cur is rebound, the map may still give its old identity a selection.
+Compare the actual selection with a different one at the record. -/
+
+private def recordCells : TypeCells T :=
+  { cells with fields := fun t =>
+      if t == "Mixed" then ["Slots<u64>", "Slots<u64>", "Record"]
+      else if t == "Record" then ["u64", "u64", "u64", "Pair"]
+      else cells.fields t }
+
+private def joinedRecord : Lowered :=
+  let win := full [u 5, u 6]
+  let recVal := strct [u 2, u 2, u 0, strct [u 7, u 8]]
+  { prog := [{
+      locals := [("x", "Mixed", .own), ("more", "bool", .own), ("cur", "Slots<u64>", .ref),
+        ("y", "u64", .ref), ("count", "u64", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [win, win, recVal])))] [1],
+        nd [.init "more" (.leaf (lit (bool true)))] [2],
+        nd [.formRef "cur" (at_ "x" [.field 0])] [3],
+        nd [.branch (B "more")] [4, 12],
+        nd [.branch (B "more")] [5, 6],
+        nd [.formRef "y" (at_ "x" [.field 2, .field 3, .field 0])] [7],
+        nd [.formRef "y" (via "cur" [.index "Slots<u64>" 0])] [7],
+        nd [.formRef "cur" (at_ "x" [.field 1])] [8],
+        nd [.formRef "count" (at_ "x" [.field 2, .field 0])] [9],
+        nd [.assign (via "count") (.leaf (lit (u 0))), .scopeExit []] [10],
+        nd [.scopeExit [["y", "count"]]] [11],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["x", "more", "cur"]]] [13],
+        nd [retStatus 0] []] }] }
+
+private def recordEdit (field : Nat) : Option (List Bool) := do
+  let L := joinedRecord
+  let tc := recordCells
+  let (m, f, .ok _ es _) ← stepAt L (0, 9) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? tc L.prog L.pr 0 9
+  let e ← node.evs.head?
+  let h ← a.holders.find? (·.name == "y")
+  let l ← h.targets.find? isCover
+  let p ← h.targets.find? (fun loc => !isCover loc)
+  let held ← m.store.root? (.binding f.act h.name)
+  let ts ← held.targets
+  let n := (evAccesses c a 0 e).length
+  let xs := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← xs[n - 1]?
+  let q := (Place.binding f.act "x").below [2]
+  let g : TargetMap := fun t =>
+    if t == (3, "cur") then some (.one ((Place.binding f.act "x").below [field])) else none
+  guard (x.access.kind == .write && x.access.place == q.below [Layout.len] &&
+    ts == [q.below [Layout.slots, 0]] && h.invalid.isNone && (evStep c a e).1.holders.contains h)
+  guard (wordAt x.before q Layout.len == some 2 && wordAt x.after q Layout.len == some 0)
+  return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
+    targetsShared tc Sym.own m.store f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
+    l.readsBelow tc Sym.own x.before g held,
+    keepsAccess tc Sym.own x.before f.act st.id (m.originOf st.id) h.name x.access ⟨held, ts, l⟩,
+    l.readsBelow tc Sym.own x.after g held, locHolds tc Sym.own x.after f.act p ts held.base,
+    targetsShared tc Sym.own x.after f.act g (evStep c a e).1]
+
+#eval expectEq "record field write, map at the window or at the record"
+  ([0, 2].map recordEdit)
+  [some [true, true, true, false, true, false, true, true],
+   some [true, true, true, true, true, false, true, true]]
+
+/-! ## Premises beyond a single run
+
+Use the walk of all schedules with the same valuation at every node.
+For a holder rebound at a loop head, selection is independent of that
+valuation when its known steps mention no symbols (locHolds_congr).
+Check the absence of creations separately from stepRealizes. -/
+
+private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
+  let ins := fun fn b => (analyzeBody tc (L.pr fn) b).pass.ins
+  let nodes := fun m =>
+    envFree L m && m.record && realizedAt L tc L.prog L.pr (fun p => some p) Sym.own ins m &&
+    m.strands.all fun st => st.frames.all fun f =>
+      match execRow st.reach (L.rowAt f.point f.act) m.store [] with
+      | .ok _ _ (.create ..) => false
+      | _ => true
+  let stable := (List.range L.prog.length).all fun fn =>
+    match L.prog[fn]? with
+    | none => false
+    | some b =>
+      (List.range (ins fn b).length).all fun j =>
+        match (ins fn b)[j]? with
+        | some (some a) => a.holders.all fun h =>
+          h.invalid.isSome || !(reboundAt b j).contains h.name ||
+            h.targets.all fun l => (l.known.steps.flatMap StepR.syms).isEmpty
+        | _ => true
+  [staticPremises tc L.pr L.prog, L.facts.isEmpty, constantsHeld tc L.prog (Machine.start L).store,
+    stable, walk L ({} : Env).unordered nodes (fun _ _ => ()) (fun _ _ => true) 24 () (Machine.start L)]
+
+#eval expectEq "payload binding and write, program, answers, constants, captures and walk"
+  ([payloadNames false, payloadNames true, payloadWrite false, payloadWrite true].map (rowWalk cells))
+  (List.replicate 4 (List.replicate 5 true))
+#eval expectEq "payload binding, entry agreement at the selection"
+  ([false, true].map fun same => agreesIn (payloadNames same) (0, 4) (fun _ s => s)) [true, true]
+#eval expectEq "record field write, program, answers, constants, captures and walk"
+  (rowWalk recordCells joinedRecord) (List.replicate 5 true)
+#eval expectEq "record field write, run findings" (checkRun joinedRecord (cells := recordCells)).findings []
+
 end OwnTargets
