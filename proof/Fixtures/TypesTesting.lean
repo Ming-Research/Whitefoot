@@ -207,8 +207,9 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 #guard (judgeConst2 (Inventory.of pairDecls) genericConsts).accepts
 #guard match (evalConsts (Inventory.of pairDecls) [] genericConsts.items).find? (·.1 == "packet") with
   | some (_, _, v) =>
-    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11),
-      some (Owned.fullArray [pairValue 13 17, pairValue 19 23])]))
+    let slots := Owned.agg false 0 (Parts.ofList [some (pairValue 13 17), some (pairValue 19 23)])
+    let values := Owned.agg false 0 (Parts.ofList [some (u64V 2), some (u64V 2), some (u64V 0), some slots])
+    eqValue v (.agg false 0 (Parts.ofList [some (Owned.int 8 false 11), some values]))
   | none => false
 
 -- const2-neg-string-for-scalar (reject CONST-2): a STRING is not a scalar's value.

@@ -717,6 +717,7 @@ theorem readAt_prefix (G : RelFrame σ) : ∀ (steps : List (PartStep σ.Ty)) (q
       exact isSome_bind h'
   | .index _ :: rest, q, [], h => readAt_prefix G rest q [] h
 
+/-- Where a cursor that holds a value has a part, the value has it at the same path. -/
 theorem part_at {c c' : Cursor} {w : Owned} {k : Nat} {pre : Path} (hv : c.value? = some w)
     (hp : c.part k pre = some c') : (w.at? (pre ++ [k])).isSome = true := by
   have h := rel_part_value c w k pre hv

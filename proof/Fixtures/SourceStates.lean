@@ -37,21 +37,21 @@ def srcRange : Whitefoot.Ty → Option (Int × Int)
     else some (0, (2 : Int) ^ t.bits - 1)
   | _ => none
 
-/-- Whether a value is a value of a type. -/
-private def integerTyped : Owned → Whitefoot.Ty → Bool
-  | .int b s z, .int t =>
+private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
+  | .int b s z =>
     b == t.bits && s == t.signed &&
       match srcRange (.int t) with
       | some (lo, hi) => decide (lo ≤ z) && decide (z ≤ hi)
       | none => false
-  | _, _ => false
+  | _ => false
 
+/-- An array has the declared length and a value of its element type in every slot. -/
 def srcTyped : Owned → Whitefoot.Ty → Bool
-  | w, .int t => integerTyped w (.int t)
+  | w, .int t => integerTyped t w
   | .agg false k .nil, .bool => decide (k ≤ 1)
   | .unit, .unit => true
   | w, .array t n => w.arraySlots.any fun ps =>
-    ps.length == n && ps.toList.all fun p => p.any fun x => integerTyped x (.int t)
+    ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
   | _, .named _ => true
   | _, _ => false
 
