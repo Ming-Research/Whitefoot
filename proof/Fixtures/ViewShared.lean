@@ -1,4 +1,5 @@
 import Fixtures.Views
+import Whitefoot.TypeProof.ModuleResolution
 
 namespace Kernel.Modules.Fixtures.Views
 
@@ -303,7 +304,9 @@ private def supplied (row : Option Sig) : L3Params :=
       if name == "frozen_new" then row else l3Fixture.prelSig name }
 private def grouped := supplied (some { sig with generics := [iGroup] })
 private def concrete := supplied (some sig)
+private def variant (hasRow : Bool) := if hasRow then grouped else supplied none
 private def instanceG : L3.Instance := ⟨.decl lib "g", [.function (.prel "frozen_new") []]⟩
+private def writer (l3 : L3Params) := NameScope.of fixtureParams l3 input bundleModule constructedFile send
 private def receiver (l3 : L3Params) := NameScope.of fixtureParams l3 input lib file receive
 private def complete (l3 : L3Params) := fullList (receiver l3) [] instanceG.args
 
@@ -320,15 +323,18 @@ private theorem inputFormat : SourceFormat input := by
     unfold checkedRecords at checked
     exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
 
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 9000000 in
 set_option maxRecDepth 4096 in
-example : clean grouped input unit = true ↔ ∃ sel, ModulesPass fixtureParams grouped sel input unit :=
-  clean_iff inputFormat (by
-    cbv
-    all_goals simp only [resolveFnsAt] <;> cbv)
+private theorem passes (hasRow : Bool) :
+    ∃ sel, ModulesPass fixtureParams (variant hasRow) sel input unit := by
+  apply (clean_iff (l3 := variant hasRow) (u := unit) inputFormat (by
+    cases hasRow <;> cbv
+    all_goals simp only [resolveFnsAt] <;> cbv)).mp
+  cases hasRow <;> cbv
+  all_goals simp only [resolveFnsAt] <;> cbv
 
 set_option maxHeartbeats 2000000 in
-private theorem enters : Entry fixtureParams grouped input entry := by
+private theorem enters (hasRow : Bool) : Entry fixtureParams (variant hasRow) input entry := by
   refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
     ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
   · exact ⟨constructedFile, send, rfl, rfl⟩
@@ -339,26 +345,83 @@ private theorem enters : Entry fixtureParams grouped input entry := by
     rcases hm with rfl | rfl <;> cbv
 
 set_option maxHeartbeats 2000000 in
-private theorem reaches : Reachable fixtureParams grouped input entry instanceG := by
+private theorem reaches (hasRow : Bool) :
+    Reachable fixtureParams (variant hasRow) input entry instanceG := by
   refine .next _ instanceG _ ⟨cat 12 23, (Discovery.mem_edges FullArguments.reads).mp ?_⟩ (.refl _)
-  have edge : Discovery.edges FullArguments.read fixtureParams grouped input (root entry) =
-      [(cat 12 23, instanceG)] := by cbv
+  have edge : Discovery.edges FullArguments.read fixtureParams (variant hasRow) input (root entry) =
+      [(cat 12 23, instanceG)] := by cases hasRow <;> cbv
   rw [edge]
   exact List.mem_cons_self
 
-example (enc : Encoding) (view : ViewOf enc fixtureParams grouped input) : complete grouped = true := by
-  have defn : Defined fixtureParams grouped input instanceG.fn (receiver grouped) :=
-    ⟨lib, file, receive, rfl, rfl⟩
-  exact ((view entry enters instanceG reaches).2.1 _ (.inl defn)).2
+set_option maxHeartbeats 2000000 in
+private theorem definedG (l3 : L3Params) :
+    Defined fixtureParams l3 input instanceG.fn (receiver l3) :=
+  ⟨lib, file, receive, by cbv, rfl⟩
 
-#guard clean concrete input unit && complete concrete
+-- It is the second conjunct that fails, before the view reads a key.
+set_option maxHeartbeats 2000000 in
+example (hasRow : Bool) :
+    (∃ sel, ModulesPass fixtureParams (variant hasRow) sel input unit) ∧
+    ∀ enc, ¬ ViewOf enc fixtureParams (variant hasRow) input := by
+  refine ⟨passes hasRow, ?_⟩
+  intro enc view
+  have claimed : complete (variant hasRow) = true :=
+    ((view entry (enters hasRow) instanceG (reaches hasRow)).2.1 _ (.inl (definedG _))).2
+  have missing : complete (variant hasRow) = false := by cases hasRow <;> cbv
+  rw [missing] at claimed
+  contradiction
+
+-- For a missing row, the very first use in the supplier already
+-- contradicts ApplicationChecks. No entry or instance encoder is involved.
+set_option maxHeartbeats 2000000 in
+example : ¬ ExpandedArguments := by
+  intro expanded
+  obtain ⟨sel, accepted⟩ := passes false
+  have reports := moduleReportSources _ _ sel _ _ accepted
+  have noInit : input.unitModules.all (fun m =>
+      (moduleDecls input m).all fun x => x.2.initializerCalls.isEmpty) = true := by cbv
+  have args : ArgumentsPass fixtureParams (variant false) input := by
+    intro m hm
+    have checked := (reports m hm).2
+    refine ⟨checked.inventory, checked.cycles, ?_⟩
+    intro f d hd
+    refine ⟨?_, Resolution.names inputFormat checked hd, (checked.declarations f d hd).arguments⟩
+    intro c hc
+    change c ∈ d.initializerCalls at hc
+    have empty : d.initializerCalls = [] :=
+      List.isEmpty_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp noInit m hm) (f, d) hd)
+    rw [empty] at hc
+    contradiction
+  have own : bundleModule ∈ input.unitModules := by
+    rw [show input.unitModules = [bundleModule, lib] by cbv]
+    exact List.mem_cons_self
+  have decl : (constructedFile, send) ∈ moduleDecls input bundleModule := by
+    rw [show moduleDecls input bundleModule = [(constructedFile, send), (file, receive)] by cbv]
+    exact List.mem_cons_self
+  let sc := writer (variant false)
+  have checks : ApplicationChecks sc :=
+    (expanded.1 _ _ _ _ own (args _ own).1).2 _ _ decl
+  have actual : ArgumentUse sc (cat 12 23) (.function (.prel "frozen_new") []) := by
+    refine .inr (.inl ⟨some 0, [.fnArg (here "frozen_new") 0], .inl ?_, ?_⟩)
+    · exact List.mem_cons_of_mem _ List.mem_cons_self
+    · refine ⟨[.function (.prel "frozen_new") []], ?_, List.mem_cons_self⟩
+      apply FullArguments.reads.1
+      cbv
+  have claimed := (checks.1 args).2.2.1 _ _ actual
+  have missing : fullArgument sc (header sc) (.function (.prel "frozen_new") []) = false := by cbv
+  rw [missing] at claimed
+  contradiction
+
+#guard clean concrete input unit && fullList (writer concrete) [] instanceG.args && complete concrete
 #guard clean grouped input unit
-#guard fullList (NameScope.of fixtureParams grouped input bundleModule constructedFile send) []
-  instanceG.args
+#guard fullList (writer grouped) [] instanceG.args
+#guard functionHeader (writer grouped) (.prel "frozen_new") == some []
 #guard functionHeader (receiver grouped) (.prel "frozen_new") == some [.fn]
 #guard complete grouped
 
 -- A missing signature must not validate an unsaturated callback either.
+#guard clean (supplied none) input unit
+#guard (functionHeader (writer (supplied none)) (.prel "frozen_new")).isNone
 #guard !clean (supplied none) input unit || complete (supplied none)
 
 end PreludeActual

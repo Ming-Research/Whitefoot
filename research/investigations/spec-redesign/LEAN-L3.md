@@ -1547,6 +1547,37 @@ executable judgments took 64.45 s against 45 s. The runs used different
 processors and cache inputs. They show the change in the cost of the
 individual fixtures but do not isolate a change in overall build time.
 
+#### A prelude function supplied as an argument
+
+`PreludeActual` in `Fixtures/ViewShared.lean` uses the same two modules.
+The bundle passes `fn frozen_new` to `std::x::g`. The function `g` takes
+one callback and returns unit without calling it. Only the library
+declares interface `I`, with one member. The probe varies the signature
+that the model lets the supplier associate with the callable name.
+PRE-1 defines the actual records in the appendix. Neither a missing
+record nor a reference to a program's private interface is a PRE-1
+declaration.
+
+[Run 49816636399](https://github.com/Ming-Research/Whitefoot/actions/runs/49816636399/job/153487579646)
+at `ab7cf5d7f` built `ViewResolution`, `ViewSlots` and `Views`. The shared
+fixture took 52 s. With an ordinary empty generic list, the module
+checks and the receiver's `fullList` both succeeded. With an introduction
+of `I`, the module checks and the caller's `fullList` succeeded. The
+receiver found one function position and its completeness guard failed.
+With no signature, the guard that requires either rejection or
+completeness failed too. The proof of `Defined` failed separately at
+line 351, so this run did not establish the contradiction for every
+encoder. It predates #1272's external-result premise.
+
+The two lookups differ in the current model. In `Generics.lean`,
+`functionParams` uses an empty list for a missing signature, whereas `functionHeader`
+in `TypeProof/Expansion.lean` returns `none`. When a signature exists,
+both use `expandParams` in the module reading the argument. Its group
+lookup can give the same callback different arities across modules.
+The first discrepancy affects `ApplicationChecks` at the written use.
+The second arises when transferring completeness to the receiving
+scope in `ViewOf`, without reading any operation or prelude result.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries

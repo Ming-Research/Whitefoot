@@ -430,6 +430,65 @@ theorem full_members : fullList sc ks xs = true ↔ ∀ y ∈ xs, fullArgument s
   | nil => simp [fullList]
   | cons a xs ih => rw [fullList, Bool.and_eq_true, ih, List.forall_mem_cons]
 
+/- A source header is expanded at its declaration. For a PRE-1 header
+only a group could make its list of kinds depend on the reading module.
+Even the elaborated type of a const does not contribute to its kind. -/
+private theorem plain_kinds (src dst : NameScope) (gs : List Modules.Generic)
+    (plain : ∀ g ∈ gs, (g.kind == "interface") = false) :
+    (expandParams src gs).map kindOf = (expandParams dst gs).map kindOf := by
+  have valid : ∀ x ∈ Modules.indexed gs, (x.2.kind == "interface") = false := by
+    intro x mem
+    apply plain
+    have h := List.mem_map_of_mem (f := Prod.snd) mem
+    rwa [PartTypes.indexed_snd] at h
+  unfold expandParams
+  generalize Modules.indexed gs = ys at valid ⊢
+  induction ys with
+  | nil => rfl
+  | cons x ys ih =>
+    obtain ⟨i, g⟩ := x
+    have ordinary : (g.kind == "interface") = false := valid _ List.mem_cons_self
+    rw [List.flatMap_cons, List.map_append, List.flatMap_cons, List.map_append,
+      ih (fun y hy => valid y (List.mem_cons_of_mem _ hy))]
+    simp only [ordinary, Bool.false_eq_true, ↓reduceIte]
+    split <;> rfl
+
+theorem prelude_header {dst : NameScope} (same : sc.l3 = dst.l3) (n : String)
+    (plain : ∀ sig, dst.l3.prelSig n = some sig → ∀ g ∈ sig.generics,
+      (g.kind == "interface") = false) :
+    functionHeader sc (.prel n) = functionHeader dst (.prel n) := by
+  simp only [functionHeader, same]
+  cases found : dst.l3.prelSig n with
+  | none => rfl
+  | some sig => simp only [Option.map_some, plain_kinds sc dst _ (plain sig found)]
+
+mutual
+theorem full_argument_in {dst : NameScope} (same : sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p)
+    (rows : ∀ n, functionHeader sc (.prel n) = functionHeader dst (.prel n))
+    (ks : List Kind) (a : Argument) : fullArgument sc ks a = fullArgument dst ks a := by
+  cases a with
+  | nominal d ys =>
+    have eq : nominalHeader sc d = nominalHeader dst d := by
+      cases d <;> simp only [nominalHeader, same.1, same.2.1, same.2.2]
+    rw [fullArgument, fullArgument, full_list_in same rows ks ys]
+    simp only [fitsNominal, eq]
+  | function f ys =>
+    have eq : functionHeader sc f = functionHeader dst f := by
+      cases f with
+      | prel n => exact rows n
+      | decl => simp only [functionHeader, same.1, same.2.1, same.2.2]
+    rw [fullArgument, fullArgument, eq, full_list_in same rows ks ys]
+  | _ => rfl
+
+theorem full_list_in {dst : NameScope} (same : sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p)
+    (rows : ∀ n, functionHeader sc (.prel n) = functionHeader dst (.prel n))
+    (ks : List Kind) (xs : List Argument) : fullList sc ks xs = fullList dst ks xs := by
+  cases xs with
+  | nil => rfl
+  | cons y ys =>
+    rw [fullList, fullList, full_argument_in same rows ks y, full_list_in same rows ks ys]
+end
+
 private theorem const_scope {n : Nat} {c : CArg} :
     constInScope n c = true ↔ ConstScoped n c := by
   induction c <;> simp [constInScope, ConstScoped, *]
