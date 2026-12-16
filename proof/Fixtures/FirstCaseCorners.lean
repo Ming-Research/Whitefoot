@@ -402,6 +402,57 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
       check "site choice declined" [false, false] (Kernel.run code {} 100) ++
       check "site choice taken" [true, true] (Kernel.run code overlapTaken 100)
 
+/-- The first pass reaches the next iteration from the block tail. The
+second pass leaves by a break after creating a fresh owner at the same
+binding position. The control inserts an assignment after the calls. -/
+def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
+  "fn observe(value: u8) -> result: unit pure { return unit; }",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let turn = 0_u8;",
+  "  loop {",
+  "    let cell = shared_new::<u8>(value: turn);",
+  "    if turn == 1_u8 {",
+  "      break;",
+  "    }",
+  "    set turn = 1_u8;",
+  "    observe(value: 2_u8);",
+  "    observe(value: turn);"] ++ (if hasLaterStatement then ["    set turn = turn;"] else []) ++ [
+  "  }",
+  "  return std::process::exit_status(code: turn);",
+  "}"])
+
+#eval expectNone "scope exit before the next loop iteration" <|
+  let binder := binderName "cell" [1, 0, 0]
+  let cell := Place.binding ([], 0) binder
+  let first : ObjId := ([], 0)
+  let second : ObjId := ([], 1)
+  let scopeEnd := EvKind.scopeEnd [cell.root]
+  let consume := EvKind.access { kind := .consume, place := cell }
+  let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
+    .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false]
+  let prm := releasing [("main", binder)]
+  let check := fun label members (o : Outcome SourcePt) =>
+    let m := match o with
+      | .ended _ m | .stopped _ m | .outOfFuel m => m
+    let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
+    problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
+      problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
+      problem (events == expected)
+        (s!"{label}: expected a scope end and release on each exit, got " ++
+          s!"{(events.filter (· == scopeEnd)).length} scope ends and " ++
+          s!"{(events.filter (· == .handleEnd first)).length}, " ++
+          s!"{(events.filter (· == .handleEnd second)).length} ends of the first and second handles")
+  match codeFor (callsBeforeLoopBackedge false) prm, codeFor (callsBeforeLoopBackedge true) prm with
+  | some base, some control =>
+    let code := siteCodeOf base
+    problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
+      s!"expected one two-call site, got {reprStr code.sites}" ++
+    check "ordinary source code" [] (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] (Kernel.run control {} 100)
+  | _, _ => ["the text derives no tree"]
+
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
 The started contexts are joined when the activation that started them
