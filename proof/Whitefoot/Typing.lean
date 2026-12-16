@@ -150,6 +150,12 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
   | .float, _ => t.isFloat
   | .eq, _ => decideEq inv ctx t
 
+/-- Only shapes with both a cell-content and an inline row can omit
+the final capacity argument [TYPE-12]. -/
+def hasRuntimeCapacity (id : DeclId) : Bool :=
+  (namedRow id []).any (·.placement == .cellContent) &&
+  (namedRow id [.lit 0]).any (·.storage.contains .inline)
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
@@ -164,7 +170,8 @@ def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty 
   | .named d ts cs =>
     let own := match inv.find? d with
       | some decl =>
-        if decl.tparams.length != ts.length || (cs.length != 0 && cs.length != decl.cparams) then
+        if decl.tparams.length != ts.length ||
+            (cs.length != decl.cparams && !(cs.isEmpty && hasRuntimeCapacity d)) then
           [condRej "FN-2" 1 site [d.text, s!"{decl.tparams.length} type and {decl.cparams} const parameters",
             s!"{ts.length} type and {cs.length} const arguments"]]
         else

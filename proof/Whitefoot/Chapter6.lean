@@ -402,12 +402,6 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
   whole.flatMap (judge (some "type argument")) ++ signatures ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
-/-- Only shapes with both a cell-content and an inline row can omit
-the final capacity argument [TYPE-12]. -/
-def hasRuntimeCapacity (id : DeclId) : Bool :=
-  (namedRow id []).any (·.placement == .cellContent) &&
-  (namedRow id [.lit 0]).any (·.storage.contains .inline)
-
 /-- Check one type's own arguments before elaboration separates type
 and const arguments and erases the function positions. -/
 private def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)

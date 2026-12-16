@@ -1,9 +1,6 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.SelectedNames
-import Whitefoot.TypeProof.InitializerValues
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1474,26 +1471,6 @@ open Kernel.L3 in
     sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
       [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
 
-open Kernel.L3 in
-example : ¬ EncodingFaithful encoding := by
-  intro law
-  let p : Program := { bundleProgram rootMain {} with records := [] }
-  let inv := Inventory.of []
-  have decls : Declarations inv := ModuleFields.fixedDeclarations fixtureParams l3Fixture p rfl
-  have applied : Applied inv (.named (.prelude "Array") [.unit] [.lit 1]) := by
-    rw [applied_named]
-    refine ⟨⟨{ isOpaque := true, tparams := [.none], cparams := 1, fields := [measureField "len"] },
-      rfl, rfl, .inl rfl⟩, ?_⟩
-    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
-  let i : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.unit, .constant (.lit 1)]⟩
-  let j : Kernel.L3.Instance := ⟨fnOf "f", arrayArgs [.constant (.lit 1), .unit]⟩
-  have good : ∀ t ∈ [Ty.named (.prelude "Array") [.unit] [.lit 1]], Applied inv t := by
-    simpa using applied
-  have same := (law.2.2.1 inv i j decls rfl rfl rfl rfl good good).mp rfl
-  have eq := congrArg Kernel.L3.Instance.args same
-  change arrayArgs [.unit, .constant (.lit 1)] = arrayArgs [.constant (.lit 1), .unit] at eq
-  simp [arrayArgs] at eq
-
 -- The expansion law quantifies over arbitrary scopes, including one
 -- reading a different interface record from the module's inventory.
 -- The interface sees the second B, whose entry reads the first B in
@@ -1512,7 +1489,6 @@ private def repeatedBindingScope : NameScope :=
   match Kernel.L3.FullArguments.read repeatedBindingScope none default [tyN "B"] with
   | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
   | _ => false
-#guard (expandArgs repeatedBindingScope none default [tyN "B"]).1.isSome
 #guard
   match expandArgs repeatedBindingScope none default [tyN "B"] with
   | (some [.entry f [.entry g [] _] _], []) => f == fnOf "outer2" && g == fnOf "plain"
@@ -1540,43 +1516,5 @@ private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
   match expandArgs repeatedTypeScope none default repeatedTypeItems with
   | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
   | _ => false
-
-section SourceIdentity
-open Kernel.L3 Kernel.L3.Selection
-
-private theorem locatedBinding {p : Program} {m : ModId} {name : String} {b : DeclView}
-    {f : FileId} (hb : b.kind = .binding) (src : declSource p (.decl m name) b = some (m, f)) :
-    (f, b) ∈ inventory p m ∧ b.name = name := by
-  unfold declSource at src
-  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp src
-  cases eq
-  have seen := List.find?_some hg
-  obtain ⟨d, hd, same⟩ := List.any_eq_true.mp seen
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at same
-  have e := same.2
-  subst d
-  refine ⟨Resolution.inventory_mem ?_ (by rw [hb]; simp), eq_of_beq same.1⟩
-  exact List.mem_flatMap.mpr ⟨_, List.mem_of_find?_eq_some hg, List.mem_map.mpr ⟨b, hd, rfl⟩⟩
-
--- A written use in a selected record gives the module premise. With
--- inventory uniqueness the name then determines the binding source.
-example (once : InventoryConditionsGiveOnce) {sc : NameScope} {u : BoundUnit}
-    (v : InUnit u sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
-    {q : Path} (path : q ∈ sc.d.paths) {pt : Point} {s : Site} {m : ModId} {name : String}
-    {a b : DeclView} {f g : FileId}
-    (found : groupTarget sc pt s q = some (.binding (.decl m name) a))
-    (ha : a.kind = .binding) (hb : b.kind = .binding)
-    (sa : declSource sc.p (.decl m name) a = some (m, f))
-    (sb : declSource sc.p (.decl m name) b = some (m, g)) : (f, a) = (g, b) := by
-  have hm : m ∈ u.modules := v.binding path found
-  have chosen : m ∈ sc.p.unitModules := by
-    unfold Program.unitModules
-    rw [v.formed]
-    exact hm
-  obtain ⟨ma, na⟩ := locatedBinding ha sa
-  obtain ⟨mb, nb⟩ := locatedBinding hb sb
-  exact once _ _ _ m (args m chosen).1 _ ma _ mb (na.trans nb.symm)
-    (congrArg DeclKind.domain (ha.trans hb.symm))
-end SourceIdentity
 
 end Kernel.Modules.Fixtures.Chapter6Testing

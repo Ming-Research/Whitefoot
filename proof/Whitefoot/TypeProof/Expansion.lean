@@ -212,18 +212,24 @@ end
 def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
 
 mutual
-/-- Whether two argument lists take one kind at each position and, at each
-function argument, own lists of one kind at each position again, at every
-depth the erasure keeps: what tells a key's types apart from its consts. -/
-def sameKinds : List Argument → List Argument → Bool
+private def keptKinds : List Argument → List Argument → Bool
   | [], [] => true
-  | a :: xs, b :: ys => sameKind a b && sameKinds xs ys
+  | a :: xs, b :: ys => keptKind a b && keptKinds xs ys
   | _, _ => false
 
-def sameKind : Argument → Argument → Bool
-  | .function _ xs, .function _ ys => sameKinds xs ys
+private def keptKind : Argument → Argument → Bool
+  | .function _ xs, .function _ ys => keptKinds xs ys
+  | .nominal d xs, .nominal e ys =>
+    d != e || xs.length != ys.length || keptKinds xs ys
   | a, b => a.kind == b.kind
 end
+
+/-- The kinds at corresponding positions in the instance and its function
+arguments agree. At a nominal, the projected type already distinguishes
+different declarations and different counts of retained arguments (including
+the two capacity forms). Otherwise it needs their order too. -/
+def sameKinds (xs ys : List Argument) : Bool :=
+  keptKinds (eraseArgs false xs) (eraseArgs false ys)
 
 mutual
 /-- The type parts of an argument list and of its function arguments' own
