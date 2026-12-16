@@ -263,7 +263,7 @@ theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m s st f hrun
+  obtain ⟨_, _, _, _, hj⟩ := hsteps m s st f hrun
   exact hj
 
 /-! ## The shape of the machines of a realized run -/
@@ -737,9 +737,10 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | deref => rfl
     | field _ => rfl
     | payload _ _ => rfl
-    | index t i | segment t i =>
+    | index t i =>
       have hi : v i = w i := hsyms i (by simp [StepR.syms])
       simp only [Query.holds, hlen, hi]
+    | segment _ _ => rfl
     | range t lo hi =>
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
@@ -747,41 +748,6 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl
-
-omit [DecidableEq Ty] in
-theorem stepShaped_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : Sel) (s : StepR Ty)
-    (h : ∀ i ∈ s.syms, v i = w i) :
-    sel.stepShaped tc v st s = sel.stepShaped tc w st s := by
-  cases s with
-  | segment t i =>
-    have hi := h i (by simp [StepR.syms])
-    cases sel <;> simp only [Sel.stepShaped, hi]
-  | range t lo hi =>
-    have hl := h lo (by simp [StepR.syms])
-    have hh := h hi (by simp [StepR.syms])
-    simp only [Sel.stepShaped, hl, hh]
-  | _ => rfl
-
-omit [DecidableEq Ty] in
-theorem shapedAlong_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (p : RPlace Ty)
-    (h : ∀ i ∈ p.steps.flatMap StepR.syms, v i = w i) :
-    shapedAlong tc v st act p = shapedAlong tc w st act p := by
-  unfold shapedAlong
-  apply own_all_congr
-  intro n _
-  try dsimp only
-  have hpre : ∀ i ∈ (p.take n).steps.flatMap StepR.syms, v i = w i := by
-    intro i hi
-    obtain ⟨s, hs, hi'⟩ := List.mem_flatMap.mp hi
-    exact h i (List.mem_flatMap.mpr ⟨s, List.mem_of_mem_take hs, hi'⟩)
-  cases hs : p.steps[n]? with
-  | none => rfl
-  | some s =>
-    have hsyms : ∀ i ∈ s.syms, v i = w i := by
-      intro i hi
-      obtain ⟨hlt, heq⟩ := List.getElem?_eq_some_iff.mp hs
-      exact h i (List.mem_flatMap.mpr ⟨s, heq ▸ List.getElem_mem hlt, hi⟩)
-    simp only [concretize_congr (p.take n) hpre, stepShaped_congr _ s hsyms]
 
 omit [DecidableEq Ty] in
 /-- The symbols of a location's known prefix are among its captured symbols. -/
@@ -797,9 +763,7 @@ symbols of its known prefix alike (`locHolds`). -/
 theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (l : Loc Ty)
     (ts : List Place) (base : Option Place) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
     locHolds tc v st act l ts base = locHolds tc w st act l ts base := by
-  have hb : l.boundedAt tc v st act = l.boundedAt tc w st act := by
-    unfold Loc.boundedAt
-    rw [boundedIn_holds_congr l.known h, shapedAlong_congr l.known h]
+  have hb : l.boundedAt tc v st act = l.boundedAt tc w st act := boundedIn_holds_congr l.known h
   have hs : locSelects tc v st act l ts base = locSelects tc w st act l ts base := by
     cases l with
     | path p =>

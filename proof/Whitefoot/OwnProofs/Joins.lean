@@ -341,21 +341,6 @@ theorem bounded_prefix {p : RPlace Ty} {pr : Query Ty → Bool}
   rw [hi', ht] at h
   exact h
 
-omit [DecidableEq Ty] in
-theorem shaped_prefix {p : RPlace Ty}
-    (hr : a.root = p.root) (hp : a.steps <+: p.steps)
-    (hb : shapedAlong tc v st act p = true) : shapedAlong tc v st act a = true := by
-  obtain ⟨rest, he⟩ := hp
-  simp only [shapedAlong, List.all_eq_true, List.mem_range] at hb ⊢
-  intro i hi
-  have h := hb i (by rw [← he, List.length_append]; omega)
-  have ht : p.take i = a.take i := by
-    simp [RPlace.take, hr, ← he, List.take_append_of_le_length (Nat.le_of_lt hi)]
-  have hi' : p.steps[i]? = a.steps[i]? := by
-    rw [← he, List.getElem?_append_left hi]
-  rw [hi', ht] at h
-  exact h
-
 /-- Shortening a location to a cover gives it the identity of the
 destination head and holder. The predicate need only survive that identity. -/
 def StableAt (t : Nat × String) (P : Loc Ty → Prop) : Prop :=
@@ -372,9 +357,7 @@ theorem stable_holds (tc : TypeCells Ty) (v : Valuation) (st : Store) (act : Act
   have hd := h.1
   obtain ⟨hs, hb⟩ := Bool.and_eq_true_iff.mp h.2
   have hen := encloses_of_selects hs
-  obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp hb
-  have hbp := Bool.and_eq_true_iff.mpr ⟨bounded_prefix hr hp (pr := fun q => q.holds tc v st act) bound,
-    shaped_prefix hr hp shape⟩
+  have hbp := bounded_prefix hr hp (pr := fun q => q.holds tc v st act) hb
   obtain ⟨rest, he⟩ := hp
   unfold Resolved at hd
   rw [← he] at hd
@@ -1627,45 +1610,11 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
     | deref => rfl
     | field _ => rfl
     | payload _ _ => rfl
-    | segment t i =>
-      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
-      simp only [StepR.atHeader, Query.holds, hlenOf, hi]
+    | segment _ _ => rfl
     | segAll _ => rfl
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl
-
-omit [DecidableEq Ty] in
-theorem shapedAlong_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} {h : Nat}
-    {g : String} (p : RPlace Ty) (hag : HeaderAgree w v h g p.root [] p.steps) :
-    shapedAlong tc w st act (p.atHeader h g) = shapedAlong tc v st act p := by
-  unfold shapedAlong
-  have hlen : (p.atHeader h g).steps.length = p.steps.length := headerSteps_length h g p.root [] p.steps
-  rw [hlen]
-  apply own_all_congr
-  intro n _
-  try dsimp only
-  have hget : (p.atHeader h g).steps[n]? =
-      (p.steps[n]?).map (fun s => s.atHeader h g p.root ([] ++ (p.steps.take n).map StepR.tag)) :=
-    headerSteps_getElem? h g p.root [] p.steps n
-  rw [hget]
-  cases hs : p.steps[n]? with
-  | none => rfl
-  | some s =>
-    have hat := HeaderAgree.at [] p.steps n s hag hs
-    simp only [Option.map_some, List.nil_append] at hat ⊢
-    have eq : concretize tc w st act ((p.atHeader h g).take n) = concretize tc v st act (p.take n) := by
-      rw [take_atHeader, concretize_atHeader (p.take n) (HeaderAgree.take [] p.steps n hag)]
-    simp only [eq]
-    cases s with
-    | segment t i =>
-      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
-      simp only [StepR.atHeader, Sel.stepShaped, hi]
-    | range t lo hi =>
-      have hl : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.range]) 0) = v lo := hat 0 lo rfl
-      have hh : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.range]) 1) = v hi := hat 1 hi rfl
-      simp only [StepR.atHeader, Sel.stepShaped, hl, hh]
-    | _ => rfl
 
 omit [DecidableEq Ty] in
 theorem headerVal_agrees (h : Nat) (g : String) (p : RPlace Ty) (v : Valuation) :
@@ -1694,7 +1643,7 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
   have hb : (l.atHeader h g).boundedAt tc (headerVal h g l.known v) st act = l.boundedAt tc v st act := by
     unfold Loc.boundedAt
     rw [known_atHeader]
-    rw [boundedIn_atHeader l.known hag, shapedAlong_atHeader l.known hag]
+    exact boundedIn_atHeader l.known hag
   have hs : locSelects tc (headerVal h g l.known v) st act (l.atHeader h g) ts base =
       locSelects tc v st act l ts base := by
     cases l with
