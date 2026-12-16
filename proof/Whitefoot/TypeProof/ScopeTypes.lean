@@ -1801,7 +1801,7 @@ private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
   have ok := other.groups
   unfold groupFaults at ok
   have hdr := (List.append_eq_nil_iff.mp ok).2
-  rw [if_pos iface] at hdr
+  rw [ite_eq_left iface] at hdr
   have params (h : Generic) (hh : h ∈ dst.d.header.generics) : h.kind = "" ∨ h.kind = "const" := by
     have allow := List.filterMap_eq_nil_iff.mp hdr h hh
     rcases legal h hh with k | k | k | k

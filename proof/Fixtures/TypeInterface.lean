@@ -22,14 +22,14 @@ private theorem single {ctx : List Bound} {nc : Nat} {s : String} {t : Ty} {cs :
 private theorem runtimeSlots {ctx : List Bound} {nc : Nat} {t : Ty}
     (program : ProgramInventory inv) (ht : ArgumentType inv ctx nc t) :
     ArgumentType inv ctx nc (.named (.prelude "Slots") [t] []) := by
-  obtain ⟨own, eq⟩ := program
-  let d : Decl := { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
-    fields := [measureField "len", measureField "cap"] }
-  refine ArgumentType.named ⟨d, ?_, rfl, .inr ⟨rfl, Rows.slotsRuntime, Rows.slotsConst,
+  have shape : (inv.find? (.prelude "Slots")).map (fun d => d.tparams.length) = some 1 := by
+    obtain ⟨_, eq⟩ := program
+    unfold Inventory.find?
+    rw [eq]
+    rfl
+  obtain ⟨d, hd, one⟩ := Option.map_eq_some_iff.mp shape
+  exact ArgumentType.named ⟨d, hd, one.symm, .inr ⟨rfl, Rows.slotsRuntime, Rows.slotsConst,
     rfl, rfl, rfl, List.mem_cons_self⟩⟩ (by simpa using ht) (by simp)
-  unfold Inventory.find?
-  rw [eq]
-  rfl
 
 private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
     (h : xs.lookup n = some sig) : (n, sig) ∈ xs := by
@@ -42,7 +42,9 @@ private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
       simp [List.lookup] at h
       cases h
       exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup, he] using h))
+    · have ne : (n == k) = false := by simp [he]
+      rw [List.lookup_cons, ne] at h
+      exact List.mem_cons_of_mem _ (ih h)
 
 -- The table is finite. Reduce the written types in the actual signature's
 -- scope, leaving the inventory of the calling program arbitrary.
@@ -74,7 +76,9 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       unfold Inventory.find?
       rw [eq]
       rfl
-    · simpa only [List.mem_singleton, forall_eq, ConstScoped] using Nat.zero_lt_succ 0
+    · intro a ha
+      obtain rfl := List.mem_singleton.mp ha
+      exact Nat.zero_lt_succ 0
   · rcases hx with rfl | rfl
     · exact ⟨.param 0, rfl, ArgumentType.param (by exact Nat.zero_lt_succ 0)⟩
     · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl,
@@ -102,7 +106,9 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       unfold Inventory.find?
       rw [eq]
       rfl
-    · simpa only [List.mem_singleton, forall_eq, ConstScoped] using Nat.zero_lt_succ 0
+    · intro a ha
+      obtain rfl := List.mem_singleton.mp ha
+      exact Nat.zero_lt_succ 0
 
 end FixtureRows
 

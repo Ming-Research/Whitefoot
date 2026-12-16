@@ -93,7 +93,7 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 
 ### decision entry-walk-completion-uses-typed-interfaces
 L3's sufficient-fuel guarantee for the parts and entry walks assumes that operations preserve complete, in-scope types and that prelude signatures elaborate to such types in their own scope. Coverage at a completed fuel and the consequences of acceptance remain independent of these assumptions.
-- rejected: proving completion for arbitrary external type results would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
+- rejected: an agent proposed proving completion for arbitrary external type results. The architect rejected it for the owner because it would require a second finiteness and readback argument for malformed types, including missing arguments and unbound parameters that the existing proof excludes.
 
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.
