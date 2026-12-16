@@ -188,7 +188,7 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
   let empty := fun (_ : Owned) => ([] : List ObjId)
   let x := build Owned.handles [a, b] p q (some q)
   let y := build empty [a, b] p q (some q)
-  x.sameB y && y.sameB x &&
+  x.sameKeyB y && y.sameKeyB x &&
     !(x.sameKeyB (build empty [b, a] p q (some q))) &&
     !(x.sameKeyB (build empty [a] p q (some q))) &&
     !(x.sameKeyB (build empty [a, b] q p (some q))) &&
