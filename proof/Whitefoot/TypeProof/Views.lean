@@ -223,11 +223,11 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
   have subst (w : Ty) (val : ValueType cx w) :
       substTy (encoding.pack i).tys (w.toTyRef (typeBinders d.header.generics).length) =
         (AtInstance i w).toTyRef 0 := by
-    obtain ⟨applied, scoped⟩ := types.1 w val
+    obtain ⟨applied, scope⟩ := types.1 w val
     rw [offset]
     apply subst_type program applied
     rw [← nt, ← nc]
-    exact scoped
+    exact scope
   simp only [typedDecl, info.2, ↓reduceIte, List.mem_map, mem_dedup]
   constructor
   · rintro ⟨_, ⟨w, hw, rfl⟩, rfl⟩
