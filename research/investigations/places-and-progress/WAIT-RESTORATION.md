@@ -52,23 +52,30 @@ exit recorded for a trailing `give`, [CI run 49797187852](https://github.com/Min
 produced byte-identical TSVs on `d319d6a5aba62d23b927180329c17f8a634c214e`.
 [CI run 49805300088](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088)
 re-ran the census after review on `29a492172e32b59e35f45ceb146349d1a8747dc8`.
-The baseline totals were the same. Each row in the table counts original
-sources with test condition declarations. The Firn unit is the pinned server
-entry and its dependency closure. The program units are standalone files
-with a `main` and the entries of the program module graphs. The conformance
-units are the 3,241 runnable manifest cases. Its 13 coverage notes own no
-source case. The census checks source only.
+The baseline totals were the same. [CI run 49818218687](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687)
+replayed the census with guard coverage checks on
+`6180f038f43160f891160649173b2b0f982a5159`. This revision includes the
+resolved cancellation identity and shared recorder failures. All common
+inputs kept their baseline verdicts. The merged `WAIT-3` change added 35
+conformance inputs, of which 16 passed the trial and 19 stopped at the
+draft front end.
+
+The Firn unit is the pinned server entry and its dependency closure.
+The program units are standalone files with a `main` and the entries of
+the program module graphs. The conformance units are the 3,276 runnable
+manifest cases. Its 13 coverage notes own no source case. The census
+checks original source with test condition declarations.
 
 | Corpus | Inputs | Accepted | Rejected | Undetermined | Recorded guards |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Firn | 1 | 0 | 0 | 1 | 16 |
 | Whole programs | 148 | 116 | 11 | 21 | 28 |
-| Conformance | 3,241 | 1,478 | 13 | 1,750 | 29 |
+| Conformance | 3,276 | 1,494 | 13 | 1,769 | 29 |
 
 The ordinary active and draft checks accepted 1 and 0 Firn entries, 143
-and 127 whole programs, and 1,579 and 1,494 conformance cases. Of the
+and 127 whole programs, and 1,595 and 1,510 conformance cases. Of the
 undetermined inputs, the draft check stopped on the Firn entry, all 21
-whole programs and 1,747 conformance cases. The remaining three conformance
+whole programs and 1,766 conformance cases. The remaining three conformance
 cases use cancellation state. The supplied declaration creates an unfired
 state behind a `CancelSource`. The prototype cannot link that creation or
 the `cancel_fire` transition to the state exposed by `cancel_state`, so it
@@ -86,9 +93,9 @@ and waiter ordinals. Baseline trial signatures have empty restoration
 clauses. Their guard and join capability is the transitive closure of
 the recorded direct events and ordinary calls.
 
-The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17004448859),
-[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17002553718)
-and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49805300088/artifacts/17002574069)
+The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010407221),
+[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010496065)
+and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49818218687/artifacts/17010645712)
 record each input, both front-end results, the declarations and each
 finding. The TSV's detail column uses `\t` and `\n` escapes for its
 internal fields and newlines. The committed site table retains the
@@ -96,6 +103,29 @@ locations, predicates and origins from those artifacts, collapsing repeated
 observations that share the same source coordinates and payload. A row
 marked `Undetermined` can carry a rejection observation from the active
 analysis path. Its verdict uses the draft front-end outcome.
+
+## Guard coverage
+
+The ordinary analysis supplies the inventory of `Await` instructions.
+The census matches each recorded guard to the prototype's result by
+function and source node. If the prototype form could not be built or
+judged, the row gives the reason at the original guard site. A completed
+judgment that omits a recorded guard fails the census. The focused control
+removes one `Await` from the prototype form and exercises that failure.
+
+| Trial | Corpus | Declared | Rule rejection | Undetermined | Guard sites |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Baseline | Firn | 7 | 6 | 3 | 16 |
+| Baseline | Whole programs | 21 | 5 | 2 | 28 |
+| Baseline | Conformance | 21 | 7 | 1 | 29 |
+| Signature annotations | Whole programs | 1 | 0 | 0 | 1 |
+| Signature annotations | Conformance | 6 | 0 | 0 | 6 |
+
+Every coverage row in the replay matches a declaration or a diagnostic
+with the same source node and detail. All six baseline guards marked
+undetermined use Boolean operations outside the prototype predicate
+representation. The [site table](WAIT-RESTORATION-SITES.tsv) records each
+guard location and result alongside the input's verdict.
 
 ## Signature annotation trials
 
@@ -127,6 +157,7 @@ entry stops in the draft front end.
 | Indirection inside the guard | [helper wake](../../../tests/programs/helper_guard_wake.wf#L39), [cell-free generic guards](../../../tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf#L15), and Firn's `connection_events/owners.wf:188`. | A state field checked at atomic exit can represent a predicate that the writer can update there. These examples also need to preserve their original wake alternatives. A helper call or a compound observation involving another object remains outside the trial predicate representation. |
 | A child or ordinary callee owns the only restoration | [starter witness](../../../tests/conformance/cases/share-pos-guard-waits-for-starter.wf#L25), [timer writer](../../../tests/programs/lone_timer_writer.wf#L33) and the two process-exit entries. | Add a signature obligation when a known callee can restore the same shared object. The focused same-object handoff control exercises this form. Process exit can also settle the activation by terminating the process, which the obligation walk does not model. |
 | A transition is supplied behind an opaque handle | [cancel fire](../../../tests/conformance/cases/cancel-guard-run-firing-enables.wf#L2). | The declared operation's relation between the watch and the shared state needs a representation in the prototype. The census leaves these inputs undetermined. |
+| Initial value reached through an opaque constructor result | [frozen guard](../../../tests/conformance/cases/share1-pos-frozen-read-in-guard.wf#L6) freezes `7` and waits for that byte at line 10. The prototype reports an obligation from the shared creation at line 8. | The state table gives `frozen_new` an opaque result, so the initial-value query cannot derive the `.inner` projection from its argument. The checked rewrite stores `7` directly in the registry and reads the scalar field. It passes the draft front end and the prototype. |
 
 Both versions of the relay control passed the active front end. The
 prototype reported the outstanding accumulator obligation in the bare
@@ -153,7 +184,7 @@ claim about the host operations.
 
 ## Reproduce in CI
 
-The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/29a492172e32b59e35f45ceb146349d1a8747dc8/.github/workflows/tmp-wait-restoration.yml)
+The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/6180f038f43160f891160649173b2b0f982a5159/.github/workflows/tmp-wait-restoration.yml)
 sets up the pinned Firn checkout with `.github/measure-firn.py source firn-test`
 and runs one job for each `WHITEFOOT_WAIT_CORPUS` value (`firn`, `programs`
 and `conformance`). Set `WHITEFOOT_WAIT_REPORT` to the desired report path
