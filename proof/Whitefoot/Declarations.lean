@@ -714,17 +714,10 @@ def FnArgTarget.ordinaryRef : FnArgTarget → Option DeclRef
 theorem fnArgTarget_member_group {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
     fnArgGroup sc q pt site = some (.binding r b) := by
-  unfold fnArgTarget at h
-  split at h
-  · split at h <;> try contradiction
-    split at h <;> try contradiction
-    split at h <;> cases h
-    rfl
-  · split at h <;> try contradiction
-    split at h <;> cases h
-  · simp only [List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-    split at h <;> try contradiction
-    split at h <;> cases h
+  simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
+  repeat' first | contradiction | (progress dsimp only at h) | split at h
+  cases h
+  assumption
 
 theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
@@ -737,23 +730,9 @@ theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Poin
 theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)
     (hr : target.ordinaryRef = some r) : fnTarget sc q pt site = some r := by
-  unfold fnArgTarget at h
-  split at h
-  · split at h <;> try contradiction
-    split at h <;> try contradiction
-    split at h <;> cases h <;> cases hr
-  · split at h <;> try contradiction
-    split at h <;> cases h <;> cases hr
-  · simp only [List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-    unfold fnTarget
-    split at h <;> try contradiction
-    · rename_i he
-      cases h
-      simpa only [he] using hr
-    · rename_i he
-      cases h
-      simpa only [he] using hr
-    · split at h <;> cases h <;> cases hr
+  simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
+  repeat' first | contradiction | (progress dsimp only at h) | split at h
+  all_goals cases h <;> simp_all [FnArgTarget.ordinaryRef, fnTarget]
 
 /-- An interface application's forwarded list [FN-3]: the binders of the
 introduction it names, in order, then that introduction's function
@@ -797,7 +776,7 @@ def markEntries (r : DeclRef) (entries : List XArg) : List XArg :=
     | (_, x) => x
 
 /-- The binding's application arguments precede its ordered entries. -/
-def bindingMemberArg (b : DeclView) (j : Nat) (xs : List α) : Option α :=
+def bindingMemberArg {α : Type} (b : DeclView) (j : Nat) (xs : List α) : Option α :=
   xs[xs.length - b.entries.length + j]?
 
 mutual
