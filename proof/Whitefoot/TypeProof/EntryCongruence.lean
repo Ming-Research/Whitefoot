@@ -441,7 +441,7 @@ theorem forwardedEq (i : Nat) (g : Generic) :
 
 private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
     bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
-  simp only [bindingInterface, scopeOfEq, scProgram, bindingItemsEq]
+  simp only [bindingInterface, scopeOfEq, scProgram, countEq, bindingItemsEq]
   cases scopeOf sc r b with
   | none => rfl
   | some src =>
