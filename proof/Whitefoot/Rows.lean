@@ -186,6 +186,9 @@ structure Params where
   `edgeReleasesFor` gives them from part L4's analysis at the edge
   (`Interface/Constructs.lean`). -/
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
+  /-- The derived release walk of a whole-statement start's result, from
+  the callee's result type at the call [WAIT-3, STOR-3]. -/
+  resultRelease : SourcePt → SourceFn → Option (Owned → List ObjId) := fun _ _ => none
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
@@ -1298,7 +1301,8 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
             match resume with
             | some r =>
               let (e, passed) := entryWith g
-              .finish (.start (mk e passed) args dest r)
+              let walk := if dest.isNone then prm.resultRelease pt g else none
+              .finish (.start (mk e passed) args dest r walk)
             | none => .outside whyNormalExit
       let makeObject : ObjectOp → List Tree → Place → Row Q := fun op as dest =>
         match op, as, next with

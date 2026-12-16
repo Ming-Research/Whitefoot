@@ -1011,7 +1011,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
       simpa only [Queue] using (owed.append releases).append drop⟩
     refine Quiet.counts ?_ _ _ rfl
     exact (Quiet.store _ (bindRoot ok.target _ _ _)).trans (Quiet.emit t.id (noBindings _ _))
-  | start entry args dest next =>
+  | start entry args dest next walk =>
     simp only [applyControl] at move
     cases move
     refine Quiet.action ?_ ok

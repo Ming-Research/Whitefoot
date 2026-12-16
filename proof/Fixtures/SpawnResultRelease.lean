@@ -26,6 +26,9 @@ private def statePlace (o : ObjId) : Place := ⟨.state o, []⟩
 
 private def stateRelease (o : ObjId) : EvKind := .access { kind := .consume, place := statePlace o }
 
+private def discardHandleParams : Params :=
+  { releasing [] with resultRelease := fun _ _ => some (releaseWalk OwnFixture.cells "Shared") }
+
 private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind) :=
   (traceOf o).filterMap fun e =>
     match e.kind with
@@ -69,10 +72,10 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
   let primitive : Ty := .int 8 false
   let shared := Ty.prelude "Shared" [primitive]
   let discarded := program handleFn "spawn new_handle();"
-  check "discarded Shared" discarded shared (releasing [])
+  check "discarded Shared" discarded shared discardHandleParams
     [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
      ([0], stateRelease obj), ([], .join [0])] ++
-  problem (waitsDuringCleanup discarded (releasing []) obj)
+  problem (waitsDuringCleanup discarded discardHandleParams obj)
     "discarded Shared: the starter must wait for both pending stages of object cleanup" ++
   check "bound Shared" (program handleFn "let received = spawn new_handle();") shared
     (releasing [("main", binderName "received" [0])])

@@ -443,7 +443,7 @@ def ControlStays (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty
   | .call entry _ _ resume => (nodeOf entry).isSome = true ∧ ∃ k, nodeOf resume = some (fn, k)
   | .ret _ => True
   | .create .shared _ _ _ n => ∃ k, nodeOf n = some (fn, k)
-  | .start _ _ _ n => ∃ k, nodeOf n = some (fn, k)
+  | .start _ _ _ n _ => ∃ k, nodeOf n = some (fn, k)
   | .join n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .joinOne _ n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .share _ _ n => ∃ k, nodeOf n = some (fn, k)
@@ -646,8 +646,8 @@ function whose entry it goes to, with the destination the event's binding of
 the frame's activation. -/
 theorem controlMatches_start {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty}
     {evs : List (Ev Ty)} {store : Store} {act : ActId} {entry n : P} {args : List (String × Held)}
-    {dest : Option Place}
-    (h : controlMatches cx fn prog nodeOf val st0 evs store act (.start entry args dest n) = true) :
+    {dest : Option Place} {walk : Option (Owned → List ObjId)}
+    (h : controlMatches cx fn prog nodeOf val st0 evs store act (.start entry args dest n walk) = true) :
     ∃ f eargs d, evs.getLast? = some (.start f eargs d) ∧ nodeOf entry = some (f, 0) ∧
       dest = d.map (Place.binding act) := by
   unfold controlMatches at h
@@ -838,7 +838,8 @@ theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value 
   · cases h
 
 theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    (h : applyControl env m1 st f callers (.start entry args dest n) accs eff = .next m₂ e) :
+    {walk : Option (Owned → List ObjId)}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
     ∃ S : Strand P, m₂.strands = setL (m1.strands ++ [S])
         { st with frames := { f with point := n, children := f.children ++ [S.id] } :: callers } ∧
       S.id = f.origin ++ [(m1.counts f.origin).started] ∧
@@ -850,7 +851,7 @@ theorem start_strands {entry n : P} {args : List (String × Held)} {dest : Optio
   refine ⟨{ id := f.origin ++ [(m1.counts f.origin).started],
             frames := [{ point := entry, act := (f.origin ++ [(m1.counts f.origin).started], 0),
                          origin := f.origin ++ [(m1.counts f.origin).started] }],
-            resultTo := dest }, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   (rw [setStrand_strands, Machine.emit_strands, setCounts_strands]) <;> rfl
 
 theorem ctlShare_strands {o : ObjId} {dest : Place} {n : P}
@@ -1250,7 +1251,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               unfold StrandsShape; rw [h2, hM1s]
               exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
             | _ => exact False.elim stays
-          | start entry args dest n =>
+          | start entry args dest n walk =>
             obtain ⟨k, hn⟩ := stays
             obtain ⟨f', eargs, d, hl, hentry, hdest⟩ := controlMatches_start hcm
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=

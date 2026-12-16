@@ -1368,7 +1368,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
      | some (.share x _ t) =>
        w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
      | _ => false)
-  | .start entry args dest n =>
+  | .start entry args dest n _ =>
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.start f _ d) =>
@@ -1933,7 +1933,7 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) 
          argsMatch c val store act sa ts eargs (rest.map (·.2))
      | _, _ => false) && entries f args
   | .call .., _ => false
-  | .start _ args _ _, some (.start f eargs _) =>
+  | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
   | _, _ => true
 

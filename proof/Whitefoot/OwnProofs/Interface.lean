@@ -1971,9 +1971,9 @@ its function [WAIT-3]. -/
 def StartStepAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P),
+    (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P) (walk : Option (Owned → List ObjId)),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.start entry args dest n) → R.AllAgree m'
+    R.result m st f = .ok store evs (.start entry args dest n walk) → R.AllAgree m'
 
 /-- A realized row step that joins every strand its frame started, or the one
 whose result goes to a binding, keeps the invariant: the strand waits at the
@@ -2137,9 +2137,9 @@ strand's one frame on entry to its function. -/
 def StartStepShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
-    (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P),
+    (entry : P) (args : List (String × Held)) (dest : Option Place) (n : P) (walk : Option (Owned → List ObjId)),
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.start entry args dest n) → R.AllShare m'
+    R.result m st f = .ok store evs (.start entry args dest n walk) → R.AllShare m'
 
 /-- Part 5c5: a realized row step that joins every strand its frame started,
 or the one whose result goes to a binding, keeps the second invariant. -/
@@ -2261,9 +2261,9 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
             exact ⟨hCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres,
               sCreate C P Ty R m₁ m₂ s st f callers store evs w v d n hfrom hpend hmode hfr hres⟩
           | _ => simp [Control.realizable, Control.concurrent] at hk
-        | start entry args dest n =>
-          exact ⟨hStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n hfrom hpend hmode hfr hres,
-            sStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n hfrom hpend hmode hfr hres⟩
+        | start entry args dest n walk =>
+          exact ⟨hStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n walk hfrom hpend hmode hfr hres,
+            sStartStep C P Ty R m₁ m₂ s st f callers store evs entry args dest n walk hfrom hpend hmode hfr hres⟩
         | join n =>
           exact ⟨hJoinStep C P Ty R m₁ m₂ s st f callers store evs _ hfrom hpend hmode hfr hres (.inl ⟨n, rfl⟩),
             sJoinStep C P Ty R m₁ m₂ s st f callers store evs _ hfrom hpend hmode hfr hres (.inl ⟨n, rfl⟩)⟩

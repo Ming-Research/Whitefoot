@@ -210,7 +210,7 @@ end RowFinishes
 
 /-- What a source row guarantees at a start and at an overlap site. -/
 def Control.Plain : Control P → Prop
-  | .start _ args _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
+  | .start _ args _ _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
   | .overlap _ cells _ => cells = []
   | _ => True
 
@@ -380,7 +380,7 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
 /-! ## Part L12's premises -/
 
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
-  intro pt act r s s' accs entry args dest next h
+  intro pt act r s s' accs entry args dest next walk h
   exact own_execRow_finishes r (c.rowAt_finishes pt act) h
 
 theorem siteCode_cellsAccumulate (c : SiteCode) (T : Place → Owned → Prop) : CellsAccumulate c T := by

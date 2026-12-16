@@ -84,8 +84,8 @@ value whose release does work [STOR-3, LIV-1]. -/
 def whyReturnReleaseWork : String :=
   "a return while a binding of the activation holds a value whose release does work"
 
-/-- Why a return is not defined when no destination receives a result whose
-release does work [STOR-3, LIV-1]. -/
+/-- Why a return is not defined when a result whose release does work has
+neither a destination nor a derived release [STOR-3, LIV-1, WAIT-3]. -/
 def whyResultReleaseWork : String := "a return of a value whose release does work to no destination"
 
 /-- Why a return is not defined before its activation has joined the
@@ -331,7 +331,7 @@ leaves the activation, so the contexts it started must have been joined
 [WAIT-3].
 
 A return that leaves behind a value whose release does work, in a binding of
-its activation or as a result no destination receives, is not defined; a
+its activation or as a result without a destination or a release, is not defined; a
 member's copy of a cell it accumulates is the machine's record of its
 contributions for the join [WAIT-2], not a value it leaves behind
 (`Store.held`). This
@@ -341,9 +341,10 @@ ends only when a close or a release consumes it [EXEC-2, EXEC-3], so a return
 that dropped it would leave an object whose end of life never comes, and
 chapter 2 states no step that ends it. The choice holds of every return but
 the one that ends the execution, the return of the root context's last
-activation [EXEC-8]; the last return of a started context or an overlapped
-member leaves its activation for the join, which reads the members' copies,
-and its result reaches only the binding of a binding statement [WAIT-3]. -/
+activation [EXEC-8]. An overlap member leaves its copies for the join. A
+context a whole statement started owes the result's release before it
+completes, and a context a binding statement started delivers its result to
+that binding at the join [WAIT-3]. -/
 def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
     StrandStep P :=
@@ -373,7 +374,21 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck whyReturnReleaseWork)
     else if !received && results.any Owned.releaseWork then
-      .stop (.stuck whyResultReleaseWork)
+      if callers.isEmpty && !st.member then
+        match st.resultRelease, results with
+        | some walk, [v] =>
+          let p := Place.binding f.act "%spawn-result"
+          match lifecycleWrite m s st.writes p (.owned v) with
+          | .ok m =>
+            .next (m.setStrand {
+              st with
+              frames := []
+              resultRelease := none
+              pending := [.release p walk, .drop f.act]
+            }) eff
+          | .error e => .stop (.stuck e)
+        | _, _ => .stop (.stuck whyResultReleaseWork)
+      else .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
@@ -399,12 +414,13 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
                   pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
                     [Pending.drop f.act] }) eff
-  | .start entry args dest next =>
+  | .start entry args dest next resultRelease =>
     let c := m.counts o
     let child := o ++ [c.started]
     let act : ActId := (child, 0)
     let started : Strand P :=
-      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest }
+      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest,
+        resultRelease }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
     .next (((m'.setCounts o { c with started := c.started + 1 }).emit s
@@ -540,6 +556,7 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
       .stop (.stuck whyTailRelease)
     else
       let m : Machine P := m.emit st.id (activationEnd m.store act)
+      let st := if st.frames.isEmpty && st.pending.isEmpty then { st with completed := true } else st
       .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the

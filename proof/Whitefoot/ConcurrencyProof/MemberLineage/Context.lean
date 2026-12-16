@@ -14,14 +14,16 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
   {accs : List Access} {eff : List Effect}
 
 theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Option Place}
-    (r : Executing c env last m n u st f fs (.start entry args dest pt))
-    (run : Yields n (applyControl env u (running st) f fs (.start entry args dest pt) accs eff)) :
+    {walk : Option (Owned → List ObjId)}
+    (r : Executing c env last m n u st f fs (.start entry args dest pt walk))
+    (run : Yields n (applyControl env u (running st) f fs (.start entry args dest pt walk) accs eff)) :
     Advance c env last m n st.id := by
   let o := f.origin
   let counts := u.counts o
   let x := o ++ [counts.started]
   let child : Strand P := {
-    id := x, frames := [{ point := entry, act := (x, 0), origin := x }], resultTo := dest }
+    id := x, frames := [{ point := entry, act := (x, 0), origin := x }], resultTo := dest,
+    resultRelease := walk }
   let v : Machine P := { u with
     store := bindArgs u.store (x, 0) args, strands := u.strands ++ [child] }
   let w := v.setCounts o { counts with started := counts.started + 1 }

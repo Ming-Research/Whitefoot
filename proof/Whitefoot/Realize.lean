@@ -215,7 +215,8 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
   ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
     ((site.starts = false ∧ ∃ (dests : List Place) (resume : P),
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
-     (site.starts = true ∧ ∃ (dest : Option Place) (next : P), ctl = .start e args dest next))
+     (site.starts = true ∧ ∃ (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
+        ctl = .start e args dest next walk))
 
 /-- The evaluation and both continuations of one forwarding row [ERR-3].
 Keeping the witnesses together lets a statement name the operand handed
@@ -320,7 +321,7 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
   match node, ctl with
   | .call site _, .call _ args dests _ =>
     ResultsTo places act contrib dests ∧ RefArgsRealized prog places site args
-  | .call site _, .start _ args dest _ =>
+  | .call site _, .start _ args dest _ _ =>
     ResultsTo places act contrib dest.toList ∧ RefArgsRealized prog places site args
   | .call site _, .host _ _ _ dest writes _ =>
     ResultsTo places act contrib [dest] ∧
@@ -439,7 +440,7 @@ def Control.continuations : Control P → List P
   | .call _ _ _ resume => [resume]
   | .ret _ => []
   | .tail _ _ _ => []
-  | .start _ _ _ next => [next]
+  | .start _ _ _ next _ => [next]
   | .join next => [next]
   | .joinOne _ next => [next]
   | .overlap _ _ next => [next]

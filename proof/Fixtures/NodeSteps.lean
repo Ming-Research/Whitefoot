@@ -99,7 +99,7 @@ def ringAccess (i slot : Nat) : Bool × Bool :=
 
 /-- F2's start at node 0 replaced by going on. -/
 def skipStart : Lowered := patched f2 (0, 0) fun
-  | .start _ _ _ n => .goto n
+  | .start _ _ _ n _ => .goto n
   | c => c
 
 /-- F2's join of every strand at node 2 replaced by going on. -/
@@ -160,7 +160,7 @@ def skipRefScope : Lowered := patched refScope (0, 2) fun
 
 /-- F2's start at node 0 replaced by a scope exit that ends and releases nothing. -/
 def emptyExitStart : Lowered := patched f2 (0, 0) fun
-  | .start _ _ _ n => .scopeExit [] [] n
+  | .start _ _ _ n _ => .scopeExit [] [] n
   | c => c
 
 /-- F2's join of every strand at node 2 replaced by such a scope exit. -/

@@ -170,7 +170,7 @@ def startArgs (arg : String) : Except String (List Held) :=
     let store := (({} : Store).beginActivation act).setRoot (.binding act (binderName "seed" [0]))
       (some (.owned (.int 8 false 7)))
     match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "main", pos := [1] } act) store [] with
-    | .ok _ _ (.start _ args _ _) => .ok (args.map (·.2))
+    | .ok _ _ (.start _ args _ _ _) => .ok (args.map (·.2))
     | .ok _ _ _ => .error "the row finishes with no start"
     | .stuck why => .error why
   | _ => .error "the source does not derive"

@@ -57,9 +57,9 @@ state, if any. -/
 inductive Pending where
   | release (p : Place) (walk : Owned → List ObjId)
   | endOfLife (o : ObjId) (receiver : Option Place)
-  /-- The end of an activation a self-tail transfer replaced [FN-10], once
-  its remaining releases have run: its bindings leave scope [REF-2] and the
-  store. -/
+  /-- Retire the activation a self-tail transfer replaced [FN-10] or a
+  whole-statement start returned from [WAIT-3], after its pending releases.
+  Its bindings leave scope [REF-2] and the store. -/
   | drop (act : ActId)
 
 /-- One activation: its point, its identity, where its results go in its
@@ -133,6 +133,8 @@ structure Strand (P : Type) where
   resultTo : Option Place := none
   /-- The result such a context returned. -/
   result : Option Held := none
+  /-- The derived release walk for a whole-statement start's result. -/
+  resultRelease : Option (Owned → List ObjId) := none
   /-- The steps it has taken. -/
   steps : Nat := 0
 
