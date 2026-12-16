@@ -45,7 +45,7 @@ def Loc.elems (l : Loc Ty) : Bool :=
     | .path p => p.steps.getLast?
     | .cover a _ suf => (a.steps ++ suf).getLast?
   match last with
-  | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+  | some (.keys _) | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
   | _ => false
 
 /-- A read of descriptor word `w` of the storage the locations select, the
@@ -218,6 +218,9 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess
        ⟨.write, resolve st p, false, some p⟩, ⟨.write, resolve st q, false, some q⟩]
   | .read p => resolveAccesses c st p ++ [⟨.read, resolve st p, false, some p⟩]
   | .formRef r p => resolveAccesses c st p ++ [⟨.write, [bindingLoc r], false, none⟩]
+  | .formEntries r m keys _ =>
+    resolveAccesses c st m ++ resolveAccesses c st keys ++
+      [⟨.read, resolve st keys, false, some keys⟩, ⟨.write, [bindingLoc r], false, none⟩]
   | .formRange r b lo hi =>
     match c.body.placeTy c.tc b with
     | some t => resolveAccesses c st (b.extend [.range t lo hi]) ++ [⟨.write, [bindingLoc r], false, none⟩]
@@ -401,6 +404,7 @@ the reference variable at its root [TYPE-7, REF-1]. Resolution replaces that
 step with the variable's targets, so every remaining step stays under its
 root [OWN-7]. -/
 def Ev.referentFormed (c : Ctx Ty) : Ev Ty → Bool
+  | .formEntries _ m ks _ => !(writtenSteps c m).2.contains .deref && !(writtenSteps c ks).2.contains .deref
   | .formRef _ p | .formRange _ p .. | .selectRef p .. => !(writtenSteps c p).2.contains .deref
   | _ => true
 
@@ -545,6 +549,7 @@ def Ev.names : Ev Ty → List String
   | .read p => p.root.name?.toList
   | .formRef r p => r :: p.root.name?.toList
   | .formRange r b _ _ => r :: b.root.name?.toList
+  | .formEntries r m ks _ => r :: (m.root.name?.toList ++ ks.root.name?.toList)
   | .test p _ => p.root.name?.toList
   | .selectRef p _ bs => p.root.name?.toList ++ bs.map (·.1)
   | .select l _ bs _ => l.names ++ bs.map (·.1)
@@ -643,7 +648,11 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .deref => n == 0 && (match p.root with | .binding x => b.isRef x | _ => false)
     | .field _ | .payload .. => fieldStepTyped tc t s
     | .measure m => measureStepTyped tc t m (n + 1 == p.steps.length)
-    | .index u _ => (tc.elem t).isSome && (base.formsRange || (t == u && !tc.segmented t))
+    | .index u _ => (tc.elem t).isSome && (base.formsRange || (t == u && (!tc.segmented t && !tc.keyed t)))
+    | .key _ => tc.keyed t && (tc.elem t).isSome && !base.formsRange
+    -- Only formEntries introduces this resolved step. A written place
+    -- must also supply its selector operand.
+    | .keys _ => false
     | .range u .. => (tc.elem t).isSome &&
         (base.formsRange || (t == u && (!tc.segmented t && !tc.keyed t && (tc.entryView t).isNone)))
     | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
@@ -730,6 +739,11 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     match b.decl? r, b.placeTy tc p with
     | some (t, .ref), some tp => tyAgrees tc p tp t
     | _, _ => false
+  | .formEntries r m ks _ =>
+    match b.decl? r, b.placeTy tc m, b.placeTy tc ks with
+    | some (t, .ref), some tm, some tk =>
+      tc.keyed tm && tc.keySet tk && (tc.elem tm).isSome && tc.entryView t == tc.elem tm
+    | _, _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
     | some (t, .ref), some tb =>
@@ -1249,6 +1263,7 @@ def measuresKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
     | .call _ args _ _ _ => argsKept args
     | .formRef _ p => kept p
     | .formRange _ base _ _ => kept base
+    | .formEntries _ m ks _ => kept m && kept ks
     | .selectRef p _ _ => kept p
     | _ => true
 
@@ -1618,6 +1633,7 @@ formation's place, a range formation's base extended by its range step, or a
 selection's payload field. -/
 def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
   | .formRef r p => if r == x then some p else none
+  | .formEntries r m _ i => if r == x then some (m.extend [.keys i]) else none
   | .formRange r b lo hi =>
     if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
   | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
@@ -1724,11 +1740,32 @@ structure CaptureState (Ty : Type) where
 def CaptureState.refs (s : CaptureState Ty) : List (String × Option Sel) :=
   s.rev.map fun b => (b.name, b.formed.map fun (_, sel, _) => sel)
 
-def captureSelectors (c : Ctx Ty) (act : ActId) (s : CaptureState Ty)
+def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (snapshot : Option Store) (e : Ev Ty) (x : String) : List Place :=
   match snapshot, e.formedPlace c x with
-  | some now, some p => pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) p
+  | some now, some p =>
+    let inherited := pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors))
+    match e with
+    | .formEntries _ _ keys _ =>
+      match resolveFormation c val now act s.refs keys with
+      | some (.one q) => inherited p ++ inherited keys ++ [q]
+      | _ => []
+    | _ => inherited p
   | _, _ => []
+
+/-- Resolve the selecting set in the same snapshot as the map. The
+capture symbol must encode exactly the keys at the recorded read. -/
+def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
+    (now : Store) (e : Ev Ty) (p : RPlace Ty) : Option (List (Nat × Place)) := do
+  let reads ← pageLenReads c val now act s.input s.accesses p
+  let .formEntries _ m keys i := e | return reads
+  let .one q ← resolveFormation c val now act s.refs keys | none
+  let .owned v ← now.get? q | none
+  let set ← Prelude.KeySet.ofOwned v
+  guard (val i == set.capture)
+  let n := s.accesses + (resolveAccesses c s.input m).length
+  let extra ← pageLenReads c val now act s.input n keys
+  return reads ++ extra ++ [(n + (resolveAccesses c s.input keys).length, q)]
 
 def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (snapshot : Option Store) (e : Ev Ty) (x : String) :
@@ -1736,7 +1773,7 @@ def captureSelection (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
   let now ← snapshot
   let p ← e.formedPlace c x
   let sel ← resolveFormation c val now act s.refs p
-  let reads ← pageLenReads c val now act s.input s.accesses p
+  let reads ← formationReads c val act s now e p
   return (now, sel, reads)
 
 /-- All binders of the event share one snapshot and the same prior bindings. -/
@@ -1746,7 +1783,7 @@ def captureEvent (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → 
   let snapshot := if e.boundRefs.isEmpty then none else before s.accesses
   let bs := e.boundRefs.map fun x =>
     let targets := ((after.holders.find? (·.name == x)).map (·.targets)).getD []
-    (⟨x, targets, captureSelection c val act s snapshot e x, captureSelectors c act s snapshot e x⟩ : RefCapture Ty)
+    (⟨x, targets, captureSelection c val act s snapshot e x, captureSelectors c val act s snapshot e x⟩ : RefCapture Ty)
   ⟨after, s.index + 1, s.accesses + (evAccesses c s.input s.index e).length, bs.reverse ++ s.rev⟩
 
 def capturesThrough (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)

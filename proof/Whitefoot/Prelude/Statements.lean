@@ -45,6 +45,13 @@ theorem entryStorage : EntryStorage :=
   ⟨Sparse.bytes_index, fun _ => rfl, rfl, fun _ _ _ _ h => Sparse.set_spec h,
     Sparse.put_count, Owned.setAt_reads⟩
 
+/-- The path value which survives reference transfer and a loop header
+recovers the entire key sequence, including empty and prefix keys. -/
+def SelectionEncoding : Prop :=
+  ∀ ks : KeySet, KeySet.capturedKeys ks.capture = some ks.keys
+
+theorem selectionEncoding : SelectionEncoding := KeySet.capturedKeys_capture
+
 /-- Equal selected targets never excuse a mismatch of selector places.
 This includes the case where both sets are empty. -/
 def SelectorAgreement : Prop :=

@@ -497,7 +497,7 @@ reference parameter's entry binding or an atomic statement's binding; and, along
 location's known prefix, at each prefix that selects one place `q`, the three
 descriptor words of `q` before an index, range, page, `all`, segment or part
 step, which `selStep` and `Loc.boundedAt` read, and `q` itself before a
-referent or segment step. A write elsewhere leaves the selection as it is,
+referent, keyed or segment step. A write elsewhere leaves the selection as it is,
 whatever the write's place has in common with what is selected. -/
 def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActId) (l : Loc Ty) :
     List Place :=
@@ -514,7 +514,7 @@ def selectionReads (tc : TypeCells Ty) (val : Valuation) (s : Store) (act : ActI
       match step with
       | .index .. | .range .. | .page .. | .segAll _ | .part .. => words
       | .segment .. => words ++ [q]
-      | .deref => [q]
+      | .deref | .key _ | .keys _ => [q]
       | _ => []
     | _, _ => []
 

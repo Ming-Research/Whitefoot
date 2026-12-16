@@ -1,4 +1,4 @@
-import Whitefoot.Value
+import Whitefoot.Sparse
 
 /-! # PRE-1 key sets, positions, and the storage account of a scan
 
@@ -39,6 +39,44 @@ def KeySet.valid (ks : KeySet) : Bool :=
     ks.keys.all fun k => decide (k.length < modulus)
 
 namespace KeySet
+
+/-- A valuation holds natural numbers. Encode the ordered keys of a
+selection as a single captured value, with a marker before each byte and
+a terminator after each key. Empty keys and zero bytes remain distinct. -/
+private def frame : MapKey → MapKey
+  | [] => [0]
+  | b :: bs => 1 :: b :: frame bs
+
+def capture (ks : KeySet) : Nat := Sparse.index (ks.keys.flatMap frame)
+
+private def unframe : MapKey → Option (List MapKey)
+  | [] => some []
+  | x :: bs =>
+    if x == 0 then ([] :: ·) <$> unframe bs else
+    match bs with
+    | [] => none
+    | b :: rest =>
+      if x == 1 then
+        match unframe rest with
+        | some (k :: ks) => some ((b :: k) :: ks)
+        | _ => none
+      else none
+
+def capturedKeys (n : Nat) : Option (List MapKey) := unframe (Sparse.bytes n)
+
+private theorem unframe_one (tail : MapKey) (keys : List MapKey) (h : unframe tail = some keys) :
+    ∀ k, unframe (frame k ++ tail) = some (k :: keys)
+  | [] => by simp [frame, unframe, h]
+  | b :: bs => by
+    rw [frame, List.cons_append, List.cons_append, unframe]
+    simp only [show ((1 : Fin 256) == 0) = false from rfl, Bool.false_eq_true,
+      beq_self_eq_true, ↓reduceIte, unframe_one tail keys h bs]
+
+theorem capturedKeys_capture (ks : KeySet) : capturedKeys ks.capture = some ks.keys := by
+  rw [capturedKeys, capture, Sparse.bytes_index]
+  induction ks.keys with
+  | nil => rfl
+  | cons k rest ih => exact unframe_one _ _ ih k
 
 private def word (n : Nat) : Owned := .int 64 false (Int.ofNat n)
 

@@ -861,7 +861,7 @@ private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
   have hs := event_names hn (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj) e he
   have typed := typed_event ht hb hj he
   cases e with
-  | init x _ | formRef x _ =>
+  | init x _ | formRef x _ | formEntries x _ _ _ =>
     simp [evAccesses, Destination.source (b := c.body) (node := node) (hs x (by simp [Ev.names]))]
   | formRange x p lo hi =>
     simp only [evAccesses]

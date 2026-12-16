@@ -4,16 +4,6 @@ import Whitefoot.Places
 
 namespace Kernel
 
-/-- Map places use the bytes themselves, independently of scan position,
-the number of occupied entries and every other captured key. -/
-def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
-  p.below [Layout.slots, Sparse.index key]
-
-/-- The index of an entry in the view is its position in the selecting
-set. No read of the map or allocation of a missing entry is required. -/
-def Sel.entries (map : Place) (keys : Prelude.KeySet) : Sel :=
-  .elems map (keys.keys.map map.entry)
-
 namespace Row
 
 variable {P : Type}

@@ -181,6 +181,15 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
+  | formEntries x p _ _ =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply ha.bindRef
+      intro l hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      exact (ha.resolve p u hu).extend _
+    all_goals exact ha
   | formRange x p lo hi =>
     simp only [evStep, formRange]
     split

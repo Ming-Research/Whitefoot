@@ -107,6 +107,13 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
     simp only [selStep, Option.some.injEq] at he
     subst x
     simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
+  | key i =>
+    rcases ov_sel_key (tc := tc) (val := val) (st := st) q i with e | e <;> rw [e] at he <;> cases he
+    simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
+  | keys i =>
+    rcases ov_sel_keys (tc := tc) (val := val) (st := st) q i with e | ⟨_, e, _, _⟩ <;>
+      rw [e] at he <;> cases he
+    exact ⟨rfl, rfl⟩
   | segment u i =>
     rcases ov_sel_segment (tc := tc) (val := val) (st := st) q u i with e | ⟨_, _, _, _, e⟩ <;>
       rw [e] at he <;> cases he

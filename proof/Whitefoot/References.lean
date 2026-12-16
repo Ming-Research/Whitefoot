@@ -307,11 +307,11 @@ def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
 
 /-- The selection path and selector are resolved in the same input state.
 The selector can itself be named through a reference. -/
-def AState.bindEntries (st : AState Ty) (r : String) (selected keys : RPlace Ty) : AState Ty :=
-  let targets := resolve st selected
+def AState.bindEntries (st : AState Ty) (r : String) (map keys : RPlace Ty) (i : Sym) : AState Ty :=
+  let targets := (resolve st map).map (·.extend [.keys i])
   let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
   let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
-  st.bindRef r targets (dependenciesOf st selected ++ fresh).eraseDups
+  st.bindRef r targets (dependenciesOf st (map.extend [.keys i]) ++ fresh).eraseDups
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -564,6 +564,10 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .read p => (st, (accessRejection c st p).toList)
   | .formRef r p => formRef c st r p
   | .formRange r b lo hi => formRange c st r b lo hi
+  | .formEntries r m keys i =>
+    match formationRejection c st m, formationRejection c st keys with
+    | none, none => (st.bindEntries r m keys i, [])
+    | some err, _ | _, some err => (st, [err])
   | .test p _ => (st, (accessRejection c st p).toList)
   | .selectRef p v bs =>
     match accessRejection c st p with
@@ -680,6 +684,8 @@ each captured value is the header's opaque identity, distinguished by the
 loop, the variable, the path down to the step and the endpoint, in place of
 the symbol the formation that delivered it captured [REF-1]. -/
 def StepR.atHeader (h : Nat) (g : String) (root : SRoot) (pre : List StepTag) : StepR Ty → StepR Ty
+  | .key _ => .key (.header h g root (pre ++ [.key]) 0)
+  | .keys _ => .keys (.header h g root (pre ++ [.keys]) 0)
   | .index t _ => .index t (.header h g root (pre ++ [.index]) 0)
   | .segment t _ => .segment t (.header h g root (pre ++ [.segment]) 0)
   | .range t _ _ => .range t (.header h g root (pre ++ [.range]) 0) (.header h g root (pre ++ [.range]) 1)
@@ -734,7 +740,7 @@ def AState.atHeader (h : Nat) (rebound : List String) (a : AState Ty) : AState T
 
 /-- The reference variables an event binds. -/
 def Ev.boundRefs : Ev Ty → List String
-  | .formRef r _ | .formRange r .. => [r]
+  | .formRef r _ | .formRange r .. | .formEntries r .. => [r]
   | .selectRef _ _ bs => bs.map (·.1)
   | _ => []
 
@@ -958,6 +964,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .read p => [p]
   | .formRef _ p => [p]
   | .formRange _ p _ _ => [p]
+  | .formEntries _ p keys _ => [p, keys]
   | .test p _ => [p]
   | .selectRef p _ _ => [p]
   | .select (.use p _) _ _ _ => [p]
@@ -978,6 +985,7 @@ statement's begin, which binds its binding to the state's root, bind one. -/
 def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRef r p => ([r], [p.root], p.steps.length)
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
+  | .formEntries r p keys _ => ([r], [p.root, keys.root], p.steps.length + 1 + keys.steps.length)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
   | .atomicBegin x _ _ => ([x], [.state x], 0)
   | _ => ([], [], 0)

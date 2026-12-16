@@ -640,6 +640,10 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
     apply EventParts.empty
     simp only [evStep, formRef]
     split <;> exact Adds.of_live rfl
+  | formEntries =>
+    apply EventParts.empty
+    simp only [evStep]
+    split <;> exact Adds.of_live rfl
   | formRange =>
     apply EventParts.empty
     simp only [evStep, formRange]

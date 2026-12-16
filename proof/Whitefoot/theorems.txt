@@ -624,6 +624,7 @@ TakenMemberStepsDefined L12 open
 Prelude.InventoryAgreement L13 open
 Prelude.ConstructorEncoding L13 proved Prelude.constructorEncoding
 Prelude.EntryStorage L13 proved Prelude.entryStorage
+Prelude.SelectionEncoding L13 proved Prelude.selectionEncoding
 Prelude.SelectorAgreement L13 proved Prelude.selectorAgreement
 Prelude.ExchangeAgreement L13 proved Prelude.exchangeAgreement
 Prelude.LinkedEntriesConfined L13 open

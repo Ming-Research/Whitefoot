@@ -69,6 +69,8 @@ inductive Arg (Ty : Type) where
   Bool.
 - `formRef r p`: `r` is bound or rebound to a reference formed to `p`.
 - `formRange r b lo hi`: `r` is bound to the range reference `&b[lo..hi]`.
+- `formEntries r m ks i`: `r` is bound to `&m[ks]`, with the ordered
+  keys captured at symbol `i` and the selecting set retained for validity.
 - `test p v`: the selection on the enum at `p` tests for variant `v`; the
   node's first successor takes it, the second does not.
 - `selectRef p v bs`: an arm of a selection through a reference; each binder
@@ -118,6 +120,7 @@ inductive Ev (Ty : Type) where
   | read (p : RPlace Ty)
   | formRef (r : String) (p : RPlace Ty)
   | formRange (r : String) (base : RPlace Ty) (lo hi : Sym)
+  | formEntries (r : String) (map keys : RPlace Ty) (i : Sym)
   | test (p : RPlace Ty) (v : Nat)
   | selectRef (p : RPlace Ty) (v : Nat) (binders : List (String × Nat))
   | select (l : Leaf Ty) (v : Nat) (binders : List (String × Nat)) (covered : List Nat)

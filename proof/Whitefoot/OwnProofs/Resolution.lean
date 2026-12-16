@@ -392,6 +392,11 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     split at h
     · contradiction
     · exact (formation (by assumption)).place
+  | formEntries _ m keys _ =>
+    simp only [evStep] at h
+    split at h <;> try contradiction
+    simp [Ev.places] at hp
+    rcases hp with rfl | rfl <;> exact (formation (by assumption)).place
   | formRange x q lo hi =>
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, formRange] at h
@@ -602,6 +607,14 @@ theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared
     apply h.form
     simp only [evTyped] at ht
     split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+  | formEntries x p keys i =>
+    simp only [evStep]
+    split
+    · unfold AState.bindEntries
+      apply h.bindRef
+      simp only [evTyped] at ht
+      split at ht <;> first | contradiction | rename_i t tm tk hx _ _; simp [Body.isRef, hx]
+    all_goals exact h
   | formRange x p lo hi =>
     have hx : c.body.isRef x = true := by
       simp only [evTyped] at ht

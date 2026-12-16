@@ -661,7 +661,7 @@ theorem selStep_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} (sel : 
   | deref => cases sel <;> rfl
   | field _ => cases sel <;> rfl
   | payload _ _ => cases sel <;> rfl
-  | index t i =>
+  | key i | keys i | index _ i =>
     have hi : v i = w i := h i (by simp [StepR.syms])
     cases sel <;> simp only [selStep, hi]
   | segment t i =>
@@ -743,7 +743,7 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
     | range t lo hi =>
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
-    | segAll _ => rfl
+    | key _ | keys _ | segAll _ => rfl
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl

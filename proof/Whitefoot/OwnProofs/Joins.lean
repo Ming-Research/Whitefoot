@@ -494,7 +494,7 @@ def Allowed (allow : String → Prop) (r : SRoot) := ∀ x, r = .binding x → a
 /-- Reference locations start at parameter targets or at the root of
 a formation. Joins and loop summaries retain those roots. -/
 def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
-  | .formRef _ p | .formRange _ p .. | .selectRef p .. => allow p.root
+  | .formRef _ p | .formRange _ p .. | .formEntries _ p .. | .selectRef p .. => allow p.root
   | .atomicBegin x .. => allow (.state x)
   | _ => True
 
@@ -786,6 +786,23 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     exact ha.form x he.1 he.2
   | formRange x p lo hi =>
     exact ha.range x lo hi he.1 he.2
+  | formEntries x p keys i =>
+    have hd : (!(writtenSteps c p).2.contains .deref) = true :=
+      (Bool.and_eq_true_iff.mp he.1).1
+    simp only [evStep]
+    split
+    · have hp : formationRejection c a p = none := by assumption
+      unfold AState.bindEntries
+      apply ha.bindRef
+      intro l hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      have ok : accessRejection c a p = none := by
+        unfold formationRejection at hp
+        split at hp
+        · contradiction
+        · split at hp <;> first | contradiction | assumption
+      exact resolved_extend (ha.resolve (c := c) hd he.2 ok u hu) (by simp)
+    all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]
     split
@@ -1457,7 +1474,7 @@ theorem Retains.atHeader {h : Nat} {y x : Holder Ty} (hr : Retains h y x) (hn : 
 /-- The captured value step `s` holds at endpoint `e`: a subscript's, a
 segment's or a page's index at 0, a range's ends at 0 and 1. -/
 def symAt : StepR Ty → Nat → Option Sym
-  | .index _ i, 0 | .segment _ i, 0 | .page _ i, 0 => some i
+  | .key i, 0 | .keys i, 0 | .index _ i, 0 | .segment _ i, 0 | .page _ i, 0 => some i
   | .range _ lo _, 0 => some lo
   | .range _ _ hi, 1 => some hi
   | _, _ => none
@@ -1493,6 +1510,12 @@ theorem selStep_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {h :
   | deref => cases sel <;> rfl
   | field _ => cases sel <;> rfl
   | payload _ _ => cases sel <;> rfl
+  | key i =>
+    have hi : w (.header h g r (pre ++ [.key]) 0) = v i := hs 0 i rfl
+    cases sel <;> simp only [StepR.atHeader, selStep, hi]
+  | keys i =>
+    have hi : w (.header h g r (pre ++ [.keys]) 0) = v i := hs 0 i rfl
+    cases sel <;> simp only [StepR.atHeader, selStep, hi]
   | index t i =>
     have hi : w (.header h g r (pre ++ [.index]) 0) = v i := hs 0 i rfl
     cases sel <;> simp only [StepR.atHeader, selStep, hi]
@@ -1630,7 +1653,7 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
     | segment t i =>
       have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
       simp only [StepR.atHeader, Query.holds, hlenOf, hi]
-    | segAll _ => rfl
+    | key _ | keys _ | segAll _ => rfl
     | page _ _ => rfl
     | part _ _ => rfl
     | measure _ => rfl

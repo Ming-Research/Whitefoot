@@ -14,20 +14,22 @@ local instance : DecidableEq Ty := Ty.decEq
 
 private def table := L3.actualCells (Inventory.of []) (fun _ => none)
 private def mapTy := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def viewTy := Ty.prelude "Entries" [Ty.u8]
 private def item := Ty.option Ty.u8
 private def body : Body Ty :=
   { params := [("map", mapTy, .own), ("keys", keySetTy, .own), ("other", keySetTy, .own)]
-    locals := [("element", item, .ref), ("copy", item, .ref), ("payload", Ty.u8, .ref),
+    locals := [("view", viewTy, .ref), ("element", item, .ref), ("copy", item, .ref), ("payload", Ty.u8, .ref),
                ("setRef", keySetTy, .ref)] }
 private def ctx : Ctx Ty := { tc := table, pr := fun _ _ => false, body, node := 0 }
 private def via (r : String) : RPlace Ty := ⟨.binding r, [.deref]⟩
-private def target : RPlace Ty := ⟨.binding "map", [.index mapTy 0]⟩
+private def target : RPlace Ty := ⟨.binding "map", [.key 0]⟩
 private def seed := (formRef ctx (entryState body) "setRef" (wholeOf "keys")).1
 
--- Start just after projecting one element of an entries selection. The
--- target alone is identical in the direct and the two selected captures.
+-- Capture the set and then project one entry. Writes to the entry and
+-- writes to the set have different consequences for this reference.
 private def capture (s : AState Ty) (keys : RPlace Ty) :=
-  s.bindEntries "element" target keys
+  let formed := (evStep ctx s (.formEntries "view" (wholeOf "map") keys 1)).1
+  (formRef ctx formed "element" ⟨.binding "view", [.deref, .index viewTy 0]⟩).1
 
 private def insertAgain (s : AState Ty) (p : RPlace Ty) :=
   (callStep ctx s [.ref p] [p] none).1

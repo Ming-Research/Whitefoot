@@ -777,6 +777,9 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | formRef =>
     simp only [evStep, formRef]
     split <;> exact same_live ha rfl
+  | formEntries =>
+    simp only [evStep]
+    split <;> exact same_live ha rfl
   | formRange =>
     simp only [evStep, formRange]
     split

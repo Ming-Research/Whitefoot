@@ -202,9 +202,10 @@ private def selectionCtx : Ctx Ty := { ctx with body := selectionBody }
 private def tablePath : RPlace Ty := wholeOf "table"
 private def selector : RPlace Ty := ⟨.binding "alias", [.deref]⟩
 private def selectionEvents : List (Ev Ty) :=
-  [.formRef "alias" (wholeOf "keys"), .read selector, .formRef "picked" tablePath]
+  [.formRef "alias" (wholeOf "keys"), .formEntries "picked" tablePath selector 0]
 
-private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool) : Bool := Id.run do
+private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool)
+    (code : Option Nat := none) : Bool := Id.run do
   let alias := Place.binding act "alias"
   let dest := Place.binding act "picked"
   let s : Store :=
@@ -218,7 +219,7 @@ private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse
       | _ => .outside "expected a selection")
   let .ok after es _ := execRow {} row s [] | return false
   let input := entryState selectionBody
-  let val : Valuation := fun _ => 0
+  let val : Valuation := fun _ => code.getD keys.capture
   let before := fun i => some (if i == 0 then s else s.setRoot alias.root (some (.ref first)))
   let caps := nodeCaptures selectionCtx val act before input selectionEvents
   let accesses := nodeAccesses selectionCtx input selectionEvents
@@ -233,6 +234,12 @@ private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard !selectionMatches two second false
 #guard !selectionMatches {} second false
 #guard !selectionMatches two first true
+#guard !selectionMatches two first false (some 0)
+#guard evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath selector 0)
+#guard !evTyped tc [] 0 selectionBody (.formEntries "one" tablePath selector 0)
+#guard !evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath tablePath 0)
+#guard stepsTyped tc selectionBody (tablePath.extend [.key 0])
+#guard !stepsTyped tc selectionBody (tablePath.extend [.index (mapOf Ty.u8) 0])
 
 private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
   let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
@@ -249,7 +256,7 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 -- A captured byte key has a place even when capacity and support are zero.
 #guard match resolveFormation selectionCtx (fun _ => Sparse.index [97])
     { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] } act []
-    (tablePath.extend [.index (mapOf Ty.u8) 0]) with
+    (tablePath.extend [.key 0]) with
   | some (.one q) => q == localMap.entry [97]
   | _ => false
 

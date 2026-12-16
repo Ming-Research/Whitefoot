@@ -67,7 +67,7 @@ private theorem last_reference [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
   let pre := capturesThrough c v act before a xs
   let targets := (((evStep c pre.input e).1.holders.find? (·.name == r)).map (·.targets)).getD []
   let cap : RefCapture Ty := ⟨r, targets, captureSelection c v act pre (before pre.accesses) e r,
-    captureSelectors c act pre (before pre.accesses) e r⟩
+    captureSelectors c v act pre (before pre.accesses) e r⟩
   have eq : nodeCaptures c v act before a (xs ++ [e]) = pre.rev.reverse ++ [cap] := by
     simp [nodeCaptures, cap, targets, pre, capturesThrough, List.foldl_append, captureEvent, hr]
   rw [eq] at held

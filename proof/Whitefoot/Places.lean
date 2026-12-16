@@ -45,6 +45,8 @@ inductive StepTag where
   | field (i : Nat)
   | payload (variant i : Nat)
   | index
+  | key
+  | keys
   | segment
   | range
   | segAll
@@ -86,6 +88,8 @@ inductive StepR (Ty : Type) where
   | field (i : Nat)
   | payload (variant i : Nat)
   | index (base : Ty) (i : Sym)
+  | key (bytes : Sym)
+  | keys (selection : Sym)
   | segment (base : Ty) (i : Sym)
   | range (base : Ty) (lo hi : Sym)
   | segAll (base : Ty)
@@ -102,6 +106,8 @@ def StepR.tag {Ty : Type} : StepR Ty → StepTag
   | .field i => .field i
   | .payload v i => .payload v i
   | .index .. => .index
+  | .key .. => .key
+  | .keys .. => .keys
   | .segment .. => .segment
   | .range .. => .range
   | .segAll _ => .segAll
@@ -202,7 +208,7 @@ end Loc
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/
 def StepR.isSlot : StepR Ty → Bool
-  | .index .. | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
+  | .index .. | .key _ | .keys _ | .segment .. | .range .. | .segAll _ | .page .. | .part .. => true
   | _ => false
 
 /-- Whether the state proves two captured values distinct. -/
@@ -273,8 +279,8 @@ def indexPair (tc : TypeCells Ty) (pr : Query Ty → Bool) (t : Ty) (i j : Sym) 
     if provedNe pr i j then .separates else .transparent
   else .overlaps
 
-/-- The base type a step that selects slots carries: an index, segment,
-range, selector `all`, page or window part step's. -/
+/-- The base type a step using a storage descriptor carries. Keyed
+selections address slots directly by the captured bytes. -/
 def StepR.baseTy? : StepR Ty → Option Ty
   | .index t _ | .segment t _ | .range t _ _ | .segAll t | .page t _ | .part t _ => some t
   | _ => none
@@ -290,7 +296,7 @@ level below it, so that an index or a range step after it selects among those
 elements and goes no deeper: a range, a page, a segment, the selector `all`
 or a window's named part [OWN-7, line 8]. -/
 def StepR.selectsElems : StepR Ty → Bool
-  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
+  | .keys _ | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
   | _ => false
 
 /-- Whether the subscript cell of the base type a step carries, if it carries
@@ -588,6 +594,23 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
+/-- A map subscript uses the bytes themselves, independently of a scan
+position, capacity or the presence of any other key. -/
+def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
+  p.below [Layout.slots, Sparse.index key]
+
+def Sel.entries (map : Place) (keys : Prelude.KeySet) : Sel :=
+  .elems map (keys.keys.map map.entry)
+
+/-- A captured selector fixes a list of distinct places in insertion order.
+The map remains the base even for an empty list. -/
+def entriesAt (q : Place) (code : Nat) : Option Sel :=
+  match Prelude.KeySet.capturedKeys code with
+  | none => none
+  | some keys =>
+    let es := keys.map q.entry
+    if es.Nodup then some (.elems q es) else none
+
 /-- Capture a selection or a projection through an existing reference.
 Changing from many elements to a single target retains the dependencies. -/
 def Sel.capture (sel : Sel) (keys : List Place) : Held :=
@@ -671,6 +694,14 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
   | .one q, .field i => some (.one (q.below [i]))
   | .one q, .payload _ i => some (.one (q.below [i]))
   | .one q, .measure m => some (.one (q.below [m]))
+  | .one q, .key i =>
+    match st.get? q with
+    | some (.owned (.agg _ _ _)) => some (.one (q.below [Layout.slots, val i]))
+    | _ => none
+  | .one q, .keys i =>
+    match st.get? q with
+    | some (.owned (.agg _ _ _)) => entriesAt q (val i)
+    | _ => none
   | .one q, .index t i =>
     (descriptor st q).bind fun (_, h, c) =>
       (slotPlaces (tc.subscript t) q h c [val i]).head?.map Sel.one
@@ -822,7 +853,7 @@ def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
 /-- The captured symbols a step of a resolved place names: a subscript's, a
 segment's or a page's index, and a range's two ends. -/
 def StepR.syms : StepR Ty → List Sym
-  | .index _ i | .segment _ i | .page _ i => [i]
+  | .index _ i | .key i | .keys i | .segment _ i | .page _ i => [i]
   | .range _ lo hi => [lo, hi]
   | _ => []
 
@@ -933,6 +964,26 @@ def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Spars
       | .nil => false
       | _ => fit (.agg false 1 ps) below)) && fits fit holes tail (start + gap + 1)
 
+/-- A complete map checks every logical entry, including each key outside
+the finite support. A vacant cell cannot be hidden by the default. -/
+theorem Sparse.fits_get {fit : Owned → List Path → Bool}
+    (d : fit (.agg false 0 .nil) [] = true) :
+    ∀ (s : Sparse) (start i : Nat), s.fits fit [] start = true →
+      ∃ v, s.get i = some v ∧ fit v [] = true
+  | .nil, _, _, _ => ⟨_, rfl, d⟩
+  | .cell gap ps tail, start, i, h => by
+    simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
+      show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
+    unfold Sparse.get
+    rw [Sparse.find?]
+    split
+    · exact ⟨_, rfl, d⟩
+    split
+    · cases ps with
+      | nil => cases h.1
+      | vacant | full => exact ⟨_, rfl, h.1⟩
+    · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
+
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
@@ -1033,7 +1084,8 @@ def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .deref => some t
   | .field i => (tc.fields t)[i]?
   | .payload v i => ((tc.variants t)[v]?).bind (·[i]?)
-  | .index _ _ => tc.elem t
+  | .index _ _ | .key _ => tc.elem t
+  | .keys _ => some t
   | .part _ _ => tc.elem t
   | .range _ _ _ => some t
   | .segAll _ => some t
