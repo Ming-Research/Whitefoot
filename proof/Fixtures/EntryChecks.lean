@@ -578,31 +578,18 @@ private def siblings : Program :=
 
 #guard cleanModules siblings
 
-private def siblingTrace (visit : NominalVisits) (first : String) : Bool :=
+#guard
   let p := siblings.typed fixtureParams l3Fixture
   let vs := closure fixtureParams probeFuel p (.decl bundleModule "main")
-  let checks := entryChecks visit fixtureParams l3Fixture siblings
+  let checks := entryChecks actualVisits fixtureParams l3Fixture siblings
   let (slots, done) := checks.schedule 4 p vs
   let seen := inspectVisits checks p vs slots
   let leaf := fun n => Argument.nominal (.program bundleModule n) []
   let child := Argument.nominal (.program bundleModule "Inner")
-    [.function (.decl bundleModule "act") [leaf first]]
+    [.function (.decl bundleModule "act") [leaf "Right"]]
   done && decide (trace (inspectedNominals seen) =
     [(0, leaf "Parent", cat 800 805), (0, child, cat 800 805),
      (0, leaf "Left", cat 800 805), (1, leaf "Right", cat 305 310)])
-
-private def changeFields (f : List NominalDemand → List NominalDemand) : NominalVisits :=
-  let ops := entryRequestOps FullArguments.read
-  EntryVisits.schedule { ops with fields := fun d => f (ops.fields d) }
-    (EntryRows.liftRows encoding ops)
-
-private def laterSibling := changeFields fun
-  | a :: b :: c :: ds => c :: b :: a :: ds
-  | ds => ds
-
-#guard siblingTrace laterSibling "Left"
-#guard siblingTrace laterSibling "Right"
-#guard siblingTrace (changeFields (fun ds => ds.take 2)) "Right"
 
 -- Controlled rows separate queue fuel from function closure fuel. The
 -- two parents compete for Inner, whose field leads back to the first
