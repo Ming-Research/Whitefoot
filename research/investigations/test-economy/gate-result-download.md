@@ -50,3 +50,15 @@ batch receipt `16996824653` was retrieved and matched its own fixture. The
 hosted probe verified real publication, retrieval and validation with the
 workflow token. Recovery from a transient failure was demonstrated by the
 simulated 404 case.
+
+The [filename regression](https://github.com/Ming-Research/Whitefoot/actions/runs/49799398139/job/153427308044)
+reproduced a `UnicodeDecodeError` on a ZIP whose digest matched and whose
+filename contained invalid UTF-8. The [next static check](https://github.com/Ming-Research/Whitefoot/actions/runs/49799717602/job/153428400629)
+passed with the artifact ID and decoding error in the diagnostic.
+
+The [regression controls](https://github.com/Ming-Research/Whitefoot/actions/runs/49801094052/job/153433154977)
+verified two more simulated responses. Removing timeout handling made a
+timeout followed by a good response fail. Extracting directly into the
+result directory made a CRC error in the last member leave partial results.
+The production step recovered from the timeout and left no result directory
+after the CRC failure.
