@@ -97,7 +97,7 @@ theorem check_accept_walks_end (visit : NominalVisits) (pr : Params) (fuel : Nat
     (ha : Modules.check pr fuel sel (chapter6Judgments pr l3) (entryChecks visit pr l3 p)
       supplied (p.typed pr l3) = .accept) :
     ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-      (∃ u, ModulesPass pr l3 sel p u) ∧
+      (∃ u, RawModulesPass pr l3 sel p u) ∧
       Modules.entryWalksEnd pr fuel (entryChecks visit pr l3 p) (p.typed pr l3) e = true := by
   intro e he
   simp only [Modules.check] at ha
@@ -326,7 +326,7 @@ theorem acceptedClosureEnds_of_parts (closure : ClosureWalkExact) (heap : HeapWa
   have exactVisits := visits pr l3 sel p u passed
   constructor
   · intro rows targets
-    have finite := (instances pr l3 p formed fn6 ⟨u, passed.2.1⟩ targets).1
+    have finite := (instances pr l3 p formed fn6 ⟨u, passed.raw.bound⟩ targets).1
     refine L3.all_end roots passed inputs rows finite enc faithful view selected ?_ exactVisits
     intro r hr
     obtain ⟨n, hn⟩ := (walks r hr).2.1 (finite.2 r hr).1

@@ -374,8 +374,29 @@ the inventory and the bound unit and commutes with typing. -/
 def TypedViewsEntryFree : Prop :=
   ∀ pr l3 p, L3.EntryViewsIndependent pr l3 p
 
+/-- Part 4b transfers the reports on the typed unit to the original
+modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
+def ModuleReportSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u
+
+/-- Part 4c resolves initializers and actual names before ArgumentsPass
+is available. -/
+def ModuleResolutionSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      L3.InitializersResolved sc ∧ L3.ArgumentNamesResolved sc
+
+/-- Part 4d includes variant payloads and the fixed prelude and host rows. -/
+def ModuleFieldSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u →
+    L3.ArgumentsPass pr l3 p →
+    let inv := Inventory.ofProgram pr l3 p
+    ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty
+
 /-- #1269. Module acceptance gives the program's formation, FN-6 and
-regularity, and each selected entry's definition with an empty header. -/
+regularity. Any definition of a selected entry has an empty header. -/
 def ModuleVerdictSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     let inv := Inventory.ofProgram pr l3 p

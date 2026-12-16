@@ -192,7 +192,8 @@ the unit's own modules and asks for no closure. With the external results
 that give the typed view, completed walks of a program that passes module
 checks give coverage at every fuel. With L3's rows
 and the call targets selected, some fuel ends them all. An accepting
-check read only walks that ended. -/
+check read only walks that ended. This last implication needs no evidence
+that the input records came from syntax. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
@@ -206,7 +207,7 @@ def AcceptedClosureEnds : Prop :=
         Modules.check pr fuel sel (chapter6Judgments pr l3) (L3.entryChecks visit pr l3 p)
           supplied (p.typed pr l3) = .accept →
         ∀ e ∈ Modules.namedEntries (p.typed pr l3),
-          (∃ u, L3.ModulesPass pr l3 sel p u) ∧
+          (∃ u, L3.RawModulesPass pr l3 sel p u) ∧
           Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true)
 
 /-! ## CONST-1 -/
