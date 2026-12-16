@@ -418,4 +418,78 @@ def memberWithin (c : Script) : Option Bool := do
 #guard memberWithin (runOf passSame) == some true
 #guard memberWithin (runOf passSwapped) == some false
 
+/-! ## ERR-3, EXEC-2, EXEC-6: a failure crossing a scope exit
+
+The caller starts a second strand before calling the forwarding function.
+That function receives an error from a call, leaves an inner scope, then
+forwards the error while releasing the last handle of a shared object.
+The second strand writes a binding of the forwarding activation directly.
+This is machine code testing the need for a separation premise, outside
+the accesses a source start is allowed by WAIT-3. -/
+
+namespace Forwarding
+
+def errorValue (n : Int) : Held := .owned (.agg false 1 (.full (u8 n) .nil))
+
+def script (target : String) : Script := ⟨[
+  [ fun _ => .finish (.start (3, 0) [] none (0, 1)),
+    fun a => .finish (.call (1, 0) [("old", .owned .unit)] [v a "answer"] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => .finish (.create .shared Owned.handles .unit (v a "h") (1, 1)),
+    fun a => .finish (.call (2, 0) [] [v a "operand"] (1, 2)),
+    fun a => .finish (.scopeExit [] [(v a "old", Owned.handles)] (1, 3)),
+    fun a => .consume (v a "operand") (propagateCont (forwardOutcome 0 1)
+      (fun x => .write (v a "x") (.owned x) (.finish (.goto (1, 5))))
+      (fun h => .write (v a "%ret") h
+        (.finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 4))))),
+    fun a => .consume (v a "%ret") retOne,
+    fun _ => .outside "success" ],
+  [ fun _ => retOne (errorValue 7) ],
+  [ fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 1))),
+    fun _ => .finish (.ret []) ]]⟩
+
+def follow (target : String) (schedule : List StrandId) : Option (Machine Pt) :=
+  let c := script target
+  schedule.foldlM (fun m s => stepAt c {} m (.strand s)) (Machine.start c)
+
+def rootSteps (n : Nat) : List StrandId := List.replicate n []
+
+-- Start, call, create, call, return, inner exit. The forwarding point
+-- is already current when the inner exit still owes its release.
+def atPoint := rootSteps 6
+
+def pointAndOperand (schedule : List StrandId) : Option (Pt × Bool × Option Held) := do
+  let m ← follow "operand" schedule
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  pure (f.point, st.pending.isEmpty, m.store.get? (v f.act "operand"))
+
+#guard pointAndOperand atPoint == some ((1, 3), false, some (errorValue 7))
+#guard pointAndOperand (atPoint ++ [[]]) == some ((1, 3), true, some (errorValue 7))
+
+def forwarded := atPoint ++ rootSteps 2
+
+def afterHandle : Option Bool := do
+  let m ← follow "%ret" (forwarded ++ [[]])
+  let st ← m.strand? []
+  match st.pending with
+  | [.endOfLife o none] => pure (o == ([], 0))
+  | _ => pure false
+
+-- Handle release, end of life, state release, return at the sink.
+def delivered (target : String) (schedule : List StrandId) : Option Held := do
+  let m ← follow target (schedule ++ rootSteps 4)
+  m.store.get? (v ([], 0) "answer")
+
+#guard delivered "%ret" forwarded == some (errorValue 7)
+
+-- Predictions if the point fixed the operand, only releases ran before
+-- the sink, and the result were protected by the exit's release list alone.
+#guard delivered "operand" (atPoint ++ [[0], [], []]) == some (errorValue 7)
+#guard afterHandle == some false
+#guard delivered "%ret" (forwarded ++ [[0]]) == some (errorValue 7)
+
+end Forwarding
+
 end CallTesting
