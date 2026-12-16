@@ -265,6 +265,67 @@ private def wrongMode := replaceFill ["  fill(values: values, count: 4_u64, base
   let d := checkTree t
   !d.accepts && d.unformedCalls == [({ fn := "main", pos := [1] }, "fill")]
 
+-- The value of q names the same path as p [REF-1]. The version made by
+-- the substituted write must get its content from a on return [STATE-3].
+private def aliasWrite := replaceFill [
+  "  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;", "  let q = p;",
+  "  fill(values: q, count: 1_u64, base: 5_u64);"]
+
+private def aliasSite : SPt := { fn := "main", pos := [4] }
+
+#guard aliasWrite.any fun t => (checkTree t).accepts
+#guard aliasWrite.any fun t =>
+  let c := secondCaseSymOf (readSource t)
+  c.order.any fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ =>
+      p == aliasSite && (stateAt c secondCaseDerives p).any fun st =>
+        let here := st.applyAll before
+        let a := binderName "a" [1]
+        info.argumentsFormed here && (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
+          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [5] }).any fun e =>
+            e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
+    | _ => false
+-- Keep the argument and continuation intact, removing only the witness
+-- for the array. A missing write must block the call judgment.
+#guard aliasWrite.any fun t =>
+  let c := secondCaseSymOf (readSource t)
+  let broken := { c with arrivals := c.arrivals.map fun (key, arrivals) =>
+    (key, if SPt.of key.1 == aliasSite then
+      arrivals.map fun e => { e with owns := e.owns.filter (·.2 != binderName "a" [1]) }
+    else arrivals) }
+  unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
+
+-- A reassignment prevents a static choice of the written root.
+#guard (replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
+  "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]).any fun t =>
+  let d := checkTree t
+  !d.accepts && d.unformedCalls == [(aliasSite, "fill")]
+
+-- Only a call on a path to another iteration changes the header [STATE-5].
+private def loopWrite (leaves : Bool) := replaceFill ([
+  "  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;", "  let i = 0_u64;",
+  "  if p^[i] <= 4_u64 {", "    for (j in 0_u64..1_u64) {",
+  "      fill(values: p, count: 1_u64, base: 5_u64);"] ++
+  (if leaves then ["      break;"] else []) ++
+  ["    }", "    fill(values: &values, count: p^[i], base: 3_u64);", "  }"])
+
+private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
+  let c := secondCaseSymOf (readSource t)
+  let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
+  let .header _ _ h := SymCode.into c pt | none
+  return h.writes
+
+#guard (loopWrite true).bind loopWrites == some []
+#guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
+#guard (loopWrite false).any fun t =>
+  match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
+  | [⟨"[4, 0, 1].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
+  | _ => false
+#guard (loopWrite false).any fun t =>
+  let d := checkTree t
+  !d.accepts && d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
