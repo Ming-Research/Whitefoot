@@ -552,7 +552,7 @@ jobs:
                   with zipfile.ZipFile(io.BytesIO(response.stdout)) as archive:
                       archive.extractall(extracted)
                   extracted.rename(root / "junit")
-          except (OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as failure:
+          except (OSError, RuntimeError, UnicodeDecodeError, zipfile.BadZipFile, zlib.error) as failure:
               raise SystemExit(f"{description}: could not unpack verified ZIP: {failure}")
           print(f"Downloaded and verified {description} (SHA-256 {digest}) on download attempt {attempt}")
           PY_DOWNLOAD_RESULTS
