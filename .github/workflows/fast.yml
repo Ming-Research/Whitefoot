@@ -54,6 +54,7 @@
 # a test binary that was built and did not run to its result as a testsuite
 # with no testcase and an error; and a step of a job's own that failed beside
 # its tests as a testsuite of the job's name with an error naming the step.
+# The proof job puts its stage seconds and budgets beside its JUnit XML.
 # libtest times each test but cannot stop just one test.
 #
 # The engine gives the run a time for all the tests it names
@@ -536,6 +537,9 @@ jobs:
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
         run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
       - name: proof
         id: stage
         env:
@@ -557,13 +561,51 @@ jobs:
           path: proof/.lake
           key: ${{ steps.scripts.outputs.work_key }}
 
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          record=$WHITEFOOT_TIME_BUDGET_RECORD
+          # The first recorders wrote .stages before they tracked pending writes.
+          # When both paths are absent, check what the tested wrapper can record.
+          if [[ ! -e "$record.stages" && ! -e "$record.pending" ]]; then
+            if [[ ! -f .github/run-check.pl ]]; then
+              exit 0
+            fi
+            wrapper=$(< .github/run-check.pl)
+            if [[ "$wrapper" != *'.stages'* ]]; then
+              exit 0
+            fi
+          fi
+          echo 'recorded=true' >> "$GITHUB_OUTPUT"
+          # Read the result format from the workflow revision.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$PROOF_CHECK/junit.py" stages --command proof --job proof --unit proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$record" "${required[@]}"
+
+      - name: Hold the proof stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
           STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
-            --tests-step proof --step "$STAGE" proof
+            --tests-step proof --step "$STAGE" proof \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
