@@ -10,7 +10,7 @@ arguments up to the point at which a visit key is compared.
 -/
 
 namespace Kernel
-open Modules (Params Program DeclRef Inst Site)
+open Modules (Params DeclRef Inst Site)
 namespace L3
 
 /-- Evidence for one entry, including an actual view. ClosureKeys alone
@@ -18,7 +18,7 @@ only constrains encoders for which a view already exists. -/
 structure EntryCase where
   pr : Params
   l3 : L3Params
-  p : Program
+  p : Modules.Program
   r : DeclRef
   modules : ∃ sel u, ModulesPass pr l3 sel p u
   entry : Entry pr l3 p r
@@ -103,7 +103,10 @@ theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunc
       ∀ d, e.requests i d →
         LiteralSubterms d.args ∧ LiteralConsts (constants d.args) ∧ ConstSuccess d.scope (constants d.args) := by
   intro i reach
-  have literals := alongCalls e steps success reach (.refl _) (by intro x h; cases h)
+  have empty : LiteralSubterms (root e.r).args := by
+    intro x h
+    cases h
+  have literals := alongCalls e steps success (i := root e.r) reach (.refl _) empty
   have inputs := literalConsts_of_subterms literals
   obtain ⟨fn, nominal⟩ := consts e i reach
   obtain ⟨ok, fields⟩ := success i reach
@@ -140,7 +143,7 @@ theorem ReadsArguments.exactly {read : FullReader} (h : ReadsArguments read)
 
 /-- The three sources of a request at a function, before field descent.
 Keep the original site even for a nominal inside a callback argument. -/
-def DirectRequest (pr : Params) (l3 : L3Params) (p : Program) (i : Instance)
+def DirectRequest (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance)
     (d : NominalDemand) : Prop :=
   (∃ sc, boundaryScope pr l3 p i.fn = some sc ∧
     Demands pr l3 p (.function i.fn i.args) d ∧ d.request = sc.d.site) ∨
@@ -148,13 +151,13 @@ def DirectRequest (pr : Params) (l3 : L3Params) (p : Program) (i : Instance)
   ∃ sc a b, Defined pr l3 p i.fn sc ∧ Use sc d.request a ∧
     substitute i.args a = some b ∧ Demands pr l3 p b d
 
-def FieldRequest (pr : Params) (l3 : L3Params) (p : Program) (parent d : NominalDemand) : Prop :=
+def FieldRequest (pr : Params) (l3 : L3Params) (p : Modules.Program) (parent d : NominalDemand) : Prop :=
   ∃ s a b, Use parent.scope s a ∧ substitute parent.args a = some b ∧
     Demands pr l3 p b d ∧ d.request = parent.request
 
 /-- Recover exactly the constructors of Requested, without a transitive
 enumeration in the one-step reader. -/
-theorem requested_iff {pr : Params} {l3 : L3Params} {p : Program} {i : Instance} {d : NominalDemand} :
+theorem requested_iff {pr : Params} {l3 : L3Params} {p : Modules.Program} {i : Instance} {d : NominalDemand} :
     Requested pr l3 p i d ↔ DirectRequest pr l3 p i d ∨
       ∃ parent, Requested pr l3 p i parent ∧ FieldRequest pr l3 p parent d := by
   constructor
@@ -173,8 +176,8 @@ theorem requested_iff {pr : Params} {l3 : L3Params} {p : Program} {i : Instance}
     · exact .nested parent s a b d hp hu sub hd eq
 
 structure RequestOps where
-  calls : Params → L3Params → Program → Instance → List (Site × Instance)
-  direct : Params → L3Params → Program → Instance → List NominalDemand
+  calls : Params → L3Params → Modules.Program → Instance → List (Site × Instance)
+  direct : Params → L3Params → Modules.Program → Instance → List NominalDemand
   fields : NominalDemand → List NominalDemand
 
 /-- Discovery runs on the original records with the entry list hidden.
@@ -196,7 +199,7 @@ def Enumerates (ops : RequestOps) (e : EntryCase) : Prop :=
 /-! ## Recovering the requesting functions and covering the erased keys -/
 
 abbrev ClosureRows := List (Inst × Option Nat)
-abbrev RowReader := Params → L3Params → Program → ClosureRows → Nat → Option Instance
+abbrev RowReader := Params → L3Params → Modules.Program → ClosureRows → Nat → Option Instance
 
 def CompleteRows (e : EntryCase) (vs : ClosureRows) : Prop :=
   BreadthFirst (Modules.succsOf e.pr e.typed) e.r vs ∧ ClosureKeys e.pr e.l3 e.p e.r vs
