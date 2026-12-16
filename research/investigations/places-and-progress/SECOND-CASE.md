@@ -210,7 +210,7 @@ part L7's `firstUnderived`.
 - `array_filled`, owner #766;
 - the transcription and its maps, owner #762.
 
-## Proposed split
+## The split
 
 1. **The program, its readings, the interfaces and the statements.**
    - W in the corpus;
@@ -239,3 +239,23 @@ L4, the soundness of the derivation that replaces the stand-in (#1205), and
 typing (#762). Part 4 proves the bridge's own statement, which is logic over
 definitions already on main. The release rule of 12-15 lets the items that
 prove the named statements start.
+
+## What the owner chose
+
+On 2026-12-16 the architect answered both of this item's questions for the
+owner with the recommended options.
+
+- **The program.** Question `program`, option 1: W, written for this item
+  and added to the corpus. The real candidates are refused because the model
+  stops on each at its first or second statement (the probe above). Range
+  references, named constants, prelude windows and heap release are left to
+  the third whole program.
+- **The split.** Question `split`, option 1: the four parts above, joined
+  only by their statements.
+  - This item does part 1.
+  - Parts 2 and 3 run in parallel once it merges.
+  - Part 4 also waits for #1224.
+  - Part 4 states W's ownership conclusions of the lowered transcription.
+    That code and the rows' code are tied only by the coverage of both
+    codes' arrivals and by the same end. They become one code once #1225
+    makes the construct table's code meet the realization relation.
