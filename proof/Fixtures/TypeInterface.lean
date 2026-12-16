@@ -543,7 +543,7 @@ private def fieldProbe (boxed : Bool) :
 -- Check the template questions and the consumer of the encoded instance.
 private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
   let ρ := ns.map CArg.lit
-  let fns : List FnRef := (fnBinders sc).map fun _ =>
+  let fns : List Inst := (fnBinders sc).map fun _ =>
     { fn := .decl sc.m "supply", tys := ρ.getLast?.toList.map (CArg.toTyRef 0) }
   let inst : Inst := { fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0), fns }
   let actual := chapter6InstanceCheck fixtureParams l3Fixture (sc.p.typed fixtureParams l3Fixture) inst

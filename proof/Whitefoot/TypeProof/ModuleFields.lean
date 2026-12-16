@@ -243,15 +243,16 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (read : elabTy sc none s w = .ok t)
     (value : ∀ b e, t ≠ .run b e) :
     (∃ j, t = .param j ∧ j < (boundsOf sc sc.d).length) ∨
-    (referentBody sc none s w = w ∧ expandItem sc none s w = .ok [.ty t]) := by
+    (referentBody sc none s w = w ∧
+      expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) := by
   cases w with
   | nil => contradiction
   | cons tok rest =>
     cases tok <;> try contradiction
     case prim kw =>
       refine .inr ⟨rfl, ?_⟩
-      simp [expandItem, read]
-      rfl
+      simp [expandItemAt, read]
+      all_goals rfl
     case name q k =>
       obtain ⟨found, args, get, rfl⟩ := elabTy_name read
       cases found with
@@ -266,8 +267,8 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
             rename_i eq
             cases eq
             exact (value _ _ rfl).elim
-        · simp [expandItem, ordinary_target get, read]
-          rfl
+        · simp [expandItemAt, ordinary_target get, read]
+          all_goals rfl
 
 private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : EncodingFaithful enc)
     (lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
