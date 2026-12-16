@@ -317,7 +317,8 @@ private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × L
 
 -- FN-2 and TYPE-9. Holder<T> stores T directly. Only after substitution
 -- does Paged take either the field itself or the content of its Box.
-private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Rejection)) :=
+private def fieldProbe (boxed : Bool) :
+    Option (List Ty × List Rejection × List Rejection × List (Stage × Rejection)) :=
   let d : DeclView := {
     kind := .struct, name := "Holder", generic := true, site := cat 2 12,
     header := { generics := [{ name := "T" }] },
@@ -337,8 +338,12 @@ private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Reject
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
     let run := runEntry fixtureParams checks typed (entryFunction typed.ownRoot e)
-    some ((visitKeys (inspectedNominals run)).filterMap typePart,
-      entryConditions fixtureParams checks fixtureSupplied typed u e)
+    match run.checked.head? with
+    | some (fn, [(task, reports)]) =>
+      if task.request != cat 40 80 then none
+      else some ((visitKeys (inspectedNominals run)).filterMap typePart, fn, reports,
+        entryConditions fixtureParams checks fixtureSupplied typed u e)
+    | _ => none
   | _, _ => none
 
 #guard
@@ -348,10 +353,12 @@ private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Reject
     payload := ["targ", reprStr (Kernel.Payload.placement paged .field [.cellContent]),
       bundleModule.text, "Holder", (DeclRef.decl bundleModule "main").text, reprStr (cat 40 80)],
     repair := some (reprStr Kernel.Repair.given) }
-  fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] []], [(.semantic, fault)])
+  let binding := { fault with site := cat 23 34, payload := fault.payload.take 2 }
+  fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] []],
+    [binding], [fault], [(.semantic, binding), (.semantic, fault)])
 
 #guard fieldProbe true == some
-  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [])
+  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [], [], [])
 
 -- Check the template questions and the consumer of the encoded instance.
 private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
