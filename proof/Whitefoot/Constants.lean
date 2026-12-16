@@ -101,14 +101,14 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault 
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
     | [.lenConstant], some e, some n =>
       if items.length == n then
-        (evalList inv env items e).map fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
+        (evalList inv env items e).map Owned.fullArray
       else .error (.noValue (.list items) t)
     | _, _, _ => .error (.noValue (.list items) t)
   | .str text, t =>
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
     | [.lenConstant], some (.int 8 false), some n =>
       let bs := stringBytes text
-      if bs.length == n then .ok (.agg false 0 (Parts.ofList (bs.map some)))
+      if bs.length == n then .ok (.fullArray bs)
       else .error (.noValue (.str text) t)
     | _, _, _ => .error (.noValue (.str text) t)
   | .construct ty variant names values, t =>
