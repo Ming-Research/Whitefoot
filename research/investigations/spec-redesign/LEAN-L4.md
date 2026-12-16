@@ -72,14 +72,14 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Block D is about four thousand lines of Lean by item 817's count of its
 lemmas, an estimate. The current `Ev` has nineteen constructors, each judged against
 every conjunct of the invariant, and the three statements were false as
-written at six places ("Block D's instances" below). It is proved in sixteen
-parts, each an item: part 1 first, parts 2 and 3a together once it has
-merged, parts 4, 5a and 6a together once part 2 has merged, parts 3b and 3c
-together once part 3a has merged, parts 6b and 6c together once part 6a
-has merged, parts 5b and 5c1 together once part 5a has merged, parts 5c2,
-5c3 and 5c4 together once part 5c1 has merged, and part 5c5 once parts 5c2
-and 5c4, the items of block E's scope exit and block F's calls and
-waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
+written at six places ("Block D's instances" below). The proof plan has twenty
+parts, each an item. Parts 2 and 3a follow part 1. Parts 4, 5a and 6a
+follow part 2, parts 3b and 3c follow 3a, and parts 6b and 6c follow 6a.
+Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
+follows 5c3. Parts 5c4b, 5c4c and 5c4d proceed together after 5c4a.
+Part 5c4e joins the three. Part 5c5 follows once parts 5c2 and 5c4e,
+the items of block E's scope exit and block F's calls and waiting frames,
+and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
 `OtherStepsAgree` have merged. Part 3 was one item, 920, until its research found the self
 transfer's step false under the shared definitions ("The handoff at a self
 transfer and the two writes of a creation (#920)" below); the owner split it
@@ -101,9 +101,13 @@ premise ("Block D's part 5c" below); the architect split it in five for the
 owner (item 1140's question `split`, option 1), so that the correction and
 the statements reach main first and three of the proofs are written at once,
 and the owner placed the fact beside the frame invariant as a second
-invariant of the same induction (question `placement`, option 1). A
-part reads a part that has merged through its lemmas, and one written beside
-it only through its statement as a premise.
+invariant of the same induction (question `placement`, option 1). The
+architect split the row proof, part 5c4, in five for the owner (item 1236's
+question `split`, option 1). The examples in "What a row has to carry"
+below affect both the input to the comparison and the induction over a
+row. Publishing the corrected definitions and statements first lets the
+three local proofs proceed independently. A part uses a merged part's
+lemmas and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
 | --- | --- | --- | --- |
@@ -118,8 +122,12 @@ it only through its statement as a premise.
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
 | 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` over the two valuations related by `CapturesCarried` as in `EdgeKeepsAgreement` (#1149), and `StartShares` | E's lemmas, including #1149's `locHolds_atHeader` and `Retains.atHeader` |
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
-| 5c4, a node's row | `OwnProofs/RowShares.lean` | `SharedTargetsApart`, `RowKeepsSharing` and `RowCoversApart`, the premise part 5b takes | part 5c3's `SuffixJudgmentSound`; part 5b's lemmas for two paths and for a path against a cover |
-| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4; the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
+| 5c4a (item 1236), the shared corrections and statements | `Places.lean`, `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, the affected proofs and fixtures | Bounds, shape at selection, depth of resolved paths and the statements for 5c4b to 5c4e | none of the later parts |
+| 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | Separation of the actual selections for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
+| 5c4c, execution prefixes | `OwnProofs/RowPrefixes.lean` | The event, access, store, operands and observations at a cut in the row | part 2's prefix and matching lemmas |
+| 5c4d, one edit | `OwnProofs/RowEdit.lean` | A binding extends one witness and a surviving selection retains both its known prefix and its walk from the map | The local comparison and access facts as premises |
+| 5c4e, the row induction | `OwnProofs/RowShares.lean` | `RowKeepsSharing`, `RowCoversApart` for part 5b and the comparison at a call for 5c5 | parts 5c4b to 5c4d |
+| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4 to 6 (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c (item 1137), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4's `RowLiveFit`, `RowEntryTargetsFit` and `RowEntriesTyped` |
@@ -2482,6 +2490,66 @@ Calling `RowInvalidationSound` to advance it would use the very
 answers at row entry. A comparison in a later store may reuse arithmetic
 answers on the same valuation, but a store-dependent `.apart` answer
 needs a justification at its use.
+
+#### The shared conditions for the row proofs (5c4a)
+
+The examples above exercise the earlier definitions. The proposed
+interface for the three parallel proofs follows.
+
+**One step.** The segment offset cell of [TYPE-12] requires `i < len`.
+This is the same `.ltLen` question that `boundedIn` asks for an element
+index. What the selection does with the answer differs [OP-4, REF-4].
+In a run made from lengths `[3]`, segment 0 ends at 3 although the count
+is 1. In a run made from `[0, 2, 0]`, segment 2 has extent `[2, 2)`
+although the count exceeds the total. These expected results follow
+from [OP-13] and `L3.extent` in `TypeCells.lean`.
+An extent returned by a cell must have ordered endpoints within the
+element total. The check on the index is needed even for a cell returning
+an in-bounds extent at the first index past the count.
+
+Use one test on the selection before each step, shared by formation,
+access matching and replay. On a single storage place, a step using
+length for slot offsets requires a non-segmented storage and length at
+most capacity. A segment uses the segmented type and its actual extent.
+On captured elements, lookup and re-slicing use their own length. Keep
+the full test of occupied slots in value fit. Testing it at every step
+would also test an unrelated slot during an edit. Keep the raw
+`selStep` for the overlap walk and for the examples of what unchecked
+selection can do.
+
+The proof consequence is local. In `OwnProofs/Overlap.lean`,
+`ov_apart_segments` currently takes the shape of the left run and uses
+it for both extents. With a test of just the selected extent it needs
+both step facts. Both are available in `ov_sep` and `ov_walkFrom`.
+In `OwnProofs/OccupiedSlots.lean`, `advance` has a successful step and
+`FitsIfPresent`. The step gives the owned run, so the fit supplies full
+shape there. The extent bound and `filledEnd` then give the premise of
+`range_elements` even for a segment followed by an element index.
+
+**Depth.** `rootSel` in `Places.lean` starts a binding, constant or state
+at one place. A reference parameter can start at one place or at captured
+elements. Compare the possible machine depths from the same starting kind
+on each side, alongside the logical levels. In particular an index into
+captured elements adds no depth. Keep the range base when the elements are
+empty. Merely substituting `suffixMayReach` in the proper-prefix test
+would flag even two identical paths containing a referent step.
+`ContentWriteKeepsValidity` covers every syntactic extension on one root.
+Keep that case, and use the depth argument for resolved paths, which
+have no such step. Roots of unknown relative depth still need separation.
+
+**Two consumers on other branches.** At `07257298e` (#1136),
+`ReadsSame.step` in `OwnProofs/RowKept.lean` eliminates a segment by
+contradiction. Its `SameHead.agg` permits different parts of the same
+length. That alone cannot establish that a boundary stayed fixed.
+The edit proof needs the location of the write. For a disjoint edit the
+run stays the same. For an edit within a slot,
+`LawfulCells.segmentExtent_setAt` gives the equality, even for a hole.
+The access protection must justify that distinction on every segment
+read, including those after a cover's anchor. At `10020f87e` (#930)
+`SelectedArgument` in `OwnProofs/CallSteps.lean` uses a separate
+`segmentsResolved` switch and `segmentBound` compares the end with
+`len`. The common bound and the element total above should serve that
+branch too. These are integration points in the named revisions.
 
 ### Block E's corrections (#818)
 
