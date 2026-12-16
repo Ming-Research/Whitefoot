@@ -261,6 +261,11 @@ theorem rel_evalRel_agree {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.
     cases k with
     | bnot => rfl
     | _ => simp only [evalRel, iha, ihb]
+  | .paired a b, h => by
+    have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
+    have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl
+    have hb := (rel_reads_agree_term f g hty b false (RelAgree.right h')).2.1 rfl
+    simp only [evalRel, ha, hb]
   | .cmp op a b, h => by
     have h' : RelAgree σ f g ((a.normAt false).formedReads ++ (b.normAt false).formedReads) := h
     have ha := (rel_reads_agree_term f g hty a false (RelAgree.left h')).2.1 rfl
@@ -799,6 +804,11 @@ theorem rel_decideFrom_iff (σ : RelSetting) (c : RangeClause) :
 theorem rangeDecided : RangeDecided := fun σ f c => rel_decideFrom_iff σ c c.binders f
 
 /-! ## RoutedOwedOnlyOnVariant -/
+
+@[simp] theorem scopedRead_ne_routed (k : PlaceKind) (j : Nat) (r : ScopedRead)
+    (i n : Nat) (s : Stated) : r.obligation k j ≠ .routed i n s := by
+  unfold ScopedRead.obligation
+  split <;> simp
 
 theorem rel_routed_go (ex : ExitInfo) (variantOf : Route → Option Nat) (i n : Nat) (s : Stated) :
     ∀ (es : List Ensures) (j : Nat),
