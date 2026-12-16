@@ -250,7 +250,7 @@ private theorem loop (pr : Params) (p : Modules.Program) (fuel : Nat) (qs : List
   all_goals
     have len : c = vs.length := by simpa using congrArg List.length queue
     simp only [idle]
-    exact ⟨c, inv, fun _ => ⟨len, fun _ => rfl⟩, by simp⟩
+    exact ⟨c, inv, by simp [len], by simp⟩
 
 private theorem run (pr : Params) (p : Modules.Program) (r : DeclRef) (fuel : Nat) :
     let vs := Modules.closure pr fuel p r
@@ -466,18 +466,18 @@ private theorem report (pr : Params) (p : Modules.Program) (fuel : Nat)
       users := by
     simp only [users, Modules.heapAnswers, List.filter_map, List.map_map, Function.comp_def]
   have agree := cache_agrees closed
-  have same := first_eq agree users
-  delta cached at same
   dsimp only [Modules.chooseHeapReport, heapReport]
-  rw [own, same]
+  rw [own]
+  erw [first_eq agree users]
   cases hit : (vs.map Prod.fst).find? (fun i => Modules.introduces (Modules.succsOf pr p)
       (Modules.requiresSet (Modules.succsOf pr p) users (vs.map Prod.fst))
       (Modules.componentOf (Modules.succsOf pr p) (vs.map Prod.fst) i)) with
   | none => rfl
   | some i =>
     have comp := (component_eq agree (List.mem_of_find?_eq_some hit)).1
-    delta cached at comp
-    simp only [Option.bind_eq_bind, Option.bind, comp] <;> split <;> rfl
+    simp only [Option.bind_eq_bind, Option.bind_some]
+    erw [comp]
+    split <;> rfl
 
 end ClosureWalk
 
