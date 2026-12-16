@@ -1419,6 +1419,45 @@ private def takeAfterRead (i : Nat) : Lowered :=
 #eval expectEq "take writing the length read by the preceding event"
   (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1: what it leaves", some 0)
 
+/-! ## The second write of an exchange [OP-11]
+
+The patched code intentionally gives an exchange a whole ring and a slot of
+that ring. The first write installs a ring of the declared type, and may
+advance its head. The second write either uses the slot read earlier or
+uses the slot selected by the changed head. -/
+
+private def exchangeSlot (head slot : Nat) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  let left := B "w"
+  let right := at_ "w" [.index ring 0]
+  let w := Place.binding oneAct "w"
+  let readSlot := w.below [Layout.slots, 0]
+  let writeSlot := w.below [Layout.slots, slot]
+  let replacement := storage 2 2 head [some (full [u 3]), some (full [u 4])]
+  { prog := [{
+      locals := [("w", ring, .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
+        nd [.swap left right] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ =>
+      .read (w.below [Layout.head]) fun _ =>
+      .read (w.below [Layout.cap]) fun _ =>
+      .read w fun _ =>
+      .read readSlot fun value =>
+      .write w (.owned replacement) (.write writeSlot value (.finish (.goto (0, 2)))))] }
+
+private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
+  let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
+  guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
+  return (premisesHold L, q.place == x.place, (firstUnrealized L).isNone)
+
+#eval expectEq "exchange: premises, second operand at the same address, realization"
+  ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
+  [some (true, true, true), some (true, true, false), some (true, false, true)]
+
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
 The fixture lowering has no selectRef row. Read the cursor once and
