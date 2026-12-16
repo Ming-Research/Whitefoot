@@ -97,7 +97,7 @@ structure PlaceRow where
 -- spec REL-3 1d01c676eb91b31e
 -- spec REL-3 783f65730ccf48ce
 -- spec REL-3 ba36446874e19d2a
--- spec REL-3 f4a07e4978c05836
+-- spec REL-3 938f98c118b7d77f
 -- spec MSR-3 dc1ae5fc8e19624a
 /-- The place table. A requirement reads the parameters, named consts and
 const generics, and its block's definitions, at entry; its domains are
@@ -177,6 +177,8 @@ structure PlaceCtx (σ : RelSetting) where
   routeFields : List (String × σ.Ty) := []
   binder : Option (String × σ.Ty) := none
   live : List (String × σ.Ty) := []
+  /-- Resolved bindings still waiting for delivery, with the join of each. -/
+  pending : List (String × String) := []
   counted : Option (String × σ.Ty) := none
   supplied : Bool := false
   declAdmits : Bool := true
@@ -215,7 +217,7 @@ def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) 
 
 end PlaceCtx
 
--- spec REL-5 d2b19115aad5349a
+-- spec REL-5 43f08a5f6b38c923
 /-- A REL-5 rejection: the place, the condition its smallest failing node
 fails, the form, and the stage that judges it. -/
 structure Failure where
@@ -281,7 +283,16 @@ def Term.boundAffine (bound : List String) : Term → Bool
   | .mul a b => a.boundAffine bound || b.boundAffine bound
   | _ => false
 
--- spec REL-5 6113ab28ba3f45c5
+-- spec REL-3 63622a4cc748905d
+/-- Resolution has already succeeded. A pending operand fails in the
+semantic stage, even where its type would suffice to prove a relation. -/
+def pendingFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String)
+    (x : String) : Option Failure :=
+  if bound.contains x then none
+  else (ctx.pending.lookup x).map fun site =>
+    fail k 1 s!"{x} is unavailable until the join at {site}. A proof cannot place a join."
+
+-- spec REL-5 90961698ac93becf
 -- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 989d26092b0dd913
@@ -299,7 +310,7 @@ only in a postcondition. -/
 def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Term → Option Failure
   | .lit .. => none
   | .name x =>
-    if (ctx.rootTy k bound x).isSome then none
+    if (ctx.rootTy k bound x).isSome then pendingFailure ctx k bound x
     else some (fail k 1 s!"{x} is no root of this place" (lookup := true))
   | .entry t =>
     if k != .postcondition then some (fail k 2 "an entry former outside a postcondition")

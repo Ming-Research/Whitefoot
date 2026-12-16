@@ -124,6 +124,32 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
         roles: &[LexicalUseRole],
     ) -> Result<&'unit crate::LexicalUseRecord, CheckStop> {
+        let usage = self.resolved_use_at_roles(check_context, node, roles)?;
+        if let Some((rule, join)) = check_context
+            .pending_reads
+            .and_then(|reads| reads.get(&node))
+        {
+            return self.issue_node(
+                *rule,
+                node,
+                SemanticIssueKind::PendingSpawnResult {
+                    binding: usage.spelling().to_owned(),
+                    join: join.clone(),
+                    mechanical_fix: super::repairs::PENDING_SPAWN,
+                },
+            );
+        }
+        Ok(usage)
+    }
+
+    /// Lookup for inspecting a declaration before forming an operand.
+    /// Only formation checks the operand's availability [INV-1].
+    pub(super) fn resolved_use_at_roles(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        roles: &[LexicalUseRole],
+    ) -> Result<&'unit crate::LexicalUseRecord, CheckStop> {
         let path = self.tree.path(node)?;
         if let Some(context) = check_context.active_postcondition {
             let record = self

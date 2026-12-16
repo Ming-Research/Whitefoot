@@ -147,15 +147,19 @@ on. -/
 def childAfterAtomic : List SourcePt :=
   [casePt "wait_until_set" [0] 8, casePt "wait_until_set" [1], casePt "wait_until_set" [1] 4]
 
-/-- The values the join's edge gives the starting call's result: its value
-of its own and the value its binding holds. -/
+/-- Follow phase 6 back to its delivery. The continuation gives the
+starting call's result a value of its own and binds it to `pending`. -/
 def resultValues (c : SrcCode firstCaseStateSetting) : List String :=
   match c.table.lookup (SPt.of (casePt "main" [1, 0, 1] 6)) with
-  | some (.step _ acts) =>
-    acts.filterMap (fun a => match a with
-      | .own n _ => some n
-      | .declare _ r v _ => if r == pendingRoot then some v else none
-      | _ => none)
+  | some (.step delivery _) =>
+    match c.table.lookup delivery with
+    | some (.continuation p _ info after) =>
+      if p == SPt.of (casePt "main" [1, 0, 1] 5) then
+        after.filterMap fun
+          | .declare _ r v _ => if r == pendingRoot && v == info.result then some v else none
+          | _ => none
+      else []
+    | _ => []
   | _ => []
 
 /-- What the prediction says of the state at each point it names, as a check
