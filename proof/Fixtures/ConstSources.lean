@@ -575,5 +575,75 @@ private def insertedFunction : Program :=
 #guard positions insertedFunction == [(2, none, some (.param 0))]
 #guard !VerdictInputs.clean fixtureParams l3Fixture insertedFunction
 
+-- TYPE-6 spells the prelude variant alone. In both an expression and
+-- a const initializer the one type argument belongs to Option.
+private def noneCall (args : List TyW) : CallW :=
+  { callee := here "None", bare := args, site := cat 50 60 }
+
+private def noneScope (args : List TyW) : Kernel.NameScope :=
+  let d := constItem "absent" (tyN "Option" [tyP "u8"])
+    [.construct (here "None") args none []] (cat 1 38)
+  let p : Program :=
+    { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+      records := [(constructedFile, { items := [.decl d] })] }
+  Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+
+private def noneChecks (args : List TyW) :=
+  let sc := noneScope args
+  Kernel.initializerArgumentFaults sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+
+#guard VerdictInputs.clean fixtureParams l3Fixture (program (noneCall [tyP "u8"]))
+#guard !VerdictInputs.clean fixtureParams l3Fixture (program (noneCall []))
+#guard source (noneScope [tyP "u8"]).p && source (noneScope []).p
+#guard
+  let sc := noneScope [tyP "u8"]
+  let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 sc.p)
+  match sc.d.initializerCalls with
+  | [c] =>
+    match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+    | some (.construct id (some "None")) =>
+      id == .prelude "Option" && Kernel.L3.nominalHeader sc id == some [.ty]
+    | _ => false
+  | _ => false
+#guard (noneChecks [tyP "u8"]).isEmpty
+#guard (noneChecks []).any fun (stage, r) =>
+  stage == .semantic && r.rule == "TYPE-5" && r.site == cat 1 38
+
+-- A file-local alias and the qualified path name the same public struct.
+-- Inspect the constructor judgment alone, independently of CONST-2.
+private def pairHeader (viaAlias complete : Bool) : Bool :=
+  let path := pkgP ["data", "Pair"]
+  let q := if viaAlias then here "Imported" else path
+  let args : List TyW := [tyP "u8", [.const { left := .num 1 }]]
+  let s := mainAt 35 68
+  let d := constItem "item" (.name q 2 :: args.flatten)
+    [.construct q (if complete then args else [tyP "u8"]) none []] s
+  let p := moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    (dataGraph [pkgP ["data"]])
+    [(dataIface, { items := [.decl { pair with isPublic := true, site := ⟨dataIface, 0, 30⟩ }] }),
+     (rootIface, {}), (rootMain, { items := [pathAlias "Imported" true ["data", "Pair"] rootMain 0 32, .decl d] })]
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain d
+  let inv := Kernel.Inventory.ofProgram sc.pr sc.l3 p
+  let faults := Kernel.initializerArgumentFaults sc inv
+  match d.initializerCalls with
+  | [c] =>
+    match (Id.run ((Kernel.resolveCallee (Kernel.TCtx.of sc inv) none c).run {})).1 with
+    | some (.construct id none) =>
+      id == .program dataMod "Pair" && Kernel.L3.nominalHeader sc id == some [.ty, .const] &&
+      (if complete then faults.isEmpty else faults.any fun (stage, r) =>
+        stage == .semantic && r.rule == "TYPE-5" && r.site == s)
+    | _ => false
+  | _ => false
+
+#guard pairHeader false true && pairHeader false false
+#guard pairHeader true true && pairHeader true false
+
+-- Check CONST-2 separately from the argument judgment.
+#guard
+  let sc := noneScope [tyP "u8"]
+  match Kernel.cvalueOf sc sc.d.cvalue 2 with
+  | some (.construct t (some "None") [] [], []) => t == Kernel.Ty.option Kernel.Ty.u8
+  | _ => false
+
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources
