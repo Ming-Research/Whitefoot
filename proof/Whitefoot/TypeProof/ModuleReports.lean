@@ -134,7 +134,7 @@ private theorem erasedReports (selects : Modules.SelectsByContent sel)
 private theorem record (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (p : Modules.Program) (f : FileId) (r : RecordView) :
     (typedRecord pr l3 inv p f r).untyped = r.untyped := by
-  unfold typedRecord
+  dsimp only [typedRecord]
   split
   · rfl
   · simp only [RecordView.untyped, RecordView.mapDecls, List.map_map]

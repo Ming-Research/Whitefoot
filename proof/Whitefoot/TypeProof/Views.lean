@@ -215,14 +215,14 @@ private theorem typed_view (pr : Params) (l3 : L3Params) (p : Program) (f : File
     fill f ((p.records.lookup f).getD {})
   rw [look]
   cases p.records.lookup f with
-  | none => unfold fill typedRecord; split <;> rfl
+  | none => dsimp only [fill, typedRecord, Option.map_none, Option.getD_none]; split <;> rfl
   | some => rfl
 
 private theorem typed_decls (pr : Params) (l3 : L3Params)
     (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
     ((p.typed pr l3).view f).decls = (p.view f).decls.map (filled pr l3 p f) := by
   rw [typed_view]
-  unfold typedRecord
+  dsimp only [typedRecord]
   split
   · rename_i empty
     have h := reader hm hf
@@ -348,6 +348,14 @@ private theorem typeRoot_iff (found : Modules.definitionOf p i.fn = some (m, f, 
   · rintro ⟨w, value, eq⟩
     exact ⟨_, w, ⟨m, f, d, found, rfl⟩, value, eq⟩
 
+private theorem definition_info (found : Modules.definitionOf p r = some (m, f, d)) :
+    d ∈ (p.view f).decls ∧ d.kind = .func := by
+  cases r with
+  | prel => contradiction
+  | decl =>
+    have hd := definitionRecord found
+    exact ⟨hd.2.2.1, hd.2.2.2.2.1⟩
+
 /-- Once the definition is selected, deduplication does not affect
 either direction of membership, even when substitution identifies types. -/
 theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
@@ -358,13 +366,7 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
     ref ∈ (typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d).types.map
         (substTy (encoding.pack i).tys) ↔
       ∃ t, TypeRoot pr l3 p i t ∧ ref = t.toTyRef 0 := by
-  have info : d ∈ (p.view f).decls ∧ d.kind = .func := by
-    cases fn : i.fn with
-    | prel => rw [fn, Modules.definitionOf] at found; contradiction
-    | decl =>
-      rw [fn] at found
-      have hd := definitionRecord found
-      exact ⟨hd.2.2.1, hd.2.2.2.2.1⟩
+  have info := definition_info found
   obtain ⟨offset, nt, nc⟩ := binder_counts source info.1 info.2 kinds
   let sc := NameScope.of pr l3 p m f d
   let cx := (typeDecl sc (Inventory.ofProgram pr l3 p)).2
@@ -573,11 +575,11 @@ private def Computes {α : Type} (caller : Inst) (op : StateM ActualMemo α) (re
   ∀ memo, CorrectMemo caller memo →
     ∃ out, op.run memo = (result, out) ∧ CorrectMemo caller out
 
-private theorem read_first {α : Type} (k : ActualMemo → StateM ActualMemo α) (memo : ActualMemo) :
-    ((get : StateM ActualMemo ActualMemo) >>= k).run memo = (k memo).run memo := rfl
+private theorem read_first {S α : Type} (k : S → StateM S α) (memo : S) :
+    ((get : StateM S S) >>= k).run memo = (k memo).run memo := rfl
 
-private theorem bind_result {α β : Type} {op : StateM ActualMemo α} {memo out : ActualMemo}
-    {x : α} (eq : op.run memo = (x, out)) (k : α → StateM ActualMemo β) :
+private theorem bind_result {S α β : Type} {op : StateM S α} {memo out : S}
+    {x : α} (eq : op.run memo = (x, out)) (k : α → StateM S β) :
     (op >>= k).run memo = (k x).run out := by
   change (k (op.run memo).1).run (op.run memo).2 = _
   rw [eq]
@@ -638,7 +640,100 @@ def functionRefs (nt : Nat) : List Argument → List FnArg
   | .function r ys :: xs => .ref r (argumentRefs nt ys) (functionRefs nt ys) :: functionRefs nt xs
   | _ :: xs => functionRefs nt xs
 
+/-! The first memo in a call template shares by binding and member
+ordinal. Unlike fnActuals, it can skip an entire subtree on a hit. The
+index assigns each origin its independently projected subtree. -/
+
+inductive Refers (nt : Nat) (index : EntryId → Option FnArg) :
+    List XArg → List FnArg → Prop where
+  | nil : Refers nt index [] []
+  | ty {t xs fs} : Refers nt index xs fs → Refers nt index (.ty t :: xs) fs
+  | const {a xs fs} : Refers nt index xs fs → Refers nt index (.c a :: xs) fs
+  | formal {k xs fs} : Refers nt index xs fs →
+      Refers nt index (.formal k :: xs) (.formal k :: fs)
+  | entry {r ys origin xs gs fs} :
+      (∀ k, origin = some k → index k = some (.ref r (callRefs nt ys) gs)) →
+      Refers nt index ys gs → Refers nt index xs fs →
+      Refers nt index (.entry r ys origin :: xs) (.ref r (callRefs nt ys) gs :: fs)
+
+private abbrev RefMemo := List (EntryId × FnArg)
+
+private def Indexed (index : EntryId → Option FnArg) (memo : RefMemo) : Prop :=
+  ∀ k arg, memo.lookup k = some arg → index k = some arg
+
+variable {nt : Nat} {index : EntryId → Option FnArg} {ws : List XArg}
+
+private theorem Indexed.push {memo : RefMemo} (ok : Indexed index memo)
+    {key : EntryId} {arg : FnArg} (atKey : index key = some arg) :
+    Indexed index ((key, arg) :: memo) := by
+  intro k ref hit
+  by_cases eq : k = key
+  · subst k
+    simp at hit
+    exact atKey.trans (congrArg some hit)
+  · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at hit
+    exact ok k ref hit
+
+private theorem Refers.compute (h : Refers nt index ws fs) :
+    ∀ memo, Indexed index memo →
+      ∃ out, (fnArgsOf nt ws).run memo = (fs, out) ∧ Indexed index out := by
+  induction h with
+  | nil =>
+    intro memo ok
+    exact ⟨memo, by rw [fnArgsOf] <;> rfl, ok⟩
+  | ty _ ih | const _ ih => rw [fnArgsOf]; exact ih
+  | formal _ ih =>
+    intro memo ok
+    obtain ⟨out, rest, valid⟩ := ih memo ok
+    exact ⟨out, by rw [fnArgsOf, bind_result rest] <;> rfl, valid⟩
+  | @entry r ys origin xs gs fs agrees _ _ first tail =>
+    intro memo ok
+    rw [fnArgsOf, read_first]
+    cases origin with
+    | none =>
+      obtain ⟨mid, step, good⟩ := first memo ok
+      obtain ⟨out, rest, valid⟩ := tail mid good
+      refine ⟨out, ?_, valid⟩
+      simp only [Option.bind]
+      rw [bind_result step]
+      change ((do return FnArg.ref r (callRefs nt ys) gs :: (← fnArgsOf nt xs)) :
+        StateM RefMemo (List FnArg)).run mid = _
+      rw [bind_result rest]
+      <;> rfl
+    | some key =>
+      have atKey := agrees key rfl
+      simp only [Option.bind_some]
+      cases hit : memo.lookup key with
+      | some arg =>
+        have eq := Option.some.inj ((ok key arg hit).symm.trans atKey)
+        subst arg
+        obtain ⟨out, rest, valid⟩ := tail memo ok
+        exact ⟨out, by rw [bind_result rest] <;> rfl, valid⟩
+      | none =>
+        obtain ⟨mid, step, good⟩ := first memo ok
+        obtain ⟨out, rest, valid⟩ := tail _ (good.push atKey)
+        refine ⟨out, ?_, valid⟩
+        let arg := FnArg.ref r (callRefs nt ys) gs
+        have push : (modify (fun m : RefMemo => (key, arg) :: m) : StateM RefMemo Unit).run mid =
+            ((), (key, arg) :: mid) := rfl
+        rw [bind_result step, bind_result push, bind_result rest]
+        <;> rfl
+
+theorem Refers.projection (h : Refers nt index ws fs) : (fnArgsOf nt ws).run' [] = fs := by
+  obtain ⟨_, result, _⟩ := h.compute [] (by intro k arg hit; cases hit)
+  change ((fnArgsOf nt ws).run []).1 = fs
+  rw [result]
+
 variable {xs ys zs : List Argument} {sc : NameScope} {ks : List Kind}
+
+theorem functionView_of {k : Nat} {c : Modules.CallW}
+    (resolved : (resolveFns sc (some k) c.site c.targs).run' [] = some ws)
+    (types : XArg.types ws = typeParts xs) (consts : XArg.consts ws = constants xs)
+    (refs : Refers nt index ws (functionRefs nt xs)) :
+    functionView sc nt k c = some (.func c.callee (argumentRefs nt xs) (functionRefs nt xs)) := by
+  rw [functionView, resolved]
+  simp only [Option.bind_eq_bind, Option.bind_some, refs.projection, callRefs, types, consts]
+  <;> rfl
 
 private theorem split_substitution (h : substituteList xs (a :: ys) = some zs) :
     ∃ b bs, substitute xs a = some b ∧ substituteList xs ys = some bs ∧ zs = b :: bs := by
@@ -802,6 +897,13 @@ private theorem checked_use (ea : ExpandedArguments) (args : ArgumentsPass pr l3
   have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
   exact (check.1 args).2.2.2 s a use
 
+private theorem checked_call (ea : ExpandedArguments) (args : ArgumentsPass pr l3 p)
+    (scope : ScopeOf pr l3 p r sc) (call : Call sc s a) :
+    fullCall sc a = true := by
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
+  have check := (ea.1 pr l3 p m hm (args m hm).1).2 f d hd
+  exact (check.1 args).2.1 s a call
+
 /-- The expansion and binder counts used by the argument check suffice
 for the entire function tree, including nested function actuals. -/
 theorem checked_call_key (ea : ExpandedArguments) (formed : Formed pr l3 p)
@@ -813,10 +915,7 @@ theorem checked_call_key (ea : ExpandedArguments) (formed : Formed pr l3 p)
       (Modules.fnActuals (encoding.pack i) (functionRefs (typeParts i.args).length xs)) =
       encoding.pack ⟨r, ys⟩ := by
   have all := checked_use ea formed.2 scope (s := s) (a := .function r xs) (.inl call)
-  have full : fullCall sc (.function r xs) = true := by
-    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
-    have check := (ea.1 pr l3 p m hm (formed.2 m hm).1).2 f d hd
-    exact (check.1 formed.2).2.1 s _ call
+  have full := checked_call ea formed.2 scope call
   rw [fullCall, Bool.and_eq_true] at full
   obtain ⟨nt, nc⟩ := PartsWalk.counts i.args
   rw [kinds, PartTypes.header_types] at nt
@@ -825,6 +924,89 @@ theorem checked_call_key (ea : ExpandedArguments) (formed : Formed pr l3 p)
   intro y hy z hz t ht
   rw [nt, nc]
   exact all z (.function r xs y z hy hz) t ht
+
+/-- Compare a written target to its template before specializing the
+caller. The path of a direct call must resolve to that same declaration. -/
+inductive Template (sc : NameScope) (nt : Nat) : Argument → Modules.Callee → Prop where
+  | formal (k) : Template sc nt (.fnParam k) (.formal k)
+  | direct {q r} (xs) (found : Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r) :
+      Template sc nt (.function r xs) (.func q (argumentRefs nt xs) (functionRefs nt xs))
+
+/-- Each actual call has a template. Conversely, a template contributing
+an instance must come from a target at this very occurrence. -/
+def Templates (sc : NameScope) (k : Nat) (c : Modules.CallW) : Prop :=
+  let nt := (typeBinders sc.d.header.generics).length
+  (∀ a, TargetOf sc k c a → ∃ ce, calleeView sc nt k c = some ce ∧ Template sc nt a ce) ∧
+  ∀ ce, calleeView sc nt k c = some ce → ∀ caller dst site,
+    Modules.stepOf sc.pr sc.p sc.m sc.f caller ⟨ce, c.site⟩ = some (.inst dst site) →
+    ∃ a, TargetOf sc k c a ∧ Template sc nt a ce
+
+private theorem template_step (ea : ExpandedArguments) (formed : Formed pr l3 p)
+    (source : SourceFormat p) (body : Defined pr l3 p i.fn sc)
+    (scope : ScopeOf pr l3 p i.fn sc) (kinds : i.args.map Argument.kind = header sc)
+    (args : fullList sc [] i.args = true) (call : Call sc s a) {ce : Modules.Callee}
+    (tmpl : Template sc (typeBinders sc.d.header.generics).length a ce) :
+    ∃ dst : Instance, substitute i.args a = some (.function dst.fn dst.args) ∧
+      Modules.stepOf pr p sc.m sc.f (encoding.pack i) ⟨ce, s⟩ =
+        some (.inst (encoding.pack dst) s) := by
+  have closed := list_closed _ args
+  have full := checked_call ea formed.2 scope call
+  cases tmpl with
+  | formal k =>
+    obtain ⟨b, sub, _⟩ := substitute_full ea kinds args (.fnParam k) full
+    obtain ⟨g, zs, rfl, key⟩ := formal_slot _ closed k sub
+    refine ⟨⟨g, zs⟩, sub, ?_⟩
+    change Option.map (fun v => Modules.CallStep.inst v s) ((encodeFns i.args)[k]?) = _
+    rw [key] <;> rfl
+  | @direct q g xs found =>
+    rw [fullCall, Bool.and_eq_true] at full
+    obtain ⟨ys, sub, _, _⟩ := substitute_list_full ea kinds args xs full.2
+    have key := checked_call_key ea formed scope kinds closed call sub
+    refine ⟨⟨g, ys⟩, by simp [substitute, sub], ?_⟩
+    obtain ⟨m, f, d, get, rfl⟩ := body
+    have info := definition_info get
+    have offset := (binder_counts source info.1 info.2 kinds).1
+    change Modules.resolveFn pr p m f q = some g at found
+    simp only [Modules.stepOf, NameScope.of, found, Option.map_some, offset, key]
+
+/-- Both directions retain the site, even if two calls have the same
+instance key or one actual is shared by several formal slots. -/
+theorem recorded_calls (ea : ExpandedArguments) (formed : Formed pr l3 p)
+    (bound : Modules.boundUnit p = .ok u) (source : SourceFormat p)
+    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+    (complete : ∀ sc, Defined pr l3 p i.fn sc →
+      i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true)
+    (templates : ∀ sc, Defined pr l3 p i.fn sc →
+      ∀ k c, (k, c) ∈ sc.d.writtenCalls → Templates sc k c)
+    (dst : Modules.Inst) (site : Site) :
+    Modules.CallStep.inst dst site ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
+      ∃ j, Requests pr l3 p i j site ∧ dst = encoding.pack j := by
+  rw [recorded_step bound source entry reach]
+  constructor
+  · rintro ⟨sc, body, k, c, mem, ce, view, step⟩
+    have same : sc.pr = pr ∧ sc.p = p := by
+      obtain ⟨_, _, _, _, rfl⟩ := body
+      exact ⟨rfl, rfl⟩
+    obtain ⟨a, target, tmpl⟩ := (templates sc body k c mem).2 ce view (encoding.pack i) dst site
+      (by rw [same.1, same.2]; exact step)
+    have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
+    obtain ⟨kinds, args⟩ := complete sc body
+    obtain ⟨j, sub, out⟩ := template_step ea formed source body
+      (reachable_definition_scope bound entry reach body) kinds args call tmpl
+    obtain ⟨eq, rfl⟩ := Modules.CallStep.inst.inj (Option.some.inj (step.symm.trans out))
+    exact ⟨j, ⟨sc, a, body, call, sub⟩, eq⟩
+  · rintro ⟨j, ⟨sc, a, body, ⟨k, c, mem, rfl, target⟩, sub⟩, rfl⟩
+    obtain ⟨ce, view, tmpl⟩ := (templates sc body k c mem).1 a target
+    have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
+    obtain ⟨kinds, args⟩ := complete sc body
+    obtain ⟨other, sub', out⟩ := template_step ea formed source body
+      (reachable_definition_scope bound entry reach body) kinds args call tmpl
+    have eq : j = other := by
+      obtain ⟨fn, actuals⟩ := Argument.function.inj (Option.some.inj (sub.symm.trans sub'))
+      change Instance.mk j.fn j.args = Instance.mk other.fn other.args
+      rw [fn, actuals]
+    rw [eq]
+    exact ⟨sc, body, k, c, mem, ce, view, out⟩
 
 /-- Keep the applications inside callbacks as well as the outer one.
 A later call through a formal can select any of these applications. -/
