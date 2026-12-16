@@ -1,6 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.RelProofs
-import Whitefoot.Sparse
 
 /-! # Frozen accesses at a member position
 
@@ -30,10 +29,6 @@ private theorem path_handles {v h : Owned} {l : Path} {o : ObjId}
   | nil => simp [Owned.at?] at get; exact get.symm ▸ has
   | cons i l ih =>
     cases v <;> simp only [Owned.at?] at get <;> try contradiction
-    case keyed s =>
-      split at get <;> try contradiction
-      rename_i a ha
-      exact Sparse.get_mem s i ha (ih get)
     split at get <;> try contradiction
     rename_i a ha
     exact part_handles ha (ih get)

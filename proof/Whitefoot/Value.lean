@@ -58,8 +58,6 @@ inductive Owned where
   | unit
   | handle (o : ObjId)
   | agg (heap : Bool) (tag : Nat) (parts : Parts)
-  /-- The slots of a map. Every key names a child, including at capacity zero. -/
-  | keyed (entries : Sparse)
 
 /-- The parts of an aggregate in order, each holding a value (`full`) or no
 value (`vacant`). -/
@@ -67,14 +65,6 @@ inductive Parts where
   | nil
   | vacant (rest : Parts)
   | full (v : Owned) (rest : Parts)
-
-/-- Finite support in increasing logical key order. A cell skips `gap` default
-entries, stores one entry and leaves the following indices to its tail. This
-makes keys distinct by construction. The stored parts are the payload of
-Some, or the empty sequence for a consumed entry. None needs no cell. -/
-inductive Sparse where
-  | nil
-  | cell (gap : Nat) (payload : Parts) (tail : Sparse)
 end
 
 mutual
@@ -100,12 +90,6 @@ def Owned.decEq : (a b : Owned) → Decidable (a = b)
         isTrue (by obtain ⟨rfl, rfl⟩ := h; rw [hp])
       else isFalse (by intro e; cases e; exact h ⟨rfl, rfl⟩)
     | isFalse hp => isFalse (by intro e; cases e; exact hp rfl)
-  | .keyed a, .keyed b =>
-    match Sparse.decEq a b with
-    | isTrue h => isTrue (by rw [h])
-    | isFalse h => isFalse (by intro e; cases e; exact h rfl)
-  | .keyed _, .int .. | .keyed _, .float .. | .keyed _, .unit | .keyed _, .handle _ | .keyed _, .agg ..
-  | .int .., .keyed _ | .float .., .keyed _ | .unit, .keyed _ | .handle _, .keyed _ | .agg .., .keyed _
   | .int .., .float .. | .int .., .unit | .int .., .handle _ | .int .., .agg ..
   | .float .., .int .. | .float .., .unit | .float .., .handle _ | .float .., .agg ..
   | .unit, .int .. | .unit, .float .. | .unit, .handle _ | .unit, .agg ..
@@ -128,20 +112,8 @@ def Parts.decEq : (a b : Parts) → Decidable (a = b)
   | .nil, .vacant _ | .nil, .full .. | .vacant _, .nil | .vacant _, .full ..
   | .full .., .nil | .full .., .vacant _ =>
     isFalse (by intro e; cases e)
-
-def Sparse.decEq : (a b : Sparse) → Decidable (a = b)
-  | .nil, .nil => isTrue rfl
-  | .cell i ps r, .cell j qs s =>
-    match Parts.decEq ps qs, Sparse.decEq r s with
-    | isTrue hp, isTrue hr =>
-      if h : i = j then isTrue (by rw [hp, hr, h])
-      else isFalse (by intro e; cases e; exact h rfl)
-    | isFalse hp, _ => isFalse (by intro e; cases e; exact hp rfl)
-    | _, isFalse hr => isFalse (by intro e; cases e; exact hr rfl)
-  | .nil, .cell .. | .cell .., .nil => isFalse (by intro e; cases e)
 end
 
-instance : DecidableEq Sparse := Sparse.decEq
 instance : DecidableEq Owned := Owned.decEq
 instance : DecidableEq Parts := Parts.decEq
 
@@ -186,80 +158,7 @@ def toList : Parts → List (Option Owned)
 
 end Parts
 
-namespace Sparse
-
-/-- The logical index of a byte sequence. Neither capacity nor the scan
-position participates in entry identity. -/
-def index : List (Fin 256) → Nat
-  | [] => 0
-  | b :: bs => 1 + b.val + 256 * index bs
-
-/-- The inverse of index. The quotient strictly decreases. -/
-def bytes : Nat → List (Fin 256)
-  | 0 => []
-  | n + 1 => ⟨n % 256, Nat.mod_lt _ (by decide)⟩ :: bytes (n / 256)
-termination_by n => n
-decreasing_by omega
-
-def find? : Sparse → Nat → Option Parts
-  | .nil, _ => none
-  | .cell k ps tail, i =>
-    if i < k then none else if i = k then some ps else tail.find? (i - (k + 1))
-
-/-- Absence, a genuine hole, or Some with its payload (possibly itself
-partly moved). The first case is the value the program can match. -/
-def unpack : Option Parts → Option Owned
-  | none => some (.agg false 0 .nil)
-  | some .nil => none
-  | some ps => some (.agg false 1 ps)
-
-def get (s : Sparse) (i : Nat) := unpack (s.find? i)
-
-/-- Refuse attempts to put a non-entry at the root of an entry. -/
-def pack : Option Owned → Option (Option Parts)
-  | none => some (some .nil)
-  | some (.agg false 0 .nil) => some none
-  | some (.agg false 1 (.full v rest)) => some (some (.full v rest))
-  | some (.agg false 1 (.vacant rest)) => some (some (.vacant rest))
-  | _ => none
-
-/-- Removing a cell returns the entire distance to its successor. -/
-def skip (n : Nat) : Sparse → Sparse
-  | .nil => .nil
-  | .cell k ps tail => .cell (n + k) ps tail
-
-def put : Sparse → Nat → Option Parts → Sparse
-  | .nil, i, w => match w with
-    | none => .nil
-    | some ps => .cell i ps .nil
-  | .cell k ps tail, i, w =>
-    if i < k then
-      match w with
-      | none => .cell k ps tail
-      | some qs => .cell i qs (.cell (k - (i + 1)) ps tail)
-    else if i = k then
-      match w with
-      | none => skip (k + 1) tail
-      | some qs => .cell k qs tail
-    else .cell k ps (tail.put (i - (k + 1)) w)
-
-def set? (s : Sparse) (i : Nat) (w : Option Owned) : Option Owned :=
-  (pack w).map fun ps => .keyed (s.put i ps)
-
-/-- Traverse the finite cells once, restoring absolute indices. -/
-def cells : Sparse → Nat → List (Nat × Parts)
-  | .nil, _ => []
-  | .cell gap ps rest, start =>
-    (start + gap, ps) :: rest.cells (start + gap + 1)
-
-end Sparse
-
 namespace Owned
-
-/-- Capacity is a sizing request. A map has no length or head word. -/
-def emptyMap (capacity : Nat) : Owned :=
-  .agg true 0 (.full .unit (.full (.int 64 false capacity) (.full .unit (.full (.keyed .nil) .nil))))
-
 
 /-- The value `false` or `true` of the prelude's `Bool`, a variant with no
 part. -/
@@ -277,10 +176,6 @@ def at? : Owned → Path → Option Owned
     match ps.get? i with
     | some (some w) => at? w rest
     | _ => none
-  | .keyed s, i :: rest =>
-    match s.get i with
-    | some w => at? w rest
-    | none => none
   | _, _ :: _ => none
 
 /-- The value with the place at a nonempty path holding `w`, or `none` when
@@ -296,15 +191,6 @@ def setAt : Owned → Path → Option Owned → Option Owned
         | some c' => (ps.set? i (some c')).map (Owned.agg h t)
         | none => none
       | _ => none
-  | .keyed s, i :: rest, w =>
-    if rest.isEmpty then s.set? i w
-    else
-      match s.get i with
-      | some c =>
-        match setAt c rest w with
-        | some c' => s.set? i (some c')
-        | none => none
-      | none => none
   | _, _, _ => none
 termination_by structural _ path _ => path
 
@@ -316,7 +202,6 @@ that visits a node before its parts and parts in order. -/
 def Owned.handles : Owned → List ObjId
   | .handle o => [o]
   | .agg _ _ ps => Parts.handles ps
-  | .keyed s => Sparse.handles s
   | _ => []
 
 /-- The handles held by parts, in order. -/
@@ -324,17 +209,12 @@ def Parts.handles : Parts → List ObjId
   | .nil => []
   | .vacant r => Parts.handles r
   | .full v r => Owned.handles v ++ Parts.handles r
-
-def Sparse.handles : Sparse → List ObjId
-  | .nil => []
-  | .cell _ ps r => Parts.handles ps ++ Sparse.handles r
 end
 
 mutual
 /-- The number of allocations of the heap a value owns. -/
 def Owned.allocations : Owned → Nat
   | .agg heap _ ps => (if heap then 1 else 0) + Parts.allocations ps
-  | .keyed s => Sparse.allocations s
   | _ => 0
 
 /-- The allocations parts own. -/
@@ -342,10 +222,6 @@ def Parts.allocations : Parts → Nat
   | .nil => 0
   | .vacant r => Parts.allocations r
   | .full v r => Owned.allocations v + Parts.allocations r
-
-def Sparse.allocations : Sparse → Nat
-  | .nil => 0
-  | .cell _ ps r => Parts.allocations ps + Sparse.allocations r
 end
 
 /-- Whether releasing a value does work beyond consuming its place: it owns

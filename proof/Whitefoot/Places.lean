@@ -828,7 +828,6 @@ mutual
 /-- The number of nodes of a value's tree. -/
 def Owned.size : Owned → Nat
   | .agg _ _ ps => Parts.size ps + 1
-  | .keyed s => Sparse.size s + 1
   | _ => 1
 
 /-- The number of nodes of the trees parts hold. -/
@@ -836,10 +835,6 @@ def Parts.size : Parts → Nat
   | .nil => 0
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
-
-def Sparse.size : Sparse → Nat
-  | .nil => 0
-  | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
 /-- Whether parts, from part `i` on, are exactly one value fitting each type,
@@ -860,16 +855,6 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
   | j, .full w rest =>
     ((pathsUnder ps j).contains [] || fit w (pathsUnder ps j)) && slotsFitF fit ps (j + 1) rest
 
-/-- The implicit default is checked once by the map case of fitsF.
-Only a pending destination can exempt a stored entry or its payload. -/
-def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
-  | .nil, _ => true
-  | .cell gap ps tail, start =>
-    let below := pathsUnder holes (start + gap)
-    (below.contains [] || (match ps with
-      | .nil => false
-      | _ => fit (.agg false 1 ps) below)) && fits fit holes tail (start + gap + 1)
-
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
@@ -887,19 +872,12 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .float _ _ => tc.primitive t
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
-    | .keyed _ => false
     | .agg _ tag parts =>
       !tc.primitive t && !tc.handle t &&
       (match tc.elem t with
        | some e =>
          let sl := pathsUnder ps Layout.slots
-         if tc.keyed t then
-           match parts with
-           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
-             decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
-               Sparse.fits (fitsF tc n e) sl s 0
-           | _ => false
-         else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
+         windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
            (match parts with
             | .full _ (.full _ (.full _ (.full (.agg _ _ slots) _))) => slotsFitF (fitsF tc n e) sl 0 slots
             | _ => false)
