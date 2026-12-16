@@ -224,6 +224,7 @@ import Whitefoot.FirstCaseDivisionWalk
 import Whitefoot.FirstCasePredicted
 import Whitefoot.FirstCaseDivisionFacts
 import Whitefoot.FirstCaseFacts
+import Whitefoot.FirstCaseWhole
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
@@ -459,7 +460,8 @@ statement's guard (`FirstCaseDivision.lean`), whose schedules are proved in
 proved in `FirstCaseProof/Division.lean` and OP-17's judgment of each
 variant's division, read from its state there, in
 `FirstCaseDivisionFacts.lean`, and the first case's facts, stated with no
-free parameter, in `FirstCaseFacts.lean`; and the first case of automatic overlap,
+free parameter, in `FirstCaseFacts.lean`, all of it conjoined in
+`FirstCaseWhole.lean`; and the first case of automatic overlap,
 `tests/conformance/cases/par1-pos-two-calls-write-two-bindings.wf`
 (`OverlapCase.lean`), whose overlap site the judgment of [PAR-1] derives from
 its tree in `SourceSites.lean`, with `WalkChoice.lean`, whose

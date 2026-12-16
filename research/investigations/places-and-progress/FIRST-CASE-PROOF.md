@@ -751,7 +751,9 @@ figures are therefore read as follows:
    for its CPU class.
 3. The `proof-build` figure above for the probe's CPU class, plus both
    closures' times (each after less before), is within that class's
-   `proof-build` row.
+   `proof-build` row. On a class with no wide stage recorded above, the
+   recorded class with the least headroom (row less time) stands in: EPYC
+   9V45, 38 s. The probe is not run again to pick a class.
 4. The probe run's stage peak is within its memory limit, and so is the
    largest wide stage peak above plus both closures' growth (each after less
    before).
