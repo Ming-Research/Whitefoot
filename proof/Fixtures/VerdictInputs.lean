@@ -563,7 +563,8 @@ def childTarget (p : Program) : Bool :=
   | some (.iface r i) => (scopeOf sc r i).isSome
   | _ => false
 
-#guard sourceRecords (childBinding true) && judgedClean (childBinding true) && childTarget (childBinding true)
+#guard sourceRecords (childBinding true) && interfaceRecorded (childBinding true) vectorMod &&
+  judgedClean (childBinding true) && childTarget (childBinding true)
 #guard
   let p := childBinding false
   !p.unitModules.contains vectorMod && (p.recordsOf vectorMod).isEmpty &&
@@ -573,7 +574,8 @@ def childTarget (p : Program) : Bool :=
     | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
     | _ => false
 #guard !childTarget (childBinding false)
-#guard !(sourceRecords (childBinding false) && judgedClean (childBinding false))
+#guard sourceRecords (childBinding false) && judgedClean (childBinding false) &&
+  !interfaceRecorded (childBinding false) vectorMod
 
 -- A hand-built const name can coincide with the key of an imported
 -- value. Check the constructor in its initializer even in that case.
@@ -607,6 +609,7 @@ def variantProgram (name : String) : Program :=
   let p := variantProgram importedKey
   let cp := constProgramOf fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) rootMod []
   cp.visible.any (·.1 == importedKey) && cp.items.any (·.name == importedKey)
-#guard !(sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey))
+#guard sourceRecords (variantProgram "local") && !constName importedKey
+#guard !sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey)
 
 end Kernel.Modules.Fixtures.VerdictInputs
