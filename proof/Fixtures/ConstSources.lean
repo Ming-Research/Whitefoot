@@ -1160,22 +1160,25 @@ private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
   initScope (tyN name [item [.fnArg (here "pick") 0]])
     [.construct (here name) [item arg] none ["value"], .ident "seed"]
     [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), tagged, outer,
-     unitFnAt "pick" 21, unitFnAt "wrap" 25 [formal], unitFnAt "typed" 92 [{ name := "T" }]]
+     unitFnAt "pick" 21, unitFnAt "relay" 25 [formal], unitFnAt "typed" 92 [{ name := "T" }]]
 
 private def taggedFunction (target : String) (nested := false) : TyW :=
-  (if nested then [WTok.fnArg (here "wrap") 1] else []) ++ [.fnArg (here target) 0]
+  (if nested then [WTok.fnArg (here "relay") 1] else []) ++ [.fnArg (here target) 0]
 
 private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
-  retainedFailure sc &&
-    (VerdictInputs.atUse sc.pr sc.l3 sc.p (cat 50 85)).contains "FN-3"
+  retainedFailure sc && (selected sc.p).any fun r =>
+    r.rule == "FN-3" && r.site == cat 50 85 && r.payload.take 2 == ["condition 1", "missing"] &&
+      (VerdictInputs.reports sc.pr sc.l3 sc.p).any fun rs => rs.contains (.resolution, r)
 
-#guard
+private def acceptedTagged (arg : TyW) (nestedType := false) : Bool :=
   let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] []
-  let value := Kernel.Owned.agg false 0 (.full (.int 8 false 9) .nil)
-  accepted (taggedInit (taggedFunction "pick")) ty value &&
-    accepted (taggedInit (taggedFunction "pick" true)) ty value &&
-    accepted (taggedInit (.fnArg (here "typed") 1 :: tyP "u8")) ty value &&
-    accepted (taggedInit (taggedFunction "pick") true) (.named (.program Kernel.bundleModule "Outer") [ty] []) value
+  let expected := if nestedType then Kernel.Ty.named (.program Kernel.bundleModule "Outer") [ty] [] else ty
+  accepted (taggedInit arg nestedType) expected (.agg false 0 (.full (.int 8 false 9) .nil))
+
+#guard acceptedTagged (taggedFunction "pick")
+#guard acceptedTagged (taggedFunction "pick" true)
+#guard acceptedTagged (.fnArg (here "typed") 1 :: tyP "u8")
+#guard acceptedTagged (taggedFunction "pick") true
 #guard unresolvedFunction (taggedInit (taggedFunction "missing"))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing") true)

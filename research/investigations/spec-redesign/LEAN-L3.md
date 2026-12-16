@@ -2805,6 +2805,17 @@ alone cannot show that evaluation failed. The guards inspect the retained
 field and dependency on `seed`, the renamed dependency and the absence
 of an evaluated item. The successful controls check the aggregate value.
 
+At `191b50b85` the [initializer trace](https://github.com/Ming-Research/Whitefoot/actions/runs/49802064100/job/153436552833)
+showed FN-3 at the application and both `seed` and `item` in the evaluated
+environment despite the missing function. The separate diagnostic trace
+failed to elaborate because the stage was ambiguous. At `144393a00`
+the [proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49802060253/job/153436537677)
+passed the lookup, access and failed-value guards. Its one remaining
+failure was the combined positive control. Both revisions declared a
+helper named `wrap`, a reserved mode word [OP-7, TYPE-6 condition 1].
+The comparison starting at `5d5d1dbc4` uses `relay` and checks each of
+the four successful initializers separately.
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression
