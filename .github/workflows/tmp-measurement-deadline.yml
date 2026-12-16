@@ -1,0 +1,303 @@
+# Temporary hosted publication deadline controls for item 1114.
+name: tmp-measurement-deadline
+on:
+  push:
+    branches: ['wf-try/work-1114-*/**']
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: contains(github.event.head_commit.message, 'verify-deadline-1114')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [default, requested, engine-first, engine-first-before, job-first, missing, malformed, overflow, upload-timeout]
+    timeout-minutes: ${{ matrix.probe == 'job-first' && 4 || 6 }}
+    env:
+      MEASURE_JOB_MINUTES: ${{ matrix.probe == 'job-first' && 4 || 6 }}
+      PROBE: ${{ matrix.probe }}
+      DETAILS_STEP_MINUTES: '1'
+      # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
+      # machine's interrupts do not favour as they do processor 0.
+      MEASURE_CORE: '2'
+      # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
+      # costs the disk nothing and is gone after the run.
+      SCRATCH_ROOT: /dev/shm
+      COMMIT: ${{ github.sha }}
+      BASE: ${{ github.sha }}
+      MEASURE: details-budget-probe
+      ARGUMENTS: ''
+      FIRST: '1'
+      ROUNDS: '1'
+      PIECES: sample
+    steps:
+      - name: Record the job start for details
+        id: job_clock
+        if: ${{ matrix.probe != 'default' }}
+        continue-on-error: true
+        run: |
+          read -r uptime _ < /proc/uptime
+          printf 'started=%s\n' "${uptime%%.*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          # The base is a commit of main, and the commit a branch of its own.
+          fetch-depth: 0
+          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
+          persist-credentials: false
+      # The harness and the details collector, at the commit of this file.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          sparse-checkout: |
+            ci/measure.py
+            .github/stage-measurement-details.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
+      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
+      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
+      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
+      - name: Make the checkouts of the base and the scratch directory
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
+          if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
+          rm -rf "${scratch:?}"
+          mkdir -p "$scratch"
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+      - name: Write the probe measurement
+        working-directory: candidate
+        run: |
+          cat > measure/details-budget-probe <<'PROBE'
+          set -euo pipefail
+          details=$MEASURE_SCRATCH/../details
+          case "$MEASURE_PHASE" in
+            pieces) printf 'sample\n' > "$MEASURE_ROWS" ;;
+            prepare)
+              mkdir -p "$details"
+              printf '%s\t7\n' "$MEASURE_SIDE" >> "$details/counts.tsv"
+              ;;
+            time) printf 'wall,1\n' > "$MEASURE_ROWS" ;;
+          esac
+          PROBE
+      - name: Set up the delayed upload action
+        if: matrix.probe == 'upload-timeout'
+        run: |
+          mkdir -p .github/delayed-details-upload
+          cat > .github/delayed-details-upload/action.yml <<'ACTION'
+          name: Delay details upload
+          description: Exercise the Actions step timeout in the upload slot.
+          inputs:
+            name:
+              description: Artifact name
+            path:
+              description: Staging path
+            if-no-files-found:
+              description: Result of a missing path
+          runs:
+            using: node24
+            main: index.js
+          ACTION
+          cat > .github/delayed-details-upload/index.js <<'JS'
+          console.log("Waiting beyond the details upload step's timeout");
+          setTimeout(() => {}, 90000);
+          JS
+      - name: Prepare the measurement
+        run: |
+          set -euo pipefail -f
+          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
+      - name: Time the measurement
+        id: time
+        run: |
+          set -euo pipefail -f
+          mkdir -p "$RUNNER_TEMP/measurement"
+          rm -f "$RUNNER_TEMP/measurement/measurement.csv"
+          python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
+            --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+      # The engine reads this CSV. Upload it before spending time on optional details.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measurement-${{ matrix.probe }}
+          path: ${{ runner.temp }}/measurement/measurement.csv
+          if-no-files-found: ignore
+      - name: Set the absolute deadline for the probe
+        id: probe_deadline
+        env:
+          JOB_STARTED: ${{ steps.job_clock.outputs.started }}
+        run: |
+          set -euo pipefail
+          case "$PROBE" in
+            missing|default) value='' ;;
+            malformed) value='not-a-timestamp' ;;
+            overflow) value=18446744073709551616 ;;
+            engine-first*) value=$(( $(date +%s%3N) + 120000 )) ;;
+            *) value=$(( $(date +%s%3N) + 600000 )) ;;
+          esac
+          printf 'value=%s\n' "$value" >> "$GITHUB_OUTPUT"
+          printf 'Probe %s uses engine deadline %s; current time %s\n' "$PROBE" "$value" "$(date +%s%3N)"
+          if [[ "$PROBE" == job-first ]]; then
+            read -r uptime _ < /proc/uptime
+            delay=$(( JOB_STARTED + 61 - ${uptime%%.*} ))
+            if (( delay > 0 )); then sleep "$delay"; fi
+          fi
+      - name: Stage measurement details
+        id: details
+        if: ${{ matrix.probe != 'default' && steps.time.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        env:
+          JOB_STARTED: ${{ steps.job_clock.outputs.started }}
+          DEADLINE_MS: ${{ steps.probe_deadline.outputs.value }}
+          LC_ALL: C
+        run: |
+          if [[ "$PROBE" == engine-first-before ]]; then
+            set -euo pipefail
+            [[ -d "$SCRATCH/$MEASURE/details" ]] || exit 0
+            read -r uptime _ < /proc/uptime
+            # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
+            latest_start=$(( (MEASURE_JOB_MINUTES - 2 * DETAILS_STEP_MINUTES - 1) * 60 ))
+            if [[ -z "$JOB_STARTED" ]] || (( ${uptime%%.*} - JOB_STARTED >= latest_start )); then
+              printf '%s\n' '::warning title=Measurement details::Skipped publication because too little job time remains.'
+              exit 0
+            fi
+            staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+            bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+            if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          set -euo pipefail
+          [[ -d "$SCRATCH/$MEASURE/details" ]] || exit 0
+          if [[ ! "$DEADLINE_MS" =~ ^[1-9][0-9]{3,19}$ ]] ||
+             [[ ${#DEADLINE_MS} == 20 && "$DEADLINE_MS" > 18446744073709551615 ]]; then
+            printf '%s\n' '::warning title=Measurement details::Skipped publication without a valid engine deadline.'
+            exit 0
+          fi
+          # Round the engine cutoff down to seconds before using Bash arithmetic.
+          engine_end=${DEADLINE_MS%???}
+          have_time_for() {
+            local steps=$1 uptime now reserve
+            read -r uptime _ < /proc/uptime || return 1
+            now=$(date +%s) || return 1
+            # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
+            reserve=$(( (steps * DETAILS_STEP_MINUTES + 1) * 60 ))
+            [[ -n "$JOB_STARTED" ]] && ((
+              now + reserve < engine_end &&
+              ${uptime%%.*} - JOB_STARTED + reserve < MEASURE_JOB_MINUTES * 60
+            ))
+          }
+          deadline_warning='::warning title=Measurement details::Skipped publication because too little time remains before the engine or job deadline.'
+          if ! have_time_for 2; then
+            printf '%s\n' "$deadline_warning"
+            exit 0
+          fi
+          staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
+          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          if [[ -d "$staging/files" ]]; then
+            if have_time_for 1; then
+              printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
+            else
+              printf '%s\n' "$deadline_warning"
+            fi
+          fi
+      - name: Upload measurement details
+        id: details_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.probe != 'upload-timeout' && steps.details.outcome == 'success' && steps.details.outputs.path != '' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        with:
+          name: measurement-details-${{ matrix.probe }}
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
+      - name: Upload measurement details
+        id: details_upload_timeout
+        uses: ./.github/delayed-details-upload
+        if: ${{ matrix.probe == 'upload-timeout' && steps.details.outcome == 'success' && steps.details.outputs.path != '' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
+        with:
+          name: measurement-details-${{ matrix.probe }}
+          path: ${{ steps.details.outputs.path }}
+          if-no-files-found: error
+      - name: Report measurement details failure
+        if: ${{ !cancelled() && (steps.details.outcome == 'failure' || steps.details_upload.outcome == 'failure' || steps.details_upload_timeout.outcome == 'failure') }}
+        env:
+          DETAILS_STAGE: ${{ steps.details.outcome }}
+          DETAILS_UPLOAD: ${{ matrix.probe == 'upload-timeout' && steps.details_upload_timeout.outcome || steps.details_upload.outcome }}
+        run: |
+          printf '::warning title=Measurement details::Could not publish the details artifact (staging: %s, upload: %s).\n' \
+            "$DETAILS_STAGE" "$DETAILS_UPLOAD"
+      - name: Take the checkouts of the base and the scratch directory away
+        if: ${{ always() }}
+        working-directory: candidate
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+      - name: Verify publication outcomes
+        env:
+          CLOCK: ${{ steps.job_clock.outcome }}
+          STAGE: ${{ steps.details.outcome }}
+          UPLOAD: ${{ steps.details_upload.outcome }}
+          DELAYED: ${{ steps.details_upload_timeout.outcome }}
+        run: |
+          set -euo pipefail
+          printf '%s clock=%s stage=%s upload=%s delayed=%s\n' "$PROBE" "$CLOCK" "$STAGE" "$UPLOAD" "$DELAYED"
+          case "$PROBE" in
+            default) [[ "$CLOCK $STAGE $UPLOAD" == 'skipped skipped skipped' ]] ;;
+            requested|engine-first-before) [[ "$CLOCK $STAGE $UPLOAD" == 'success success success' ]] ;;
+            upload-timeout) [[ "$CLOCK $STAGE $UPLOAD $DELAYED" == 'success success skipped failure' ]] ;;
+            *) [[ "$CLOCK $STAGE $UPLOAD" == 'success success skipped' ]] ;;
+          esac
+  verify:
+    needs: measure
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - name: Compare downloaded CSVs and detail files against the fixtures
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import csv
+          import math
+          from pathlib import Path
+
+          probes = "default requested engine-first engine-first-before job-first missing malformed overflow upload-timeout".split()
+          details = ("requested", "engine-first-before")
+          expected = {f"measurement-{probe}" for probe in probes} | {
+              f"measurement-details-{probe}" for probe in details
+          }
+          results = Path("results")
+          assert {path.name for path in results.iterdir()} == expected
+
+          for probe in probes:
+              with (results / f"measurement-{probe}" / "measurement.csv").open(newline="") as source:
+                  rows = csv.reader(source)
+                  assert next(rows) == ["side", "round", "piece", "took", "wall"]
+                  data = list(rows)
+              assert [(side, number, piece, float(wall)) for side, number, piece, _, wall in data] == [
+                  (side, "1", "sample", 1) for side in ("base", "twin", "candidate")
+              ], (probe, data)
+              assert all(math.isfinite(float(took)) and float(took) > 0 for _, _, _, took, _ in data)
+              print(f"{probe}: downloaded three expected timing rows")
+
+          for probe in details:
+              directory = results / f"measurement-details-{probe}"
+              assert [path.name for path in directory.iterdir()] == ["counts.tsv"]
+              assert (directory / "counts.tsv").read_bytes() == b"base\t7\ntwin\t7\ncandidate\t7\n"
+              print(f"{probe}: downloaded the 26 expected detail bytes")
+          PY
