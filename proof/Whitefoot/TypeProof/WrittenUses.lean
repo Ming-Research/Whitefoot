@@ -18,12 +18,12 @@ open Modules (Site TyW ConstW)
 
 -- A const produces a constant item. A function token can only be
 -- consumed inside an argument list. Neither elaborates as a type.
-private theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
+theorem elabTy_const_ne_ok (sc : NameScope) (pt : Point) (s : Site) (c : ConstW) (t : Ty) :
     elabTy sc pt s [.const c] ≠ .ok t := by
   simp only [elabTy, elabArgs, elabItems]
   cases elabConst sc pt s c <;> intro h <;> cases h
 
-private theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+theorem elabTy_fnArg_ne_ok (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
     (n : Nat) (rest : TyW) (t : Ty) : elabTy sc pt s (.fnArg q n :: rest) ≠ .ok t := by
   simp only [elabTy, elabArgs, elabItems, List.length_cons]
   cases takeItems (rest.length + 1 + 1) n rest with
@@ -107,7 +107,7 @@ def atomOf : Ty → Option Argument
   | .unit => some .unit
   | _ => none
 
-private theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs, t ≠ .named d ts cs)
+theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs, t ≠ .named d ts cs)
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
   all_goals subst t
