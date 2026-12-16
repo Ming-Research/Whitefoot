@@ -453,6 +453,52 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     check "assignment at the block tail" [] (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
+/-! A bound spawn joins at the block end after the last pair of calls.
+Both local handles must survive until then, including the one read by
+`shared_share`. -/
+
+#eval expectNone "WAIT-3 join before scope exit after adjacent calls" <|
+  let src := textOf (giveBackLines ++ [
+    "fn observe(value: u8) -> result: unit pure { return unit; }",
+    "fn main() -> status: std::process::ExitStatus pure waits {",
+    "  if 1_u8 == 1_u8 {",
+    "    let cell = shared_new::<u8>(value: 0_u8);",
+    "    let second = shared_share::<u8>(shared: &cell);",
+    "    let pending = spawn give_back(x: 3_u8);",
+    "    observe(value: 1_u8);",
+    "    observe(value: 2_u8);",
+    "  }",
+    "  return std::process::exit_status(code: 19_u8);",
+    "}"])
+  let cell := binderName "cell" [0, 0, 0]
+  let second := binderName "second" [0, 0, 1]
+  let obj : ObjId := ([], 0)
+  let prm := releasing [("main", cell), ("main", second)]
+  let access := fun kind binder =>
+    rootEvent (.access { kind, place := Place.binding ([], 0) binder })
+  let releaseOrder := [rootEvent (.join [0]), access .consume second,
+    rootEvent (.handleEnd obj), access .consume cell, rootEvent (.handleEnd obj),
+    rootEvent (.endOfLife obj false)]
+  let check := fun label memberJoins (o : Outcome SourcePt) =>
+    let events := traceOf (some o)
+    problem (endsWith (some o) 19) s!"{label}: {shown (some o)}" ++
+      problem (eventsInOrder events
+        ([access .read cell, rootEvent (.share obj)] ++ memberJoins ++ releaseOrder))
+        s!"{label}: expected the handle read and all joins before the two releases" ++
+      problem ((events.filter (access .consume second)).length == 1 &&
+          (events.filter (access .consume cell)).length == 1)
+        s!"{label}: expected exactly one release per owning binding"
+  match codeFor src prm with
+  | none => ["the text derives no tree"]
+  | some base =>
+    let code := siteCodeOf base
+    problem (code.sites == [{ fn := "main", first := [0, 0, 3], count := 2 }])
+      s!"expected one two-call site, got {reprStr code.sites}" ++
+    check "ordinary source code" [] (Kernel.run base {} 100) ++
+    check "site choice declined" [] (Kernel.run code {} 100) ++
+    check "site choice taken" [rootEvent (.join [1]), rootEvent (.join [2])]
+      (Kernel.run code overlapTaken 100)
+
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
 The started contexts are joined when the activation that started them
