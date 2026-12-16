@@ -739,8 +739,13 @@ bounds of that spelling. -/
 def moduleCandidates (sc : NameScope) (dom : NameDomain) (name : String) : List Found :=
   let ts := (dom.moduleDomains.filterMap fun md => Modules.resolveName sc.pr sc.p sc.m sc.f md name).flatMap
     fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map fun c => Found.target t c
-  let extras := (sc.l3.prelExtra.filter fun x => x.1 == name && x.2.domain == dom).map fun x =>
-    Found.target (.prelude x.1 .typeName) x.2
+  -- Only constructors and built-in bounds have an independent prelude
+  -- source. In particular, a nominal must follow the record's resolution.
+  let extras := match dom with
+    | .constructor | .builtinBound =>
+      (sc.l3.prelExtra.filter fun x => x.1 == name && x.2.domain == dom).map fun x =>
+        Found.target (.prelude x.1 .typeName) x.2
+    | _ => []
   (ts ++ extras).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
     []
 
