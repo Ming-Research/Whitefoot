@@ -5548,6 +5548,53 @@ def initial (i : Nat) := loop.withSummaries nested nested (after i) (witness i)
 
 end GuardedSlice
 
+/-! ## REF-1, REF-4, STATE-5. A slice below an outer header's chosen path -/
+namespace NestedSlices
+
+open SlicePositions
+
+-- All three outer paths select xs[1..2]. The inner loop starts with
+-- r = &r^[0..1] and repeats that assignment on each back edge. Only
+-- the chosen outer path can supply the parent of the inner anchor.
+def deepest := h.withSummaries seed (hdr.perform (.write "r" [] (.value "deeper") "last")) a first
+def sources := (innerSeed.targetsOf innerSeed.nodes.length "again").map fun t =>
+  { t with coversSlices := true }
+def loop : HeaderInfo := { inner with writes := [("r", [])], summaries := [("r", sources)] }
+def headState := header cx never innerSeed loop
+def part := childOf (loop.summaryName "r")
+def body : List (Act cx) := [cut "nextSlice" part, .write "r" [] (.value "nextSlice") "nextInner"]
+def edge := headState.applyAll body
+def start (w : SValuation) :=
+  loop.withSummaries innerSeed innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
+def step (w : SValuation) := loop.withSummaries innerSeed edge a (SelfSlice.keepInput w)
+def selected (w : SValuation) :=
+  (headState.targetsOf headState.nodes.length "I r").filter (RefTarget.selected w (evalAll cx w headState))
+
+#guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed
+#guard [first, later, deepest].all fun w =>
+  let v := start w
+  let input := SelfSlice.keepInput v
+  summaryHolds seed h w a && covers hdr a w && covers innerSeed a v &&
+    summaryHolds innerSeed loop v a && covers headState a v &&
+    rangeAt cx headState input a "nextSlice" "nextSlice len" "xs" [] EqualExtents.refTy part (lit 1) &&
+    covers edge a input
+
+-- The shallow path must not use an inactive deeper exact position.
+-- At the deepest position the shorter inactive covers must not compete.
+def repeats (w : SValuation) (depth : Nat) : Bool :=
+  let v := start w
+  let anchor := List.replicate (depth + 1) RangeStep.range
+  (selected v).map (·.parentSteps) == [some (List.replicate depth RangeStep.range)] &&
+    [step v, step (step v)].all fun u =>
+      summaryHolds innerSeed loop u a && covers headState a u &&
+        (selected u).map (·.parentSteps) == [some (anchor ++ [.cover])]
+
+#guard repeats first 1
+#guard repeats later 2
+#guard repeats deepest 3
+
+end NestedSlices
+
 /-! ## REF-1. Both arms slice the same parent at each successive join -/
 namespace SharedParents
 
