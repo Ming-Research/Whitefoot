@@ -265,6 +265,42 @@ part L7's `firstUnderived`.
   patches, owner #762 (and #1225, after which the rows' code replaces the
   lowered code).
 
+## Parts L4 and L7/L8 lay an array out differently
+
+The implementation of part 1 found this; it was confirmed by reading, and no
+run has shown it yet.
+
+The model uses two layouts for an array's elements:
+- **WIN-1's storage layout.** Parts L4 and L5 put the elements under part
+  `Layout.slots` (3), beside the `len`, `cap` and `head` words
+  (`TypeCells.lean:76-90`, marked WIN-1).
+  - A subscript resolves to `q.below [Layout.slots, slot]`
+    (`Places.lean:563`).
+  - Part L5's window rows take a layout per type, the machine's being
+    `[Layout.slots]` (`OpLayout.lean:40-49`).
+  - The fixtures' lowering builds arrays as such storage
+    (`Fixtures/OwnershipCases.lean:63`).
+- **A flat value.** Parts L7 and L8 select element `z` as one part, the
+  index `RelSetting.slot` gives (`RelSetting.lean:79`, `RelMeaning.lean:223`,
+  `State.lean:229`). The construct rows' subscript appends `[i]` to the path
+  (`Rows.lean:891`). `array_filled`'s row builds a flat aggregate.
+
+So:
+- the rows' code of W runs, and part L8's states can cover it;
+- a code that realizes W's transcription, whose accesses part L4 judges at
+  `[3, i]`, holds a storage that part L8's flat contents cannot cover.
+
+`SecondCaseOwnership`'s premises, realization and coverage of the same
+code, therefore hold of no code today. No one setting repairs this, since
+`slot` gives one index and cannot name `[3, i]`. This is a gap between the
+interfaces of chapters 7 and 11 that W exists to find. Repairing it changes:
+- `slot`, into a path, as part L5's layouts are;
+- or the storage layout of an array of constant length;
+
+and with either, the rows' subscript and `array_filled`. That is an item of
+its own. Part 1 writes the statement and records that it has no instance
+until then. Part 4 waits for that item as well as #1224.
+
 ## The split
 
 1. **The program, its readings, the interfaces and the statements.**
