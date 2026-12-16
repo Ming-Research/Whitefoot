@@ -285,19 +285,22 @@ list that refers to I. The call passes the function without arguments.
 There is no call to the supplied function and no external result. -/
 namespace PreludeActual
 
-private def send := fnView "main" sig
-  [stmt (.call (callW target (cat 12 23) [] [[.fnArg (here "frozen_new") 0]])) (cat 12 24),
+private def sendWith (arg : TyW) := fnView "main" sig
+  [stmt (.call (callW target (cat 12 23) [] [arg])) (cat 12 24),
    returnUnit (cat 26 37)] (cat 0 10)
+private def bare : TyW := [.fnArg (here "frozen_new") 0]
+private def send := sendWith bare
 private def sender : RecordView := { callerRecord with items := [.decl send] }
 private def takesFn : Sig :=
   { sig with generics := [{ name := "work", kind := "fn", fnSig := some unitSig }] }
 private def receive := fnView "g" takesFn [returnUnit (loc 77 89)] (loc 32 43)
-private def published : RecordView :=
+private def publish (header : Sig) : RecordView :=
   { items := [
-    .decl { kind := .func, name := "g", header := takesFn, isPublic := true, doc := true
+    .decl { kind := .func, name := "g", header, isPublic := true, doc := true
             site := ⟨lib.interfaceFile, 0, 26⟩ },
     .decl { kind := .interface, name := "I", site := ⟨lib.interfaceFile, 28, 51⟩
             members := [{ name := "run", sig := unitSig, site := ⟨lib.interfaceFile, 32, 48⟩ }] }] }
+private def published := publish takesFn
 private def input := sharedInput sender published [.decl receive]
 private def supplied (row : Option Sig) : L3Params :=
   { l3Fixture with prelSig := fun name =>
@@ -423,6 +426,33 @@ example : ¬ ExpandedArguments := by
 #guard clean (supplied none) input unit
 #guard (functionHeader (writer (supplied none)) (.prel "frozen_new")).isNone
 #guard !clean (supplied none) input unit || complete (supplied none)
+
+-- PRE-1 gives frozen_new one type parameter. Keep the same private
+-- interface in the library and use a formal matching frozen_new::<u8>.
+private def freezeSig : FnSigW :=
+  { params := [{ name := "value", ty := tyP "u8" }]
+    results := [{ name := "result", ty := tyN "Frozen" [tyP "u8"] }]
+    row := [.lit "pure"] }
+private def freezeHeader : Sig :=
+  { sig with generics := [{ name := "work", kind := "fn", fnSig := some freezeSig }] }
+private def freezeBody := { receive with header := freezeHeader }
+private def freezeProgram (arg : TyW) :=
+  sharedInput { callerRecord with items := [.decl (sendWith arg)] }
+    (publish freezeHeader) [.decl freezeBody]
+private def byteArg : TyW := [.fnArg (here "frozen_new") 1, .prim "u8"]
+private def freeze := freezeProgram byteArg
+private def freezeG : L3.Instance :=
+  ⟨.decl lib "g", [.function (.prel "frozen_new") [.int 8 false]]⟩
+
+#guard clean l3Fixture freeze unit
+#guard fullList (NameScope.of fixtureParams l3Fixture freeze bundleModule constructedFile
+  (sendWith byteArg)) [] freezeG.args
+#guard fullList (NameScope.of fixtureParams l3Fixture freeze lib file freezeBody) [] freezeG.args
+#guard written l3Fixture freeze (root entry) == [(cat 12 23, encoding.pack freezeG)]
+#guard recorded l3Fixture freeze (root entry) == [(cat 12 23, encoding.pack freezeG)]
+#guard !clean l3Fixture (freezeProgram bare) unit
+#guard (moduleStaged fixtureParams l3Fixture (freezeProgram bare) bundleModule).any fun (_, r) =>
+  r.rule == "FN-3" && r.payload.head? == some "condition 6" && r.site == cat 12 23
 
 end PreludeActual
 
