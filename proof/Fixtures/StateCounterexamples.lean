@@ -5575,8 +5575,10 @@ def loop := GuardedSlice.info ts
 
 #guard a1.2 && a2.2 && a3.2 && st.WellFormed && loop.formedIn st [] &&
   (loop.selectorNames st "r" ts).1.length == 2
-def paths (x : String) := st.selectorPaths (fun _ => true) st.nodes.length x
-#eval ["A r", "B r", "C r"].map fun x => (paths x).length
+def table := st.selectorPaths (fun _ => true) (fun _ => true)
+def paths (x : String) := (table.lookup x).getD []
+-- Each shared parent is represented once in the table.
+#guard noRepeat (table.map Prod.fst) && ["A r", "B r", "C r"].all fun x => (table.lookup x).isSome
 -- The two upper bounds differ, but the position below the parent
 -- is the same. Each join contributes exactly one more range step.
 #guard paths "A r" == [[.range, .range]]

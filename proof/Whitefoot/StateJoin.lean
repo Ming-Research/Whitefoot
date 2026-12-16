@@ -665,27 +665,37 @@ def RangeStep.key : RangeStep → String
   | .segAll => "@segAll"
   | .cover => "@**"
 
-/-- Resolve each parent before appending its selector. Every parent
-is an older value, so the number of nodes bounds the walk. On an
-incoming edge follow only the alternatives selected on that edge. -/
-def State.selectorPaths {σ : StateSetting} (st : State σ) (take : RefTarget → Bool) :
-    Nat → String → List (List RangeStep)
-  | 0, _ => []
-  | n + 1, ref =>
-    let parents := (st.targetsOf (n + 1) ref).filter fun t => t.capture.mode?.isSome && take t
-    parents.flatMap fun t =>
+/-- Process older nodes first, sharing each parent's distinct paths
+across all its uses. A join unions already resolved paths. Only an
+interval can extend a parent, so each path consists of a stored prefix
+and at most one additional range step per node. -/
+def State.selectorPaths {σ : StateSetting} (st : State σ)
+    (holds : Cond → Bool) (take : RefTarget → Bool) : List (String × List (List RangeStep)) :=
+  st.nodes.foldr (fun node (memo : List (String × List (List RangeStep))) =>
+    let get := fun x => (memo.lookup (st.canon x)).getD []
+    let extend := fun (t : RefTarget) =>
+      if t.capture.mode?.isNone || !take t then [] else
       let prefixes := match t.parentSteps, t.capture.parent? with
         | some steps, _ => [steps]
-        | none, some parent => st.selectorPaths take n parent
+        | none, some parent => get parent
         | none, none => [[]]
       prefixes.map fun pre => pre ++ t.capture.steps
+    let paths := State.targetInputs node.kind (fun ts => ts.flatMap extend)
+      (fun c x => if holds c then get x else [])
+    if paths.isEmpty then memo else (node.name, paths.eraseDups) :: memo) []
 
-/-- Resolve the source and its parent chain under the same predicate.
-Allocation needs every path. An arrival keeps only paths whose
-conditions hold, including conditions on a joined parent. -/
-def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
-    (take : RefTarget → Bool := fun _ => true) : List RefTarget :=
-  (ts.filter take).flatMap fun t =>
+/-- Resolve a batch with one parent table. Keep an empty group for
+each unresolved source so formation checks every description. -/
+def State.summaryGroups {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (holds : Cond → Bool := fun _ => true) (chosen : Option TargetChoice → Bool := fun _ => true) :
+    List (List RefTarget) :=
+  let take := fun (t : RefTarget) => holds t.cond && chosen t.choice
+  let sources := ts.filter take
+  let paths :=
+    if sources.any (fun t => t.parentSteps.isNone && t.capture.parent?.isSome) then
+      st.selectorPaths holds take
+    else []
+  sources.map fun t =>
     let t := { t with
       path := t.path.canonical st.canon
       capture := t.capture.canonical st.canon
@@ -693,9 +703,16 @@ def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarge
       choice := none }
     match t.parentSteps, t.capture.parent? with
     | none, some parent =>
-      (st.selectorPaths take st.nodes.length parent).eraseDups.map fun steps =>
+      ((paths.lookup parent).getD []).map fun steps =>
         { t with parentSteps := some steps }
     | _, _ => [t]
+
+/-- Allocation keeps all branches. An arrival checks the same join
+conditions and target choices on the source and its parent chain. -/
+def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (holds : Cond → Bool := fun _ => true) (chosen : Option TargetChoice → Bool := fun _ => true) :
+    List RefTarget :=
+  (st.summaryGroups ts holds chosen).flatten
 
 /-- REF-1 keys an ordinary captured index by its position in the shape.
 Field and payload steps distinguish positions, earlier index values do not. -/
@@ -750,8 +767,8 @@ position for the final slice below it, irrespective of how many
 intermediate slices an edge carries. Its parent and both endpoints
 are inputs from this edge. -/
 def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
-    (r : String) (ts : List RefTarget) (take : RefTarget → Bool := fun _ => true) : List RefTarget :=
-  (entering.summaryTargets ts take).flatMap fun source =>
+    (r : String) (ts : List RefTarget) (holds : Cond → Bool := fun _ => true) : List RefTarget :=
+  (entering.summaryTargets ts holds).flatMap fun source =>
     let t := { source with coversSlices := false }
     match source.coversSlices, t.capture.mode? with
     | true, some mode =>
@@ -966,8 +983,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
-      !ts.isEmpty && ts.all fun source =>
-        let resolved := entering.summaryTargets [source]
+      !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
         !resolved.isEmpty && resolved.all fun t =>
           (!t.coversSlices || t.capture.mode?.isSome) &&
           (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&

@@ -1288,20 +1288,32 @@ def writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (plac
       | none => st
     | none => st) st
 
-/-- The paths of a reference value, each with its condition: a reference
-value's own, a joined version's inputs' each under its input's literal. -/
-def targetsOf (st : State σ) : Nat → String → List RefTarget
+/-- A reference originates at a stored target list or follows an older
+node. A join adds its input literal on the way to that node. Both full
+targets and the selector paths of a parent follow these same edges. -/
+def targetInputs {α : Type} (kind : NodeKind) (stored : List RefTarget → List α)
+    (follow : Cond → String → List α) : List α :=
+  match kind with
+  | .val (.summary ts) | .val (.ref ts) => stored ts
+  | .val (.read y []) | .ver (.value y) | .ver (.write _ [] (.value y)) => follow [] y
+  | .ver (.joined j ins) => ins.zipIdx.flatMap fun (y, i) => follow [⟨j, i⟩] y
+  | _ => []
+
+/-- At an arrival follow only the join inputs it took. Keep the
+conditions on the resulting targets for their ordinary selection. -/
+def targetsVia (st : State σ) (holds : Cond → Bool) : Nat → String → List RefTarget
   | 0, _ => []
   | n + 1, x =>
     match st.node? (st.canon x) with
-    | some ⟨_, .val (.summary ts), _⟩ | some ⟨_, .val (.ref ts), _⟩ => ts
-    | some ⟨_, .val (.read ver []), _⟩ => st.targetsOf n ver
-    | some ⟨_, .ver (.value y), _⟩ => st.targetsOf n y
-    | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => st.targetsOf n y
-    | some ⟨_, .ver (.joined j ins), _⟩ =>
-      ins.zipIdx.flatMap fun (y, i) =>
-        (st.targetsOf n y).map fun t => { t with cond := { join := j, input := i } :: t.cond }
-    | _ => []
+    | none => []
+    | some node => targetInputs node.kind id fun c y =>
+      if !holds c then [] else
+      let ts := st.targetsVia holds n y
+      if c.isEmpty then ts else ts.map fun t => { t with cond := c ++ t.cond }
+
+/-- The paths of a reference value under all join conditions. -/
+def targetsOf (st : State σ) : Nat → String → List RefTarget :=
+  st.targetsVia (fun _ => true)
 
 -- spec STATE-3 9527736e58931a98
 /-- STATE-3's first bullet: two values are one without a proof exactly when
