@@ -1232,8 +1232,11 @@ forward direction reads the bound unit through `ModulesPass.raw`.
 Each qualified occurrence needs a path use in its own file and domain.
 Aliases retain their paths in their headers. The GRAM-2 and GRAM-3
 checks distinguish a type from an argument and check each separately
-stored argument before flattening. A const initializer consumes one
-complete value, counting list elements and construction fields.
+stored argument before flattening. Bare arguments and members attach to
+a type name (GRAM-5). A literal suffix in an atom or match arm must fit
+FORM-5, which permits a single generic name on an identity literal.
+A const initializer consumes one complete value, counting list elements
+and construction fields and checking numeric token shapes.
 These checks need neither a successful lookup nor an inferred type.
 
 The join in 4a specializes the three statements to the same source,

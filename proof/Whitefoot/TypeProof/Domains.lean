@@ -121,6 +121,9 @@ def paths (f : FileId) (r : RecordView) (d : DeclView) : Bool :=
     else function c.callee) &&
   d.stmts.all fun s => match s.kind with
     | .letDestr q _ _ _ _ _ => nominal q
+    | .matchS _ arms => arms.all fun a => match a.head with
+      | .lit _ suffix => tokensCovered f r suffix
+      | _ => true
     | _ => true
 
 /-- Token shape, independently of what the name denotes. -/
@@ -162,6 +165,19 @@ def signature (ps rs : List Param) : Bool :=
 Flattening first would let an incomplete argument consume its neighbour. -/
 def items (xs : List TyW) : Bool := xs.all (arguments 1)
 
+/-- FORM-5 permits a numeric keyword or the single parameter name of
+an identity literal. Only the unit literal has an empty suffix. -/
+def literal (text : String) : TyW → Bool
+  | [] => text == "unit"
+  | [.prim kw] =>
+    (primTy kw).any (fun t => t.isInteger || t.isFloat) &&
+      ((numericShape s!"{text}_{kw}").isSome || (charShape s!"{text}_{kw}").isSome)
+  | [.name q 0] => q.single?.any fun name =>
+    match numericShape s!"{text}_{name}" with
+    | some (.generic ..) => true
+    | _ => false
+  | _ => false
+
 /-- CONST-2's list has at least one element. A constructor has one value
 per field, and a separate stream for each of its written arguments. -/
 def values : Nat → List CVTok → Bool
@@ -172,6 +188,11 @@ def values : Nat → List CVTok → Bool
     | .list k => k != 0 && values (n + k) ts
     | .construct q xs v fields =>
       typePath q && v.all Modules.isTypeId && items xs && values (n + fields.length) ts
+    | .num i suffix => (numericShape s!"{i}_{suffix}").isSome && values n ts
+    | .float text suffix =>
+      match numericShape s!"{text}_{suffix}" with
+      | some (.float ..) => values n ts
+      | _ => false
     | _ => values n ts
 termination_by _ ts => ts.length
 
@@ -187,15 +208,17 @@ def shape (d : DeclView) : Bool :=
   (d.bindsTo.isSome == (d.kind == .binding)) &&
   d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
   d.entries.all (fun e => pathShape e.fn && items e.targs) &&
-  d.writtenCalls.all (fun (_, c) => pathShape c.callee && items c.bare && items c.targs) &&
+  d.writtenCalls.all (fun (_, c) =>
+    (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
+    items c.bare && items c.targs) &&
   d.stmts.all fun s =>
     (s.exprs.flatMap Modules.ExprW.atoms).all (fun
-      | .lit _ suffix _ => suffix.isEmpty || typeTokens suffix
+      | .lit text suffix _ => literal text suffix
       | _ => true) &&
     match s.kind with
     | .letDestr q xs _ _ _ _ => typePath q && items xs
     | .matchS _ arms => arms.all fun a => match a.head with
-      | .lit _ suffix => suffix.isEmpty || typeTokens suffix
+      | .lit text suffix => literal text suffix
       | _ => true
     | _ => true
 
