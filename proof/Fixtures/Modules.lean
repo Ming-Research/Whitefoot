@@ -746,6 +746,22 @@ def callsRowProbe : Probe :=
   | .ok (some (.prelude "box_slots_new", ps)) => ps == [("capacity", "")]
   | _ => false
 
+-- Read the full PRE-1 inventory through the chapter 5 and 6 interfaces.
+#guard match resolveCallee fixtureParams callsRow rootMod callsRowFile
+    ⟨callsRowFile, 338, 375⟩ (here "key_set_read_key") with
+  | .ok (some (.prelude "key_set_read_key", ps)) =>
+    ps == [("keys", "&"), ("index", ""), ("out", "&")]
+  | _ => false
+#guard (l3Fixture.prelSig "shared_close").any fun s => s.waits && s.results.length == 1
+#guard (l3Fixture.prelSig "map_new").any fun s =>
+  s.results.map (·.ty) == [[.name (here "ConcurrentHashMap") 1, .name (here "V") 0]]
+#guard (l3Fixture.prelSig "shared_map_new").isNone
+#guard (l3Fixture.prelSig "box_segments_filled").any fun s => s.clauses.length == 3
+#guard (l3Fixture.prelSig "clear").any fun s =>
+  s.generics.map (·.bound) == [none, some "drop"] && s.clauses.length == 2
+#guard ["Open", "Written", "Killed", "True", "False", "Some", "Next", "Needs"].all fun n =>
+  Kernel.prelClasses fixtureParams l3Fixture n == [.enumVariant]
+
 -- tests/conformance/cases/stor8-neg-entry-closure-allocates
 def closureAllocates : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)

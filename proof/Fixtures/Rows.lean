@@ -107,6 +107,16 @@ def exchangeOwners (second : String) : String :=
 #guard exitOf (exchangeOwners "y") == some 21
 #guard exitOf (exchangeOwners "x") == some 12
 
+-- Constructor tags must agree with conditions and the labels of match arms.
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let b = True();\n" ++
+  "  let c = False();\n  let n = if b {\n    give 1_u8;\n  } else {\n    give 0_u8;\n  }\n" ++
+  "  let v = if c {\n    give 0_u8;\n  } else {\n    give n;\n  }\n" ++ exitWith "v") == some 1
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let d = Open();\n" ++
+  "  let s = Some<u8>(value: 7_u8);\n  let n = match s {\n    Some(value: x) => {\n" ++
+  "      give x;\n    }\n    None() => {\n      give 0_u8;\n    }\n  }\n" ++
+  "  let v = match d {\n    Open() => {\n      give n;\n    }\n" ++
+  "    else => {\n      give 0_u8;\n    }\n  }\n" ++ exitWith "v") == some 7
+
 -- An in-place `set` by an operation call, a truth application, and a `move`.
 #guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 5_i8;\n" ++
   "  set x = ineg.wrap(x);\n  let negated = x == -5_i8;\n  let small = x < 0_i8;\n" ++
