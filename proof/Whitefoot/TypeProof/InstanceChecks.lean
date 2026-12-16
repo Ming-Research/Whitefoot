@@ -210,8 +210,8 @@ def recovered (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (k : Nat) :=
   rows e.pr e.l3 (Modules.withEntries e.p []) vs k
 
 /-- One view relates the executable representatives to the whole closure.
-The same encoder must work along every parent path. Other views may
-permute two callees with different callbacks at the same call site. -/
+The same encoder must work along every parent path, including the keys
+of the callbacks supplied at a shared call site. -/
 def Recovers (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop :=
   ∃ enc, EncodingFaithful enc ∧ ViewOf enc e.pr e.l3 e.p ∧
   ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →

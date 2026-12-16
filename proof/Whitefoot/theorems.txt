@@ -224,6 +224,8 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 # moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
 # #1327, piece 11's part 4b.
 ModuleReportSources L3 proved moduleReportSources
+# #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
+# from InventoryConditionsGiveOnce.
 ModuleResolutionSources L3 open
 # #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
 # from ExpandedArguments and LookupByRoleOnly.

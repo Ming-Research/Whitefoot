@@ -40,14 +40,9 @@ theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
     Modules.resolveFn pr (withEntries p es) m f q = Modules.resolveFn pr p m f q := by
   simp only [Modules.resolveFn, pathEq]
 
-theorem fnActualEq (pr : Params) (m : ModId) (f : FileId) (i : Inst) :
-    Modules.fnActual pr (withEntries p es) m f i = Modules.fnActual pr p m f i := by
-  funext a
-  cases a <;> simp only [Modules.fnActual, resolveFnEq]
-
 theorem callsOfEq (pr : Params) (i : Inst) :
     Modules.callsOf pr (withEntries p es) i = Modules.callsOf pr p i := by
-  simp only [Modules.callsOf, definitionOfEq, resolveFnEq, fnActualEq]
+  simp only [Modules.callsOf, definitionOfEq, resolveFnEq]
 
 theorem succsOfEq (pr : Params) (i : Inst) :
     Modules.succsOf pr (withEntries p es) i = Modules.succsOf pr p i := by

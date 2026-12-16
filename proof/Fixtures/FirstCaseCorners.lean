@@ -1,4 +1,4 @@
-import Fixtures.Provisional
+import Fixtures.SourceStates
 import Whitefoot.FirstCase
 
 /-!
@@ -30,9 +30,8 @@ source forms and compare it with what the draft specification states:
   minimal programs, against the verdict the manifest gives, and the rule it
   names where it is one of the three the views judge.
 
-This file imports no other fixture, so its checks build and report on their
-own when another fixture's guards fail. Each check lists every case that
-disagrees and fails the module's build with them.
+Each check lists every case that disagrees and fails the module's build
+with them.
 -/
 
 namespace FirstCaseCorners
@@ -42,11 +41,14 @@ open Kernel
 /-- A program's text from its lines, each followed by its LF. -/
 def textOf (ls : List String) : String := String.join (ls.map (· ++ "\n"))
 
-/-- The derivation tree of a program's text, read as a source. -/
-def sourceOf (text : String) : Option Source :=
+/-- The derivation tree of a program's text. -/
+def treeOf (text : String) : Option Tree :=
   match judgeRecord .source (bytesOf text) with
-  | .derived t _ => some (readSource t)
+  | .derived t _ => some t
   | _ => none
+
+/-- The derivation tree of a program's text, read as a source. -/
+def sourceOf (text : String) : Option Source := (treeOf text).map readSource
 
 /-- A point of a function. -/
 def sp (fn : String) (pos : List Nat) (phase : Nat := 0) : SourcePt := { fn, pos, phase }
@@ -332,6 +334,243 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
     let expected : List Site := [{ fn := "main", first := [2], count := 3 },
       { fn := "main", first := [5], count := 2 }]
     problem (sites == expected) s!"expected a three-member site followed by a two-member site, got {reprStr sites}"
+
+/-! ## Scope exit after adjacent calls [REF-2, STOR-3]
+
+The inner block owns a single handle. Its scalar binding supplies the last
+call's argument. The control reads that binding again before leaving the
+block, and both programs read the outer binding after the block. -/
+
+def callsBeforeScopeExit (hasLaterStatement : Bool) : String := textOf ([
+  "fn observe(value: u8) -> result: unit pure { return unit; }",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let outside = 7_u8;",
+  "  if 1_u8 == 1_u8 {",
+  "    let cell = shared_new::<u8>(value: 0_u8);",
+  "    let item = 9_u8;",
+  "    observe(value: 2_u8);",
+  "    observe(value: item);"] ++ (if hasLaterStatement then ["    set outside = item;"] else []) ++ [
+  "  }",
+  "  return std::process::exit_status(code: outside);",
+  "}"])
+
+def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : List Bool)
+    (o : Outcome SourcePt) : List String :=
+  let cell := Place.binding ([], 0) (binderName "cell" [1, 0, 0])
+  let item := Place.binding ([], 0) (binderName "item" [1, 0, 1])
+  let outer := Place.binding ([], 0) (binderName "outside" [0])
+  let obj : ObjId := ([], 0)
+  let access := fun k p (e : Event) =>
+    match e.kind with
+    | .access a => a.kind == k && a.place == p
+    | _ => false
+  let scopeEnds := fun (p : Place) (e : Event) =>
+    match e.kind with
+    | .scopeEnd roots => roots.contains p.root
+    | _ => false
+  let events := traceOf (some o)
+  let count := fun event => (events.filter event).length
+  let ranMembers := match o with
+    | .ended _ m => m.members.map fun (_, key) => key.taken
+    | _ => []
+  let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
+  let joins := if members == [true, true] then
+    [rootEvent (.join [0]), rootEvent (.join [1])] else []
+  let cleanup := [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
+    rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
+  problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
+    problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
+    problem (count (scopeEnds item) == 1 && count (scopeEnds cell) == 1)
+      s!"{label}: expected one scope end for each inner binding" ++
+    problem (count (access .consume cell) == 1 && count (rootEvent (.handleEnd obj)) == 1)
+      s!"{label}: expected one consumption and handle end for the inner owner" ++
+    problem (eventsInOrder events (reads.take 1 ++ joins ++ reads.drop 1 ++ cleanup ++ [access .read outer]))
+      s!"{label}: expected the uses and overlap joins before cleanup and the outer read after cleanup" ++
+    problem (eventsInOrder (events.takeWhile (fun e => !scopeEnds outer e)) [access .read outer])
+      s!"{label}: the outer binding must still be live after the block"
+
+/-- At the final call's return, the executing frame and the symbolic code
+reach the same cleanup point and take the same edge out of the block. -/
+private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String :=
+  let call := sp "main" [1, 0, 3]
+  let expected := [binderName "item" [1, 0, 1], binderName "cell" [1, 0, 0]]
+  let arrivals := (arrivalSteps (picked base {} 100 (Machine.start base))).map Prod.fst
+  let mainArrivals := arrivals.filter fun a => a.frame.act == ([], 0)
+  let afterCall := (mainArrivals.dropWhile fun a => a.frame.point != call).drop 1
+  match base.source.fn? "main", afterCall with
+  | some mainFn, returned :: exited :: _ =>
+    let symbolic := Fixture.sourceParams base.source (Fixture.fnInfos tree base.source)
+    let edges := symEdgesOf base.params symbolic base.source mainFn
+    let leaves := fun (acts : List (Act Fixture.sourceStateSetting)) =>
+      acts.filterMap fun
+        | .leave b => some b
+        | _ => none
+    problem (returned.how == .back && exited.how == .transfer && exited.frame.point == sp "main" [2])
+      "expected a return to cleanup followed by a transfer out of the block" ++
+      match edges call, edges returned.frame.point with
+      | [entry], [exit] =>
+        problem (entry.dst == returned.frame.point && (leaves entry.acts).isEmpty &&
+            entry.call.map (fun c => (leaves c.after).isEmpty) == some true)
+          "the symbolic call must reach the same cleanup point with all bindings still live" ++
+        problem (exit.dst == exited.frame.point && exit.call.isNone &&
+            leaves exit.acts == expected)
+          s!"the symbolic cleanup edge must leave each inner binding once, got {reprStr (leaves exit.acts)}"
+      | _, _ => ["expected one symbolic call edge and one symbolic cleanup edge"]
+  | _, _ => ["expected the final call and its cleanup in the ordinary execution"]
+
+#eval expectNone "scope exit after adjacent calls" <|
+  [false, true].flatMap fun hasLaterStatement =>
+    let shape := if hasLaterStatement then "same-block successor" else "block tail"
+    let prm := releasing [("main", binderName "cell" [1, 0, 0])]
+    match treeOf (callsBeforeScopeExit hasLaterStatement) with
+    | none => [s!"{shape}: the text derives no tree"]
+    | some tree =>
+      let base : SourceCodeK := ⟨readSource tree, prm⟩
+      let code := siteCodeOf base
+      let check := fun label members => checkCallScopeExit (shape ++ ", " ++ label) hasLaterStatement members
+      problem (code.sites == [{ fn := "main", first := [1, 0, 2], count := 2 }])
+        s!"{shape}: expected one two-call site, got {reprStr code.sites}" ++
+      check "ordinary source code" [] (Kernel.run base {} 100) ++
+      check "site choice declined" [false, false] (Kernel.run code {} 100) ++
+      check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
+      (if hasLaterStatement then [] else checkCallScopeState base tree)
+
+/-- The first pass reaches the next iteration from the block tail. The
+second pass leaves by a break after creating a fresh owner at the same
+binding position. The control inserts an assignment after the calls. -/
+def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
+  "fn observe(value: u8) -> result: unit pure { return unit; }",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let turn = 0_u8;",
+  "  loop {",
+  "    let cell = shared_new::<u8>(value: turn);",
+  "    if turn == 1_u8 {",
+  "      break;",
+  "    }",
+  "    set turn = 1_u8;",
+  "    observe(value: 2_u8);",
+  "    observe(value: turn);"] ++ (if hasLaterStatement then ["    set turn = turn;"] else []) ++ [
+  "  }",
+  "  let after_loop = turn;",
+  "  return std::process::exit_status(code: after_loop);",
+  "}"])
+
+#eval expectNone "scope exit before the next loop iteration" <|
+  let binder := binderName "cell" [1, 0, 0]
+  let cell := Place.binding ([], 0) binder
+  let first : ObjId := ([], 0)
+  let second : ObjId := ([], 1)
+  let scopeEnd := EvKind.scopeEnd [cell.root]
+  let consume := EvKind.access { kind := .consume, place := cell }
+  let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
+  let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
+    .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
+    afterLoop]
+  let prm := releasing [("main", binder)]
+  let check := fun label members (o : Outcome SourcePt) =>
+    let m := match o with
+      | .ended _ m | .stopped _ m | .outOfFuel m => m
+    let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
+    problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
+      problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
+      problem (events == expected)
+        (s!"{label}: expected a scope end and release on each exit, got " ++
+          s!"{(events.filter (· == scopeEnd)).length} scope ends and " ++
+          s!"{(events.filter (· == .handleEnd first)).length}, " ++
+          s!"{(events.filter (· == .handleEnd second)).length} ends of the first and second handles")
+  match codeFor (callsBeforeLoopBackedge false) prm, codeFor (callsBeforeLoopBackedge true) prm with
+  | some base, some control =>
+    let code := siteCodeOf base
+    problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
+      s!"expected one two-call site, got {reprStr code.sites}" ++
+    check "ordinary source code" [] (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] (Kernel.run control {} 100)
+  | _, _ => ["the text derives no tree"]
+
+#eval expectNone "scope exit after a block-tail binding" <|
+  let cellName := binderName "cell" [1, 0, 0]
+  let lastName := binderName "last" [1, 0, 3]
+  let cell := Place.binding ([], 0) cellName
+  let last := Place.binding ([], 0) lastName
+  let first : ObjId := ([], 0)
+  let fresh : ObjId := ([], 1)
+  let consume := fun p => EvKind.access { kind := .consume, place := p }
+  let check := fun (label rhs : String) (effects : List EvKind) (ends : List EvKind) (next : ObjId) =>
+    let src := textOf [
+      "fn echo(value: u8) -> result: u8 pure { return value; }",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let turn = 0_u8;",
+      "  loop {",
+      "    let cell = shared_new::<u8>(value: turn);",
+      "    if turn == 1_u8 { break; }",
+      "    set turn = 1_u8;",
+      s!"    let last = {rhs};",
+      "  }",
+      "  return std::process::exit_status(code: turn);",
+      "}"]
+    let owners := if ends.isEmpty then [("main", cellName)] else [("main", cellName), ("main", lastName)]
+    let expected := [EvKind.create first] ++ effects ++
+      [.access { kind := .write, place := last }, .scopeEnd [last.root, cell.root]] ++ ends ++
+      [consume cell, .handleEnd first, .endOfLife first false,
+       .create next, .scopeEnd [cell.root], consume cell, .handleEnd next, .endOfLife next false]
+    let o := runText src (releasing owners)
+    let events := (traceOf o).filter fun e => e.strand == [] && expected.contains e.kind
+    problem (endsWith o 1) s!"{label}: {shown o}" ++
+      problem (events.map (·.kind) == expected)
+        s!"{label}: expected the result write and ordered releases before the next iteration"
+  check "function call" "echo(value: turn)" [] [] fresh ++
+    check "object creation" "shared_new::<u8>(value: turn)" [.create fresh]
+      [consume last, .handleEnd fresh, .endOfLife fresh false] ([], 2) ++
+    check "handle share" "shared_share::<u8>(shared: &cell)" [.share first]
+      [consume last, .handleEnd first] fresh
+
+/-! A bound spawn joins at the block end after the last pair of calls.
+Both local handles must survive until then, including the one read by
+`shared_share`. -/
+
+#eval expectNone "WAIT-3 join before scope exit after adjacent calls" <|
+  let src := textOf (giveBackLines ++ [
+    "fn observe(value: u8) -> result: unit pure { return unit; }",
+    "fn main() -> status: std::process::ExitStatus pure waits {",
+    "  if 1_u8 == 1_u8 {",
+    "    let cell = shared_new::<u8>(value: 0_u8);",
+    "    let second = shared_share::<u8>(shared: &cell);",
+    "    let pending = spawn give_back(x: 3_u8);",
+    "    observe(value: 1_u8);",
+    "    observe(value: 2_u8);",
+    "  }",
+    "  return std::process::exit_status(code: 19_u8);",
+    "}"])
+  let cell := binderName "cell" [0, 0, 0]
+  let second := binderName "second" [0, 0, 1]
+  let obj : ObjId := ([], 0)
+  let prm := releasing [("main", cell), ("main", second)]
+  let access := fun kind binder =>
+    rootEvent (.access { kind, place := Place.binding ([], 0) binder })
+  let releaseOrder := [rootEvent (.join [0]), access .consume second,
+    rootEvent (.handleEnd obj), access .consume cell, rootEvent (.handleEnd obj),
+    rootEvent (.endOfLife obj false)]
+  let check := fun label memberJoins (o : Outcome SourcePt) =>
+    let events := traceOf (some o)
+    problem (endsWith (some o) 19) s!"{label}: {shown (some o)}" ++
+      problem (eventsInOrder events
+        ([access .read cell, rootEvent (.share obj)] ++ memberJoins ++ releaseOrder))
+        s!"{label}: expected the handle read and all joins before the two releases" ++
+      problem ((events.filter (access .consume second)).length == 1 &&
+          (events.filter (access .consume cell)).length == 1)
+        s!"{label}: expected exactly one release per owning binding"
+  match codeFor src prm with
+  | none => ["the text derives no tree"]
+  | some base =>
+    let code := siteCodeOf base
+    problem (code.sites == [{ fn := "main", first := [0, 0, 3], count := 2 }])
+      s!"expected one two-call site, got {reprStr code.sites}" ++
+    check "ordinary source code" [] (Kernel.run base {} 100) ++
+    check "site choice declined" [] (Kernel.run code {} 100) ++
+    check "site choice taken" [rootEvent (.join [1]), rootEvent (.join [2])]
+      (Kernel.run code overlapTaken 100)
 
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
