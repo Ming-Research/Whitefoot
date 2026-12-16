@@ -897,6 +897,20 @@ def refFormal (referent : TyW) : DeclView :=
       ((1, 1), { argument := cat 106 113 })] }
   expectRunRejection (constructed [sNominal, .decl d, mainWith []]) d "type argument" (some (cat 106 113))
 
+-- In `x: &S<fn helper::<u8>, Run<u8>>`, the function argument and its
+-- own type argument occupy tokens one and two. `Run<u8>` starts at three.
+#eval do
+  let s : DeclView := { kind := .struct, name := "S", site := cat 1 6,
+    header := { generics := [{ name := "apply", kind := "fn", fnSig := some unitSig }, { name := "T" }] } }
+  let helper := unitDecl "helper" [{ name := "U" }] 60
+  let ref := refFormal (tyN "S" [.fnArg (here "helper") 1 :: tyP "u8", runU8])
+  let d := { ref with
+    site := cat 100 135
+    argumentSites := [((1, 0), { argument := cat 104 131 }), ((1, 1), { argument := cat 106 121 }),
+      ((1, 2), { argument := cat 118 120 }), ((1, 3), { argument := cat 123 130 })] }
+  expectRunRejection (constructed [.decl s, .decl helper, .decl d, mainWith []])
+    d "type argument" (some (cat 123 130))
+
 /-- `interface K { fn get(x: &Run<Run<u8>>) -> r: unit pure; }`. -/
 def runRunMember : DeclView :=
   ifaceView "K"
