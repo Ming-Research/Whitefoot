@@ -10,7 +10,7 @@ test in `BreadthFirst` select the same batch, in the same order.
 -/
 
 namespace Kernel
-open Modules (DeclRef Inst Params Program)
+open Modules (DeclRef Inst Params)
 open L3
 
 namespace ClosureWalk
@@ -95,7 +95,7 @@ private theorem replay_append (next : Inst → List Inst) (r : DeclRef) (xs : Li
     rintro ⟨k, w⟩ hk
     unfold Modules.indexed at hk
     have lt : k < xs.length := List.mem_range.mp (List.of_mem_zip hk).1
-    simp only [batch, List.take_append_of_le_length lt.le]
+    simp only [batch, List.take_append_of_le_length (Nat.le_of_lt lt)]
   rw [replay, idx, List.flatMap_append, same]
   simp [batch, List.take_append_of_le_length (Nat.le_refl xs.length)]
 
@@ -199,7 +199,7 @@ private theorem advance (inv : Inv next r c vs) (get : vs[c]? = some v)
       rw [Bool.eq_iff_iff, unseen, inv.known]
       simp
     rw [List.drop_append_of_le_length (by omega), inv.order, step, replay_append,
-      List.length_take, Nat.min_eq_left lt.le, ← same]
+      List.length_take, Nat.min_eq_left (Nat.le_of_lt lt), ← same]
   · intro i hi
     rcases (mem i).mp hi with old | call
     · exact inv.reached i old
@@ -223,13 +223,13 @@ private theorem queue_step {qs : List Nat} (queue : List.range c ++ c :: qs = Li
   rw [List.range_succ, List.length_append, children, List.length_map, List.range_add, shift, ← queue]
   simp [List.append_assoc]
 
-private theorem idle (pr : Params) (p : Program) (fuel : Nat) (vs : List Row) :
+private theorem idle (pr : Params) (p : Modules.Program) (fuel : Nat) (vs : List Row) :
     Modules.closureLoop pr p fuel [] vs = (vs, true) := by
   cases fuel <;> rfl
 
 /-- An unfinished walk has discovered strictly more rows than it has
 processed. Once the queue empties, extra fuel preserves the entire result. -/
-private theorem loop (pr : Params) (p : Program) (fuel : Nat) (qs : List Nat)
+private theorem loop (pr : Params) (p : Modules.Program) (fuel : Nat) (qs : List Nat)
     (inv : Inv (Modules.succsOf pr p) r c vs)
     (queue : List.range c ++ qs = List.range vs.length) :
     let out := Modules.closureLoop pr p fuel qs vs
@@ -252,7 +252,7 @@ private theorem loop (pr : Params) (p : Program) (fuel : Nat) (qs : List Nat)
     simp only [idle]
     exact ⟨c, inv, fun _ => ⟨len, fun _ => rfl⟩, by simp⟩
 
-private theorem run (pr : Params) (p : Program) (r : DeclRef) (fuel : Nat) :
+private theorem run (pr : Params) (p : Modules.Program) (r : DeclRef) (fuel : Nat) :
     let vs := Modules.closure pr fuel p r
     ∃ c, Inv (Modules.succsOf pr p) r c vs ∧
       (Modules.closureEnds pr fuel p r = true → c = vs.length ∧
@@ -284,7 +284,7 @@ private theorem Inv.breadthFirst (inv : Inv next r vs.length vs) : BreadthFirst 
 
 /-! ## The two directions of reachability through the instance key -/
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {enc : Encoding}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {enc : Encoding}
 
 private theorem follow {α : Type} {edge : α → α → Prop} {a b : α}
     (w : Walk edge a b) (P : α → Prop)
@@ -457,7 +457,7 @@ private theorem first_eq (agree : ∀ i ∈ xs, f i = g i) (users : List Inst) :
   obtain ⟨same, sub⟩ := component_eq agree hi
   rw [requires_eq agree users, same, introduces_eq agree _ sub]
 
-private theorem report (pr : Params) (p : Program) (fuel : Nat)
+private theorem report (pr : Params) (p : Modules.Program) (fuel : Nat)
     (closed : ∀ i ∈ vs.map Prod.fst, ∀ j ∈ Modules.succsOf pr p i, j ∈ vs.map Prod.fst) :
     Modules.chooseHeapReport pr p vs (Modules.heapAnswers pr fuel p vs) =
       heapReport pr fuel p vs := by
