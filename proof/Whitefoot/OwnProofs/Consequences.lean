@@ -175,8 +175,8 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
       | elems b es =>
         simp only [hc] at hs
         have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
-        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (by simpa only [Sel.places,
-          Sel.base?, ← hb] using hs)
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
         have mem : q ∈ es := hprefix.places_subset hq
         simp [Sel.places, mem]
   | cover a t s =>

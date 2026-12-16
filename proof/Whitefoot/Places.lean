@@ -630,7 +630,7 @@ theorem Sel.IsPrefix.places_subset {x y : Sel} (h : x.IsPrefix y) : x.places ⊆
   cases x <;> cases y <;> simp only [IsPrefix, places] at h ⊢
   case one.one =>
     subst_vars
-    exact fun hp => hp
+    exact fun _ hp => hp
   case elems.elems =>
     obtain ⟨rest, hr⟩ := h.2
     rw [← hr]
@@ -640,6 +640,7 @@ theorem Sel.IsPrefix.places_subset {x y : Sel} (h : x.IsPrefix y) : x.places ⊆
 theorem Sel.IsPrefix.base_eq {x y : Sel} (h : x.IsPrefix y) : x.base? = y.base? := by
   cases x <;> cases y <;> simp_all [IsPrefix, base?]
 
+omit [DecidableEq Ty] in
 theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
     (h : walk.matchesCapture steps x.places x.base? = true) : x.IsPrefix walk := by
   cases x with
@@ -781,6 +782,7 @@ private theorem take_prefix (n : Nat) {xs ys : List Place} (h : xs <+: ys) :
       obtain ⟨tail, ht⟩ := ih (xs := xs)
       exact ⟨tail, congrArg (List.cons x) ht⟩
 
+omit [DecidableEq Ty] in
 /-- A successful unchecked step from a captured prefix stays in the
 full walk. An unchecked slice can truncate at the captured end. -/
 theorem selStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : StepR Ty}
@@ -950,16 +952,17 @@ theorem formationStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} 
     | elems q ys =>
       obtain ⟨rfl, extra, rfl⟩ := hp
       cases a <;> try contradiction
+      case segment t i => simp [formationStep, Sel.stepShaped] at hs
       case segAll t => simp [formationStep, Sel.stepBound, Sel.stepShaped, selStep] at hs
       case index t i =>
         by_cases ok : val i < xs.length
-        · have extended : val i < (xs ++ extra).length := by simp; omega
+        · have extended : val i < xs.length + extra.length := by omega
           simpa [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, Sel.len?,
             ok, extended, selStep, List.getElem?_append_left ok] using hs
         · simp [formationStep, Sel.stepBound, Sel.len?, ok] at hs
       case range t lo hi =>
         by_cases ok : val hi ≤ xs.length
-        · have extended : val hi ≤ (xs ++ extra).length := by simp; omega
+        · have extended : val hi ≤ xs.length + extra.length := by omega
           by_cases order : val lo ≤ val hi
           · have drop : val lo ≤ xs.length := by omega
             have take : val hi - val lo ≤ (xs.drop (val lo)).length := by simp; omega

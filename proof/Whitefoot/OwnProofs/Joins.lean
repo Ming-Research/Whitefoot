@@ -285,8 +285,8 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
       | elems b es =>
         simp [locSelects, h] at hs
         have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
-        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (by simpa only [Sel.places,
-          Sel.base?, ← hb] using hs)
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
         refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
         intro q hq
         rw [hb] at hq
