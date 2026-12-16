@@ -269,7 +269,7 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
         cases eq : c.tc.fields t with
         | nil => simp [stepTy, eq] at hu
         | cons => rfl
-      simpa only [hvs, nonempty, Bool.and_false, Bool.false_eq_true, ↓reduceIte] using hf.2
+      simpa only [hvs, nonempty, Bool.false_eq_true, and_false, ↓reduceIte] using hf.2
     · intro x pre ss
       rw [siblingReleases.go, hu]
       rfl

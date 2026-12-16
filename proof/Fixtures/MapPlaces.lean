@@ -34,7 +34,7 @@ private def readMissing : Bool :=
 
 private def present (v : Owned) := Owned.agg false 1 (.full v .nil)
 
-private def checkGrowth : Bool :=
+private def checkGrowth : Bool := Id.run do
   let other := atKey [97, 0, 255]
   let some7 := present (.int 8 false 7)
   let some9 := present (.int 8 false 9)
@@ -43,10 +43,10 @@ private def checkGrowth : Bool :=
       if before == .owned missing && after == before then
         .write other (.owned some9) (.finish (.goto ()))
       else .outside "the second key changed")
-  let .ok s _ _ := execRow { holding := [object] } run initial [] | false
-  let some t := s.put entry none | false
-  let some u := t.put entry (some (.owned missing)) | false
-  s.get? entry == some (.owned some7) && s.get? other == some (.owned some9) &&
+  let .ok s _ _ := execRow { holding := [object] } run initial [] | return false
+  let some t := s.put entry none | return false
+  let some u := t.put entry (some (.owned missing)) | return false
+  return s.get? entry == some (.owned some7) && s.get? other == some (.owned some9) &&
     t.placeExists entry && !t.holds entry && u.get? entry == some (.owned missing) &&
     u.get? other == some (.owned some9) && u.get? (atKey []) == some (.owned missing) &&
     u.get? (atKey [0]) == some (.owned missing)
@@ -55,19 +55,19 @@ private def checkGrowth : Bool :=
 
 /-- Same place or two different places, with both values still available.
 The row may read and write each target but may consume neither. -/
-private def checkSwap (same : Bool) : Bool :=
+private def checkSwap (same : Bool) : Bool := Id.run do
   let other := atKey [98]
   let a := Held.owned (present (.handle ([], 1)))
   let b := Held.owned (present (.handle ([], 2)))
-  let some s := initial.put entry (some a) | false
-  let some t := s.put other (some b) | false
+  let some s := initial.put entry (some a) | return false
+  let some t := s.put other (some b) | return false
   let q := if same then entry else other
   let swap : Row Unit := .exchange entry q (.finish (.goto ()))
-  let .ok u es _ := execRow { holding := [object] } swap t [] | false
-  let .stuck _ := execRow { holding := [object], readOnly := true } swap t [] | false
-  let .stuck _ := execRow {} swap t [] | false
+  let .ok u es _ := execRow { holding := [object] } swap t [] | return false
+  let .stuck _ := execRow { holding := [object], readOnly := true } swap t [] | return false
+  let .stuck _ := execRow {} swap t [] | return false
   let as := RowEvent.accesses es
-  as.map (·.kind) == [.read, .read, .write, .write] && as.map (·.place) == [entry, q, entry, q] &&
+  return as.map (·.kind) == [.read, .read, .write, .write] && as.map (·.place) == [entry, q, entry, q] &&
     u.get? entry == some (if same then a else b) && u.get? other == some (if same then b else a)
 
 #guard checkSwap true
@@ -76,16 +76,16 @@ private def checkSwap (same : Bool) : Bool :=
 private def tc := L3.actualCells (Inventory.of []) (fun _ => none)
 private def mapOf (v : Ty) := Ty.prelude "ConcurrentHashMap" [v]
 
-private def nested : Bool :=
+private def nested : Bool := Id.run do
   let handle := Ty.prelude "Shared" [Ty.unit]
   let inner := mapOf handle
   let outer := mapOf inner
-  let some v := (Owned.emptyMap 1).setAt [Layout.slots, 500] (some (present (.handle ([], 1)))) | false
-  let some w := v.setAt [Layout.slots, 16] (some (present (.handle ([], 2)))) | false
-  let some z := (Owned.emptyMap 0).setAt [Layout.slots, 98] (some (present w)) | false
+  let some v := (Owned.emptyMap 1).setAt [Layout.slots, 500] (some (present (.handle ([], 1)))) | return false
+  let some w := v.setAt [Layout.slots, 16] (some (present (.handle ([], 2)))) | return false
+  let some z := (Owned.emptyMap 0).setAt [Layout.slots, 98] (some (present w)) | return false
   let path := [Layout.slots, 98, 0, Layout.slots, 500, 0]
-  let some changed := z.setAt path (some (.handle ([], 3))) | false
-  fitsTy tc outer z && typeAtPath tc outer z path == some handle &&
+  let some changed := z.setAt path (some (.handle ([], 3))) | return false
+  return fitsTy tc outer z && typeAtPath tc outer z path == some handle &&
     z.at? path == some (.handle ([], 1)) && changed.at? path == some (.handle ([], 3)) &&
     z.allocations == 2 && z.handles == [([], 2), ([], 1)] &&
     releaseWalk tc outer z == z.handles && releaseWalk tc outer changed == [([], 2), ([], 3)]

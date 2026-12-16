@@ -1,4 +1,5 @@
 import Fixtures.OwnershipCounterexamples
+import Whitefoot.Sparse
 
 /-!
 # Tests of part L4's corrections and frame invariant against chapter 7 of the draft
@@ -846,6 +847,12 @@ private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
     obtain ⟨ps', hs, rfl⟩ := WinFacts.map_some h
     rw [totalFromSecond, totalFromSecond, WinFacts.get?_set?_ne _ _ _ _ 0 hs (by decide),
       WinFacts.get?_set?_ne _ _ _ _ 1 hs (by decide)]
+  | keyed entries =>
+    simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    obtain ⟨_, rfl, _⟩ := Sparse.set_spec h
+    rfl
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by

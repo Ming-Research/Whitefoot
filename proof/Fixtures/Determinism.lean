@@ -279,6 +279,11 @@ def ownedKey : Owned → List Int
   | .unit => [1]
   | .handle o => [2, Int.ofNat o.2, Int.ofNat o.1.length] ++ o.1.map Int.ofNat
   | .agg heap tag parts => [3, if heap then 1 else 0, Int.ofNat tag] ++ partsKey parts
+  | .keyed entries => 8 :: sparseKey entries
+
+def sparseKey : Sparse → List Int
+  | .nil => [9]
+  | .cell gap ps rest => 10 :: Int.ofNat gap :: (partsKey ps ++ sparseKey rest)
 
 /-- Parts as a list of numbers. -/
 def partsKey : Parts → List Int

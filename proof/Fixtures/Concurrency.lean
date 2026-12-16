@@ -30,6 +30,11 @@ partial def renderOwned : Owned → String
   | .unit => "()"
   | .handle (s, n) => s!"h{s}.{n}"
   | .agg h t ps => s!"[{if h then "heap " else ""}{t}|{renderParts ps}]"
+  | .keyed entries => "keys[" ++ renderEntries entries ++ "]"
+
+partial def renderEntries : Sparse → String
+  | .nil => ""
+  | .cell gap ps rest => s!"{gap}({renderParts ps})" ++ renderEntries rest
 
 /-- An aggregate's parts written out. -/
 partial def renderParts : Parts → String

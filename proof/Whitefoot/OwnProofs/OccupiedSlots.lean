@@ -110,7 +110,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
           cases eq : tc.fields t with
           | nil => simp [eq] at hi
           | cons => rfl
-        simpa only [hv, nonempty, Bool.and_false, Bool.false_eq_true, ↓reduceIte] using shape
+        simpa only [hv, nonempty, Bool.false_eq_true, and_false, ↓reduceIte] using shape
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape

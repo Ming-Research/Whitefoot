@@ -68,10 +68,14 @@ private theorem descriptor_len {st : Store} {q : Place} {n h c : Nat}
 /-- Through a store holding `v` at a root, the `len` word is `firstLen v`. -/
 private theorem wordAt_len_eq (r : Root) (v : Owned) :
     wordAt { roots := [(r, .owned v)] } ⟨r, []⟩ Layout.len = firstLen v := by
-  rcases v with _ | _ | _ | _ | ⟨_, _, _ | _ | ⟨w, _⟩⟩
-  all_goals try rcases w with _ | _ | _ | _ | _
+  rcases v with _ | _ | _ | _ | ⟨_, _, _ | _ | ⟨w, _⟩⟩ | entries
+  all_goals try cases w
   all_goals simp [wordAt, firstLen, Store.get?, Store.root?, Place.below, Owned.at?,
     Parts.get?, Layout.len]
+  unfold Sparse.get
+  cases entries.find? 0 with
+  | none => rfl
+  | some ps => cases ps <;> rfl
 
 /-- No segment construction reads back as the first form stated. -/
 theorem segmentReadback_first_false : ¬ ∃ op, ReadsBackFirst op := by

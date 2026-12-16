@@ -179,7 +179,7 @@ private theorem walk_visits (tc : TypeCells Ty) (n : Nat) :
           simp only [hv] at shape
           split at shape
           · rename_i hk
-            have empty := (Bool.and_eq_true_iff.mp hk).2
+            have empty := hk.2
             have noHandles := words_handles ps (Bool.and_eq_true_iff.mp shape).1
             cases eq : tc.fields t with
             | nil => simp [walkParts, noHandles]
