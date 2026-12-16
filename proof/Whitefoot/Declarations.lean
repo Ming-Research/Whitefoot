@@ -454,25 +454,30 @@ def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
   i.header.generics.map fun g =>
     if g.kind == "" then some .ty else if g.kind == "const" then some .const else none
 
+/-- Read one binding in its own scope. Each child is read in that scope
+and only a list matching the declared interface can be published. -/
+def bindingStep (read : NameScope → DeclRef → DeclView → ItemElab (List TArg))
+    (sc : NameScope) (r : DeclRef) (b : DeclView) : ItemElab (List TArg) := do
+  let some src := scopeOf sc r b | throw none
+  let some (q, args) := b.bindsTo | throw none
+  let some (.iface ir iface) := groupTarget src none b.site q | throw none
+  if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
+      args.any (suppliesFunction src) then
+    throw none
+  let ts := args.flatten
+  let (xs, tail) ← elabItems (read src) src none b.site true (ts.length + 1) args.length ts
+  if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
+  return xs
+
 /-- Each step enters a different declaration on an acyclic FN-3 path.
-Only publish a list matching the declared interface. Thus each reference
-contributes at most its written header width, even on a rejected chain.
-The binding's own check still sees its arguments and diagnoses the first
-mismatch at the declaration that wrote it. -/
+Each binding contributes at most its written header width, even on a
+rejected chain. The binding's own check still sees its arguments and
+diagnoses the first mismatch at the declaration that wrote it. -/
 def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
     if let some xs := (← get).lookup ⟨r, b⟩ then return xs
-    let some src := scopeOf sc r b | throw none
-    let some (q, args) := b.bindsTo | throw none
-    let some (.iface ir iface) := groupTarget src none b.site q | throw none
-    if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
-        args.any (suppliesFunction src) then
-      throw none
-    let ts := args.flatten
-    let (xs, tail) ← elabItems (fun r' d => bindingItems depth src r' d)
-      src none b.site true (ts.length + 1) args.length ts
-    if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
+    let xs ← bindingStep (fun src r' d => bindingItems depth src r' d) sc r b
     modify fun memo => (⟨r, b⟩, xs) :: memo
     return xs
 

@@ -248,7 +248,7 @@ private theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
       exact List.mem_cons_of_mem _ (ih (by simpa only [List.lookup, ne] using h))
 
 private theorem source_key (h : scopeOf sc r b = some src) :
-    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p := by
+    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p ∧ r = .decl src.m b.name := by
   obtain ⟨⟨m, f⟩, found, rfl⟩ := Option.map_eq_some_iff.mp h
   refine ⟨rfl, rfl, ?_⟩
   cases r with
@@ -262,6 +262,7 @@ private theorem source_key (h : scopeOf sc r b = some src) :
     simp only [Bool.and_eq_true, decide_eq_true_eq] at same
     have he : d = b := same.2
     subst d
+    refine ⟨?_, congrArg (DeclRef.decl m) (eq_of_beq same.1).symm⟩
     unfold Modules.Program.view at hd
     cases hv : sc.p.records.lookup f with
     | none =>
@@ -272,6 +273,18 @@ private theorem source_key (h : scopeOf sc r b = some src) :
       unfold keys
       exact List.mem_flatMap.mpr ⟨(f, v), stored hv,
         List.mem_flatMap.mpr ⟨m, home (List.mem_of_find?_eq_some hg), List.mem_map.mpr ⟨b, hd, rfl⟩⟩⟩
+
+/-- A cover of both of the checker's binding memos, including lookups
+made before the program's module graph is checked. -/
+def bindingKeys (p : Modules.Program) : List BindingKey :=
+  (keys p).map fun k => ⟨.decl k.m k.d.name, k.d⟩
+
+theorem bindingKeys_length (p : Modules.Program) : (bindingKeys p).length = bindingBound p := by
+  rw [bindingKeys, List.length_map, key_count]
+
+theorem bindingKeys_mem (h : scopeOf sc r b = some src) : BindingKey.mk r b ∈ bindingKeys sc.p := by
+  obtain ⟨hd, _, mem, ref⟩ := source_key h
+  exact List.mem_map.mpr ⟨key src, mem, by simp only [key, hd, ref]⟩
 
 /-! ## The evidence stored for a completed declaration -/
 
@@ -384,7 +397,7 @@ private theorem named_valid {q : Modules.Path} {n : Nat} {rest : TyW} {children 
           have hb := ok _ _ hz
           rw [(source_key hs).2.1] at hb
           exact binding_expands hg hs hb
-        · exact (source_key hs).2.2
+        · exact (source_key hs).2.2.1
       · trivial
     · trivial
 

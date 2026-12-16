@@ -397,7 +397,7 @@ private theorem bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
   | zero => rfl
   | succ n ih =>
     rw [bindingItems, bindingItems]
-    simp only [scopeOfEq]
+    simp only [bindingStep, scopeOfEq]
     cases scopeOf sc r d with
     | none => rfl
     | some s =>
