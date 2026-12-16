@@ -43,7 +43,7 @@ theorem stepsAlong_reaches {C P : Type} [Code C P] {c : C} {env : Env} :
     | none => simp [stepsAlong, hs] at h
     | some m' =>
       have h' : stepsAlong c env ss m' = some n := by simpa [stepsAlong, hs] using h
-      exact Reaches.step m m' n s hs (stepsAlong_reaches ss m' n h')
+      exact Reaches.step m m' n (.strand s) hs (stepsAlong_reaches ss m' n h')
 
 /-! ## The checks and what they establish -/
 
@@ -260,11 +260,11 @@ theorem firstCase_schedules_apart :
   unfold ChildBeginsAtOne BeginsAtomic at hB
   obtain ⟨⟨stepA, _, beginA⟩, noEffectA, _⟩ := hA
   obtain ⟨⟨stepB, noBeginB, _⟩, effectB, _⟩ := hB
-  have ra' := ra.tail stepA
-  have rb' := rb.tail stepB
+  have ra' := ra.tail (s := .strand [0]) stepA
+  have rb' := rb.tail (s := .strand [0]) stepB
   have toN : a'.trace.toList <+: n.trace.toList := prefix_of_reaches ra' pa
   have bToN : b.trace.toList <+: n.trace.toList :=
-    (prefix_of_reaches rb (Reaches.step b b' b' [0] stepB (Reaches.refl b'))).trans
+    (prefix_of_reaches rb (Reaches.step b b' b' (.strand [0]) stepB (Reaches.refl b'))).trans
       (prefix_of_reaches rb' pb)
   rcases prefixes_compare toN bToN with h | h
   · exact absurd ((any_of_prefix h beginA).symm.trans noBeginB) (by decide)

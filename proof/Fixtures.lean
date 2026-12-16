@@ -2,6 +2,11 @@ import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
+import Fixtures.CallFragment
+import Fixtures.Calls
+import Fixtures.CallsTesting
+import Fixtures.Dedup
+import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.BoundContextSchedules
@@ -32,6 +37,7 @@ import Fixtures.SyntaxStatementChecks
 import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
+import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.Types
 import Fixtures.TypesTesting

@@ -11,14 +11,14 @@ namespace Kernel.Lineage
 
 variable {P : Type} {o s : StrandId} {ids : List StrandId}
   {m n : Machine P} {d p : Place} {v : Held} {w : List ObjId} {obj : ObjId}
-  {ps : List Pending} {r : StrandReach}
+  {ps : List Pending} {r : StrandReach} {stack : List ActId}
 
 theorem Local.object (kind : ObjKind) (obj : ObjId) :
     Local o ⟨kind.root obj, []⟩ := by
   cases kind <;> simp [Local, ObjKind.root]
 
-theorem Queue.append {qs : List Pending} (left : Queue o ps) (right : Queue o qs) :
-    Queue o (ps ++ qs) :=
+theorem Queue.append {qs : List Pending} (left : Queue o stack ps) (right : Queue o stack qs) :
+    Queue o stack (ps ++ qs) :=
   fun p mem => (List.mem_append.mp mem).elim (left p) (right p)
 
 theorem Quiet.structural (h₁ : n.strands = m.strands) (h₂ : n.origins = m.origins)
@@ -42,6 +42,51 @@ theorem Quiet.write (hp : Allowed o ids p) (hv : v.targets = none)
     cases path : p.path <;>
       simpa [EvKind.ofWrite, RowEvent.ofWrite, path, hv, RowEvent.toEvKind, Kind] using hp
   · cases run
+
+/-- A return or host delivery writes in order. Only values paired with
+actual places reach the store, including when the host has extra input. -/
+theorem Quiet.writes {st : Strand P} {ps : List Place} {vs : List Held}
+    (places : ∀ q ∈ ps, Local o (st.reached q))
+    (values : ∀ pair ∈ ps.zip vs, pair.2.targets = none)
+    (run : writePairs m s w ((ps.map st.reached).zip vs) = .ok n) : Quiet o [] m n := by
+  induction ps generalizing m vs with
+  | nil =>
+    change (Except.ok m : Except String (Machine P)) = .ok n at run
+    cases run
+    exact .refl _
+  | cons q qs ih =>
+    cases vs with
+    | nil =>
+      change (Except.ok m : Except String (Machine P)) = .ok n at run
+      cases run
+      exact .refl _
+    | cons x xs =>
+      change writePairs m s w ((st.reached q, x) :: (qs.map st.reached).zip xs) = .ok n at run
+      rw [writePairs] at run
+      split at run
+      · rename_i b hw
+        exact (Quiet.write (.inl (places q List.mem_cons_self))
+          (values (q, x) List.mem_cons_self) hw).trans
+          (ih (fun p hp => places p (List.mem_cons_of_mem _ hp))
+            (fun z hz => values z (List.mem_cons_of_mem _ hz)) run)
+      · cases run
+
+theorem outcomeValue {inputs : Kernel.Inputs} {key : StrandId} {k : Nat} {places : List Place}
+    (values : inputs.hostValues key k places = true) :
+    (inputs.hostOutcome key k).targets = none := by
+  simp only [Kernel.Inputs.hostValues, Bool.and_eq_true] at values
+  simpa using values.1
+
+theorem Quiet.hostWrites {st : Strand P} {places : List Place} {inputs : Kernel.Inputs}
+    {key : StrandId} {k : Nat}
+    (targets : ∀ p ∈ places, Local o (st.reached p))
+    (values : inputs.hostValues key k places = true)
+    (run : writePairs m s w ((places.map st.reached).zip (inputs.hostWrites key k)) = .ok n) :
+    Quiet o [] m n := by
+  refine Quiet.writes targets ?_ run
+  intro pair mem
+  simp only [Kernel.Inputs.hostValues, Bool.and_eq_true, List.all_eq_true] at values
+  simpa using values.2 pair mem
 
 theorem Quiet.createObj {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
     (hp : Local o p) (run : create m s w obj kind walk value p = .ok n) :
@@ -85,7 +130,7 @@ theorem Quiet.beginAtomic (run : beginStatement m s obj = .ok n) :
 
 theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Local o p)
     (run : endHandle m s obj dest = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   unfold endHandle at run
   split at run
   · cases run
@@ -107,7 +152,7 @@ theorem Quiet.handle {dest : Option Place} (safe : ∀ p, dest = some p → Loca
           by simp [Queue]⟩
 
 theorem Quiet.handles (run : endHandles m s w = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   induction w generalizing m ps with
   | nil =>
     simp only [endHandles, Except.ok.injEq, Prod.mk.injEq] at run
@@ -122,12 +167,12 @@ theorem Quiet.handles (run : endHandles m s w = .ok (n, ps)) :
       · cases run
       · rename_i v rs tail
         cases run
-        have first := Quiet.handle (o := o) (by simp) step
+        have first := Quiet.handle (stack := stack) (o := o) (by simp) step
         have rest := ih tail
         exact ⟨first.1.trans rest.1, first.2.append rest.2⟩
 
 theorem Quiet.complete (run : completeStatement m s w = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   induction w generalizing m ps with
   | nil =>
     simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at run
@@ -142,19 +187,19 @@ theorem Quiet.complete (run : completeStatement m s w = .ok (n, ps)) :
       · cases run
       · rename_i v rs tail
         cases run
-        have first := Quiet.handle (o := o) (by simp) step
+        have first := Quiet.handle (stack := stack) (o := o) (by simp) step
         have rest := ih tail
         exact ⟨(.emit _ _ _ (by simp [Kind]) : Quiet o [] m _).trans (first.1.trans rest.1),
           first.2.append rest.2⟩
 
 theorem Quiet.closeObj (hp : Local o p) (hd : Local o d)
     (run : close m s w p d = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   unfold close at run
   dsimp only at run
   split at run
   · rename_i obj store _ _ _ put
-    have last := Quiet.handle (o := o) (by intro q eq; cases eq; exact hd) run
+    have last := Quiet.handle (stack := stack) (o := o) (by intro q eq; cases eq; exact hd) run
     refine ⟨.trans (.change (fun h => h.put put (by simp))) (.trans (.emit _ _ _ ?_) last.1),
       last.2⟩
     simp [Kind, Allowed, hp]
@@ -174,7 +219,7 @@ private theorem rootValue {kind : ObjKind} (roots : Roots m.store)
 
 theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local o p)
     (run : endOfLife m s obj dest = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   unfold endOfLife at run
   split at run
   · cases run
@@ -215,7 +260,7 @@ theorem Quiet.life {dest : Option Place} (safe : ∀ p, dest = some p → Local 
 
 theorem Quiet.releasePlace {walk : Owned → List ObjId} (hp : Local o p)
     (run : release walk m s p = .ok (n, ps)) :
-    Quiet o [] m n ∧ Queue o ps := by
+    Quiet o [] m n ∧ Queue o stack ps := by
   unfold release at run
   split at run
   · rename_i h t _ put
@@ -228,7 +273,7 @@ theorem Quiet.releasePlace {walk : Owned → List ObjId} (hp : Local o p)
       obtain ⟨rfl, rfl⟩ := run
       exact ⟨first, by simp [Queue]⟩
     | owned v =>
-      have last := Quiet.handles (o := o) run
+      have last := Quiet.handles (stack := stack) (o := o) run
       refine ⟨first.trans (.trans ?_ last.1), last.2⟩
       split
       · exact .refl _

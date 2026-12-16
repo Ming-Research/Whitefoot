@@ -90,7 +90,7 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
     exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1)
 
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
-    {act : ActId} {dest : Option Place} {as : List Access} {ss : List (SAccess Ty)}
+    {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
     (hm : accessesMatch c.tc val entry before act dest as ss = true) (hr : ss.all (rowAllows c) = true)
     {a : Access} (ha : a ∈ as) (hw : a.writes = true) :
     ∃ s ∈ ss, a.kind = s.kind ∧ ∃ l ∈ s.locs, underRow c.tc c.proves c.body.row true l = true ∧
@@ -120,7 +120,7 @@ and the row check on the location selecting its place, in the store before
 the write, a reference parameter's root read from the entry store. -/
 theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
-    {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : Option Place}
+    {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
     {as : List Access}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true)
     (hm : accessesMatch c.tc val entry before act dest as (nodeAccesses c st node.evs) = true)

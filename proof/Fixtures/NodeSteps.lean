@@ -88,7 +88,7 @@ def ringAccess (i slot : Nat) : Bool × Bool :=
   let a : Access := { kind := .read, place := ⟨.constant "W", [Layout.slots, slot]⟩ }
   let val : Valuation := fun _ => i
   (accessHeld c val entryRingStore now oneAct [] a s,
-    accessMatches cells val entryRingStore now oneAct none a s)
+    accessMatches cells val entryRingStore now oneAct [] a s)
 
 #eval expectEq "entry target, current head" (ringAccess 0 0) (true, true)
 #eval expectEq "entry target, stale head" (ringAccess 0 1) (false, false)
