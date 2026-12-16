@@ -173,7 +173,8 @@ def constNominalUse (q : Modules.Path) (pt : Point) : NameUse :=
   { u with admits := .interface :: u.admits }
 
 /-- Compare the targets selected for the application head before reading
-any parameters. A prelude extension may be visible only to TYPE-6. -/
+any parameters. A local type parameter can compete with an interface
+alias in TYPE-6 even when L13 resolves the alias. -/
 def ConstHeadAgrees (sc : NameScope) (pt : Point) (s : Site) (dom : Modules.Domain)
     (q : Modules.Path) : Prop :=
   let u := if dom == .typeName then constNominalUse q pt else fnArgUse q pt s
