@@ -3,7 +3,7 @@
 # note added: the engine's convention for a project's measurements, which names
 # no project. Its paths, `measure/<name>` for a measurement's script and
 # `ci/measure.py` for the harness, and its engine-supplied inputs follow the engine's
-# file and change there first. Whitefoot's measurements are declared in wf-agents.toml
+# measurement interface and change there first. Whitefoot's measurements are declared in wf-agents.toml
 # (`[ci.measure.<name>]`) and written under `measure/`.
 # Whitefoot names its scratch directory by the runner and stages optional research
 # details from it after timing.
@@ -44,8 +44,9 @@ name: measure
 # asterisk, question mark, carriage return or line feed in the name are skipped
 # with a warning. Files should identify the side, phase and, for timed details, round and piece. Download the artifact
 # from the slice's GitHub Actions run, whose ID the engine keeps in `timed.run_id`, within the repository's artifact
-# retention period. The workflow bounds the time for staging and upload and skips both when the job has too little
-# time left. Skipped publication for lack of time and failures to stage or upload are reported as warnings.
+# retention period. The workflow uses the earlier of the engine's slice deadline and the GitHub job time limit,
+# allowing time for staging, upload and job finalization. A missing or invalid engine deadline, insufficient time,
+# and a staging or upload failure produce warnings.
 #
 # It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
 # file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
@@ -77,6 +78,11 @@ on:
         default: ''
       publish_details:
         description: Set to yes to publish the research details the measurement selects
+        type: string
+        required: false
+        default: ''
+      deadline_ms:
+        description: Earliest engine cancellation time, in milliseconds since the Unix epoch, for optional details
         type: string
         required: false
         default: ''
@@ -189,19 +195,43 @@ jobs:
         timeout-minutes: ${{ fromJSON(env.DETAILS_STEP_MINUTES) }}
         env:
           JOB_STARTED: ${{ steps.job_clock.outputs.started }}
+          DEADLINE_MS: ${{ inputs.deadline_ms }}
+          LC_ALL: C
         run: |
           set -euo pipefail
           [[ -d "$SCRATCH/$MEASURE/details" ]] || exit 0
-          read -r uptime _ < /proc/uptime
-          # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
-          latest_start=$(( (MEASURE_JOB_MINUTES - 2 * DETAILS_STEP_MINUTES - 1) * 60 ))
-          if [[ -z "$JOB_STARTED" ]] || (( ${uptime%%.*} - JOB_STARTED >= latest_start )); then
-            printf '%s\n' '::warning title=Measurement details::Skipped publication because too little job time remains.'
+          if [[ ! "$DEADLINE_MS" =~ ^[1-9][0-9]{3,19}$ ]] ||
+             [[ ${#DEADLINE_MS} == 20 && "$DEADLINE_MS" > 18446744073709551615 ]]; then
+            printf '%s\n' '::warning title=Measurement details::Skipped publication without a valid engine deadline.'
+            exit 0
+          fi
+          # Round the engine cutoff down to seconds before using Bash arithmetic.
+          engine_end=${DEADLINE_MS%???}
+          have_time_for() {
+            local steps=$1 uptime now reserve
+            read -r uptime _ < /proc/uptime || return 1
+            now=$(date +%s) || return 1
+            # Keep a minute for runner setup, time to stop steps, cleanup and finalization.
+            reserve=$(( (steps * DETAILS_STEP_MINUTES + 1) * 60 ))
+            [[ -n "$JOB_STARTED" ]] && ((
+              now + reserve < engine_end &&
+              ${uptime%%.*} - JOB_STARTED + reserve < MEASURE_JOB_MINUTES * 60
+            ))
+          }
+          deadline_warning='::warning title=Measurement details::Skipped publication because too little time remains before the engine or job deadline.'
+          if ! have_time_for 2; then
+            printf '%s\n' "$deadline_warning"
             exit 0
           fi
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
           bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
-          if [ -d "$staging/files" ]; then printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"; fi
+          if [[ -d "$staging/files" ]]; then
+            if have_time_for 1; then
+              printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
+            else
+              printf '%s\n' "$deadline_warning"
+            fi
+          fi
       - name: Upload measurement details
         id: details_upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

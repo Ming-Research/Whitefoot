@@ -10,7 +10,7 @@ the declaration and the files and fails for each of them:
 
   * `measure/<name>` is a file, and every file of `measure/` is declared;
   * the declaration's `workflow` is a file of `.github/workflows/` and declares, under `workflow_dispatch`, every
-    input the declaration's `inputs` and `open` list;
+    input the declaration's `inputs` and `open` list, and a workflow with `publish_details` gets the engine deadline;
   * `runners` is a non-empty list, `resolution` is a table (empty where no metric decides) naming only declared
     `metrics`, and `reference` and `twin` are `sides`;
   * no workflow's `runs-on` or `runner` value names a machine a measurement declares (any `runners` entry other than
@@ -105,9 +105,12 @@ def check(root):
             problems.append(f"{where}: its workflow {workflow!r} is no file of {WORKFLOWS}")
         else:
             taken = set(dispatch_inputs(path.read_text()))
-            wanted = set(table.get("inputs", {})) | set(table.get("open", []))
+            inputs = table.get("inputs", {})
+            wanted = set(inputs) | set(table.get("open", []))
             for missing in sorted(wanted - taken):
                 problems.append(f"{where}: {workflow} takes no input `{missing}` under workflow_dispatch")
+            if "publish_details" in taken and inputs.get("deadline_ms") != "{deadline_ms}":
+                problems.append(f'{where}: {workflow} publishes details and needs `deadline_ms = "{{deadline_ms}}"` in inputs')
         metrics = set(table.get("metrics", {}))
         resolution = table.get("resolution")
         if not isinstance(resolution, dict):

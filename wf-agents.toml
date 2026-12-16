@@ -174,7 +174,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-regression", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-regression", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -192,7 +192,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-placement", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-placement", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -208,7 +208,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compiler-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compiler-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -224,7 +224,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "hash-map-bench", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "hash-map-bench", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -240,7 +240,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "interpreter-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "interpreter-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -257,7 +257,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-check-time", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-check-time", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -275,7 +275,7 @@ reference = "base"
 twin = "twin"
 # The rate decides; the server's CPU time per request is reported.
 resolution = { rps = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compare-firn", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compare-firn", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -294,7 +294,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.01 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-build", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-build", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -313,7 +313,7 @@ reference = "base"
 twin = "twin"
 # Bytes do not vary between rounds, so no metric decides and each is reported.
 resolution = {}
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"
@@ -335,7 +335,7 @@ sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
 resolution = { wall = 0.02 }
-inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "fast-check", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "fast-check", first = "{first}", rounds = "{rounds}", pieces = "{pieces}", deadline_ms = "{deadline_ms}" }
 open = ["arguments", "publish_details"]
 artifact = "measurement"
 file = "measurement.csv"

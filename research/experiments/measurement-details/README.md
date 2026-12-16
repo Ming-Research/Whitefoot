@@ -169,6 +169,18 @@ reporting its finished upload. Both steps followed the timing CSV upload.
 [Hosted control](https://github.com/Ming-Research/Whitefoot/actions/runs/49010508117) ·
 [Opted-in job](https://github.com/Ming-Research/Whitefoot/actions/runs/49010508117/job/150748247190)
 
+## Engine and job deadlines
+
+Use the same one-round fixture for both versions of the publication step. Keep
+the GitHub job budget open while supplying an engine deadline two minutes away.
+The revised job must finish with a warning and a valid timing archive. The old
+step should upload the details despite the short engine budget. Also exercise
+an ample budget, a GitHub job deadline that comes first, missing and malformed
+engine inputs, the default request, and a stalled details upload. The ample
+opt-in must publish the fixture's bytes. The other revised jobs must finish
+successfully with the three expected timing rows and no details archive. Check
+the engine-provided deadline separately on a real engine dispatch.
+
 ## Retrieving subsequent slices
 
 For an engine request, use its slice links or query `timed` for `run_id` by work,
