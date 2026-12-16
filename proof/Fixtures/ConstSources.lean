@@ -187,6 +187,74 @@ private def valueCall : Program :=
 #guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
   .callable (here "apply")).isNone
 
+-- #1269 restricts extra classes even for names with a prelude target.
+#guard !(argumentsPass valueOnly extraFunction valueCall)
+#guard (Kernel.prelClasses valueOnly extraFunction "apply") == [.namedConst]
+#guard (slotsOf valueOnly extraFunction valueCall "main").map
+  (fun a => (a.position, a.value, a.receiver)) == [(0, three, none)]
+#guard (Kernel.moduleDecls valueCall Kernel.bundleModule).any fun (f, d) =>
+  let sc := Kernel.NameScope.of valueOnly extraFunction valueCall Kernel.bundleModule f d
+  d.name == "main" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
+    stage == .resolution && r.rule == "OP-7" && r.site == cat 30 40
+
+private def callableOnly : Params := { fixtureParams with prel := ("apply", .callable) :: fixtureParams.prel }
+
+#guard argumentsPass callableOnly extraFunction valueCall
+#guard (slotsOf callableOnly extraFunction valueCall "main").map
+  (fun a => (a.position, a.value, a.receiver)) == [(0, three, some Kernel.Ty.u64)]
+#guard match resolvePath callableOnly valueCall Kernel.bundleModule constructedFile .callable (here "apply") with
+  | some (.prelude "apply" .callable) => true
+  | _ => false
+
+/-! ## A type parameter and an interface alias at the receiving head -/
+
+namespace AliasHead
+
+open Kernel.L3
+
+private def iface := ifaceView "I" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u8" }]
+private def arg : ConstW := { left := .name "m" }
+private def items : List TyW := [[.const arg]]
+private def owner : DeclView :=
+  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+    header := { generics := [{ name := "A" },
+      { name := "I", kind := "interface", group := some (here "I"), binders := ["m"] }] },
+    fields := [{ name := "x", ty := tyN "A" items, site := cat 20 30 }] }
+
+private def program : Program :=
+  { host := stdHost, stdRoot := Kernel.Modules.Reader.stdDir, graphs := [], main := .bundle [constructedFile],
+    records := [(constructedFile, { items := [pathAlias "A" true ["I"] constructedFile 0 5,
+      .decl iface, .decl owner] })] }
+
+private def scope (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture program Kernel.bundleModule constructedFile d
+
+-- MOD-4 rejects the alias collision independently of the argument checks.
+#guard argumentsPass fixtureParams l3Fixture program
+#guard (mod4 fixtureParams program Kernel.bundleModule).any fun r =>
+  r.rule == "MOD-4" && r.site == cat 0 5
+#guard ((scope owner).candidates (constNominalUse (here "A") none)).length == 2
+#guard (slotsOf fixtureParams l3Fixture program "Holder").map
+  (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) == [(0, 0, 0, 1, arg, none)]
+
+example : ConstApplication (scope owner) 0 0 none (cat 20 30) .typeName (here "A") items :=
+  ⟨_, [], items.flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
+example : ConstInputs (scope owner) none (constDeclarations program) items :=
+  .ordinary (by intro q k ts eq; cases eq) .nil
+
+example : Expands (scope owner) none (cat 20 30) items [.constant (.param 0)] :=
+  .const _ _ _ arg _ rfl
+
+example : ReceivesConst (scope owner) .typeName (here "A") 0 Kernel.Ty.u8 := by
+  have resolved : resolvePath (scope owner).pr (scope owner).p (scope owner).m (scope owner).f .typeName (here "A") =
+      some (.decl (.decl Kernel.bundleModule "I") iface) := rfl
+  unfold ReceivesConst
+  rw [resolved]
+  exact ⟨scope iface, "n", rfl, rfl⟩
+
+end AliasHead
+
 /-! ## A sibling that elaborates to nothing -/
 
 /-- `struct Holder` whose field's written type is `Slots<[1], 3>`: its type
@@ -281,6 +349,8 @@ private def bindingWidths (l3 : Kernel.L3Params) (p : Program := boundField) : O
   [(0, 1, "B", (0, 1), three, some Kernel.Ty.u8)]
 #guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).any fun r =>
   r.rule == "TYPE-6" && r.payload.take 2 == ["condition 3", "I"]
+#guard (Kernel.prelClasses fixtureParams extraI "I").isEmpty
+#guard (Kernel.type6Inventory fixtureParams extraI boundField Kernel.bundleModule).isEmpty
 
 -- A local type parameter still competes with the interface. This tests
 -- local expansion alone, since the inventory rejects the shadowing.
