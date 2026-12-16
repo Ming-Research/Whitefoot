@@ -952,14 +952,25 @@ private def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
   | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
 
+theorem single_nominal {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : u.domain = .nominal) (hs : u.path.single? = some n)
+    (get : lookup sc u = .ok x) : sc.candidates u = [x] := by
+  unfold lookup at get
+  simp only [hs, dom, show (NameDomain.nominal == .label) = false by rfl,
+    Bool.false_eq_true, ↓reduceIte] at get
+  split at get
+  · cases get
+    assumption
+  · split at get <;> cases get
+
 private theorem target_source {sc : NameScope} {u : NameUse}
     (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}
     (get : lookup sc u = .ok (.target dst c)) :
     resolved sc u.path = some dst ∧ c ∈ targetClasses sc.pr sc.l3 dst ∧ c ∈ u.admits := by
   unfold resolved
-  unfold lookup at get
   cases hs : u.path.single? with
   | none =>
+    unfold lookup at get
     simp only [hs, dom, NameDomain.moduleDomains] at get ⊢
     split at get <;> cases get
     rename_i eq
@@ -973,13 +984,7 @@ private theorem target_source {sc : NameScope} {u : NameUse}
     obtain ⟨h1, h2⟩ := List.mem_filter.mp hcl
     exact ⟨found, h1, by simpa using h2⟩
   | some n =>
-    simp only [hs, dom, show (NameDomain.nominal == .label) = false by rfl,
-      Bool.false_eq_true, ↓reduceIte] at get
-    have alone : sc.candidates u = [.target dst c] := by
-      split at get
-      · cases get
-        assumption
-      · split at get <;> cases get
+    have alone := single_nominal dom hs get
     have mem : Found.target dst c ∈ sc.candidates u := by rw [alone]; simp
     simp only [NameScope.candidates, hs, dom] at mem
     obtain ⟨cand, adm⟩ := List.mem_filter.mp mem

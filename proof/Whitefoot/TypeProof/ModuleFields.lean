@@ -42,7 +42,7 @@ private theorem fixed_type {n c : Nat} (t : Ty)
     (ok : ∀ x ∈ t.withArgs, fixedHead n x = true) :
     Applied (Inventory.ofProgram pr l3 p) t ∧ Scoped n c t := by
   induction t using tyInduction with
-  | float | unit | run => exact Bool.false_ne_true (ok _ List.mem_cons_self)
+  | float | unit | run => exact (Bool.false_ne_true (ok _ List.mem_cons_self)).elim
   | param j =>
     have lt : j < n := of_decide_eq_true (ok _ List.mem_cons_self)
     simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
@@ -68,7 +68,8 @@ private theorem fixed_type {n c : Nat} (t : Ty)
         exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨u, hu, hx⟩)
       have parts (u : Ty) (hu : u ∈ ts) :=
         ih u hu (children u hu)
-      obtain ⟨ht, hc⟩ := Bool.and_eq_true.mp h
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨ht, hc⟩ := h
       rw [applied_named, scoped_named]
       exact ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm⟩,
         fun u hu => (parts u hu).1⟩, fun u hu => (parts u hu).2, by simp⟩
@@ -170,26 +171,15 @@ private theorem local_binder {d : DeclView} {x : LocalName}
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
 
-private theorem index_lt {x : String} {xs : List String} (h : x ∈ xs) :
-    xs.findIdx (· == x) < xs.length := by
-  induction xs with
-  | nil => contradiction
-  | cons y ys ih =>
-    by_cases hy : y = x
-    · subst y
-      simp
-    · have mem := (List.mem_cons.mp h).resolve_left (Ne.symm hy)
-      simpa [hy] using ih mem
-
 private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
     (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (get : lookup sc (typeNameUse q none s) = .ok (.local l)) :
     typeParamIndex sc.d l.name < (boundsOf sc sc.d).length := by
   have cand : Found.local l ∈ sc.candidates (typeNameUse q none s) := by
-    unfold lookup at get
     cases hs : q.single? with
     | none =>
+      unfold lookup at get
       simp only [typeNameUse, hs] at get
       split at get <;> cases get
       rename_i eq
@@ -199,14 +189,8 @@ private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : 
       obtain ⟨_, _, e⟩ := List.mem_map.mp h
       cases e
     | some n =>
-      simp only [typeNameUse, hs, show (NameDomain.nominal == .label) = false by rfl,
-        Bool.false_eq_true, ↓reduceIte] at get
-      split at get
-      · cases get
-        rename_i eq
-        rw [show sc.candidates (typeNameUse q none s) = [.local l] from eq]
-        exact List.mem_cons_self
-      · split at get <;> cases get
+      rw [single_nominal (u := typeNameUse q none s) rfl hs get]
+      exact List.mem_cons_self
   unfold NameScope.candidates at cand
   split at cand
   · contradiction
@@ -227,7 +211,7 @@ private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : 
     have name : x.decl.name = x.name := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
     change typeParamIndex sc.d x.decl.name < (elaborate sc sc.d).tparams.length
     rw [name, ← header_types, type_count sc valid]
-    exact index_lt (local_binder valid hx sort)
+    simpa [typeParamIndex] using local_binder valid hx sort
   · simp only [typeNameUse, moduleCandidates, List.append_nil] at mod
     have orig := (candidate_mem _ _ [] mod).resolve_left (by simp)
     obtain ⟨_, _, h⟩ := List.mem_flatMap.mp orig
@@ -279,6 +263,8 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           | 1 =>
             rw [referentBody, get]
             split <;> try rfl
+            rename_i eq
+            cases eq
             exact (value _ _ rfl).elim
         · simp [expandItem, ordinary_target get, read]
           rfl
