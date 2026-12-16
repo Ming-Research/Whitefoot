@@ -714,7 +714,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return ET.parse(xml).find("testsuite/error")
 
-            published = run(publishers[0])
+            published = run(publishers[0], GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                            RUNNER_ARCH="X64", ImageOS="proof-image", ImageVersion="20261216.42.0")
             self.assertEqual(published.returncode, 0, published.stderr)
             for kind, values in (("seconds", ("558.020", "1.000")), ("budgets", ("290", "10"))):
                 with open(os.path.join(output, "proof", f"proof.{kind}.csv"), encoding="utf-8") as handle:
@@ -724,6 +725,13 @@ class Tests(unittest.TestCase):
                         ["proof", "proof-build-cached-wide", "proof", values[0]],
                         ["proof", "proof-syntax", "proof", values[1]],
                     ])
+            with open(os.path.join(output, "proof", "machine.csv"), encoding="utf-8") as handle:
+                header, machine = csv.reader(handle)
+            self.assertEqual(header, ["cpu", "architecture", "vcpus", "image", "version"])
+            cpu, architecture, vcpus, image, version = machine
+            self.assertTrue(cpu.strip())
+            self.assertGreater(int(vcpus), 0)
+            self.assertEqual((architecture, image, version), ("X64", "proof-image", "20261216.42.0"))
             with open(xml, "rb") as handle:
                 self.assertEqual(handle.read(), before)
             overrun = run(budget_step)
