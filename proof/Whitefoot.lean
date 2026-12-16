@@ -289,11 +289,13 @@ import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.RowEdit
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Joins
