@@ -2822,6 +2822,40 @@ binding and preserve the same held list through a surviving edit.
 These are proof obligations for the repair. The CI comparisons above
 establish only the finite cases.
 
+**Which length must the proof name?** [REF-4] requires the end of a
+re-slice to be at most the length of its input. In the same store after
+the append, `pageSliceProof` in `Fixtures/OwnershipTargets.lean` supplied
+the endpoint order and one upper bound. It checked both facts with
+`Query.holds` in the entry store. The [proof job on
+`644310992`](https://github.com/Ming-Research/Whitefoot/actions/runs/49741704810/job/153231701147)
+exited 1. The first two rows below failed their static expectations.
+The last met both expectations.
+
+| Selection before the slice | Upper bound supplied | Static pass (`passEvents`) | Formation (`capturesThrough`) |
+| --- | --- | --- | --- |
+| Held page, slot 4 | 1 at the holder | refused | succeeded |
+| Same | 2 at the direct page | admitted | failed |
+| Form the same page again in the node, slots 4 and 5 | 2 at the direct page | admitted | succeeded |
+
+The fixture supplies a constant store for the snapshots and uses the
+earlier bindings in the capture fold. This isolates the effect of
+rebinding. In `References.lean`, `rangeRejection` asks `leLen` of the
+resolved path for an exact target. Both bindings resolve to the same
+page step. Always asking about the written holder would lose the last
+row, since `ProvesHolds` in `Realizes.lean` interprets answers at node
+entry, when the holder still has one slot.
+
+The proposed repair keeps the subject of the length proof separate
+from the path used for overlap. For a page already held at entry use
+the entry reference. For a new page in the node use its formation
+base and selector. A bare alias takes the source's subject before
+rebinding, so a later change of the source name cannot retarget it.
+Only the current node's preceding bindings are needed. At the next
+entry the stored reference supplies the captured length again.
+This identifies the question to ask. Earlier descriptor writes still
+require the concrete checks at the formation snapshot, as in
+`pageAfterPop` in `Fixtures/OwnershipTesting.lean`.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
