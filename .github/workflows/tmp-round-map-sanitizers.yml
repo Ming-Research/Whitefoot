@@ -1,4 +1,4 @@
-name: W1073 narrow control map-sanitizers
+name: W1073 narrow candidate map-sanitizers
 on:
   push:
     branches: ['wf-try/**']

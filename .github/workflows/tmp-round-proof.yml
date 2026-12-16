@@ -1,4 +1,4 @@
-name: W1073 narrow control proof
+name: W1073 narrow candidate proof
 on:
   push:
     branches: ['wf-try/**']

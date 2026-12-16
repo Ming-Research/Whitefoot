@@ -1,4 +1,4 @@
-name: W1073 narrow control sanitizers
+name: W1073 narrow candidate sanitizers
 on:
   push:
     branches: ['wf-try/**']
@@ -98,10 +98,6 @@ jobs:
         with:
           ref: ${{ '6ca8291f9634096b72f2b98e915a8ac613b1da93' || github.event.pull_request.head.sha || github.sha }}
 
-      - name: Restore the serial sanitizer case walk
-        run: |
-          printf '%s' 'LS0tIGEvY29tcGlsZXIvdGVzdHMvY29uZm9ybWFuY2UvYWRhcHRlci5ycworKysgYi9jb21waWxlci90ZXN0cy9jb25mb3JtYW5jZS9hZGFwdGVyLnJzCkBAIC01NDUsOSArNTQ1LDcgQEAKICAgICAgICAgLmNvbGxlY3QoKTsKICAgICBsZXQgbXV0IGNoZWNrZWQgPSAobmFtZWQuaXNfbm9uZSgpICYmIHNhbml0aXplcigpLmlzX3NvbWUoKSkudGhlbih8fCB7CiAgICAgICAgIC8vIFRoZSBjYXNlcyBjYW4gYWxzbyB1c2UgdGhyZWFkcyBpbnNpZGUgdGhlaXIgLS1wYXIgZXhlY3V0YWJsZXMuCi0gICAgICAgIGxldCB3b3JrZXJzID0gc3RkOjp0aHJlYWQ6OmF2YWlsYWJsZV9wYXJhbGxlbGlzbSgpCi0gICAgICAgICAgICAubWFwX29yKDEsIHVzaXplOjpmcm9tKQotICAgICAgICAgICAgLmRpdl9jZWlsKDIpOworICAgICAgICBsZXQgd29ya2VycyA9IDE7CiAgICAgICAgIHJ1bl9jYXNlcygmd2Fsa2VkLCB3b3JrZXJzLCB8Y2FzZXwgcmVhY2goY2FzZSkpLmludG9faXRlcigpCiAgICAgfSk7CiAgICAgZm9yIGNhc2UgaW4gd2Fsa2VkIHsK' | base64 -d | git apply
-
       - name: Set the scratch root
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -112,11 +108,9 @@ jobs:
       # script's sanitizers mode installs clang, lld, llvm and the runtimes
       # without recommended packages, so no lldb or clangd
       # (.github/host-toolchain.sh holds the command and its check).
-      - name: Install the host toolchain
+      - name: Start the host toolchain installation
         run: |
           sh .github/host-toolchain.sh start sanitizers
-          sh .github/host-toolchain.sh wait sanitizers
-          stat -c "LLVM install finished %y" "$RUNNER_TEMP/host-toolchain/status"
           rustup show active-toolchain
           cargo --version
           nproc
@@ -124,6 +118,23 @@ jobs:
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Build the corpus test executable
+        working-directory: compiler
+        shell: bash
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          began=$SECONDS
+          perl ../.github/run-check.pl compiler/test-build-sanitized-corpus \
+            cargo test --profile gate --test corpus --locked --offline --no-run
+          remaining=$((WHITEFOOT_CHECK_TIMEOUT - (SECONDS - began)))
+          echo "WHITEFOOT_CHECK_TIMEOUT=$remaining" >> "$GITHUB_ENV"
+
+      - name: Wait for and check the host toolchain
+        run: |
+          sh .github/host-toolchain.sh wait sanitizers
+          stat -c "LLVM install finished %y" "$RUNNER_TEMP/host-toolchain/status"
 
       # As in gate.yml: cases that prove programs die must not each wait for
       # systemd-coredump.
@@ -135,7 +146,6 @@ jobs:
       - name: Sanitized corpus
         env:
           PART: ${{ matrix.part }}
-          WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           case "$PART" in
             conformance\ *)
