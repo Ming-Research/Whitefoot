@@ -35,168 +35,88 @@ jobs:
           sh .github/host-toolchain.sh wait
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budgets" >> "$GITHUB_ENV"
 
-      - name: Compare part 2 builds, module checks and repeated native construction
+      - name: Compare the relation checks after the shared recording
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/unit"
-          mkdir "$work"
           python3 - <<'PY'
           from pathlib import Path
-          path = Path('compiler/src/driver/pinned_repairs/harness.rs')
+          path = Path('compiler/src/driver/tests/relation_formation.rs')
           text = path.read_text()
-          start = text.index('        let mut results = checked(all_pairs()')
-          end = text.index('        results.extend(super::module_pairs::LIBRARY_GRAPH_PAIRS', start)
-          text = text[:start] + '''        let started = std::time::Instant::now();
-                  let mut results = checked(all_pairs(), RuleSet::Active, &mut printed);
-                  let single = started.elapsed();
-                  let pairs = super::module_pairs::MODULE_PAIRS.iter()
-                      .chain(super::module_kind_pairs::MODULE_KIND_PAIRS).collect::<Vec<_>>();
-                  let check = |pair: &&super::module_pairs::ModulePair| {
-                      guarded(pair.name, || super::module_pairs::check_module_pair(pair))
-                  };
-                  let before = std::time::Instant::now();
-                  let modules = if std::env::var_os("PARALLEL_MODULES").is_some() {
-                      crate::in_parallel(&pairs, check)
-                  } else {
-                      pairs.iter().map(check).collect::<Vec<_>>()
-                  };
-                  let module_time = before.elapsed();
-                  let n = modules.len();
-                  results.extend(modules);
-          ''' + text[end:]
-          start = text.index('        Run {', start)
-          text = text[:start] + '''        let elapsed = started.elapsed();
-                  let dir = std::path::PathBuf::from(std::env::var_os("TRACE_DIR").unwrap());
-                  std::fs::write(dir.join("sections"),
-                      format!("active sources {single:?} modules {n} {module_time:?} initializer {elapsed:?}\\n")).unwrap();
-                  std::fs::write(dir.join("pairs"), format!("{results:?}\\n{printed:?}")).unwrap();
-          ''' + text[start:]
-          path.write_text(text)
-          path = Path('compiler/src/backend/tests.rs')
-          text = path.read_text()
-          def change(old, new):
-              global text
-              assert text.count(old) == 1, old
-              text = text.replace(old, new)
-          change('fn append_runtime_units_with_library_defines(\n', '''
-          fn scripted_object(
-              name: &'static str, directory: &Path, defines: &[String], object: &Path
-          ) {
-              use std::collections::HashMap;
-              use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-              type Table = HashMap<(&'static str, Vec<String>), Arc<OnceLock<Vec<u8>>>>;
-              static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
-              let entry = TABLE.lock().unwrap().entry((name, defines.to_vec())).or_default().clone();
-              let bytes = entry.get_or_init(|| crate::native_test_support::timed("script-object", || {
-                  let mut compile = clang();
-                  compile.arg("-std=c11");
-                  for define in defines { compile.arg(format!("-D{define}")); }
-                  let result = compile.arg("-pthread").arg("-I").arg(directory)
-                      .arg("-I").arg(directory.join("completion"))
-                      .arg("-x").arg(if name.ends_with(".ll") { "ir" } else { "c" })
-                      .arg(directory.join(name)).args(HOST_OPTIMIZATION_ARGUMENTS)
-                      .arg("-c").arg("-o").arg(object).output().unwrap();
-                  assert!(result.status.success(), "{name}: {}", String::from_utf8_lossy(&result.stderr));
-                  std::fs::read(object).unwrap()
-              }));
-              std::fs::write(object, bytes).unwrap();
-          }
-
-          fn append_runtime_units_with_library_defines(
-              defines: &[String],
-              staged: &mut Vec<PathBuf>,
-          ''')
-          change('if let Some(names) = append_runtime_units_with_library_defines(\n',
-                 'if let Some(names) = append_runtime_units_with_library_defines(\n            defines, &mut staged_units,\n')
-          change('''        command
-                      .arg("-x")
-                      .arg(if name.ends_with(".ll") { "ir" } else { "c" })''',
-                 '''        crate::native_test_support::timed("script-request", || ());
-                  if std::env::var_os("REUSE_NATIVE").is_some() {
-                      let object = directory.join(format!("{name}.o"));
-                      scripted_object(name, directory, defines, &object);
-                      command.arg("-x").arg("none").arg(&object);
-                      staged.push(object);
-                      continue;
+          start = text.index('fn every_relation_the_active_checker_forms_the_new_formation_forms()')
+          first = text.index('    let mut lost = Vec::new();', start)
+          body = text.index('    let mut unlike = Vec::new();', first)
+          comparison = text.index('            if let Ok(here)', body)
+          rest = text.index('            match (&record.old, &record.new)', comparison)
+          report = text.index('    for (title, list) in [', rest)
+          checks = text[comparison:rest].replace('if !alike_or_unbound', 'count += 1;\n                    if !alike_or_unbound')
+          assert checks.count('count += 1;') == 1
+          trace = '''    let elapsed = started.elapsed().as_secs_f64();
+              let directory = std::path::PathBuf::from(std::env::var_os("TRIAL_DIRECTORY").unwrap());
+              let calls = counts.iter().sum::<usize>();
+              assert!(calls > 0);
+              assert_eq!(counts.len(), results.len());
+              std::fs::write(directory.join("sections"),
+                  format!("{} cases {calls} site comparisons {formed} formed after recording {elapsed:.6} s", results.len())).unwrap();
+              let cases = results.iter().zip(counts).map(|((case, records), count)| {
+                  (case, records.len(), count)
+              }).collect::<Vec<_>>();
+              std::fs::write(directory.join("trace"),
+                  format!("{cases:?} {formed} {lost:?} {widened:?} {both_refuse:?} {unsupported:?} {stopped:?} {limits_met:?} {unlike:?}")).unwrap();
+          '''
+          text = text[:first] + '''    let started = std::time::Instant::now();
+          ''' + text[first:body] + '''    let parallel = std::env::var_os("RELATION_WORKERS").is_some();
+              let mut counts = Vec::new();
+              let mut unlike = Vec::new();
+              if parallel {
+                  let compared = crate::in_parallel(&results, |&(case, records)| {
+                      let mut unlike = Vec::new();
+                      let mut count = 0_usize;
+                      for record in records {
+          ''' + checks + '''            }
+                      (count, unlike)
+                  });
+                  for (count, differences) in compared {
+                      counts.push(count);
+                      unlike.extend(differences);
                   }
-                  command
-                      .arg("-x")
-                      .arg(if name.ends_with(".ll") { "ir" } else { "c" })''')
+              }
+              let mut formed = 0_usize;
+              for &(case, records) in &results {
+                  let mut count = 0_usize;
+                  for record in records {
+                      if !parallel {
+          ''' + checks + '''            }
+          ''' + text[rest:report].removesuffix('    }\n') + '''        if !parallel { counts.push(count); }
+              }
+          ''' + trace + text[report:]
           path.write_text(text)
           PY
-          unit_part() {
-            local arm=$1 part=$2 run="$work/$1-$2"
-            unset PARALLEL_MODULES REUSE_NATIVE
-            case "$arm" in
-              objects) export REUSE_NATIVE=1 ;;
-              combined|level1) export REUSE_NATIVE=1 PARALLEL_MODULES=1 ;;
-            esac
-            export WHITEFOOT_TEST_TIMINGS="$run/times"
-            if [ "$arm" = modules ]; then export PARALLEL_MODULES=1; fi
+          work="$RUNNER_TEMP/unit-one"
+          mkdir "$work"
+          export CARGO_TARGET_DIR="$work/target"
+          for arm in current-1 workers-1 workers-2 current-2; do
+            run="$work/$arm"
             mkdir "$run"
-            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRACE_DIR="$run"
-            echo "== $arm part $part target $CARGO_TARGET_DIR =="
-            make check-group GROUP=unit SHARD="$part/4" > "$run/log" 2>&1 || {
+            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRIAL_DIRECTORY="$run"
+            unset RELATION_WORKERS
+            if [[ $arm == workers-* ]]; then export RELATION_WORKERS=1; fi
+            echo "== $arm =="
+            make check-group GROUP=unit SHARD=1/4 > "$run/log" 2>&1 || {
               status=$?
               tail -100 "$run/log"
               exit "$status"
             }
-            grep -E '^(== END|real |user |sys |test shards:|test result:| *(Finished|Running|Executable) )' "$run/log"
+            grep -E '^(== END|real |user |sys |test shards:|test result:| *(Finished|Running) |test driver::tests::relation_formation::)' "$run/log"
             sed -nE 's/^test ([^ ]+) \.\.\. (ok|ignored)( .*)?$/\1 \2/p' "$run/log" | sort > "$run/tests"
-            test "$(wc -l < "$run/tests")" = "$(awk '/^test shards: unit [234]\/4 selects / {print $6}' "$run/log")"
-            sha256sum "$run/tests"
-            if [ "$part" = 2 ]; then
-              cat "$run/sections"
-              sha256sum "$run/pairs"
-            fi
-            awk -F '\t' '$3 ~ /^(native-build|native-run|script-request)$/ {print $2, $3}' "$run/times" | sort | uniq -c > "$run/events"
-            test -s "$run/events"
-            awk -F '\t' '$3 ~ /^(native-build|native-run|script-request|script-object)$/ {n[$3]++; t[$3]+=$4}
-              END {for (p in n) print p, n[p], t[p]}' "$run/times" | sort
-            if [ -n "${REUSE_NATIVE:-}" ]; then
-              awk -F '\t' '$3 == "script-request" {r++} $3 == "script-object" {c++} END {exit !(c>0 && r>c)}' "$run/times"
-            fi
-          }
-          list_unit() {
-            local arm=$1-2
-            CARGO_PROFILE_GATE_LTO=off perl .github/run-check.pl --row compiler/test-unit-shard unit-list \
-              cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --locked --offline -- --list --format terse \
-              > "$work/$arm/list.log" 2>&1 || {
-                status=$?
-                tail "$work/$arm/list.log"
-                exit "$status"
-              }
-            grep -E '^(== END| *(Finished|Running) )' "$work/$arm/list.log"
-            sed -nE 's/^([^ ]+): (test|benchmark)$/\1/p' "$work/$arm/list.log" | sort > "$work/$arm/all"
-            test "$(wc -l < "$work/$arm/all")" = "$(awk '/^test shards: unit [234]\/4 selects / {print $8}' "$work/$arm/log")"
-            sha256sum "$work/$arm/all"
-          }
-          compare_part() {
-            local arm=$1 part=$2
-            diff -u "$work/current-$part/tests" "$work/$arm-$part/tests"
-            diff -u "$work/current-$part/events" "$work/$arm-$part/events"
-            if [ "$part" = 2 ]; then cmp "$work/current-2/pairs" "$work/$arm-2/pairs"; fi
-          }
-          export CARGO_TARGET_DIR="$work/default"
-          unit_part objects 2
-          unit_part combined 2
-          unit_part modules 2
-          unit_part current 2
-          list_unit current
-          compare_part modules 2
-          compare_part combined 2
-          compare_part objects 2
-          unit_part current 3
-          unit_part objects 3
-          compare_part objects 3
-          unit_part objects 4
-          unit_part current 4
-          compare_part objects 4
-          export CARGO_TARGET_DIR="$work/level1" CARGO_PROFILE_GATE_OPT_LEVEL=1
-          unit_part level1 2
-          list_unit level1
-          diff -u "$work/current-2/all" "$work/level1-2/all"
-          compare_part level1 2
+            test "$(wc -l < "$run/tests")" = 11
+            cat "$run/sections"
+            echo
+            sha256sum "$run/trace" "$run/tests"
+          done
+          for arm in workers-1 workers-2 current-2; do
+            cmp "$work/current-1/trace" "$work/$arm/trace"
+            diff -u "$work/current-1/tests" "$work/$arm/tests"
+          done
 
       - name: Check stage records
         if: always()

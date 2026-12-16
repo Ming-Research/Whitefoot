@@ -310,3 +310,97 @@ or build plus tests fails to shorten, if the test stage grows by more
 than the earlier trial's 25% limit, or if the lists, results or helper
 counts differ. A positive screen needs the reverse order and evidence
 over all four parts before recommending a change to hosted settings.
+
+## Combined unit work on December 16
+
+The [Xeon 6973P-C job](https://github.com/Ming-Research/Whitefoot/actions/runs/49812329806/job/153472374188)
+at `2a7d8f245` had four logical processors and the same Ubuntu image.
+Both cold targets listed the same 3,728 tests through Cargo. The job
+compared the selected names and outcomes, per-test helper counts, and
+the ordered repair results and printed repairs in part 2. All matched.
+The table shows seconds in execution order. All rows above the last
+one used the same executable, built in 137.73 s.
+
+| Part | Arm | Module pairs | Active initializer | Test stage | Eligible units built / requested |
+|---|---|---:|---:|---:|---:|
+| 2 | Reuse objects | 34.21 | 59.28 | 82.28 | 53 / 169 |
+| 2 | Reuse objects and module workers | 17.43 | 42.78 | 76.32 | 53 / 169 |
+| 2 | Module workers | 17.37 | 44.25 | 81.00 | 169 / 169 |
+| 2 | Current | 36.25 | 61.91 | 89.81 | 169 / 169 |
+| 3 | Current | | | 52.87 | 166 / 166 |
+| 3 | Reuse objects | | | 47.39 | 53 / 166 |
+| 4 | Reuse objects | | | 52.99 | 40 / 179 |
+| 4 | Current | | | 59.75 | 179 / 179 |
+| 2 | Both changes at level 1 | 22.53 | 56.93 | 93.24 | 53 / 169 |
+
+Reuse alone lowered the longest of these three test stages from 89.81
+to 82.28 s and their sum from 202.43 to 182.66 s in the reverse order
+comparison. Native build and run counts were again 164 and 120, 196
+and 128, and 162 and 117. With module workers too, the longest of the
+three fell to 76.32 s and the sum to 176.70 s. Part 2 saved 13.49 s,
+4.68 s more than the better single change. At level 1 the cold build
+took 123.73 s, saving 14.00 s, but tests took 16.92 s longer. Build
+plus tests rose from 214.05 to 216.97 s. Keep level 3.
+
+Keep the current assignment and compare both unit changes together in
+cold jobs. Reuse can stay in the test process, with one immutable object
+per runtime unit and ordered global definition list. This relies on the
+same embedded sources and headers, compiler and options within a process.
+The custom library body and restricted units have their own arguments
+and stay outside this table. The module pairs retain individual panic
+handling and table order. They can use the compiler's existing workers
+without introducing another thread pool. The combined result comes
+from one host. A test stage saving on that host cannot be subtracted
+from a historical job time to infer a pass.
+
+## Limits from other Gate runs
+
+These are distinct successful jobs selected for having taken at least
+300 s from recent engine full checks. They show where the proposed
+changes may leave a miss. They do not estimate its frequency. Use the
+engine's job and queue durations once per GitHub run and job, and the
+linked logs for phases. All four used Ubuntu image `20261129.29.1` and
+reported a zero-second wait for LLVM. Times are seconds.
+
+| Revision | Job | CPU | Job | Queue | Build | Tests | Group | Outside group |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `45c84734b` | [Receipts](https://github.com/Ming-Research/Whitefoot/actions/runs/49809438729/job/153462685970) | Xeon 8573C | 318 | 160 | 148.09 | 143.63 | 291.92 | 26.08 |
+| `ac47f43f5` | [Unit 2](https://github.com/Ming-Research/Whitefoot/actions/runs/49806424723/job/153456415632) | Xeon 8370C | 345 | 3 | 181.77 | 137.62 | 319.75 | 25.25 |
+| `0c096d2ce` | [Unit 1](https://github.com/Ming-Research/Whitefoot/actions/runs/49791703972/job/153400942087) | EPYC 7763 | 317 | 4 | 190.32 | 102.46 | 293.13 | 23.87 |
+| `173b5385c` | [Unit 4](https://github.com/Ming-Research/Whitefoot/actions/runs/49788575732/job/153390233818) | EPYC 7763 | 308 | 3 | 185.77 | 95.88 | 282.04 | 25.96 |
+
+The receipts job had both a long queue and a long execution. Even the
+3 s queue for unit 2 accompanied a job that needed more than 45 s of
+savings. In unit 1 the first four shared readers took 82.96–82.99 s
+each. The comparison of relation formations took 19.11 s. The same
+test took 18.87 s in the first stage trial. Timing the comparison
+itself will separate it from any wait for the shared recording.
+
+### Part 1 question
+
+In `compiler/src/driver/tests/relation_formation.rs` each recorded
+relation that formed at its original site is compared with its
+formations at the other sites. Can the existing workers do these
+independent comparisons per case after the shared recording is ready?
+Keep all cases, comparisons, old and new outcomes, limit checks, failure
+messages and the other ten readers. Compare the original loop with
+the same site checks distributed over cases on one executable in both
+orders. Record the time after the recording is ready, the test stage
+and the per-case comparison counts and disagreements. Keep the change
+only if both times fall in both orders, the traces agree, and all eleven
+test results match. The time for the recording itself may vary between
+processes. Do not add times of readers waiting for that recording.
+
+### Baseline for whole jobs
+
+At `52f636608`, which includes main at `d3130cc73`, the check sources
+and manifest still match the stage trials. The sanitizer jobs wait for
+LLVM before the Rust build and their adapter walks the selected cases
+serially. The parallel sanitizer run measured at `792eae704` is outside
+this checkout. Its three wide maxima do not predict this control.
+The Gate in this checkout verifies the merged result archive by ID
+and digest, and the batch workflows validate their base and record
+the attempt. Pin the production workflows and checked sources together
+when taking the next pairs. Restore only the changes under study after
+scope selection. Preserve result collection in both arms. A trial push
+does not establish that a real batch dispatch has a valid receipt.
