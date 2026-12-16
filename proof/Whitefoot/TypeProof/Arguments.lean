@@ -110,8 +110,8 @@ private theorem formal_at {xs : List Argument} {i : Nat} {a : Argument}
   have hit := actual_at get
   cases a with
   | constant c =>
-    unfold actual at hit
-    simp only [Argument.kind, ← const_column, List.getElem?_map] at hit
+    change actual xs .const (((xs.map Argument.kind).take i).count .const) = some (.constant c) at hit
+    rw [actual, ← const_column, List.getElem?_map] at hit
     rw [Argument.kind, Argument.formal, substitute, CArg.subst, List.getD_eq_getElem?_getD]
     cases h : (constants xs)[((xs.map Argument.kind).take i).count .const]? <;> simp [h] at hit
     simp [hit]
@@ -251,9 +251,9 @@ private theorem substitute_columns (xs : List Argument) (a : Argument) :
     have k := actual_kind h
     exact ⟨k, no_type k, no_constant (by rw [k]; decide)⟩
   · intro c b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro n s b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro n b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl⟩
-  · intro b h; rw [substitute] at h; cases h; exact ⟨rfl, rfl, rfl⟩
+  · intro n s b h; cases h; exact ⟨rfl, rfl, rfl⟩
+  · intro n b h; cases h; exact ⟨rfl, rfl, rfl⟩
+  · intro b h; cases h; exact ⟨rfl, rfl, rfl⟩
   · intro d ys ih b h
     rw [substitute] at h
     obtain ⟨zs, get, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -279,7 +279,7 @@ theorem substitution (xs : List Argument) (a b : Argument) (h : substitute xs a 
 
 theorem runtime_capacity (d : DeclId) : hasRuntimeCapacity d = true ↔ RuntimeForm d := by
   unfold hasRuntimeCapacity RuntimeForm
-  cases namedRow d [] <;> cases namedRow d [.lit 0] <;> simp [List.contains_iff_mem]
+  cases namedRow d [] <;> cases namedRow d [.lit 0] <;> simp
 
 theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules.Site)
     (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl)
@@ -301,6 +301,13 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
     · right
       apply Classical.byContradiction
       intro bad
-      exact counts (by simp [hc, runtime_capacity, bad])
+      have no : (cs.isEmpty && hasRuntimeCapacity d) = false := by
+        cases h : cs.isEmpty with
+        | false => rfl
+        | true =>
+          cases cap : hasRuntimeCapacity d with
+          | false => rfl
+          | true => exact (bad ⟨by simpa using h, (runtime_capacity d).mp cap⟩).elim
+      exact counts (by simp [hc, no])
 
 end Kernel.L3

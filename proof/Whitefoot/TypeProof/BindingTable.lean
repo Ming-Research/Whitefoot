@@ -67,11 +67,11 @@ theorem items {a b : Reader} (child : ∀ r d, Sim R (a r d) (b r d))
         cases tok with
         | const c =>
           dsimp only
-          apply bind
-          · cases elabConst sc pt s c
-            · exact fail _
-            · exact ret _
-          · intro x
+          cases elabConst sc pt s c with
+          | error e => intro _ _ _ _ _ h; cases h
+          | ok x =>
+            apply bind (ret x)
+            intro y
             apply bind (ih _ _ _)
             rintro ⟨more, r⟩
             exact ret _
@@ -156,7 +156,10 @@ theorem read_ok {t : Table} {r : DeclRef} {b : DeclView} {xs : List TArg} {m m' 
     (read t r b).run m = .ok (xs, m') ↔ t ⟨r, b⟩ = some xs ∧ m = m' := by
   unfold read
   cases t ⟨r, b⟩ with
-  | none => exact ⟨fun h => nomatch h, fun h => nomatch h.1⟩
+  | none =>
+    constructor
+    · intro h; cases h
+    · intro h; cases h.1
   | some ys =>
     change (Except.ok (ys, m) : Except (Option Modules.Rejection) _) = .ok (xs, m') ↔ _
     simp
@@ -215,8 +218,8 @@ private theorem count_le {a b : Table} (sub : Extends a b) (ks : List BindingKey
   | nil => exact Nat.le_refl _
   | cons k ks ih =>
     cases h : a k with
-    | none => cases e : b k <;> simp [List.filter_cons, h, e] <;> omega
-    | some xs => simp [List.filter_cons, h, sub k xs h, ih]
+    | none => cases e : b k <;> simp [h, e] <;> omega
+    | some xs => simp [h, sub k xs h, ih]
 
 private theorem count_lt {a b : Table} (sub : Extends a b) {k : BindingKey}
     (miss : a k = none) {xs : List TArg} (hit : b k = some xs)
@@ -227,13 +230,13 @@ private theorem count_lt {a b : Table} (sub : Extends a b) {k : BindingKey}
     rcases List.mem_cons.mp mem with rfl | tail
     · have le := count_le sub js
       unfold count at le ⊢
-      simp [List.filter_cons, miss, hit]
+      simp [miss, hit]
       omega
     · have lt := ih tail
       unfold count at lt ⊢
       cases h : a j with
-      | none => cases e : b j <;> simp [List.filter_cons, h, e] <;> omega
-      | some ys => simp [List.filter_cons, h, sub j ys h, lt]
+      | none => cases e : b j <;> simp [h, e] <;> omega
+      | some ys => simp [h, sub j ys h, lt]
 
 /-- Whenever two adjacent rounds differ, some previously absent key is
 now present. Counting positions suffices even if the cover has repeats. -/
@@ -283,7 +286,7 @@ private theorem table_scope (loc : scopeOf sc u v = some src) (n : Nat) :
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
   induction n with
   | zero => rfl
-  | succ n ih => rw [table, ih, table sc (n + 1)]; rfl
+  | succ n ih => rw [table, ih, table]; rfl
 
 theorem stable_scope (loc : scopeOf sc u v = some src) : stable src = stable sc := by
   have eq : src.p = sc.p := by
@@ -330,7 +333,7 @@ Every such success belongs to the fixed point. -/
 theorem sound (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
     Sim (fun m _ => Valid sc m) (bindingItems n sc u v) (read (stable sc) u v) := by
   induction n generalizing sc u v with
-  | zero => exact fail _
+  | zero => intro _ _ _ _ _ h; cases h
   | succ n ih =>
     intro l r valid xs m ok
     rw [execute] at ok
@@ -345,8 +348,9 @@ theorem sound (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
           (bindingStep (bindingItems n) sc u v)
           (bindingStep (fun _ => read (stable sc)) sc u v) := by
         apply step_sim
-        intro src loc j d
-        simpa only [Valid, stable_scope loc] using ih src j d
+        intro src loc j d a b rel ys a' ok
+        simp only [Valid, ← stable_scope loc] at rel ⊢
+        exact ih src j d rel ok
       cases run : (bindingStep (bindingItems n) sc u v).run l with
       | error => rw [run] at ok; cases ok
       | ok pair =>
@@ -364,7 +368,7 @@ the checker with depth n, from any memo consistent with the fixed point. -/
 theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
     Sim (fun _ m => Valid sc m) (read (table sc n) u v) (bindingItems n sc u v) := by
   induction n generalizing sc u v with
-  | zero => exact fail _
+  | zero => intro _ _ _ _ _ h; cases h
   | succ n ih =>
     intro l r valid xs m ok
     have hit := (read_ok.mp ok).1
@@ -381,8 +385,10 @@ theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
           (bindingStep (fun _ => read (table sc n)) sc u v)
           (bindingStep (bindingItems n) sc u v) := by
         apply step_sim
-        intro src loc j d
-        simpa only [Valid, stable_scope loc, table_scope loc] using ih src j d
+        intro src loc j d a b rel ys a' ok
+        simp only [Valid, ← stable_scope loc] at rel ⊢
+        rw [← table_scope loc] at ok
+        exact ih src j d rel ok
       obtain ⟨r', run, next⟩ := sim valid done
       exact ⟨(⟨u, v⟩, xs) :: r', by rw [run]; rfl, publish next stored⟩
 
