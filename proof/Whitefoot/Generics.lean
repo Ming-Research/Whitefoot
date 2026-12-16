@@ -137,7 +137,7 @@ application is a root and checks its arguments there too. -/
 def slotsAt (sc : NameScope) (pt : Point) (site : Site) (root head : Nat)
     (tok : WTok) (rest : TyW) : List ConstSlot :=
   match tok with
-  | .name q k | .fnArg q k =>
+  | .name q k | .fnArg q k 0 =>
     if k == 0 then [] else
     match takeItems (rest.length + 1) k rest with
     | none => []
@@ -500,8 +500,10 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
     | .ok (.member r ..) => some r
     | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
-    d.entries.flatMap (fun e => (member none e.site e.fn).toList ++ e.targs.flatMap (named e.site)) ++
-    (L3.rawTokens d).filterMap (fun (pt, site, q, _, _) => member pt site q)
+    d.entries.flatMap (fun e =>
+      (if e.qualifier.isEmpty then (member none e.site e.fn).toList else []) ++
+      (e.qualifier ++ e.targs).flatMap (named e.site)) ++
+    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) => if a == 0 then member pt site q else none)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
@@ -542,10 +544,10 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
 -- spec FN-3 2ddc8c220df78ebc
 /-- Check the written list after target lookup, before a group can expand
 to zero arguments. -/
-def extraFnArgs (sc : NameScope) (site : Site) (q : Modules.Path) (target : FnArgTarget)
+def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnArgTarget)
     (items : List TyW) : Option Rejection :=
   if !target.takesArguments sc && !items.isEmpty then
-    some (condRej "FN-3" 9 site (q.text :: items.map argumentSpelling))
+    some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
   else none
 
 /-- Resolve each selected function independently of the binding's
@@ -553,10 +555,11 @@ header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
-  match fnArgTarget sc e.fn none e.site with
+  match fnArgTarget sc e.fn none e.site e.qualifier with
   | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
   | .ok target =>
-    if let some r := extraFnArgs sc e.site e.fn target e.targs then
+    let spelling := qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling)
+    if let some r := extraFnArgs sc e.site spelling target e.targs then
       [(.semantic, r)]
     else
       let ps := match target with
@@ -576,10 +579,11 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
 an in-scope function parameter, or a binding member. A failed lookup keeps
 condition 1. The exchange's written type argument takes an exchange
 operand's place, judged at the complete written argument [TYPE-9]. -/
-def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
+def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
-  let items := ((takeItems (targs.length + 1) k targs).map Prod.fst).getD []
+  let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
+  let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
   let (xs, errors) := expandArgs sc pt site items
   let check (ps : List XParam) : List Staged :=
     match xs with
@@ -590,13 +594,13 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
       else if !kindsAgree ps args then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"])]
       else []
-  match fnArgTarget sc q pt site with
+  match fnArgTarget sc q pt site qualifier with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
     else ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
   | .ok target =>
-    if let some r := extraFnArgs sc site q target items then [(.semantic, r)]
+    if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
     else match target with
     | .prelude n =>
       if sc.l3.exchange n then
@@ -658,18 +662,52 @@ def refines (l3 : L3Params) (site : Site) (what : String)
       else if actualWaits && !formalWaits then some (condRej "FN-4" 3 site [what, "waits"])
       else none
 
-/-- The instantiated source signature of the selected actual. A forwarded
-member keeps its selected declaration and the arguments read in the binding. -/
-def refineActual (sc formalScope : NameScope) (site : Site) (name : String) (formal : FnSigW)
-    (app : List XArg) (actual : XArg) : Option Rejection := do
-  let .entry (.decl m n) args _ := actual | none
-  let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
-  let actualScope := NameScope.of sc.pr sc.l3 sc.p m f d
-  refines sc.l3 site name
-    (sigMTs formalScope formal.params formal.results (XArg.types app) (XArg.consts app))
-    (sigMTs actualScope d.header.params d.header.results (XArg.types args) (XArg.consts args))
-    (rowByPosition formal.params formal.row) (rowByPosition d.header.params d.header.row)
-    formal.waits d.header.waits
+private structure InstantiatedSignature where
+  types : List MT × List MT
+  row : List STok
+  waits : Bool
+
+private def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
+    (waits : Bool) (ts : List Ty) (cs : List CArg) : InstantiatedSignature :=
+  ⟨sigMTs sc ps rs ts cs, rowByPosition ps row, waits⟩
+
+/-- A generated formal's types are written in its interface. Substitute
+the introduction's binders, then the enclosing declaration's arguments. -/
+private def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
+    Option InstantiatedSignature := do
+  let ts := XArg.types args
+  let cs := XArg.consts args
+  let slots := sc.d.header.generics.flatMap fun g =>
+    if g.kind == "fn" then [(sc, g.fnSig, ts, cs)]
+    else match groupScope sc g with
+    | some (_, isc) =>
+      if g.kind != "interface" then [] else
+      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs
+      let ρ := (g.binders.filter (!Modules.isTypeId ·)).map fun b => (CArg.param (constParamIndex sc.d b)).subst cs
+      isc.d.members.map fun m => (isc, some m.sig, σ, ρ)
+    | none => []
+  let (src, some sig, σ, ρ) ← slots[position]? | none
+  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ
+
+/-- A forwarded actual keeps its function parameter's signature or the
+selected declaration and the arguments read in the binding. -/
+private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
+  | .formal k => fnFormalSignature sc k []
+  | .entry (.decl m n) args _ => do
+    let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
+    let src := NameScope.of sc.pr sc.l3 sc.p m f d
+    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
+      (XArg.types args) (XArg.consts args)
+  | .entry (.prel n) args _ => do
+    let sig ← sc.l3.prelSig n
+    let src := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f { kind := .func, name := n, header := sig, site := sc.d.site }
+    return instantiateSignature src sig.params sig.results sig.row sig.waits (XArg.types args) (XArg.consts args)
+  | _ => none
+
+private def refineActual (sc : NameScope) (site : Site) (name : String)
+    (formal : InstantiatedSignature) (actual : XArg) : Option Rejection := do
+  let actual ← actualSignature sc actual
+  refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
 
 -- spec FN-4 3647217b8e342a30
 -- spec FN-4 b2d5cf4c97f1b2bd
@@ -690,7 +728,9 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
         d.entries.filterMap fun e => do
           let mem ← i.members.find? (·.name == e.member)
           let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
-          (refineActual sc isc e.site e.member mem.sig app actual).map fun r => (Modules.Stage.semantic, r)
+          let sig := mem.sig
+          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app) (XArg.consts app)
+          (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []
     | _ => []
 
@@ -699,7 +739,7 @@ The raw token order supplies a fallback for records that only give
 `rawArgSites`. A group can contribute several positions at one site. -/
 private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
   let pt := some i
-  let root := d.constRoots.findIdx? (· == appRoot pt c.site (WTok.fnArg c.callee) c.targs)
+  let root := d.constRoots.findIdx? (· == appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs)
   let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
   let rawCount (w : TyW) := (w.filter fun | .fnArg .. => true | _ => false).length
   let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
@@ -716,11 +756,11 @@ parameter at its position, both lists expanded by FN-3. A call whose lists
 disagree in kind is FN-2's condition 1, judged by typing. -/
 def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
   if !c.targs.any (fun | .fnArg .. :: _ => true | _ => false) then [] else
-  let read : StateM BindingMemo (Option (List (XArg × Site) × BindingMemo)) := do
+  let read : StateM BindingMemo (Option (List (XArg × Site × TyW) × BindingMemo)) := do
     let depth := declCount sc.p + 1
     let items ← (callArgumentSites sc.d i c).mapM fun (w, site) => do
       let expanded ← expandItemAt depth sc (some i) site w
-      return expanded.toOption.map fun args => args.map (·, site)
+      return expanded.toOption.map fun args => args.map fun x => (x, site, w)
     let memo ← get
     return (items.mapM id).map fun xs => (xs.flatten, memo)
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
@@ -732,15 +772,17 @@ def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
       let xs := expanded.map Prod.fst
       if !kindsAgree ps xs then []
       else
-        (ps.zip expanded).filterMap fun (g, t, site) =>
-          match g, t with
-          | .fn _ (some fs), .raw q items =>
-            let read := resolveFnsAt (declCount sc.p + 1) sc (some i) site (tokensOf items + 2) [t]
-            match read.run' memo with
-            | some [actual] =>
-              (refineActual sc csc site q.text fs xs actual).map fun r => (Modules.Stage.semantic, r)
-            | _ => none
-          | _, _ => none
+        let functions := (ps.zip expanded).filterMap fun
+          | (.fn .., actual) => some actual
+          | _ => none
+        (indexed functions).filterMap fun (k, t, site, w) => do
+          let .fnArg q n a :: rest := w | none
+          let (qualifier, _, _) ← fnArgumentItems n a rest
+          let formal ← fnFormalSignature csc k xs
+          let read := resolveFnsAt (declCount sc.p + 1) sc (some i) site (w.length + 1) [t]
+          let some [actual] := read.run' memo | none
+          let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
+          (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
     | _, _ => []
   | _ => []
 
@@ -847,7 +889,7 @@ private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : L
     StateM EdgeMemo Bool := do
   let leaves := items.flatMap fun ts => ts.filterMap fun tok =>
     match tok with
-    | .name _ 0 | .fnArg _ 0 | .const _ => some [tok]
+    | .name _ 0 | .fnArg _ 0 0 | .const _ => some [tok]
     | _ => none
   return (← edgeItems sc pt site leaves).any fun xs => xs.all fun
     | .formal _ | .ty (.param _) => false

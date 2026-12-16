@@ -176,14 +176,15 @@ structure ConstW where
 
 /-- A token of a written type in prefix order [GRAM-3]: a primitive type's
 keyword; a type name or type path with how many type arguments follow it; a
-const argument; a function argument, `fn callee` with how many type
-arguments follow it; or the brackets of a contiguous run, `[T]`, followed by
+const argument; a function argument with the counts of the trailing and
+qualifying arguments, the qualifier's items appearing first; or the
+brackets of a contiguous run, `[T]`, followed by
 its element type, which a reference parameter writes after its marker. -/
 inductive WTok where
   | prim (kw : String)
   | name (q : Path) (arity : Nat)
   | const (c : ConstW)
-  | fnArg (q : Path) (arity : Nat)
+  | fnArg (q : Path) (arity : Nat) (qualifierArity : Nat := 0)
   | run
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -225,7 +226,9 @@ def TyW.toks (gens : List String) (t : TyW) : List STok :=
     | .prim kw => [.lit kw]
     | .name q k => nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
     | .const c => c.toks gens
-    | .fnArg q k => .lit "fn" :: .path q :: (if k == 0 then [] else [.lit s!"<{k}>"])
+    | .fnArg q k a => [.lit "fn", .path q] ++
+        (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
+        (if k == 0 then [] else [.lit s!"<{k}>"])
     | .run => [.lit "[]"]
 
 /-- A parameter: its name, its kind (`""` for value mode, `"&"` for a
@@ -437,12 +440,13 @@ inductive CVTok where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- An entry of a binding, `fn_bind` [GRAM-2]: the member it binds, the
-function it selects and that function's type arguments. -/
+function it selects, and the arguments to the function and its qualifier. -/
 structure BindEntry where
   member : String
   fn : Path
   targs : List TyW := []
   site : Site
+  qualifier : List TyW := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A member of an interface: its name, its signature and its site. -/

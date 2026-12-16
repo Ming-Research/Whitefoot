@@ -145,7 +145,7 @@ example (read : FullReader) (h : ReadsArguments read) :
     read scope none caller.site [written "b"] = some [.nominal wrapId [.fnParam 1]] :=
   (h.exactly _ _ _ _ _).mpr
     (.nominal _ _ _ (here "Wrap") 1 [.fnArg (here "b") 0] [[.fnArg (here "b") 0]]
-      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 1 rfl))
+      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 0 [] [] 1 rfl rfl))
 
 private def selects (read : FullReader) (name : String) (index : Nat) : Bool :=
   match read scope none caller.site [written name] with
@@ -232,7 +232,7 @@ private def helperScope : NameScope :=
 
 -- A partial raw function is FN-3 condition 6 at the argument.
 private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
-  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length xs.flatten).map
+  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length 0 xs.flatten).map
     fun x => (x.2.rule, x.2.site, x.2.payload.head?)
 
 #guard helperErrors [] == [("FN-3", cat 22 31, some "condition 6")]

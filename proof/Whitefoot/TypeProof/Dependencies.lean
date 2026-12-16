@@ -94,24 +94,25 @@ def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
 def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
-    (items : List Modules.TyW) : Prop :=
-  ∃ k rest tail, (pt, s, q, k, rest) ∈ rawTokens sc.d ∧
-    takeItems (rest.length + 1) k rest = some (items, tail)
+    (qualifier items : List Modules.TyW) : Prop :=
+  ∃ k a rest tail, (pt, s, q, k, a, rest) ∈ rawTokens sc.d ∧
+    fnArgumentItems k a rest = some (qualifier, items, tail)
 
 /-- FN-3 condition 6 concerns a generic actual's complete list. Condition 9
 reads the written items of a callable with no further parameters, before
 group expansion. Both name the raw argument's own site. -/
 def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ pt s q items, RawFunction sc pt s q items →
+  ∀ pt s q qualifier items, RawFunction sc pt s q qualifier items →
     let use := fnArgUse q pt s
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
-    match fnArgTarget sc q pt s with
+    match fnArgTarget sc q pt s qualifier with
     | .error miss =>
       if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
       else ∀ r ∈ (missRejection use miss).toList, (Modules.Stage.resolution, r) ∈ errors
     | .ok target =>
       (target.takesArguments sc = false → items ≠ [] →
-        (Modules.Stage.semantic, condRej "FN-3" 9 s (q.text :: items.map argumentSpelling)) ∈ errors) ∧
+        (Modules.Stage.semantic, condRej "FN-3" 9 s
+          (qualifiedCalleeSpelling q (qualifier.map argumentSpelling) :: items.map argumentSpelling)) ∈ errors) ∧
       (target.takesArguments sc = true →
         (∃ r xs ks, target.ordinaryRef = some r ∧ Expands sc pt s items xs ∧
           functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) → partialArg)
@@ -144,12 +145,13 @@ FN-3 table and FN-4 refinement checks stay at the declaration, even if
 no client ever expands the binding. -/
 def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
   (∀ e ∈ sc.d.entries,
-    match fnArgTarget sc e.fn none e.site with
+    match fnArgTarget sc e.fn none e.site e.qualifier with
     | .error miss =>
       ∀ r ∈ (missRejection (fnArgUse e.fn none e.site) miss).toList, (Modules.Stage.resolution, r) ∈ errors
     | .ok target =>
       (target.takesArguments sc = false → e.targs ≠ [] →
-        (Modules.Stage.semantic, condRej "FN-3" 9 e.site (e.fn.text :: e.targs.map argumentSpelling)) ∈ errors) ∧
+        (Modules.Stage.semantic, condRej "FN-3" 9 e.site
+          (qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling) :: e.targs.map argumentSpelling)) ∈ errors) ∧
       (target.takesArguments sc = true →
         ∀ r xs ks, target.ordinaryRef = some r →
           Expands sc none e.site [entryItem e] [.function r xs] →

@@ -715,6 +715,10 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+def qualifiedCalleeSpelling (q : Modules.Path) (qualifier : List String) : String :=
+  if qualifier.isEmpty then q.text
+  else s!"{({ q with comps := q.comps.dropLast } : Modules.Path).text}<{", ".intercalate qualifier}>::{q.comps.getLast?.getD ""}"
+
 /-- Render the original argument before expansion. In the reverse walk
 the stack holds the already rendered children in source order. -/
 def argumentSpelling (w : TyW) : String :=
@@ -725,13 +729,13 @@ def argumentSpelling (w : TyW) : String :=
     | .prim t => t :: xs
     | .const c => c.spelling :: xs
     | .name q k => applyArgs q.text "" k xs
-    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .fnArg q k a => applyArgs ("fn " ++ qualifiedCalleeSpelling q (xs.take a)) "::" k (xs.drop a)
     | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
   " ".intercalate parts
 
 /-- The application head has its own span when the record supplies it. -/
 def calleeArgumentSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
-  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  let root := appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs
   let fallback := c.calleeSite.getD c.site
   match d.constRoots.findIdx? (· == root) with
   | some i => (d.sitesAt i 0 fallback).argument

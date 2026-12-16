@@ -225,7 +225,8 @@ def takeItems : Nat → Nat → TyW → Option (List TyW × TyW)
   | _ + 1, _ + 1, [] => none
   | fuel + 1, n + 1, tok :: rest =>
     let inner : Nat := match tok with
-      | .name _ k | .fnArg _ k => k
+      | .name _ k => k
+      | .fnArg _ k a => a + k
       | .run => 1
       | _ => 0
     match takeItems fuel inner rest with
@@ -234,6 +235,12 @@ def takeItems : Nat → Nat → TyW → Option (List TyW × TyW)
       match takeItems fuel n r with
       | none => none
       | some (more, r') => some ((tok :: subs.flatten) :: more, r')
+
+/-- The qualifier's application precedes the function's trailing arguments
+in the written stream. -/
+def fnArgumentItems (k a : Nat) (rest : TyW) : Option (List TyW × List TyW × TyW) := do
+  let (items, tail) ← takeItems (rest.length + 1) (a + k) rest
+  return (items.take a, items.drop a, tail)
 
 /-- A `cvalue`'s numeric literal, with the type its suffix names. -/
 def cvalueNum (n : Int) (suffix : String) : CValue := .num n ((primTy suffix).getD Ty.u64)
@@ -413,15 +420,15 @@ def elabItems (binding : DeclRef → DeclView → ItemElab (List TArg))
           let (as, r) ← elabItems binding sc pt site true fuel k rest
           let (more, r') ← elabItems binding sc pt site inArgs fuel n r
           pure (.ty (namedTy found as sc) :: more, r')
-    | .fnArg _ k => do
-      let some (_, r1) := takeItems (fuel + 1) k rest | throw none
+    | .fnArg _ k a => do
+      let some (_, r1) := takeItems (fuel + 1) (a + k) rest | throw none
       if inArgs then elabItems binding sc pt site inArgs fuel n r1 else throw none
 
 /-- An interface header has only type and const positions [FN-3].
 Function arguments would disappear from the type projection, so check
 for them at the top level before reading the projected list. -/
 def suppliesFunction (sc : NameScope) : TyW → Bool
-  | .fnArg _ _ :: _ => true
+  | .fnArg .. :: _ => true
   | .name q _ :: _ =>
     match groupTarget sc none sc.d.site q with
     | some (.binding _ d) => !d.entries.isEmpty
@@ -640,35 +647,57 @@ inductive FnArgTarget where
   | formal (position : Nat)
   | member (r : DeclRef) (binding : DeclView) (ordinal : Nat)
 
+/-- A binding's interface, looked up where the binding declares it. -/
+def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
+  let src ← scopeOf sc r b
+  let (q, _) ← b.bindsTo
+  let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
+  return i
+
+def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
+    Except Miss FnArgTarget :=
+  match lookup sc (fnArgUse q pt site) with
+  | .ok (.target (.decl r d) _) => .ok (.source r d)
+  | .ok (.target (.prelude n _) _) => .ok (.prelude n)
+  | .ok (.local l) =>
+    match (fnBinders sc).findIdx? (· == l.name) with
+    | some k => .ok (.formal k)
+    | none => .error (.absent [])
+  | .ok _ => .error .qualified
+  | .error miss => .error miss
+
+/-- Only a multi-component callable can have a qualifier. -/
+def fnArgGroup (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) : Option GroupTarget :=
+  if q.comps.length < 2 then none else groupTarget sc pt site { q with comps := q.comps.dropLast }
+
 /-- Split a member path only where the prefix names a group. A module
 qualified ordinary function continues through the ordinary lookup. -/
-def fnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
+def fnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site)
+    (qualifier : List TyW := []) :
     Except Miss FnArgTarget :=
-  let group := if q.comps.length < 2 then none else
-    groupTarget sc pt site { q with comps := q.comps.dropLast }
   let name := q.comps.getLast?.getD ""
-  match group with
+  match fnArgGroup sc q pt site with
   | some (.binding r b) =>
-    match b.entries.findIdx? (·.member == name) with
-    | some j => .ok (.member r b j)
+    match if qualifier.isEmpty then bindingInterface sc r b else none with
+    | some i =>
+      if b.entries.map (·.member) == i.members.map (·.name) then
+        match i.members.findIdx? (·.name == name) with
+        | some j => .ok (.member r b j)
+        | none => .error .qualified
+      else .error .qualified
     | none => .error .qualified
   | some (.iface r i) =>
-    match introductions sc r, i.members.findIdx? (·.name == name) with
-    | [(gi, _)], some j =>
+    let intro := if qualifier.isEmpty then
+      match introductions sc r with | [g] => some g | _ => none
+      else introductionOf sc r qualifier
+    match intro, i.members.findIdx? (·.name == name) with
+    | some (gi, _), some j =>
       match (fnBinders sc).findIdx? (· == s!"#{gi}.{j} {name}") with
       | some k => .ok (.formal k)
       | none => .error .qualified
     | _, _ => .error .qualified
   | none =>
-    match lookup sc (fnArgUse q pt site) with
-    | .ok (.target (.decl r d) _) => .ok (.source r d)
-    | .ok (.target (.prelude n _) _) => .ok (.prelude n)
-    | .ok (.local l) =>
-      match (fnBinders sc).findIdx? (· == l.name) with
-      | some k => .ok (.formal k)
-      | none => .error (.absent [])
-    | .ok _ => .error .qualified
-    | .error miss => .error miss
+    if qualifier.isEmpty then ordinaryFnArgTarget sc q pt site else .error .qualified
 
 /-- Whether the selected callable can receive a generic argument list of
 its own. A source function's written header supplies this judgment. -/
@@ -681,6 +710,50 @@ def FnArgTarget.ordinaryRef : FnArgTarget → Option DeclRef
   | .source r _ => some r
   | .prelude n => some (.prel n)
   | _ => none
+
+theorem fnArgTarget_member_group {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+    fnArgGroup sc q pt site = some (.binding r b) := by
+  unfold fnArgTarget at h
+  split at h
+  · split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> cases h
+    rfl
+  · split at h <;> try contradiction
+    split at h <;> cases h
+  · simp only [List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
+    split at h <;> try contradiction
+    split at h <;> cases h
+
+theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+    ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
+  have hg := fnArgTarget_member_group h
+  by_cases short : q.comps.length < 2
+  · simp [fnArgGroup, short] at hg
+  · exact ⟨short, by simpa [fnArgGroup, short] using hg⟩
+
+theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)
+    (hr : target.ordinaryRef = some r) : fnTarget sc q pt site = some r := by
+  unfold fnArgTarget at h
+  split at h
+  · split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> cases h <;> cases hr
+  · split at h <;> try contradiction
+    split at h <;> cases h <;> cases hr
+  · simp only [List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
+    unfold fnTarget
+    split at h <;> try contradiction
+    · rename_i he
+      cases h
+      simpa only [he] using hr
+    · rename_i he
+      cases h
+      simpa only [he] using hr
+    · split at h <;> cases h <;> cases hr
 
 /-- An interface application's forwarded list [FN-3]: the binders of the
 introduction it names, in order, then that introduction's function
@@ -696,7 +769,7 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
 /-- A binding entry as the written item it stands for: its function with its
 written arguments. -/
 def entryItem (e : Modules.BindEntry) : TyW :=
-  .fnArg e.fn e.targs.length :: e.targs.flatten
+  .fnArg e.fn e.targs.length e.qualifier.length :: (e.qualifier ++ e.targs).flatten
 
 /-- The tokens a written argument list holds: no function argument in it
 nests deeper. -/
@@ -724,7 +797,7 @@ def markEntries (r : DeclRef) (entries : List XArg) : List XArg :=
     | (_, x) => x
 
 /-- The binding's application arguments precede its ordered entries. -/
-def bindingMemberArg (b : DeclView) (j : Nat) (xs : List XArg) : Option XArg :=
+def bindingMemberArg (b : DeclView) (j : Nat) (xs : List α) : Option α :=
   xs[xs.length - b.entries.length + j]?
 
 mutual
@@ -757,13 +830,13 @@ def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : 
     StateM BindingMemo (Except (Option Rejection) (List XArg)) :=
   match t with
   | [.const k] => pure ((elabConst sc pt site k).map fun a => [XArg.c a])
-  | .fnArg q n :: rest =>
-    match fnArgTarget sc q pt site with
-    | .ok (.formal k) => if n != 0 then pure (.error none) else pure (.ok [.formal k])
-    | _ =>
-      match takeItems (rest.length + 1) n rest with
-      | some (items, []) => pure (.ok [.raw q items])
-      | _ => pure (.error none)
+  | .fnArg q n a :: rest =>
+    match fnArgumentItems n a rest with
+    | some (qualifier, items, []) =>
+      match fnArgTarget sc q pt site qualifier with
+      | .ok (.formal k) => if n != 0 then pure (.error none) else pure (.ok [.formal k])
+      | _ => if a == 0 then pure (.ok [.raw q items]) else pure (.error none)
+    | _ => pure (.error none)
   | .name q k :: rest =>
     match groupTarget sc pt site q with
     | some (.binding r b) => do

@@ -134,6 +134,15 @@ private def formalReceiver (mismatch : Bool) : Program :=
   let take := unitGeneric "take" [{ fnParam "callback" with fnSig := some (if mismatch then valueSig else unitSig) }] 100
   constructed [work, take, rawIn ⟨.here, ["Work", "run"]⟩ [] [app], mainWith []]
 
+private def qualifiedApplication (binder : String) (suffix : List TyW) : Program :=
+  let work := .decl (ifaceView "Work" [{ name := "run", sig := unitSig, site := cat 20 30 }]
+    (cat 10 19) [{ name := "X" }])
+  let apps : List Generic := ["T", "U"].map fun b =>
+    { name := "Work", kind := "interface", group := some (here "Work"), binders := [b] }
+  let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ suffix.length 1 :: tyN binder ++ suffix.flatten
+  let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)] }
+  constructed [work, takeDecl, .decl caller, mainWith []]
+
 private def invalidBinding (name : String) : Program :=
   let a := .decl (bindingView "A" "I" [] [{ member := "bogus", fn := here "f", site := cat 66 72 },
     { member := "m", fn := here "f", site := cat 74 96 }] (cat 50 65))
@@ -179,6 +188,10 @@ private def examples : List (String × Program × Expected) :=
    ("matching qualified formal", formalReceiver false, .accept),
    ("mismatching qualified formal", formalReceiver true,
     .reject .semantic "FN-4" 1 rawSite ["Work::run", "parameter 0"]),
+   ("fn Work<T>::run", qualifiedApplication "T" [], .accept),
+   ("fn Work<U>::run", qualifiedApplication "U" [], .accept),
+   ("fn Work<T>::run::<u8>", qualifiedApplication "T" u8Args,
+    .reject .semantic "FN-3" 9 rawSite ["Work<T>::run", "u8"]),
    ("binding member cycle", forwardingCycle, .reject .semantic "FN-3" 7 (cat 50 65) ["B", "A"]),
    ("fn Work::run", qualifiedFormal [], .accept),
    ("fn p, fn Work::run", qualifiedFormal [] true, .accept),
@@ -226,6 +239,12 @@ private def verify : IO Unit := do
   let formalRequest := match requested.2.2 with
     | [.function take [.fnParam 0]] => take == takeRef
     | _ => false
+  let qualifiedSelection := ["T", "U"].zipIdx |>.all fun (binder, j) =>
+    let p := qualifiedApplication binder []
+    typedCalls p "caller" "take" == [.func (here "take") [] [.formal j]] &&
+      match callsRequested p "caller" with
+      | [.function take [.fnParam k]] => take == takeRef && k == j
+      | _ => false
   let badTables := ["bogus", "m"].map fun name => Kernel.moduleStaged fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
   let tableFault := (.semantic, Kernel.condRej "FN-3" 4 (cat 66 72) ["bogus", "unknown"])
   let tableFaultsOnly := badTables.all fun reports => reports.contains tableFault &&
@@ -235,6 +254,7 @@ private def verify : IO Unit := do
      (formal == [.func (here "recurse") [] [.formal 0]], s!"qualified formal: {repr formal}"),
      (second == [.func (here "recurse") [] [.formal 0, .formal 1]], s!"second qualified formal: {repr second}"),
      (memberRequest requested.1 && memberRequest requested.2.1 && formalRequest, s!"instance requests: {repr requested}"),
+     (qualifiedSelection, "the written interface application selects its own formal"),
      (tableFaultsOnly, s!"invalid binding tables: {repr badTables}")]
   unless results.all Prod.fst do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))

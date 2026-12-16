@@ -127,7 +127,7 @@ private theorem entryStages (sc : NameScope) (d : DeclView) : Stages (entryFault
   repeat' stage_step
 
 private theorem rawStages (sc : NameScope) (pt : Point) (s : Modules.Site)
-    (q : Modules.Path) (k : Nat) (ts : Modules.TyW) : Stages (rawArgFaults sc pt s q k ts) := by
+    (q : Modules.Path) (k a : Nat) (ts : Modules.TyW) : Stages (rawArgFaults sc pt s q k a ts) := by
   unfold rawArgFaults
   repeat' stage_step
 
@@ -139,7 +139,7 @@ private theorem refinementStages (sc : NameScope) (i : Nat) (c : Modules.CallW) 
 private theorem rawAll (sc : NameScope) (d : DeclView) : Stages (rawArgsOf sc d) := by
   unfold rawArgsOf
   repeat' first
-    | with_reducible exact rawStages _ _ _ _ _ _
+    | with_reducible exact rawStages _ _ _ _ _ _ _
     | with_reducible exact refinementStages _ _ _
     | stage_step
 

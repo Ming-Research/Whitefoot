@@ -330,8 +330,8 @@ def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
-  ((L3.rawTokens d).flatMap fun (pt, site, q, k, rest) =>
-    rawArgFaults sc pt site q k rest) ++
+  ((L3.rawTokens d).flatMap fun (pt, site, q, k, a, rest) =>
+    rawArgFaults sc pt site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
 /-- A nested signature locates each rejected form in the written token
@@ -351,8 +351,8 @@ where
     | n + 1 =>
       match w with
       | [] => []
-      | .fnArg _ k :: rest =>
-        match takeItems (rest.length + 1) k rest with
+      | .fnArg _ k a :: rest =>
+        match takeItems (rest.length + 1) (a + k) rest with
         | some (_, tail) => nested (tok + w.length - tail.length) tail n
         | none => []
       | _ :: rest =>
@@ -397,8 +397,8 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     atSite none d.site ((d.bindsTo.map Prod.snd).getD []) ++
     d.entries.flatMap (fun e => atSite none e.site e.targs) ++
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
-    (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
-      atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
+    (L3.rawTokens d).flatMap fun (pt, site, _, k, a, rest) =>
+      atSite pt site (((fnArgumentItems k a rest).map fun (_, items, _) => items).getD [])
   whole.flatMap (judge (some "type argument")) ++ signatures ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 

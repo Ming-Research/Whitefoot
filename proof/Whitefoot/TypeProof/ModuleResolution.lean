@@ -88,7 +88,7 @@ private theorem noMiss {u : NameUse} {dom : Domain}
 /-! ## Paths in the recorded token streams -/
 
 private def SoundToken : WTok → Prop
-  | .name a _ | .fnArg a _ => Proper a
+  | .name a _ | .fnArg a .. => Proper a
   | _ => True
 
 private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
@@ -273,8 +273,8 @@ private theorem raw_sound {w : TyW} (hd : shape d = true) (hw : (pt, w, s) ∈ r
     have ok := call_shape ds hc
     exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp ok.1).1, items_sound ok.2⟩
 
-private theorem raw_token {x : Point} {y : Site} {k : Nat} {rest : TyW} {w : TyW}
-    (h : (pt,s,q,k,rest) ∈ rawIn x y w) : WTok.fnArg q k ∈ w := by
+private theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : TyW}
+    (h : (pt,s,q,k,a,rest) ∈ rawIn x y w) : WTok.fnArg q k a ∈ w := by
   induction w with
   | nil => contradiction
   | cons t w ih =>
@@ -285,10 +285,10 @@ private theorem raw_token {x : Point} {y : Site} {k : Nat} {rest : TyW} {w : TyW
       exact .inl rfl
     · exact .inr (ih later)
 
-private theorem raw_origin {k : Nat} {rest : TyW}
-    (h : (pt,s,q,k,rest) ∈ rawTokens d) :
-    ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k ∈ w := by
-  obtain ⟨⟨_, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
+private theorem raw_origin {k a : Nat} {rest : TyW}
+    (h : (pt,s,q,k,a,rest) ∈ rawTokens d) :
+    ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k a ∈ w := by
+  obtain ⟨⟨_, _, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h
   cases eq
   obtain ⟨⟨x,w,y⟩, hw, inside⟩ := List.mem_flatMap.mp (List.of_mem_zip mem).2
   exact ⟨x, w, y, hw, raw_token inside⟩
@@ -418,7 +418,7 @@ private theorem from_root {root j k : Nat} {w : TyW}
     | zero => contradiction
     | succ j =>
       left
-      refine from_args (pt := none) (s := e.site) (xs := e.targs) (List.mem_of_getElem? hit) ?_
+      refine from_args (pt := none) (s := e.site) (xs := e.qualifier ++ e.targs) (List.mem_of_getElem? hit) ?_
       intro x hx
       simp only [rawItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
@@ -459,7 +459,7 @@ private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.
       · rw [hb] at bound
         exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
           from bound) .typeName List.mem_cons_self
-  · intro point site a k rest ht
+  · intro point site a k qual rest ht
     obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
     have tok := List.all_eq_true.mp raw _ hw
     have role := List.all_eq_true.mp (show tokensCovered f (p.view f) w = true from tok) _ mem

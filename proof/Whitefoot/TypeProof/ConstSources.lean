@@ -122,7 +122,8 @@ private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List 
   exact List.mem_flatten.mpr ⟨w, hw, hc⟩
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
-    appRoot none e.site (WTok.fnArg e.fn) e.targs ∈ d.constRoots := by
+    appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
+      (e.qualifier ++ e.targs) ∈ d.constRoots := by
   simp only [Modules.DeclView.constRoots, List.mem_append]
   exact .inl (.inl (.inr (List.mem_map.mpr ⟨e, he, rfl⟩)))
 
@@ -138,7 +139,7 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
     apply List.mem_append_right
     simp [nonempty bare]
-  · apply argument_root (WTok.fnArg c.callee) targs
+  · apply argument_root (fun n => WTok.fnArg c.callee n) targs
     simp only [Modules.DeclView.constRoots, List.mem_append]
     refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
     apply List.mem_append_left
@@ -531,14 +532,17 @@ theorem constApplication_of_mem {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
   obtain ⟨hr, hh⟩ := (head_block sc pt s root pre.length t rest).2 a here
   rw [hr, hh]
   cases t with
-  | fnArg q k =>
-    cases take : takeItems (rest.length + 1) k rest with
-    | none => simp [slotsAt, take] at here
-    | some pair =>
-      obtain ⟨items, tail⟩ := pair
-      obtain rfl := taken_count take
-      exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
-        rfl, take, .inl ⟨rfl, rfl⟩⟩
+  | fnArg q k a =>
+    cases a with
+    | succ => simp [slotsAt] at here
+    | zero =>
+      cases take : takeItems (rest.length + 1) k rest with
+      | none => simp [slotsAt, take] at here
+      | some pair =>
+        obtain ⟨items, tail⟩ := pair
+        obtain rfl := taken_count take
+        exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+          rfl, take, .inl ⟨rfl, rfl⟩⟩
   | name q k =>
     cases take : takeItems (rest.length + 1) k rest with
     | none => simp [slotsAt, take] at here

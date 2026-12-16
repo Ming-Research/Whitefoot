@@ -40,7 +40,7 @@ theorem partition_items {fuel n : Nat}
             simp only [List.flatten_cons, List.cons_append, List.append_assoc, ih hrest, ih hfirst]
 
 def Written (d : DeclView) (ts : TyW) : Prop :=
-  ∀ t ∈ ts, ∀ q, t.path? = some q → q ∈ d.paths
+  ∀ t ∈ ts, ∀ q, q ∈ t.paths → q ∈ d.paths
 
 theorem Written.tail (h : Written d (t :: ts)) : Written d ts :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
@@ -73,7 +73,7 @@ private theorem written_list (h : ∀ w ∈ ws, Written d w) : Written d ws.flat
 theorem written_raw (h : (pt, ts, s) ∈ rawItems d) : Written d ts := by
   intro x hx q hq
   exact List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr
-    ⟨(pt, ts, s), h, List.mem_filterMap.mpr ⟨x, hx, hq⟩⟩))
+    ⟨(pt, ts, s), h, List.mem_flatMap.mpr ⟨x, hx, hq⟩⟩))
 
 private theorem written_type (h : (pt, ts, s) ∈ d.writtenTypes) : Written d ts := by
   apply written_raw (pt := pt) (s := s)
@@ -111,10 +111,9 @@ theorem written_ctor (h : c ∈ d.initializerCalls) : Written d c.bare.flatten :
 theorem written_entry {e : BindEntry} (h : e ∈ d.entries) : Written d (entryItem e) := by
   intro x hx q hq
   rcases List.mem_cons.mp hx with rfl | hx
-  · change some e.fn = some q at hq
-    cases hq
+  · change q ∈ e.fn.callablePaths at hq
     simp only [Modules.DeclView.paths, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_map.mpr ⟨e, h, rfl⟩))))))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨e, h, hq⟩))))))
   · obtain ⟨w, hw, hm⟩ := List.mem_flatten.mp hx
     refine written_raw (d := d) (pt := none) (ts := w) (s := e.site) ?_ x hm q hq
     simp only [rawItems, List.mem_append]

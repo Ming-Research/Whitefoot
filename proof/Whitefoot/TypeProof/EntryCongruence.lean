@@ -439,11 +439,20 @@ theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
-theorem fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) :
-    fnArgTarget (inScope es sc) q pt site = fnArgTarget sc q pt site := by
-  simp only [fnArgTarget, groupTargetEq, introductionsEq, bindersEq, lookupEq]
+private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
+    bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
+  simp only [bindingInterface, scopeOfEq]
+  cases scopeOf sc r b with
+  | none => rfl
+  | some src =>
+    cases b.bindsTo <;> simp [groupTargetEq]
 
-private theorem takesArgumentsEq (target : FnArgTarget) :
+theorem fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) (qualifier : List TyW) :
+    fnArgTarget (inScope es sc) q pt site qualifier = fnArgTarget sc q pt site qualifier := by
+  simp only [fnArgTarget, fnArgGroup, groupTargetEq, bindingInterfaceEq, introductionsEq,
+    introductionOfEq, bindersEq, ordinaryFnArgTarget, lookupEq]
+
+theorem takesArgumentsEq (target : FnArgTarget) :
     target.takesArguments (inScope es sc) = target.takesArguments sc := by
   cases target <;> rfl
 
