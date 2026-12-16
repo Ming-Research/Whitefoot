@@ -1097,14 +1097,20 @@ only in a nested function argument have two keys.
 
 Runs:
 
-- Before the fix, on `6f72847c4` (`818d90654`, the guards with the model as
-  it was, with G2's entry laid out as `b45acd703` lays it out), G1 to G5
-  failed: G1, G2, G3 and G5 were accepted, and G4's closure lacked `plain`
-  ([run 49679194370](https://github.com/Ming-Research/Whitefoot/actions/runs/49679194370)).
-  On `818d90654` itself G2 did not parse, and the other four failed alike
-  ([run 49678696222](https://github.com/Ming-Research/Whitefoot/actions/runs/49678696222)).
-- After the fix, every guard held and the proof check passed, its axiom
-  check and the conformance fragment's runs included, on `b45acd703`
+- On the old model, G2 did not parse on `818d90654` and the other four
+  guards failed ([run 49678696222](https://github.com/Ming-Research/Whitefoot/actions/runs/49678696222)).
+  With only G2's layout corrected on `6f72847c4`, G1, G2, G3 and G5 each
+  failed to match the expected MOD-17 rejection and call path. G4's
+  membership check showed that the closure lacked `plain`
+  ([run 49679194370](https://github.com/Ming-Research/Whitefoot/actions/runs/49679194370/job/153023641523)).
+- With the additional guards on the same old model (`b718534d4`), `deep`
+  also failed to match MOD-17 with the path `main, outer, mid, inner, boxed`
+  ([run 49693718362](https://github.com/Ming-Research/Whitefoot/actions/runs/49693718362/job/153073606619)).
+  For all five path checks the logs show only that `Probe.agrees` was
+  false. The actual verdict could have been acceptance, a rejection with
+  a different rule or payload, or an input error.
+- After the fix, G1 to G5 and the encoding guards held on `b45acd703`.
+  The proof check passed, including the axiom check and conformance runs
   ([run 49679197889](https://github.com/Ming-Research/Whitefoot/actions/runs/49679197889)).
 
 The testing added guards after "Nesting at depth, by position, through
