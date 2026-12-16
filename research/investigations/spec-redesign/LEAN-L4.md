@@ -2916,6 +2916,34 @@ checks use only the earlier store. The proof must derive separation,
 word equality and the slot edit. A mark changes which validity test
 applies to a take, while its physical change still clears a place.
 
+**One type lookup for a captured range.** The proposed qualification
+can check the physical route to the range base once. In
+`OwnProofs/Overlap.lean`, `ov_root_range` gives `SlotsOf b es` for a
+stored range under `rangesWellFormed`. For a mapped range,
+`ov_range_ok` gives it from `Sel.wellFormed`. The argument for
+`ov_sibs_step` carries it through a re-slice by list inclusion.
+At a boundary without either fact the witness still needs evidence
+that every element is a slot of this base. The first test of
+`rangeHeldOk` checks exactly that address relation.
+
+Suppose the declared root has type `t`, the route along `p` to `b`
+returns `a`, and `a` has element type `e` and is neither primitive nor
+a handle. The missing direction of `route_cut` is extension. By
+induction on the successful prefix, routing along `p ++ tail` gives
+the result of routing along `tail` from `b` at type `a`. The field
+case reads the same parent and the storage case consumes both address
+components. For each member of `es`, `SlotsOf` supplies a tail
+`[Layout.slots, k]`, which returns `e` even at a vacant slot.
+This derivation by inspection still needs a Lean proof. It saves a
+walk from the declared root per element in the new qualification.
+
+Compare element types where `tyAgrees` admits a range. A page or
+segment and its range reference can have different base types. Check
+the actual storage type even for an empty list. Slot membership alone
+also holds for a repeated or reversed list. Keep distinctness and
+ordered selection checks, as exercised by `rangeCall` and
+`changedRanges` in `Fixtures/OwnershipTesting.lean`.
+
 Keep this qualification in the target-sharing invariant. The old
 predicate remains useful for comparison. A separate existential
 location for the types would allow the two alternatives of the record
