@@ -333,7 +333,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
 | 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
-| 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
+| 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
@@ -1413,6 +1413,133 @@ singleton success and suppresses a role error when no accessible
 selected-domain target remains. On failure, check the exact classes and
 all reports at the use before the selector runs.
 
+### Binding scopes and initializer resolution (#1328)
+
+Do the source conditions above suffice for part 4c?
+[The two guards at 28e2c7ba4](https://github.com/Ming-Research/Whitefoot/blob/28e2c7ba44627461b767471e743a8febc9ac0897/proof/Fixtures/VerdictInputs.lean#L535-L610)
+failed at lines 576 and 610 in
+[the proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49709840858/job/153127427000)
+(exit 1). Both records passed the source checks and the whole typed
+module check. The adjacent controls passed. These are hand-built views.
+Neither witness establishes that a source file can produce the view.
+
+* `childBinding false` aliases `std::collections` as `lib` and binds
+  `lib::vector::Shape`. The bundle selects the parent and leaves out
+  the child. The group lookup finds the child's public interface in
+  the record map, but the child's file list is empty. The original
+  module has no staged reports. Adding the file to the host list
+  alone gives the binding its scope. Compare `lookupIn` in
+  `Modules/Inventory.lean` with `declSource` in `Declarations.lean`.
+  MOD-2 identifies a registered module's interface with a record of
+  that module. Whether a bundle selects the child is a separate question.
+* `variantProgram importedKey` uses a variant alias as the head of a
+  construction. The callee reader returns none. The local const's
+  spelling equals the imported key in the visible environment. With
+  just that spelling changed to `local`, CONST-2 reports the bad value.
+  `constProgramWith` in `Chapter6.lean` spells foreign keys using
+  `DeclRef.text`, which contains `::`. Both `evalConsts` in `Constants.lean`
+  and `firstFaultItem` in `Judgments.lean` use the presence of a name
+  in the environment to skip an item. A CONST-2 declaration's IDENT
+  cannot contain a colon.
+
+With the interface and spelling conditions in place,
+[proof at b4244130e](https://github.com/Ming-Research/Whitefoot/actions/runs/49711666865/job/153133453518)
+passed both controls and excluded both records from the source premise.
+The raw module checks still accepted them at that revision.
+After #1262, `bundleSeeds` also selects the child through the binding.
+In [the build at e37584262](https://github.com/Ming-Research/Whitefoot/actions/runs/49718389966/job/153155683481)
+the guard at line 594 confirmed that formation reports the missing
+`module.wfm`, and the former success guard failed at line 597.
+The fixture checks the selection, the input error, the missing scope
+and the restored file separately. The interface condition lets the
+binding proof recover the exact declaration from its module's records
+without relying on how the bundle selected that module.
+
+**A prelude variant with no owner.** A third
+[probe at e866df151](https://github.com/Ming-Research/Whitefoot/blob/e866df1510b1acc3e36eae32411c1c8bde79803b/proof/Fixtures/VerdictInputs.lean#L629-L694)
+failed only at line 694 in [the proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49716510014/job/153149439747).
+The typed unit passed with no reports. The source checks and original
+inventory and staging checks passed, CONST-2 computed `stamp`, yet the
+one initializer call returned no callee. Removing just the extra prelude
+entry gave one TYPE-6 resolution report. The adjacent list and field
+probe resolved all four constructors at their own sites. These probes
+use hand-built records and the failing case varies a toolchain table.
+
+* The alias `Chosen` names the package enum `time::Instant` with one
+  const parameter. `DeclId.ofRef` in `Declarations.lean` tests the path
+  without the package and selects the host struct `std::time::Instant`.
+  Its `ticks` field accepts the written value. The host row takes no
+  const parameter, so `capsOf` in `Summaries.lean` supplies only the
+  runtime key. For the written argument 1, `Table.get` returns the
+  empty summary and the placement exclusion does not reach CONST-2.
+* The package enum contributes no struct constructor. With
+  `("Chosen", .enumVariant)` in `prelExtra`, `moduleCandidates` in
+  `Names.lean` supplies a constructor independently of that enum.
+  No variant of `Prelude.decls` has that name. In `Typing.lean`,
+  `resolveCallee` returns `none` without emitting a report when the
+  owner search fails. In this branch `initializerArgumentFaults` in
+  `Chapter6.lean` returns just the emitted reports.
+
+At e37584262 the guards at lines 668 and 695 exposed both paths to a
+spurious variant, through the classes of an existing prelude target
+and through independent candidates. Lines 715 and 716 showed the
+effect on acceptance and the report list. Both paths now check the
+same `Prelude.variantOwner` as `resolveCallee`. The extra class leaves
+the ordinary TYPE-6 report intact. The fixed `True` variant still
+resolves to its owner `Bool`. The host identity and CONST-2 behavior
+stay separate from this lookup correction.
+
+**Proof of part 4c.** `InitializerValues.lean` uses inventory uniqueness
+to identify the evaluated local item. The prefix reader tracks the
+unread values and recovers a named head for every constructor through
+identifier renaming, list elements and fields. `ModuleResolution.lean`
+compares that head's target with the callee lookup at each recorded
+site. MOD-5 and MOD-10 rule out silent qualified misses. The original
+argument reports rule out the other misses. The same path facts cover
+type arguments, function actuals and binding entries, and a binding
+also recovers the scope of its interface. The resulting implication
+takes only `InventoryConditionsGiveOnce` from piece 10. The unconditional
+row remains open until that premise is proved.
+
+**A source variant alias after lookup.** MOD-4 preserves the target's
+identity. The case `tests/conformance/cases/mod4-pos-aliases/main.wf`
+uses `Pos()` for a variant alias. To isolate the same spelling in a
+const initializer, `signalProgram` in `Fixtures/VerdictInputs.lean`
+keeps the ordinary const name `selected`, its type `Signal`, the enum
+and the alias header fixed. Only the initializer changes.
+
+The [probe on main 0df66baad](https://github.com/Ming-Research/Whitefoot/actions/runs/49726520782/job/153182257836)
+and the [same probe with #1328](https://github.com/Ming-Research/Whitefoot/actions/runs/49726524703/job/153182270390)
+each recorded one initializer call per alias case. The direct
+`Signal::Ready()` resolved to the program enum `Signal` and variant
+`Ready` and passed the module check in both builds.
+
+| Probe | Main with the fixture only | With #1328 |
+| --- | --- | --- |
+| `Chosen()` under ordinary parameters | One source candidate, no callee, CONST-2 | Same |
+| `Chosen()` with a fictitious prelude variant | Extra candidate, no callee, TYPE-6 and CONST-2 | One source candidate, no callee, CONST-2 |
+| `Box` with a repeated struct constructor and a fictitious variant | More than the real constructor | Only the real constructor |
+
+The outstanding positive checks from
+[the paired test](https://github.com/Ming-Research/Whitefoot/blob/00d4a937959c9d2802129f9413f81c2a48ac5671/proof/Fixtures/VerdictInputs.lean#L127-L136)
+can be repeated in the fixture with the shared extra parameters.
+
+```lean
+#guard constructsReady l3Fixture true
+#guard constructsReady extraVariant true
+#guard clean fixtureParams l3Fixture (signalProgram true)
+```
+
+`aliasTarget` retains the source enum and variant. The bare constructor
+branch of `resolveCallee` in `Typing.lean` falls through to `none` for
+a source `.variant` target. Independently, `cvalueOf` in `Chapter6.lean`
+elaborates `Chosen` as a type name and keeps the absent member. A variant
+alias supplies neither a nominal type nor an explicit member token.
+Repairing that path needs the owning type and variant in both readers.
+CONST-2 already rejects this input, so it cannot witness an accepted
+module with an unresolved initializer. The part 4c implication leaves
+this pre-existing rejection open.
+
 ### From a derived source to module records (#1330)
 
 At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
@@ -1475,7 +1602,10 @@ that `SourceRecord.paths` inspects.
 `program_format` proves erasure identity on the entire record list.
 It lifts shape and coverage through `Program.view`'s first match or
 empty default. Neither file uniqueness nor successful name lookup is
-needed. Given a reader meeting the local obligation, `format_of_derived`
+needed. The program supplies the MOD-2 correspondence between interface
+views and files separately, since a derived item cannot attest to the
+host file list. Given that correspondence and a reader meeting the local
+obligation, `format_of_derived`
 gives `SourceFormat` on the projected records and `modulesPass_of_derived`
 combines that result with `RawModulesPass` for the same program and bound
 unit. These implications leave the proof for the concrete reader open.
