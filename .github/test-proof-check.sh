@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Exercise .github/proof-check.sh with a stand-in for `lake`: it runs the six
 # stages in order and all of them even after a failure, keeps each stage's
-# output and exit status, prints the summary of the failures last and exits 1
-# when any failed, and prints no summary and exits 0 when none did. The
+# output and exit status, prints one line naming the failed stages last and
+# exits 1 when any failed, and prints no such line and exits 0 when none did. The
 # stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
 # progress lines and an error for a failed `lake build`, and runs a child that
 # needs FAKE_LAKE_HOG MiB in the build. The build stage's
@@ -67,7 +67,7 @@ fail() {
 }
 
 # The cases up to the memory section check the stage order, the labels, the
-# budget rows, the rebuild classification and the summary, none of which depends
+# budget rows, the rebuild classification and the failed-stages line, none of which depends
 # on the memory limit. They run with a sudo that asks for a password, so no stage
 # makes a cgroup, as on any host that cannot give the limit; with the limit each
 # stage costs five sudo calls, about a third of this test's time on a hosted
@@ -78,7 +78,7 @@ chmod +x "$work/nosudo/sudo"
 with_sudo=$PATH
 PATH=$work/nosudo:$PATH
 
-# Every stage passes: six stages in order, no summary, status 0.
+# Every stage passes: six stages in order, no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
 [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
@@ -89,7 +89,7 @@ proof-theorems 0
 proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
-! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed a summary"
+! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
@@ -580,7 +580,7 @@ if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model 
 unset WHITEFOOT_PROOF_CACHE
 
 # The build and the theorem table fail: the stages after them still run, the
-# summary is the last of the output, and the status is 1.
+# line naming the failed stages is the last of the output, and the status is 1.
 : > "$FAKE_LAKE_LOG"
 status=0
 FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/bad.txt" 2>&1 || status=$?
@@ -589,9 +589,10 @@ FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/ba
 grep -q '^proof-build 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
 grep -q '^proof-syntax 0$' "$work/logs-bad/stages" || fail "the last stage after the failure did not run"
 last_end=$(grep -n '^== END proof-syntax' "$work/bad.txt" | cut -d: -f1 || true)
-summary=$(grep -n '^proof check failed in: proof-build (exit 1)' "$work/bad.txt" | cut -d: -f1 || true)
-[ -n "$last_end" ] && [ -n "$summary" ] && [ "$summary" -gt "$last_end" ] || fail "the summary is not after the last stage's output"
-tail -c 4000 "$work/bad.txt" | grep -q 'WhitefootProof/Sealing.lean:12:3: unsolved goals' || fail "the error is not in the last 4000 bytes of the output"
+last_line=$(wc -l < "$work/bad.txt")
+[ -n "$last_end" ] && [ "$last_end" -lt "$last_line" ] || fail "the line naming the failed stages is not after the last stage's output"
+[ "$(tail -n 1 "$work/bad.txt")" = "proof check failed in: proof-build (exit 1), proof-theorems (exit 1)" ] \
+    || fail "the last line of a failed check does not name the failed stages: $(tail -n 1 "$work/bad.txt")"
 [ -s "$work/logs-bad/proof-build.log" ] || fail "the build's output was not kept"
 
 # The memory limit of each stage. Where the host can give it (Linux with
@@ -628,8 +629,10 @@ proof-theorems 0
 proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a build over its memory limit is wrong: $(tr '\n' ',' < "$work/logs-hog/stages")"
-    tail -n 12 "$work/hog.txt" | grep -q '^Fixtures/Hog.lean: Lean exited with code 137$' || fail "the summary does not name the stopped file"
-    tail -n 12 "$work/hog.txt" | grep -q '^proof-check: proof-build reached its memory limit of 128 MiB: ' || fail "the summary does not say the limit was reached"
+    grep -q '^✖ \[2/3\] Building Fixtures.Hog' "$work/hog.txt" || fail "the output does not name the stopped module"
+    grep -q '^error: Lean exited with code 137$' "$work/hog.txt" || fail "the output does not say Lean was stopped"
+    grep -q '^proof-check: proof-build reached its memory limit of 128 MiB: ' "$work/hog.txt" || fail "the output does not say the limit was reached"
+    [ "$(tail -n 1 "$work/hog.txt")" = "proof check failed in: proof-build (exit 1)" ] || fail "the last line of a check over its memory limit does not name the failed stage"
     for label in proof-coverage proof-theorems proof-conformance proof-runs proof-syntax; do
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-hog/$label.log" \
             || fail "the stage $label did not say how much of its memory limit it used"
@@ -642,7 +645,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     grep -q '^proof-build 0$' "$work/logs-fits/stages" || fail "a build that fits its memory limit did not pass"
     grep -q '^proof-check: proof-build used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build.log" \
         || fail "the build that fits did not say how much it used"
-    ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed a summary"
+    ! grep -q 'proof check failed' "$work/fits.txt" || fail "a build that fits printed the failed-stages line"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a passing check: $(leftover)"
 
     # The budget row and a failure of a stage that is not the build also hold
@@ -671,7 +674,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem table under the m
         grep -q "^proof-check: $label used at most [0-9]* MiB of its memory limit of 128 MiB\$" "$work/logs-limit-row/$label.log" \
             || fail "the stage $label under the memory limit did not say how much it used"
     done
-    tail -n 12 "$work/limit-row.txt" | grep -q '^proof check failed in: proof-theorems (exit 1)' || fail "the summary after a failed theorem table under the memory limit does not name it"
+    [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem table under the memory limit does not name it"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
     rm -rf proof/.lake
 
