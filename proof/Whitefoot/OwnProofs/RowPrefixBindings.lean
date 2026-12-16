@@ -1886,7 +1886,7 @@ private theorem RowContext.formation_checked (d : RowContext C P Ty) {pre post :
 
 end FormationSources
 
-private theorem rowPrefixBindingsProof : RowPrefixBindings := by
+theorem rowPrefixBindings : RowPrefixBindings := by
   intro C P Ty _ _ d
   refine ⟨d.source_records, ?_⟩
   intro pre s prior h
