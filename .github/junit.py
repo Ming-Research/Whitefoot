@@ -668,6 +668,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(job_results("static", [], False, [("success", "static")], None),
                          [suite("static")])
 
+    def assert_batch_receipt_upload(self, step):
+        self.assertEqual(step[0].strip(), "- uses: actions/upload-artifact@v4")
+        lines = [line.strip() for line in step]
+        self.assertIn("if: ${{ inputs.batch_manifest != '' }}", lines)
+        self.assertIn("name: lot-check-${{ github.run_attempt }}", lines)
+        self.assertIn("path: ${{ runner.temp }}/lot-check.json", lines)
+        self.assertIn("if-no-files-found: error", lines)
+        self.assertFalse(any(line.startswith("continue-on-error:") for line in lines))
+
     def test_fast_proof_uploads_its_stage_times_with_junit(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             workflow = handle.read()
@@ -791,19 +800,28 @@ class Tests(unittest.TestCase):
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
-            # The jobs that run budgeted stages take the files the stage jobs
-            # wrote (`stages-*`) into the artifact they upload.
-            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4",
-                                                                    "- name: Check the stage files"]
-            self.assertEqual(heads, ["- name: Name the results"] + stage_files + ["- uses: actions/upload-artifact@v4"],
-                             name + " has steps other than the named one, the stage files and the upload")
+            expected = ["- name: Name the results"]
+            if name != "design-readiness.yml":
+                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
+                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
+                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+            expected += ["- uses: actions/upload-artifact@v4"] * 2
+            self.assertEqual(heads, expected, name)
+            results_upload = "\n".join(steps[-2])
+            self.assertIn("name: test-results", results_upload)
+            self.assertIn("path: ${{ runner.temp }}/junit", results_upload)
+            if name != "design-readiness.yml":
+                self.assertIn("if-no-files-found: error", results_upload)
+            self.assert_batch_receipt_upload(steps[-1])
             runs[name] = step_run(steps[0])
             self.assertTrue(runs[name], name + " has no run text in its named step")
         self.assertEqual(len(set(runs.values())), 1, "the named steps differ between workflows")
         needs = NEEDS_SAMPLE
         temp = tempfile.mkdtemp()
         subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
-                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp})
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp, "LOT_CHECK": ""})
+        receipt_path = os.path.join(temp, "lot-check.json")
+        self.assertFalse(os.path.exists(receipt_path))
         with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
             text = handle.read()
         suites = {each.get("name"): each for each in ET.fromstring(text).iter("testsuite")}
@@ -815,6 +833,32 @@ class Tests(unittest.TestCase):
                              ("sanitized", "unknown"), ("odd", "unknown")]:
             self.assertEqual(suites[name].find("error").get("message"), failed.format(name, result))
         self.assertEqual(text, NEEDS_XML)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "proof.yml", "run": 23}
+        subprocess.run(["sh", "-c", next(iter(runs.values()))], check=True,
+                       env={**os.environ, "NEEDS": json.dumps(needs), "RUNNER_TEMP": temp,
+                            "LOT_CHECK": json.dumps(receipt), "GITHUB_RUN_ATTEMPT": "3"})
+        with open(receipt_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
+        with open(os.path.join(temp, "junit", "Test results.xml"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), NEEDS_XML)
+
+    def test_gate_uploads_the_receipt_separately_from_merged_results(self):
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "Gate on both platforms")
+        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
+        self.assertIn("name: test-results", "\n".join(merge))
+        self.assertIn("pattern: junit-*", "\n".join(merge))
+        save, upload = steps[-2:]
+        self.assertEqual(save[0].strip(), "- name: Save the checked batch")
+        self.assert_batch_receipt_upload(upload)
+        receipt = {"commit": "a" * 40, "sha256": "b" * 64, "workflow": "gate.yml", "run": 23}
+        with tempfile.TemporaryDirectory() as directory:
+            command = ["sh", "-ec", step_run(save)]
+            env = {**os.environ, "RUNNER_TEMP": directory, "GITHUB_RUN_ATTEMPT": "3"}
+            self.assertNotEqual(subprocess.run(command, env={**env, "LOT_CHECK": ""}).returncode, 0)
+            subprocess.run(command, check=True, env={**env, "LOT_CHECK": json.dumps(receipt)})
+            with open(os.path.join(directory, "lot-check.json"), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle), {**receipt, "attempt": 3})
 
     def stage_files(self, lines_by_record, command="gate", unit="unit-part-1 (ubuntu-24.04)"):
         directory = tempfile.mkdtemp()

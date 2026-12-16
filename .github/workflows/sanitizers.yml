@@ -15,25 +15,12 @@
 # run them, and a sanitizer instruments only a program's emitted code and the
 # C runtime, so it has nothing to report on them.
 #
-# These checks run on the revisions gate.yml checks, decided the same way by
-# .github/gate-scope.sh: a push to main that is not the engine's merge of a
-# work, a push to a branch with an open ready pull request, the opening or
-# reopening of a ready pull request, the event of marking one ready, which
-# skips when its head already has a successful manual run of this workflow, and
-# a manual run. Any other push, a draft pull request's included, ends after the
-# first job with every check skipped; the author starts this workflow by hand
-# once, after the review has passed (AGENTS.md, "Checks").
-#
-# A revision on main is checked whole: a push to main, the weekly run of
-# weekly.yml (which calls this workflow on main's head, and checks what an
-# engine merge's push, skipped by gate-scope.sh, leaves) and a manual run on
-# main. Of any other revision the checks run only where its
-# change from its merge base with main touches a path these jobs read, as
-# .github/change-scope.sh decides (AGENTS.md, "Branch and main boundary",
-# item 4). The first job reads both deciding scripts from this workflow's own
-# revision, so that in a run the engine asked for main's copy judges the
-# commit's change. The job named for the decision says it, whether the checks
-# run or not, so that a run that checks nothing passes with its reason.
+# .github/gate-scope.sh defines which revisions this workflow checks.
+# The weekly call checks main's head in full. .github/change-scope.sh defines
+# the base and path scope for ordinary runs and batch dispatches (AGENTS.md,
+# "Branch and main boundary", item 4). The first job reads both deciding
+# scripts from this workflow's own revision. The scope decision is reported
+# even when it calls for no checks.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -69,6 +56,11 @@ on:
         default: 'github'
   workflow_dispatch:
     inputs:
+      batch_manifest:
+        description: Ordered batch and SHA-256 from the engine, with the full tail commit SHA and call
+        type: string
+        required: false
+        default: ''
       commit:
         description: The commit to check, for the wf-agents engine; empty for the branch the run is asked on
         required: false
@@ -85,6 +77,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
   pull-requests: read
 
@@ -102,6 +95,7 @@ concurrency:
   cancel-in-progress: ${{ !inputs.call }}
 
 env:
+  WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
   CARGO_TERM_COLOR: never
   # A fresh checkout gains nothing from incremental state (compiler/Cargo.toml).
   CARGO_INCREMENTAL: 0
@@ -113,6 +107,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      lot: ${{ steps.scope.outputs.lot }}
       needed: ${{ steps.scope.outputs.needed }}
       why: ${{ steps.scope.outputs.why }}
     steps:
@@ -130,13 +125,18 @@ jobs:
           fetch-depth: 0
           sparse-checkout: .github
           persist-credentials: false
-      # A failed query or a failed decision fails the run rather than quietly
-      # skipping the checks.
+      # .github/gate-scope.sh defines when to check and how to handle GitHub
+      # query results.
       - name: Choose whether to check
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
         run: |
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            lot=$(cd checked && python3 -B ../.github/lot_manifest.py receipt sanitizers.yml)
+            echo "lot=$lot" >> "$GITHUB_OUTPUT"
+          fi
           scope=$(sh .github/gate-scope.sh)
           echo "$scope"
           echo "$scope" >> "$GITHUB_OUTPUT"
@@ -281,6 +281,7 @@ jobs:
       - name: Name the results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
         run: |
           python3 -B - <<'PY'
           import json, os
@@ -299,6 +300,12 @@ jobs:
           os.makedirs(os.path.dirname(path), exist_ok=True)
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
           PY
       - uses: actions/download-artifact@v4
         if: ${{ needs.sanitized.result != 'skipped' }}
@@ -362,4 +369,10 @@ jobs:
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.batch_manifest != '' }}
+        with:
+          name: lot-check-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lot-check.json
           if-no-files-found: error
