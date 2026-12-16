@@ -59,6 +59,11 @@ has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | len
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
 has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
+# Each job's stage seconds and budgets are keyed by its name (`<name> (<os>)`,
+# the unit of .github/junit.py stages), and the engine refuses an artifact that
+# gives one step two budgets, so no two jobs of a run share a name. A name ends
+# in its platform and macOS runs each group once (below), which covers a run
+# asking for both.
 has "$jobs" 'length == (unique | length)' 'two Linux jobs have one name'
 has "$jobs" 'all(.[]; contains("/") | not)' 'a job name holds a slash'
 has "$jobs" 'index("static (ubuntu-24.04)") != null and index("runtime (ubuntu-24.04)") != null' 'static and runtime are not run on Linux'
