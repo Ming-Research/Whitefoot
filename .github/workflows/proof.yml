@@ -139,6 +139,7 @@ jobs:
             base=$(git merge-base refs/remotes/origin/main HEAD)
           fi
           if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+              tests/programs/bound_context_block_end.wf \
               .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
