@@ -60,7 +60,7 @@ def releaseFn (t : T) : Body T :=
 def empty (c : Nat) : Owned := storage 0 c 0 (List.replicate c none)
 
 /-- A full storage of `vs`. -/
-def full (vs : List Owned) : Owned := storage vs.length vs.length 0 (vs.map some)
+def full (vs : List Owned) : Owned := .fullArray vs
 
 /-- An effect row's `reads` entry: reference parameter `x`'s target and the
 steps below it. -/

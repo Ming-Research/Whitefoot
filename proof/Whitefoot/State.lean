@@ -229,7 +229,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
     old :: src.ref :: (src.projection.toList ++ row.positions)
   | .ver (.cond _ chosen other) => [chosen, other]
   | .ver (.joined _ ins) => ins
-  | .ver (.header entering _) => [entering]
+  | .ver (.header entering _ _) => [entering]
 
 /-- The name of a parameter's root at entry, and of its version there. -/
 def entryVerName (x : String) : String := "entry " ++ x
@@ -315,9 +315,12 @@ def walkPath (σ : StateSetting) (idx : String → Option Int) : Owned → σ.Ty
     | some ty', some z =>
       match σ.slot ty w z with
       | some k =>
-        match w.at? [k] with
-        | some w' => (walkPath σ idx w' ty' rest).map fun (p, t) => (k :: p, t)
-        | none => if rest.isEmpty && decide (k < w.partCount) then some ([k], ty') else none
+        let q := σ.toRelSetting.slotPath ty k
+        match w.at? q with
+        | some w' => (walkPath σ idx w' ty' rest).map fun (p, t) => (q ++ p, t)
+        | none =>
+          let present := (w.at? (σ.slotsPath ty)).any fun a => decide (k < a.partCount)
+          if rest.isEmpty && present then some (q, ty') else none
       | none => none
     | _, _ => none
 
@@ -342,22 +345,32 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
 path, `o`'s. A subscript of the pattern stands for any of its values, so it
-names every part, and the comparison uses no fact [STATE-5]. -/
-def overlay (σ : StateSetting) : Owned → Owned → σ.Ty → SPath → Owned
+names every element in the slot aggregate, and the comparison uses no fact [STATE-5]. -/
+def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
   | _, h, _, [] => h
   | o, h, ty, .field f :: rest =>
     match σ.field ty f with
-    | some (i, ty') => overlayPart o h i fun a b => overlay σ a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
     | none => o
   | o, h, ty, .payload vn f :: rest =>
     match σ.payloadField ty vn f with
-    | some (i, ty') => overlayPart o h i fun a b => overlay σ a b ty' rest
+    | some (i, ty') => overlayPart o h i fun a b => overlayAt σ false a b ty' rest
     | none => o
   | o, h, ty, .index _ :: rest =>
-    match σ.element ty, o, h with
-    | some ty', .agg hp t ps, .agg _ _ qs =>
-      .agg hp t (Parts.overlayWith (fun a b => overlay σ a b ty' rest) ps qs)
+    let pre := if projected then [] else σ.slotsPath ty
+    match σ.element ty, o.at? pre, h.at? pre with
+    | some ty', some (.agg hp t ps), some (.agg _ _ qs) =>
+      let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs)
+      if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
     | _, _, _ => h
+
+def overlay (σ : StateSetting) := overlayAt σ false
+
+/-- Only the outermost selection of a range formal uses its captured order.
+The entering root determines this for both the node and the loop premise. -/
+def headerOverlay (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty)
+    (pats : List SPath) : Owned :=
+  pats.foldl (fun acc pat => overlayAt σ projected acc h ty pat) o
 
 /-- Each captured physical place has one path in the backing
 version. A formal's projected slots use logical offsets even when
@@ -539,8 +552,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
     else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
   | step :: rest, path, ty, w, projected =>
     let absent : ObservedPart := { path, support := true }
-    let under := fun (i : Nat) (el : σ.Ty) =>
-      observePath σ idx rest (path ++ [i]) el (w.bind fun x => x.at? [i]) false
+    let under := fun (q : Path) (el : σ.Ty) =>
+      observePath σ idx rest (path ++ q) el (w.bind fun x => x.at? q) false
     let dependencies := fun (q : LayoutQuery) =>
       match w with
       | none => []
@@ -555,21 +568,22 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
             if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
           else σ.slot ty a z
         dependencies (.slot z) ++ (match slot with
-        | some i => { absent with number := some (Int.ofNat i) } :: under i el
+        | some i => { absent with number := some (Int.ofNat i) } ::
+            under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
         | none => [absent])
       | _, _ => [absent]
     match step with
     | .missing => [{ absent with typed := false }]
     | .field f =>
       match σ.field ty f with
-      | some (i, el) => if w.isSome then under i el else [absent]
+      | some (i, el) => if w.isSome then under [i] el else [absent]
       | none => [absent]
     | .payload v f =>
       let tag := w.bind Owned.tag?
       let mark := { absent with number := tag.map Int.ofNat }
       match σ.variants ty, σ.payloadField ty v f with
       | some vs, some (i, el) =>
-        if tag.isSome && indexIn v vs == tag then mark :: under i el else [mark]
+        if tag.isSome && indexIn v vs == tag then mark :: under [i] el else [mark]
       | _, _ => [mark]
     | .measure m =>
       if projected then
@@ -766,12 +780,12 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | some x => contentIn memo x
       | none => none
     | none => none
-  | .ver (.header entering pats) =>
+  | .ver (.header entering pats projected) =>
     if pats.any (·.isEmpty) then v.own n.name
     else
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
-        some (.owned (pats.foldl (fun acc pat => overlay σ acc h ty pat) o))
+        some (.owned (headerOverlay σ projected o h ty pats))
       | _, _, _ => none
 
 -- spec STATE-2 6cf37f4ca4a68aec

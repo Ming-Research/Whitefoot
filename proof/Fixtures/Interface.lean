@@ -130,7 +130,7 @@ def relSetting : RelSetting := RelProbe.setting.withOwnership
 
 def relRoot (x : String) : Root := .binding ([], 0) x
 
-def elemOf (k : Nat) : Place := ⟨relRoot "a", [k]⟩
+def elemOf (k : Nat) : Place := ⟨relRoot "a", [Layout.slots, k]⟩
 
 /-- The whole of `a`, the base of the ranges `r` and `e`. -/
 def relA : Place := ⟨relRoot "a", []⟩

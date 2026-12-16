@@ -123,7 +123,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
     | none => simp [selStep, hd] at he
     | some d =>
       obtain ⟨n, hh, c⟩ := d
-      simp [selStep, hd, slotPlaces] at he
+      simp [selStep, hd, slotPlaces, Layout.slotPath] at he
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 

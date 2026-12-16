@@ -1,6 +1,7 @@
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
+import Whitefoot.TypeCells
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
 import Std.Data.HashMap
@@ -22,9 +23,10 @@ activation started.
 What the later parts own enters as parameters (`Params`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
 places an edge releases with the walk of each (part L4), the path step of a
-field selection (part L4), the outcome a `propagate` operand gives (part
-L6, [ERR-3]) and whether an atomic statement's handle is read-only (part
-L3). A row reads through a reference by `derefStep`, which part L4 gives
+field selection and the subscript cell of a base (part L4), the outcome a
+`propagate` operand gives (part L6, [ERR-3]) and whether an atomic statement's
+handle is read-only (part L3). A row reads through a reference by
+`derefStep`, which part L4 gives
 (`Interface/Deref.lean`), and an edge that leaves scopes names the bindings
 that leave them, which the machine records [REF-2]. Every row that
 cannot go on without one of them, and every construct whose execution waits
@@ -201,6 +203,9 @@ structure Params where
   release : SourcePt → ActId → List String → List (Place × (Owned → List ObjId))
   /-- Part L4, places: the path step of a field or payload selection. -/
   step : Source → FieldStep → Option Nat
+  /-- Part L4's subscript cell for the base type at this source step.
+  Without the cell the row cannot determine which places to read. -/
+  subscript : Source → Tree → Option Subscript := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
   `forwardOutcome` with the enum's two tags, on which the forwarding row
@@ -842,6 +847,19 @@ def tagOf : Owned → Option Nat
   | .agg _ t _ => some t
   | _ => none
 
+/-- TYPE-12 selects one physical slot. A ring reads its head and capacity
+in the same order as the ownership table. -/
+def withSlot {Q : Type} (sub : Subscript) (p : Place) (i : Nat) (k : Place → Row Q) : Row Q :=
+  let select := fun h c => k { p with path := p.path ++ Layout.slotPath (sub.slot h c i) }
+  if sub.reads then
+    .read { p with path := p.path ++ [Layout.head] } fun
+      | .owned (.int 64 false h) =>
+        .read { p with path := p.path ++ [Layout.cap] } fun
+          | .owned (.int 64 false c) => select h.toNat c.toNat
+          | _ => .outside "a capacity that is no u64"
+      | _ => .outside "a head that is no u64"
+  else select 0 0
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -930,7 +948,10 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
       else
         withAtom prm src act scope fuel a fun h =>
           match h with
-          | .owned (.int 64 false i) => withSteps prm src act scope fuel { p with path := p.path ++ [i.toNat] } rest k
+          | .owned (.int 64 false i) =>
+            match prm.subscript src s with
+            | some sub => withSlot sub p i.toNat fun q => withSteps prm src act scope fuel q rest k
+            | none => .outside "a subscript waits for part L4"
           | _ => .outside "a subscript offset that is no u64"
     | _ => .outside "a place step of no form"
 end
