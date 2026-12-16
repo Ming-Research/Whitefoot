@@ -88,7 +88,7 @@ passes without a step, so closing `FirstCaseFacts`, the sixth proposition,
 reads each arrival at `SPt.of` its point. The first case's symbolic code, its
 facts and the division variants' judgment are #1175's: #1213, #1214 and
 #1215 merged parts of the facts, #1256 and #1257 parts of the division's,
-and the item split out by #1175's question `split` (version 14) merges the
+and #1338, split out by #1175's question `split` (version 14), merges the
 comparison of machines its facts closure needs. #762 generalizes them to
 every case.
 
