@@ -520,15 +520,15 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
     | nil => rfl
     | cons it more =>
       simp only [List.length_cons] at take
-      simp [slotsAt, take, paramsAt]
+      simp [slotsAt, take, paramsAt, show (Modules.Domain.callable == .typeName) = false from rfl]
   · rw [focus_head hh pre _ _ 0 offset]
     cases items with
     | nil => rfl
     | cons it more =>
       simp only [List.length_cons] at take
       rcases allowed with rfl | noGroup
-      · simp [slotsAt, take, paramsAt]
-      · simp [slotsAt, take, paramsAt, noGroup]
+      · simp [slotsAt, take, paramsAt, show (Modules.Domain.typeName == .typeName) = true from rfl]
+      · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
 private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
@@ -615,6 +615,96 @@ private theorem written_tokens (app : ConstApplication sc root head pt s dom q i
     rw [group_site] at group
     simp only [constItemSteps, group, take, introOf]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
+
+/-! ## Independent checks of the receiving header -/
+
+private theorem receiver_iff (ps : List XParam) (j : Nat) (ty : Ty) :
+    slotReceiver ps j = some ty ↔ ∃ name, ps[j]? = some (XParam.c name ty) := by
+  unfold slotReceiver
+  cases ps[j]? with
+  | none => simp
+  | some p => cases p <;> simp [eq_comm]
+
+private theorem prelude_find {id : DeclId} {d : Decl} (mem : (id, d) ∈ Prelude.decls) :
+    Prelude.decls.find? (·.1 == id) = some (id, d) := by
+  have distinct : (Prelude.decls.map Prod.fst).Nodup := by decide
+  generalize Prelude.decls = ds at mem distinct ⊢
+  induction ds with
+  | nil => contradiction
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at distinct
+    rcases List.mem_cons.mp mem with rfl | later
+    · simp
+    · have ne : x.1 ≠ id := fun eq =>
+        distinct.1 (List.mem_map.mpr ⟨(id, d), later, eq.symm⟩)
+      simp [ne, ih later distinct.2]
+
+private theorem capacity (d : Decl) (j : Nat) (ty : Ty) :
+    slotReceiver (d.tparams.map (XParam.ty "") ++
+      (List.range d.cparams).map fun _ => XParam.c "" Ty.u64) j = some ty ↔
+      d.tparams.length ≤ j ∧ j < d.tparams.length + d.cparams ∧ ty = Ty.u64 := by
+  unfold slotReceiver
+  by_cases lt : j < d.tparams.length
+  · rw [List.getElem?_append_left (by simpa using lt), List.getElem?_map,
+      List.getElem?_eq_getElem lt]
+    simp [Nat.not_le.mpr lt]
+  · have le := Nat.le_of_not_lt lt
+    rw [List.getElem?_append_right (by simpa using le), List.length_map, List.getElem?_map]
+    by_cases within : j < d.tparams.length + d.cparams
+    · rw [List.getElem?_eq_getElem (by simp; omega)]
+      simp [le, within, eq_comm]
+    · rw [List.getElem?_eq_none (by simp; omega)]
+      simp [within]
+
+private theorem prelude_receiver (n : String) (j : Nat) (ty : Ty) :
+    slotReceiver (match Prelude.decls.find? (·.1 == .prelude n) with
+      | some (_, d) => d.tparams.map (XParam.ty "") ++ (List.range d.cparams).map fun _ => XParam.c "" Ty.u64
+      | none => []) j = some ty ↔
+      ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
+        j < d.tparams.length + d.cparams ∧ ty = Ty.u64 := by
+  constructor
+  · intro h
+    cases found : Prelude.decls.find? (·.1 == DeclId.prelude n) with
+    | none => rw [found] at h; simp [slotReceiver] at h
+    | some pair =>
+      obtain ⟨id, d⟩ := pair
+      have name : id = DeclId.prelude n := by simpa using List.find?_some found
+      subst id
+      rw [found] at h
+      exact ⟨d, List.mem_of_find?_eq_some found, (capacity d j ty).mp h⟩
+  · rintro ⟨d, mem, bounds⟩
+    rw [prelude_find mem]
+    exact (capacity d j ty).mpr bounds
+
+private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat) (ty : Ty) :
+    slotReceiver (paramsAt sc pt s dom q) j = some ty ↔ ReceivesConst sc dom q j ty := by
+  obtain ⟨target, cls, resolved, selected⟩ := agree
+  unfold ReceivesConst
+  rw [resolved]
+  by_cases nominal : (dom == .typeName) = true
+  · simp only [nominal, ↓reduceIte, constNominalUse] at selected
+    simp only [paramsAt, nominal, ↓reduceIte, nominalParams, selected]
+    cases target with
+    | decl r d =>
+      cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
+    | prelude n _ => exact prelude_receiver n j ty
+    | module _ | variant .. => simp [slotReceiver]
+  · simp only [nominal, ↓reduceIte] at selected
+    simp only [paramsAt, nominal, ↓reduceIte, functionParams, selected]
+    cases target with
+    | decl r d =>
+      cases dst : scopeOf sc r d <;> simp [dst, receiver_iff]
+    | prelude n _ =>
+      cases sig : sc.l3.prelSig n <;> simp [sig, nominal, receiver_iff]
+    | module _ | variant .. => simp [slotReceiver]
+
+private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
+    (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
+    (hr : a.root = root) (hh : a.head = head) (ty : Ty) :
+    a.receiver = some ty ↔ ReceivesConst sc dom q a.position ty := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  rw [(step_fields hs).2.2.2.2]
+  exact header_receiver agree _ _
 
 end Applications
 
