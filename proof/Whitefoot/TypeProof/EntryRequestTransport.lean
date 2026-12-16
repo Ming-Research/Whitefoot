@@ -19,8 +19,9 @@ private def Same (x y : NameScope) := inScope [] x = inScope [] y
 namespace Same
 variable {x y : NameScope}
 
-private theorem decl (h : Same x y) : x.d = y.d :=
-  congrArg NameScope.d (show inScope [] x = inScope [] y from h)
+private theorem decl (h : Same x y) : x.d = y.d := by
+  change (inScope [] x).d = (inScope [] y).d
+  exact congrArg NameScope.d h
 
 private theorem keeps {α : Type} (h : Same x y) (f : NameScope → α)
     (e : ∀ sc, f (inScope [] sc) = f sc) : f x = f y :=
