@@ -280,16 +280,16 @@ program execution.
   on the exact revision to be merged, a head current with `main`, is that
   revision's `make check`. It needs `python3`, `jq` and LLD on Linux
   (`ld.lld`).
-- Writing and the full check: a push to a draft pull request starts no gate,
-  so the result for what a change touches comes from a temporary workflow
-  (below). Once the review has passed, delete the `tmp-` file, merge `main`
-  into the branch, push, and start the full check on that head by hand:
+- A push to a draft pull request skips the full check. While writing, use the
+  focused checks below. After review passes, remove any `tmp-` workflow files
+  before the full check. For a merge outside the engine, merge `main` into
+  the branch, push, and start the full check on that exact head with the
+  following commands.
   `gh workflow run gate.yml --ref <branch>`, `gh workflow run io-hosts.yml
   --ref <branch>` and `gh workflow run sanitizers.yml --ref <branch>`. Green
-  on that head is the last run: marking the pull request ready then starts no
-  second gate, I/O or sanitizer run for it. A red is fixed
-  with a temporary workflow again, and the full check is started again once
-  the review has seen the fix; a push after a green needs its own run.
+  on that head is reused when marking the pull request ready. If a full check
+  fails, verify the fix with a focused check as needed, have it reviewed, and
+  run the full check on the new head. Each new head needs its own full check.
 - When a task calls for a performance measurement, use the affected build
   or check's own timings for compiler or CI speed. If the task needs fresh
   timings of generated programs on the compute kernels, request
@@ -360,16 +360,32 @@ program execution.
   ([downstream releases](design/decisions/development/releases.md), decisions
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
-Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result neither the existing workflows
-nor the measurements above give, such as one test filter or a compiler probe
-over a set of cases, comes from a temporary workflow on the work branch: a
-file named `tmp-<name>.yml` that a push triggers, removed before the full
-check, which fails while one exists; such a step runs its command under
+Every build, check, test and measurement runs in CI. Use the existing named
+tests, checks and measurements where they give the result, including the
+`proof` check for the Lean models. For a focused result they cannot give,
+such as a compiler probe over a set of cases, commit a
+`.github/workflows/tmp-<name>.yml` file with a push trigger that matches the
+engine's trial branches.
+
+```yaml
+on:
+  push:
+    branches: ['wf-try/**']
+```
+
+Name the file in `run_tests`, for example `{"workflows":["tmp-example.yml"]}`.
+GitHub starts matching workflows when the engine pushes the commit to a
+trial branch covered by the filter above. The request names which results
+the engine reads. A matching push can start the workflow even if the request
+omits its name.
+The engine returns the first attempt's conclusion, job and step durations,
+and printed logs. Print what the work needs to the log, including anything
+also written to `$GITHUB_STEP_SUMMARY`.
+
+Run heavy commands in the temporary workflow under
 `perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
-compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`. The
-Lean models' proofs need none: the check `proof` of `run_tests` runs them.
+compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
@@ -379,14 +395,15 @@ every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
-the command's status. Linux budgets are per CPU model: 1.1 times the maximum of
-at least its 20 most recent recorded runs, plus that maximum's distance above
-their median, rounded up to 5 s, with a 10 s floor.
-Models with fewer runs have no column unless the owner adds one; unknown models
-use the stage's largest Linux budget, with a note. macOS overruns are
-report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
+the command's status. For each Linux stage and CPU model, count only runs of
+that stage on that model that ended with `exit 0`. Once at least 20 such runs
+are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
+maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
+Models with fewer than 20 eligible runs have no column unless the owner adds
+one. Unknown models use the stage's largest Linux budget, with a note.
+macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
 (comma-separated labels, for a stage whose time a change of the runner's image
-moves); Windows rows keep their rule.
+moves) are report-only. Windows rows keep their rule.
 The final CI verdict fails on a missing row or an unreadable table for any host,
 and on a Linux or Windows overrun only on main, in a push to it and in the
 nightly run (`nightly.yml`, on `main`); in the check before a merge (a manual
@@ -396,14 +413,18 @@ self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
 
-When a stage exceeds its budget, look at what the change adds to it and at the
-job's slowest cases and host; fix a cause you find or bring the raise to the
-owner, and re-run once when you cannot tell; an overrun the change plainly
-cannot cause is reported as runner variance, and a run on main that failed on
-an overrun is cleared by a passing re-run. A raise is the owner's decision; recompute Linux
-values by the rule above; Windows raises add 10 s to the stage and its group,
-if any. Lower a budget when a change makes its stage much faster, and give a
-new labeled stage a budget. The `gate` Cargo profile builds the Rust compiler
+The architect is authorized to handle slow checks, timeouts and budget
+changes under these rules. Examine what the change adds to the stage, the
+job's slowest cases and its host. Fix any cause you can, and re-run once when
+the cause is unclear. Report an overrun as runner variance when the change
+plainly cannot account for it. A passing re-run clears a run on `main` that
+failed on an overrun. Raise a budget only when the evidence justifies the
+new value, and keep actual slowdowns visible. Recompute Linux values from
+the recorded runs by the rule above. Windows raises add 10 s to the stage
+and its group, if any. Lower a budget when a change makes its stage much
+faster, and give a new labeled stage a budget.
+
+The `gate` Cargo profile builds the Rust compiler
 with optimization, debug assertions and overflow checks; it does not change
 how WF source is compiled. `WHITEFOOT_TEST_TIMINGS=<scratch TSV>`
 records the phases of the shared test helpers for a slow compiler test.
