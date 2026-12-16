@@ -518,13 +518,17 @@ def genericShape (g : Generic) : Bool :=
 #guard !genericShape { name := "G", kind := "interface", binders := ["T"] }
 #guard genericShape { name := "G", kind := "interface", group := some (here "G"), binders := ["T"] }
 #guard genericShape { name := "Gone", kind := "interface", group := some missingPath, binders := ["T", "n"] }
+#guard !genericShape { name := "G", kind := "interface", group := some (here "g") }
 #guard !genericShape { name := "G", kind := "interface", group := some (here "G"), binders := ["T::U"] }
+-- FN-3 judges concrete arguments after the GRAM-2 check.
+#guard genericShape { name := "G", kind := "interface", group := some (here "G"), binders := ["u8", "1"] }
 #guard genericShape { name := "n", kind := "const", ty := tyN "Unknown" }
 #guard !genericShape { name := "N", kind := "const", ty := tyP "u8" }
 #guard !genericShape { name := "n", kind := "const", ty := tyP "u8", bound := some "copy" }
 #guard genericShape { name := "f", kind := "fn", fnSig := some unitSigW }
 #guard !genericShape { name := "F", kind := "fn", fnSig := some unitSigW }
 #guard !genericShape { name := "f", kind := "fn" }
+#guard !genericShape { name := "f", kind := "fn", fnSig := some {} }
 #guard !genericShape { name := "T", group := some (here "G") }
 #guard !genericShape { name := "T", kind := "other" }
 
