@@ -2868,6 +2868,68 @@ This identifies the question to ask. Earlier descriptor writes still
 require the concrete checks at the formation snapshot, as in
 `pageAfterPop` in `Fixtures/OwnershipTesting.lean`.
 
+**Who chooses the bound?** [TYPE-12] gives the same paged type both
+an element offset and a page selector. The [proof job on
+`9606273ed`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744303295/job/153240157196)
+exited 1 with the eight earlier failures in `Fixtures/OwnershipTargets.lean`
+and three in `Fixtures/OpJudgmentCases.lean`. The new OP-4 probe gave
+both sites the same offset and the same element length term, which
+`SubscriptSite` permits. Its answer function recognizes only the exact
+comparison named in each row.
+
+| Answer supplied for a page selector | Current OP-4 result | Required result |
+| --- | --- | --- |
+| None | Unproved | Unproved |
+| Derive only `k < w.len` | Accept | Unproved |
+| Derive only `k < w.pages.len` | Unproved | Accept |
+| Refute only `k < w.pages.len` | Unproved | Refuted |
+
+The failing guards and the definition of `boundsObligation` explain
+these results. In `OpJudgments.lean`, `judgeOp4` passes the caller's
+`lenTerm` to the derivation unchanged. The flat element and segment
+controls passed. So did the fresh binding in `pageSliceProof` with
+`provedPage` supplying the page count term, a derivation for just that
+comparison and a separate check against the store. This probes the
+interface between a site and its judgment. The Lean fixtures construct
+the sites themselves. No compiler lowering or general derivation ran
+in these probes.
+
+Supply the base term before the selector and let OP-4 choose the
+measure. A run selector on a row with the page cell needs
+`MeasureCell.pageCount.name`. Flat elements, segment indices and
+elements of a selected page still need the length of their own base.
+This keeps the failure disposition in OP-4. In L4, `selectorRejection`
+checks the storage kind and `Loc.boundedAt` checks the concrete
+selection. Neither derives a subscript obligation. Passing a held
+page introduces no page selector.
+
+**Which window was selected?** In the same job `reboundPageSlice`
+extended `OwnTesting.pageAfterRebind` with a slice from 0 to 2 in the
+same node. On entry `r` names `x`. The node binds `r` to `y`, takes
+page 0 through `r` and slices the new reference. Both cases supplied
+the page bound on `y` and checked the slice facts at entry. With one
+element in `x` and two in `y`, the bound on `y.pages[0]` passed both
+`passEvents` and `capturesThrough`. With the lengths reversed, the
+bound on `r^.pages[0]` held at entry and both judgments refused the
+slice. The fixture uses the actual row prefixes for the captures.
+
+These two controls already pass because `resolve` uses the earlier
+binding of `r`. Preserve that behavior when separating proof subjects
+from paths. At a new page formation freeze the base selected by the
+preceding bindings, then append the selector. A saved spelling through
+`r` alone would read `x` under `ProvesHolds` in both cases.
+
+**Comparison after #1335.** At `fa067216b` the theorem table lists
+`RowComparisonSound` and `SharedTargetsApart` as proved. In
+`OwnProofs/RowComparison.lean` the exact path and mapped suffix proofs
+use equality with the full walk. For a retained page prefix, membership
+implies membership in the full walk and the base determines the same
+`Sel.pathDepth`. Use those facts for `path_depth`, `sameTarget` and
+`above`. For `Selected.step` first check the extension on the capture.
+A successful index or bounded re-slice gives the same result on the
+full page. These are proposed changes to the proofs. The job above
+predates this merge.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
