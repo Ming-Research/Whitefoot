@@ -117,10 +117,15 @@ def arrayFilledRow (targs : List String) (xs : List Owned) : Except String Owned
     match (intSuffixes.find? (·.1 == t)).map (·.2), n.toNat? with
     | some (b, s), some count =>
       if b == bits && s == signed then
-        .ok (Owned.agg false 0 (Parts.ofList (List.replicate count (some (Owned.int bits signed v)))))
+        .ok (Owned.fullArray (List.replicate count (.int bits signed v)))
       else .error "array_filled's value is not of its element type"
     | _, _ => .error "array_filled's type arguments are outside the provisional rows"
   | _, _ => .error "array_filled takes an element type and a count, and one value"
+
+/-- The direct subscript cell for the provisional rows and the second
+program's arrays [TYPE-12]. No descriptor reads precede selection. -/
+def directSubscript : Subscript :=
+  { injective := true, reads := false, slot := fun _ _ i => i }
 
 /-- The parameters the rows of the program run with, each standing in for
 the part that will give it. -/
@@ -150,6 +155,7 @@ def secondCaseParams : Params where
   release := fun _ _ _ => []
   -- Part L4's path steps: the program selects no field.
   step := fun _ _ => none
+  subscript := fun _ _ => some directSubscript
   -- Part L6's `propagate` [ERR-3]: the program propagates nothing.
   outcome := fun _ _ => .error "the second case propagates nothing"
 

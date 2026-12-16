@@ -12,12 +12,21 @@ under the empty environment supplies every machine for the safety checks, the ex
 the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
 and write, and chapter 9's calls owe REL-6 requirements. On the lowered
 walk we check the scalar values and the actual named frames at the two
-accesses. Whole lowered coverage awaits a common array layout.
+accesses. Coverage of all lowered positions remains a separate obligation.
 -/
 
 namespace SecondCaseRuns
 
 open Kernel
+
+-- A two-element array distinguishes the slot count from the four
+-- outer parts of storage. A flat four-element aggregate has no slots.
+private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]
+private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
+#guard secondCaseTyped twoWords (wordsTy 2)
+#guard (walkPath secondCaseStateSetting (fun _ => some 1) twoWords (wordsTy 2)
+  [.index "i"]).map Prod.fst == some [Layout.slots, 1]
+#guard !secondCaseTyped (.agg false 0 (Parts.ofList (List.replicate 4 (some (u64V 0))))) (wordsTy 4)
 
 /-- The machines of the program's one execution under the empty
 environment, from its start. -/

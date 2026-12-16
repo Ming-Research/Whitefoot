@@ -87,6 +87,8 @@ def params : Params where
   callee := callee
   release := fun _ _ _ => []
   step := fun _ _ => none
+  -- The fragment uses only direct offsets into array storage.
+  subscript := fun _ _ => some directSubscript
   outcome := outcome
 
 /-- The code of a source under the provisional parameters. -/

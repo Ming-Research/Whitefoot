@@ -48,11 +48,8 @@ def cNode (evs : List (Ev String)) (succ : List Nat) (back : Option Nat := none)
     (counted : Option String := none) : Node String :=
   { evs, succ, back, counted }
 
-/-- A storage of four zeros, in part L4's layout: `len`, `cap`, `head` and the
-slots [WIN-1]. -/
-def cZeros : Owned :=
-  .agg false 0 (.full (cU64 4) (.full (cU64 4) (.full (cU64 0)
-    (.full (.agg false 0 (Parts.ofList (List.replicate 4 (some (cU64 0))))) .nil))))
+/-- The four zero elements in machine storage [WIN-1]. -/
+def cZeros : Owned := .fullArray (List.replicate 4 (cU64 0))
 
 /-- L4 reserves names beginning with `%` for the machine (`namesFormed`).
 The transcription gives the rows' hidden captures a distinct local name.
@@ -151,7 +148,7 @@ def secondCaseCells : TypeCells String where
   variants t := if t == "bool" then [[], []] else []
   elem t := if t == "Array<u64>" then some "u64" else none
   window _ := false
-  subscript _ := { injective := true, reads := false, slot := fun _ _ i => i }
+  subscript _ := directSubscript
   rangeKind t := if t == "Array<u64>" then some .contiguous else none
   pageSize _ := 0
   segmentExtent _ _ _ := none
