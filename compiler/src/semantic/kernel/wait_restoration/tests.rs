@@ -510,6 +510,42 @@ fn call_effects_distinguish_the_obligated_field_from_its_sibling() {
   scratch: u64;
 }
 
+fn mark(frame: &Frame) -> result: unit writes(frame.scratch) {
+  set frame^.scratch = 1_u64;
+  return unit;
+}
+
+fn action() -> result: unit pure waits {
+  let cell = shared_new::<u64>(value: 1_u64);
+  let frame = Frame(cell: move cell, scratch: 0_u64);
+  atomic value = &frame.cell {
+    set value^ = 0_u64;
+  }
+  mark(frame: &frame);
+  atomic value = &frame.cell {
+    set value^ = 1_u64;
+  }
+  return unit;
+}
+"#;
+    let ambiguous = source.replace("fn mark(frame: &Frame) -> result: unit writes(frame.scratch)",
+        "fn mark(frame: &Frame) -> result: unit writes(frame.cell)")
+        .replace("  set frame^.scratch = 1_u64;", "  let replacement = shared_new::<u64>(value: 1_u64);\n  set frame^.cell = move replacement;")
+        .replace("fn action()", "fn action(which: Bool)")
+        .replace("  mark(frame: &frame);", "  let spare = shared_new::<u64>(value: 1_u64);\n  let unrelated = Frame(cell: move spare, scratch: 0_u64);\n  let chosen = &frame;\n  if which {\n    set chosen = &unrelated;\n  }\n  mark(frame: chosen);");
+    for (source, overlaps) in [(source, false), (ambiguous.as_str(), true)] {
+        let forms = forms(source, &["action"]);
+        let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
+        let findings = judge(&forms[0], &protocol).expect("the call is checked");
+        if overlaps {
+            assert!(findings.iter().any(|finding| finding.reason == "call writes a handle while restoration is owed"
+                || finding.reason == "unresolved call write may reach a handle while restoration is owed"), "{findings:?}");
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
+        }
+    }
+}
+
 #[test]
 fn the_census_checks_an_annotated_forwarder_without_local_shared_work() {
     let source = r#"fn finish(cell: Shared<u64>) -> result: unit pure waits {
@@ -547,42 +583,6 @@ fn waiter(cell: Shared<u64>) -> result: unit pure waits {
                 && finding.contains("activation exits while restoration is owed")), "{:?}", result.rejected);
         } else {
             assert!(result.rejected.is_empty() && result.undetermined.is_empty(), "{:?} {:?}", result.rejected, result.undetermined);
-        }
-    }
-}
-
-fn mark(frame: &Frame) -> result: unit writes(frame.scratch) {
-  set frame^.scratch = 1_u64;
-  return unit;
-}
-
-fn action() -> result: unit pure waits {
-  let cell = shared_new::<u64>(value: 1_u64);
-  let frame = Frame(cell: move cell, scratch: 0_u64);
-  atomic value = &frame.cell {
-    set value^ = 0_u64;
-  }
-  mark(frame: &frame);
-  atomic value = &frame.cell {
-    set value^ = 1_u64;
-  }
-  return unit;
-}
-"#;
-    let ambiguous = source.replace("fn mark(frame: &Frame) -> result: unit writes(frame.scratch)",
-        "fn mark(frame: &Frame) -> result: unit writes(frame.cell)")
-        .replace("  set frame^.scratch = 1_u64;", "  let replacement = shared_new::<u64>(value: 1_u64);\n  set frame^.cell = move replacement;")
-        .replace("fn action()", "fn action(which: Bool)")
-        .replace("  mark(frame: &frame);", "  let spare = shared_new::<u64>(value: 1_u64);\n  let unrelated = Frame(cell: move spare, scratch: 0_u64);\n  let chosen = &frame;\n  if which {\n    set chosen = &unrelated;\n  }\n  mark(frame: chosen);");
-    for (source, overlaps) in [(source, false), (ambiguous.as_str(), true)] {
-        let forms = forms(source, &["action"]);
-        let protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0)], ..Protocol::default() };
-        let findings = judge(&forms[0], &protocol).expect("the call is checked");
-        if overlaps {
-            assert!(findings.iter().any(|finding| finding.reason == "call writes a handle while restoration is owed"
-                || finding.reason == "unresolved call write may reach a handle while restoration is owed"), "{findings:?}");
-        } else {
-            assert!(findings.is_empty(), "{findings:?}");
         }
     }
 }
