@@ -1,17 +1,13 @@
 # The check of main's head that the pushes to main no longer make for the
 # wf-agents engine's merges, once a week.
 #
-# The engine checks the commit it is about to merge, whole, by hand
-# (`ci.full` of wf-agents.toml), and merges it only where the merge commit has
-# that commit's tree. So the push to main of such a merge starts no gate, I/O
-# host or sanitizer run (.github/gate-scope.sh). The gate needs no second run:
-# it is not narrowed by what a change touches, so each commit that reaches main
-# has had it whole, and a change of GitHub's machine image shows in the next
-# work's check. The I/O hosts and the sanitizers are narrowed
-# (.github/change-scope.sh): a change is checked only where it touches a path
-# their jobs read. This workflow checks main whole in their place, so it guards
-# two things: a change of GitHub's machine image, and a path that the
-# table of change-scope.sh should list and does not.
+# Before each engine merge, the engine runs the whole Gate on the candidate
+# (`ci.full` of wf-agents.toml) and preserves the checked tree in the merge.
+# The push from that merge skips Gate, I/O hosts and sanitizers
+# (.github/gate-scope.sh). Other pushes to main run Gate on the pushed
+# revision. Before an engine merge, I/O hosts and sanitizers use path scope
+# (.github/change-scope.sh). The weekly workflow runs those checks in full
+# on main to catch runner image changes and omissions in the path lists.
 #
 # It calls io-hosts.yml and sanitizers.yml on main's head; each decides to
 # check, because the event is a manual run, and checks main whole where it

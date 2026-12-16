@@ -45,27 +45,23 @@
 #
 #   gh workflow run gate.yml --ref <branch whose tip is the commit> -f macos=true
 #
-# The last job requires every group green on the platforms the run was asked
-# for, for the revision: it takes this run's own result when every job of the
-# run succeeded, and otherwise reads the revision's runs and jobs
-# (.github/gate-both-platforms.sh). A job fails the run while a `tmp-`
-# workflow file exists in the checked head: a temporary workflow never merges,
-# and the last run before a merge, started by hand, is the one that stops a
-# forgotten one.
+# For an ordinary run, `Gate on both platforms` accepts its own green matrix.
+# If a group did not succeed, it consults the revision's run and job listings
+# (.github/gate-both-platforms.sh). The temporary-workflow check fails when the
+# checked head contains a `tmp-` workflow file.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`) and a value only its request knows (`call`), which the
 # run's name holds so that the engine finds the run it asked for. Such a run
 # checks out that commit in every job, compares the design tree with the
-# commit's fork point from main, has a concurrency group of its own that no
-# other run cancels, and judges `Gate on both platforms` by this run's own
-# group jobs, since the run belongs to main's head and not to the commit; its
-# group jobs are named `<group> (<os>) of <commit>`, so that main's own run
-# never reads them. Each group job then writes what became of each Rust test
-# it ran, and of its own steps, as JUnit XML (.github/junit.py), and `Gate on
-# both platforms` puts them together in the artifact `test-results`, which
-# the engine reads. Every other run leaves those steps out.
+# commit's fork point from main, and has a concurrency group of its own.
+# Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
+# can distinguish them from its own. Each group job writes JUnit XML for its
+# tests and steps, plus timing and budget CSVs (.github/junit.py).
+# `Gate on both platforms` merges those files into `test-results` for the
+# engine. Its verdict requires this run's matrix to be green and the merged
+# artifact to contain both timing CSVs for every group job.
 name: gate
 
 run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
@@ -451,8 +447,8 @@ jobs:
   # other runs if its matrix did not succeed. An engine-requested Gate
   # requires its own green matrix. It checks the merged `test-results`
   # artifact for both timing CSVs from every successful job. The job skips
-  # unchecked revisions and cancelled runs. A later push in the same concurrency group supplies
-  # the verdict for a run it supersedes.
+  # unchecked revisions and cancelled runs. A later push in the same
+  # concurrency group supplies the verdict for a run it supersedes.
   platforms:
     name: Gate on both platforms
     needs: [groups, no-tmp-workflow, gate]
