@@ -862,3 +862,76 @@ unconditional type fact to establish content, checks that the root has
 ordinary store agreement and uses only facts without a condition or a
 result route. This changes the integration base before measuring the
 closures.
+
+### Results of measurement 6
+
+Both kernel proofs passed. The complete builds exceeded their time
+budgets on the first run and on the one repeat. The sum of the increases
+in process high-water marks also exceeded the screening limit on both.
+
+All three jobs below used Lean 4.35.0, four processors and the same work
+cache key as `84b326880` above. Each ran `proof-build-cached-wide` against
+its CPU's `proof-build` row. Each build exited 0. The links give the full
+module lists in Lake's `Built` lines. The driver column gives the number
+of changed sources since the restore and the projected rebuild. The Lake
+column counts fresh Lean modules, excluding C objects, libraries,
+executables and replayed messages.
+
+| Checkout and proof job | CPU | Driver changed, rebuild | Lake | Seconds / budget | Cgroup peak / limit (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| [`fa9837ad0` without closures](https://github.com/Ming-Research/Whitefoot/actions/runs/49723569049/job/153172671538) | EPYC 7763 | 140, 468 / 547 | 469 | 882.66 / 235 | 13,113 / 13,935 |
+| [`a7eacd67c` with closures](https://github.com/Ming-Research/Whitefoot/actions/runs/49726164849/job/153181090794) | EPYC 9V45 | 146, 472 / 551 | 473 | 547.57 / 270 | 12,911 / 13,935 |
+| [`a7eacd67c` repeated](https://github.com/Ming-Research/Whitefoot/actions/runs/49727784297/job/153186365725) | Xeon 6975P-C | 146, 472 / 551 | 473 | 585.60 / 290 | 12,704 / 13,653 |
+
+The integration built 465 modules of `Whitefoot` and `Fixtures` plus
+`Syntax`, `StandardAxioms`, `Theorems` and `Runs`. Both candidate runs
+built that same set plus four modules. Two came from main moving from
+`f04b26040` to `0df66baad` in `cd7113b15` (`Whitefoot.TypeProof.InstanceChecks`
+and `Fixtures.EntryChecks`). The other two are the proofs below. The
+candidate commit adds just those modules and their imports in
+`Whitefoot.lean`. The different bases, module sets and processors preclude
+attributing a stage time difference to the proofs. All three were restores.
+The separate `proof-runs` stage took 64.40, 32.60 and 39.63 s respectively
+against 45 s.
+
+Lake built both modules under `Whitefoot.FirstCaseProof` in both candidate
+jobs. Each ran `decide +kernel` with asynchronous elaboration off. The
+readings are the successful prints around the proof during that build.
+The later replays in the same jobs are excluded.
+
+| Job | Module | Lake seconds | VmHWM before (KiB) | After (KiB) | Increase (KiB) |
+| --- | --- | --- | --- | --- | --- |
+| 153181090794 | FactsClosure | 14 | 1,798,804 | 4,064,992 | 2,266,188 |
+| 153181090794 | DivisionClosure | 15 | 1,802,988 | 4,116,196 | 2,313,208 |
+| 153186365725 | FactsClosure | 16 | 1,807,460 | 4,072,120 | 2,264,660 |
+| 153186365725 | DivisionClosure | 16 | 1,807,944 | 4,121,152 | 2,313,208 |
+
+The largest process peak was 4,121,152 KiB, below 4 GiB (4,194,304 KiB).
+The two candidate stages had 1,024 and 949 MiB spare. The revised L8
+integration left 822 MiB (13,935 less 13,113), reducing the earlier
+1,163 MiB margin. The increases sum to 4,579,396 KiB (4,472.07 MiB)
+and 4,577,868 KiB (4,470.57 MiB). Both exceed even the earlier margin.
+The screen allows for the increases coinciding with another build's
+peak. The cgroup measured the actual overlap in each job.
+
+### Rebuild and overrun
+
+The three longest modules in each of the three jobs were
+`SyntaxProof.Select` (122, 81, 90 s), `FirstCaseWalk` (105, 80, 90 s)
+and `OverlapCaseProof.Judged` (80, 61, 63 s). The latter two depend on
+`FirstCase` and `Arrivals` changed here. All three also depend on
+`Types` changed on main. None imports the two closure proofs.
+
+Of the 473 fresh modules in either candidate job, 16 changed from
+`0df66baad` and 128 more import them directly or transitively, following
+the `import` lines in `a7eacd67c`. The two proofs and their importers
+account for 89 of those 144, through the library root. The remaining 329
+fresh modules have no import path to the changed files. An import path
+alone cannot show which change required a rebuild. The work cache spans
+changes on main as well. These readings identify no single change here
+that would bring the stage inside its row.
+
+Commit `7acd5ccf2` removed the temporary readings and the synchronous
+elaboration setting, retaining both lemmas. The original criteria remain
+unmet. The four public statements remain open pending the owner's decision.
+The budgets are unchanged. The formal merge build has yet to run.
