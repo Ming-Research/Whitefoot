@@ -930,3 +930,65 @@ Lean rejected the grouped walk's private helper of the same name in both
 the cold build and the paired job's dependency build. No cold products
 were exported. The grouped walk now names its helper `firstCasePendingAt`.
 [Split trial](https://github.com/Ming-Research/Whitefoot/actions/runs/49821134045)
+
+### Completed cold and wide trials with transferred artifacts (2026-12-16)
+
+Both builds and the paired comparison checked
+`0d90c2a41b5989b879f8aa7780486036c2864bd3`, proof tree
+`481933d082296a1fba3f7353050502c43a9b959d`, with Lean 4.35.0
+(`eb6cafb7290e8bd5f2937522d8d804f58f02bafc`) and four processors per job.
+The paired job on EPYC 7763 restored main's cache key ending in
+`54073292654141bb1de278ed2aaa32bfd5b3aa4da3ec6141ec6efe6ea041355d`,
+built the common imports and used `094788df3` for the original walk and
+runner. [Paired stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49823301328/artifacts/17013776248)
+
+| Paired command | Exit | Wall (s) | User (s) | System (s) | Peak (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original walk | 0 | 63.55 | 60.72 | 2.83 | 11,265,052,672 |
+| Grouped walk | 0 | 66.41 | 64.85 | 1.63 | 3,833,905,152 |
+| Original cases | 0 | 66.05 | 65.73 | 0.42 | 195,026,944 |
+| Prepared cases | 0 | 36.96 | 36.71 | 0.42 | 188,309,504 |
+
+The walk used 66.0% less peak memory and took 4.5% more time. The prepared
+runner took 44.0% less time and used 6.41 MiB less peak memory. All 91
+records matched, including the 10,000,000-step case. Both concurrent
+schedules and the five controls passed. The lookup theorem used only
+the standard three axioms.
+
+The cold build on Xeon 6975P-C started without a cache and used a
+14,316,781,568-byte cap. Its coverage stage built two Lean modules.
+The build stage built 567 Lean modules, 480 C objects, 432 dynamic
+libraries, four executables and one shared library.
+[Cold stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49823301328/artifacts/17013123666)
+
+The wide workflow at `c504c1f0b` checked out the cold job's source revision,
+verified the archive digest
+`6addb841a79dbd37b766f939ca2076a425f1ef380fd75e325a53a19640c35972`,
+restored the cold job's products and source record, then added the same
+`headroomViewChange` theorem to `Whitefoot.Modules.View`. It ran on EPYC
+9V74 with a 14,612,832,256-byte cap. Lake built all 485 predicted Lean
+modules and no native targets. `FirstCaseWalk` took 94 s cold and 96 s
+wide. `Select` took 26 and 28 s, and `Recognize` 2.8 and 4.0 s.
+[Wide stage logs](https://github.com/Ming-Research/Whitefoot/actions/runs/49826181798/artifacts/17015240930)
+
+| Start | Stage | Exit | Wall / budget (s) | User (s) | System (s) | Peak (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | `proof-coverage` | 0 | 3.09 / 10 | 3.24 | 0.34 | 229,408,768 |
+| Cold | `proof-build` | 0 | 683.72 / 290 | 2,424.61 | 126.26 | 9,059,696,640 |
+| Cold | `proof-theorems` | 0 | 2.21 / 10 | 1.97 | 0.32 | 272,498,688 |
+| Cold | `proof-conformance` | 0 | 3.56 / 10 | 3.34 | 0.12 | 134,975,488 |
+| Cold | `proof-runs` | 0 | 23.88 / 45 | 23.76 | 0.20 | 183,902,208 |
+| Cold | `proof-syntax` | 0 | 3.36 / 10 | 3.22 | 0.19 | 175,067,136 |
+| Wide | `proof-coverage` | 0 | 1.08 / 10 | 0.81 | 0.16 | 125,186,048 |
+| Wide | `proof-build-cached-wide` | 0 | 620.55 / 205 | 2,119.23 | 136.58 | 10,227,580,928 |
+| Wide | `proof-theorems` | 0 | 2.41 / 10 | 2.03 | 0.54 | 286,281,728 |
+| Wide | `proof-conformance` | 0 | 4.31 / 10 | 3.56 | 0.22 | 146,497,536 |
+| Wide | `proof-runs` | 0 | 27.25 / 45 | 26.96 | 0.38 | 194,240,512 |
+| Wide | `proof-syntax` | 0 | 4.03 / 10 | 3.59 | 0.32 | 175,861,760 |
+
+Both builds ran without swap, and all stages recorded zero `max`, `oom`
+and `oom_kill` events. Cold headroom was 5,013.55 MiB. Wide headroom was
+4,182.10 MiB. Each build exceeded its applicable wall-time budget. The
+machines differed, so their times and peaks do not measure the effect of
+restoring a build. The wide job also passed the restored-artifact cleanup
+regression. [Wide job log](https://github.com/Ming-Research/Whitefoot/actions/runs/49826181798/job/153521662168)
