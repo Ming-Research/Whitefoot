@@ -179,6 +179,9 @@ structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
+  /-- At a member's entry, resolve operands in the activation that reached
+  the site. Ordinary source points have no saved caller. -/
+  caller : Option ActId := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- What the later parts give the rows. -/
@@ -1132,9 +1135,10 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 -- spec GIVE-1 a7f3b0c9b59ab4c6
 -- spec GRAM-12 2ca4eea02d24bb49
 -- spec WAIT-3 108e59243bc084eb
-/-- The row at a point of a source's code, for an activation: the construct
-table's row of the statement there [GRAM-13]. A call of a function of the
-source is the call row: it enters the callee with its named arguments and
+/-- The construct table's row of the statement at an ordinary source point
+[GRAM-13]. A member entry first needs its site to select the saved caller
+and redirect the successor. A call to a source function enters the
+callee with its named arguments and
 goes on at phase 1, or at its statement's successor when the result goes to
 a binding. A counted loop evaluates both endpoints into hidden captures and
 sets its binder in its preheader, compares at its header (phase 2) and adds
@@ -1158,9 +1162,10 @@ completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 `musttail` call waits for the machine's tail transfer. -/
 def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
-  match src.fn? pt.fn with
-  | none => .outside s!"no function {pt.fn}"
-  | some f =>
+  match pt.caller, src.fn? pt.fn with
+  | some _, _ => .outside "a member entry without its site"
+  | none, none => .outside s!"no function {pt.fn}"
+  | none, some f =>
     match info f pt.pos with
     | none => .outside whyNormalExit
     | some pi =>

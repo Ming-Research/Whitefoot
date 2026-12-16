@@ -232,6 +232,7 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
 import Whitefoot.PremiseFormsProof
@@ -355,6 +356,7 @@ import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.Sources
@@ -465,6 +467,8 @@ at its code are proved under `OverlapCaseProof/`, those premises for every
 code with sites from a source in `SourceSitesProof.lean`. For the same codes
 `SourceRowsProof.lean` proves that starts pass only values and that sites
 list no cells, settling both premises about accumulated cells.
+`SourceArguments.lean` proves that both launches preserve statement order
+and each member evaluates its arguments as its ordinary source call does.
 `OverlapStall.lean` compares executions when the first member loops.
 `WalkClosure.lean` covers every prefix using the step lemma of
 `ForgetProof.lean` to set aside internal events and strand step counts.

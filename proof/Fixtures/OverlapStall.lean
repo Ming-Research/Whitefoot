@@ -26,8 +26,8 @@ def gathers (e : Env) (size : Nat) : Bool :=
   | .closed ms => ms.length == size
   | _ => false
 
-#guard gathers {} 6
-#guard gathers overlapTaken 14
+#guard gathers {} 7
+#guard gathers overlapTaken 52
 
 /-- The entry is about to compute the sum after the two calls. -/
 def pastJoin (m : Machine SourcePt) : Bool :=
@@ -42,7 +42,7 @@ point, and with the same fuel it closes when the test always passes. -/
 def detectsReturn (e : Env) : Bool :=
   let c := overlapCaseCode
   let env := e.unordered
-  let fuel := 46
+  let fuel := 128
   anyWithin c env pastJoin 20 (Machine.start c) &&
     (match closureOf c env starterHeld fuel with
      | .failed m => pastJoin m

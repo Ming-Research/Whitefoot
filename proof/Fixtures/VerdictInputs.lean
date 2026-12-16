@@ -1,5 +1,7 @@
 import Fixtures.Chapter6
-import Whitefoot.TypeProof.Domains
+import Whitefoot.Front
+import Whitefoot.Rows
+import Whitefoot.TypeProof.SourceFormat
 
 /-! # Source records and the reports behind a module verdict -/
 
@@ -361,6 +363,18 @@ def contaminated (d : DeclView) (us : List Use := []) : Program :=
 
 def typeUse : Use := sigUse mvFile missingPath 16 38
 def fnUse : Use := useAt mvFile (.path .callable touchPath) 90 125
+
+-- Splitting the written uses across the two items must preserve the
+-- original record, including the order within the function's uses.
+#guard Kernel.L3.SourceRecord.assemble [] == ({} : RecordView)
+#guard
+  let field := sigUse mvFile tallyPath 16 38
+  let result := sigUse mvFile (stdP ["process", "ExitStatus"]) 60 85
+  let exitCall := useAt mvFile (.path .callable (stdP ["process", "exit_status"])) 130 175
+  Kernel.L3.SourceRecord.assemble
+    [(.decl (holderType tallyPath), [field]), (.decl touchMain, [result, fnUse, exitCall])] ==
+      (touching true).view mvFile
+
 def missingType : TyW := [.name missingPath 0]
 def nestedActual : TyW := [.fnArg touchPath 1, .name missingPath 0]
 
@@ -533,5 +547,19 @@ def genericShape (g : Generic) : Bool :=
 #guard !genericShape { name := "f", kind := "fn", fnSig := some {} }
 #guard !genericShape { name := "T", group := some (here "G") }
 #guard !genericShape { name := "T", kind := "other" }
+
+/-- GRAM-2 takes a full targ at a group introduction. Compare the complete
+spelling of the outer argument with the single binder field of the view.
+Keep a failed derivation distinct from a failed format check. -/
+private def groupArgumentSpelling (src : String) : Option (String × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf src) | none
+  let arg ← tree.own.find? (·.prod == "targ")
+  let s := String.join (arg.tokens.map (·.text))
+  return (s, genericShape { name := "G", kind := "interface", group := some (here "G"), binders := [s] })
+
+#guard groupArgumentSpelling "struct D<interface G<T>> {}\n" == some ("T", true)
+#guard groupArgumentSpelling "struct D<interface G<u8>> {}\n" == some ("u8", true)
+#guard groupArgumentSpelling "struct D<interface G<T<u8>>> {}\n" == some ("T<u8>", false)
+#guard groupArgumentSpelling "struct D<interface G<pkg::T>> {}\n" == some ("pkg::T", false)
 
 end Kernel.Modules.Fixtures.VerdictInputs
