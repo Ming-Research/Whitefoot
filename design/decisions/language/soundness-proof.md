@@ -13,6 +13,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
+### decision const-argument-sources-take-local-premises
+L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
+- rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
+
 ### decision syntax-attribution-is-outside-the-lean-model
 The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
 - rejected: an agent proposed modeling the syntax-error attribution of the lexical and grammar chapters and comparing each rejecting case's cited rule and place; the owner rejected it, because it grows that part by a third and its proof must face it, while attribution changes no verdict or run.
@@ -73,9 +77,13 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
 
-### decision const-argument-sources-take-local-premises
-L3 proves const reports even for incomplete records, traces sources under complete expansion and local group and binding conditions, and verifies receivers when head lookups agree.
-- rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
+### decision lean-entry-walks-report-unfinished
+The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
+- rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
+
+### decision l3-piece-14-is-proved-in-five-parts
+L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks and MOD-9.
+- rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.
