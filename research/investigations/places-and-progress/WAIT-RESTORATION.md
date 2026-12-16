@@ -205,5 +205,14 @@ perl .github/run-check.pl wait-restoration-census cargo test \
 ```
 
 The [focused fixture module](../../../compiler/src/semantic/kernel/wait_restoration/tests.rs)
-contains the exact control edits and signatures. The corpus trial itself
-is an ignored compiler test intended for an explicitly requested run.
+contains the exact control edits and signatures. The explicit census run
+checks the timer writer signature annotation, missing forms in both trials,
+guard coverage across repeated analyses, and annotated forwarding before
+writing the corpus report. The missing-guard control deliberately triggers
+and catches a panic, so its message appears before `WAIT CENSUS self-tests passed`
+when running with `--nocapture`.
+
+The replay used the same Firn pin as the census above, and the self-tests
+passed in all three jobs. The programs job also ran the ordinary
+wait-restoration unit selection, which passed 23 tests and skipped the
+census entry point. [CI run 49829548618](https://github.com/Ming-Research/Whitefoot/actions/runs/49829548618)
