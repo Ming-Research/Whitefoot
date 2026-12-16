@@ -237,7 +237,7 @@ private def scope (d : DeclView) :=
 example : ConstApplication (scope owner) 0 0 none (cat 20 30) .typeName (here "A") items :=
   ⟨_, [], items.flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
-example : ConstInputs (scope owner) none (constDeclarations program) items :=
+example : ConstSourceInputs (scope owner) none (constDeclarations program) items :=
   .ordinary (by intro q k ts eq; cases eq) .nil
 
 example : Expands (scope owner) none (cat 20 30) items [.constant (.param 0)] :=
@@ -402,15 +402,15 @@ example : ConstHeadAgrees (scope owner) none (cat 40 70) .typeName (here "Pack")
   ⟨.decl (ref "Pack") pack, .nominalType, rfl, rfl⟩
 
 private theorem bindingInput {rest : List TyW}
-    (h : ConstInputs (scope owner) none (constDeclarations program) rest) :
-    ConstInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
+    (h : ConstSourceInputs (scope owner) none (constDeclarations program) rest) :
+    ConstSourceInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
   exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
     (args := [[.const large]]) (before := [(constructedFile, wide)])
     (after := [(constructedFile, pack), (constructedFile, owner)])
     rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
     (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
-example : ConstInputs (scope owner) none (constDeclarations program) items := by
+example : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
   refine .ordinary (by intro q k ts eq; cases eq) ?_
   refine .forward (q := here "I") (r := ref "I") (iface := wide) (gi := 0)
     (g := introI) (args := forwarded) rfl rfl rfl ?_

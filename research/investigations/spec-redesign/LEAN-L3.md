@@ -448,7 +448,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   `WrittenReports`. In a `ConstApplication`, direct const items and
   const items of recognized forwarding uses have slots at their own
   tokens with the same values, even if a sibling fails to expand.
-- For that application, `Expands` and `ConstInputs` give the correspondence
+- For that application, `Expands` and `ConstSourceInputs` give the correspondence
   in both directions between `SuppliesConst` with the recorded sites and
   the slots, leaving only the receiver unspecified. A binding preserves
   the writer's scope and original token while the use determines the
@@ -459,6 +459,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   locally. At a binding, group and nominal lookups of its interface must
   agree. Each descent removes one declaration occurrence from the path,
   so the declaration count suffices. Siblings retain the same choices.
+  These inputs describe the written application. At instantiation,
+  `ConstInputs` in `Execution.lean` requires a value for each parameter
+  the elaborated expression references.
 - Independently, `ConstHeadAgrees` compares TYPE-6 and L13 targets at
   the final head. It alone suffices within a `ConstApplication` to equate
   a slot's receiver with `ReceivesConst`. To use the typed equivalence
@@ -478,7 +481,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - The seventh example, `AliasHead`, isolates the final head lookup.
   In `A<m>`, L13 follows the alias `A` to interface `I`, whose first
   parameter gives `ReceivesConst` at `u8`. The actual expands to const
-  parameter 0 and satisfies `ConstInputs`. The collector also sees a
+  parameter 0 and satisfies `ConstSourceInputs`. The collector also sees a
   local type parameter `A`, so it finds two candidates and leaves the
   slot's receiver empty. MOD-4 separately rejects the alias collision.
 - The lookup inside a binding affects whether the outer slot exists.

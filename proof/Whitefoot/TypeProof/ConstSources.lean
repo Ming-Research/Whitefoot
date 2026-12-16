@@ -981,7 +981,7 @@ private def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
     scopeOf sc r b = some src → b.bindsTo = some (target, args) → InterfaceAgrees src target
 
 private theorem head_headers {ds : List (FileId × DeclView)}
-    (inputs : ConstInputs sc pt ds (it :: items)) : BindingHeaders sc pt it := by
+    (inputs : ConstSourceInputs sc pt ds (it :: items)) : BindingHeaders sc pt it := by
   cases inputs with
   | ordinary plain _ =>
     rintro q r b src target args rfl group _ _
@@ -1486,7 +1486,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
 -- Induction on the written paths permits reuse in a sibling list.
 -- Only the path through a binding consumes a declaration and a unit
 -- of bindingConst's fuel.
-private theorem position_sources {ds : List (FileId × DeclView)} (inputs : ConstInputs sc pt ds items) :
+private theorem position_sources {ds : List (FileId × DeclView)} (inputs : ConstSourceInputs sc pt ds items) :
     ∀ {s xs root tok fuel}, ds.length ≤ fuel → Expands sc pt s items xs →
       Positions sc pt s root tok fuel items xs (constSteps sc pt tok items) := by
   induction inputs with
@@ -1579,7 +1579,7 @@ private theorem sources_at (app : ConstApplication sc root head pt s dom q items
 private theorem complete_application {errors : List Staged}
     (reports : ∀ a ∈ sc.d.constSlots sc, ∀ ty, a.receiver = some ty → WrittenReports a ty errors)
     (app : ConstApplication sc root head pt s dom q items)
-    (inputs : ConstInputs sc pt (constDeclarations sc.p) items)
+    (inputs : ConstSourceInputs sc pt (constDeclarations sc.p) items)
     (e : Expands sc pt s items xs) :
     ConstExpansion sc errors root head pt s dom q items xs := by
   have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := declCount sc.p)

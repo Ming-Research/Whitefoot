@@ -196,26 +196,26 @@ def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
-inductive ConstInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
     List Modules.TyW → Prop where
-  | nil {sc pt ds} : ConstInputs sc pt ds []
+  | nil {sc pt ds} : ConstSourceInputs sc pt ds []
   | ordinary {sc pt ds it rest} :
       (∀ q k ts, it = Modules.WTok.name q k :: ts → groupTarget sc pt default q = none) →
-      ConstInputs sc pt ds rest → ConstInputs sc pt ds (it :: rest)
+      ConstSourceInputs sc pt ds rest → ConstSourceInputs sc pt ds (it :: rest)
   | forward {sc pt ds q r iface gi g args rest} :
       groupTarget sc pt default q = some (.iface r iface) →
       introductionOf sc r args = some (gi, g) →
       args = g.binders.map binderItem → ForwardedNames sc pt g →
-      ConstInputs sc pt ds rest →
-      ConstInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
+      ConstSourceInputs sc pt ds rest →
+      ConstSourceInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
   | binding {sc pt ds q r b src target args rest before after} :
       groupTarget sc pt default q = some (.binding r b) →
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
       ds = before ++ (src.f, b) :: after →
-      ConstInputs src none (before ++ after) args → ConstInputs sc pt ds rest →
-      ConstInputs sc pt ds ([.name q 0] :: rest)
+      ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
+      ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
 /-- Direct and forwarded tokens keep their own check even if another
 item fails. Bare tokens outside any argument position have no such use. -/
@@ -259,7 +259,7 @@ def ConstCoverage (sc : NameScope) (errors : List Staged) : Prop :=
     ConstTokens sc pt s root head items ∧
     (ConstHeadAgrees sc pt s dom q → ∀ a ∈ slots, a.root = root → a.head = head →
       ∀ ty, a.receiver = some ty ↔ ReceivesConst sc dom q a.position ty) ∧
-    (ConstInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
+    (ConstSourceInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
       ConstExpansion sc errors root head pt s dom q items xs)
 
 /-- The template itself and each introduced interface supply separate
