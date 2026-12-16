@@ -427,10 +427,10 @@ private theorem fits_source (decls : Declarations (Inventory.ofProgram pr l3 p))
         by simp only [ref, dst, NameScope.of]⟩
     · simpa [get, dst] using fits
 
-private theorem formal_actual (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
-    (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, Ready pr l3 p x)
+theorem formal_actual (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
+    {P : Argument → Prop} (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, P x)
     (k : Kind) (j : Nat) (pos : (ordinal? ks k j).isSome = true) :
-    ∃ b, substitute xs (.formal k j) = some b ∧ Ready pr l3 p b := by
+    ∃ b, substitute xs (.formal k j) = some b ∧ P b := by
   obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp pos
   have num := ea.2.1 ks
   have index := (num.2.2.1 i k j).mp hi

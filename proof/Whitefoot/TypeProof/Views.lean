@@ -237,6 +237,120 @@ theorem filled_types (program : ProgramInventory (Inventory.ofProgram pr l3 p))
     obtain ⟨w, val, rfl⟩ := (typeRoot_iff found).mp root
     exact ⟨_, ⟨w, (valueType_iff cx w).mp val, rfl⟩, subst w val⟩
 
+/-! ## Complete substitutions
+
+Use the expanded header's numbering for formals, and preserve the kind
+of every argument in a nested application before testing its header.
+-/
+
+section Arguments
+variable {xs ys : List Argument} {sc : NameScope} {ks : List Kind}
+
+theorem full_members : fullList sc ks xs = true ↔ ∀ y ∈ xs, fullArgument sc ks y = true := by
+  induction xs with
+  | nil => simp [fullList]
+  | cons a xs ih => rw [fullList, Bool.and_eq_true, ih, List.forall_mem_cons]
+
+private theorem const_scope {n : Nat} {c : CArg} :
+    constInScope n c = true ↔ ConstScoped n c := by
+  induction c <;> simp [constInScope, ConstScoped, *]
+
+private theorem closed_const {c : CArg} (scope : ConstScoped 0 c) : c.closed = true := by
+  induction c with
+  | lit | named => rfl
+  | param => exact (Nat.not_lt_zero _ scope).elim
+  | op _ _ _ left right =>
+    rw [ConstScoped] at scope
+    exact Bool.and_eq_true_iff.mpr ⟨left scope.1, right scope.2⟩
+
+mutual
+theorem full_closed (a : Argument) (h : fullArgument sc [] a = true) : a.closed = true := by
+  cases a with
+  | typeParam | fnParam => cases h
+  | constant c =>
+    rw [fullArgument, const_scope] at h
+    exact closed_const h
+  | nominal d ys | function d ys =>
+    rw [fullArgument, Bool.and_eq_true] at h
+    exact list_closed ys h.2
+  | _ => rfl
+
+theorem list_closed (xs : List Argument) (h : fullList sc [] xs = true) : closedArgs xs = true := by
+  cases xs with
+  | nil => rfl
+  | cons a xs =>
+    rw [fullList, Bool.and_eq_true] at h
+    exact Bool.and_eq_true_iff.mpr ⟨full_closed a h.1, list_closed xs h.2⟩
+end
+
+theorem full_subterm (full : fullArgument sc ks a = true) (part : Subterm a b) :
+    fullArgument sc ks b = true := by
+  induction part with
+  | self => exact full
+  | nominal _ _ y _ mem _ ih | function _ _ y _ mem _ ih =>
+    rw [fullArgument, Bool.and_eq_true] at full
+    exact ih (full_members.mp full.2 y mem)
+  | left _ _ _ _ _ ih =>
+    rw [fullArgument, constInScope, Bool.and_eq_true] at full
+    exact ih full.1
+  | right _ _ _ _ _ ih =>
+    rw [fullArgument, constInScope, Bool.and_eq_true] at full
+    exact ih full.2
+
+mutual
+theorem substitute_full (ea : ExpandedArguments) (kinds : xs.map Argument.kind = ks)
+    (args : fullList sc [] xs = true) (a : Argument) (h : fullArgument sc ks a = true) :
+    ∃ b, substitute xs a = some b ∧ fullArgument sc [] b = true := by
+  cases a with
+  | typeParam j =>
+    exact PartTypes.formal_actual (P := fun x => fullArgument sc [] x = true)
+      ea kinds (full_members.mp args) .ty j h
+  | fnParam j =>
+    exact PartTypes.formal_actual (P := fun x => fullArgument sc [] x = true)
+      ea kinds (full_members.mp args) .fn j h
+  | constant c =>
+    rw [fullArgument, const_scope] at h
+    have scope : ConstScoped (constants xs).length c := by
+      rw [(PartsWalk.counts xs).2, kinds]
+      exact h
+    refine ⟨.constant (c.subst (constants xs)), rfl, ?_⟩
+    rw [fullArgument, const_scope]
+    apply scope.subst
+    intro u hu
+    have closed := full_members.mp args _ (GeneratedProof.constant_mem hu)
+    rw [fullArgument, const_scope] at closed
+    exact closed
+  | nominal d ys =>
+    rw [fullArgument, Bool.and_eq_true] at h
+    obtain ⟨zs, eq, same, all⟩ := substitute_list_full ea kinds args ys h.2
+    refine ⟨.nominal d zs, by simp [substitute, eq], ?_⟩
+    rw [fullArgument, Bool.and_eq_true]
+    exact ⟨by simpa only [fitsNominal, same] using h.1, all⟩
+  | function r ys =>
+    rw [fullArgument, Bool.and_eq_true] at h
+    obtain ⟨zs, eq, same, all⟩ := substitute_list_full ea kinds args ys h.2
+    refine ⟨.function r zs, by simp [substitute, eq], ?_⟩
+    rw [fullArgument, Bool.and_eq_true, same]
+    exact ⟨h.1, all⟩
+  | int | float | unit => exact ⟨_, rfl, rfl⟩
+
+theorem substitute_list_full (ea : ExpandedArguments) (kinds : xs.map Argument.kind = ks)
+    (args : fullList sc [] xs = true) (ys : List Argument) (h : fullList sc ks ys = true) :
+    ∃ zs, substituteList xs ys = some zs ∧ zs.map Argument.kind = ys.map Argument.kind ∧
+      fullList sc [] zs = true := by
+  cases ys with
+  | nil => exact ⟨[], rfl, rfl, rfl⟩
+  | cons a ys =>
+    rw [fullList, Bool.and_eq_true] at h
+    obtain ⟨b, hb, fb⟩ := substitute_full ea kinds args a h.1
+    obtain ⟨zs, hz, same, fz⟩ := substitute_list_full ea kinds args ys h.2
+    exact ⟨b :: zs, by simp [substituteList, hb, hz],
+      by simp only [List.map_cons, same, (ea.2.2.2.1 xs a b hb).1],
+      Bool.and_eq_true_iff.mpr ⟨fb, fz⟩⟩
+end
+
+end Arguments
+
 /-! ## Provenance of nominal applications -/
 
 private theorem named_part (h : typePart a = some (.named id ts cs)) :
