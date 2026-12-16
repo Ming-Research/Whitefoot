@@ -751,6 +751,10 @@ private theorem destructure {i scope site q binds rest src}
   obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
   exact field decls (by assumption) get
 
+private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
+    (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
+  split <;> assumption
+
 set_option maxHeartbeats 1100000 in
 private theorem matchArms {i scope e arms}
     (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
@@ -763,25 +767,26 @@ private theorem matchArms {i scope e arms}
   · rename_i t
     have ht : domain cx.sc cx.inv t := good
     try dsimp only
-    split
+    refine returnsIf (returnsAfter fun _ => ?_) ?_
     all_goals
-      try with_reducible refine returnsAfter fun _ => ?_
       refine loop (P := Valid cx.sc cx.inv) noLocals ?_
       intro a _ prior ok
-      dsimp only
+      try dsimp only
       cases a.head with
       | variant name binds site =>
         try dsimp only
+        generalize (match t with
+          | .named d _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
+              if decl.kind == DeclKind.enum then some (d, decl) else none
+          | _ => none) = enumDecl
         split
-        · split
-          · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (loop ok ?_)
-            rintro ⟨fld, b⟩ _ acc valid
-            try dsimp only
-            split
-            · rename_i ft ro owner get
-              exact returnsPure (valid.append (Valid.one (field decls ht get)))
-            · exact returnsAfter fun _ => returnsPure valid
+        · refine returnsIf (returnsAfter fun _ => returnsPure ok) (returnsYield (loop ok ?_))
+          rintro ⟨fld, b⟩ _ acc valid
+          try dsimp only
+          split
+          · rename_i ft ro owner get
+            exact returnsPure (valid.append (Valid.one (field decls ht get)))
+          · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
         repeat' first
@@ -1387,6 +1392,7 @@ private theorem projectedBinding {q k rest r b args}
     split at get <;> try contradiction
     rw [StateT.run_bind, actual] at get
     cases get
+    simp only [List.append_nil] at mem
     exact valid (.ty t) (List.mem_append_left _ (List.mem_map.mpr ⟨TArg.ty t, mem, rfl⟩))
 
 /-- The argument of prelude Run is elaborated in argument mode.
@@ -1434,7 +1440,8 @@ private theorem projectedRun {w : TyW} {args : List TArg}
         have ht := TArg.ty.inj (List.mem_singleton.mp mem)
         subst t
         apply item.one
-        simp only [expandItem, elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind, e]
+        simp only [expandItem, elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind]
+        rw [e]
         rfl
     case name q k =>
       cases group : groupTarget sc pt s q with
@@ -1450,6 +1457,7 @@ private theorem projectedRun {w : TyW} {args : List TArg}
           rename_i gi g found
           cases read
           obtain ⟨hg, kind⟩ := fromIntro (sc := sc) (r := r) (List.mem_of_find?_eq_some found)
+          simp only [List.append_nil] at mem
           obtain ⟨n, hn, e⟩ := List.mem_map.mp mem
           split at e <;> cases e
           exact binderType hg kind hn (by assumption)
@@ -1469,7 +1477,8 @@ private theorem projectedRun {w : TyW} {args : List TArg}
           subst t
           apply item.one
           simp only [expandItem, group, elabTy, elabArgs, List.length_cons, elabItems,
-            Bool.false_eq_true, ↓reduceIte, lookupOk, StateT.run_bind, e]
+            Bool.false_eq_true, ↓reduceIte, lookupOk, StateT.run_bind]
+          rw [e]
           rfl
 
 private theorem contiguous {rest : TyW}
@@ -1721,7 +1730,7 @@ private theorem closed {dst : NameScope} (none : dst.d.header.generics = [])
 private theorem groupDecl {g : Generic} {r dst}
     (scope : groupScope sc g = some (r, dst)) :
     ∃ q, g.group = some q ∧ groupInterface sc.pr sc.p sc.m sc.f g = some dst.d ∧
-      dst.d.kind = .interface := by
+      (dst.d.kind == .interface) = true := by
   unfold groupScope at scope
   unfold groupInterface
   split at scope <;> try contradiction
@@ -1735,7 +1744,7 @@ private theorem groupDecl {g : Generic} {r dst}
   obtain ⟨src, source, e⟩ := Option.map_eq_some_iff.mp scope
   cases e
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
-  exact ⟨q, rfl, by simp [kind]; rfl, beq_iff_eq.mp kind⟩
+  exact ⟨q, rfl, by simp [kind]; rfl, kind⟩
 
 private theorem groupChecks {g : Generic} {r dst} (reads : Readings sc inv)
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
@@ -1754,8 +1763,8 @@ private theorem groupChecks {g : Generic} {r dst} (reads : Readings sc inv)
   · split at ok
     · contradiction
     · rename_i h
-      simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, not_not, Bool.not_eq_true] at h
-      exact ⟨h.1.1, h.2⟩
+      simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Bool.not_eq_true] at h
+      exact ⟨Classical.byContradiction h.1.1, h.2⟩
 
 private theorem binderLengths {gs : List Generic} {bs : List String}
     (legal : ∀ g ∈ gs, g.kind = "" ∨ g.kind = "const")
@@ -1775,9 +1784,10 @@ private theorem binderLengths {gs : List Generic} {bs : List String}
       obtain ⟨ty, cn⟩ := ih (fun x hx => legal x (List.mem_cons_of_mem _ hx)) len kinds.2
       unfold typeNames at ty ⊢
       unfold constBinders at cn ⊢
+      simp only [List.flatMap_cons, List.length_append, ty, cn]
       rcases legal g List.mem_cons_self with name | name <;>
         cases id : Modules.isTypeId b <;>
-        simp [name, id, ty, cn] at kinds ⊢
+        simp [name, id, Nat.add_comm] at kinds ⊢
 
 private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst))
@@ -1791,7 +1801,7 @@ private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
   have ok := other.groups
   unfold groupFaults at ok
   have hdr := (List.append_eq_nil_iff.mp ok).2
-  simp only [iface, beq_self_eq_true, ↓reduceIte] at hdr
+  rw [if_pos iface] at hdr
   have params (h : Generic) (hh : h ∈ dst.d.header.generics) : h.kind = "" ∨ h.kind = "const" := by
     have allow := List.filterMap_eq_nil_iff.mp hdr h hh
     rcases legal h hh with k | k | k | k
@@ -1835,8 +1845,8 @@ private theorem Introduction.member {g dst} (group : Introduction sc inv g dst)
       ((g.binders.filter Modules.isTypeId).map fun b => Ty.param (typeParamIndex sc.d b))
       ((g.binders.filter (!Modules.isTypeId ·)).map fun b => CArg.param (constParamIndex sc.d b))) := by
   apply modeSubst (group.reads.member hm x hx)
-  · exact group.types.trans List.length_map.symm
-  · exact group.consts.trans List.length_map.symm
+  · rw [List.length_map]; exact group.types
+  · rw [List.length_map]; exact group.consts
   · intro t ht
     obtain ⟨n, hn, rfl⟩ := List.mem_map.mp ht
     obtain ⟨binder, ty⟩ := List.mem_filter.mp hn
@@ -1875,11 +1885,11 @@ private theorem constBinder {name : String} (reads : Readings sc inv)
         dsimp only at e
         cases atIndex : dst.d.header.generics[j]? with
         | none =>
-          rw [atIndex] at e
+          simp only [atIndex] at e
           split at e <;> cases e
           exact ArgumentType.u64
         | some p =>
-          rw [atIndex] at e
+          simp only [atIndex] at e
           split at e <;> try contradiction
           split at e <;> cases e
           · exact intro.weaken (intro.reads.constFormal
@@ -1900,13 +1910,13 @@ private theorem constParameter (reads : Readings sc inv) (groups : Introductions
   | none => exact ArgumentType.u64
   | some t =>
     obtain ⟨x, hx, e⟩ := List.exists_of_findSome?_eq_some get
-    cases x <;> try contradiction
+    cases x <;> dsimp only at e <;> try contradiction
     split at e <;> cases e
     exact constBinder reads groups hx
 
 private theorem memberIntro {r i g} (app : memberApp sc r c = .ok (i, g)) :
     (i, g) ∈ introductions sc r := by
-  unfold memberApp at app
+  simp only [memberApp] at app
   split at app
   · split at app <;> cases app
     rename_i eq
@@ -1933,7 +1943,7 @@ private theorem formalWritten {g}
   unfold resolved resolveCallee at h
   repeat' first
     | contradiction
-    | (cases h; exact List.mem_of_find?_eq_some (by assumption))
+    | (cases h <;> exact List.mem_of_find?_eq_some (by assumption))
     | dsimp only at h
     | split at h
 
