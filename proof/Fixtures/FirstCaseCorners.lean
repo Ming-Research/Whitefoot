@@ -677,6 +677,45 @@ private def echoLines : List String := ["fn echo(value: u8) -> result: u8 pure {
       (runText s (releasing [("main", binderName "outer" [1, 0, 0]),
         ("main", binderName "cell" [1, 0, 1, 0, 0])]))
 
+-- The receiver keeps the object alive from the branch's exit until the
+-- enclosing block joins the started call and leaves its own scope.
+#eval expectNone "owned delivery before an enclosing block-end join" <|
+  let pending := mainBinding "pending" [1, 0, 0]
+  let received := mainBinding "received" [1, 0, 1]
+  let cell := mainBinding "cell" [1, 0, 1, 0, 0]
+  let other := mainBinding "other" [1, 0, 1, 0, 1]
+  let after := mainBinding "after" [2]
+  let obj : ObjId := ([], 0)
+  let read := bindingAccess .read
+  let write := bindingAccess .write
+  let consume := bindingAccess .consume
+  let s := textOf (echoLines ++ giveBackLines ++ [
+    "fn selected(value: u8) -> result: Bool pure { return value == 1_u8; }",
+    "fn relay(value: Shared<u8>) -> result: Shared<u8> pure { return move value; }",
+    "fn main() -> status: std::process::ExitStatus pure waits {",
+    "  let flag = echo(value: 1_u8);",
+    "  if flag == 1_u8 {",
+    "    let pending = spawn give_back(x: flag);",
+    "    let received = if selected(value: flag) {",
+    "      let cell = shared_new::<u8>(value: 0_u8);",
+    "      let other = shared_share::<u8>(shared: &cell);",
+    "      give relay(value: move other);",
+    "    } else {",
+    "      let fallback = shared_new::<u8>(value: 0_u8);",
+    "      give move fallback;",
+    "    }",
+    "  }",
+    "  let after = flag;",
+    "  return std::process::exit_status(code: after);",
+    "}"])
+  let expected := [.start [0], .create obj, write cell, read cell, .share obj, write other,
+    consume other, write received, .scopeEnd [other.root, cell.root], consume cell, .handleEnd obj,
+    .join [0], write pending, .scopeEnd [received.root, pending.root], consume received,
+    .handleEnd obj, .endOfLife obj false, write after, read after]
+  checkScopeTrace "call result" 1 [pending, received, cell, other, after] expected
+    (runText s (releasing [("main", binderName "received" [1, 0, 1]),
+      ("main", binderName "cell" [1, 0, 1, 0, 0])]))
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
