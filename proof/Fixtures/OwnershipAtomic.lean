@@ -101,9 +101,16 @@ def nonzero : List Held → Bool
   | [.owned (.int _ _ n)] => n != 0
   | _ => false
 
-/-- The first case, transcribed and lowered. -/
+/-- The first case, transcribed and lowered, with the states on entry to its
+nodes as literals (`Lowered.ins`). -/
 def firstAtomic : Lowered :=
-  { prog := [firstMain, firstWait], guards := [((1, valueW), nonzero)] }
+  { prog := [firstMain, firstWait], guards := [((1, valueW), nonzero)],
+    ins := [(0, lit% (analyzeBody cells (noFacts 0) firstMain).pass.ins),
+      (1, lit% (analyzeBody cells (noFacts 1) firstWait).pass.ins)] }
+
+-- The rows read the analysis from the list (`Lowered.ins`), which agrees
+-- with the analysis of each body.
+#guard firstAtomic.insAgree
 
 #eval expectNone "the first case's walk" (walksClean "first case" firstAtomic)
 
