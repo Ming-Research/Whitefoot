@@ -4,7 +4,7 @@ import Whitefoot.RelStatements
 /-!
 # The facts a call gives (CALL-6)
 
-At a call's normal continuation the call's writes give each written root a
+At delivery [CALL-6] the call's writes give each written root a
 new version, the call's result is a value of its own, and each postcondition
 the call's route selects holds as a fact, read over the arguments' values
 before the call, the results, and each written referent's new version. A
@@ -107,10 +107,12 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
       | none => acc) (st, m)
 
--- spec CALL-6 2ff3f8b53d2e4429
+-- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
--- spec STATE-2 59b9399e4e65b8ce
-/-- The state at a call's normal continuation: the call's writes, each
+-- spec STATE-2 a278b4f9cdff27b9
+/-- The state at delivery, an ordinary continuation or a completed join.
+The value names in `info` refer to the argument acts at launch even if
+the starter has since written the argument bindings. The call's writes, each
 giving its root a new version, a value of its own where the callee's row
 writes [STATE-3], before the postconditions are added; the result, a value
 of its own [STATE-3]; and each postcondition of the callee that the call's
@@ -197,7 +199,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   info.argumentsFormed st && info.clausesFormed
 
--- spec CALL-6 f88c91ea213986e4
+-- spec CALL-6 0ab100b868d21ffc
 /-- The frame a callee's exit is read in from a call: each parameter passed
 by value holding the argument's value before the call, each reference
 parameter the place the caller's reference names, the result binder the
@@ -207,12 +209,12 @@ def returnFrame (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting) (before after : Store) (history : σ.History) : RelFrame σ.toRelSetting :=
   { entry := before, now := after, history, roots := result :: params }
 
--- spec CALL-6 f88c91ea213986e4
+-- spec CALL-6 0ab100b868d21ffc
 /-- The postconditions of a call's callee hold at the exit it returned from.
 At a call to a member of the caller's component of the call graph, the type
 invariants REL-3 gives as postconditions among them, this is the induction
 hypothesis on the order in which the component's calls return: each holds
-at the continuation as at any call, and holds for the program only when
+at delivery as at any call, and holds for the program only when
 every instance of every member derives them at each exit its route selects
 [REL-6]. This is partial correctness: a call that never returns hands back
 nothing, and so has no continuation arrival. -/
@@ -247,7 +249,7 @@ structure RejectionCall6 where
   stage : Modules.Stage := .semantic
 
 -- spec CALL-6 462ec65049a03fc7
--- spec CALL-6 f88c91ea213986e4
+-- spec CALL-6 0ab100b868d21ffc
 /-- The state where the value `r` holds a route's variant: that fact, named
 `site`, and each of the route's field binders a name reading a root whose
 one version holds that variant's payload field of `r`. A route's
@@ -273,7 +275,7 @@ def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (bind
       let root := st.unused s!"{site} root {b.bound}"
       st.declare b.bound root v (st.unused s!"{site} version {b.bound}" [root])) st
 
--- spec CALL-6 f88c91ea213986e4
+-- spec CALL-6 0ab100b868d21ffc
 /-- An exit's state as its postconditions read it [REL-3], `r` naming the
 returned value: the names it reads are the parameters and the result binder
 alone, REL-3's postcondition row; the result binder reads `r`, and each
@@ -329,7 +331,7 @@ def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) 
     | some true => (payloadFrame σ f c.result rt).any fun g => frameReads σ g o.rootReads
     | none => false
 
--- spec CALL-6 f88c91ea213986e4
+-- spec CALL-6 0ab100b868d21ffc
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
 the returned value: a routed postcondition's, the exit's view on its route
 (`State.onRoute`); every other obligation's, the exit's view
