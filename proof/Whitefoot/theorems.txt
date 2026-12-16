@@ -181,8 +181,8 @@ TypingFillsView L3 proved typingFillsView
 NoReferenceStored L3 proved noReferenceStored
 BinderTypeFunctional L3 proved binderTypeFunctional
 
-# #1268, piece 11's part 3: entry independence
-TypedViewsEntryFree L3 open
+# #1268 TypeProof/EntryViews.lean, piece 11's part 3
+TypedViewsEntryFree L3 proved typedViewsEntryFree
 
 # #1269, piece 11's part 4: what the module verdicts give
 ModuleVerdictSources L3 open
@@ -215,8 +215,9 @@ SegmentReadback L3 proved segmentReadback
 # PartTypesFinite (Chapter6Statements.lean), each proved by a later item that
 # takes the others' statements as premises; part 13f joins them with
 # typedUnitOk and successors_of_view
-# Part 13a, from LookupExtendsResolve, LookupByRoleOnly and
-# Modules.AcceptedGraphAcyclic
+# Part 13a (#1274) TypeProof/WrittenCycles.lean
+# writtenCyclesStayInModule_of_lookup gives it from LookupExtendsResolve
+# and Modules.AcceptedGraphAcyclic
 WrittenCyclesStayInModule L3 open
 # Part 13b, from ExpandedArguments and LookupByRoleOnly
 WrittenUsesFinite L3 open
