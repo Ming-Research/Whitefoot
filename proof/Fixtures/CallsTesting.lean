@@ -467,15 +467,18 @@ def pointAndOperand (schedule : List StrandId) : Option (Pt × Bool × Option He
 
 #guard pointAndOperand atPoint == some ((1, 3), false, some (errorValue 7))
 #guard pointAndOperand (atPoint ++ [[]]) == some ((1, 3), true, some (errorValue 7))
+#guard pointAndOperand (atPoint ++ [[0], []]) == some ((1, 3), true, some (errorValue 9))
 
 def forwarded := atPoint ++ rootSteps 2
 
-def afterHandle : Option Bool := do
+def lastHandleCleanup : Option Bool := do
   let m ← follow "%ret" (forwarded ++ [[]])
   let st ← m.strand? []
-  match st.pending with
-  | [.endOfLife o none] => pure (o == ([], 0))
-  | _ => pure false
+  let [.endOfLife o none] := st.pending | none
+  let n ← stepAt (script "%ret") {} m (.strand [])
+  let next ← n.strand? []
+  let [.release p _] := next.pending | none
+  pure (o == ([], 0) && p == ⟨ObjKind.shared.root o, []⟩)
 
 -- Handle release, end of life, state release, return at the sink.
 def delivered (target : String) (schedule : List StrandId) : Option Held := do
@@ -484,11 +487,12 @@ def delivered (target : String) (schedule : List StrandId) : Option Held := do
 
 #guard delivered "%ret" forwarded == some (errorValue 7)
 
--- Predictions if the point fixed the operand, only releases ran before
--- the sink, and the result were protected by the exit's release list alone.
-#guard delivered "operand" (atPoint ++ [[0], [], []]) == some (errorValue 7)
-#guard afterHandle == some false
-#guard delivered "%ret" (forwarded ++ [[0]]) == some (errorValue 7)
+-- The operand comes from the store when the row executes. An end of
+-- life queues a further release. A write after forwarding changes what
+-- the sink returns even though no release names the result binding.
+#guard delivered "operand" (atPoint ++ [[0], [], []]) == some (errorValue 9)
+#guard lastHandleCleanup == some true
+#guard delivered "%ret" (forwarded ++ [[0]]) == some (errorValue 9)
 
 end Forwarding
 
