@@ -1,4 +1,6 @@
 import Fixtures.Chapter6
+import Whitefoot.Front
+import Whitefoot.Rows
 import Whitefoot.TypeProof.Domains
 
 /-! # Source records and the reports behind a module verdict -/
@@ -531,5 +533,19 @@ def genericShape (g : Generic) : Bool :=
 #guard !genericShape { name := "f", kind := "fn", fnSig := some {} }
 #guard !genericShape { name := "T", group := some (here "G") }
 #guard !genericShape { name := "T", kind := "other" }
+
+/-- GRAM-2 takes a full targ at a group introduction. Compare the complete
+spelling of the outer argument with the single binder field of the view.
+Keep a failed derivation distinct from a failed format check. -/
+private def groupArgumentSpelling (src : String) : Option (String × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf src) | none
+  let arg ← tree.own.find? (·.prod == "targ")
+  let s := String.join (arg.tokens.map (·.text))
+  return (s, genericShape { name := "G", kind := "interface", group := some (here "G"), binders := [s] })
+
+#guard groupArgumentSpelling "struct D<interface G<T>> {}\n" == some ("T", true)
+#guard groupArgumentSpelling "struct D<interface G<u8>> {}\n" == some ("u8", true)
+#guard groupArgumentSpelling "struct D<interface G<T<u8>>> {}\n" == some ("T<u8>", false)
+#guard groupArgumentSpelling "struct D<interface G<pkg::T>> {}\n" == some ("pkg::T", false)
 
 end Kernel.Modules.Fixtures.VerdictInputs
