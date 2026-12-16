@@ -211,7 +211,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
             | some (acts, _) => edge 0 next acts none none []
             | none => []
       | [] => []
-    | "expr_stmt", 1 => edge 0 next [] none none []
+    | "expr_stmt", 1 => (edge 0 next [] none none []).map fun e => { e with acts := e.acts.drop 1 }
     | "return_stmt", 0 =>
       if (atomicAround f.body pt.pos).isSome || startsWhole f.body then []
       else
