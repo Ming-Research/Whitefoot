@@ -585,6 +585,24 @@ def h1 : HeaderInfo :=
 #guard h1.formedIn entering []
 #guard covers (header cx never entering h1) a v
 
+-- Two enabled shapes on different roots. Only t receives the write.
+def live : ArrivalAt cx := { a with history := [rootOf "r"] }
+def supplied := h.withSummaries live v
+def replace : Act cx := .through (h.summaryName "r") [] (.value "S") "written"
+#guard h.formedIn entering [] && replace.formedIn hdr
+#guard summaryHolds entering h supplied live && covers hdr live supplied
+#guard
+  let (st, m) := hdr.valuesFor ["r"]
+  let w := supplied.supply (m.batch cx (pointFrame cx hdr supplied live))
+  (m.deref "r").any fun x =>
+    sameHeld (contentIn (evalAll cx w st) x) (some (.owned (pairV 2 0 0)))
+#guard
+  let st := hdr.perform replace
+  let memo := evalAll cx supplied st
+  let read := fun root => (st.rootVer root).bind (contentIn memo)
+  sameHeld (read "s") (some (.owned (pairV 1 0 0))) &&
+    sameHeld (read "t") (some (.owned (pairV 1 0 0)))
+
 end Summary
 
 /-! ## HeaderCoversEveryIteration: a next-header input that is no step from the header
@@ -5174,6 +5192,25 @@ def falseEquation (whole : Bool) : Bool :=
 #guard !falseEquation false
 #guard !falseEquation true
 
+-- A canonical key can already be occupied when valuesFor requests it.
+def reserved : State layout :=
+  let st := ({} : State layout).addNode "V" (.ver .base) (T.arr u64)
+  let st := st.addValue (versionReadName "V" []) (.read "V" []) T.wordStorage
+  { st with roots := [("xs", "V")], names := [("xs", "xs")] }
+#guard !reserved.WellFormed || correct reserved
+#guard !reserved.WellFormed ||
+  let (st, m) := reserved.valuesFor ["xs"]
+  ((m.name "xs").bind st.tyOf).any (layout.sameTy (T.arr u64))
+
+def nested (ty : T) : State layout :=
+  let st := ({} : State layout).addNode "rows" (.ver .base) (T.arr (T.arr u64))
+  (st.addValue "i" (.lit (u 0)) u64).addValue "prior" (.read "rows" [.index "i"]) ty
+def readsAsArray (st : State layout) :=
+  let out := st.readVer "next" "rows" [.index "i"]
+  (out.tyOf (out.canon "next")).any (layout.sameTy (T.arr u64))
+#guard (nested (T.arr u64)).WellFormed && readsAsArray (nested (T.arr u64))
+#guard !(nested T.wordStorage).WellFormed || readsAsArray (nested T.wordStorage)
+
 end ReusedExtent
 
 /-! ## REF-2. A parent capture has to remain valid when sliced -/
@@ -5232,6 +5269,18 @@ def rebound := ended.push (bind (pl "xs") [slot 1])
 #guard accepts #[firstBind] && !accepts ended
 #guard !accepts rebound
 #guard !accepts (ended.push (bind (pl "other") [slot 0]))
+#guard !accepts #[] && accepts (ended.push firstBind)
+#guard !accepts #[⟨[], .refBind (rootOf "r") [slot 0] none, [], false⟩]
+
+def ordered (es : List Place) :=
+  let st := ({} : State traced).applyAll
+    [.lit "data" (storage 7) T.wordStorage, .declare "xs" "xs" "data" "xs0",
+     .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
+     .formRange "r" "size" "xs" [] refTy whole (lit 2)]
+  rangeAt traced (st.alias "parent" "r") (subVal 1) (visit #[bind (pl "xs") es])
+    "s" "length" "xs" [] refTy (slice "i1" "i2" (some "parent")) (lit 1)
+#guard ordered [slot 0, slot 1]
+#guard !ordered [slot 1, slot 0]
 
 end TemporaryCapture
 
