@@ -946,15 +946,22 @@ def suppliedRun : DeclView := bindingView "D" "J" [tyN "C"] [] (cat 140 145)
   type8Reports p c == [(cat 130 135, runArgPayload)] && (type8Reports p suppliedRun).isEmpty
 
 /-- The FN-3 condition-8 reports of a module. -/
-def cond8 (p : Program) : List Rejection :=
-  ((Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
-    r.rule == "FN-3" && r.payload.head? == some "condition 8").map (·.2)
+def cond8 (p : Program) : List Kernel.Staged :=
+  (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
+    r.rule == "FN-3" && r.payload.head? == some "condition 8"
 
--- `interface I<T, fn g, U>`: only the function parameter is refused, once,
--- with the interface and the parameter in the payload.
-#guard cond8 (withMain [.decl (ifaceView "I" [] (cat 10 11)
-    [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSig }, { name := "U" }])]) ==
-  [Kernel.condRej "FN-3" 8 (cat 10 11) ["I", "g"]]
+-- A mixed header reports each forbidden parameter at its own span.
+#guard cond8 (withMain [.decl (ifaceView "J" [] (cat 10 24)),
+    .decl (ifaceView "I" [] (cat 30 110)
+      [{ name := "T" }, { name := "g", kind := "fn", fnSig := some unitSig },
+       { name := "n", kind := "const", ty := tyP "u64" },
+       { name := "J", kind := "interface", group := some (here "J") }])]) ==
+  [(Stage.semantic, Kernel.condRej "FN-3" 8 (cat 45 67) ["I", "g"]),
+   (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 84 95) ["I", "J"])]
+
+-- A header containing only type and const parameters is admitted.
+#guard runProbe (withMain [.decl (ifaceView "I" [] (cat 30 68)
+    [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }])]) == .accept
 
 -- Condition 8 is the interface's: a nominal's function parameter and a
 -- function's group introduction are admitted where they are written.
