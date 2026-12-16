@@ -165,13 +165,13 @@ fn a_pending_multiplicity_fails_step_formation() {
             "fn worker() -> out: u64 pure waits {{
   return 3_u64;
 }}
+
 fn start(a: u64) -> r: u64 pure waits {{
   let pending = spawn worker();
   invariant ready: a >= 0_u64 {{
     use pending times (a >= 0_u64);
   }}
-  {between}
-  let seen = pending;
+  {between}let seen = pending;
   return seen;
 }}
 {MAIN}"
@@ -187,7 +187,7 @@ fn start(a: u64) -> r: u64 pure waits {{
         certificate::form(&steps)
     };
     assert_eq!(formation(""), None, "the multiplier is delivered");
-    let outcome = formation("let other = a;").expect("the multiplier is pending");
+    let outcome = formation("let other = a;\n  ").expect("the multiplier is pending");
     let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
         panic!("expected a step formation rejection, got {outcome:?}");
     };
