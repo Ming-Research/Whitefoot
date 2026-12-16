@@ -88,6 +88,11 @@ L3's module verdict proof supplies the original records' placement reports to th
 - rejected: an agent proposed proving the transfer of placement reports in the scope work. The architect rejected it for the owner because that would repeat the module selection proof.
 - rejected: an agent proposed leaving the const formal correction to the argument work. The architect rejected it for the owner because the scope work already had a failing read in an uncalled function and would have to wait for the correction.
 
+### decision l3-scope-reads-selected-source-records
+The L3 value and const scope guarantees require the records they read in the selected unit, the written generic kinds on introduced interfaces and no generic headers on read constants or supplying bindings. The completion proof uses these facts at selected definitions.
+- rejected: checking malformed Lean headers again during typing would duplicate the syntax projection and add diagnostics for forms outside GRAM-2.
+- rejected: changing which standard library modules a bundle selects would change the module model and all its callers to repair a missing path in a hand-built record.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.

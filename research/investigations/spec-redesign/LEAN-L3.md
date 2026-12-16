@@ -878,8 +878,11 @@ The scope premise became visible at the application in `root_domain` on
 types supplied by operations or by prelude signatures. The out-of-scope
 parameter and incomplete `Option` in #1270 refute the unrestricted type
 claim. Neither example establishes a nonterminating walk. The extra
-input reaches `RootWalksDecide` and the sufficient-fuel implications
-through `heap_bound` and `all_end`. The proof of coverage at a completed
+input reaches `RootWalksDecide` and the sufficient-fuel implications in
+`AcceptedClosureEnds` and `ActualEntryChecks` through `heap_bound` and
+`all_end`. At a reachable definition, `reached_scope` gives the selection
+needed to apply `DefinitionRecords`. This branch reuses the same
+`CallTargetsSelected` as instance finiteness. The proof of coverage at a completed
 fuel and the proof that acceptance requires completed walks use neither
 of those bounds.
 
@@ -1107,7 +1110,8 @@ table; not checked statement by statement). Proved after 16, beside
 - entry independence;
 - what the module verdicts give (`Formed`, `PassesFN6`, `Regular` and
   the entry facts);
-- `ScopeTypes`;
+- `ScopeTypes` for each selected declaration under `RowsInDomain`,
+  `CallTargetsSelected` and the records it reads (`Scope.Records`);
 - `ViewOf` with its encoder;
 - `SuccessfulRoots` given `ViewOf`.
 
@@ -1226,6 +1230,66 @@ reference to `unit`. That recovery satisfies the type condition alone.
 Conversely, the bare `Option` result elaborates but fails the arity check.
 `Fixtures/TypeInterface.lean` separates these failures and gives
 `fixture_rows` for the supplied signatures and operations.
+
+**Which records supply the types.** At `dd6f2f3a8`
+([proof 49706146698](https://github.com/Ming-Research/Whitefoot/actions/runs/49706146698)),
+`Fixtures/ScopeRecords.lean` checked the complete antecedent before
+the record correction. The same statements were present after the merge
+of `9c7816a1a`. The executable guards checked a successful bound unit
+of the typed program, empty tagged chapter 5 and 6 judgments over all
+its modules, and selection of the original bundle module. The fixture
+constructed a selector satisfying `SelectsByContent`, proved that those
+checks imply `ModulesPass`, used `fixture_rows` and proved the exact
+file and declaration membership by index in `moduleDecls`. At that
+revision `ModulesPass` contained no syntax assumption.
+
+- An interface parameter tagged `"type"` was read as a type by name
+  lookup but paired with the const binder `n` by the FN-3 kind check.
+  The call resolved to `I.get` and its result was parameter zero, with
+  zero type binders in the consumer. The ordinary empty tag with `U`
+  gives the same member and parameter with one binder. The empty tag
+  with `n` fails. The permanent control in `Fixtures/TypeInterface.lean`
+  also checks the record premises on the ordinary introduction.
+- A constant with a type parameter `T`, declared type `T` and empty
+  initializer supplied parameter zero to an unparameterized reader.
+  Removing the parameter left an unresolved name. The probes used
+  `valueType_iff` and the zero bound to contradict the value conclusion.
+- A binding `A` with a const parameter `n` supplied that parameter to
+  `B`, which had no const parameters. The probe proved `WrittenConst`
+  directly from the application of `I<A>`, the binding step and the
+  receiving `u64` parameter. Elaboration in `A` gave index zero,
+  contradicting the bound in `B`. Removing the parameter in `A` failed
+  the module check.
+- The direct `snapshot` call from the earlier probe still passed.
+  The typed bundle gained `snapshot`. Its result `Token` occurs in
+  `valueTypes` but has no declaration in the original inventory,
+  contradicting `Applied`.
+
+The record condition covers the resolved files and declarations used
+by the current declaration. It requires GRAM-2 generic kinds on an
+introduced interface and empty generic headers on a read constant and
+on a binding supplying another scope. For constants the proof recovers
+the file and declaration directly from the inventory search. Member
+identity follows from `LookupExtendsResolve` and the common type-name
+lookup, including aliases. A source call with a written expansion in a
+`ScopeOf` declaration obtains its module from `CallTargetsSelected`.
+Other source calls need the actual module selected. No premise states
+a type, placement or walk result.
+
+On the separate #1269 branch at `30f7c61b1`, `SourceFormat.shape`
+requires one of the four generic forms and prohibits generic headers
+on constants and bindings. It also checks the initializer. Its path
+requirement covers the written call missing from the raw bundle's uses.
+The probes above concern the earlier inputs. When that syntax evidence
+is available the corresponding header facts can be projected from it.
+
+`scopeTypeSources_of` composes the proof in `TypeProof/ScopeTypes.lean`
+with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
+`LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
+`InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.
+The statement stays open for the final composition. The type invariant
+includes owned types, single referents and run elements, and holds
+through the body fold and the final reevaluation of expressions.
 
 ### Instance finiteness (#1061)
 

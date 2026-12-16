@@ -2104,7 +2104,7 @@ private theorem constantRead {i stmt p m n d dst}
     exact List.mem_cons_self
 
 private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
-    (constants : ∀ s dst, (s, dst) ∈ constantSources sc →
+    (constants : ∀ s dst, (s, dst) ∈ constantSources sc → ∀ m n, constantScope sc m n = some dst →
       Readings dst inv ∧ dst.d.header.generics = [])
     (calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → CallSource sc inv (some i) c) : Inputs sc inv := by
   have roots (i : Nat) (stmt : StmtW) (mem : (i, stmt) ∈ indexed sc.d.stmts)
@@ -2112,7 +2112,7 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
     refine ⟨constParameter reads groups, ?_⟩
     intro m n d get t ty
     obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
-    obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target)
+    obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
     exact closed none other.constant
   refine ⟨reads.header, ?_, ?_⟩
   · intro i stmt mem e he
@@ -2132,29 +2132,19 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
 
 /-! ## Reading the original module reports -/
 
-/-- The file matters here. The same module can contain both the published
-signature and its definition, with different aliases. -/
-def RecordAt (sc dst : NameScope) : Prop :=
-  ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
-    dst = NameScope.of sc.pr sc.l3 sc.p m f d
-
-/-- Record identities used by this declaration. For calls covered by
-FN-6, the written application suffices to select the destination module.
-Only bindings and named constants have no generic list by GRAM-2. -/
-structure Records (sc : NameScope) : Prop where
-  groups : ∀ g ∈ sc.d.header.generics, g.kind = "interface" →
-    ∀ r dst, groupScope sc g = some (r, dst) → RecordAt sc dst ∧
-      ∀ h ∈ dst.d.header.generics,
-        h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface"
-  constants : ∀ s dst, (s, dst) ∈ constantSources sc →
-    RecordAt sc dst ∧ dst.d.header.generics = []
-  bindings : ∀ a ∈ sc.d.constSlots sc, a.source.d.bindsTo.isSome = true →
-    RecordAt sc a.source ∧ a.source.d.header.generics = []
-  calls : ∀ i c, (i, c) ∈ sc.d.writtenCalls → ∀ m f d,
-    ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) (some i) c).run {}).1 =
-      some (.source m f d) →
-    (f, d) ∈ moduleDecls sc.p m ∧
-      (m ∈ sc.p.unitModules ∨ ∃ r xs, ScopeOf sc.pr sc.l3 sc.p r sc ∧ Expands sc (some i) c.site c.targs xs)
+private theorem constantRecord {dst : NameScope} {m n}
+    (target : constantScope sc m n = some dst) (selected : dst.m ∈ sc.p.unitModules) :
+    RecordAt sc dst := by
+  unfold constantScope inventoryScope at target
+  cases he : (Modules.inventory sc.p m).find? (fun (_, d) => d.name == n && d.kind == .constDecl) with
+  | none => simp [he] at target
+  | some fd =>
+    obtain ⟨f, d⟩ := fd
+    have mem : (f, d) ∈ moduleDecls sc.p m :=
+      (List.mem_filter.mp (List.mem_of_find?_eq_some he)).1
+    have eq : NameScope.of sc.pr sc.l3 sc.p m f d = dst := by simpa [he] using target
+    subst dst
+    exact ⟨m, selected, f, d, mem, rfl⟩
 
 private theorem callRecord (targets : CallTargetsSelected sc.pr sc.l3 sc.p)
     (records : Records sc) {i m f d} (hc : (i, c) ∈ sc.d.writtenCalls)
@@ -2205,9 +2195,9 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     exact ⟨hg, kind, other, nt, nc⟩
   have localInputs : Inputs sc inv := by
     refine inputs reads groups ?_ ?_
-    · intro s dst mem
-      obtain ⟨src, empty⟩ := records.constants s dst mem
-      exact ⟨(known dst src).1, empty⟩
+    · intro s dst mem n name target
+      obtain ⟨selected, empty⟩ := records.constants s dst mem
+      exact ⟨(known dst (constantRecord target selected)).1, empty⟩
     · intro i c hc
       refine fromCall reads groups hc ?_ (fun _ _ _ get _ _ _ _ group _ src => memberScope res get group src)
       intro n file decl get
@@ -2218,10 +2208,10 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   refine ⟨typed, placements decides decls typed reads.field clear,
     writtenConst (inv := inv) lr unique coverage ?_⟩
   intro a mem src
-  rcases src with eq | binding
+  by_cases eq : a.source = sc
   · rw [eq]
     exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
-  · obtain ⟨selected, empty⟩ := records.bindings a mem binding
+  · obtain ⟨selected, empty⟩ := records.bindings a mem eq (src.resolve_left eq)
     obtain ⟨_, checked, names⟩ := known _ selected
     refine ⟨checked, names, ?_⟩
     unfold ncOf
@@ -2230,3 +2220,18 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
 
 end Scope
 end Kernel.L3
+
+namespace Kernel
+
+/-- Piece 11.5. Concurrent pieces supply their statements. No type or
+placement conclusion is required of the source records. -/
+theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
+    (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
+    (consts : ConstArgumentSources) (inventory : InventorySources)
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) : ScopeTypeSources := by
+  intro pr l3 sel p u passed rows targets
+  exact fun _ hm _ _ hd records =>
+    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
+      passed rows targets hm hd records
+
+end Kernel

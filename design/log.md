@@ -5,6 +5,18 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-15 L3 scopes read selected records with written generic headers
+
+Nodes: language/soundness-proof
+
+Summary: The new decision l3-scope-reads-selected-source-records records the source inputs of the scope and completion proofs in #1270 (questions record-headers and read-unit). An unknown interface parameter form and generic headers on a constant and a binding let parameters escape. A call added a module only after typing, leaving its result type out of the original inventory. The decision records the alternatives of checking invalid records during typing and changing bundle selection.
+
+## 2026-12-15 L3 reads placement reports on the original unit and checks interface types before proving completion
+
+Nodes: language/soundness-proof
+
+Summary: In #1270 the architect chose to transfer placement reports once in the module verdict proof and to repair the missing application check on const formals in the scope work (questions module-reports and const-formal, decision l3-scope-uses-original-module-reports). An operation returned a free parameter and a prelude signature supplied an incomplete type. The architect chose to require valid interface types for the sufficient-fuel proof (question walk-domain, decision entry-walk-completion-uses-typed-interfaces). The decisions record the alternatives of duplicating the transfer, waiting for the argument work and proving completion separately for malformed types.
+
 ## 2026-12-15 The first case's walk is checked by the kernel in subtrees
 
 Nodes: language/soundness-proof

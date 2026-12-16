@@ -1,5 +1,5 @@
 import Whitefoot
-import Fixtures.Chapter6
+import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
@@ -111,6 +111,87 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       exact Nat.zero_lt_succ 0
 
 end FixtureRows
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
+    PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
+    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
+
+namespace MemberScope
+
+open Chapter6Testing
+
+-- FN-3. A type binder in an interface application supplies the parameter
+-- of its member result. Replacing it with a const binder is a kind error.
+private def iface := ifaceView "I"
+  [{ name := "get", site := cat 12 19,
+     sig := { results := [{ name := "r", ty := tyN "T" }], row := [.lit "pure"] } }]
+  (cat 5 9) [{ name := "T" }]
+
+private def getMember := callW (here "I") (cat 110 115) (member := some "get")
+
+private def groupParam (binder : String) : Generic :=
+  { name := "I", kind := "interface", group := some (here "I"), binders := [binder] }
+
+private def consumer (binder : String) : DeclView :=
+  unitDecl "take" [groupParam binder] 100 [stmt (.letE "x" (.call getMember)) (cat 102 116)]
+
+private def program (binder : String) := withMain [.decl iface, .decl (consumer binder)]
+
+private def clean (p : Program) : Bool :=
+  let t := p.typed fixtureParams l3Fixture
+  match boundUnit t with
+  | .ok u => (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
+      chapter6Judgments fixtureParams l3Fixture) t)).isEmpty
+  | _ => false
+
+private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
+
+#guard
+  let p := program "U"
+  let d := consumer "U"
+  let sc := scope d
+  let cx := (typeDecl sc (Inventory.ofProgram fixtureParams l3Fixture p)).2
+  clean p && decide (bundleModule ∈ p.unitModules) && (boundsOf sc d).length == 1 &&
+    match (Kernel.resolveCallee cx (some 0) getMember |>.run {}).1 with
+    | some (.member (.decl m "I") _ "get") =>
+      m == bundleModule && (cx.locals.lookup ("x", some 0, .block [])).bind (·.mt.ownedTy?) == some (.param 0)
+    | _ => false
+
+#guard !clean (program "n")
+
+example : (constructedFile, consumer "U") ∈ moduleDecls (program "U") bundleModule :=
+  List.mem_iff_getElem?.mpr ⟨1, rfl⟩
+
+-- The executable guard above checks selection. The remaining record
+-- premises hold for the introduction and the member it resolves.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+example (selected : bundleModule ∈ (program "U").unitModules) :
+    L3.Scope.Records (scope (consumer "U")) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro g hg _ r dst get
+    change g ∈ [groupParam "U"] at hg
+    obtain rfl := List.mem_singleton.mp hg
+    change some (DeclRef.decl bundleModule "I", scope iface) = some (r, dst) at get
+    cases get
+    refine ⟨⟨bundleModule, selected, constructedFile, iface, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, rfl⟩, ?_⟩
+    intro h hh
+    change h ∈ [({ name := "T" } : Generic)] at hh
+    obtain rfl := List.mem_singleton.mp hh
+    exact .inl rfl
+  · intro s dst mem
+    change (s, dst) ∈ [] at mem
+    cases mem
+  · intro a mem
+    change a ∈ [] at mem
+    cases mem
+  · intro i c mem m f d get
+    change (i, c) ∈ [(0, getMember)] at mem
+    cases List.mem_singleton.mp mem
+    change some (CalleeIs.member (.decl bundleModule "I") iface "get") = some (.source m f d) at get
+    cases get
+
+end MemberScope
 
 theorem fixture_rows : RowsInDomain fixtureParams l3Fixture := by
   intro inv program
