@@ -69,6 +69,25 @@ The [joint proof trial on `215c6b73`](https://github.com/Ming-Research/Whitefoot
 checked this work with #1379 at `4436fc115`. The trial used one argument
 renderer and one callee-span helper for both sets of diagnostics.
 
+## Review regressions
+
+The [review baseline on `69ef40dfd`](https://github.com/Ming-Research/Whitefoot/actions/runs/49794275499/job/153409549099)
+accepted the two mismatching receiver signatures, dropped the selected
+actuals from instance requests, and reported condition 9 on uses of an
+invalid binding table. The record view could not express a callable's
+qualified interface application in that baseline.
+
+The [proof check on `65ce580be`](https://github.com/Ming-Research/Whitefoot/actions/runs/49806995341/job/153453633230)
+accepted `fn Work<T>::run` and `fn Work<U>::run` in the same scope and kept
+their distinct formal positions in typed calls and instance requests.
+`fn Work<T>::run::<u8>` gave FN-3 condition 9 at the raw argument, with
+`Work<T>::run` and `u8` as payload fields. Matching instantiated member
+signatures passed and mismatches gave FN-4 condition 1 at the raw
+argument. Requests from both binding forwarding paths carried
+`helper::<u8>`. The malformed binding retained its condition 4
+diagnostic when a use named either its undeclared entry or a declared
+member alongside that entry.
+
 ## Draft front-end verdicts
 
 The draft adapter compared rule and half-open byte span for rejections.
