@@ -54,6 +54,10 @@ on:
         required: false
         default: 'github'
 
+permissions:
+  actions: read
+  contents: read
+
 # A run the engine asked for has a group of its own, named by its `call`, and
 # is never cancelled: the engine waits for it.
 concurrency:
@@ -115,6 +119,8 @@ jobs:
     if: ${{ !cancelled() && (!inputs.call || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    outputs:
+      stage-jobs: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +149,28 @@ jobs:
       - name: Hold every stage to its time budget
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      # Only in a run the engine asked for: the seconds and the budget of each
+      # stage of this job, as the two files of CSV the engine reads beside the
+      # results (.github/junit.py stages). Their unit is this job's name, so no
+      # two jobs give one stage the same key. The job `Test results` puts them
+      # in the artifact `test-results`.
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && inputs.call }}
+        env:
+          UNIT: map sanitizers (${{ matrix.os }})
+        run: |
+          python3 -B .github/junit.py stages --command map-sanitizers --job "$UNIT" --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          echo "artifact=stages-map-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
+        with:
+          name: ${{ steps.stages.outputs.artifact }}
+          path: ${{ runner.temp }}/stages
+          if-no-files-found: error
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
@@ -185,10 +213,69 @@ jobs:
               with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
                   json.dump(receipt, handle)
           PY
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.sanitizers.result != 'skipped' }}
+        with:
+          pattern: stages-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/junit
+      # Check the pairs for successful jobs, even when another job failed.
+      - name: Check the stage files
+        env:
+          STAGE_COMMAND: map-sanitizers
+          MATRIX_RESULT: ${{ needs.sanitizers.result }}
+          MATRIX_SIZE: ${{ needs.sanitizers.outputs.stage-jobs }}
+          MATRIX_JOB_PREFIXES: "map sanitizers ("
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B - <<'PY_CHECK_STAGES'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          command = os.environ["STAGE_COMMAND"]
+          suffix = os.environ.get("STAGE_JOB_SUFFIX", "")
+          expected = {name + suffix for name in json.loads(os.environ.get("GATE_JOBS") or "[]")}
+          matrix = os.environ.get("MATRIX_RESULT")
+          if matrix == "skipped":
+              expected = set()
+          elif matrix:
+              prefixes = tuple(os.environ.get("MATRIX_JOB_PREFIXES", "").split("|"))
+              size = len(expected) or int(os.environ.get("MATRIX_SIZE") or "0")
+              if not size:
+                  raise SystemExit("stage timing collection failed: missing matrix size")
+              if matrix == "success" and not expected:
+                  expected = {path.name for path in directory.glob("*")
+                              if path.is_dir() and path.name.startswith(prefixes)}
+                  if len(expected) != size:
+                      raise SystemExit(f"stage timing collection failed: expected {size} job directories, found {len(expected)}")
+              elif matrix != "success":
+                  # A matrix's needs result cannot identify its successful jobs.
+                  endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}/jobs'
+                  try:
+                      pages = json.loads(subprocess.check_output(
+                          ["gh", "api", "--paginate", "--slurp", endpoint + "?filter=latest&per_page=100"],
+                          text=True, timeout=45))
+                  except (subprocess.SubprocessError, ValueError) as error:
+                      raise SystemExit(f"stage timing collection failed: could not list job conclusions: {error}")
+                  jobs = {job["name"]: job["conclusion"] for page in pages for job in page["jobs"]
+                          if (job["name"] in expected if expected else job["name"].startswith(prefixes))}
+                  if len(jobs) != size or any(not result for result in jobs.values()):
+                      raise SystemExit("stage timing collection failed: matrix job conclusions are incomplete")
+                  expected = {name for name, result in jobs.items() if result == "success"}
+          missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
+                     if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          if missing:
+              raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
+          PY_CHECK_STAGES
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: ${{ needs.scope.outputs.lot != '' }}
         continue-on-error: true

@@ -35,19 +35,18 @@
 # retain the former Linux values until per-CPU runs are recorded in
 # research/investigations/test-economy/time-budgets.md.
 #
-# macos values remain reported references: overruns are report-only, and so are
-# the stages named in WHITEFOOT_BUDGET_REPORT_ONLY (see AGENTS.md "Checks").
-# Linux and Windows overruns fail the final CI verdict only on main: in a push
-# to it (GITHUB_EVENT_NAME push and GITHUB_REF refs/heads/main) and in the
-# nightly run (GITHUB_WORKFLOW nightly, which the workflows nightly.yml calls
-# read as the caller's name, and GITHUB_REF refs/heads/main). In the check
-# before a merge they are listed in the summary and the verdict passes. A
-# missing row or an unreadable table fails on every host and event.
-# map-sanitizers.yml has no push trigger and nightly.yml does not call it, so
-# its overruns are never judged, and proof.yml judges them only in a push to
-# main that touches the paths it runs on. run-check.pl preserves the
-# command's status and records these results when WHITEFOOT_TIME_BUDGET_RECORD
-# is set. Without a record it prints the comparison only.
+# macos values remain reported references: the engine reports their overruns
+# as it does any other (see AGENTS.md "Checks").
+# No overrun fails a job, on any host or event. CI lists overruns in the budget
+# step log, and Gate adds them to its summary. The engine compares each stage's
+# seconds with its budget in the check before a merge and names the work.
+# Each stage job in that check uploads its seconds and its budgets for the
+# job's host and CPU model, as the files `.github/junit.py stages` writes.
+# A missing row, unreadable table or timing collection failure fails the job.
+# run-check.pl preserves the command's status and records these results, and the
+# seconds of every stage in a file beside the record, when
+# WHITEFOOT_TIME_BUDGET_RECORD is set. Without a record it prints the
+# comparison only.
 # "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
