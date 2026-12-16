@@ -5411,3 +5411,44 @@ step realizes its node.
   machines. With the kernel's check of the walk at most 60 s, the kernel walk
   is taken. Over 60 s, the test reads the analysis through a table computed
   once, and the probe runs again; still over, the work stops to ask the owner.
+
+### The kernel's cost: what the probes gave
+
+Each number is from one `proof` check of a probe commit, the probe removed
+after it ran.
+
+- **Native.** The walk passes 4765 machines and its longest execution takes
+  33 steps; the native walk with the full test is true, and false with 33
+  steps (commit `0bc961e31`, run 49677928407; `b11f191b9`, run 49677925745).
+- **Decidable premises.** The kernel checks the program's decidable premises
+  in 501 ms and the absence of a valid reference variable a loop rebinds in
+  333 ms (commit `1ea624b48`, run 49677027805).
+- **The whole walk.** The kernel's check of the walk with the full test
+  stopped at the build's memory limit of about 13.9 GB (commit `0185aa2b0`,
+  run 49675711468). With no test at any machine it took 46.6 s (commit
+  `b11f191b9`); with `checked`, the record of the trace and no race at each
+  end, the memory limit again (commit `0bc961e31`).
+- **The analysis read from a table.** The lowering's rows and the test then
+  read the states on entry to the nodes from a literal list
+  (`Lowered.ins`, `nodeAtIns`), which the kernel checks against the analysis
+  once; the walk with the full test (`envFree` in place of `checked`) still
+  stopped at the memory limit (commit `d9e654308`, run 49679955731).
+- **Subtrees.** At depth 16 the walk splits into 102 subtrees of at most 154
+  machines, 4574 machines together (commit `7cfd46cce`, run 49681704464).
+  The kernel checks the largest in 739 ms with no test, 3213 ms with
+  `envFree`, the record of the trace and no race at each end, and 3764 ms with
+  the realization added, within the memory limit. The realization is about a
+  seventh of the test's cost; the environment and race tests are most of it.
+- **Decision by the criterion.** The kernel's check of the whole walk is over
+  the criterion with the table as well, so the work asks the owner how to
+  carry the cost. At the subtree's rate, about 24 ms a machine, the whole walk
+  would take the kernel about 115 s split into subtrees (an estimate, not
+  measured).
+
+**What the realization compares.** A lowering whose root writes 3 to the
+shared state where the transcription writes 1 walks true with the full test
+(same run): `stepRealizes` judges the places, the accesses, the fit of what a
+step leaves and the control, not which value of a type a literal gives, so a
+control of the test must break one of those. A lowering whose further handle
+is written to another binding walks true without the realization and false
+with it, in five machines.

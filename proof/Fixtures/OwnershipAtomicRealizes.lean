@@ -34,8 +34,8 @@ derived walk of a type, and every release a scope exit makes applies the
 derived walk of the type its node's release names.
 
 Two controls show the walk's test at each machine is what refuses a lowering
-whose step does not realize its node: a lowering whose root writes 3 where
-the transcription writes 1 walks true without the realization and false with
+whose step does not realize its node: a lowering whose further handle is
+written to another binding walks true without the realization and false with
 it.
 -/
 
@@ -207,6 +207,28 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
             ∃ l t, (nodeReleases (ctxAt cells (firstAtomic.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk cells t v :=
   releaseWalkOrder Lowered Pt T (firstRealized env) m (firstAtomic_premises env m hr)
+
+/-! ## Controls -/
+
+/-- The transcription with the further handle, at node 3 of `main`, written
+to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses
+(`controlMatches`). -/
+def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
+  | .share o _ n => .share o (Place.binding ([], 0) cellM) n
+  | c => c
+
+-- Without the realization, the walk of the patched lowering is true: its
+-- executions read no environment, record their traces and end with no race.
+#guard walk handleElsewhere ({} : Env).unordered (fun m => envFree handleElsewhere m && m.record)
+  (fun _ _ => ()) raceFreeEnd 34 () (Machine.start handleElsewhere)
+
+-- With it, the walk is false: the test refuses the step of the further handle.
+#guard !walk handleElsewhere ({} : Env).unordered (realizedTest handleElsewhere) (fun _ _ => ()) raceFreeEnd 34 ()
+  (Machine.start handleElsewhere)
+
+-- The bound is exact: with one step fewer, the walk of `firstAtomic` is false.
+#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
+  (Machine.start firstAtomic)
 
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
