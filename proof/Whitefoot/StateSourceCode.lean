@@ -15,8 +15,9 @@ computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
 Each edge also says how an arrival over it sets its activation's valuation
-(`Arrive`): the join input it is, the header it passes, the call's result,
-and each value of its own it makes with the root whose place then holds it.
+(`Arrive`). It gives the join input, the call's result and each value of
+its own with the root whose place then holds it, marking where a header's
+values begin.
 -/
 
 namespace Kernel
@@ -51,21 +52,60 @@ def passChain {σ : StateSetting} (inv : SPos → Option LocalInvariant) (base :
       passChain inv base label (v, []) rest (j + 1) (pts ++ [(v, .invariant start.1 start.2 i s!"invariant {ipos}")])
     | none => passChain inv base label start rest (j + 1) pts
 
-/-- How an arrival over an edge sets its activation's valuation: the edge's
-source, which way a branch went, the join input it is, the header it passes,
-the call's result, which the callee's return gives, and each other value of
-its own it makes, a version with no cases among them, with the root whose
-place holds it once the edge is taken: a whole root a call writes through
-a borrow, an object's handle, a starting call's
-result at its join, an atomic statement's state, a header's versions and a
-counted loop's binder. -/
-structure Arrive where
+/-- A state in which a relation is read before it enters a state: the point
+before it with the acts that reach it, and the relations read. The machine
+passes an invariant statement or a loop's header without stopping, so the
+reads are made in the state at the end of the edge that reaches it. -/
+structure ReadSite (σ : StateSetting) where
+  input : SPt × List (Act σ)
+  clauses : List Stated
+
+/-- The local invariants among a chain's points, each read in the state
+before it. -/
+def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (ReadSite σ) :=
+  pts.filterMap fun (_, into) =>
+    match into with
+    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
+    | _ => none
+
+/-- A header supplies a version for each written root and, in a counted
+loop, the binder. Each value is paired with the root that holds it. -/
+def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
+  (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
+    (h.counted.toList.map fun b => (b.value, b.root))
+
+/-- An arrival records its source, the branch taken, the join input and the
+result the callee returns. `owns` pairs each other value the edge makes with
+the root that holds it. These include whole roots written through direct
+borrows, object handles, starting calls' results at their joins, atomic
+statements' states, header versions and counted binders. `reads` covers local
+invariants up to the header and the header's own batch. `afterHeader` covers
+the local invariants that follow it. -/
+structure Arrive (σ : StateSetting) where
   src : SourcePt
   branch : Option Bool
   join : Option (String × Nat) := none
-  header : Option HeaderInfo := none
   result : Option String := none
   owns : List (String × String) := []
+  /-- The number of entries in `owns` preceding the header's values.
+  With no header all entries are set before `reads`. -/
+  headerStart : Option Nat := none
+  reads : List (ReadSite σ) := []
+  afterHeader : List (ReadSite σ) := []
+
+/-- The arrival with the header it passes: the header's relations read in
+the state at the end of the incoming edge, before the header's own values
+change, and the local invariants after the header. A counted loop's
+invariants read its binder there as the incoming edge leaves it. -/
+def Arrive.withHeader {σ : StateSetting} (a : Arrive σ) (last : SPt × List (Act σ)) :
+    Option (HeaderInfo × List (ReadSite σ)) → Arrive σ
+  | none => a
+  | some (h, rest) =>
+    { a with
+      owns := a.owns ++ h.owns
+      headerStart := some a.owns.length
+      reads := a.reads ++ [{ input := last, clauses := h.stated }]
+      afterHeader := rest }
 
 /-- The symbolic code of one source: how each point's state arises, each
 header's next-header inputs, the points in an order in which each comes after
@@ -76,13 +116,15 @@ structure SrcCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt)
   nexts : List (SPt × List (SPt × List (Act σ)))
   order : List SPt
-  arrivals : List ((SourcePt × SourcePt) × List Arrive)
+  arrivals : List ((SourcePt × SourcePt) × List (Arrive σ))
   joins : List (SourcePt × String) := []
   predecessors : List (SourcePt × List SourcePt) := []
+  /-- The local invariants before each function's first point. -/
+  entryReads : List (String × List (ReadSite σ)) := []
 
 /-- How arrivals over the edges from one point to another set the
 valuation. -/
-def SrcCode.arrive {σ : StateSetting} (c : SrcCode σ) (src dst : SourcePt) : List Arrive :=
+def SrcCode.arrive {σ : StateSetting} (c : SrcCode σ) (src dst : SourcePt) : List (Arrive σ) :=
   (c.arrivals.lookup (src, dst)).getD []
 
 /-- The name of the join at a machine point, where its state is a join. -/
@@ -157,15 +199,20 @@ def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
           | _ => none
       | none => none
 
-/-- What a loop's header is given: the places its body's `set`s write, its
-invariants, and for a counted loop its binder, which holds the lower
-endpoint's capture on entering and the update's sum on each next-header
-input, written into the binder's own root [STATE-5]. -/
+/-- What a loop's header is given: the places its body's `set`s write of
+the roots in scope at the loop, its invariants, and for a counted loop its
+binder, which holds the lower endpoint's capture on entering and the update's
+sum on each next-header input, written into the binder's own root [STATE-5].
+A binding the body declares is no root at the header, so a `set` of it in a
+loop nested in the body is no place the header lists. -/
 def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) : Option HeaderInfo :=
   match stmtAt f.body q with
   | some s0 =>
     let s := s0.stmt
-    let base : HeaderInfo := { name := s!"L{q}", writes := setsIn f (q ++ [0]), invariants := sp.headerInvariants f q }
+    let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
+    let base : HeaderInfo :=
+      { name := s!"L{q}", writes := (setsIn f (q ++ [0])).filter (inScope ·.1),
+        invariants := sp.headerInvariants f q }
     if s.prod == "loop_stmt" then some base
     else if s.prod == "for_stmt" then
       match bindsIn s 0 with
@@ -177,20 +224,14 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
     else none
   | none => none
 
-/-- The values of its own a header an arrival passes gives, each with the
-root it is read from in the iteration the arrival begins: each written
-root's header version, and a counted loop's binder. -/
-def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
-  (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
-    (h.counted.toList.map fun b => (b.value, b.root))
-
 /-- The parts of one function's symbolic code. -/
 structure FnCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt) := []
   nexts : List (SPt × List (SPt × List (Act σ))) := []
-  arrivals : List ((SourcePt × SourcePt) × List Arrive) := []
+  arrivals : List ((SourcePt × SourcePt) × List (Arrive σ)) := []
   joins : List (SourcePt × String) := []
   preds : List (SourcePt × List SourcePt) := []
+  entryReads : List (String × List (ReadSite σ)) := []
 
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a
@@ -264,28 +305,22 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let joinOf := fun (e : SymEdge σ) =>
       (joined.filterMap (·.2.2)).findSome? fun (q, j, es) =>
         if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
-    let headers : List (SPos × HeaderInfo) := headerParts.map fun (_, _, qh, _) => qh
-    let arrives : List ((SourcePt × SourcePt) × Arrive) := chains.map fun (e, _, _, hdr) =>
-      let h := hdr.bind fun (q, _) => headers.lookup q
-      ((e.src, e.dst),
-       ({ src := e.src, branch := e.branch, join := joinOf e, header := h,
+    let headers : List (SPos × HeaderInfo × List (ReadSite σ)) :=
+      headerParts.map fun (pts, _, (q, h), _) => (q, h, localReads pts)
+    let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
+      let hr := hdr.bind fun (q, _) => headers.lookup q
+      let a : Arrive σ :=
+        { src := e.src, branch := e.branch, join := joinOf e, reads := localReads vs,
           result := e.call.map fun (c : SymCall σ) => c.info.result,
-          owns := e.owns ++ ((h.map HeaderInfo.owns).getD []) } : Arrive))
+          owns := e.owns }
+      ((e.src, e.dst), a.withHeader last hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1),
       nexts := headerParts.map (·.2.1),
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
-      preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1) }
-
-/-- The points a transfer computes a point's state from. -/
-def depsOf {σ : StateSetting} : Into σ SPt → List SPt
-  | .entry _ => []
-  | .step p _ => [p]
-  | .join _ f ins => f :: ins.map (·.1)
-  | .header e _ _ => [e]
-  | .continuation p _ _ _ => [p]
-  | .invariant p _ _ _ => [p]
+      preds := headerParts.map (·.2.2.2) ++ joined.map (·.2.1),
+      entryReads := [(f.name, localReads entryVs)] }
 
 /-- The points in an order in which each follows the points its state is
 computed from. Each pass places, in the table's order, every point whose
@@ -294,7 +329,7 @@ def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
   let known := table.map (·.1)
   let pass := fun (placed : List SPt) (rest : List (SPt × Into σ SPt)) =>
     rest.foldl (fun (acc : List SPt × List (SPt × Into σ SPt)) (qi : SPt × Into σ SPt) =>
-      if (depsOf qi.2).all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
+      if qi.2.deps.all fun d => acc.1.contains d || !known.contains d then (qi.1 :: acc.1, acc.2)
       else (acc.1, qi :: acc.2)) (placed, [])
   -- `placed` holds the placed points last first.
   let rec go : Nat → List SPt → List (SPt × Into σ SPt) → List SPt
@@ -311,12 +346,35 @@ def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
   let parts := src.fns.map (buildFn prm sp src)
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),
-    joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds) }
+    joins := parts.flatMap (·.joins), predecessors := parts.flatMap (·.preds),
+    entryReads := parts.flatMap (·.entryReads) }
 
 instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
   order c := c.order
   nextInputs c q := (c.nexts.lookup q).getD []
   formed _ _ := none
+
+/-- What fails of the premises `StepStaysCovered` takes of a symbolic code
+(`CodeFormed`) and of the states it computes, with the number of points
+decided: the order lists each point once, after the points its state is
+computed from, including entries and the targets of all listed points' edges
+(`SymCode.orderedOn` over the table's points); the transfer into each point
+is formed in the states before it (`Into.formedIn`: each act in the state
+the acts before it leave, each join's inputs, each header with its
+next-header inputs, each call); and each point's state is well formed.
+`lookup` gives each point's state, as `statesOf` computes it. -/
+def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (lookup : SPt → Option (State σ)) : List String × Nat :=
+  let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}{if q.tag.isEmpty then "" else ", " ++ q.tag}"
+  let order := if SymCode.orderedOn c (c.table.map (·.1)) then [] else ["the symbolic code's order is not ordered"]
+  let each := c.order.flatMap fun q =>
+    let formed := if SymCode.formedAt c derives lookup q then []
+      else [s!"{here q}: the transfer into it is not formed in the states before it"]
+    let wf := match lookup q with
+      | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
+      | none => []
+    formed ++ wf
+  (order ++ each, c.order.length)
 
 end Kernel

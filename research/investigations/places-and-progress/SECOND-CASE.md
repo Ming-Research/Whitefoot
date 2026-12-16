@@ -223,7 +223,7 @@ fixtures, so W's statements take a library table, `secondCaseCells`, for
 each function's analysis is the same under both tables and under both
 `pr`s, the lowering's list of facts and the bridge's.
 
-**The bridge proposed after the probes.** Each bound the transcription
+**The bridge.** Each bound the transcription
 needs is translated and derived in the state at the access. The run
 statement needs coverage of the actual arrival, soundness of the answers
 on its named frame and agreement of the translation with `Query.holds`
@@ -367,11 +367,11 @@ its recorded totals. The build still failed four guards in
 
 ### What the statements cover
 
-At `a7cc66ba8`, part 1 adds `SecondCaseParses` for the literal bytes and tree and
+At `a7cc66ba8`, part 1 added `SecondCaseParses` for the literal bytes and tree and
 `SecondCaseAccepted` for parsing, GIVE-1, the chapter 12 views, ownership
-and call requirements. The separate `SecondCaseRequirementNeeded` states
-that L4 refuses the variant in control 1. The two runs contradict this
-statement as written. Reading `References.lean` explains controls 1, 2
+and call requirements. The original `SecondCaseRequirementNeeded` said
+that L4 refused the variant in control 1. The two runs contradicted that
+statement. Reading `References.lean` explains controls 1, 2
 and 6. The ownership pass checks validity and liveness on an ordinary
 read or assignment. It does not ask for that access's OP-4 bound.
 `NoHoleObserved` takes `boundedIn` as a separate premise. L5 has the
@@ -384,24 +384,17 @@ while leaving the state otherwise intact preserves coverage. In
 the nodes independently of the fact list. Only the changed bound in the
 second probe of control 4 makes the actual count of 4 contradict a fact.
 
-`ProvesHoldsOfCover` and `SecondCaseOwnership` are conditional. The
-array layout is one impediment to their intended application. There is a
-second issue in the soundness premise, inferred from the definitions.
-For any covered arrival, the same valuation witnesses `Models` of a frame
-with the arrival's stores and history and empty roots and bound names.
-`ModelsUnder` checks only the roots the frame lists. The proof of
-`contradictoryHasNoArrival` in `StateStatements.lean` uses precisely this
-frame. At the write in `fill`, the derivation answers yes to the
-obligation with no premises and goal `i < 4`. In the empty frame,
-`evalVal` cannot find `i` and W's setting supplies no constant.
-`Holds` therefore fails (`RelMeaning.lean`). `DerivationSound` in
-`Contract.lean` requires the obligation in every modeled frame, including
-that one. A derivation giving this answer at a covered state cannot meet
-the premise, even if the layouts agree.
+`ProvesHoldsOfCover` and `SecondCaseOwnership` are conditional. Besides
+the array layout, the old soundness premise posed a problem. At
+`a7cc66ba8`, `ModelsUnder` checked only the roots the frame listed.
+`contradictoryHasNoArrival` used an empty-root frame for a covered arrival.
+At the write in `fill` the derivation gave `i < 4`, but `evalVal` could
+not find `i` in that frame. `DerivationSound` in `Contract.lean` required
+the obligation to hold there too. The point-frame changes in item 510
+and the second case's local premise are described below.
 
-The lowered point map also needs review before a coverage proof. This
-follows from reading `secondCaseNodePos` and the counted loop in
-`Rows.lean`. Node 5 of `total` follows the addition to `sum`. It maps
+The old lowered point map, `secondCaseNodePos`, also lost an update.
+Node 5 of `total` follows the addition to `sum`. It mapped
 to the start of the loop at `[1]`, phase 0, where `sum` still has its
 initial value. The rows use phase 3 for the advance and phase 2 for the
 header. In addition, the transcription splits scope exit from return.
@@ -411,8 +404,9 @@ subscript nodes exercise neither situation.
 
 ## Composition after the probes
 
-The following is a proposal from reading the definitions at `0c52e5b46`.
-The two runs above tested the earlier statements.
+The observations above led to the following composition. The corrected
+statements are in `Whitefoot/SecondCaseStatements.lean`. The theorem table
+leaves them open along with `ProvesHoldsOfCover` in `StateAnswers.lean`.
 
 ### What must be accepted
 
@@ -424,60 +418,71 @@ Both occur in the first event, and the right side of the write copies a
 local, so the state on entry supplies both bounds. A projection for later
 events would have to account for preceding writes [SET-1].
 
-At each site use the base and offset types from the state and the terms
-of the translation to form L5's `SubscriptSite`. Check that the translated
-goal is `boundsObligation` and pass its answer to `judgeOp4`. Keep OP-4
-beside L4 acceptance and REL-6 at calls. This gives the failure in control
-1 a specific meaning. The write loses its proof while the read retains
-its proof. In control 2 both lose it.
+`IndexUse.project` forms L5's `SubscriptSite` from the base and offset
+types in the state and the translated terms. Both spellings must give
+`boundsObligation`, and `judgeOp4` receives their answer.
+`SecondCaseAccepted` combines parsing, GIVE-1, the chapter 12 views, L4
+acceptance, OP-4 and REL-6 at calls. `SecondCaseRequirementNeeded` now
+requires the variant to parse and lose only the write's OP-4 proof.
 
-Control 4 tests a different property. Keep the execution with a count
-of 4 and change the symbolic entry requirement to `count <= 3`. Require
-the first violation to name the entry fact at `fill [0]`, phase 0.
+Control 4 keeps the execution with a count of 4 and changes the symbolic
+entry requirement to `count <= 3`. The first violation must name the
+entry fact at `fill [0]`, phase 0.
 Run 49711620716 had other coverage failures, so its empty-problems
 guard alone could not isolate this fault. Run 49713629799 identified
 the false fact and found no problem on the unchanged execution.
 
 The written prefix is the one `boundedIn` needs for `NoHoleObserved`.
 Resolution through the reference parameter gives the second spelling
-of the same bound. Compare the fixture's answers with the state's on
-both spellings, independently of equality of the two ownership analyses.
-The sites must come from the events even if the fixture loses an answer.
+of the same bound. The fixture compares both spellings independently of
+the two ownership analyses. The sites come from the events even if the
+fixture loses an answer.
 Otherwise control 6 could remove the question as well as its answer.
 
 ### Which frame the proof needs
 
-At `a7cc66ba8`, `QueryAgrees` chooses an arbitrary covered arrival.
-Use `arrivalRecords` and `arrivalRead` in `Arrivals.lean` on the execution
-from the start, at the machine's index, for its strand and activation.
-Resolve source roots in that activation with `placesAt`, including the
-renaming of hidden captures and the targets of references. Coverage,
-soundness and translation must use that same arrival. Coverage is owed
-even where the node asks no question. Account for every `RunningFrame`:
+At `a7cc66ba8`, `QueryAgrees` could choose an arbitrary covered arrival.
+`ArrivalReading.aligned` reads the execution from its start with
+`arrivalRecords` and `arrivalRead`, at the machine's index, for its strand
+and activation. `placesAt` resolves roots with the hidden names renamed
+and referents at the targets of their references. `RunningCovered`,
+`LocalDerivationSound` and `QueryAgrees` use that same arrival. Coverage
+is owed even where the node asks no question. For every `RunningFrame`,
+`RunningCovered` requires an execution prefix reaching its machine.
 `Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
 `Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
 walk must establish that every prefix ending at a running frame can be
 recorded this way.
 
 `ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
-The eight visits only test a finite set. Give the transcription answers
-on the bounds generated at its nodes, with every yes derived by
+The eight visits only test a finite set. `secondCasePrIn` limits the
+answers to bounds generated at the node, with every yes derived by
 `prOfStates`. The fixture's function-wide facts remain independent input.
 Showing equal analyses alone cannot transfer a universal statement about
 those facts.
 
-For a generated question, require that the derived obligation holds in
-the named frame of this arrival whenever the state models that frame.
+For a generated question, local soundness requires that the derived
+obligation hold in the named frame whenever the state models that frame.
 `ArrivalAt.models_of_covers` supplies the model. This is an instance of
 what `DerivationSound` would give. Part 4 can prove it on the walk by
 evaluating the obligation in the named frame, independently of the
-machine's answer. Translation then gives the machine's answer. This
-neither proves general derivation soundness nor repairs the empty-frame
-problem for other clients of `Models`.
+machine's answer. Translation then gives the machine's answer.
+
+The merge of `f04b26040` (item 510) changes `ModelsUnder`. A name with
+content must appear in the frame. The empty-root argument above no longer
+applies to a covered write with a live `i`. `ArrivalAt.models_of_covers`
+now uses `StateProof.coversUnder_models` after identifying every store
+entry for a source name with L8's `pointEntry`. For general states,
+consumed bindings can still lack content. L8's `DerivesSound` asks for
+`frameReads` as well. The second case retains its local obligation checks.
+The merge also supplies `SPath.canonical` for captured offsets and checks
+the names that `IntervalTheory` reads. At the call, `State.termOf` reads
+the integer argument's literal directly from the evaluated value. The
+whole write to `values` uses L8's whole `RowRegion` with no path or suffix.
 
 ### Points of the lowered run
 
-The proposed correspondence is by the store **on entry**. The node
+The correspondence is by the store **on entry**. The node
 numbers come from `SecondCaseBodies.lean`, the phases from `Rows.lean`
 and `StateSourceEdges.lean`. Positions without a phase have phase 0.
 
@@ -494,12 +499,12 @@ The header receives the new iteration's values once, even when two
 lowered nodes use that header. A compiler temporary or a binding still
 awaiting cleanup may occupy extra storage. Every root the state names
 still has to match. On the edge to a return after a separate scope exit,
-apply `State.leave` to exactly the roots whose scope ended, as recorded
+`secondCaseStateIn` applies `State.leave` to the roots whose scope ended, as recorded
 by the predecessor. It retains facts about prior values. In particular
 `total` retains its result. Even a release with no handle work consumes
 the value (`edgeReleases` in `Release.lean`, `release` in `Objects.lean`).
-Test the phase, scalar values and surviving names now. The common layout
-is needed before testing all contents together.
+The fixture tests the phase, scalar values and surviving names. A common
+layout is needed before testing all contents together.
 
 Part 4 can use the walk infrastructure from #1224, merged in `652b0155b`.
 Its `realizes_of_walk` in `WalkRealizes.lean` fixes one valuation for the
@@ -508,6 +513,42 @@ the binder anew on each visit. Use the per-machine step check with those
 values, prove `CapturesKept` for surviving targets and waiting frames,
 and supply `ProvesHolds` through the bridge. The walk also checks the
 machine's answers directly.
+
+### Native checks of the corrected statements
+
+Fast run [49719530784](https://github.com/Ming-Research/Whitefoot/actions/runs/49719530784)
+on `d2969d7e1` failed the build at exactly 13 reversed guards in
+`Fixtures/SecondCase.lean`. Coverage, the theorem inventory, conformance,
+runs and syntax passed. Fast run
+[49720746747](https://github.com/Ming-Research/Whitefoot/actions/runs/49720746747)
+on `eed4588df` passed the full `proof` check with the expectations restored.
+These runs preceded the merge of item 510.
+
+| Reversed lines in `d2969d7e1` | What the restored guards check |
+| --- | --- |
+| 32, 33 | Every machine passes the stuck-strand and recorded-trace checks below. |
+| 315, 318 | The preheader fails the advance check for `total`. Omitting cleanup leaves exited parameters in `fill`'s return state. |
+| 365, 366 | With `i` missing and the captured offset set to 4, the two readers agree on false and the obligation fails. A missing activation record fails even at the start. |
+| 377, 378 | Control 1 loses exactly the OP-4 target at (1, 3). Ownership, the read and the other checks pass. |
+| 385, 386 | Control 2 loses both OP-4 bounds in order, (1, 3) then (2, 3), with the other judgments still passing. |
+| 396 | Control 3 fails `noneStuck` on the last count-5 machine at the undefined write, with offset 4. The call owes requirement 0 at `[1].0 call`. |
+| 427 | Control 4 finds false entry requirement 0 first at `fill [0]`, phase 0. Every problem names that fact in `fill`, and the original walk has none. |
+| 444 | Control 6 finds only the missing written bound at (1, 3), despite equal analyses. |
+
+Control 5's opposite expectations failed in 49711620716 as recorded
+above. The altered sum remained 22 with status 1. Both original executions
+gave 18 and status 0, and the lowered realization checks had no findings.
+The walk read both spellings of `i < 4` at four visits per site with
+offsets 0 through 3. Each translated obligation held and agreed with the
+machine answer in both directions.
+
+For `SecondCaseSafe` the fixture reuses `secondMachines` from the start
+through the terminal machine. It checks `noneStuck` under the unordered
+empty environment at each machine. Each machine records its trace and
+every event has the root strand ID `[]`. A conflict requires distinct
+strand IDs in `Execution.lean`, so this excludes a race on this execution.
+The status guard also requires the walk to reach its end. Part 3 still
+owes the proof over every reachable machine and environment.
 
 ## The split
 

@@ -386,7 +386,8 @@ def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noA
 -- (3) Passing the count 5, the call's requirement is not derived, and the
 -- rows' run stops at `fill`'s subscript, its fifth offset past the end.
 #guard match callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives with
-  | [⟨site, .holds .requirement 0 _ none, _⟩] => site == "[1].0 call"
+  | [⟨site, .holds .requirement 0 (.rel (.cmp .le (.lit 64 false 5) (.lit 64 false 4))) none, .semantic⟩] =>
+    site == "[1].0 call"
   | _ => false
 /-- The machines of the run of the variant passing 5. -/
 def overMachines : List (Machine SourcePt) :=

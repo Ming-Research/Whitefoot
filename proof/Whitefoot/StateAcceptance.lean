@@ -18,14 +18,14 @@ namespace Kernel
 variable {σ : StateSetting}
 
 /-- The terms a call gives its callee's parameters, over the caller's values
-before the call [REL-6]: a parameter passed by value the value it receives,
-and a reference parameter the caller's reference value. A parameter the
-call gives neither is a name no state binds, which no fact reads, so a
-requirement that reads it is not derived. -/
+before the call [REL-6]. `State.termOf` gives an integer literal its value
+directly, since the argument's node name is internal to the symbolic code.
+Other arguments use their canonical value names, including references.
+An absent argument gets a name no state binds. -/
 def callArgTerms (st : State σ) (info : CallInfo σ) : List Term :=
   info.contract.params.map fun x =>
     match info.values.lookup x, info.refs.lookup x with
-    | some v, _ => .name (st.canon v)
+    | some v, _ => st.termOf v
     | none, some r => .name (st.canon r)
     | none, none => .name ("%unpassed " ++ x)
 

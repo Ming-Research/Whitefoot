@@ -23,7 +23,8 @@ causes: without the scope end of the atomic statement's state, main's state
 keeps the object's state after the started context wrote it; a guard
 holding on the wrong edge, binder facts on the wrong edges, no atomic
 statement's edges, a moved handle not consumed, and a starting call's result
-bound where it starts and not at its join. Shape checks then read the
+bound where it starts and not at its join. A seventh control drops the
+counted binder from the first arrival's witness inputs. Shape checks read the
 states: the guard's fact over the object's state, the scope ends, the
 counted loop's header and its update, the join points and predecessors, and
 a declared call's result as a value of its own; and an atomic statement
@@ -74,7 +75,7 @@ structure Wit where
 /-- The witness after an edge: each value of its own and each version with
 no cases it makes, by the node's kind in the state it reaches, holds what
 the store holds at its root's place, none where it holds nothing. -/
-def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive) (place : String → Option Place) (store : Store) : Wit :=
+def witnessOver {σ : StateSetting} (st : State σ) (w : Wit) (x : Arrive σ) (place : String → Option Place) (store : Store) : Wit :=
   x.owns.foldl (fun (w : Wit) (nr : String × String) =>
     let (n, r) := nr
     let held := (place r).bind store.get?
@@ -229,16 +230,27 @@ def boundAtStart : SrcCode σ1 :=
   let moved := match c.table.lookup joinPt with
     | some (.step _ acts) => acts.filter bindsResult
     | _ => []
-  let owns := ((c.arrive (sp "main" [1, 0, 1] 5) (sp "main" [1, 0, 1] 6)).head?.map fun (x : Arrive) => x.owns).getD []
+  let owns := ((c.arrive (sp "main" [1, 0, 1] 5) (sp "main" [1, 0, 1] 6)).head?.map fun (x : Arrive σ1) => x.owns).getD []
   { c with
     table := c.table.map fun (q, i) =>
       if q == joinPt then (q, Into.mapActs (·.filter (!bindsResult ·)) i)
       else if q == startPt then (q, Into.mapActs (· ++ moved) i)
       else (q, i),
     arrivals := c.arrivals.map fun ((s, d), xs) =>
-      if s == sp "main" [1, 0, 1] 5 && d == sp "main" [1, 0, 1] 6 then ((s, d), xs.map fun (x : Arrive) => { x with owns := [] })
-      else if s == sp "main" [1, 0, 1] && d == sp "main" [1, 0, 2] then ((s, d), xs.map fun (x : Arrive) => { x with owns })
+      if s == sp "main" [1, 0, 1] 5 && d == sp "main" [1, 0, 1] 6 then ((s, d), xs.map fun (x : Arrive σ1) => { x with owns := [] })
+      else if s == sp "main" [1, 0, 1] && d == sp "main" [1, 0, 2] then ((s, d), xs.map fun (x : Arrive σ1) => { x with owns })
       else ((s, d), xs) }
+
+/-- Only the first edge into the counted header omits the binder from
+`owns`. The header and the update edge still give the original binder. -/
+def missingBinder : SrcCode σ1 :=
+  let entry := (sp "main" [1], sp "main" [1] 2)
+  let root := binderName "index" [1, 0]
+  let arrivals := firstCaseSym.arrivals.map fun (edge, xs) =>
+    if edge == entry then
+      (edge, xs.map fun (x : Arrive σ1) => { x with owns := x.owns.filter (·.2 != root) })
+    else (edge, xs)
+  { firstCaseSym with arrivals }
 
 /-- Whether some problem of a walk is at a point and says what `what` says. -/
 def foundAt (ps : List String) (at_ what : String) : Bool :=
@@ -253,6 +265,8 @@ def foundAt (ps : List String) (at_ what : String) : Bool :=
   "the fact [0].0 guard holds"
 -- The binder's facts on each other's edge: `index >= 1` is false in the body.
 #guard foundAt (walkCovers binderSwapped firstMachines) "main at [1, 0, 0], phase 0" "the fact [1].2 inside"
+#guard foundAt (walkCovers missingBinder firstMachines) "main at [1], phase 2"
+  "the root index@[1, 0] does not hold the content of its version"
 -- With no edge into an atomic statement's block, no run of the code reaches
 -- the block, and its arrivals have no state.
 #guard foundAt (walkCovers noAtomic firstMachines) "main at [1, 0, 2, 0, 0], phase 0" "no state"
@@ -318,6 +332,11 @@ def bodyRootsEnd (c : SrcCode σ1) : Bool :=
 #guard stateRootEnds firstCaseSym && bodyRootsEnd firstCaseSym
 #guard !stateRootEnds noLeave && !bodyRootsEnd noLeave
 
+-- Both hidden captures must reach the update through the body and the join.
+#guard [sp "main" [1, 0, 0], sp "main" [1, 0, 1] 5, sp "main" [1] 3].all fun p =>
+  let roots := rootsAt firstCaseSym p
+  roots.contains (binderName "%lower" [1]) && roots.contains (binderName "%upper" [1])
+
 /-- The counted loop's header: its binder's next root is the binder's own,
 its state has the binder's lower bound, and its next input, the update,
 writes the binder the `+` row's result. -/
@@ -372,6 +391,19 @@ def exitStatusOwn (c : SrcCode σ1) : Bool :=
 
 #guard exitStatusOwn firstCaseSym
 #guard !exitStatusOwn (srcCode firstCaseParams { firstCaseStateParams with declared := fun _ => none } firstCaseSource)
+
+-- Even an empty contract needs the typed arguments and result of its declaration.
+#guard (firstCaseDeclared "std::process::exit_status").any fun d =>
+  (d.ctx.params.lookup "code").any (MT.agrees (.owned (.int 8 false))) &&
+  (d.ctx.results.lookup "result").any (MT.agrees (.owned exitStatusTy))
+#guard (firstCaseDeclared "wait_until_set").any fun d =>
+  (d.ctx.params.lookup "cell").any (MT.agrees (.owned (Ty.prelude "Shared" [.int 64 false]))) &&
+  (d.ctx.results.lookup "result").any (MT.agrees (.owned .unit))
+-- The fragment reads the same declaration of appendix B in its own types.
+#guard ((Fixture.sourceParams { aliases := [], fns := [] } []).declared "std::process::exit_status").any fun d =>
+  (d.ctx.params.lookup "code").any (Fixture.sourceStateSetting.sameTy (Whitefoot.Ty.int .u8)) &&
+  (d.ctx.results.lookup "result").any
+    (Fixture.sourceStateSetting.sameTy (Whitefoot.Ty.named ["std", "process", "ExitStatus"]))
 
 /-- The first case's text with the started context's guard a call of
 `std::process::exit_status`, a function a declaration names that the rows

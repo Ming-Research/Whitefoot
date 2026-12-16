@@ -1,6 +1,6 @@
 import Whitefoot.ReadyArrivals
 import Whitefoot.Realizes
-import Whitefoot.RelSubstitution
+import Whitefoot.StateProof.Basics
 
 /-!
 # Chapter 7's questions answered by the state (OWN-7, OP-4, part L8)
@@ -59,18 +59,12 @@ def rootEntry (a : ArrivalAt σ) (st : State σ) (n : String) : Option (RootEntr
   match st.names.lookup n with
   | none => none
   | some r =>
-    match st.roots.lookup r with
-    | none => none
-    | some ver =>
-      match a.place r with
-      | none => none
-      | some p =>
-        match a.store.get? p with
-        | none => none
-        | some h =>
-          match st.tyOf ver with
-          | none => none
-          | some ty => some { name := n, root := p.root, held := h, ty }
+    match st.rootVer r, a.place r with
+    | some ver, some p =>
+      match a.store.get? p, st.tyOf ver with
+      | some h, some ty => some { name := n, root := p.root, held := h, ty }
+      | _, _ => none
+    | _, _ => none
 
 /-- The frame an obligation at an arrival is read in, over the state's
 source names [REL-3]: the arrival's stores and history, and each name the
@@ -79,53 +73,32 @@ def frameOf (a : ArrivalAt σ) (st : State σ) : RelFrame σ.toRelSetting :=
   { entry := a.entry, now := a.store, history := a.history,
     roots := st.names.filterMap fun x => a.rootEntry st x.1 }
 
-theorem rootEntry_some {a : ArrivalAt σ} {st : State σ} {n : String} {e : RootEntry σ.toRelSetting}
-    (h : a.rootEntry st n = some e) :
-    e.name = n ∧ ∃ r ver p, st.names.lookup n = some r ∧ st.roots.lookup r = some ver ∧
-      a.place r = some p ∧ a.store.get? p = some e.held := by
-  unfold rootEntry at h
-  split at h
-  next => cases h
-  next r hr =>
-    split at h
-    next => cases h
-    next ver hv =>
-      split at h
-      next => cases h
-      next p hp =>
-        split at h
-        next => cases h
-        next held hg =>
-          split at h
-          next => cases h
-          next ty _ =>
-            cases h
-            exact ⟨rfl, r, ver, p, hr, hv, hp, hg⟩
+/-- For every source name, the actual store agrees with the corresponding
+point-frame entry. STATE-6's private roots are never source names. -/
+theorem rootEntry_eq_pointEntry {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (h : CoversUnder σ st a v) (x : String) :
+    a.rootEntry st x = pointEntry σ st v x := by
+  cases hn : st.names.lookup x with
+  | none => simp [rootEntry, pointEntry, hn]
+  | some r =>
+    cases hr : st.roots.lookup r with
+    | none => simp [rootEntry, pointEntry, State.rootVer, hn, hr]
+    | some ver =>
+      obtain ⟨p, hp, ha⟩ := h.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ hr)
+      change a.place r = some p at hp
+      change RootAgreement st (evalAll σ v st) a.entry a.store r ver p at ha
+      simp only [RootAgreement, StateProof.formal?_of_name hn] at ha
+      simp [rootEntry, pointEntry, State.rootVer, hn, hr, h.2.1, hp, ha.1]
 
-/-- A state that covers an arrival describes the arrival's frame: the
-valuation that covers it gives each name's root the content the arrival's
-store holds [STATE-1]. -/
+/-- A state that covers an arrival describes its actual named frame by
+L8's point-frame theorem [STATE-1]. -/
 theorem models_of_covers {st : State σ} {a : ArrivalAt σ} (h : Covers σ st a) :
     Models σ st (a.frameOf st) := by
-  unfold Covers CoversUnder at h
-  obtain ⟨v, _, _, hch, hroots, hfacts⟩ := h
-  unfold Models ModelsUnder
-  refine ⟨v, hch, ?_, hfacts⟩
-  intro e he
-  have he' : e ∈ st.names.filterMap (fun x => a.rootEntry st x.1) := he
-  obtain ⟨x, _, hn⟩ := List.mem_filterMap.mp he'
-  obtain ⟨hname, r, ver, p, hr, hv, hp, hg⟩ := rootEntry_some hn
-  obtain ⟨p', hp', hg'⟩ := hroots (r, ver) (RelSubst.mem_of_lookup hv)
-  have hpp : some p = some p' := hp.symm.trans hp'
-  have hgp : a.store.get? p' = some e.held := by
-    rw [← Option.some.inj hpp]
-    exact hg
-  have hg'' : a.store.get? p' = contentIn (evalAll σ v st) ver := hg'
-  refine ⟨r, ver, ?_, hv, ?_⟩
-  · rw [hname]
-    exact hr
-  · rw [← hg'']
-    exact hgp
+  obtain ⟨v, hv⟩ := h
+  have eq : a.frameOf st = pointFrame σ st v a := by
+    simp only [frameOf, pointFrame, rootEntry_eq_pointEntry hv]
+  rw [eq]
+  exact ⟨v, StateProof.coversUnder_models hv⟩
 
 end ArrivalAt
 
@@ -346,6 +319,7 @@ def ProvesHoldsOfCover : Prop :=
 what it states. -/
 def Obligation.decideIn (σ : RelSetting) (f : RelFrame σ) : Obligation → Bool
   | .defined _ _ t => t.definedIn σ f
+  | .scopedDefined _ _ bs t => decideDefinedFrom σ t f bs
   | .holds _ _ s _ => decideStated σ f s
   | .routed _ _ s => decideStated σ f s
   | .entails ps g => !(ps.all (decideStated σ f)) || decideStated σ f g

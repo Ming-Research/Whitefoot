@@ -133,15 +133,18 @@ def sourceParams (src : Source) (fis : List FnInfo) : SourceStateParams sourceSt
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
     ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, false)), contract := contractOf fi ws,
        ctx := {} } : EntrySig sourceStateSetting)
+  let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn sourceStateSetting :=
     { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
-      resultTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"] }
+      resultTy := statusTy, ctx := { params := [("code", Whitefoot.Ty.int .u8)], results := [("result", statusTy)] } }
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else
       (rels.lookup name).bind fun (fi, ws) =>
         match fi.results with
-        | [(_, ty)] => some ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty } : DeclaredFn sourceStateSetting)
+        | [(_, ty)] =>
+          some ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty,
+                  ctx := { params := fi.params, results := fi.results } } : DeclaredFn sourceStateSetting)
         | _ => none
   { entry, declared, litTy,
     exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e,
@@ -175,12 +178,12 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
-    | .write _ _ (.value x) =>
+    | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect => "call"
-    | .write _ _ _ => "write"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
+    | .write _ _ _ | .slots .. => "write"
     | .cond _ _ _ => "write through a reference"
     | .joined _ _ => "join"
     | .header _ _ => "header"

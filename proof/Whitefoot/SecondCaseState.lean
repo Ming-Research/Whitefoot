@@ -122,10 +122,8 @@ def secondCaseRelSetting : RelSetting where
   Carried := Unit
   carries _ := []
 
-/-- The effect rows of the program's functions: `fill` writes its reference
-parameter's whole referent and `total` reads it [EFF-1]. -/
-def secondCaseRowPaths (fn x : String) : List SPath :=
-  if x == "values" && (fn == "fill" || fn == "total") then [[]] else []
+/-- Both effect rows name the whole referent [EFF-1]. -/
+def secondCaseWhole : RowRegion := { path := [] }
 
 /-- What chapter 11 reads of the program. -/
 def secondCaseStateSetting : StateSetting :=
@@ -144,8 +142,8 @@ def secondCaseStateSetting : StateSetting :=
       | some (_, n) => if m == "len" then [.cmp .eq res (.lit 64 false n)] else []
       | none => []
     constBounds := fun _ => none
-    rowPaths := secondCaseRowPaths
-    rowWrites := fun fn => if fn == "fill" then [("values", [])] else []
+    rowPaths := fun fn x => if fn == "total" && x == "values" then [secondCaseWhole] else []
+    rowWrites := fun fn => if fn == "fill" then [("values", secondCaseWhole)] else []
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra secondCaseRelSetting
@@ -225,10 +223,14 @@ pure` in appendix B [HOST-1]. -/
 def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secondCaseStateSetting) :=
   if name == "std::process::exit_status" then
     some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
-           resultTy := MT.owned exitStatusTy }
+           resultTy := MT.owned exitStatusTy,
+           ctx := { params := [("code", MT.owned (.int 8 false))], results := [("result", MT.owned exitStatusTy)] } }
   else
     match src.fn? name, secondCaseResult src name with
-    | some f, some (_, t) => some { params := f.params, contract := secondCaseContract src name, resultTy := MT.owned t }
+    | some f, some (r, t) =>
+      let params := (secondCaseParamTys src name).map fun (x, ty, _) => (x, ty)
+      some { params := f.params, contract := secondCaseContract src name, resultTy := MT.owned t,
+             ctx := { params, results := [(r, MT.owned t)] } }
     | _, _ => none
 
 /-- The type of a place, given the bindings in scope by source name: its

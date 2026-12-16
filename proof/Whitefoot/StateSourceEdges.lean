@@ -75,7 +75,7 @@ in `State.writeThrough`. A write of a proper part has no whole root holding
 the written value. -/
 def wholeCallWrites {σ : StateSetting} (args : List (Act σ)) (info : CallInfo σ) : List (String × String) :=
   (callWrites σ info).zipIdx.filterMap fun
-    | ((r, []), i) => args.findSome? fun
+    | ((r, ⟨[], .whole, []⟩), i) => args.findSome? fun
       | .form name root [] _ _ =>
         if name == r then some (State.writtenVersion (info.writeName i) 0, root) else none
       | _ => none
