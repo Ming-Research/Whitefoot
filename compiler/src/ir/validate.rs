@@ -150,7 +150,7 @@ fn contexts(function: &IrFunction, definitions: &[Option<Definition>]) -> Result
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, statement, .. }) => {
                     let bad = || violation(IrInvariant::Phase, Some(index), Some(*start));
-                    let Some(Definition { block, position: Some(at) }) = definitions[start.index()] else {
+                    let Some(Some(Definition { block, position: Some(at) })) = definitions.get(start.index()).copied() else {
                         return Err(bad());
                     };
                     let source = &function.blocks[block];
