@@ -34,12 +34,14 @@ def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
 race by events. -/
 def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 
-set_option maxHeartbeats 0 in
-/-- Every interleaving of `firstAtomic` under the empty environment with
-every order open, evaluated by the kernel. -/
-theorem firstAtomic_walk :
-    walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
-      (Machine.start firstAtomic) = true := by
-  decide +kernel
+-- A probe of the kernel walk's time, removed by the commit after it.
+open Lean Elab Command in
+run_cmd show CommandElabM Unit from do
+  let s0 ← IO.monoMsNow
+  elabCommand (← `(command| set_option Elab.async false in set_option maxHeartbeats 0 in
+    example : walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
+      (Machine.start firstAtomic) = true := by decide +kernel))
+  let s1 ← IO.monoMsNow
+  logError m!"probe #1224: the kernel's walk took {s1 - s0} ms"
 
 end OwnFixture
