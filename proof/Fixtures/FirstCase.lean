@@ -181,7 +181,8 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
   let b : ObjId := ([], 1)
   let p : Place := ⟨.state a, []⟩
   let q : Place := ⟨.state b, []⟩
-  let build := fun (w : Owned → List ObjId) (ids : List ObjId) (r s : Place) (recv : Option Place) =>
+  let build (w : Owned → List ObjId) (ids : List ObjId) (r s : Place) (recv : Option Place) :
+      Machine SourcePt :=
     let pending : List Pending := [.release r w, .endOfLife a recv, .release s w, .drop ([], 0)]
     { m with walks := ids.map (fun o => (o, w)), strands := [{ id := [], frames := [], pending }] }
   let empty := fun (_ : Owned) => ([] : List ObjId)
