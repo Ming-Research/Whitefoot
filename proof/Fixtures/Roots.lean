@@ -94,6 +94,32 @@ private def consumed := refused (cat 110 117) .valueParam "place"
 #guard checkF (rebox true) [arrayU8.toTyRef 0] == [consumed]
 #guard checkF (rebox true) [Ty.u8.toTyRef 0] == []
 
+-- The binding is entered at letValue, before either give is visited.
+-- Only a move blames the consumed place. An ordinary delivery still
+-- has to admit the type at a binding.
+private def delivered (moving generic : Bool) : Program :=
+  let t := if generic then tyN "T" else arrayW
+  let deliver := fun (k a : Nat) =>
+    let p := place "b" (cat a (a + 7)) [.field "inner"]
+    stmt (.give (.atom (if moving then .move p else .read p))) (cat (a - 10) (a + 8)) [0, k]
+  let sig : Sig :=
+    { generics := if generic then [{ name := "T" }] else []
+      params := [{ name := "b", ty := tyN "Box" [t] }, { name := "flag", ty := tyN "Bool" }]
+      results := [unitResult], row := [.lit "pure"] }
+  let body := [stmt (.letValue "x" 0) (cat 101 108),
+    stmt (.ifS (.atom (rd "flag" (cat 113 117))) 1 2) (cat 110 118) [0],
+    deliver 1 130, deliver 2 155, returnUnit (cat 170 182)]
+  constructed [.decl (fnView "f" sig body (cat 50 100)), mainWith []]
+
+private def deliveredMove := refused (cat 130 137) .binding "place"
+#guard moduleErrors (delivered true false) == [(.semantic, deliveredMove)]
+#guard checkF (delivered true false) == [deliveredMove]
+#guard moduleErrors (delivered true true) == []
+#guard checkF (delivered true true) [arrayU8.toTyRef 0] == [deliveredMove]
+#guard checkF (delivered true true) [Ty.u8.toTyRef 0] == []
+#guard moduleErrors (delivered false false) == [(.semantic, refused (cat 50 100) .binding "type")]
+#guard checkF (delivered false false) == [refused (cat 50 100) .binding]
+
 -- The first argument contains Array in a cell. Only the second argument
 -- supplies the refused Err payload, even while constructing Ok.
 private def resultPayload : Program :=
@@ -159,6 +185,48 @@ private def firstExchangeFault (earlier raw : Bool) : Bool :=
   let p := withExchanges [ret] [unitResult, { name := "other", ty := tyP "unit" }]
   let expected := refused (cat 120 143) .exchangeOperand "call"
   moduleErrors p == [(.semantic, expected)] && checkF p == [expected]
+
+-- The first refusal may be a raw exchange inside a reference parameter
+-- or a field, ahead of a later result or field that takes a place.
+private def holder : ItemView :=
+  let refs : List Param := ["first", "second"].map fun x => { name := x, kind := "&", ty := arrayW }
+  let sig : FnSigW :=
+    { params := refs, results := [unitResult]
+      row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
+  let g : Generic := { name := "exchange", kind := "fn", fnSig := some sig }
+  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := [g] }, site := cat 5 75 }
+
+private def holding := tyN "Holder" [.fnArg (here "swap") 1 :: arrayW]
+
+private def headerExchange : Program :=
+  let sig : Sig :=
+    { params := [{ name := "x", kind := "&", ty := holding }], results := [{ name := "r", ty := arrayW }] }
+  let d := fnView "f" sig [] (cat 100 180)
+  constructed [holder, .decl { d with
+    argumentSites := [((0, 0), { argument := cat 108 148 }), ((1, 0), { argument := cat 160 169 })]
+    rawArgSites := [(0, cat 117 145)] }, mainWith []]
+
+private def headerSwap := refused (cat 117 145) .exchangeOperand
+#guard moduleErrors headerExchange == [(.semantic, headerSwap)]
+#guard checkF headerExchange == [headerSwap]
+
+private def fieldExchange (first : Bool) : Program :=
+  let early := cat 108 148
+  let late := cat 160 200
+  let h : FieldView := { name := "h", ty := holding, site := if first then early else late }
+  let a : FieldView := { name := "a", ty := arrayW, site := if first then late else early }
+  let d : DeclView :=
+    { kind := .struct, name := "Pair", site := cat 100 201
+      fields := if first then [h, a] else [a, h]
+      rawArgSites := [(0, if first then cat 117 145 else cat 169 197)] }
+  constructed [holder, .decl d, mainWith []]
+
+#guard moduleErrors (fieldExchange true) == [(.semantic, headerSwap)]
+#guard moduleErrors (fieldExchange false) == [(.semantic, refused (cat 108 148) .field "type")]
+
+#eval moduleErrors (delivered true false)
+#eval moduleErrors headerExchange
+#eval moduleErrors (fieldExchange true)
 
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
