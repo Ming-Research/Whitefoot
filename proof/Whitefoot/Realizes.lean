@@ -1312,6 +1312,21 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
       releasesMatch tc val st act ls rs
   | _, _ => false
 
+/-- The walk a start takes from the resolved callee's result type. A bound
+start delivers its result to the starter [WAIT-3]. -/
+def startResultWalk (tc : TypeCells Ty) (callee : Option (Body Ty)) (bound : Bool) :
+    Option (Owned → List ObjId) :=
+  if bound then none else (callee.bind Body.result).map (releaseWalk tc)
+
+/-- The function carried by a start, checked separately from the decidable
+checks on its destination and the presence of its walk. -/
+def StartWalkAgrees {P : Type} (tc : TypeCells Ty) (prog : Program Ty)
+    (nodeOf : P → Option (Nat × Nat)) : Control P → Prop
+  | .start entry _ dest _ walk =>
+    ∀ fn, nodeOf entry = some (fn, 0) →
+      walk = startResultWalk tc prog[fn]? dest.isSome
+  | _ => True
+
 /-- The control a node's events end with, going on at a successor of the
 node or at the loop head its backedge returns to; a call binds the names
 `Body.boundNames` gives, and a return carries a value exactly where its
@@ -1368,11 +1383,13 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
      | some (.share x _ t) =>
        w v == releaseWalk c.tc t v && fitsTy c.tc t v && dest == Place.binding act x && next n
      | _ => false)
-  | .start entry args dest n _ =>
+  | .start entry args dest n walk =>
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.start f _ d) =>
-       nodeOf entry == some (f, 0) && args.map (·.1) == ((prog[f]?).map Body.boundNames).getD [] &&
+       nodeOf entry == some (f, 0) &&
+         (args.map (·.1) == ((prog[f]?).map Body.boundNames).getD [] &&
+           walk.isSome == (startResultWalk c.tc prog[f]? d.isSome).isSome) &&
          dest == d.map (Place.binding act) && next n
      | _ => false)
   | .join n =>
@@ -2203,6 +2220,15 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
+/-- Every start a running row emits carries its resolved result's walk
+(`StartWalkAgrees`). `controlMatches` checks the entry and destination. -/
+def StartsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P), RunningFrame c env m s st f →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    StartWalkAgrees tc prog nodeOf ctl
+
 /-- Whether one of reference variable `g`'s locations selects, under a
 valuation, the reference its binding holds in a store (`locHolds`): what a
 frame's agreement asks of a variable the state holds valid (`frameAgrees`). -/
@@ -2342,8 +2368,9 @@ under the valuation `val` gives the run's captured symbols there and, where it
 joins every strand its frame started, joins none a binding statement started
 (`joinsTakeUnboundStarts`). Each positive separation answer has a
 covering comparison in that frame (`apartGround`), in addition to the
-answer itself holding by `ProvesHolds`. Every creation carries its type's walk
-(`CreationsWalkTheirType`), each step carries the frames' captured symbols
+answer itself holding by `ProvesHolds`. Each creation and start carries the
+walk its type gives (`CreationsWalkTheirType`, `StartsWalkTheirType`).
+Each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
 code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
@@ -2364,7 +2391,8 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
         apartGround tc (pr fn j) b.row (val m f) m.store f.act p q = true) ∧
-  CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
+  (CreationsWalkTheirType c env tc prog nodeOf ∧ StartsWalkTheirType c env tc prog nodeOf) ∧
+    CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under

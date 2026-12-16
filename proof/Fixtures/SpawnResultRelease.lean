@@ -1,6 +1,8 @@
 import Fixtures.FirstCaseCorners
 import Fixtures.OwnershipCases
+import Whitefoot.Realize
 import Whitefoot.Summaries
+import Whitefoot.TypeProof.Storage
 
 /-! WAIT-3 releases a whole-statement start's result in the child before
 the starter joins it. A bound result instead reaches the starter's binding. -/
@@ -26,8 +28,18 @@ private def statePlace (o : ObjId) : Place := ⟨.state o, []⟩
 
 private def stateRelease (o : ObjId) : EvKind := .access { kind := .consume, place := statePlace o }
 
-private def withResultWalk (t : OwnFixture.T) : Params :=
-  { releasing [] with resultRelease := fun _ _ => some (releaseWalk OwnFixture.cells t) }
+private def byte : Ty := .int 8 false
+
+private def sharedByte : Ty := Ty.prelude "Shared" [byte]
+
+private def resultTypesAt (_ : SourcePt) (callee : SourceFn) : Option (List Ty) :=
+  match callee.name with
+  | "new_handle" => some [sharedByte]
+  | "give_back" => some [byte]
+  | _ => none
+
+private def typedParams (bindings : List (String × String) := []) : Params :=
+  (releasing bindings).withResultTypes (L3.actualCells (Inventory.of []) (fun _ => none)) resultTypesAt
 
 private def relevant (o : Option (Outcome SourcePt)) : List (StrandId × EvKind) :=
   (traceOf o).filterMap fun e =>
@@ -69,20 +81,17 @@ private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) :
 
 #eval expectNone "WAIT-3 result release" <|
   let obj : ObjId := ([0], 0)
-  let primitive : Ty := .int 8 false
-  let shared := Ty.prelude "Shared" [primitive]
-  let discarded := program handleFn "spawn new_handle();"
-  let discardedParams := withResultWalk "Shared"
-  check "discarded Shared" discarded shared discardedParams
+  let discarded := program (giveBackLines ++ [""] ++ handleFn) "spawn new_handle();"
+  check "discarded Shared" discarded sharedByte typedParams
     [([0], .create obj), ([0], .handleEnd obj), ([0], .endOfLife obj false),
      ([0], stateRelease obj), ([], .join [0])] ++
-  problem (waitsDuringCleanup discarded discardedParams obj)
+  problem (waitsDuringCleanup discarded typedParams obj)
     "discarded Shared: the starter must wait for both pending stages of object cleanup" ++
-  check "bound Shared" (program handleFn "let received = spawn new_handle();") shared
-    (releasing [("main", binderName "received" [0])])
+  check "bound Shared" (program handleFn "let received = spawn new_handle();") sharedByte
+    (typedParams [("main", binderName "received" [0])])
     [([0], .create obj), ([], .join [0]), ([], .handleEnd obj), ([], .endOfLife obj false),
      ([], stateRelease obj)] ++
-  check "discarded u8" (program giveBackLines "spawn give_back(x: 5_u8);") primitive (withResultWalk "u8")
+  check "discarded u8" (program (giveBackLines ++ [""] ++ handleFn) "spawn give_back(x: 5_u8);") byte typedParams
     [([], .join [0])]
 
 open OwnFixture in
@@ -110,5 +119,44 @@ private def discardedRing : Lowered :=
       s!"expected the child to end the ring's handles in logical order before joining, got {reprStr order}"
   | .stopped stops _ => [s!"stopped with {reprStr stops}"]
   | .outOfFuel _ => ["ran out of steps"]
+
+open OwnFixture in
+private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
+  let body := discardedRing.prog[0]?.getD { nodes := [] }
+  let ctx := ctxAt cells (fun _ _ => false) body 0
+  let events : List (Ev T) := [.start 1 [] none]
+  controlMatches ctx 0 discardedRing.prog (fun p : Pt => some p) (fun _ => 0)
+    {} events {} ([], 0) (.start (1, 0) [] none (0, 1) walk)
+
+#guard ringStartMatches (some (releaseWalk OwnFixture.cells "Ring<Shared>"))
+#guard !(ringStartMatches none)
+
+/-- The ownership realization cannot substitute physical order for the
+callee's derived release order. -/
+example : ¬ StartWalkAgrees OwnFixture.cells discardedRing.prog
+    (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
+  intro h
+  have walk := Option.some.inj (h 1 rfl)
+  let slots := Owned.agg false 0 (Parts.ofList [some (.handle ([0], 0)), some (.handle ([0], 1))])
+  let ring := Owned.agg false 0 (Parts.ofList ([
+    OwnFixture.u 2, OwnFixture.u 2, OwnFixture.u 1, slots].map some))
+  have value := congrFun walk ring
+  change [([0], 0), ([0], 1)] = [([0], 1), ([0], 0)] at value
+  cases value
+
+/-- A source-call realization cannot supply an empty walk for a returned
+shared handle. -/
+example {P K : Type} (r : Realization Ty P) (callee : Fn Ty K) (site : CallSite) (entry next : P)
+    (results : callee.boundary.results = [sharedByte]) :
+    ¬ sourceCallEnds r callee site (.start entry [] none next (some fun _ => [])) := by
+  rintro ⟨_, _, _, ordinary | started⟩
+  · obtain ⟨_, _, _, impossible, _⟩ := ordinary
+    cases impossible
+  · obtain ⟨_, _, _, eq, walk⟩ := started
+    cases eq
+    rw [results] at walk
+    have value := congrFun (Option.some.inj walk) (.handle ([0], 0))
+    change ([] : List ObjId) = [([0], 0)] at value
+    cases value
 
 end SpawnResultRelease

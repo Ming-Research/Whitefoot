@@ -286,13 +286,14 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
 
 /-- A code realizes its program under every environment where its program
 meets the decidable premises, its entry is node 0 of function 0, its
-creations carry their types' walks, its cells are lawful, no valid reference
+creations and starts carry their types' walks, its cells are lawful, no valid reference
 variable is one a loop may rebind, and a walk of every interleaving checks
 the running frames with grounded separation answers. -/
 theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
-    (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
+    (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf)
+    (hstart : ∀ env, StartsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
@@ -305,7 +306,7 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    hcreate env, capturesKept_const hcap, hcells⟩
+    ⟨hcreate env, hstart env⟩, capturesKept_const hcap, hcells⟩
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, a derivation that answers nothing and the named constants held at

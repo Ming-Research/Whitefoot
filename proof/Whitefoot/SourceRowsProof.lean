@@ -243,10 +243,12 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program. -/
-def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
+def Control.FromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
-  | .start _ args dest _ walk =>
-    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧ ∃ f, walk = if dest.isNone then prm.resultRelease pt f else none
+  | .start entry args dest _ walk =>
+    (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
+      ∃ f, entry = mk (entryWith f).1 (entryWith f).2 ∧
+        walk = if dest.isNone then prm.resultRelease pt f else none
   | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
@@ -277,7 +279,7 @@ private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : Ob
 set_option maxHeartbeats 4000000 in
 private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (fun c => Control.FromSource prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
+    RowFinishes (fun c => Control.FromSource mk prm src info pt act c ∧ Control.SourceJoins mk prm src info pt c)
       (sourceRowWith mk prm src info pt act) := by
   cases ordinary : pt.caller
   case some =>
@@ -303,7 +305,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         | (apply RowFinishes.finish
            refine ⟨?_, True.intro⟩
            first
-             | exact ⟨ownedAll_some (by assumption), ⟨_, rfl⟩⟩
+             | exact ⟨ownedAll_some (by assumption), ⟨_, rfl, rfl⟩⟩
              | exact Exists.intro _ (Exists.intro _ rfl)
              | (apply header_eq <;> assumption)
              | (apply creation_source <;> assumption))
@@ -331,7 +333,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
 
 theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes (Control.FromSource prm src info pt act) (sourceRowWith mk prm src info pt act) :=
+    RowFinishes (Control.FromSource mk prm src info pt act) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
 
 /-- The construct rows can start a call only through the check in

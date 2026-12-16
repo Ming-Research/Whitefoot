@@ -48,7 +48,7 @@ theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjI
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq
   case start =>
-    obtain ⟨_, f, eq⟩ := h
+    obtain ⟨_, f, _, eq⟩ := h
     intro w someWalk
     rw [eq] at someWalk
     split at someWalk

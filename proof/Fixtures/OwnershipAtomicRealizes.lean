@@ -207,7 +207,8 @@ every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
+  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl)
+    (lowering_startsWalkTheirType firstAtomic rfl) cells_lawful
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
     (realizedTest_parts firstAtomic) ?_ env
   -- This program supplies no positive answers, at any node.

@@ -1,5 +1,6 @@
 import Whitefoot.Judge
 import Whitefoot.Host
+import Whitefoot.Release
 
 /-!
 # Code that realizes a program's calls, and the premises other parts owe
@@ -209,14 +210,17 @@ def hostCallEnds (callee : Fn T K) (ctl : Control P) : Prop :=
 
 /-- How a call node of `callee`, a function with a definition, ends: a call
 of its entry with one destination for each of its results, or, at a
-starting call, a start of a strand at its entry [WAIT-3]. -/
+starting call, a start of a strand at its entry. A whole-statement start
+carries the release derived from the callee's result types [WAIT-3]. -/
 def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ctl : Control P) :
     Prop :=
   ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
     ((site.starts = false ∧ ∃ (dests : List Place) (resume : P),
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
      (site.starts = true ∧ ∃ (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
-        ctl = .start e args dest next walk))
+        ctl = .start e args dest next walk ∧
+        walk = if dest.isNone then some (resultListWalk (r.states site.callee 0).tc callee.boundary.results)
+          else none))
 
 /-- The evaluation and both continuations of one forwarding row [ERR-3].
 Keeping the witnesses together lets a statement name the operand handed

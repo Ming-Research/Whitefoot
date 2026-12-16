@@ -90,6 +90,14 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
 def releaseWalk (tc : TypeCells Ty) (t : Ty) (v : Owned) : List ObjId :=
   walkF tc (v.size + 1) t v
 
+/-- The release of a call's result: one value, or a result list packed in
+ordinal order by the construct rows. -/
+def resultListWalk (tc : TypeCells Ty) (types : List Ty) (v : Owned) : List ObjId :=
+  match types, v with
+  | [t], v => releaseWalk tc t v
+  | ts, .agg _ _ ps => walkParts (releaseWalk tc) ts ps
+  | _, _ => []
+
 -- spec STOR-3 ed2fea8a6bceb48e
 /-- The types a compile-time judgment of the derived release reads, each
 once: the owned-part types reachable from `todo`, with the set already read,
