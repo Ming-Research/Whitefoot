@@ -154,9 +154,34 @@ private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (progra
 example : (program "U").untyped.records = (program "U").records := rfl
 #guard sourceRecords (program "U")
 
+-- The only interface in these two records belongs to std::process.
+private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "U") n = true := by
+  by_cases file : n.interfaceFile = processFile
+  · have dir : n.dir = processFile.1 := congrArg Prod.fst file
+    have separate : (program "U").isBundleModule n = false := by
+      change (n == rootMod) = false
+      have ne : n ≠ rootMod := fun eq =>
+        (by decide : rootMod.interfaceFile ≠ processFile) (eq ▸ file)
+      simp [ne]
+    have present : ((program "U").recordsOf n).contains n.interfaceFile = true := by
+      simp only [Program.recordsOf, separate, Bool.false_eq_true, ↓reduceIte, dir, file]
+      rfl
+    simp [SourceRecord.interfaceRecorded, present]
+  · have other : n.interfaceFile ≠ constructedFile := fun eq =>
+      (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd eq)
+    have records : ∃ r, (program "U").records =
+        [(constructedFile, r), (processFile, processInterface)] := ⟨_, rfl⟩
+    obtain ⟨r, h⟩ := records
+    have missing : (program "U").view n.interfaceFile = {} := by
+      simp [Program.view, h, List.lookup_cons, other, file]
+    have empty : ((program "U").view n.interfaceFile).decls.isEmpty = true := by
+      rw [missing]
+      rfl
+    simp [SourceRecord.interfaceRecorded, empty]
+
 -- The guard covers the consumer's file and the process interface.
 example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
-  apply SourceRecord.program_format
+  apply SourceRecord.program_format recorded
   intro f r hr
   have decls := List.all_eq_true.mp checked (f, r) hr
   refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)⟩
@@ -778,7 +803,7 @@ private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Reject
 -- Check the template questions and the consumer of the encoded instance.
 private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
   let ρ := ns.map CArg.lit
-  let fns : List FnRef := (fnBinders sc).map fun _ =>
+  let fns : List Inst := (fnBinders sc).map fun _ =>
     { fn := .decl sc.m "supply", tys := ρ.getLast?.toList.map (CArg.toTyRef 0) }
   let inst : Inst := { fn := .decl sc.m sc.d.name, tys := ρ.map (CArg.toTyRef 0), fns }
   let actual := chapter6InstanceCheck fixtureParams l3Fixture (sc.p.typed fixtureParams l3Fixture) inst

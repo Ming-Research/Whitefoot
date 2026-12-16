@@ -72,7 +72,7 @@ def CheckedScope (sc : NameScope) (inv : Inventory) : Prop :=
 
 /-! ## What the syntax projection must supply
 
-All three conditions concern the shared record view. They can be read
+The conditions concern the shared record view. They can be read
 without a declaration inventory, a lookup result or a typing judgment. -/
 
 namespace SourceRecord
@@ -244,11 +244,15 @@ def genericHeader (d : DeclView) : Bool :=
   | .binding | .constDecl => d.header.generics.isEmpty
   | .func | .struct | .enum | .interface => d.header.generics.all genericParam
 
+/-- A const's IDENT cannot contain the separator in a foreign
+declaration's key in the CONST-2 environment. -/
+def constName (s : String) : Bool := !s.toList.contains ':'
+
 def shape (d : DeclView) : Bool :=
   genericHeader d && signature d.header.params d.header.results &&
   d.members.all (fun m => signature m.sig.params m.sig.results) &&
   d.fields.all (fun f => typeTokens f.ty) &&
-  (if d.kind == .constDecl then typeTokens d.constTy && values 1 d.cvalue
+  (if d.kind == .constDecl then constName d.name && typeTokens d.constTy && values 1 d.cvalue
    else d.constTy.isEmpty && d.cvalue.isEmpty) &&
   (d.bindsTo.isSome == (d.kind == .binding)) &&
   d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
@@ -267,12 +271,19 @@ def shape (d : DeclView) : Bool :=
       | _ => true
     | _ => true
 
+/-- MOD-2. An interface view containing declarations must come from
+one of the module's files. A bundle has only implementation records. -/
+def interfaceRecorded (p : Modules.Program) (n : Modules.ModId) : Bool :=
+  !(p.isRegistered n) || (p.view n.interfaceFile).decls.isEmpty ||
+    (p.recordsOf n).contains n.interfaceFile
+
 end SourceRecord
 
 structure SourceFormat (p : Modules.Program) : Prop where
   unfilled : p.untyped.records = p.records
   paths : ∀ f d, d ∈ (p.view f).decls → SourceRecord.paths f (p.view f) d = true
   shape : ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
+  interfaces : ∀ n, SourceRecord.interfaceRecorded p n = true
 
 /-- Executable module acceptance, even for hand-built records. -/
 structure RawModulesPass (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select)

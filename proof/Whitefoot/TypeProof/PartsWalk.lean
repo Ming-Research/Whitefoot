@@ -344,7 +344,7 @@ namespace PartsWalk
 
 /-! ## Roots before instance success -/
 
-private theorem counts (xs : List Argument) :
+theorem counts (xs : List Argument) :
     (typeParts xs).length = (xs.map Argument.kind).count .ty ∧
     (constants xs).length = (xs.map Argument.kind).count .const := by
   unfold constants
