@@ -185,8 +185,7 @@ theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
   split at openEnd <;> cases openEnd
 
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
-  let w := u.emit s (activationEnd u a)
-  { w with store := w.store.dropActivation a }
+  (u.emit s (activationEnd u a)).dropActivation a
 
 theorem Executing.pop {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)

@@ -53,7 +53,7 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     (results : joinResults a st.id st.reach ids = .ok b)
     (eq : let acts := ids.map fun j => ((j, 0) : ActId)
           let w := b.emit st.id (acts.flatMap (activationEnd b))
-          let v := { w with store := acts.foldl Store.dropActivation w.store }
+          let v := w.dropActivations acts
           n = commit (v.setStrand (Strand.goto
             { st with steps := st.steps + 1, mode := .run } next)) []) :
     Advance c env last m n st.id := by

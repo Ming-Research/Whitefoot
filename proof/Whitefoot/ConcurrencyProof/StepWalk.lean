@@ -215,7 +215,7 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- The end of the execution. -/
   ended : ∀ {a m : Machine P} {v : Held}, R a m → R a { m with ended := some v }
   /-- The end of an activation. -/
-  drop : ∀ {a m : Machine P} {act : ActId}, R a m → R a { m with store := m.store.dropActivation act }
+  drop : ∀ {a m : Machine P} {act : ActId}, R a m → R a (m.dropActivation act)
   /-- A lifecycle write. -/
   write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
     R a m → lifecycleWrite m y hs p v = .ok n → R a n
@@ -472,7 +472,7 @@ variable [Code C P] {c : C} {env : Env} {s : StrandId} {R : Machine P → Machin
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
 
 theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId) :
-    R a { m with store := acts.foldl Store.dropActivation m.store } := by
+    R a (m.dropActivations acts) := by
   induction acts generalizing m with
   | nil => exact h
   | cons act rest ih => exact ih (w.drop h)

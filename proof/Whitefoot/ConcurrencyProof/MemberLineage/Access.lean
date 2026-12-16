@@ -144,7 +144,7 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
       0 cells = .ok u) (deliver : joinResults u s r ids = .ok v) :
     let acts := ids.map fun j => ((j, 0) : ActId)
     let w := v.emit s (acts.flatMap (activationEnd v))
-    Joined m { w with store := acts.foldl Store.dropActivation w.store } o ids := by
+    Joined m (w.dropActivations acts) o ids := by
   let acts := ids.map fun j => ((j, 0) : ActId)
   let w := v.emit s (acts.flatMap (activationEnd v))
   have red : Quiet o ids m u := by
