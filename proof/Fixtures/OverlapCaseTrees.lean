@@ -88,8 +88,8 @@ pairs of independent steps and of repeated reads to compare, and
 #guard exchangesHold overlapCaseCode overlapTaken 20
 #guard independentPairs overlapCaseCode overlapTaken.unordered 20 != 0
 #guard repeatPairs overlapCaseCode overlapTaken.unordered 20 != 0
-#guard readBackHolds overlapCaseCode {} 14
-#guard readBackHolds overlapCaseCode overlapTaken 14
+#guard readBackHolds overlapCaseCode {} overlapCaseWalkSteps
+#guard readBackHolds overlapCaseCode overlapTaken overlapCaseWalkSteps
 
 /-! ## The premises of the simulation statements
 

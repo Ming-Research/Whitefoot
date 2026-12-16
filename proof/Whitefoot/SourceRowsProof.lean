@@ -7,7 +7,7 @@ import Whitefoot.OwnProofs.Store
 The two premises of part L12 that concern the whole code quantify over
 stores a walk from the entry need never see. We prove them on the rows.
 Every argument a starting row passes is a value [WAIT-3]. The only rows
-that give overlap sites are the rows of `siteMembers`, which list no cells.
+that give overlap sites are the rows of `siteRow`, which list no cells.
 This also settles the premise about the cells at each machine of a run.
 
 An ordinary call or an overlap member can still take a reference. Only the
@@ -201,36 +201,23 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     | dsimp only
     | split
 
-theorem siteMembers_finishes (prm : Params) (src : Source) (f : SourceFn) (act : ActId)
-    (next : Option SourcePt) (ps : List SPos) (ms : List (SourcePt × List (String × Held))) :
-    RowFinishes Control.Plain (siteMembers prm src f act next ps ms) := by
-  induction ps generalizing ms with
-  | nil =>
-    cases next with
-    | none => exact .outside _
-    | some n => exact .finish (.overlap ms.reverse [] n) rfl
-  | cons p ps ih =>
-    rw [siteMembers]
-    repeat' first
-      | exact .outside _
-      | exact RowFinishes.of_withArgs fun _ => ih _
-      | split
-
 theorem siteRow_finishes (prm : Params) (src : Source) (s : Site) (act : ActId) :
     RowFinishes Control.Plain (siteRow prm src s act) := by
   unfold siteRow
-  split
-  · exact siteMembers_finishes _ _ _ _ _ _ _
-  · exact .outside _
+  repeat' first
+    | exact .outside _
+    | exact .finish _ rfl
+    | split
 
 theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (Code.rowAt c pt act) := by
   change RowFinishes Control.Plain (c.rowAt pt act)
   unfold SiteCode.rowAt
-  split
-  · exact siteRow_finishes _ _ _ _
-  · unfold sourceRowOf
-    exact sourceRowWith_finishes _ _ _ _ _ _
+  repeat' first
+    | exact siteRow_finishes _ _ _ _
+    | exact sourceRowWith_finishes _ _ _ _ _ _
+    | exact .finish _ True.intro
+    | split
 
 /-! ## Part L12's premises -/
 

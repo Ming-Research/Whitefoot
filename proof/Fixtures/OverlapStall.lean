@@ -42,7 +42,7 @@ point, and with the same fuel it closes when the test always passes. -/
 def detectsReturn (e : Env) : Bool :=
   let c := overlapCaseCode
   let env := e.unordered
-  let fuel := 46
+  let fuel := 128
   anyWithin c env pastJoin 20 (Machine.start c) &&
     (match closureOf c env starterHeld fuel with
      | .failed m => pastJoin m

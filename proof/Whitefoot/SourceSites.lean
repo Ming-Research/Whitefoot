@@ -411,38 +411,58 @@ def sitesOf (prm : Params) (src : Source) : List Site :=
 
 /-! ## The code with its sites -/
 
-/-- The row of a site's first point: each member's arguments evaluated in
-order, as its statement's row evaluates them, then the site with each
-callee's entry and its arguments, going on at the last member's normal
-successor. -/
-def siteMembers (prm : Params) (src : Source) (f : SourceFn) (act : ActId) (next : Option SourcePt) :
-    List SPos → List (SourcePt × List (String × Held)) → Row SourcePt
-  | [], ms =>
-    match next with
-    | some n => .finish (.overlap ms.reverse [] n)
-    | none => .outside "a function body falls through"
-  | p :: ps, ms =>
-    match posInfo f p with
-    | none => .outside "no statement at a member's position"
-    | some pi =>
-      match pi.stmt.kids with
-      | call :: _ =>
-        match callOf prm src (.node "expr" [call]) with
-        | some (g, as) =>
-          withArgs prm src act pi.scope pi.fuel as fun args =>
-            siteMembers prm src f act next ps ((entryOf g, args) :: ms)
-        | none => .outside "a member that is no call of a function of the source"
-      | [] => .outside "a member with no call"
+/-- Phase after the call of an overlap member. Ordinary source phases
+run through 9. The member returns to the machine, which resumes the site
+only after all the members have returned. -/
+def memberReturnPhase : Nat := 10
 
-/-- The row of a site of a source, at its first point. -/
+/-- The member's first point keeps the caller for operand selection alone. -/
+def Site.entry (s : Site) (caller : ActId) (p : SPos) : SourcePt :=
+  { fn := s.fn, pos := p, caller := some caller }
+
+/-- The member can name the caller's bindings used in its operands,
+including offsets. Give it a private reference to each distinct root.
+No selector is evaluated and no binding's contents are read here. -/
+def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
+  let names := pi.stmt.subtrees.filterMap fun
+    | .node "pbase" [.leaf x] => List.lookup x.text pi.scope
+    | _ => none
+  names.eraseDups.map fun n => ("%arg." ++ n, Held.ref (Place.binding caller n))
+
+/-- Check the same whole-statement call shape as the permission view,
+including for a site supplied independently of the judgment. -/
+def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
+    (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
+  match posInfo f p with
+  | none => .error "no statement at a member's position"
+  | some pi =>
+    match pi.stmt.kids with
+    | [] => .error "a member with no call"
+    | call :: _ =>
+      if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
+        .ok (s.entry caller p, memberBindings caller pi)
+      else .error "a member that is no call of a function of the source"
+
+/-- Launch the statements in source order. The starter continues at
+the final statement's normal successor. -/
 def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
-  | some f =>
-    let last := s.first.dropLast ++ [s.first.getLast?.getD 0 + s.count - 1]
-    siteMembers prm src f act
-      ((followingWith f.body last).map fun q => ({ fn := s.fn, pos := q.1.1, phase := q.1.2 } : SourcePt))
-      s.positions []
   | none => .outside "no function of the site"
+  | some f =>
+    match s.positions.mapM (siteMember prm src s f act) with
+    | .error why => .outside why
+    | .ok ms =>
+      match s.positions.getLast?.bind (followingWith f.body) with
+      | none => .outside "a function body falls through"
+      | some ((pos, phase), _) => .finish (.overlap ms [] { fn := s.fn, pos, phase })
+
+/-- Redirect only the statement's existing successor. Its call still
+enters the ordinary callee and uses the ordinary argument evaluator. -/
+def memberLookup (pt : SourcePt) (f : SourceFn) (pos : SPos) : Option PosInfo :=
+  (posInfo f pos).map fun i =>
+    if pt.fn == f.name && pt.pos == pos then
+      { i with next := i.next.map fun _ => ((pos, memberReturnPhase), []) }
+    else i
 
 /-- A source's code, `base`, with runs of its statements made overlap
 sites. -/
@@ -450,16 +470,25 @@ structure SiteCode where
   base : SourceCodeK
   sites : List Site
 
-/-- The site that begins at a point, if any. -/
+/-- An ordinary point can start a site. A member point belongs to the
+site containing its statement, including the first statement. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option Site :=
-  c.sites.find? fun s => s.fn == pt.fn && s.first == pt.pos && pt.phase == 0
+  c.sites.find? fun s => s.fn == pt.fn &&
+    if pt.caller.isSome || pt.phase == memberReturnPhase then s.positions.contains pt.pos
+    else s.first == pt.pos && pt.phase == 0
 
-/-- The row at a point of a code with sites: the site's at a site's first
-point, and the construct table's elsewhere. -/
+/-- The member runs its statement in the current store, selecting the
+caller's bindings. The machine records its accesses under its own origin. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with
-  | some s => siteRow c.base.params c.base.source s act
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
+  | some s =>
+    match pt.caller with
+    | some caller =>
+      sourceRowOf c.base.params c.base.source (memberLookup pt) { pt with caller := none } caller
+    | none =>
+      if pt.phase == memberReturnPhase then .finish (.ret none)
+      else siteRow c.base.params c.base.source s act
 
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
