@@ -241,6 +241,27 @@ private def pendingSign : Program :=
 #guard (boundaryScope fixtureParams l3Fixture pendingSign (.decl dataMod "sign_of")).map
   (fun sc => (sc.f, sc.d.header.results.map (·.ty))) == some (dataIface, [tyN "Sign"])
 
+-- Only integers and nullary nominal types occur in this signature.
+private def simpleSignatureReader : FullReader := fun sc pt s ws =>
+  ws.mapM fun w =>
+    match elabTy sc pt s w with
+    | .ok (.int bits signed) => some (.int bits signed)
+    | .ok (.named id [] []) => some (.nominal id [])
+    | _ => none
+
+-- The pending result requests Sign at the function declaration even
+-- when discovery reads the graph without its entries.
+private def requestsSign (p : Program) : Bool :=
+  let ops := entryRequestOps simpleSignatureReader
+  let ds := ops.direct fixtureParams l3Fixture p (root (.decl dataMod "sign_of"))
+  !ds.isEmpty && ds.all fun d =>
+    d.scope.m == dataMod && d.scope.f == dataIface && d.scope.d.name == "Sign" &&
+    d.args.isEmpty && d.request == (⟨dataIface, 50, 139⟩ : Site) &&
+    (namedEntries d.scope.p).length == (namedEntries p).length
+
+#guard requestsSign pendingSign
+#guard requestsSign (withEntries pendingSign [])
+
 -- Substitution at the signature keeps a function inside the result key.
 #guard match substitute [.function (.decl dataMod "sign_of") []]
     (.nominal (.program dataMod "Wrap") [.fnParam 0]) with
