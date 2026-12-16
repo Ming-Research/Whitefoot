@@ -39,62 +39,89 @@ jobs:
           sh .github/host-toolchain.sh wait
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/budgets" >> "$GITHUB_ENV"
 
-      - name: Compare cold builds and the ordinary name cycles
+      - name: Compare cold builds and module repair checks
         if: matrix.family == 'unit'
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/unit"
           mkdir "$work"
-          sed 's/2 + \$next++ % 3/(2,3,4,2,3,4,3,4)[$next++ % 8]/' .github/shard-tests.pl > "$work/quarter.pl"
-          grep -F '(2,3,4,2,3,4,3,4)[$next++ % 8]' "$work/quarter.pl"
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('compiler/src/driver/pinned_repairs/harness.rs')
+          text = path.read_text()
+          start = text.index('        let mut results = checked(all_pairs()')
+          end = text.index('        results.extend(super::module_pairs::LIBRARY_GRAPH_PAIRS', start)
+          text = text[:start] + '''        let started = std::time::Instant::now();
+                  let mut results = checked(all_pairs(), RuleSet::Active, &mut printed);
+                  let single = started.elapsed();
+                  let pairs = super::module_pairs::MODULE_PAIRS.iter()
+                      .chain(super::module_kind_pairs::MODULE_KIND_PAIRS).collect::<Vec<_>>();
+                  let check = |pair: &&super::module_pairs::ModulePair| {
+                      guarded(pair.name, || super::module_pairs::check_module_pair(pair))
+                  };
+                  let before = std::time::Instant::now();
+                  let modules = if std::env::var_os("PARALLEL_MODULES").is_some() {
+                      crate::in_parallel(&pairs, check)
+                  } else {
+                      pairs.iter().map(check).collect::<Vec<_>>()
+                  };
+                  let module_time = before.elapsed();
+                  let n = modules.len();
+                  results.extend(modules);
+          ''' + text[end:]
+          start = text.index('        Run {', start)
+          text = text[:start] + '''        let elapsed = started.elapsed();
+                  let dir = std::path::PathBuf::from(std::env::var_os("TRACE_DIR").unwrap());
+                  std::fs::write(dir.join("sections"),
+                      format!("active sources {single:?} modules {n} {module_time:?} initializer {elapsed:?}\\n")).unwrap();
+                  std::fs::write(dir.join("pairs"), format!("{results:?}\\n{printed:?}")).unwrap();
+          ''' + text[start:]
+          path.write_text(text)
+          PY
           unit_part() {
-            local arm=$1 part=$2 script="$PWD/.github/shard-tests.pl"
-            local run="$work/$1-$2"
-            if [ "$arm" = quarter ]; then script="$work/quarter.pl"; fi
+            local arm=$1 run="$work/$1"
+            unset PARALLEL_MODULES
+            if [ "$arm" = modules ]; then export PARALLEL_MODULES=1; fi
             mkdir "$run"
-            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot"
-            echo "== $arm part $part target $CARGO_TARGET_DIR =="
-            make check-group GROUP=unit SHARD="$part/4" SHARD_RUN="perl $script" > "$run/log" 2>&1 || {
+            export TMPDIR="$run" WHITEFOOT_SCRATCH_ROOT="$run/whitefoot" TRACE_DIR="$run"
+            echo "== $arm part 2 target $CARGO_TARGET_DIR =="
+            make check-group GROUP=unit SHARD=2/4 > "$run/log" 2>&1 || {
               status=$?
               tail -100 "$run/log"
               exit "$status"
             }
-            grep -E '^(== END|real |user |sys |test shards:|test result:| *Finished )' "$run/log"
+            grep -E '^(== END|real |user |sys |test shards:|test result:| *(Finished|Running|Executable) )' "$run/log"
             sed -nE 's/^test ([^ ]+) \.\.\. (ok|ignored)( .*)?$/\1 \2/p' "$run/log" | sort > "$run/tests"
-            test -s "$run/tests"
-            sed -nE 's/^test ([^ ]+) \.\.\. ok <([0-9.]+)s>$/\2 \1/p' "$run/log" | sort -rn | sed -n '1,8p'
+            test "$(wc -l < "$run/tests")" = "$(awk '/^test shards: unit 2\/4 selects / {print $6}' "$run/log")"
+            cat "$run/sections"
+            sha256sum "$run/tests" "$run/pairs"
+          }
+          list_unit() {
+            local arm=$1
+            CARGO_PROFILE_GATE_LTO=off perl .github/run-check.pl --row compiler/test-unit-shard unit-list \
+              cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --locked --offline -- --list --format terse \
+              > "$work/$arm/list.log" 2>&1 || {
+                status=$?
+                tail "$work/$arm/list.log"
+                exit "$status"
+              }
+            grep -E '^(== END| *(Finished|Running) )' "$work/$arm/list.log"
+            sed -nE 's/^([^ ]+): (test|benchmark)$/\1/p' "$work/$arm/list.log" | sort > "$work/$arm/all"
+            test "$(wc -l < "$work/$arm/all")" = "$(awk '/^test shards: unit 2\/4 selects / {print $8}' "$work/$arm/log")"
+            sha256sum "$work/$arm/all"
           }
           export CARGO_TARGET_DIR="$work/default"
-          unit_part current 2
-          unit_part quarter 2
-          unit_part quarter 3
-          unit_part current 3
-          unit_part current 4
-          unit_part quarter 4
-          unit_part current 1
-          # Use the unfiltered executable's own list independently of the partitioner.
-          exe=$(find "$CARGO_TARGET_DIR/gate/deps" -maxdepth 1 -type f -name 'whitefoot-*' -executable)
-          test -x "$exe"
-          perl .github/run-check.pl --row compiler/test-unit-shard unit-list \
-            "$exe" --list --format terse > "$work/list.log" 2>&1 || {
-              status=$?
-              tail "$work/list.log"
-              exit "$status"
-            }
-          grep '^== END' "$work/list.log"
-          sed -nE 's/^([^ ]+): (test|benchmark)$/\1/p' "$work/list.log" | sort > "$work/list"
-          for arm in current quarter; do
-            sort "$work/current-1/tests" "$work/$arm-"{2,3,4}/tests > "$work/$arm.out"
-            cut -d' ' -f1 "$work/$arm.out" > "$work/$arm.names"
-            diff -u "$work/list" "$work/$arm.names"
-            wc -l "$work/$arm.out"
-            sha256sum "$work/$arm.out"
-          done
-          diff -u "$work/current.out" "$work/quarter.out"
-          if cmp -s "$work/current-2/tests" "$work/quarter-2/tests"; then exit 1; fi
+          unit_part current
+          list_unit current
+          unit_part modules
+          cmp "$work/current/pairs" "$work/modules/pairs"
+          diff -u "$work/current/tests" "$work/modules/tests"
           export CARGO_TARGET_DIR="$work/cgu64" CARGO_PROFILE_GATE_CODEGEN_UNITS=64
-          unit_part cgu64 2
-          diff -u "$work/current-2/tests" "$work/cgu64-2/tests"
+          unit_part cgu64
+          list_unit cgu64
+          diff -u "$work/current/tests" "$work/cgu64/tests"
+          cmp "$work/current/pairs" "$work/cgu64/pairs"
+          diff -u "$work/current/all" "$work/cgu64/all"
 
       - name: Instrument the two walks in this checkout only
         if: matrix.family == 'receipts'
@@ -213,7 +240,7 @@ jobs:
             jq -r 'select(has("id") and .expect.kind != "unsupported") | .id' > "$work/ids"
           test -s "$work/ids"
           { tac "$work/ids"; cat "$work/ids"; } > "$work/expected"
-          for arm in current overlap; do
+          for arm in overlap current; do
             echo "== $arm =="
             run="$work/$arm"
             mkdir "$run"

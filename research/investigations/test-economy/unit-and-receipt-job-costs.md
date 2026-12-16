@@ -133,3 +133,62 @@ saved only 7.01 s after tests by turning off local ThinLTO on the old
 receipt walk. Keep the receipt build fixed for this first comparison.
 For both families a winning stage comparison still needs cold whole-job
 and round evidence with setup, upload, timing collection and queues.
+
+## First stage trials on December 16
+
+[Run 49802660146](https://github.com/Ming-Research/Whitefoot/actions/runs/49802660146)
+used `ceccb7dd4` with the temporary workflow's instrumentation on
+Ubuntu 24.04 image `20261129.29.1` and four logical processors. Each
+job ran multiple arms. Its total time cannot test the whole-job target.
+
+### Receipt walks
+
+The [receipts job](https://github.com/Ming-Research/Whitefoot/actions/runs/49802660146/job/153438576033)
+on EPYC 9V45 built once in 103.21 s. Both test stages exited 0.
+Seconds for forward trials sum the read-only calls inside the forward
+walk, excluding module checks and batch preparation.
+
+| Arm in execution order | Reverse | Forward | Forward trials | Writable retries | Test stage |
+|---|---:|---:|---:|---:|---:|
+| Current | 71.667 | 25.758 | 24.855 | 0 | 98.15 |
+| Overlap before receipt access | 36.363 | 26.356 | 25.472 | 0 | 63.47 |
+
+The two ordered traces of 6,482 verdicts matched byte for byte, and the
+IDs matched the eligible manifest entries backward then forward. In both
+arms the reverse walk ended at 173,964 reuses, 4,200 publications, 4,881
+keyed misses and zero keyless misses. The forward walk ended at 345,151,
+4,200, 5,562 and zero. Its 21 batches covered 3,124 single-source cases
+and spent zero seconds on writable retries. The 34.68 s test-stage saving
+needs a repeat with the overlap arm first.
+
+### Unit parts
+
+In the [unit job](https://github.com/Ming-Research/Whitefoot/actions/runs/49802660146/job/153438566442)
+on EPYC 7763 all seven test stages exited 0. Times are seconds. The
+maximum and sum charge the same 166.82 s cold build to each part.
+
+| Assignment | Part 1 tests | Part 2 tests | Part 3 tests | Part 4 tests | Maximum with build | Sum with builds |
+|---|---:|---:|---:|---:|---:|---:|
+| Current | 93.52 | 126.77 | 78.44 | 90.64 | 293.59 | 1,056.65 |
+| Quarter | 93.52 | 113.05 | 100.83 | 86.61 | 279.87 | 1,061.29 |
+
+The quarter cycle failed the sum criterion by 4.64 s. The job then
+exited 1 while looking for the unfiltered executable under `gate/deps`,
+a directory absent on this runner. There is no inventory comparison for
+this trial and the second cold build never started. Discard the cycle.
+Use Cargo itself to list the library tests in the build comparison.
+
+### Next comparisons
+
+Keep the current assignment. Complete the 64-unit comparison above on
+part 2 with separate targets. Also test whether distributing the module
+repair pairs on the existing ordered workers shortens the active
+initializer and the whole part. The [earlier trial](merge-jobs.md#repair-checks-on-december-12)
+changed only the single-source pairs. The module pairs have separate
+scratch directories and run after them in the same initializer. Time
+the two sections separately on one executable, with the same guarded
+check per pair and the library graph checks left in order. Reject the
+change unless the module section, initializer and whole test stage all
+shorten and the ordered pair results, printed repairs and libtest
+outcomes agree. Keep the test instrumentation identical for the build
+comparison. Repeat successful comparisons in the opposite order.
