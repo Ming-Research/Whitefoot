@@ -38,6 +38,7 @@ jobs:
           LOT_CHECK=$(python3 -B "$GITHUB_WORKSPACE/.github/lot_manifest.py" receipt io-hosts.yml)
           export LOT_CHECK NEEDS='{"scope":{"result":"success"},"completion-linux":{"result":"success"}}'
           cd "$GITHUB_WORKSPACE"
+          perl .github/run-check.pl test-change-scope sh .github/test-change-scope.sh
           python3 -B - <<'PY'
           from pathlib import Path
           import json
