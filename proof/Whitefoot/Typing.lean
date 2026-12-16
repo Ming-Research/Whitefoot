@@ -153,7 +153,7 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
--- spec FN-2 1d9908eb631b1202
+-- spec FN-2 739728ca4e7cb511
 mutual
 /-- FN-2's conditions 1 and 2 on every nominal type a type writes: its
 arguments agree with the declaration's parameters in count and kind, a form
@@ -378,7 +378,7 @@ def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
   | _ => false
 
 -- spec FN-2 7a64fd0d3c0c2b6e
--- spec FN-2 36bdf6be445b7867
+-- spec FN-2 36bde1be445b54b8
 -- spec TYPE-7 2326ca7f0b052300
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
@@ -715,6 +715,21 @@ def formalSig (cx : TCtx) (g : Generic) : CallSig :=
       row := s.row }
   | none => { params := [], results := [] }
 
+/-- The application head has its own span when the record supplies it. -/
+def calleeArgumentSite (d : DeclView) (pt : Point) (c : CallW) : Site :=
+  let root := appRoot pt c.site (WTok.fnArg c.callee) c.targs
+  let fallback := c.calleeSite.getD c.site
+  match d.constRoots.findIdx? (· == root) with
+  | some i => (d.sitesAt i 0 fallback).argument
+  | none => fallback
+
+-- spec FN-2 d97a852ef6dff29d
+def extraCallArgs (d : DeclView) (pt : Point) (c : CallW) (generics : List Generic) :
+    Option Rejection :=
+  if generics.isEmpty && !c.targs.isEmpty then
+    some (condRej "FN-2" 4 (calleeArgumentSite d pt c) (c.callee.text :: c.targs.map argumentSpelling))
+  else none
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
@@ -749,6 +764,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
   | some (.prelude n) =>
     match cx.sc.l3.prelSig n with
     | some sig =>
+      if let some r := extraCallArgs cx.sc.d pt c sig.generics then
+        emit .semantic r
+        return (none, false)
       let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
       let ps := expandParams psc sig.generics
       let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
@@ -777,6 +795,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         pure (some [.owned .unit], false)
       else pure (none, false)
   | some (.source m f d) =>
+    if let some r := extraCallArgs cx.sc.d pt c d.header.generics then
+      emit .semantic r
+      return (none, false)
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
     let some xs ← expandedArgs cx pt c.site c.targs | return (none, false)
     if !kindsAgree ps xs then

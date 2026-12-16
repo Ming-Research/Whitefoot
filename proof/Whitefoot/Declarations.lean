@@ -633,6 +633,55 @@ def fnTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) : Op
   | .ok (.target (.prelude n _) _) => some (.prel n)
   | _ => none
 
+/-- The callable selected before reading any additional written arguments. -/
+inductive FnArgTarget where
+  | source (r : DeclRef) (d : DeclView)
+  | prelude (name : String)
+  | formal (position : Nat)
+  | member (r : DeclRef) (binding : DeclView) (ordinal : Nat)
+
+/-- Split a member path only where the prefix names a group. A module
+qualified ordinary function continues through the ordinary lookup. -/
+def fnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
+    Except Miss FnArgTarget :=
+  let group := if q.comps.length < 2 then none else
+    groupTarget sc pt site { q with comps := q.comps.dropLast }
+  let name := q.comps.getLast?.getD ""
+  match group with
+  | some (.binding r b) =>
+    match b.entries.findIdx? (·.member == name) with
+    | some j => .ok (.member r b j)
+    | none => .error .qualified
+  | some (.iface r i) =>
+    match introductions sc r, i.members.findIdx? (·.name == name) with
+    | [(gi, _)], some j =>
+      match (fnBinders sc).findIdx? (· == s!"#{gi}.{j} {name}") with
+      | some k => .ok (.formal k)
+      | none => .error .qualified
+    | _, _ => .error .qualified
+  | none =>
+    match lookup sc (fnArgUse q pt site) with
+    | .ok (.target (.decl r d) _) => .ok (.source r d)
+    | .ok (.target (.prelude n _) _) => .ok (.prelude n)
+    | .ok (.local l) =>
+      match (fnBinders sc).findIdx? (· == l.name) with
+      | some k => .ok (.formal k)
+      | none => .error (.absent [])
+    | .ok _ => .error .qualified
+    | .error miss => .error miss
+
+/-- Whether the selected callable can receive a generic argument list of
+its own. A source function's written header supplies this judgment. -/
+def FnArgTarget.takesArguments (sc : NameScope) : FnArgTarget → Bool
+  | .source _ d => !d.header.generics.isEmpty
+  | .prelude n => sc.l3.exchange n || (sc.l3.prelSig n).any (!·.generics.isEmpty)
+  | .formal _ | .member .. => false
+
+def FnArgTarget.ordinaryRef : FnArgTarget → Option DeclRef
+  | .source r _ => some r
+  | .prelude n => some (.prel n)
+  | _ => none
+
 /-- An interface application's forwarded list [FN-3]: the binders of the
 introduction it names, in order, then that introduction's function
 parameters, by their positions among the declaration's expanded function
@@ -671,8 +720,12 @@ def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List 
 origins of entries supplied by other bindings inside them. -/
 def markEntries (r : DeclRef) (entries : List XArg) : List XArg :=
   (Modules.indexed entries).map fun
-    | (j, .entry f args _) => .entry f args (some (r, j))
+    | (j, .entry f args none) => .entry f args (some (r, j))
     | (_, x) => x
+
+/-- The binding's application arguments precede its ordered entries. -/
+def bindingMemberArg (b : DeclView) (j : Nat) (xs : List XArg) : Option XArg :=
+  xs[xs.length - b.entries.length + j]?
 
 mutual
 /-- A binding's complete argument list [FN-3]: its application's arguments,
@@ -705,9 +758,9 @@ def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : 
   match t with
   | [.const k] => pure ((elabConst sc pt site k).map fun a => [XArg.c a])
   | .fnArg q n :: rest =>
-    match (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) with
-    | some k => if n != 0 then pure (.error none) else pure (.ok [.formal k])
-    | none =>
+    match fnArgTarget sc q pt site with
+    | .ok (.formal k) => if n != 0 then pure (.error none) else pure (.ok [.formal k])
+    | _ =>
       match takeItems (rest.length + 1) n rest with
       | some (items, []) => pure (.ok [.raw q items])
       | _ => pure (.error none)
@@ -739,7 +792,7 @@ def expandArgsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (item
 termination_by (depth, 2, 0)
 
 /-- An expanded list with each raw function argument resolved where the list
-is written: its function by FN-3's lookup (`fnTarget`), and its written
+is written: its function by FN-3's lookup (`fnArgTarget`), and its written
 arguments expanded and resolved in turn, at every depth. A written list
 nests no deeper than its `fuel` tokens. -/
 def resolveFnsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) :
@@ -747,11 +800,21 @@ def resolveFnsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) :
   | _, [] => pure (some [])
   | 0, .raw _ _ :: _ => pure none
   | f + 1, .raw q items :: rest => do
-    let some r := fnTarget sc q pt site | return none
-    let (some xs, _) ← expandArgsAt depth sc pt site items | return none
-    let some args ← resolveFnsAt depth sc pt site f xs | return none
+    let .ok target := fnArgTarget sc q pt site | return none
+    if !target.takesArguments sc && !items.isEmpty then return none
+    let arg ← match target with
+      | .member r b j => do
+        let some xs ← bindingArgsAt depth sc r b | return none
+        pure (bindingMemberArg b j xs)
+      | .formal k => pure (some (.formal k))
+      | ordinary => do
+        let some r := ordinary.ordinaryRef | return none
+        let (some xs, _) ← expandArgsAt depth sc pt site items | return none
+        let some args ← resolveFnsAt depth sc pt site f xs | return none
+        pure (some (.entry r args none))
+    let some arg := arg | return none
     let some more ← resolveFnsAt depth sc pt site (f + 1) rest | return none
-    return some (.entry r args none :: more)
+    return some (arg :: more)
   | fuel, x :: rest => do
     let more ← resolveFnsAt depth sc pt site fuel rest
     return more.map (x :: ·)
@@ -770,6 +833,29 @@ def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
   let depth := declCount sc.p + 1
   let (some xs, _) ← expandArgsAt depth sc pt site items | return none
   resolveFnsAt depth sc pt site (tokensOf items + 1) xs
+
+/-- A const argument's spelling, as CONST-1's fence writes it. -/
+def Modules.ConstW.spelling (c : ConstW) : String :=
+  let term : CTerm → String := fun
+    | .num n => toString n
+    | .name s => s
+  match c.op with
+  | none => term c.left
+  | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
+
+/-- Render the original argument before expansion. In the reverse walk
+the stack holds the already rendered children in source order. -/
+def argumentSpelling (w : TyW) : String :=
+  let applyArgs (name sep : String) (k : Nat) (xs : List String) :=
+    if k == 0 then name :: xs
+    else (name ++ sep ++ "<" ++ ", ".intercalate (xs.take k) ++ ">") :: xs.drop k
+  let parts := w.foldr (fun tok (xs : List String) => match tok with
+    | .prim t => t :: xs
+    | .const c => c.spelling :: xs
+    | .name q k => applyArgs q.text "" k xs
+    | .fnArg q k => applyArgs ("fn " ++ q.text) "::" k xs
+    | .run => ("[" ++ xs.headD "" ++ "]") :: xs.drop 1) []
+  " ".intercalate parts
 
 /-- The type and const arguments of an expanded list, in order. -/
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none
