@@ -369,8 +369,9 @@ where
 -- spec TYPE-8 616a256b916854d6
 /-- TYPE-8 for written items beyond the declaration parameters, results and
 fields that `headerFaults` judges. Function formals and interface members
-use each signature type's position, and a const item's type contributes its
-type arguments. An explicit type argument is judged whole. An item with no
+use each signature type's position. A const parameter contributes its whole
+declared type, and a const item contributes its type arguments.
+An explicit type argument is judged whole. An item with no
 elaborated type of its own contributes no form here. A group's lists are
 judged where written, and a function argument's items are judged at that
 argument. -/
@@ -399,7 +400,9 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     d.initializerCalls.flatMap (fun c => atSite none c.site c.bare) ++
     (L3.rawTokens d).flatMap fun (pt, site, _, k, rest) =>
       atSite pt site (((takeItems (rest.length + 1) k rest).map Prod.fst).getD [])
-  whole.flatMap (judge (some "type argument")) ++ signatures ++
+  let constParams := (d.header.generics.filter (·.kind == "const")).flatMap fun g =>
+    judge (some "const parameter") (none, g.ty, d.site)
+  whole.flatMap (judge (some "type argument")) ++ signatures ++ constParams ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
 /-- Only shapes with both a cell-content and an inline row can omit
