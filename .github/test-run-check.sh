@@ -464,39 +464,46 @@ repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
 workflow=$repo/.github/workflows/io-hosts.yml
 table=$repo/.github/time-budgets.txt
 
-# Read the preparation shell between the interpreter's hosted installation and
-# its tool check, or at the start of each I/O job's tool check.
+# Read each job's entire tool check, including any self-hosted preparation
+# between the interpreter's hosted installation and its tool check.
 comparison_preparation() {
     case "$1" in
         interpreter)
-            awk '
-                /^      - name: Install perf \(GitHub, sample\)$/ { start = 1; next }
-                /^      - name: Check the host.s tools$/ { end = 1; exit }
-                start && /^      - / { in_step = 1; collect = 0 }
-                in_step && /^        run: [|]$/ { collect = 1; next }
-                in_step && /^        run: / { print substr($0, 14); next }
-                collect && /^          / { print substr($0, 11) }
-                END { if (!start || !end) exit 1 }
-            ' "$repo/.github/workflows/interpreter-compare.yml"
+            job=compare
+            file=interpreter-compare.yml
             ;;
         compare-firn|scale-echo)
-            awk -v job="  $1:" '
-                /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
-                in_job && /^      - name: Check the host.s tools$/ { selected = 1; next }
-                selected && /^        run: [|]$/ { collect = 1; next }
-                collect && /^          if \[ -d "\$HOME\/\.cargo\/bin" \]; then$/ { end = 1; exit }
-                collect && /^          / { print substr($0, 11) }
-                END { if (!end) exit 1 }
-            ' "$repo/.github/workflows/io-bench.yml"
+            job=$1
+            file=io-bench.yml
             ;;
     esac
+    awk -v job="  $job:" '
+        /^  [a-z][a-z-]*:$/ { if (in_job) exit; in_job = ($0 == job) }
+        !in_job { next }
+        /^      - / {
+            if (tools) exit
+            tools = ($0 == "      - name: Check the host\047s tools")
+            selected = (tools || after_install)
+            collect = 0
+            if (job == "  compare:" && $0 == "      - name: Install perf (GitHub, sample)") {
+                after_install = 1
+            }
+        }
+        selected && /^        run: [|]$/ { collect = 1; found = tools; next }
+        selected && /^        run: / { print substr($0, 14); found = tools; next }
+        collect && /^          / { print substr($0, 11); next }
+        collect && /^$/ { print; next }
+        { collect = 0 }
+        END { if (!found) exit 1 }
+    ' "$repo/.github/workflows/$file"
 }
 
-run_comparison_preparation() {
+run_comparison_preparation() (
+    cd "$dir"
     RUNNER_KIND=14900k RUNNER_ENVIRONMENT=self-hosted RUNNER_TEMP=$dir \
-        BASH_ENV=$dir/scope CHECK_TEST_PID=$1 \
-        bash -eo pipefail "$dir/isolated-preparation" > "$dir/preparation.log" 2>&1
-}
+        HOME=$dir/home GITHUB_ENV=$dir/github-env GITHUB_PATH=$dir/github-path \
+        BASH_ENV=$dir/scope CHECK_TEST_PID=$1 bash -eo pipefail isolated-preparation
+) > "$dir/preparation.log" 2>&1
 
 comparison_lock_identity() {
     stat -c '%d:%i' "$WHITEFOOT_CHECK_LOCK_DIR"
@@ -512,12 +519,8 @@ comparison_lock_excludes() {
 }
 
 start_comparison_holder() {
-    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" "$1" perl -e '
-        open my $out, ">", shift or die $!;
-        print {$out} "$$\n";
-        close $out;
-        sleep 30;
-    ' "$dir/$1-child" > "$dir/$1.log" 2>&1 &
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" "$1" perl "$dir/hold.pl" \
+        "$dir/$1-child" > "$dir/$1.log" 2>&1 &
     holder=$!
     appears "$dir/$1-child"
     test "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder"
@@ -539,11 +542,35 @@ group_comparison_preparation() {
     # The workflows with a process scan run on the self-hosted Linux runner.
     [ "$(uname -s)" = Linux ] || return 0
     comparison_preparation "$1" > "$dir/preparation"
+    test -s "$dir/preparation"
+    mkdir -p "$dir/home/.cargo/bin" "$dir/research/experiments/interpreter-compare"
+    for tool in clang ld.lld cargo rustc redis-benchmark redis-cli taskset; do
+        ln -s /bin/true "$dir/home/.cargo/bin/$tool"
+    done
+    cat > "$dir/research/experiments/interpreter-compare/run.sh" <<'TOOLS'
+set -eu
+test "$1" = tools
+test "$OUT" = "$RUNNER_TEMP/out"
+touch "$RUNNER_TEMP/tools-checked"
+TOOLS
+    cat > "$dir/hold.pl" <<'HOLD'
+open my $out, '>', shift or die $!;
+print {$out} "$$\n";
+close $out;
+sleep 30;
+HOLD
     # Run the workflow shell against the private lock and let the real process
     # listings expose only the process started by this test.
     cat > "$dir/scope" <<'SCOPE'
 pgrep() { command pgrep "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
 ps() { command ps "$@" | awk -v pid="$CHECK_TEST_PID" '$1 == pid'; }
+nproc() { printf '1\n'; }
+ls() {
+    case "$1" in
+        /usr/lib/linux-tools/*/perf|/usr/lib/linux-tools-*/perf) printf '/fixture/perf\n' ;;
+        *) command ls "$@" ;;
+    esac
+}
 rm() {
     [ "$#" = 2 ] && [ "$1" = -rf ] && [ "$2" = "$WHITEFOOT_CHECK_LOCK_DIR" ] || return 1
     command rm "$@"
@@ -556,7 +583,8 @@ SCOPE
     # unrelated process has arguments that resemble all three comparisons.
     holder=
     child=
-    perl -e 'sleep 30' -- 'interpreter-compare/run redis-bench.sh compare echo-scale/netload' &
+    matching_args='interpreter-compare/run redis-bench.sh compare echo-scale/netload'
+    perl "$dir/hold.pl" "$dir/target-ready" "$matching_args" &
     target=$!
     trap stop_comparison_fixtures EXIT
     start_comparison_holder independent
@@ -565,8 +593,15 @@ SCOPE
     wait "$holder" 2>/dev/null || :
     holder=
     kill -0 "$child"
+    appears "$dir/target-ready"
+    test "$(cat "$dir/target-ready")" = "$target"
+    ps -p "$target" -o args= | grep -Fq "$matching_args"
 
-    run_comparison_preparation "$target"
+    run_comparison_preparation "$target" || { cat "$dir/preparation.log" >&2; return 1; }
+    case "$1" in
+        interpreter) test -e "$dir/tools-checked" ;;
+        *) grep -Fxq "$dir/home/.cargo/bin" "$dir/github-path" ;;
+    esac
 
     failed=0
     comparison_lock_excludes "$1 (live check, dead wrapper)" || failed=1
