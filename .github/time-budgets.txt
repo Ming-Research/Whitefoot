@@ -1,11 +1,11 @@
 # Wall-time budgets in seconds, one row per labeled verification stage.
 # Linux columns name CPU classes mapped below to exact /proc/cpuinfo model
-# names. Each stage/class budget is 1.1 times the maximum of at least its 20 most
-# recent recorded runs (the newest 50 when there are more), plus that maximum's
-# distance above the median of those runs, rounded up to 5 s, with a 10 s
-# floor. A class whose runs vary little keeps a margin near 10%; a class
-# seen to vary gets that variation on top, so one run on a slow host does not
-# turn the gate red while a stage that has really slowed does. The 10 s floor
+# names. For each stage and CPU model, count only runs that ended with exit 0.
+# With at least 20 eligible runs, use the latest 50 or all available if fewer.
+# The budget is 1.1 times the maximum plus its distance above the median,
+# rounded up to 5 s with a 10 s floor. A class whose runs vary little keeps a
+# margin near 10%. The margin grows with the spread above the median so the
+# gate can tolerate slow hosts and still catch a stage that has slowed. The floor
 # is older than the 2026-10-13 ruling and can affect only stages whose measured
 # maximum is below about 9 s. .github/recompute-time-budgets.py applies the rule
 # to the stage times in CI logs; the gate.yml rows were last recomputed on
@@ -24,14 +24,14 @@
 # the former rule, a fixed 10% over the maximum, or the provisional value noted
 # at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
 # 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
-# 20 runs of its class keeps its value, except in a column the owner added (see
-# xeon-8573c and xeon-6975p below) and in a row new to the table, which has no
-# value to keep: its cell is set once by the rule above from the runs it has (a
-# class with no run takes the row's largest) and kept like any other until its
-# class has 20 runs.
-# A model with fewer than 20 runs has no column unless the owner adds one. An
-# unmapped model uses the stage's largest Linux class budget and is reported by
-# name. Unsampled rows
+# 20 eligible runs of its class keeps its value, except in a column the owner
+# added (see xeon-8573c and xeon-6975p below). A new row sets each cell once
+# by the rule above from the eligible runs it has, using the row's largest
+# for a class with no eligible runs. Each new cell keeps its value until
+# its class has 20 eligible runs.
+# A model with fewer than 20 eligible runs has no column unless the owner adds
+# one. An unmapped model uses the stage's largest Linux class budget and is
+# reported by name. Unsampled rows
 # retain the former Linux values until per-CPU runs are recorded in
 # research/investigations/test-economy/time-budgets.md.
 #
@@ -51,7 +51,7 @@
 # "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
-# states how to judge an overrun; budget raises need the owner's decision.
+# states how to diagnose overruns and decide budget changes.
 # Windows raises keep the 10 s increment for the stage and its group, if any.
 # A stage run as `run-check.pl --row ROW LABEL ...` is held to the cells of the
 # row ROW and not those of its LABEL, which then needs no row of its own; its
