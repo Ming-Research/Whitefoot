@@ -39,7 +39,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
@@ -449,6 +450,67 @@ fn outcome(case: &Case, reached: &Verdict) -> Outcome {
     }
 }
 
+/// Workers take the next case when free, with one result slot per case.
+fn run_cases<T: Sync, R: Send + Sync>(
+    cases: &[T],
+    workers: usize,
+    run: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let workers = workers.min(cases.len());
+    if workers <= 1 {
+        return cases.iter().map(run).collect();
+    }
+
+    let results: Vec<_> = cases.iter().map(|_| OnceLock::new()).collect();
+    let next = AtomicUsize::new(0);
+    let check_cases = || {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(case) = cases.get(index) else { break };
+            assert!(results[index].set(run(case)).is_ok(), "case checked twice");
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(check_cases);
+        }
+        check_cases();
+    });
+
+    results
+        .into_iter()
+        .map(|result| result.into_inner().expect("every selected case was checked"))
+        .collect()
+}
+
+#[test]
+fn sanitizer_case_workers_overlap_and_return_results_in_selection_order() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    let (started, third_case) = mpsc::channel();
+    let third_case = Mutex::new(third_case);
+    let cases = [21, 7, 13];
+    let reached = run_cases(&cases, 2, |&case| {
+        if case == cases[0] {
+            // The other worker has stored the second result before it can
+            // take the third case and release this one.
+            third_case
+                .lock()
+                .expect("the case notification lock is available")
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the third case starts while the first is running");
+        } else if case == cases[2] {
+            started
+                .send(())
+                .expect("the first case waits for the third");
+        }
+        case
+    });
+
+    assert_eq!(reached, cases);
+}
+
 #[test]
 fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() {
     let cases = corpus::load();
@@ -477,14 +539,27 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         }
     }
     let (shard, shards) = shard();
-    let walked = cases
+    let walked: Vec<_> = cases
         .iter()
-        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)));
-    for case in walked.skip(shard).step_by(shards) {
+        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)))
+        .skip(shard)
+        .step_by(shards)
+        .collect();
+    let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
+        // The cases can also use threads inside their --par executables.
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .div_ceil(2);
+        run_cases(&walked, workers, |case| reach(case)).into_iter()
+    });
+    for case in walked {
         if named.is_some() {
             println!("case conformance/{} started", case.id);
         }
-        let reached = reach(case);
+        let reached = match &mut checked {
+            Some(checked) => checked.next().expect("one result per selected case"),
+            None => reach(case),
+        };
         text_defects.extend(
             reached
                 .text
