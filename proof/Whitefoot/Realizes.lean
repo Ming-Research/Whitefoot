@@ -1828,6 +1828,19 @@ def boundRefsHeld (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
          | none => false) &&
     boundRefsHeld tc val st act store bs
 
+/-- Resolve the reference arguments in the store where their values are
+available and compare their exact selections with the written temporaries.
+A range includes its base even if its list of elements is empty [REF-4]. -/
+def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List (Arg Ty))
+    (source prepared : Store) : Bool :=
+  (List.range args.length).all fun i =>
+    match args[i]? with
+    | some (.ref p) =>
+      (match prepared.root? (.binding act (tempName "arg" i)) with
+       | some h => (resolveFormation c val source act [] p).any h.selects
+       | none => false)
+    | _ => true
+
 /-- Whether, after a step whose node makes a self-tail call, each argument
 temporary of a reference argument holds exactly what the run-time resolution
 of the argument's place selects (`resolveFormation`, `Held.selects`). An argument
@@ -1843,15 +1856,30 @@ node with no tail call has nothing to hold. -/
 def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) : Bool :=
   match tailCallArgs c st0 evs with
-  | some (_, args) =>
-    (List.range args.length).all fun i =>
-      match args[i]? with
-      | some (.ref p) =>
-        (match store.root? (.binding act (tempName "arg" i)) with
-         | some h => (resolveFormation c val store act [] p).any h.selects
-         | none => false)
-      | _ => true
+  | some (_, args) => preparedRefsMatch c val act args store store
   | none => true
+
+/-- The two length accesses of a take use one window [OP-10]. Each
+self-tail call ends with one temporary write per argument. Resolve its
+references just before these writes and check what they leave [FN-10],
+even if a later event overwrites the temporaries. -/
+def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | a, k, n, e :: es =>
+    let stop := n + (evAccesses c a k e).length
+    let ok := match e with
+      | .pop base _ =>
+        let first := n + (resolveAccesses c a base).length
+        match accs[first]?, accs[first + 5]? with
+        | some read, some write => read.place == write.place
+        | _, _ => false
+      | .call _ args _ _ true =>
+        match before (stop - args.length), before stop with
+        | some source, some prepared => preparedRefsMatch c val act args source prepared
+        | _, _ => false
+      | _ => true
+    ok && (es.isEmpty || eventSelectionsMatch c val act before accs (evStep c a e).1 (k + 1) stop es)
 
 /-- An owned argument fits its parameter's type. A reference argument must
 match a resolved, bounded static location and hold the selection of the actual
@@ -2131,8 +2159,9 @@ def Control.canSuspend {P : Type} (ctl : Control P) (store : Store) (act : ActId
   | .call .. => noPreparedRefs store act
   | _ => true
 
-/-- Whether what a step leaves is what its node gives: the references it
-writes and passes are those the node forms (`refBindsMatch`,
+/-- Whether what a step leaves is what its node gives: each take uses one
+window and each preparation keeps its arguments (`eventSelectionsMatch`),
+the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`), a self transfer passing each parameter what its argument
 temporary held and each reference parameter's entry target with it
@@ -2146,7 +2175,9 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 node.evs
-  refBindsMatch c val st store act st0 node.evs evs captures &&
+  (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+    eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) &&
+    refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
