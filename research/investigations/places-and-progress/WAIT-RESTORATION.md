@@ -18,8 +18,11 @@ loop can finish after the body runs.
 
 The probe passed on `af8e12c9636601a5ef10c38c02bdb251931fee95` in
 [fast CI run 49771472654](https://github.com/Ming-Research/Whitefoot/actions/runs/49771472654).
-It establishes the result at the first test. The transfer of restoration
-obligations and the derivation at atomic block exits still need probes.
+The obligation walk applies the endpoint proof only to first entry. It
+still visits the exhaustion edge after an iteration. The first program
+restores the condition before joining. Using the bound result before the
+write moves the join to that use. With the empty range, the activation
+exits with the construction obligation still outstanding.
 
 ## Existing controls
 
@@ -38,5 +41,98 @@ needs the held object's state before release to pose its own exit queries.
 The [repository pin](../../../.github/measure-programs.pin) selects Firn
 revision `97b419016c6759161e8b990f5812fba67166b579`. Its
 [module graph](https://github.com/Ming-Research/Firn-wf/blob/97b419016c6759161e8b990f5812fba67166b579/firn/modules.wfg)
-declares the `firn` server entry and imports its Halo dependency. This is
-the input for the prototype census. The census has yet to run.
+declares the `firn` server entry and imports its Halo dependency.
+
+## Corpus trial
+
+[CI run 49790883386](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386)
+ran the census on compiler revision
+`bd836be8c32f044155c9030f220134420942415d`. Each row in the table counts
+original sources with test declarations. The Firn unit is the pinned server
+entry and its dependency closure. The program units are standalone files
+with a `main` and the entries of the program module graphs. The conformance
+units are the 3,241 runnable manifest cases. Its 13 coverage notes own no
+source case. The census checks source only.
+
+| Corpus | Inputs | Accepted | Rejected | Undetermined | Recorded guards |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Firn | 1 | 0 | 0 | 1 | 16 |
+| Whole programs | 148 | 116 | 11 | 21 | 28 |
+| Conformance | 3,241 | 1,478 | 13 | 1,750 | 29 |
+
+The ordinary active and draft checks accepted 1 and 0 Firn entries, 143
+and 127 whole programs, and 1,579 and 1,494 conformance cases. Of the
+undetermined inputs, the draft check stopped on the Firn entry, all 21
+whole programs and 1,747 conformance cases. The remaining three conformance
+cases reached `cancel_fire`: the prototype cannot link the opaque
+cancellation source it takes to the held state a guard reads. Those sites
+are in the [site table](WAIT-RESTORATION-SITES.tsv).
+
+The experiment takes a test condition from each single-state predicate it
+can read in the analysis form. The declaration applies to every instance
+of its resolved state type, including bare types used in these sources.
+The condition table gives the guard site and predicate, with zero-based
+field and waiter ordinals. A callable's initial trial signature has no
+restoration obligations. Its guard and join capability is the transitive
+closure of the recorded direct events and ordinary calls. An annotation
+control supplies explicit restoration obligations at the relevant call.
+Counts for the three corpora exclude that control and its rewrite.
+
+The [Firn TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16995449819),
+[program TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16995094801)
+and [conformance TSV](https://github.com/Ming-Research/Whitefoot/actions/runs/49790883386/artifacts/16996670134)
+record each input, both front-end results, the declarations and each
+finding. The TSV's detail column uses `\t` and `\n` escapes for its
+internal fields and newlines. The committed site table retains the
+locations, predicates and origins from those artifacts, collapsing repeated
+observations that share the same source coordinates and payload. A row
+marked `Undetermined` can carry a rejection observation from the active
+analysis path. Its verdict uses the draft front-end outcome.
+
+## Rewrites and remaining limits
+
+| Observation | Example | Rewrite or limitation |
+| --- | --- | --- |
+| Same type, two independent roles | [relay](../../../tests/conformance/cases/share-pos-guard-progress-through-relay.wf#L28) creates two zero-initialized `Shared<u8>` objects. The call at line 30 can reach a join while the caller owes restoration. | The focused relay fixture declares `run`'s obligation on its first parameter in both versions. The same-type trial still owes the condition for `total`. The rewrite uses `Ready` for `cell` and `Total` for the accumulator. |
+| Join earlier than restoration | [queue example](../../../tests/programs/deadlock_loop_join.wf#L21) owes the nonempty condition from line 21 at the bound start's block-end join, reported at line 24. | Start an enabling context before that join, with an explicit handoff where the context owns restoration. Moving this join alone still leaves the empty/full protocol to express. |
+| A family of waiters needs different values | [busy contexts](../../../tests/programs/busy_contexts.wf#L19) hands the turn from one waiter to another and reaches another guard. | The fixed-turn control proves that writing one turn cannot establish `turn == mine` for every `mine`. This prototype has no indexed transfer of responsibility for individual turns. |
+| Related queue conditions need a handoff protocol | [file turns](../../../tests/programs/linear_shared_file_turns.wf#L39) removes a file, performs host writes and waits on a second condition at line 49 before putting it back. The [concurrent queue](../../../tests/programs/shared_objects.wf#L23) has both empty and full conditions. | The accepted host-wait control restores with an unguarded atomic statement. Using that rewrite in these programs requires proving that no one else can consume the reserved slot. The trial supplies no such reservation. |
+| Indirection inside the guard | [helper wake](../../../tests/programs/helper_guard_wake.wf#L39), [cell-free generic guards](../../../tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf#L15), and Firn's `connection_events/owners.wf:188`. | A state field checked at atomic exit can represent a predicate that the writer can update there. These examples also need to preserve their original wake alternatives. A helper call or a compound observation involving another object remains outside the trial predicate representation. |
+| A child or ordinary callee owns the only restoration | [starter witness](../../../tests/conformance/cases/share-pos-guard-waits-for-starter.wf#L25), [timer writer](../../../tests/programs/lone_timer_writer.wf#L33) and the two process-exit entries. | Add a signature obligation when a known callee can restore the same shared object. The focused same-object handoff control exercises this form. Process exit can also settle the activation by terminating the process, which the obligation walk does not model. |
+| A transition is supplied behind an opaque handle | [cancel fire](../../../tests/conformance/cases/cancel-guard-run-firing-enables.wf#L2). | The declared operation's relation between the watch and the shared state needs a representation in the prototype. The census leaves these inputs undetermined. |
+
+Firn reached active analysis for 2,868 function forms, of which the
+recorder kept 175 with atomic or creation sites. The first draft stop is
+`SHARE-2` at `connection_events/owners.wf:188:49`, where the active guard
+holds an inbox and cancellation state together. The seven declaration sites
+in the active observation cover AOF rewrite state, script engine pool state
+and shutdown state. Applying every declaration of `Meta` to writes of that
+type produced many simultaneous debts, including in
+`commands/dispatch.wf:1422`. The report also locates guards that reach a
+helper, such as `connection_events/owners.wf:216` and
+`serverlog/serverlog.wf:310`. The experiment has no checked Firn rewrite.
+Separating independently maintained conditions would require changing
+Firn's shared state and its atomic boundaries together.
+
+The pipe control makes host calls while other contexts supply progress.
+It creates no guard restoration obligation. The trial makes no liveness
+claim about the host operations.
+
+## Reproduce in CI
+
+The [trial workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/bd836be8c32f044155c9030f220134420942415d/.github/workflows/tmp-wait-restoration.yml)
+sets up the pinned Firn checkout with `.github/measure-firn.py source firn-test`
+and runs one job for each `WHITEFOOT_WAIT_CORPUS` value (`firn`, `programs`
+and `conformance`). Set `WHITEFOOT_WAIT_REPORT` to the desired report path
+and, for Firn, `WHITEFOOT_WAIT_FIRN` to the pinned checkout.
+
+```sh
+perl .github/run-check.pl wait-restoration-census cargo test \
+  --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+  --lib driver::tests::wait_restoration_census::wait_restoration_census \
+  -- --exact --ignored --nocapture
+```
+
+The [focused fixture module](../../../compiler/src/semantic/kernel/wait_restoration/tests.rs)
+contains the exact control edits and signatures. The corpus trial itself
+is an ignored compiler test intended for an explicitly requested run.

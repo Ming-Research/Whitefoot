@@ -197,8 +197,8 @@ fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
         .replace("total: &Shared<u8>", "total: &Shared<Total>")
         .replace("shared_share::<u8>(shared: cell)", "shared_share::<Ready>(shared: cell)")
         .replace("shared_share::<u8>(shared: total)", "shared_share::<Total>(shared: total)")
-        .replace("let cell = shared_new::<u8>(value: 0_u8);", "let cell = shared_new::<Ready>(value: Ready(number: 0_u8));")
-        .replace("let total = shared_new::<u8>(value: 0_u8);", "let total = shared_new::<Total>(value: Total(number: 0_u8));")
+        .replace("let cell = shared_new::<u8>(value: 0_u8);", "let initial = Ready(number: 0_u8);\n  let cell = shared_new::<Ready>(value: initial);")
+        .replace("let total = shared_new::<u8>(value: 0_u8);", "let initial_total = Total(number: 0_u8);\n  let total = shared_new::<Total>(value: initial_total);")
         .replace("value^", "value^.number")
         .replace("sum^", "sum^.number");
     for (source, shared_type) in [(source, true), (rewrite.as_str(), false)] {
@@ -229,6 +229,77 @@ fn the_relay_condition_applies_to_both_bare_objects_until_their_types_differ() {
             } else if !shared_type {
                 assert!(findings.is_empty(), "{}: {findings:?}", form.function.name);
             }
+        }
+    }
+}
+
+#[test]
+fn a_rebound_target_does_not_hide_the_held_state_on_an_early_exit() {
+    let source = r#"fn update(cell: Shared<u64>, early: Bool) -> result: unit pure waits {
+  let local = 7_u64;
+  atomic value = &cell {
+    if early {
+      set value^ = 0_u64;
+      set value = &local;
+      let seen = value^;
+      return unit;
+    }
+    set value^ = 2_u64;
+  }
+  return unit;
+}
+"#;
+    let restored = source.replace("set value^ = 0_u64;", "set value^ = 1_u64;");
+    for (source, establishes) in [(source, false), (restored.as_str(), true)] {
+        let forms = forms(source, &["update"]);
+        let [form] = forms.as_slice() else { panic!("one update function") };
+        let sites = wait_sites(&form.form, &form.function).expect("return and fallthrough have sites");
+        let mut state = prepared_state(form).expect("the update's state forms");
+        let atomics = atomics(&mut state, &sites).expect("the update has one atomic");
+        let [atomic] = atomics.as_slice() else { panic!("one held state") };
+        assert_eq!(atomic.exits.len(), 2);
+        assert_eq!(prove_block(&mut state, atomic, &integer_condition(Written::NotEqual, 0))
+            .expect("the held object is read on both exits"), Proof { keeps: establishes, establishes });
+    }
+}
+
+#[test]
+fn unpaid_paths_survive_a_branch_and_a_counted_loops_later_exhaustion() {
+    let source = r#"fn run(cell: Shared<u64>, restore: Bool) -> result: unit pure waits {
+  for @once (index in 0_u64..1_u64) {
+    atomic value = &cell {
+      set value^ = 0_u64;
+    }
+  }
+  if restore {
+    atomic value = &cell {
+      set value^ = 1_u64;
+    }
+  }
+  atomic value = &cell when value^ != 0_u64 {
+  }
+  return unit;
+}
+"#;
+    let skip = source.replace("0_u64..1_u64", "0_u64..0_u64");
+    let forget = source.replace("  atomic value = &cell when value^ != 0_u64 {\n  }", "  let moved = move cell;");
+    let protocol = Protocol {
+        conditions: vec![integer_condition(Written::NotEqual, 0)],
+        ..Protocol::default()
+    };
+    for (source, refusal) in [
+        (source, Some("guarded wait")),
+        (skip.as_str(), None),
+        (forget.as_str(), Some("handle is consumed while restoration is owed")),
+    ] {
+        let forms = forms(source, &["run"]);
+        let [form] = forms.as_slice() else { panic!("one function forms") };
+        let findings = judge(form, &protocol).expect("the branch and loop are checked");
+        if let Some(reason) = refusal {
+            assert!(findings.iter().any(|finding| finding.reason == reason
+                && finding.condition == Some(0) && finding.origin.is_some()), "{findings:?}");
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
         }
     }
 }
