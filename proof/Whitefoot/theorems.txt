@@ -208,6 +208,8 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 # #1327, piece 11's part 4b.
 ModuleReportSources L3 proved moduleReportSources
 ModuleResolutionSources L3 open
+# #1329 TypeProof/ModuleFields.lean proves moduleFieldSources_of
+# from ExpandedArguments and LookupByRoleOnly.
 ModuleFieldSources L3 open
 ModuleVerdictSources L3 open
 
