@@ -288,7 +288,7 @@ private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option
     (report : β → γ) {answer : Option β} (hm : xs.findSome? f = answer)
     {g : α → Option γ} {fallback : List γ} (eq : ∀ x, g x = (f x).map report) :
     (if !(xs.filterMap g).isEmpty then (xs.filterMap g).take 1 else fallback) =
-      (match answer with | some x => [report x] | none => fallback) := by
+      (answer.map fun x => [report x]).getD fallback := by
   subst answer
   induction xs with
   | nil => rfl
@@ -307,10 +307,10 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
   dsimp only [WrittenReports]
   split
   next mode =>
-    rw [if_pos mode] at incl
+    rw [ite_eq_left mode] at incl
     exact incl _ List.mem_cons_self
   next mode =>
-    rw [if_neg mode] at incl
+    rw [ite_eq_right mode] at incl
     split
     all_goals
       rename_i hm
@@ -439,7 +439,7 @@ private theorem suffix_block (sc : NameScope) (pt : Point) (s : Site) (root head
       omega
     · intro a ha
       rcases List.mem_append.mp ha with h | h
-      · exact ⟨(here a h).1, (here a h).2.ge⟩
+      · exact ⟨(here a h).1, by rw [(here a h).2]; exact Nat.le_refl _⟩
       · exact ⟨(later a h).1, Nat.le_trans (Nat.le_succ _) (later a h).2⟩
 
 private theorem keys_unique (sc : NameScope) : ((sc.d.constSlots sc).map key).Nodup := by
