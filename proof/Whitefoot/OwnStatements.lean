@@ -116,22 +116,6 @@ the activation owned [FN-10]. A range's base is read by the trace
 def passedRefsOutside (store : Store) (act : ActId) : Bool :=
   store.roots.all (passedOutside act)
 
-/-- Whether places are pairwise distinct. -/
-def distinctPlaces : List Place → Bool
-  | [] => true
-  | e :: es => !es.contains e && distinctPlaces es
-
-/-- Whether a root's entry holds no range reference, or one whose elements
-are distinct slots of its base. -/
-def rangeHeldOk : Root × Held → Bool
-  | (_, .range b es) => es.all (fun e => e == b.below [Layout.slots, e.path.getLastD 0]) && distinctPlaces es
-  | _ => true
-
-/-- A captured selection has the same distinct slots as a stored range. -/
-def Sel.wellFormed : Sel → Bool
-  | .one _ => true
-  | .elems b es => rangeHeldOk (b.root, .range b es)
-
 /-- Whether every range reference the store holds holds distinct slots of its
 base: each element is a slot under the base's slots part, as a range, a page,
 a segment and `all` select them [REF-4], and no two are one slot. -/
