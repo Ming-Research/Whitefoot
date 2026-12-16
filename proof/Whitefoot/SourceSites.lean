@@ -378,7 +378,7 @@ extension needs a direct normal successor to the next member, so a join
 def runLength (prm : Params) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
     let next := i + best
-    if best + 1 == count &&
+    if best + 1 == count && decide (count ≤ 2) &&
         following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
         runPermitted prm src ⟨f.name, b ++ [i], count⟩ then count
     else best) 1
