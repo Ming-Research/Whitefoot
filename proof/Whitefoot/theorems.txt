@@ -190,8 +190,15 @@ ScopeTypeSources L3 open
 # #1271, piece 11's part 6: ViewOf
 ViewSources L3 open
 
-# #1272, piece 11's part 7: SuccessfulRoots
+# #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
+# derives SuccessfulRootsHold from the following six open statements.
 SuccessfulRootsHold L3 open
+RootInstanceChecks L3 open
+WrittenConstsEvaluate L3 open
+RootArgumentsLiteral L3 open
+RootValuesConcrete L3 open
+RootFieldsConcrete L3 open
+RootCycleTransfer L3 open
 
 # #1067 TypeProof/Subscripts.lean
 SlotMapInjective L3 proved slotMapInjective

@@ -129,4 +129,50 @@ private def makeT := makeDecl { name := "T" } (tyN "T")
 #guard inspect (caller makeT arrayW) (arrayU8.toTyRef 0) [refused makeT.site .result]
 #guard inspect (caller makeT boxedW) (boxed.toTyRef 0) []
 
+/-! OP-17 and PRE-1 are inputs to typing. Change only the supplier of
+the result. The template cannot mention Hidden, even below a fixed head.
+The caller can supply it for T. -/
+
+private def hidden : ItemView :=
+  .decl { kind := .struct, name := "Hidden", site := cat 10 20,
+          fields := [{ name := "x", ty := tyP "u8", site := cat 21 25 }] }
+
+private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] []
+private def inputs := externalResults fixtureParams
+private def scalar (infixForm : Bool) : Program :=
+  let a := lit "1" "u8" (cat 807 811)
+  let b := lit "2" "u8" (cat 813 817)
+  let s := cat 800 825
+  let k := if infixForm then StmtKind.letE "x" (.infix "+" a b s)
+           else .call (callW (here "imin") s [("", a), ("", b)])
+  constructed [hidden, mainWith [stmt k (cat 800 826)]]
+
+private def opGiving (t : Ty) : L3Params :=
+  { l3Fixture with opResult := fun _ _ _ => some t }
+
+#guard inputs l3Fixture (scalar false) && inputs l3Fixture (scalar true)
+#guard !(inputs (opGiving Ty.u64) (scalar true))
+#guard !(inputs (opGiving (.param 0)) (scalar false))
+#guard !(inputs (opGiving hiddenTy) (scalar false))
+#guard !(inputs (opGiving (.run false Ty.u8)) (scalar false))
+#guard !(inputs (opGiving (Ty.prelude "Slots" [Ty.u8] [.op "/" (.lit 1) (.lit 0)])) (scalar true))
+
+private def slotsProgram (t : TyW) :=
+  constructed [hidden, mainWith [callStmt "slots_new" [t, cTerm (.num 4)] 800]]
+
+private def slotsGiving (t : TyW) : L3Params :=
+  { l3Fixture with prelSig := fun n => (l3Fixture.prelSig n).map fun sig =>
+    if n == "slots_new" then { sig with results := [{ name := "result", ty := t }] } else sig }
+
+#guard inputs l3Fixture (slotsProgram (tyP "u8"))
+#guard !(inputs (slotsGiving (tyN "Hidden")) (slotsProgram (tyP "u8")))
+#guard !(inputs (slotsGiving (tyN "Option" [tyN "Hidden"])) (slotsProgram (tyP "u8")))
+#guard inputs l3Fixture (slotsProgram (tyN "Hidden"))
+#guard retained (slotsProgram (tyN "Hidden")) (Ty.prelude "Slots" [hiddenTy] [.lit 4])
+#guard runProbe (slotsProgram (tyN "Hidden")) == .accept
+
+example : resultTemplate (Inventory.of []) 1 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = true := by decide
+example : resultTemplate (Inventory.of []) 0 1 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide
+example : resultTemplate (Inventory.of []) 1 0 (Ty.prelude "Slots" [.param 0] [.param 0]) = false := by decide
+
 end Kernel.Modules.Fixtures.Roots

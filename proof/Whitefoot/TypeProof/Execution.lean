@@ -38,20 +38,21 @@ def CheckedConsts (sc : NameScope) (ρ : List CArg) : Prop :=
       bad = condRej "CONST-1" 4 site (slot.value.spelling :: fault.payload)
 
 def questionsAt (sc : NameScope) (inv : Inventory) (i : Instance) : List Rejection :=
-  let places := (fnPlaces (typeDecl sc inv).2).map fun (t, s) =>
-    (⟨.value (AtInstance i t), s, .targ⟩ : PlaceQuestion)
-  constQuestions sc (constants i.args) ++ ((judgeType9 inv places).toRejection sc.d.site).toList
+  let ρ := constants i.args
+  let cs := if ρ.all CArg.isValue then constQuestions sc ρ else []
+  let places := functionQuestions (typeDecl sc inv).2 (some (typeParts i.args, ρ))
+  cs ++ placementReports inv places
 
 def CheckedAt (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop :=
   let inv := Inventory.ofProgram pr l3 p
   let key := enc.pack i
   let errors := chapter6InstanceCheck pr l3 (p.typed pr l3) key
-  (Modules.definitionOf p i.fn = none → errors = []) ∧
-  ∀ sc, Defined pr l3 p i.fn sc →
+  (instanceScope pr l3 p i.fn = none → errors = []) ∧
+  ∀ sc, instanceScope pr l3 p i.fn = some sc →
     instanceArgs inv (typeBinders sc.d.header.generics).length key.tys =
       some (typeParts i.args, constants i.args) ∧
     errors = questionsAt sc inv i ∧
-    CheckedConsts sc (constants i.args)
+    ((constants i.args).all CArg.isValue = true → CheckedConsts sc (constants i.args))
 
 /-- Assign the visits of one entry by the index of their requesting
 function in the breadth-first traversal. -/
@@ -260,6 +261,7 @@ def HeapWalkDecides : Prop :=
   (∀ pr inv t, L3.UsesRows pr inv → L3.Regular inv → L3.Concrete inv t →
     L3.WalksParts pr inv t) ∧
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    L3.ExternalResults pr l3 p →
     L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
     ∀ enc, L3.EncodingFaithful enc → L3.ViewOf enc pr l3 p →
     ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →

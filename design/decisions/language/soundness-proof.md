@@ -73,6 +73,10 @@ Part L3 has one shared interface, twenty-one proof pieces under `proof/Whitefoot
 - rejected: an agent proposed piece 11 in four parts, module premises with entry independence and value types with the view; the architect rejected it for the owner, because its longest part, 3,500 to 6,500 lines, would set the time and the corrections would wait for two longer proofs.
 - rejected: an agent proposed proving all of piece 11 but the successful roots in one item; the architect rejected it for the owner, because the corrections would reach main last and the other pieces would prove against definitions with counterexamples meanwhile.
 
+### decision l3-successful-roots-are-proved-in-seven-parts
+L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
+- rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
+
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2, the expanded arguments, is proved in four items: the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`.
 - rejected: an agent proposed the corrections and the nested function actuals as one item and all the proofs as another; the architect rejected it for the owner, because that item, about 3,500 to 7,000 lines, would be the longest, and its two proofs neither written at once nor reviewed apart.

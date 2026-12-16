@@ -40,12 +40,13 @@ def ActualEntryChecks : Prop :=
       L3.EntryChecksIndependent visit pr l3 p ∧
       L3.EntryInputsIndependent visit base l3 p ∧
       (L3.ModulesPass pr l3 sel p u →
-        L3.ViewOf enc pr l3 p ∧ L3.EntryCoverage visit pr l3 supplied p u ∧
+        L3.EntryCoverage visit pr l3 supplied p u ∧
+        (L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p ∧
         ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
           let typed := p.typed pr l3
           L3.CheckedAt enc pr l3 p i ∧
           (L3.EntrySuccess enc pr l3 p r →
             (∀ t, L3.TypeRoot pr l3 p i t → L3.WalksParts pr inv t) ∧
-            (Modules.usesHeapOnOwn pr typed (enc.pack i) = true ↔ L3.UsesHeap pr l3 p enc i)))
+            (Modules.usesHeapOnOwn pr typed (enc.pack i) = true ↔ L3.UsesHeap pr l3 p enc i))))
 
 end Kernel

@@ -116,6 +116,18 @@ def CArg.isValue : CArg → Bool
   | .op _ a b => a.isValue && b.isValue
   | _ => false
 
+mutual
+/-- A type and every type argument in it, at any depth. -/
+def Ty.withArgs : Ty → List Ty
+  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
+  | .run p e => .run p e :: Ty.withArgs e
+  | t => [t]
+
+def Ty.withArgsList : List Ty → List Ty
+  | [] => []
+  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
+end
+
 /-! ## TYPE-2's layout cycle at each declaration -/
 
 /-- The generic instance of a declaration, its own parameters as arguments. -/
@@ -201,17 +213,96 @@ def valueTypes (cx : TCtx) : List Ty :=
       | some stmt => stmtValueTypes cx i stmt
       | none => []
 
-/-- TYPE-9's questions of a declaration, each with the site of the type it
-asks of: its fields' types at a field or a payload field, and its
-parameters', results' and bindings' types. A reference kind takes no place,
-so a type of one asks none [TYPE-8]. -/
-def type9Questions (sc : NameScope) (cx : TCtx) : List (PlaceQuestion × Site) :=
-  let ask (t : Ty) (place : ValuePlace) (site : Site) : List (PlaceQuestion × Site) :=
+abbrev LocatedQuestion := PlaceQuestion × Site
+
+/-- Apply the instance substitution before looking at Parts. In particular
+a parameter can itself become an aggregate. -/
+private def partQuestions (cx : TCtx) (sub : Ty → Ty) (ts : List Ty)
+    (locate : Ty → Type9At × Site) : List LocatedQuestion :=
+  ts.flatMap fun t => (placeStepTys cx.inv (sub t)).map fun (u, s) =>
+    let (at_, site) := locate u
+    (⟨.value u, s, at_⟩, site)
+
+/-- A call root starts with its head. Skip whole prefix items to find
+the written argument supplying the part, even under a wrapper. -/
+private def resultSite (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) (u : Ty) :
+    Type9At × Site := Id.run do
+  let args := if c.targs.isEmpty then c.bare else c.targs
+  if args.isEmpty then return (.call, c.site)
+  let d := cx.sc.d
+  let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
+  let mut tok := 1
+  for w in args do
+    if let .ok t := elabTy cx.sc (some i) c.site w then
+      if (sub t).withArgs.contains u then return (.targ, (d.sitesAt root tok c.site).argument)
+    tok := tok + w.length
+  return (.targ, (d.sitesAt root 1 c.site).argument)
+
+/-- Every call occurs in exprs, including binder lists. Read all results
+once from callTy. An atom expression is already covered by its atoms. -/
+private def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
+    (inst : Bool) : List LocatedQuestion :=
+  stmt.exprs.flatMap fun e =>
+    let atom (a : AtomW) := (Id.run ((atomTy cx (some i) a).run {})).1
+    let parts := e.atoms.flatMap fun a =>
+      let at_ := match a with | .move _ => Type9At.consumed | _ => .type
+      partQuestions cx sub (ownedTypeOf (atom a)) (fun _ => (at_, a.site))
+    match e with
+    | .atom _ => parts
+    | .infix _ _ _ site =>
+      let ts := ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1
+      parts ++ partQuestions cx sub ts (fun _ => (.call, site))
+    | .call c =>
+      let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
+      -- callTy checks the original exchange operand. Revisit it when
+      -- substitution can change the type the reference supplies.
+      let exchange : List LocatedQuestion := Id.run do
+        if !inst then return []
+        let some (.prelude n) := (Id.run ((resolveCallee cx (some i) c).run {})).1 | return []
+        if !cx.sc.l3.exchange n || (cx.sc.l3.prelSig n).isSome then return []
+        for (_, a) in c.args do
+          if let some (.ref (.one t)) := atom a then
+            return [(⟨.value (sub t), .exchangeOperand, .call⟩, c.site)]
+        return []
+      exchange ++ partQuestions cx sub ts (resultSite cx i c sub) ++ parts
+
+/-- The real places from fnPlaces, interleaved with intermediate parts
+in statement order. Reference parameters and reference bindings contribute
+neither a value place nor the parts of their referent. -/
+def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List LocatedQuestion :=
+  let d := cx.sc.d
+  let sub := match args with | some (σ, ρ) => Ty.subst σ ρ | none => id
+  let at_ := if args.isSome then Type9At.targ else .type
+  let ask (t : Ty) (s : ValuePlace) (site : Site) : List LocatedQuestion :=
     match t with
-    | .run _ _ => []
-    | _ => [(⟨.value t, place, .type⟩, site)]
-  sc.d.fields.flatMap (fun f => ask (elabTy! sc none f.ty) (if f.payload then .payloadField else .field) f.site) ++
-    (fnPlaces cx).flatMap fun (t, s) => ask t s sc.d.site
+    | .run .. => []
+    | _ => [(⟨.value (sub t), s, at_⟩, site)]
+  let header := (indexed (d.header.params ++ d.header.results)).flatMap fun (j, x) =>
+    match paramMT cx.sc x with
+    | .owned t =>
+      let s := if j < d.header.params.length then ValuePlace.valueParam else .result
+      ask t s (d.sitesAt j 0 d.site).argument
+    | _ => []
+  header ++ (indexed d.stmts).flatMap fun (i, stmt) =>
+    let bindings := cx.locals.flatMap fun ((_, pt, _), lt) =>
+      if pt != some i then [] else
+      match lt.mt, stmt.kind with
+      | .owned t, .letE _ (.atom (.move p)) => [(moveQuestion (sub t) .binding, p.site)]
+      | .owned t, _ => ask t .binding d.site
+      | _, _ => []
+    bindings ++ intermediateQuestions cx i stmt sub args.isSome
+
+def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
+  let fields := sc.d.fields.flatMap fun f =>
+    match elabTy! sc none f.ty with
+    | .run .. => []
+    | t =>
+      let s := if f.payload then ValuePlace.payloadField else .field
+      [((⟨.value t, s, .type⟩, f.site) : LocatedQuestion)]
+  fields ++ functionQuestions cx none
+
+def placementReports (inv : Inventory) (qs : List LocatedQuestion) : List Rejection :=
+  (qs.findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList
 
 /-- A written `cvalue` read as CONST-2's value form, with the tokens after
 it: a literal with its suffix's type, a float literal at its suffix's width,
@@ -520,7 +611,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
   let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
     let consts := (d.constSlots sc).flatMap ConstSlot.faults
-    let t9 := ((type9Questions sc cx).findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList.map
+    let t9 := (placementReports inv (type9Questions sc cx)).map
       fun r => (Modules.Stage.semantic, r)
     argumentReports sc inv st.staged ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
@@ -568,6 +659,29 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
    { stage := .resolution, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) },
    { stage := .semantic, judge := fun p m => ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) }]
 
+namespace L3
+
+/-- Resolve in the declaration's domain. A published function contributes
+its interface even when that module has no definition for it yet. -/
+def inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+  let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
+  return NameScope.of pr l3 p m file d
+
+def boundaryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
+    DeclRef → Option NameScope
+  | .decl m n => inventoryScope pr l3 p m n (· == .func)
+  | .prel _ => none
+
+/-- A definition supplies the whole body. Otherwise the same callable
+declaration used by the caller supplies the signature [MOD-8]. -/
+def instanceScope (pr : Modules.Params) (l3 : L3Params) (p : Program) (r : DeclRef) : Option NameScope :=
+  match Modules.definitionOf p r with
+  | some (m, f, d) => some (NameScope.of pr l3 p m f d)
+  | none => boundaryScope pr l3 p r
+
+end L3
+
 -- spec MSR-6 f3c77a8d2eaec084
 -- spec CONST-1 afec5bc5d48c3685
 /-- The conditions judged at a concrete instance of a function: each const
@@ -577,26 +691,15 @@ is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i : Inst) : List Rejection :=
-  match Modules.definitionOf p i.fn with
+  match L3.instanceScope pr l3 p i.fn with
   | none => []
-  | some (n, f, d) =>
-    let sc := NameScope.of pr l3 p n f d
-    let nt := (typeBinders d.header.generics).length
+  | some sc =>
     let inv := Inventory.ofProgram pr l3 p
-    let args := instanceArgs inv nt i.tys
-    let consts := match args with
-      | some (_, ρ) => if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
-      | none => []
-    -- TYPE-9 at the instance: each place the function's signature and typed
-    -- body give a value of a type written with its parameters, read at the
-    -- instance's arguments.
-    let t9 : List Rejection :=
-      match args with
-      | some (σ, ρ) =>
-        if i.tys.isEmpty then []
-        else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
-      | none => []
-    consts ++ t9
+    match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys with
+    | none => []
+    | some (σ, ρ) =>
+      let consts := if ρ.all CArg.isValue then L3.constQuestions sc ρ else []
+      consts ++ placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
 
 /-! ## The view fields typing fills -/
 
@@ -656,18 +759,6 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee
       | _ => some []
     let fnArgs ← xs.mapM fnArg
     return .func c.callee (refs xs) fnArgs.flatten
-
-mutual
-/-- A type and every type argument in it, at any depth. -/
-def Ty.withArgs : Ty → List Ty
-  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
-  | .run p e => .run p e :: Ty.withArgs e
-  | t => [t]
-
-def Ty.withArgsList : List Ty → List Ty
-  | [] => []
-  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
-end
 
 /-- Whether a written argument is a type, not a const or function argument. -/
 def isWrittenType (t : TyW) : Bool :=
