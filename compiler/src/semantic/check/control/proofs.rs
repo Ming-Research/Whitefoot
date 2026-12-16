@@ -416,34 +416,6 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         owner: AffineProofOwner,
     ) -> Result<CheckedAffineRelation, CheckStop> {
-        self.types
-            .check_range_referent_places(context.check_context, node, bindings)?;
-        let normalization = self
-            .types
-            .declarations
-            .ordered_relation_normalization(owner, node)?;
-        let mut relation =
-            self.form_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
-        if normalization.reverse {
-            std::mem::swap(&mut relation.left, &mut relation.right);
-        }
-        relation.bound = normalization.bound;
-        relation.equality = normalization.equality;
-        self.types
-            .declarations
-            .validate_affine_relation(node, &relation, owner)?;
-        Ok(relation)
-    }
-
-    fn form_affine_relation(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        node: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
-        owner: AffineProofOwner,
-    ) -> Result<CheckedAffineRelation, CheckStop> {
         let expressions = self
             .types
             .declarations
@@ -452,6 +424,16 @@ impl<'unit> Checker<'_, 'unit> {
         let [left_node, right_node] = expressions.as_slice() else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
+        // [DIAG-1] Only this relation's places participate in TYPE-7
+        // preflight. Each step forms after the target and its multiplier.
+        for &side in &expressions {
+            self.types
+                .check_range_referent_places(context.check_context, side, bindings)?;
+        }
+        let normalization = self
+            .types
+            .declarations
+            .ordered_relation_normalization(owner, node)?;
         let left = self.check_affine_expression(
             context,
             *left_node,
@@ -468,13 +450,20 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             owner,
         )?;
-        Ok(CheckedAffineRelation {
+        let mut relation = CheckedAffineRelation {
             node_path: self.types.declarations.tree.path(node)?.clone(),
             left,
             right,
-            bound: 0,
-            equality: false,
-        })
+            bound: normalization.bound,
+            equality: normalization.equality,
+        };
+        if normalization.reverse {
+            std::mem::swap(&mut relation.left, &mut relation.right);
+        }
+        self.types
+            .declarations
+            .validate_affine_relation(node, &relation, owner)?;
+        Ok(relation)
     }
 
     fn check_affine_expression(

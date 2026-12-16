@@ -329,27 +329,13 @@ section Steps
 
 variable {σ : RelSetting} {D : Derivation σ}
 
-/-- What a scaled step's formation lists, as `formStep` lists it: its
-multiplicity's failures, then its comparison's. -/
-def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Term) :
-    List PrfRejection :=
-  (match multiplicityType sc m with
-    | none => [PrfRejection.atStep i (.multiplicityUnknown m) .resolution]
-    | some ty => if σ.unsigned ty then [] else [PrfRejection.atStep i (.multiplicityNotUnsigned m)]) ++
-  (match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
-    | some e => [PrfRejection.atStep i (.formation e) e.stage]
-    | none =>
-      if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
-
 theorem cert_formStep_scaled (C : CertSetting σ D) (sc : Scope σ) (i : Nat) (m : String) (op : Cmp)
     (a b : Term) :
     formStep C sc i (.scaled m op a b) =
       match firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with
       | some r => .error r
       | none => .ok (.of i (.rel (.cmp op a b)) (some (m, (Cmp.written op a b).1, (Cmp.written op a b).2))) := by
-  first
-  | rfl
-  | simp only [formStep, certScaledFails]
+  rfl
 
 theorem cert_scaled_ok {C : CertSetting σ D} {sc : Scope σ} {i : Nat} {m : String} {op : Cmp}
     {a b : Term} {s : FormedStep} (h : formStep C sc i (.scaled m op a b) = .ok s) :
@@ -374,7 +360,9 @@ theorem cert_scaledFails_nil {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} {
     | none => simp [certScaledFails, hmt] at h
     | some ty =>
       cases hu : σ.unsigned ty with
-      | false => simp [certScaledFails, hmt, hu] at h
+      | false =>
+        cases hp : pendingFailure sc.ctx .localInvariant [] m <;>
+          simp [certScaledFails, hmt, hp, hu] at h
       | true => exact ⟨ty, rfl, hu⟩
   · intro hop
     subst hop
@@ -583,11 +571,16 @@ theorem cert_scaledFails_cond {sc : Scope σ} {i : Nat} {m : String} {op : Cmp} 
       intro hc
       cases hc
     · split at hx
-      · cases hx
       · rw [List.mem_singleton] at hx
         subst hx
         intro hc
         cases hc
+      · split at hx
+        · cases hx
+        · rw [List.mem_singleton] at hx
+          subst hx
+          intro hc
+          cases hc
   · split at hx
     · rw [List.mem_singleton] at hx
       subst hx
