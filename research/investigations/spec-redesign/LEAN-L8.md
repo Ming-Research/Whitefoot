@@ -504,13 +504,14 @@ holds of every state and step the transfers make.
 4. **Facts name values** (`State.lean`, `StateSources.lean`,
    `StateJoin.lean`, `StateCall.lean`; `DanglingName`, `JoinedReferent`).
    `State.WellFormed` decides that node names are distinct, each node reads
-   only older nodes, each root names a version and each row operand names a
-   value (`nodeKinds`), no node has a named const's name, each fact reads only
-   values of the state, named consts and its own bound variables, each bound
-   variable after the binder that binds it (`Stated.scoped`), and a node of
-   the name `valuesFor` gives a read is that read. A clause that reads what
-   the map has no value of adds no fact, and the read of a whole version is
-   its content. No rule changes: STATE-1's facts are about values.
+   only older nodes, each root names a version, and row operands and the
+   `x` in `.ver (.value x)` name values (`nodeKinds`). No node has a named
+   const's name. Each fact reads only values of the state, named consts
+   and its own bound variables, each after the binder that binds it
+   (`Stated.scoped`). A node with the name `valuesFor` gives a read must
+   be that read. A clause that needs an unmapped value adds no fact.
+   Reading a whole version gives its content. STATE-1 already states
+   that facts are about values.
 5. **A join's inputs** (`StateJoin.lean` `joinFormed`, `StateStatements.lean`;
    `MixedJoin`, `ContradictoryInputs`, `ForeignBound`, `EmptyJoin`). A join
    has an input. Each input retains the fork's nodes as a suffix and
@@ -602,6 +603,7 @@ the nearest good instance.
 | `State.WellFormed` (`readNamed`) and `State.fresh`: no node an act makes has the name `valuesFor` gives a read | `ValuesForCovered`, `TransfersExtend` | `TransferName` |
 | `State.nodeKinds` requires an existing version for each current root | `ValueActsCovered`, `ValuesForCovered` | `MissingAllocation` |
 | `State.nodeKinds` checks the operands stored in a row | `TransfersExtend` on a branch | `BranchOperands` |
+| `State.nodeKinds` requires a value node for the operand of a `.value` version | `TransfersExtend` on a counted loop's edge and header | `WholeVersionOperand` |
 | `Act.formedIn` checks each carried invariant and its rewrite over the new whole read | `TransfersExtend` on atomic entry | `AtomicInvariant` |
 | `Act.formedIn`: a binding declares no root the state has | `SourceFactsHold` | `RootRedeclared` |
 | `Act.formedIn` checks the current version node and path type with `State.capturePath` for plain, range and payload references | `TransfersExtend` | `EqualExtents` |
@@ -1498,6 +1500,25 @@ gives the required result.
   These are concrete checks of part typing.
   The general `StateLaws.parts` premise still belongs to L3.
 
+### Whole reads at counted loops
+
+`WholeVersionOperand` gives `i` the version `V = .ver (.value "B")` and
+`upper` the base version `U`. All three nodes have type `u64`. The whole
+read of `V` reuses `B`, so `binderEdge` records `B < v U`. Using `i` as
+the lower endpoint of a counted header makes `headerValues` record
+`B <= L j value`. Both facts must name values. If `B` is itself a base
+version, `readsOlder` still holds and both transfers pass formation.
+[Run 49692935301](https://github.com/Ming-Research/Whitefoot/actions/runs/49692935301/job/153070962620)
+on `ae4a47708` failed both checks that the output stays well formed.
+Changing only `B` to `.val .own` kept both facts and passed both checks.
+
+In `72d43b2fe`, `nodeKinds` checks `isVal x` for every `.ver (.value x)`.
+The malformed input fails `WellFormed` before either use. The control
+still checks that both facts reuse `B` directly.
+[Run 49695026558](https://github.com/Ming-Research/Whitefoot/actions/runs/49695026558/job/153078013773)
+passed both implications and their controls. Neither clause of
+`TransfersExtend` takes an arrival as a premise.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
@@ -1703,9 +1724,9 @@ The statements with other conclusions:
 | | one witness satisfies `inputs`, `CoversUnder` and `CarriedHold` | Use the induction below, starting from `EntryCovered`, unconstrained entry inputs and no carried forms. |
 | `ContradictoryHasNoArrival` (proved) | no covered arrival | `covers_models` from prem `Covers`, prem `DerivesSound` applied to `Obligation.falsum`, which reads nothing |
 | `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `findSome?_witness` over `call6Rejection` |
-| `TransfersExtend` (3) | the entry state is well formed | `EntrySig.formed` separates parameter and referent roots and checks range kinds against reference and element types. `entryRoots` installs version nodes for both kinds of root. Use `const_names`, `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_preserves` |
-| | an act extends its state and keeps it well formed | prem `Act.formedIn`, `State.WellFormed`. `setRoot` uses an installed version. `applyRow` stores canonical value names, and `nodeKinds` gives a branch these operands for old rows. `atomicInvariant?` checks each invariant before `addRead`. Use laws `row_facts_names`, `measure_facts_names`, `const_names`; `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_addFact_keeps`, the `setRoot_`, `addNode_`, `addValue_`, `alias_` lemmas; `extendsWhere_refl`, `extends_trans` |
-| | `valuesFor`, a header, a call's continuation, a local invariant: the same | prem `State.WellFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`; the same lemmas; `State.addRead`'s test of each clause. Preserve `nodeKinds` on old nodes and install each new version before assigning its root. Header versions use the disjoint allocation batch and `summaryTargets` for the earlier dependencies |
+| `TransfersExtend` (3) | the entry state is well formed | `EntrySig.formed` separates parameter and referent roots and checks range kinds against reference and element types. `entryRoots` installs both versions, adding the reference value before the parameter version that names it. Use `const_names`, `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_preserves` |
+| | an act extends its state and keeps it well formed | prem `Act.formedIn`, `State.WellFormed`. `setRoot` uses an installed version. For declarations and whole writes, `readsVal` checks the canonical value that `declare` or `canonWrite` supplies. `nodeKinds` gives `binderEdge` a value for each whole read that `readVer` reuses. `applyRow` stores canonical value names, and `nodeKinds` gives a branch these operands for old rows. `atomicInvariant?` checks each invariant before `addRead`. Use laws `row_facts_names`, `measure_facts_names`, `const_names`; `addNode_keeps`, `addValue_keeps`, `addFact_keeps`, `foldl_addFact_keeps`, the `setRoot_`, `addNode_`, `addValue_`, `alias_` lemmas; `extendsWhere_refl`, `extends_trans` |
+| | `valuesFor`, a header, a call's continuation, a local invariant: the same | prem `State.WellFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`; the same lemmas; `State.addRead`'s test of each clause. Preserve `nodeKinds` on old nodes and install each new version before assigning its root. For counted endpoints, `valuesFor` uses the same [whole-read argument](#whole-reads-at-counted-loops) as the edge. `headerValues` adds each summary or binder value before its version. Header versions use the disjoint allocation batch and `summaryTargets` for the earlier dependencies |
 | | a join is well formed and extends each input the basis keeps | prem `joinFormed`, each input well formed. `nodeKinds` follows from agreement of shared nodes and the version selected or installed for each common root |
 | `ReadMapMeans` (4) | a clause holds in a frame of names exactly where its form over values holds in the frame of values | Prem `MapSource` from the map table. `checkedValues` and `renameApart` preserve free occurrences. Apply `ReadMapAgrees` under each binder prefix, compare both versions of a paired selection with `Owned.same` or the two measures, and use each conclusion's own definedness |
 
