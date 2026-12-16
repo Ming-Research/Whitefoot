@@ -106,10 +106,14 @@ private theorem const_accept (checks : ModuleReports pr l3 p m) :
   simp only [moduleStaged, List.append_eq_nil_iff] at h
   have clean := h.1.2
   split at clean <;> try contradiction
-  rename_i v hv
-  cases v with
-  | accept => exact ⟨_,hv⟩
-  | reject => contradiction
+  rename_i no
+  have accepted {inv : Inventory} {cp : ConstProgram}
+      (h : ∀ r st s pl repair, judgeConst2 inv cp ≠ .reject r st s pl repair) :
+      judgeConst2 inv cp = .accept := by
+    cases eq : judgeConst2 inv cp with
+    | accept => rfl
+    | reject => exact (h _ _ _ _ _ eq).elim
+  exact ⟨_,accepted no⟩
 
 theorem inventory_mem (mem : (f,d) ∈ moduleDecls p m) (kind : d.kind ≠ .func) :
     (f,d) ∈ Modules.inventory p m := by
@@ -170,19 +174,19 @@ private theorem foreign_keys (name : String) (ok : constName name = true)
         if n == m then none
         else ((other n).find? (·.1 == k)).map fun (_, t, v) => ((DeclRef.decl n k).text, t, v)
       | _ => none) := by
+  have foreign (n : ModId) (k : String) : (DeclRef.decl n k).text ≠ name := by
+    have colon : ':' ∈ (DeclRef.decl n k).text.toList := by
+      simp [Modules.DeclRef.text, String.toList_append, show ':' ∈ (toString ":").toList by decide]
+    have noColon : ':' ∉ name.toList := by simpa [constName] using ok
+    intro same
+    exact noColon (same ▸ colon)
   intro x hx
   obtain ⟨⟨_,_,r⟩,_,eq⟩ := List.mem_filterMap.mp hx
   try dsimp only at eq
   split at eq <;> try contradiction
-  rename_i n k _ _
   split at eq <;> try contradiction
   obtain ⟨⟨_,t,v⟩,_,rfl⟩ := Option.map_eq_some_iff.mp eq
-  have colon : ':' ∈ (DeclRef.decl n k).text.toList := by
-    simp [Modules.DeclRef.text, String.toList_append, show ':' ∈ (toString ":").toList by decide]
-  have noColon : ':' ∉ name.toList := by simpa [constName] using ok
-  intro same
-  change (DeclRef.decl n k).text = name at same
-  exact noColon (same ▸ colon)
+  exact foreign _ _
 
 private theorem evaluated {v : CValue} (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m)
@@ -233,7 +237,7 @@ private theorem field_children {ts : List Ty} {fault : CFault}
   | cons v vs ih =>
     rw [CValue.renameIdentsList] at ok
     cases ts with
-    | nil => rw [evalFields] at ok; contradiction
+    | nil => rw [evalFields] at ok <;> simp_all
     | cons t ts =>
       rw [evalFields] at ok
       cases h : evalCV inv env (v.renameIdents rename) t <;> rw [h] at ok
@@ -323,8 +327,8 @@ private theorem read_children {α : Type} {c : CallW} {fuel : Nat} (read : Reads
     exact ⟨[],ts,by simp,shape,Nat.le_refl _,fun _ _ o => .inl o⟩
   | cons a args ih =>
     obtain ⟨v,r,hv,hr,lt,first⟩ := read (n + args.length) ts shape bound
-    obtain ⟨vs,rest,more,ok,le,later⟩ := ih r (acc ++ [v]) hr (Nat.le_trans lt.le bound)
-    refine ⟨v :: vs,rest,?_,ok,Nat.le_trans le lt.le,?_⟩
+    obtain ⟨vs,rest,more,ok,le,later⟩ := ih r (acc ++ [v]) hr (Nat.le_trans (Nat.le_of_lt lt) bound)
+    refine ⟨v :: vs,rest,?_,ok,Nat.le_trans le (Nat.le_of_lt lt),?_⟩
     · simp only [List.foldl_cons, Option.bind_some, hv, Option.map_some]
       simpa only [List.append_assoc, List.singleton_append] using more
     · intro rename children occ
@@ -337,7 +341,7 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
   induction fuel with
   | zero =>
     intro n ts shape bound
-    have empty := List.length_eq_zero_iff.mp (by omega)
+    have empty : ts = [] := List.length_eq_zero_iff.mp (by omega)
     simp [empty,values] at shape
   | succ fuel ih =>
     intro n ts shape bound

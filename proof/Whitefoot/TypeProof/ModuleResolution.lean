@@ -599,26 +599,20 @@ private theorem declared_scope {r : DeclRef} {a : DeclView}
 private theorem local_class {u : NameUse} {l : LocalDecl}
     (found : lookup sc u = .ok (.local l)) (dom : u.domain = .nominal) :
     l ∈ sc.locals ∧ l.cls ∈ u.admits := by
-  simp only [lookup] at found
-  split at found
-  · split at found <;> try contradiction
+  cases hn : u.path.single? with
+  | none =>
+    simp only [lookup, hn] at found
+    split at found <;> cases found
     rename_i h
-    cases found
     have mem : Found.local l ∈ [Found.local l] := List.mem_cons_self
     rw [← h] at mem
     obtain ⟨_,_,inside⟩ := List.mem_flatMap.mp mem
     obtain ⟨_,_,e⟩ := List.mem_map.mp inside
     contradiction
-  · rename_i name hn
-    simp only [dom, show (NameDomain.nominal == .label) = false by rfl,
-      Bool.false_eq_true, ↓reduceIte] at found
+  | some name =>
     have mem : Found.local l ∈ sc.candidates u := by
-      split at found
-      · cases found
-        rename_i eq
-        rw [eq]
-        exact List.mem_cons_self
-      · split at found <;> contradiction
+      rw [PartTypes.single_nominal dom hn found]
+      exact List.mem_cons_self
     simp only [NameScope.candidates, hn] at mem
     obtain ⟨hc,adm⟩ := List.mem_filter.mp mem
     refine ⟨?_, by simpa [Found.cls] using adm⟩
@@ -641,8 +635,7 @@ private theorem no_group_prelude {name : String} {c : DeclClass}
   rcases List.mem_append.mp hc with pre | extra
   · obtain ⟨⟨x,dom⟩,_,h⟩ := List.mem_filterMap.mp pre
     cases dom <;> simp at h
-    all_goals try obtain ⟨_, h⟩ := h
-    all_goals subst c; decide
+    all_goals first | subst c; decide | obtain ⟨_,rfl⟩ := h; decide
   · obtain ⟨⟨x,k⟩,mem,eq⟩ := List.mem_map.mp extra
     have dom := (List.mem_filter.mp mem).2
     change k = c at eq

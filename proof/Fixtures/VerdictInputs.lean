@@ -626,6 +626,31 @@ def variantProgram (name : String) : Program :=
 #guard sourceRecords (variantProgram "local") && !constName importedKey
 #guard !sourceRecords (variantProgram importedKey) && judgedClean (variantProgram importedKey)
 
+-- Equal constructor tokens can have different argument sites. Both list
+-- elements and both field values must reach the per-occurrence check.
+def repeatedItem : DeclView :=
+  let value : List CVTok :=
+    [.construct (here "Holder") [] none ["kept"], .construct (here "Leaf") [] none []]
+  let d := constItem "pairs" (tyN "Array" [tyN "Holder", [.const { left := .num 2 }]])
+    (.list 2 :: (value ++ value)) (vsite 64 155)
+  { d with argumentSites := [((1,0), { argument := vsite 92 98 }), ((2,0), { argument := vsite 105 109 }),
+      ((3,0), { argument := vsite 118 124 }), ((4,0), { argument := vsite 131 135 })] }
+
+def repeatedProgram : Program :=
+  bundleProgram mvFile { items := [.decl (holderType (here "Leaf")),
+    .decl { kind := .struct, name := "Leaf", site := vsite 42 60 }, .decl repeatedItem] }
+
+#guard sourceRecords repeatedProgram && judgedClean repeatedProgram
+#guard
+  let sc := NameScope.of fixtureParams l3Fixture repeatedProgram bundleModule mvFile repeatedItem
+  let cx := TCtx.of sc (Inventory.ofProgram fixtureParams l3Fixture repeatedProgram)
+  let calls := sc.d.initializerCalls
+  calls.map (·.site) == [vsite 92 98, vsite 105 109, vsite 118 124, vsite 131 135] &&
+    calls.all fun c =>
+      match (Id.run ((Kernel.resolveCallee cx none c).run {})).1 with
+      | some (.construct (.program m name) none) => m == bundleModule && c.callee == here name
+      | _ => false
+
 -- A spelling offered as an extra prelude variant without any owning enum.
 -- The written type is an alias of a package enum, whose path also names
 -- a host row. Keep CONST-2's evaluation separate from callee resolution.
@@ -659,7 +684,13 @@ def instantProgram : Program :=
   match sc.d.initializerCalls with
   | [c] => (Id.run ((Kernel.resolveCallee cx none c).run {})).1.isNone
   | _ => false
-#guard !judgedClean instantProgram
+#guard match reports fixtureParams l3Fixture instantProgram with
+  | some [(.resolution, r)] => r.rule == "TYPE-6"
+  | _ => false
+#guard instantProgram.unitModules.contains rootMod &&
+  instantProgram.unitModules.all fun m =>
+    (moduleStaged fixtureParams extraVariant instantProgram m).isEmpty &&
+    (type6Inventory fixtureParams extraVariant instantProgram m).isEmpty
 #guard !clean fixtureParams extraVariant instantProgram
 
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
