@@ -1057,12 +1057,32 @@ private def pageBinding (len k : Nat) : Lowered :=
   (List.replicate 3 (none, false, false))
 
 #eval expectEq "page binding records and final store at the page count"
-  ([(0, 0), (4, 1), (5, 2)].map fun (len, k) => bindingChecks 1 (pageBinding len k))
+  ([(0, 0), (4, 1), (5, 2)].map fun (len, k) => OwnTesting.bindingChecks 1 (pageBinding len k))
   (List.replicate 3 (some (false, false)))
 
 #eval expectEq "page binding records and final store at the last full and partial pages"
-  ([(4, 0), (5, 1)].map fun (len, k) => bindingChecks 1 (pageBinding len k))
+  ([(4, 0), (5, 1)].map fun (len, k) => OwnTesting.bindingChecks 1 (pageBinding len k))
   (List.replicate 2 (some (true, true)))
+
+#eval expectEq "existing page with no proof of its index bound"
+  (boundedIn (fun _ => false) (at_ "w" [page 0])) false
+
+private def capturedPageAfterAppend : Option (List (List Nat) × List (List Nat) × Bool) := do
+  let L := pageBinding 5 1
+  let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
+  let (c, input, _) ← nodeAt? cells L.prog L.pr 0 2
+  let holder ← input.holders.find? (·.name == "s")
+  guard holder.invalid.isNone
+  let w := Place.binding f.act "w"
+  let grown ← store.put (w.below [Layout.slots, 5]) (some (.owned (u 5)))
+  let grown ← grown.put (w.below [Layout.len]) (some (.owned (u 6)))
+  let direct ← resolveFormation c Sym.own grown f.act [] (at_ "w" [page 1])
+  let captured ← resolveFormation c Sym.own grown f.act [] (via "s")
+  return (direct.places.map (·.path), captured.places.map (·.path),
+    holderSelected cells Sym.own grown f.act holder)
+
+#eval expectEq "a page held across an end placement keeps its captured extent"
+  capturedPageAfterAppend (some (slotList [4, 5], slotList [4], true))
 
 private def shortRing : Owned := storage 2 1 0 [some (u 1), some (u 2)]
 
