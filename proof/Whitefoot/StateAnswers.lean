@@ -89,6 +89,7 @@ theorem rootEntry_eq_pointEntry {st : State σ} {a : ArrivalAt σ} {v : SValuati
       change RootAgreement st (evalAll σ v st) a.entry a.store r ver p at ha
       simp only [RootAgreement, StateProof.formal?_of_name hn] at ha
       simp [rootEntry, pointEntry, State.rootVer, hn, hr, h.2.1, hp, ha.1]
+      cases contentIn (evalAll σ v st) ver <;> cases st.tyOf ver <;> rfl
 
 /-- A state that covers an arrival describes its actual named frame by
 L8's point-frame theorem [STATE-1]. -/
