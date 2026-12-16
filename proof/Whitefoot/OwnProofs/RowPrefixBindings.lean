@@ -1,5 +1,7 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.CarriedProofs
 
 /-!
 # Part L4, block D, part 5c4c2. Binding records at row prefixes
@@ -23,6 +25,7 @@ private def sourceRecord (other : Root → List Place → Option Place → Bool)
 
 /-- A matching capture fixes the entire selection, including the base
 and element order when the reference denotes a range. -/
+omit [DecidableEq Ty] in
 private theorem capture_of_match {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {act : ActId} {b : RefCapture Ty} {ts : List Place} {base : Option Place}
     (h : b.matchesRecord tc val st act ts base = true) :
@@ -45,6 +48,7 @@ private theorem capture_of_match {tc : TypeCells Ty} {val : Valuation} {st : Sto
 /-- In a successful match there is exactly one source record for each
 capture, in capture order. The consumer skips every access and each
 non-source binding. -/
+omit [DecidableEq Ty] in
 private theorem match_source_records
     {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
     {other : Root → List Place → Option Place → Bool} {bs : List (RefCapture Ty)}
@@ -283,7 +287,7 @@ variable {Ty : Type} [DecidableEq Ty]
 private def bindingWrite (x : String) : SAccess Ty :=
   ⟨.write, [bindingLoc x], false, none⟩
 
-private theorem binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
+private theorem event_binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
     (typed : ∀ base lo hi name, e = .formRange name base lo hi →
       (c.body.placeTy c.tc base).isSome = true) :
     ∃ lead : List (SAccess Ty),
@@ -299,7 +303,10 @@ private theorem binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
       exact ⟨resolveAccesses c a (base.extend [.range t lo hi]), by simp [evAccesses, h, Ev.boundRefs, bindingWrite]⟩
   | selectRef p _ bs =>
     exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindingWrite]⟩
-  | _ => exact ⟨evAccesses c a k _, by simp [Ev.boundRefs]⟩
+  | _ =>
+    refine ⟨_, ?_⟩
+    simp only [Ev.boundRefs, List.map_nil, List.append_nil]
+    rfl
 
 variable {C P : Type} [Code C P]
 
@@ -311,7 +318,7 @@ private theorem RowContext.binding_batch (d : RowContext C P Ty) {pre post : Lis
   have hct := d.reached.1.2.2.2.1
   have hmem : e ∈ d.node.evs := by simp [he]
   have ht := (callsTyped_at hct d.body (List.mem_of_getElem? d.atNode) hmem).1
-  apply binding_batch
+  apply event_binding_batch
   rintro base lo hi name rfl
   change evTyped d.R.tc d.R.prog d.fn d.b (.formRange name base lo hi) = true at ht
   cases h : d.b.placeTy d.R.tc base with
@@ -382,8 +389,9 @@ private theorem occurrences_append (other : Root → List Place → Option Place
   | cons ev prior ih =>
     cases ev with
     | access =>
-      simp only [List.cons_append, bindingOccurrences, RowEvent.accesses, List.filterMap_cons,
-        List.length_cons]
+      have count : (RowEvent.accesses (.access _ _ :: prior)).length =
+          (RowEvent.accesses prior).length + 1 := by rfl
+      simp only [List.cons_append, bindingOccurrences, count]
       rw [ih]
       congr 2
       omega
@@ -438,6 +446,113 @@ private theorem RowContext.source_occurrence (d : RowContext C P Ty) {i : Nat} {
         cases here
         exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, rfl, bind⟩
 
+private theorem RowContext.ordered_source_occurrences (d : RowContext C P Ty) :
+    (bindingOccurrences d.otherBinding 0 d.events).Pairwise (fun a b => a.1 < b.1) := by
+  refine (execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun _ es =>
+      (bindingOccurrences d.otherBinding 0 es).Pairwise (fun a b => a.1 < b.1) ∧
+      ∀ a ∈ bindingOccurrences d.otherBinding 0 es, a.1 < (RowEvent.accesses es).length)
+    (by simp [bindingOccurrences]) ?_).1
+  intro row s prior a added next t path step rest ih
+  have count : (RowEvent.accesses (prior ++ added)).length =
+      (RowEvent.accesses prior).length + 1 := by
+    simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+    change (RowEvent.accesses prior).length + (RowEvent.accesses added).length = _
+    rw [step.one_access]
+    rfl
+  rw [occurrences_append, Nat.zero_add, count]
+  rcases step.binding_occurrences d.otherBinding (RowEvent.accesses prior).length with none | ⟨_, _, _, _, one⟩
+  · rw [none, List.append_nil]
+    exact ⟨ih.1, fun b hb => Nat.lt_succ_of_lt (ih.2 b hb)⟩
+  · rw [one, List.pairwise_append]
+    refine ⟨⟨ih.1, by simp, ?_⟩, ?_⟩
+    · intro x hx y hy
+      rw [List.mem_singleton.mp hy]
+      exact ih.2 x hx
+    · intro b hb
+      rcases List.mem_append.mp hb with old | last
+      · exact Nat.lt_succ_of_lt (ih.2 b old)
+      · rw [List.mem_singleton.mp last]
+        exact Nat.lt_succ_self _
+
 end Occurrences
+
+section OrderedLists
+
+/-- In two increasing lists of ordinals, membership determines the
+order. This is used on positions, so repeated binder names are immaterial. -/
+private theorem sublist_from_positions {xs ys : List Nat}
+    (hx : xs.Pairwise (· < ·)) (hy : ys.Pairwise (· < ·))
+    (inside : ∀ x ∈ xs, x ∈ ys) : xs <+ ys := by
+  induction ys generalizing xs with
+  | nil =>
+    cases xs with
+    | nil => exact .slnil
+    | cons a xs => exact (by simpa using inside a (List.mem_cons_self) : False).elim
+  | cons b ys ih =>
+    cases xs with
+    | nil => exact List.nil_sublist
+    | cons a xs =>
+      obtain ⟨hle, hxs⟩ := List.pairwise_cons.mp hx
+      obtain ⟨hgt, hys⟩ := List.pairwise_cons.mp hy
+      by_cases eq : a = b
+      · subst a
+        refine .cons_cons _ (ih hxs hys fun x h => ?_)
+        rcases List.mem_cons.mp (inside x (List.mem_cons_of_mem _ h)) with he | ht
+        · exact (Nat.ne_of_gt (hle x h) he).elim
+        · exact ht
+      · have ha : a ∈ ys := (List.mem_cons.mp (inside a List.mem_cons_self)).resolve_left eq
+        refine .cons _ (ih hx hys fun x h => ?_)
+        rcases List.mem_cons.mp (inside x h) with he | ht
+        · subst x
+          rcases List.mem_cons.mp h with hba | hb
+          · exact (eq hba.symm).elim
+          · exact (Nat.lt_asymm (hgt a ha) (hle b hb)).elim
+        · exact ht
+
+end OrderedLists
+
+section Selections
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Every checked step extends the place or range already selected. The
+enclosure includes a range's base independently of its ordered elements. -/
+private theorem formation_enclosed {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {start selected : Sel} (steps : List (StepR Ty)) {origin : Option Sel}
+    (hd : .deref ∉ steps)
+    (h : steps.foldl (fun o step => o.bind fun sel => formationStep tc val s sel step) (some start) = some selected)
+    (initial : Joins.Encloses origin start.places start.base?) :
+    Joins.Encloses origin selected.places selected.base? := by
+  induction steps generalizing start with
+  | nil =>
+    have eq : start = selected := Option.some.inj h
+    simpa [eq] using initial
+  | cons step steps ih =>
+    cases he : formationStep tc val s start step with
+    | none =>
+      have empty (ss : List (StepR Ty)) :
+          ss.foldl (fun o step => o.bind fun sel => formationStep tc val s sel step) none = none := by
+        induction ss with
+        | nil => rfl
+        | cons _ _ ih => exact ih
+      simp only [List.foldl_cons, Option.bind_some, he, empty] at h
+      contradiction
+    | some next =>
+      simp only [List.foldl_cons, Option.bind_some, he] at h
+      exact ih (fun hm => hd (List.mem_cons_of_mem _ hm)) h
+        (RowComparison.encloses_step (fun eq => hd (eq ▸ List.mem_cons_self)) he initial)
+
+private theorem cover_whole {p : Place} {r : Root} (h : p.covers ⟨r, []⟩ = true) :
+    p = ⟨r, []⟩ := by
+  obtain ⟨same, len⟩ := ov_covers_iff.mp h
+  have nil : p.path = [] := by
+    have := len.length_le
+    exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero this)
+  cases p
+  simp_all
+
+end Selections
 
 end Kernel
