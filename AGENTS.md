@@ -264,9 +264,8 @@ program execution.
   is not the merge of a work of the wf-agents engine (a commit with two
   parents whose tree is its second parent's, from a `work-*` branch of this
   repository: the engine checked that commit by hand before merging it), a
-  push to a branch with an open
-  ready pull request, the opening or reopening of a ready pull request, the
-  event of marking one ready and a manual run;
+  push to a branch with an open ready pull request, the opening or reopening
+  of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
   the event of marking a pull request ready skips them when its head already
   has a successful manual run of the same workflow. `gate.yml` runs the groups
@@ -305,9 +304,10 @@ program execution.
   that is not an engine merge and in `weekly.yml`, which calls `io-hosts.yml`
   and `sanitizers.yml` on `main`'s head and which the engine starts once a
   week (`start_every` of `ci.nightly` in `wf-agents.toml`); the engine reads
-  its runs and says `main` is red while the latest fails, `map-sanitizers.yml` on every push to a PR that changes the concurrent
-  map's runtime or its test (that test under AddressSanitizer and
-  ThreadSanitizer, on the PR's head),
+  its runs and says `main` is red while the latest fails,
+  `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
+  runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
+  the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
   in `spec/next/`, `proof/`, the conformance cases,
   `tests/programs/bound_context_block_end.wf`, the overlay's script

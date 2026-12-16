@@ -59,10 +59,11 @@
 # request's head and that the pull request is the engine's; that the engine
 # checked that head is trusted, as it is for a push to a work's branch. A
 # `work-*` pull request merged by hand on the web is skipped as well, and the
-# weekly run covers it for the I/O hosts and the sanitizers. Anything the queries do not show (another branch
-# name, a fork, a head with one parent or another tree, a commit with no pull
-# request yet recorded) is checked as a push to main always was, so a doubtful
-# push errs toward checking; a failed query fails the step.
+# weekly run covers it for the I/O hosts and the sanitizers. Anything the
+# queries do not show (another branch name, a fork, a head with one parent or
+# another tree, a commit with no pull request yet recorded) is checked as a
+# push to main always was, so a doubtful push errs toward checking; a failed
+# query fails the step.
 #
 # It reads GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REF, GITHUB_REF_NAME,
 # GITHUB_REPOSITORY, GITHUB_REPOSITORY_OWNER, GITHUB_RUN_ID, GITHUB_SHA and
