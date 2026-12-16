@@ -142,11 +142,11 @@ def extraVariant : L3Params :=
 #guard reports fixtureParams extraVariant (signalProgram true) ==
   reports fixtureParams l3Fixture (signalProgram true)
 
--- Report the open alias case without requiring future readers to reject it.
-#eval [("ordinary", l3Fixture), ("extra variant", extraVariant)].map fun (label, l3) =>
-  let rules := (reports fixtureParams l3 (signalProgram true)).map fun (rs : List (Stage × Rejection)) =>
-    rs.map fun (_, r) => r.rule
-  s!"Chosen() ({label}) resolves to Signal::Ready = {constructsReady l3 true}, reports = {reprStr rules}"
+-- Record the call count, missing callee flag and rules for each table
+-- without requiring future readers to reject the alias.
+#eval [l3Fixture, extraVariant].map fun l3 =>
+  ((signalScope l3 true).d.initializerCalls.length, (signalCallee l3 true).isNone,
+    (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule)
 
 -- The fixture already declares Box as a struct constructor.
 #guard
