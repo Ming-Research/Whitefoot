@@ -443,16 +443,18 @@ The shared files imported by `Interface.lean` divide the remaining work.
   proves the [statement in Sources.lean](../../../proof/Whitefoot/TypeProof/Sources.lean)
   with no premise from another piece. Even on incomplete records,
   `ConstLookups` covers both operands, written const tokens occur in
-  roots, all slot faults reach the module and each root, head and
-  expanded position identifies at most one slot. Every typed slot has
+  roots and all slot faults reach the module. Each triple of root, head
+  and expanded position identifies at most one slot. Every typed slot has
   `WrittenReports`. In a `ConstApplication`, direct const items and
   const items of recognized forwarding uses have slots at their own
   tokens with the same values, even if a sibling fails to expand.
 - For that application, `Expands` and `ConstInputs` give the correspondence
   in both directions between `SuppliesConst` with the recorded sites and
-  the slots, leaving only the receiver unspecified. Every expanded const
-  elaborates to that value in its writer's scope at the slot's argument
-  site. `Expands.atom` excludes a group reading. Forwarding writes each
+  the slots, leaving only the receiver unspecified. A binding preserves
+  the writer's scope and original token while the use determines the
+  diagnostic sites. Every expanded const elaborates to that value in its
+  writer's scope at the slot's argument site. `Expands.atom` excludes
+  an ordinary reading of a group. Forwarding writes each
   binder in order with the right token kind and resolves each const name
   locally. At a binding, group and nominal lookups of its interface must
   agree. Each descent removes one declaration occurrence from the path,
@@ -466,22 +468,41 @@ The shared files imported by `Interface.lean` divide the remaining work.
   for `ConstSuccess` and `CheckedConsts`, and to #1043 when composing them.
   The proof supplies none of those input facts from `ArgumentsPass`.
 - [Fixtures/ConstSources.lean](../../../proof/Fixtures/ConstSources.lean)
-  exhibits seven record views satisfying `ArgumentsPass`. In `shortField`
-  and `bareField` a const token belongs to no application. In `runOfConst`
-  the run's const has no slot and the later typed slot has no expansion
-  of its earlier sibling. `constOfNominal` and `opWithConst` have slots
-  without receivers. In `namedBinder` a type-name token forwards a const
-  without a slot. In `valueCall` a prelude value with a function class
-  gives a `u64` receiver but no L13 callable target.
-- After #1278 an extra prelude nominal class alone adds no target.
-  `slotsField` now reports TYPE-5 and retains the token without a receiver.
-  `extraI` retains the binding's `u8` slot despite TYPE-6 condition 3.
-  In `shadowedI` a local type parameter competes with the interface.
-  The binding expands to 3, but the two candidates leave the parameter
-  list empty and the outer slot absent. TYPE-6 condition 5 rejects this
-  shadowing. The positive example `Complete` proves the local premises
-  for one application with a direct const, a forwarded name and two uses
-  of one binding. Its 256 fits the interface's `u16` and fails at each
+  gives seven counterexamples to deriving all these guarantees from
+  `ArgumentsPass` alone. In `shortField` and `bareField` a const token
+  belongs to no application. In `runOfConst` the run's const has no slot,
+  and its failure to expand prevents `SuppliesConst.later` for the next
+  item even though that item has a typed slot. `constOfNominal` and
+  `opWithConst` have slots without receivers. In `namedBinder` a type-name
+  token forwards a const without a slot.
+- The seventh example, `AliasHead`, isolates the final head lookup.
+  In `A<m>`, L13 follows the alias `A` to interface `I`, whose first
+  parameter gives `ReceivesConst` at `u8`. The actual expands to const
+  parameter 0 and satisfies `ConstInputs`. The collector also sees a
+  local type parameter `A`, so it finds two candidates and leaves the
+  slot's receiver empty. MOD-4 separately rejects the alias collision.
+- The lookup inside a binding affects whether the outer slot exists.
+  In `shadowedI`, group lookup selects interface `I` and the binding
+  expands to 3. A local type parameter `I` gives `nominalParams` a second
+  candidate, so it returns no parameters and the outer application has
+  no slot. TYPE-6 condition 5 rejects this shadowing.
+- The prelude controls distinguish two changes in
+  [Names.lean](../../../proof/Whitefoot/Names.lean). After #1278,
+  `moduleCandidates` ignores extra nominal entries as independent
+  targets. In `slotsField`, L13 finds no `Slots` and TYPE-5 reports the
+  failure. Token 2 retains value 3 without a receiver. In `extraI` the
+  binding keeps one candidate, one parameter and its outer `u8` slot.
+  After #1269, `prelClasses` also ignores extra classes other than
+  constructors and built-in bounds. The TYPE-6 condition 3 conflict
+  in `extraI` disappears. In `valueCall`, declaring `apply` as a value
+  leaves L13 without a callable target. OP-7 reports the call and the
+  slot retains 3 without a receiver. Declaring it as a callable with the
+  same signature makes both lookups succeed, gives the slot a `u64`
+  receiver and satisfies `ArgumentsPass`.
+- `Complete` proves the local premises for one application with a direct
+  const, a forwarded name and two uses of one binding. The uses share
+  the writer and origin but have distinct tokens, positions and diagnostic
+  sites. The value 256 fits the interface's `u16` and fails at each
   separate `u8` use.
 - `DeclView.argumentSites` indexes a root in `constRoots` and a token
   within it. A separately recorded application head occupies offset zero.
