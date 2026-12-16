@@ -345,7 +345,7 @@ supply, so its row names piece 11 as a whole.
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
-| 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
+| 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
@@ -510,10 +510,11 @@ The shared files imported by `Interface.lean` divide the remaining work.
   instantiation spans wherever they differ from the enclosing span.
   Typing keeps them, since it fills only a view's calls, types and written
   types (`typedDecl`), and #1270 supplies scoped elaboration through
-  `ScopeTypes`. Part 14.4 (#1265) must prove `CheckedConsts` and `ReportedAt` in
-  `Execution.lean` for functions and nominals. A member uses the interface
-  scope and the const values selected by FN-3 forwarding. An instance
-  fault keeps its template location and the separate MOD-8 request.
+  `ScopeTypes`. Parts 2 and 9 of 14.4 must prove `CheckedConsts` and
+  `ReportedAt` in `Execution.lean` for functions and nominals. A member
+  uses the interface scope and the const values selected by FN-3
+  forwarding. An instance fault keeps its template location and the
+  separate MOD-8 request.
   #1043 supplies these results to the actual checks.
 - `Sources.lean` gives #1051's `withRows` projection and #1271's
   `ViewOf` relation. #1058 must establish `recordLocalFaults` on each
@@ -541,7 +542,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
   constants with the declaration scope for imported items. Parts 13c, 13d
   and 13f of #1061 prove finiteness of the inferred terms, their subterms in `Generated` and
   the `Needed` keys across all functions reachable from one entry.
-- Part 14.4 (#1265) supplies `NominalVisits` grouped by requesting function in the
+- Part 8 of 14.4 supplies `NominalVisits` grouped by requesting function in the
   entry's breadth-first order. `entryChecks` passes that schedule and
   the function and field checks to `Modules.runEntry`. The latter pairs
   each inspected request with its result, including an empty result.
@@ -1682,6 +1683,285 @@ reported TYPE-6 condition 5. With an alias of `pkg::data::B`,
 modules. The module check rejected the alias under MOD-4 because the
 type parameter would shadow it. The uniqueness proof applies to both
 scopes independently of those rejections.
+
+### Checking the instances of one entry (#1265)
+
+**Two different failures.** At `4a001abd7`,
+[proof run 49687664233](https://github.com/Ming-Research/Whitefoot/actions/runs/49687664233/job/153053046403)
+failed in `proof-build-cached` with exit 1. The two failing expressions
+were at lines 65 and 109 of the temporary
+`proof/Fixtures/EntryChecksProbe.lean` in that commit. The probe checked
+the bound unit, empty lists of tagged judgments, MOD-15, the entry and
+the completed executable closure. These are model examples. The guards
+do not construct proofs of `ViewOf` or of the inductive call paths.
+The temporary import and file are removed after the comparison. The
+regressions for the repair must ask for the independent report and the
+correct treatment of the forwarded name, respectively.
+
+* In `mixed`, the signed constant `neg` is −1. Start at `f<1>`, which
+  calls `g<neg + n, 0>`. The first argument has a term outside `u64`
+  [CONST-1]. In `g<m, k>` the call `h<k - 1>` fails independently.
+  The closure contains the key with the residual operation and zero.
+  The instance reader recovers both arguments. The guard on
+  `questionsAt` checks exactly condition 4 at the call in `g`, with
+  `k - 1`, `-1` and `u64`. The comparison with `chapter6InstanceCheck`
+  failed. In `Chapter6.lean` at that commit the guard on the **whole**
+  const vector drops the second check because the first still holds
+  a name. Closed means free of parameters in `TypeArguments.lean`.
+  An expression can be closed and still contain a name. The empty
+  entry key passed the comparison. A const-only key with tokens also
+  takes the TYPE-9 branch, whose condition tests the whole token list.
+* In `separate`, only the file of `f` has the alias `neg` for the signed
+  constant. The caller reports CONST-1 on `neg + n`. The reached
+  `g<m>` forwards `m` to `h`. Its sole slot has an integer receiver and
+  elaborates to parameter zero. The local questions are empty. Looking
+  up the substituted expression in that slot's file gives no value.
+  Hence even with slot coverage the local implication from silence to
+  `ConstSuccess` would demand an evaluation that cannot be supplied.
+  A name that belongs to the input must never be resolved again using
+  a file that happens to receive that input [MOD-4].
+
+**Scope.** The architect chose nine parts in answer to `split` on
+#1265. The first part owns the corrections, their regression cases,
+the success implication for actual arguments, the statements below
+and the proof by composition. Parts 2 to 8 can proceed in parallel
+using the shared statements as premises. Part 9 supplies the report
+and success proofs and applies the composition to the proved parts.
+
+**Correction.** Keep the point of failure at the source of
+the invalid argument. Check each symbolic slot for which the parameters
+it reads have self-contained substitutions. A name written in the
+slot itself still uses the slot's own lookup. Test the input positions
+before substituting, including inside both operands and after FN-3
+forwarding. This preserves the independent error in `mixed` and avoids
+looking up a foreign name in `separate`. Dropping the vector guard
+alone leaves the second problem. Copying the guard into the statement
+loses the first report. Both functions and nominal fields read
+`constQuestions`.
+
+`CArg.inputsReady` inspects the elaborated expression before
+`CArg.subst`. A literal or a locally written name needs no position
+in the input vector. A parameter needs a present argument with
+`CArg.isValue`, and an operation needs both operands. A residual
+operation on literals can itself give a fault such as division by
+zero. It is safe to evaluate without looking up a foreign name.
+An unavailable operand blocks only the slot using it. In
+`Fixtures/EntryChecks.lean` a second file has its own alias of the
+same spelling for a different negative constant. This distinguishes
+correct treatment of the input from a lookup that happens to find
+nothing in the original example.
+
+**Operand range at substitution.** With the same unavailable first
+argument and `k = 0`, `k * 18446744073709551616` must report the
+right operand under CONST-1 condition 4. On `ab535de04` the
+[regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49713018147/job/153137889841)
+failed that diagnostic and both operand orders in `CArg.subst`.
+The product with `18446744073709551615` passed. Checking only the
+product folded both expressions to zero. `CArg.foldOp` now checks
+both operands before arithmetic and the result afterwards. A failed
+operation keeps its operands for `evalConstArg` to diagnose.
+
+**Evaluation and the reported site.** At `2033d70ba`,
+`localConstQuestions`, `ConstSuccess` and `CheckedConsts` use the
+instantiation span for lookup. In `Names.lean`, `lookup` and
+`NameScope.candidates` use the lexical point, path, domain and admitted
+classes. For a failed lookup, `missRejection` reads the site for its
+diagnostic. Use `slot.source`, `slot.point` and `slot.sites.argument`
+for the symbolic test, elaboration and named const evaluation. This
+matches `ConstCoverage` and the `WrittenEvaluation` statement for #1318
+in #1272 at `e120afc30`. The proofs can use the same elaborated term
+and evaluation directly without a lemma changing the site.
+
+Continue to judge the symbolic expression on each instantiation with
+its forwarded values. In the instance path, call `const4Fault` at the
+argument and set only the resulting rejection's site to
+`slot.sites.instanceSite.getD slot.sites.argument` [CONST-1 condition 4].
+Keep the formation path and the operand sites of resolution errors.
+The guards for `checkReportSite` in `Fixtures/TypeInterface.lean` distinguish
+the argument at 17–22, the template's instantiation span at 16–23
+and the two requests at 40–50 and 80–90 [MOD-8]. One case has no
+separate instantiation span. Changing the span alone must
+preserve the value or fault and both request locations.
+
+Keep the correspondence between failures and reports for every
+reachable instance. Require the positive evaluation conclusion on a
+literal input vector and prove that the condition holds for **every**
+reachable function and requested nominal on a successful entry. This
+uses the successful-root arguments about written evaluation and literal
+propagation, independently of the schedule. Local silence on a path
+that already failed elsewhere cannot supply this premise. Keep
+`EntrySuccess` and the equivalence with an empty report list unchanged.
+
+**Successful entries and the supplied types.** In #1272 at `f468bde21`
+(also `6f901abcd`), `Fixtures/Roots.lean` lines 252–270 change the
+const receiver of `slots_new` to `unit`. The `badReceiver` guards
+check an empty `moduleStaged` list and a slot for `4` with that
+receiver. The result still contains `Slots<u8, 4>`. There is no
+integer range for `unit`, and `externalResults` is false. These
+checks illustrate the missing input to `WrittenEvaluation`. They
+do not establish all the premises of `ModulesPass` or disprove
+`EntryChecksExact` in isolation.
+
+Use the same original program throughout the successful-entry
+corollary. Given a faithful encoder, `passed : ModulesPass pr l3 sel p u`,
+`inputs : ExternalResults pr l3 p`, its `ViewOf`, the entry and
+`EntrySuccess`, form `e : SuccessfulEntry` as in
+`successfulRootsHold_of_parts` in `TypeProof/Roots.lean`. For
+`instances : RootInstanceChecks` (#1317), `written : WrittenConstsEvaluate`
+(#1318) and `arguments : RootArgumentsLiteral`, the applications are
+
+```lean
+have checks := (instances e).1
+have evals := written pr l3 sel p u passed inputs
+have literals := arguments e checks evals
+```
+
+Project the literal inputs for every reachable function and each
+requested nominal and apply the local implication. The first two
+statements alone cannot yield the induction along calls. None of
+these steps needs a completed nominal schedule. Keep #1272's
+intermediate placement and pending signature checks. Its guard on
+all incoming values in `CheckedAt` would exclude the `mixed` case.
+
+On a base without those statements, isolate the two steps needed
+from literal propagation. At a successful entry, literal arguments
+of a reachable caller give literal arguments of each callee and of
+each nominal it requests. Start with the empty root, carry the prefix
+of the path through induction on `Walk`, then project the constants
+of the resulting lists. The two steps follow by specializing
+`EntryLiterals` once that interface is available. For functions,
+recover silence of `constQuestions` from the equality with the
+template questions and success. For nominals, use the first summand
+of `nominalFaults` for every request, including those later merged.
+
+**What may be shared.** The same run reported no failure in the
+`both` example. Two calls supply `Holder<fn act<Left>, 0>` and
+`Holder<fn act<Right>, 0>`. The parent keys agree after erasure.
+Both give the same field fault at `n - 1` with the original program
+restored. Substitution into `Inner<fn work>` retains different full
+callback arguments. The proof terms at the end of the probe exhibit
+both leaf types as subterms of the original parent applications. This
+distinguishes equality of the fault lists from equality of the full
+requests. The example uses a bundle. The graph case still needs the
+transport proof for replacing entries.
+
+**Interfaces for the composition.** `TypeProof/InstanceChecks.lean` gives
+the contracts for the eight proofs. Each computational operation is a parameter with its
+own correctness statement. The same operations must flow from argument
+expansion to the inspected rows. The schedule is fixed before quantifying
+over programs, entries and fuel, as `EntryChecksExact` requires.
+
+| Part | Conclusion supplied to the composition |
+| --- | --- |
+| 2. Const arguments | `CheckedConsts` for each reachable function scope and every requested nominal, including interface forwarding. |
+| 3. Function instances | Readback and equality with the template questions at each reachable key, including the case with no available scope. Together with part 2 this gives `CheckedAt` before scheduling. |
+| 4. Expansion | The ordered list returned by the full argument reader agrees in both directions with `Expands`. |
+| 5. Request sources | Using that reader, enumerate call edges, direct requests and one field step with exact membership, preserving the witnesses when entries are cleared and the program restored. |
+| 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
+| 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
+| 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
+| 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
+
+**The premise of the composition.** At `52f7cc7b2` the current
+`ViewSources` statement gives a view from `ModulesPass` alone.
+On that base, isolate the proof for a fixed program with its view
+and use the existing producer at the boundary. In #1272 at
+`f468bde21`, `ViewSources` and `ScopeTypeSources` require
+`ExternalResults` for that program. In `TypeProof/Closure.lean`
+lines 81–83, `EntryChecksExact` still omits the premise. Its proof
+cannot use evidence introduced later by its consumer.
+
+With #1272's interface, change the statement in the same integration
+as the call at line 326. The proposed type of `EntryChecksExact` is
+
+```lean
+∃ visit : NominalVisits, ∀ pr l3 sel p u, ModulesPass pr l3 sel p u →
+  ExternalResults pr l3 p → ∀ r, Entry pr l3 p r → VisitsAt visit pr l3 p r
+```
+
+In `entryChecksExact_of_parts`, fix the one schedule, introduce the
+program and its two proofs, then use `view pr l3 sel p u passed inputs`
+from `⟨enc, faithful, view⟩ : ViewSources`. Use the same evidence in
+the part statements that need the supplied types. `ClosureKeys`
+quantifies over views and cannot supply one. Use the witness to
+combine part 8's actual rows with part 2 and the `fullArgument`
+clause of `ViewOf`. Soundness gives one direction of key membership
+and part 7 gives the other. This constructs `CheckedNominals` for
+part 9, while preserving provenance for every faithful view.
+
+In `acceptedClosureEnds_of_parts`, the program clause of #1272's
+`AcceptedClosureEnds` introduces `u passed inputs`. Apply
+`visits pr l3 sel p u passed inputs` there, alongside
+`(views pr l3 sel p u passed inputs).1` from `TypedViewSources`.
+Pass the resulting per-entry statement to both `all_end` and
+`coverage`. No premise asserts that all programs have correct
+supplied types. The condition stays outside the executable checker,
+MOD-9 independence and the implication from acceptance to finished walks.
+
+Finiteness enters only the eventual completion clause. In particular,
+`reached_scope` in `PartsWalk.lean` at `2bd528d58` gets the receiver's
+module from the dependency clause of `FiniteInstances`. Coverage of
+an already completed walk cannot assume that premise.
+
+**Proposed schedule and proof for the later parts.**
+
+1. Recover full ordered arguments at the written uses. The `XArg.ty`
+   of `expandArgs` has already lost function arguments inside a type.
+   An inverse on the closure keys would lose the same information.
+   Use the heads of `Expands`, the existing lookup and elaboration
+   operations and the written child lists. The [uniqueness proof](#written-uses-1275)
+   identifies the result of any two successful derivations. The reader
+   still needs to produce a result whenever a derivation exists.
+   Prove exact membership for calls, written uses, inferred items
+   and field steps. The finite
+   covers of piece 13 only prove existence. For a binding, its own
+   scope fixes the result independently of the caller. Share that
+   result and justify the depth bound by distinct binding declarations
+   along a dependency chain. A failed derivation and an unfinished
+   walk have different meanings.
+2. Lift the closure rows from the root along earlier parents. Match a
+   full child of the parent against the recorded function key. Use the
+   one view in `Recovers` to apply `ClosureKeys` to all rows together.
+   The reader takes no encoder. Prove that clearing the entries for
+   discovery and restoring the program for inspection preserves each
+   step. The inventory equality of #1268 alone does not assert this.
+
+   In `Fixtures/EntryChecks.lean`, `sameSite` calls `g` twice at
+   one site with callbacks `a` and `b`. Both leaves have the same types
+   and no calls. Exchanging their keys preserves `EncodingFaithful` and
+   the observed set of calls at that site. A single full instance cannot
+   pack to the first key under both assignments. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
+   rejected a single view for recovery on `4bdc8f6cd`. For each actual
+   inspection, `VisitSources` keeps the index and full request fixed
+   across views. Each view supplies its own requester there. Part 7
+   needs only a reachable requester for each retained demand.
+3. Enumerate **all** nominal subterms of a substituted result before
+   discarding duplicate keys. For coverage, strengthen the induction to
+   all nominal subterms of the input arguments. In
+   `TypeProof/Generated.lean`, `GeneratedProof.origin` splits off
+   subterms copied from those arguments. For a written head, repeat the
+   substitution at the representative and prove agreement after erasure
+   using the type and const projections. Apply this argument along calls
+   and again along fields. A nested request inherits the outer site.
+   For faults, prove uniqueness of the declaring record by TYPE-6,
+   then use the two projections in `nominalFaults`. The request site
+   is attached afterwards.
+4. Mark an erased key on insertion into the queue, across all rows of
+   this entry. Charge a step to processing a fresh key.
+   `FiniteSet (Needed …)` bounds **full** terms. Its image under erasure bounds
+   the number of inspections, including ones that produce no report.
+   Prove stability of the complete array from queue exhaustion. No
+   finite-set premise enters the proof for a run that has ended.
+5. Read the rows actually produced by `Modules.inspectVisits`. For a
+   non-root row use the tail equation of `BreadthFirst` to obtain a
+   parent, then `mem_succsOf` in `TypeProof/Instances.lean` to find a
+   real call. Show the search in `requestingCall` returns such a call.
+   Mapping preserves the number and order of the faults. Flattening
+   these rows gives the success equivalence using both directions of
+   coverage and the fault equality from step 3.
+
+The number of different keys as a function of source size is a
+separate question.
 
 ## Cost of visiting instances
 

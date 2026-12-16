@@ -61,6 +61,7 @@ import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
+import Fixtures.EntryChecks
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors

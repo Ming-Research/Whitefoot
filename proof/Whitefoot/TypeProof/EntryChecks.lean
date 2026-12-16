@@ -308,7 +308,7 @@ theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
 /-- A request as the schedule of `entryChecks` hands it to an inspection:
 its scope is read in the program `src`. -/
 def setScope (src : Program) (d : L3.NominalDemand) : L3.NominalDemand :=
-  { d with scope := { d.scope with p := src } }
+  d.inProgram src
 
 /-- A request whose scope is read in the program with the new entries. -/
 def shift (d : L3.NominalDemand) : L3.NominalDemand :=
