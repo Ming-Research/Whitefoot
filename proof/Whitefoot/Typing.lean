@@ -764,16 +764,9 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         pure (some s.results, false)
     | none =>
       if cx.sc.l3.exchange n then
-        -- TYPE-9: the type its first reference operand supplies takes an
-        -- exchange operand's place, judged at the complete call.
-        let mut supplied : Option Ty := none
-        for (_, a) in c.args do
-          match ← atomTy cx pt a with
-          | some (.ref (.one u)) => if supplied.isNone then supplied := some u
-          | _ => pure ()
-        if let some u := supplied then
-          if let some r := (judgeType9 cx.inv [⟨.value u, .exchangeOperand, .call⟩]).toRejection c.site then
-            emit .semantic r
+        -- Keep operand diagnostics here. functionQuestions in Chapter6 orders
+        -- the exchange's placement with the other TYPE-9 questions.
+        for (_, a) in c.args do discard <| atomTy cx pt a
         pure (some [.owned .unit], false)
       else pure (none, false)
   | some (.source m f d) =>

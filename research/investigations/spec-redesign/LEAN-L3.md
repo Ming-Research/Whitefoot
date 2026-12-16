@@ -1343,6 +1343,27 @@ the walk and report for the reset field. #1271 owns the agreement of the
 recorded sum with its evaluated instance. Both examples above remain
 evidence for those items.
 
+**Placement and receiver counterexamples.** The guards in
+`proof/Fixtures/Roots.lean` failed at [`739d90726`](https://github.com/Ming-Research/Whitefoot/actions/runs/49693778368/job/153073809750).
+Moving `b.inner` out of a `Box<Array<u8>>` into the value parameter of
+`box_new` gave no report. The result's cell can hold the array, but the
+move's destination cannot. With `Box<Array<u8>>` and `Array<u8>` as the
+two arguments of `Ok` or of a function returning `Slots<B, 4>`, the
+refusal named the first argument (105–119). The second (121–130)
+supplies the Err payload or the element. Both forms of exchange gave
+their own report before the earlier invalid element in the same body.
+The placement questions now follow the destination of each move and
+the binder positions in result templates, and include both exchanges
+in the declaration's selection of its first refusal.
+
+Replacing the type of the const parameter of `slots_new` with `unit`
+left `Slots<u8, 4>` in the view and produced no module fault. Its
+written argument had receiver `unit`, which has no integer range.
+`WrittenConstsEvaluate` therefore needs the shared input premise too.
+`ExternalResults` checks that the receiving types of const slots have
+integer ranges, including in introduced interfaces. It does not assume
+that the values fall within those ranges.
+
 In `TypeProof/Sources.lean`, keep `ValueType`, `TypeRoot`, `EntrySuccess`,
 `ScopeTypes`, `ViewOf` and the three conclusions of `SuccessfulRoots`.
 Give `ScopeTypeSources`, `ViewSources` and `SuccessfulRootsHold` one

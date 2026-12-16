@@ -601,9 +601,8 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
 /-- A raw function argument: it denotes a fully instantiated ordinary
 function, every argument of its generic list supplied, or an in-scope
 function parameter, and never an operation, a constructor or a partially
-applied generic function; a failed lookup is condition 1. The exchange's
-written type argument, `targs`, takes an exchange operand's place, judged at
-the complete written argument [TYPE-9]. -/
+applied generic function. A failed lookup is condition 1. The exchange's
+written type argument also contributes a TYPE-9 question in Chapter6. -/
 def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
     List Staged :=
   let use := fnArgUse q pt site
@@ -624,14 +623,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
     else ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
   | .ok (.target (.prelude n _) _) =>
-    if sc.l3.exchange n then
-      let faults := check [.ty "T" .none]
-      if !faults.isEmpty then faults else
-      match xs with
-      | some [.ty u] =>
-        ((judgeType9 (Inventory.ofProgram sc.pr sc.l3 sc.p) [⟨.value u, .exchangeOperand, .targ⟩]).toRejection
-          site).toList.map fun r => (Modules.Stage.semantic, r)
-      | _ => []
+    if sc.l3.exchange n then check [.ty "T" .none]
     else check (functionParams sc use)
   | .ok (.local _) =>
     if k == 0 then [] else [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "a function parameter"])]

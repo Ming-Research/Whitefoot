@@ -213,58 +213,188 @@ def valueTypes (cx : TCtx) : List Ty :=
       | some stmt => stmtValueTypes cx i stmt
       | none => []
 
+/-- Every type a declaration writes, with the point that writes it and the
+site of the construct that writes it: its parameters' and results' types
+and its const parameters' types at the declaration, each field's at the
+field, a const item's at the item, and in its body each literal's suffix,
+each destructuring's type arguments and each call's type arguments. -/
+def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
+  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
+  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
+  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
+  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
+  (indexed d.stmts).flatMap (fun (i, s) =>
+    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
+      | _ => none) ++
+    match s.kind with
+    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
+    | _ => []) ++
+  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
+
+namespace L3
+
+def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
+  (sig.params ++ sig.results).map (·.ty)
+
+def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
+  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
+
+/-- Inspect raw tokens before group expansion. A binding entry has a
+callee of its own. Only the arguments it writes can contain raw tokens. -/
+def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
+  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
+  d.writtenTypes ++ atSite d.site (formalTypes d) ++
+    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
+    d.entries.flatMap (fun e => atSite e.site e.targs) ++
+    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
+    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
+
+private def rawIn (pt : Point) (s : Site) :
+    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
+  | [] => []
+  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
+  | _ :: rest => rawIn pt s rest
+
+def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
+  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
+  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
+    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
+
+end L3
+
 abbrev LocatedQuestion := PlaceQuestion × Site
 
-/-- Apply the instance substitution before looking at Parts. In particular
-a parameter can itself become an aggregate. -/
-private def partQuestions (cx : TCtx) (sub : Ty → Ty) (ts : List Ty)
-    (locate : Ty → Type9At × Site) : List LocatedQuestion :=
-  ts.flatMap fun t => (placeStepTys cx.inv (sub t)).map fun (u, s) =>
-    let (at_, site) := locate u
+/-- Apply the instance substitution before looking at Parts. The position
+in the list identifies the same field in the result template. -/
+private def partQuestions (inv : Inventory) (t : Ty)
+    (locate : Nat → Ty → ValuePlace → Type9At × Site) : List LocatedQuestion :=
+  (indexed (placeStepTys inv t)).map fun (j, u, s) =>
+    let (at_, site) := locate j u s
     (⟨.value u, s, at_⟩, site)
 
-/-- A call root starts with its head. Skip whole prefix items to find
-the written argument supplying the part, even under a wrapper. -/
-private def resultSite (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) (u : Ty) :
-    Type9At × Site := Id.run do
-  let args := if c.targs.isEmpty then c.bare else c.targs
-  if args.isEmpty then return (.call, c.site)
+/-- Keep the written site of each type position through FN-3 expansion.
+Const and function positions do not advance the type index. -/
+private def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
+    List (Ty × Site) := Id.run do
   let d := cx.sc.d
   let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
   let mut tok := 1
-  for w in args do
-    if let .ok t := elabTy cx.sc (some i) c.site w then
-      if (sub t).withArgs.contains u then return (.targ, (d.sitesAt root tok c.site).argument)
+  let mut out := []
+  for w in (if c.targs.isEmpty then c.bare else c.targs) do
+    let .ok xs := expandItem cx.sc (some i) c.site w | return []
+    let site := (d.sitesAt root tok c.site).argument
+    out := out ++ (XArg.types xs).map fun t => (sub t, site)
     tok := tok + w.length
-  return (.targ, (d.sitesAt root 1 c.site).argument)
+  return out
 
-/-- Every call occurs in exprs, including binder lists. Read all results
-once from callTy. An atom expression is already covered by its atoms. -/
-private def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
-    (inst : Bool) : List LocatedQuestion :=
-  stmt.exprs.flatMap fun e =>
-    let atom (a : AtomW) := (Id.run ((atomTy cx (some i) a).run {})).1
-    let parts := e.atoms.flatMap fun a =>
-      let at_ := match a with | .move _ => Type9At.consumed | _ => .type
-      partQuestions cx sub (ownedTypeOf (atom a)) (fun _ => (at_, a.site))
+/-- Before substitution a constructor returns the open nominal. A
+function's result uses its own binder indices, even if two actuals have
+the same type or one contains the other. -/
+private def resultTemplates (cx : TCtx) (c : CallW) (callee : Option CalleeIs) : List Ty :=
+  let results := fun (sc : NameScope) (xs : List Modules.Param) =>
+    xs.filterMap fun x => (paramMT sc x).ownedTy?
+  match callee with
+  | some (.construct id _) => ((cx.inv.find? id).map (ownInstance id)).toList
+  | some (.source m f d) =>
+    results (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.results
+  | some (.prelude n) =>
+    match cx.sc.l3.prelSig n with
+    | some sig =>
+      let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
+        { kind := .func, name := n, header := sig, site := c.site }
+      results sc sig.results
+    | none => []
+  | some (.member r iface name) =>
+    match scopeOf cx.sc r iface, iface.members.find? (·.name == name) with
+    | some sc, some mem => results sc mem.sig.results
+    | _, _ => []
+  | _ => []
+
+/-- Follow a part's formal parameter, including through a nested type.
+The placement summary names each parameter together with its destination.
+A refusal already present in the template has no supplying actual. -/
+private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
+    (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
+  let origin : Option Site := do
+    let t ← template
+    if let .param k := t then return (← args[k]?).2
+    let (part, _) ← (placeStepTys inv t)[j]?
+    if let .param k := part then return (← args[k]?).2
+    guard (!part.paramsIn.isEmpty)
+    let openPart := placeSumAt inv part s
+    guard openPart.refused.isNone
+    let fault ← (placeSumAt inv u s).refused
+    openPart.needs.findSome? fun n => do
+      let (actual, atSite) ← args[n / siteCount]?
+      let dest ← ValuePlace.all[n % siteCount]?
+      guard ((placeSumAt inv actual dest).refused == some fault)
+      return atSite
+  match origin with
+  | some atSite => (.targ, atSite)
+  | none => (.call, site)
+
+/-- An assignment selects the place it stores into. A return supplies a
+result, and the other direct deliveries bind a value. -/
+private def moveDestination : StmtKind → ValuePlace
+  | .ret _ => .result
+  | .assign p .. =>
+    match p.steps.getLast? with
+    | some (.field _) => .field
+    | some (.payload ..) => .payloadField
+    | some (.index _) => .element
+    | _ => .binding
+  | _ => .binding
+
+/-- A move asks about the transferred value itself at its destination.
+A reference supplies no owned value. Other intermediates contribute the
+places their Parts cell assigns. -/
+private def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty) :
+    List LocatedQuestion :=
+  let atom (a : AtomW) := (Id.run ((atomTy cx (some i) a).run {})).1
+  let parts (ts : List Ty) (at_ : Type9At) (site : Site) :=
+    ts.flatMap fun t => partQuestions cx.inv (sub t) (fun _ _ _ => (at_, site))
+  let operand (dest : ValuePlace) (a : AtomW) : List LocatedQuestion :=
+    let ts := ownedTypeOf (atom a)
+    match a with
+    | .move p => ts.map fun t => (moveQuestion (sub t) dest, p.site)
+    | _ => parts ts .type a.site
+  match stmt.kind with
+  | .letDestr _ _ _ _ p true => operand .binding (.move p)
+  | _ => stmt.exprs.flatMap fun e =>
     match e with
-    | .atom _ => parts
-    | .infix _ _ _ site =>
+    | .atom a => operand (moveDestination stmt.kind) a
+    | .infix _ l r site =>
       let ts := ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1
-      parts ++ partQuestions cx sub ts (fun _ => (.call, site))
+      operand .valueParam l ++ operand .valueParam r ++ parts ts .call site
     | .call c =>
-      let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
-      -- callTy checks the original exchange operand. Revisit it when
-      -- substitution can change the type the reference supplies.
+      let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
+      let dest := match callee with
+        | some (.construct _ none) => ValuePlace.field
+        | some (.construct _ (some _)) => .payloadField
+        | _ => .valueParam
       let exchange : List LocatedQuestion := Id.run do
-        if !inst then return []
-        let some (.prelude n) := (Id.run ((resolveCallee cx (some i) c).run {})).1 | return []
+        let some (.prelude n) := callee | return []
         if !cx.sc.l3.exchange n || (cx.sc.l3.prelSig n).isSome then return []
         for (_, a) in c.args do
           if let some (.ref (.one t)) := atom a then
             return [(⟨.value (sub t), .exchangeOperand, .call⟩, c.site)]
         return []
-      exchange ++ partQuestions cx sub ts (resultSite cx i c sub) ++ parts
+      let ts := ownedResultTypes (Id.run ((callTy cx (some i) c).run {})).1.1
+      let templates := resultTemplates cx c callee
+      let args := callTypeSites cx i c sub
+      exchange ++ e.atoms.flatMap (operand dest) ++ (indexed ts).flatMap fun (k, t) =>
+        partQuestions cx.inv (sub t) (resultSite cx.inv c.site args templates[k]?)
+
+/-- A raw exchange takes its written type argument at the exchange
+operand's place, at the point where the function argument occurs. -/
+private def rawExchanges (sc : NameScope) (sub : Ty → Ty) : List (Point × LocatedQuestion) :=
+  (L3.rawTokens sc.d).filterMap fun (pt, site, q, k, rest) => do
+    let .ok (.target (.prelude n _) _) := lookup sc (fnArgUse q pt site) | none
+    guard (sc.l3.exchange n)
+    let (items, _) ← takeItems (rest.length + 1) k rest
+    let some [.ty t] := (expandArgs sc pt site items).1 | none
+    return (pt, ⟨.value (sub t), .exchangeOperand, .targ⟩, site)
 
 /-- The real places from fnPlaces, interleaved with intermediate parts
 in statement order. Reference parameters and reference bindings contribute
@@ -283,14 +413,17 @@ def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List 
       let s := if j < d.header.params.length then ValuePlace.valueParam else .result
       ask t s (d.sitesAt j 0 d.site).argument
     | _ => []
-  header ++ (indexed d.stmts).flatMap fun (i, stmt) =>
+  let exchanges := rawExchanges cx.sc sub
+  let rawAt := fun pt => exchanges.filterMap fun (p, q) => if pt == p then some q else none
+  header ++ rawAt none ++ (indexed d.stmts).flatMap fun (i, stmt) =>
     let bindings := cx.locals.flatMap fun ((_, pt, _), lt) =>
       if pt != some i then [] else
       match lt.mt, stmt.kind with
-      | .owned t, .letE _ (.atom (.move p)) => [(moveQuestion (sub t) .binding, p.site)]
+      | .owned _, .letE _ (.atom (.move _)) => [] -- the move asks at the consumed place
       | .owned t, _ => ask t .binding d.site
       | _, _ => []
-    bindings ++ intermediateQuestions cx i stmt sub args.isSome
+    let uses := rawAt (some i) ++ intermediateQuestions cx i stmt sub
+    bindings ++ uses
 
 def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
   let fields := sc.d.fields.flatMap fun f =>
@@ -424,56 +557,6 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 definitions with their bodies, so typing reads every body. -/
 def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
   (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
-
-/-- Every type a declaration writes, with the point that writes it and the
-site of the construct that writes it: its parameters' and results' types
-and its const parameters' types at the declaration, each field's at the
-field, a const item's at the item, and in its body each literal's suffix,
-each destructuring's type arguments and each call's type arguments. -/
-def Modules.DeclView.writtenTypes (d : DeclView) : List (Point × TyW × Site) :=
-  ((d.header.params ++ d.header.results).map fun x => (none, x.ty, d.site)) ++
-  ((d.header.generics.filter (·.kind == "const")).map fun g => (none, g.ty, d.site)) ++
-  d.fields.map (fun fl => (none, fl.ty, fl.site)) ++
-  (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)]) ++
-  (indexed d.stmts).flatMap (fun (i, s) =>
-    ((s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
-      | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
-      | _ => none) ++
-    match s.kind with
-    | .letDestr _ bare _ _ _ _ => bare.map fun t => (some i, t, s.site)
-    | _ => []) ++
-  d.writtenCalls.flatMap fun (i, c) => (c.bare ++ c.targs).map fun t => (some i, t, c.site)
-
-namespace L3
-
-def signatureTypes (sig : Modules.FnSigW) : List Modules.TyW :=
-  (sig.params ++ sig.results).map (·.ty)
-
-def formalTypes (d : Modules.DeclView) : List Modules.TyW :=
-  (d.header.generics.filterMap (·.fnSig)).flatMap signatureTypes
-
-/-- Inspect raw tokens before group expansion. A binding entry has a
-callee of its own. Only the arguments it writes can contain raw tokens. -/
-def rawItems (d : Modules.DeclView) : List (Point × Modules.TyW × Site) :=
-  let atSite (s : Site) (items : List Modules.TyW) := items.map fun w => ((none : Point), w, s)
-  d.writtenTypes ++ atSite d.site (formalTypes d) ++
-    d.members.flatMap (fun mem => atSite mem.site (signatureTypes mem.sig)) ++
-    d.entries.flatMap (fun e => atSite e.site e.targs) ++
-    atSite d.site ((d.bindsTo.map Prod.snd).getD []) ++
-    d.initializerCalls.map fun c => (none, Modules.WTok.name c.callee c.bare.length :: c.bare.flatten, c.site)
-
-private def rawIn (pt : Point) (s : Site) :
-    Modules.TyW → List (Point × Site × Modules.Path × Nat × Modules.TyW)
-  | [] => []
-  | .fnArg q k :: rest => (pt, s, q, k, rest) :: rawIn pt s rest
-  | _ :: rest => rawIn pt s rest
-
-def rawTokens (d : Modules.DeclView) : List (Point × Site × Modules.Path × Nat × Modules.TyW) :=
-  let tokens := (rawItems d).flatMap fun (pt, w, s) => rawIn pt s w
-  (Modules.indexed tokens).map fun (i, pt, s, q, k, rest) =>
-    (pt, (d.rawArgSites.lookup i).getD s, q, k, rest)
-
-end L3
 
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/

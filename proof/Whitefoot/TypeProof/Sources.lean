@@ -55,10 +55,22 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
       | none => true
     | _ => true
 
+/-- CONST-1 reads the receiving header independently of the result
+template. A literal has no name whose type could expose a noninteger
+receiver. Include raw function arguments and introduced interfaces. -/
+private def integerReceivers (sc : NameScope) : Bool :=
+  (sc.d.constSlots sc).all fun slot =>
+    match slot.receiver with
+    | some ty => ty.intRange?.isSome
+    | none => true
+
 def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
   let inv := Inventory.ofProgram pr l3 p
   p.unitModules.all fun m => (moduleDecls p m).all fun (f, d) =>
-    let cx := (typeDecl (NameScope.of pr l3 p m f d) inv).2
+    let sc := NameScope.of pr l3 p m f d
+    let cx := (typeDecl sc inv).2
+    integerReceivers sc && (d.header.generics.all fun g =>
+      g.kind != "interface" || (groupScope sc g).toList.all fun (_, src) => integerReceivers src) &&
     (Modules.indexed d.stmts).all fun (i, s) => s.exprs.all (externalAt cx i)
 
 def ExternalResults (pr : Params) (l3 : L3Params) (p : Program) : Prop :=

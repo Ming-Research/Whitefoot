@@ -153,12 +153,6 @@ private def firstExchangeFault (earlier raw : Bool) : Bool :=
 #guard firstExchangeFault true true
 #guard firstExchangeFault false true
 
-#eval moduleErrors resultPayload
-#eval moduleErrors secondElement
-#eval moduleErrors (exchanges true true)
-#eval moduleErrors (exchanges true false)
-#eval moduleErrors (rebox false)
-
 /-! MOD-8 still requires a definition. Inspect the reached instance
 independently, including the caller and call site on the reported error. -/
 
