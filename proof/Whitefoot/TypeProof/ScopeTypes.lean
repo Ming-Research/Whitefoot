@@ -348,7 +348,8 @@ theorem place {p : PlaceW} {writing : Bool} (decls : Declarations cx.inv)
   split
   · repeat' first
       | with_reducible refine returnsAfter (fun _ => ?_)
-      | with_reducible exact returnsPure True.intro
+      | with_reducible refine returnsPure ?_
+      | exact True.intro
       | split
   rename_i found get
   split
@@ -485,15 +486,16 @@ private theorem construction {id : DeclId} {v : Option String}
 private def resolved (sc : NameScope) (inv : Inventory) (pt : Point) (c : CallW) :=
   ((resolveCallee (TCtx.of sc inv) pt c).run {}).1
 
+private def Independent (m : TM α) : Prop :=
+  ∀ s t, (m.run s).1 = (m.run t).1
+
 /-- Resolution depends on the declaration, never on the inferred local
 types or on diagnostics already collected. -/
 private theorem resolve :
     Returns (resolveCallee cx pt c) (fun x => x = resolved cx.sc cx.inv pt c) := by
-  constructor
-  intro st
-  unfold resolved resolveCallee
-  dsimp only [TCtx.of]
-  repeat' first | rfl | split
+  suffices Independent (resolveCallee cx pt c) from ⟨fun st => this st {}⟩
+  unfold resolveCallee
+  repeat' first | exact fun _ _ => rfl | dsimp only | split
 
 private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
   | some (.source m f d) =>
@@ -589,7 +591,7 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
     | op name =>
       refine returnsBind (operands (sc := cx.sc) (inv := cx.inv) (c := c) ?_) ?_
       · rintro ⟨n, a⟩ ha ts valid
-        refine returnsYield (returnsBind (atom decls locals (atoms (n, a) ha)) fun out h => ?_)
+        refine returnsBind (atom decls locals (atoms (n, a) ha)) fun out h => ?_
         split
         · refine returnsPure ?_
           intro u hu
@@ -678,7 +680,7 @@ private theorem expression {e : ExprW} (decls : Declarations cx.inv) (rows : Row
     split
     · exact returnsPure (ok _ List.mem_cons_self)
     · exact returnsPure True.intro
-  | infix op l r site =>
+  | «infix» op l r site =>
     rw [exprTy]
     have hl := source.atoms l List.mem_cons_self
     have hr := source.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)
@@ -714,6 +716,224 @@ private theorem binderList {xs : List String} (decls : Declarations cx.inv)
     | exact fun _ h => nomatch h
     | dsimp only
     | split
+
+/-! ## Local binders -/
+
+private theorem noLocals : Valid sc inv [] := fun _ h => nomatch h
+
+private theorem operand {id site mt} (ok : modes sc inv mt) :
+    Returns (destructureOperand id site mt) (WhenSome (domain sc inv)) := by
+  unfold destructureOperand
+  repeat' first
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact ok
+    | exact True.intro
+    | dsimp only
+    | split
+
+private theorem destructure {i scope site q binds rest src}
+    (decls : Declarations cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
+    (roots : Roots cx.sc cx.inv (some i) src) :
+    Returns (destrTy cx i scope site q binds rest src) (Valid cx.sc cx.inv) := by
+  unfold destrTy
+  refine returnsBind (place decls roots locals) fun start good => ?_
+  repeat' first
+    | dsimp only [WhenSome] at good
+    | with_reducible refine returnsBind (operand good) (fun ty valid => ?_)
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact noLocals
+    | dsimp only
+    | split
+  intro x hx
+  obtain ⟨⟨fld, name⟩, _, selected⟩ := List.mem_filterMap.mp hx
+  obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
+  exact field decls (by assumption) get
+
+set_option maxHeartbeats 1100000 in
+private theorem matchArms {i scope e arms}
+    (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
+    (locals : Valid cx.sc cx.inv cx.locals) (source : ExprSource cx.sc cx.inv (some i) e) :
+    Returns (matchTy cx i scope e arms) (Valid cx.sc cx.inv) := by
+  unfold matchTy
+  try simp only [bind_pure]
+  refine returnsBind (expression decls rows locals source) fun out good => ?_
+  split
+  · rename_i t
+    have ht : domain cx.sc cx.inv t := good
+    refine returnsAfter fun _ => loop noLocals ?_
+    intro a _ prior ok
+    dsimp only
+    cases a.head with
+    | variant name binds site =>
+      dsimp only
+      split
+      · split
+        · exact returnsAfter fun _ => returnsPure ok
+        · refine returnsYield (loop ok ?_)
+          rintro ⟨fld, b⟩ _ acc valid
+          dsimp only
+          split
+          · rename_i ft ro owner get
+            exact returnsPure (valid.append (Valid.one (field decls ht get)))
+          · exact returnsAfter fun _ => returnsPure valid
+      · exact returnsPure ok
+    | _ =>
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | exact ok
+        | dsimp only
+        | split
+  · exact returnsPure noLocals
+
+private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
+    (ok : Results sc inv ms) : Valid sc inv ((xs.zip ms).map fun (x, mt) =>
+      ((x, pt, .block scope), ({ mt } : LocalTy))) := by
+  intro y hy
+  obtain ⟨⟨x, m⟩, hm, rfl⟩ := List.mem_map.mp hy
+  exact ok m (List.of_mem_zip hm).2
+
+private theorem propagated {id u ts cs}
+    (h : modes sc inv (.owned (.named id (u :: ts) cs))) : domain sc inv u := by
+  change domain sc inv (.named id (u :: ts) cs) at h
+  exact ⟨(applied_named.mp h.1).2 _ List.mem_cons_self, (scoped_named.mp h.2).1 _ List.mem_cons_self⟩
+
+/-- Inputs are indexed by the written statement. The proof uses them
+twice, first for the left-to-right walk and again at its final context. -/
+private structure Inputs (sc : NameScope) (inv : Inventory) : Prop where
+  header : ∀ x ∈ sc.d.header.params ++ sc.d.header.results, modes sc inv (paramMT sc x)
+  expr : ∀ i s, (i, s) ∈ indexed sc.d.stmts → ∀ e ∈ s.exprs, ExprSource sc inv (some i) e
+  destr : ∀ i s, (i, s) ∈ indexed sc.d.stmts → ∀ q bare bs rest src moved,
+    s.kind = .letDestr q bare bs rest src moved → Roots sc inv (some i) src
+
+private abbrev Pending := List (List Nat × String × Point × List Nat)
+
+private def Good (sc : NameScope) (inv : Inventory) (cx : TCtx) : Prop :=
+  cx.sc = sc ∧ cx.inv = inv ∧ Valid sc inv cx.locals
+
+private theorem initial (h : Inputs sc inv) : Good sc inv (TCtx.of sc inv) := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro x hx
+  change x ∈ headerTy sc at hx
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+  exact h.header p (List.mem_append_left _ hp)
+
+private theorem bodyLoop {f : Nat × StmtW → TCtx × Pending → TM (ForInStep (TCtx × Pending))}
+    (h : Inputs sc inv)
+    (step : ∀ i s, (i, s) ∈ indexed sc.d.stmts → ∀ b ls p,
+      Valid sc inv ls → Returns (f (i, s) (⟨sc, inv, b, ls⟩, p)) (Next fun acc => Good sc inv acc.1)) :
+    Returns (forIn (indexed sc.d.stmts) (TCtx.of sc inv, []) f) (fun acc => Good sc inv acc.1) := by
+  refine loop (initial h) ?_
+  rintro ⟨i, s⟩ hi ⟨⟨sc', inv', b, ls⟩, p⟩ good
+  change sc' = sc ∧ inv' = inv ∧ Valid sc inv ls at good
+  obtain ⟨rfl, rfl, valid⟩ := good
+  exact step i s hi b ls p valid
+
+set_option maxHeartbeats 1800000 in
+private theorem body (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3)
+    (h : Inputs sc inv) : Returns (bodyTy (TCtx.of sc inv)) (Good sc inv) := by
+  unfold bodyTy
+  refine returnsBind (bodyLoop h ?_) ?_
+  · intro i s mem b ls p ok
+    let cx : TCtx := ⟨sc, inv, b, ls⟩
+    have expressions := h.expr i s mem
+    unfold Modules.StmtW.exprs at expressions
+    dsimp only
+    cases k : s.kind <;> rw [k] at expressions
+    case letDestr q bare bs rest src moved =>
+      have source := h.destr i s mem q bare bs rest src moved k
+      exact returnsBind (destructure (cx := cx) decls ok source) fun _ valid =>
+        returnsPure ⟨rfl, rfl, ok.append valid⟩
+    case matchS e arms =>
+      exact returnsBind (matchArms (cx := cx) decls rows ok (expressions e List.mem_cons_self))
+        fun _ valid => returnsPure ⟨rfl, rfl, ok.append valid⟩
+    case letList xs c =>
+      exact returnsBind (binderList (cx := cx) decls rows ok (expressions (.call c) List.mem_cons_self))
+        fun _ valid => returnsPure ⟨rfl, rfl, ok.append (listed valid)⟩
+    all_goals repeat' first
+      | with_reducible refine returnsYield ?_
+      | with_reducible refine returnsBind
+          (expression (cx := cx) decls rows ok (expressions _ List.mem_cons_self)) (fun m valid => ?_)
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact And.intro rfl ⟨rfl, ok⟩
+      | refine And.intro rfl ⟨rfl, ok.append (Valid.one ?_)⟩
+      | exact ArgumentType.u64
+      | assumption
+      | (apply propagated; assumption)
+      | dsimp only [Next, Good, WhenSome] at *
+      | split
+  · rintro ⟨cx, _⟩ good
+    exact returnsPure good
+
+/-! ## All values, including intermediate operands -/
+
+private theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
+  let calls : ExprW → List CallW := fun
+    | .call x => [x]
+    | _ => []
+  have eq : s.calls = s.exprs.flatMap calls := by
+    unfold Modules.StmtW.calls Modules.StmtW.exprs
+    cases s.kind <;> simp [calls]
+  rw [eq, List.mem_flatMap]
+  constructor
+  · rintro ⟨e, he, get⟩
+    cases e <;> simp [calls] at get
+    subst_vars
+    exact he
+  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
+
+private theorem indexedMem {xs : List α} {i : Nat} {a : α} (get : xs[i]? = some a) :
+    (i, a) ∈ indexed xs := by
+  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp get
+  apply List.mem_iff_getElem.mpr
+  refine ⟨i, by simp [indexed, lt], ?_⟩
+  simp [indexed, List.getElem_zip]
+
+private theorem fnPlace (h : Inputs cx.sc cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
+    {site} (mem : (t, site) ∈ fnPlaces cx) : domain cx.sc cx.inv t := by
+  rw [fnPlaces, List.mem_append] at mem
+  rcases mem with param | loc
+  · obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp param
+    have valid := h.header x (List.mem_append_right _ hx)
+    cases eq : paramMT cx.sc x <;> rw [eq] at valid e <;> cases e
+    exact valid
+  · obtain ⟨⟨⟨n, point, key⟩, lt⟩, hlt, e⟩ := List.mem_filterMap.mp loc
+    have valid : modes cx.sc cx.inv lt.mt := locals _ hlt
+    dsimp only at e
+    cases eq : lt.mt <;> rw [eq] at valid e <;> cases point <;> cases e <;> exact valid
+
+private theorem valuesAt (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
+    (h : Inputs cx.sc cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
+    (value : ValueType cx t) : domain cx.sc cx.inv t := by
+  rcases value with ⟨site, place⟩ | ⟨i, stmt, get, what⟩
+  · exact fnPlace h locals place
+  have source := h.expr i stmt (indexedMem get)
+  rcases what with ⟨e, he, val | ⟨a, ha, val⟩⟩ | ⟨c, hc, rs, val, hm⟩
+  · have ok := (expression decls rows locals (source e he)).run {}
+    change ((exprTy cx (some i) e).run {}).1 = _ at val
+    rw [val] at ok
+    exact ok
+  · have ok := (atom decls locals ((source e he).atoms a ha)).run {}
+    change ((atomTy cx (some i) a).run {}).1 = _ at val
+    rw [val] at ok
+    exact ok
+  · have ok := (callExpr decls rows locals (source _ ((call_iff stmt c).mp hc))).run {}
+    change ((callTy cx (some i) c).run {}).1.1 = _ at val
+    unfold CallResult at ok
+    rw [val] at ok
+    exact ok _ hm
+
+private theorem values (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3) (h : Inputs sc inv) :
+    ∀ t, ValueType (typeDecl sc inv).2 t → domain sc inv t := by
+  have ok : Good sc inv (typeDecl sc inv).2 :=
+    (body decls rows h).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  generalize (typeDecl sc inv).2 = cx at ok ⊢
+  obtain ⟨rfl, rfl, locals⟩ := ok
+  intro t value
+  exact valuesAt decls rows h locals value
 
 /-! ## TYPE-9 -/
 
