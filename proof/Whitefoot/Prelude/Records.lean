@@ -64,13 +64,15 @@ def nominals : List (String × Decl) :=
 use. Bool uses truth as its tag, independently of declaration order. -/
 structure Constructor where
   owner : String
+  decl : Decl
+  ordinal : Nat
   variant : Variant
   tag : Nat
 
 def constructors : List Constructor :=
   nominals.flatMap fun (owner, d) =>
     d.variants.zipIdx.map fun (v, i) =>
-      { owner, variant := v, tag := if owner == "Bool" then (if v.name == "True" then 1 else 0) else i }
+      { owner, decl := d, ordinal := i, variant := v, tag := if owner == "Bool" then (if v.name == "True" then 1 else 0) else i }
 
 def constructor? (n : String) : Option Constructor :=
   constructors.find? (·.variant.name == n)

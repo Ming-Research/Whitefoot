@@ -291,7 +291,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt â†’ List Passed â†
       simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
-      simp only [sourceRowWith, ordinary, hf, hi, ObjectOp.apply]
+      simp only [sourceRowWith, ordinary, hf, hi, callRow, ObjectOp.apply]
       -- Follow the row constructors. At a start, splitting the ownedAll
       -- test gives its success equation. Reduce a value initializer's
       -- selected continuation at the value read before splitting its match.
@@ -357,12 +357,22 @@ theorem siteRow_finishes (prm : Params) (src : Source) (s : Site) (act : ActId) 
     | exact .finish _ rfl
     | split
 
+private theorem memberCallRow_finishes (prm : Params) (src : Source) (pt : SourcePt) (caller : ActId) :
+    RowFinishes Control.Plain (memberCallRow prm src pt caller) := by
+  unfold memberCallRow
+  repeat' first
+    | exact .outside _
+    | exact .finish _ True.intro
+    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
+    | split
+
 theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (Code.rowAt c pt act) := by
   change RowFinishes Control.Plain (c.rowAt pt act)
   unfold SiteCode.rowAt
   repeat' first
     | exact siteRow_finishes _ _ _ _
+    | exact memberCallRow_finishes _ _ _ _
     | exact sourceRowWith_finishes _ _ _ _ _ _
     | exact .finish _ True.intro
     | split

@@ -504,8 +504,8 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
       match lookup cx.sc use with
       | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
       | .ok (.target (.prelude n _) .enumVariant) =>
-        match Prelude.constructor? n with
-        | some v => pure (some (.construct (.prelude v.owner) (some n)))
+        match Prelude.variantOwner n with
+        | some (e, _) => pure (some (.construct e (some n)))
         | none => pure none
       | .ok (.target (.prelude n _) _) => pure (some (.construct (.prelude n) none))
       | .ok _ => pure none

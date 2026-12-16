@@ -435,27 +435,62 @@ private theorem constParamEq (s : String) :
 theorem bindersEq : fnBinders (inScope es sc) = fnBinders sc := by
   simp only [fnBinders, scDecl, paramsEq]
 
-private theorem bindingArgsEq (r : DeclRef) (b : DeclView) :
-    bindingArgs (inScope es sc) r b = bindingArgs sc r b := by
-  simp only [bindingArgs, scopeOfEq, scProgram, countEq, bindingItemsEq]
-  cases scopeOf sc r b with
-  | none => rfl
-  | some s =>
-    simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some, fnTarget, lookupEq, argsEq]
-
 theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
-private theorem itemEq (pt : Point) (site : Site) :
-    expandItem (inScope es sc) pt site = expandItem sc pt site := by
-  funext t
-  simp only [expandItem, constEq, bindersEq, groupTargetEq, bindingArgsEq, introductionOfEq,
-    forwardedEq, tyEq]
+/-- At one bound on the bindings followed, a written list and the
+resolution of its function arguments agree in a scope once that scope's
+binding lists do. -/
+private theorem layerEq (n : Nat)
+    (hB : ∀ r b, bindingArgsAt n (inScope es sc) r b = bindingArgsAt n sc r b) :
+    (∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs) ∧
+    ∀ pt site fuel xs,
+      resolveFnsAt n (inScope es sc) pt site fuel xs = resolveFnsAt n sc pt site fuel xs := by
+  have hI : ∀ pt site t, expandItemAt n (inScope es sc) pt site t = expandItemAt n sc pt site t := by
+    intro pt site t
+    unfold expandItemAt
+    simp only [constEq, bindersEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
+  have hA : ∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs := by
+    intro pt site xs
+    simp only [expandArgsAt, hI]
+  refine ⟨hA, fun pt site fuel => ?_⟩
+  induction fuel with
+  | zero =>
+    intro xs
+    induction xs with
+    | nil => simp only [resolveFnsAt]
+    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih]
+  | succ f ihf =>
+    intro xs
+    induction xs with
+    | nil => simp only [resolveFnsAt]
+    | cons x rest ih => cases x <;> simp only [resolveFnsAt, ih, ihf, hA, fnTarget, lookupEq]
+
+/-- FN-3's expansion at every bound on the bindings followed, in every
+scope: a binding's entries are read in the binding's own scope, one bound
+lower. -/
+private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
+    (∀ pt site xs, expandArgsAt n (inScope es s) pt site xs = expandArgsAt n s pt site xs) ∧
+    ∀ pt site fuel xs,
+      resolveFnsAt n (inScope es s) pt site fuel xs = resolveFnsAt n s pt site fuel xs := by
+  induction n with
+  | zero => exact fun s => layerEq (es := es) (sc := s) 0 fun _ _ => by simp only [bindingArgsAt]
+  | succ d ih =>
+    refine fun s => layerEq (es := es) (sc := s) (d + 1) fun r b => ?_
+    simp only [bindingArgsAt, scopeOfEq, scProgram, countEq, bindingItemsEq]
+    cases scopeOf s r b with
+    | none => rfl
+    | some bs => simp only [Option.map_some, (ih bs).1, (ih bs).2]
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
-  simp only [expandArgs, itemEq]
+  simp only [expandArgs, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).1]
+
+private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
+    resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (declCount sc.p + 1) sc
+  simp only [resolveFns, scProgram, countEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
   simp only [elaborate, tyOrUnitEq, boundsEq]
@@ -678,7 +713,7 @@ private theorem valuesEq : valueTypes (inContext es cx) = valueTypes cx := by
 
 private theorem calleeEq (nt i : Nat) (c : CallW) :
     calleeView (inScope es sc) nt i c = calleeView sc nt i c := by
-  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, expandedEq]
+  simp only [calleeView, bindersEq, lookupEq, memberAppEq, scL3, resolvedEq]
 
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :
