@@ -166,14 +166,16 @@ private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "
     have present : ((program "U").recordsOf n).contains n.interfaceFile = true := by
       simp only [Program.recordsOf, separate, Bool.false_eq_true, ↓reduceIte, dir, file]
       rfl
-    simp [SourceRecord.interfaceRecorded, present]
+    rw [SourceRecord.interfaceRecorded, Bool.or_eq_true]
+    exact Or.inr present
   · have other : n.interfaceFile ≠ constructedFile := fun eq =>
       (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd eq)
     have records : ∃ r, (program "U").records =
         [(constructedFile, r), (processFile, processInterface)] := ⟨_, rfl⟩
     obtain ⟨r, h⟩ := records
     have missing : (program "U").view n.interfaceFile = {} := by
-      simp [Program.view, h, List.lookup_cons, other, file]
+      simp [Program.view, h, List.lookup_cons, beq_eq_false_iff_ne.mpr other,
+        beq_eq_false_iff_ne.mpr file]
     have empty : ((program "U").view n.interfaceFile).decls.isEmpty = true := by
       rw [missing]
       rfl
