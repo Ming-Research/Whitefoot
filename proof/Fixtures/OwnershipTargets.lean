@@ -162,7 +162,7 @@ def framesWithHoles (st : Strand Pt) : List (Frame Pt × List Place × List Plac
   | f :: rest =>
     (f, [], pendingPlaces st.pending) ::
       (rest.foldl (fun (acc : List (Frame Pt × List Place × List Place) × List Place × Frame Pt) g =>
-        let holes := acc.2.1 ++ acc.2.2.dest.toList
+        let holes := acc.2.1 ++ acc.2.2.dests
         (acc.1 ++ [(g, holes, [])], holes, g)) ([], [], f)).1
 
 /-- `EdgeKeepsSharing` at the edges a step takes: for the frame of each strand

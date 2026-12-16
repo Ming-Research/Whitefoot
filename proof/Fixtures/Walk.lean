@@ -9,11 +9,13 @@ The kernel evaluates one walk (`Walk.lean`) of `blockEnd`, the script of
 under the empty environment with every order open. The theorems of
 `Walk.lean`, and `walk_safe` of `WalkSafe.lean` that gathers them, turn it
 into statements over every environment, as the proofs of the first case's
-safety and progress will: every machine an execution reaches has no strand
-whose next step reads the environment or is stuck;
-every execution that ends where no strand has a step ends with status 0,
-its shared state having held 1 and later 2; no execution takes 40 steps;
-and from every machine an execution reaches, some execution ends.
+safety and progress do: under the empty environment every machine an
+execution reaches passes `checked`, every execution that ends where no
+source has a step ends with status 0, its shared state having held 1 and
+later 2, and no execution takes 40 steps; under every environment no machine
+an execution reaches has a stuck strand, every machine it reaches is one the
+walk reaches or the host's termination of one, and from every machine an
+execution reaches, some execution ends.
 
 Each `#guard` fails the build when a walk that must be false is true, or
 when its control, the same walk with the failing test left out, is false.
@@ -58,58 +60,61 @@ theorem blockEnd_walk :
       (Machine.start blockEnd) = true := by
   decide +kernel
 
-/-- The walk is true under every environment with every order open. -/
-theorem blockEnd_walk_every (env : Env) :
-    walk blockEnd env.unordered (checked blockEnd) phase endsAfterBoth 40 0
-      (Machine.start blockEnd) = true := by
-  rw [walk_unordered_envFree (env₂ := ({} : Env)) fun x hx => (checked_parts x hx).1]
-  exact blockEnd_walk
+/-- Every machine an execution reaches under the empty environment passes
+`checked`. -/
+theorem blockEnd_checked (m : Machine Pt)
+    (h : Reaches blockEnd ({} : Env).unordered (Machine.start blockEnd) m) :
+    checked blockEnd m = true :=
+  walk_reaches blockEnd_walk h
 
-/-- Every machine an execution reaches passes `checked`. -/
-theorem blockEnd_checked (env : Env) (m : Machine Pt)
-    (h : Reaches blockEnd env.unordered (Machine.start blockEnd) m) : checked blockEnd m = true :=
-  walk_reaches (blockEnd_walk_every env) h
+/-- Every execution under the empty environment that ends where no source
+has a step ends with status 0, its shared state having held 1 and later 2. -/
+theorem blockEnd_ends_after_both (w : List StepSource) (m : Machine Pt)
+    (hp : Confluence.Path (stepAt blockEnd ({} : Env).unordered) (Machine.start blockEnd) w m)
+    (hf : Final blockEnd ({} : Env).unordered m) :
+    endsAfterBoth (carryAlong blockEnd ({} : Env).unordered phase 0 (Machine.start blockEnd) w) m =
+      true :=
+  walk_final blockEnd_walk hp hf
 
-/-- Every execution that ends where no strand has a step ends with status 0,
-its shared state having held 1 and later 2. -/
-theorem blockEnd_ends_after_both (env : Env) (w : List StrandId) (m : Machine Pt)
-    (hp : Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m)
-    (hf : Final blockEnd env.unordered m) :
-    endsAfterBoth (carryAlong blockEnd env.unordered phase 0 (Machine.start blockEnd) w) m = true :=
-  walk_final (blockEnd_walk_every env) hp hf
-
-/-- No execution takes 40 steps. -/
-theorem blockEnd_bounded (env : Env) (w : List StrandId) (m : Machine Pt)
-    (hp : Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m) :
+/-- No execution under the empty environment takes 40 steps. -/
+theorem blockEnd_bounded (w : List StepSource) (m : Machine Pt)
+    (hp : Confluence.Path (stepAt blockEnd ({} : Env).unordered) (Machine.start blockEnd) w m) :
     w.length < 40 :=
-  walk_bound (blockEnd_walk_every env) hp
-
-/-- From every machine an execution reaches, some execution ends where no
-strand has a step. -/
-theorem blockEnd_ends (env : Env) (m : Machine Pt)
-    (h : Reaches blockEnd env.unordered (Machine.start blockEnd) m) :
-    ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
-  walk_ends (blockEnd_walk_every env) h
+  walk_bound blockEnd_walk hp
 
 /-- `walk_safe` (`WalkSafe.lean`) of the walk, as the guarded division
 variant's safety is (`FirstCaseDivisionWalk.lean`): under every environment
 with every order open, no machine an execution reaches has a strand whose
-next step is stuck; every execution that ends where no strand has a step
-ends with status 0, its shared state having held 1 and later 2; and from
-every machine an execution reaches, some execution ends. -/
+next step is stuck; a machine an execution reaches where no source has a
+step, the host not having ended the execution, is one the walk reaches where
+none has; every machine an execution reaches is one the walk reaches or the
+host's termination of one; and from every machine an execution reaches, some
+execution ends. -/
 theorem blockEnd_safe (env : Env) :
     (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
         ∀ s why, stepStrand blockEnd env.unordered m s ≠ .stop (.stuck why)) ∧
-      (∀ w m, Confluence.Path (stepBy blockEnd env.unordered) (Machine.start blockEnd) w m →
-        Final blockEnd env.unordered m →
-          endsAfterBoth (carryAlong blockEnd env.unordered phase 0 (Machine.start blockEnd) w) m = true) ∧
+      (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
+        Final blockEnd env.unordered m → m.endedByHost = false →
+          Reaches blockEnd ({} : Env).unordered (Machine.start blockEnd) m ∧
+            Final blockEnd ({} : Env).unordered m) ∧
+      (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
+        Reaches blockEnd ({} : Env).unordered (Machine.start blockEnd) m ∨
+          ∃ x, Reaches blockEnd ({} : Env).unordered (Machine.start blockEnd) x ∧
+            stepAt blockEnd env.unordered x .terminate = some m) ∧
       (∀ m, Reaches blockEnd env.unordered (Machine.start blockEnd) m →
         ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m') :=
-  walk_safe blockEnd_walk checked_parts env
+  walk_safe blockEnd_walk (fun _ h => h) env
 
-#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_walk_every
-  Probe.Walk.blockEnd_checked Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded
-  Probe.Walk.blockEnd_ends Probe.Walk.blockEnd_safe
+/-- From every machine an execution reaches, under every environment with
+every order open, some execution ends where no source has a step. -/
+theorem blockEnd_ends (env : Env) (m : Machine Pt)
+    (h : Reaches blockEnd env.unordered (Machine.start blockEnd) m) :
+    ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
+  (blockEnd_safe env).2.2.2 m h
+
+#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_checked
+  Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_safe
+  Probe.Walk.blockEnd_ends
 
 /-! ## A code with an overlap site: one walk under each choice
 
@@ -130,9 +135,9 @@ def twoWrites : Script := ⟨[
     fun a => .finish (.overlap
       [((1, 0), [("r", .ref (v a "A")), ("x", .owned (u8 1))]),
        ((1, 0), [("r", .ref (v a "B")), ("x", .owned (u8 2))])] [] (0, 3)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ],
+    fun _ => .finish (.ret [statusOwned 0]) ],
   [ fun a => .read (v a "x") fun x => Probe.Concurrency.writeThrough a x (1, 1),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- Every interleaving of `twoWrites` under the choice that takes its site,
@@ -157,10 +162,10 @@ theorem twoWrites_never_stuck (env : Env) :
       ∀ s why, stepStrand twoWrites env.unordered m s ≠ .stop (.stuck why) := by
   cases h : env.overlap [] 0 with
   | false =>
-    exact (walk_safe_choice twoWrites_walk_inOrder checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_inOrder checkedAt_parts rfl env
       (show env.overlap [] 0 = false from h)).1
   | true =>
-    exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts env
+    exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts rfl env
       (show env.overlap [] 0 = true from h)).1
 
 #standard_axioms_only Probe.Walk.twoWrites_walk_taken Probe.Walk.twoWrites_walk_inOrder
@@ -224,7 +229,7 @@ def longest (c : Script) (env : Env) : Nat → Machine Pt → Option Nat
 returns. -/
 def takesInput : Script := ⟨[
   [ fun a => .finish (.input (v a "x") (0, 1)),
-    fun _ => .finish (.ret (some (statusOwned 0))) ]
+    fun _ => .finish (.ret [statusOwned 0]) ]
 ]⟩
 
 -- Its first step reads the environment: the start fails `envFree`, so a walk

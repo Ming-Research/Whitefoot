@@ -230,9 +230,8 @@ def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
 /-- Locations selected by a successful row or host delivery of this strand. -/
 def rowLocalB (c : C) (env : Env) (m : Machine P) (st : Strand P) : Bool :=
   match st.mode, st.pending, st.frames with
-  | .host _ _, [], _ =>
-    (stepBy c env m st.id).isNone ||
-      (env.inputs.hostOutcome st.origin ((m.counts st.origin).hostCalls - 1)).targets.isNone
+  | .host k _ writes _ none, _, _ =>
+    (stepAt c env m (.host st.id)).isNone || env.inputs.hostValues st.origin k writes
   | .run, [], f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok _ evs ctl => (stepBy c env m st.id).isNone || rowSourcesB env m st f evs ctl
@@ -393,7 +392,7 @@ a host call completing at once or an input. -/
 def readsNoInput (c : C) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     (match st.mode with
-     | .host _ _ => false
+     | .host .. => false
      | _ => true) && !rowReadsInputs c m st
 
 /-- Every per-machine form at one machine, for a walk under the environment

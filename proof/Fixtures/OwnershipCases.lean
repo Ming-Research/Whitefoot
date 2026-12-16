@@ -1143,8 +1143,8 @@ def unsettled : List String :=
 #eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
-judgment, the nodes' form and the consumed arguments' apartness that part L6
-discharges, each with whether program `L` meets it: events and the steps of
+judgment, the nodes' form and the consumed arguments' apartness.
+These checks cover events and the steps of
 their places typed (`callsTyped`), self-tail calls that pass no storage
 of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
@@ -1165,14 +1165,13 @@ def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) :
 def premisesMissed (L : Lowered) : List String :=
   (dischargedPremises L).filterMap fun (p, ok) => if ok then none else some p
 
-/-- The accepted cases that miss a premise part L6 discharges, with the
-premises they miss (`premisesMissed`). -/
+/-- The accepted cases and the premises they miss (`premisesMissed`). -/
 def untyped : List String :=
   labeled.filterMap fun (n, c) =>
     let missed := premisesMissed c.low
     if c.kind == "accept" && !missed.isEmpty then some s!"{n}: {missed}" else none
 
-#eval expectNone "accepted cases that miss a premise part L6 discharges" untyped
+#eval expectNone "accepted cases that miss a realization or run premise" untyped
 
 /-! ## Runs of the accepted cases
 
@@ -1291,7 +1290,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
       f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
-        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest.toList ctl.releasedPlaces o
+        (stackRootTy c.low.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false
 

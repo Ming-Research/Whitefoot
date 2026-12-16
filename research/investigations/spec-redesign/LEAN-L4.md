@@ -36,9 +36,9 @@ other.
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 and eleven more, as "Block D's parts" below gives | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
 | E | 818 corrected its statements; 926 and 927 prove them | `Joins.lean` (926), `Exits.lean` (927) | `StartAgrees`, `EdgeKeepsAgreement` (926), with `EdgeKeepsAgreement`'s text as items 818 and 821 changed it (below); `ScopeExitStepAgrees`, `OwedStepAgrees` (927) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494). |
+| F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
-| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
+| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 Item 816 first held block C. Its research found the pass over a body and
@@ -55,7 +55,7 @@ from the same lemma about a realized step (`stepWriteCover` in
 `OwnProofs/Cover.lean`). Item 814 can use B, C, `WritesUnderRow`,
 `RowEventsAgree` and `EdgeKeepsAgreement` before `SuspendedFramesAgree`
 and `CreateKeepsSuspended`, then the step obligations. Applying `allAgree_of_reached` to the
-eight obligations gives `Realized.ReachableFrames` for H, which also needs
+nine obligations gives `Realized.ReachableFrames` for H, which also needs
 part L1's `ReachableWellFormed` (item 777). The same obligations give
 `FramesAgree` by `framesAgree_of_obligations` for the statements of G that
 use it and for `CallAliasing`.
@@ -443,10 +443,10 @@ other part is still judged, so a sibling of a pending target that does not
 fit fails. A place under a hole is accepted whole.
 
 The holes of a frame are the destinations of every frame above it in its
-strand (`Frame.dest`): the places their returns write, a call's destination
-binding or an update's target, which hold no value until then. In
-`RowEventsAgree` and `SuspendedFramesAgree` the running step's control's
-pending place (`Control.pendingDest`) is one too. `StackAgrees` and
+strand (`Frame.dests`). Their returns write to those places, which are
+result bindings or an update's target. In `RowEventsAgree` and
+`SuspendedFramesAgree` each pending destination of the running step's
+control (`Control.pendingDest`) is a hole too. `StackAgrees` and
 `SuspendedAgree` thread the list down the stack, so the frame that owns an
 update's target is exempt at it however many frames above it the update runs.
 Conjunct 7 reads the holes the other way: a place a control writes later must
@@ -653,24 +653,42 @@ conjuncts 1 and 4.
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
-`framesAgree_of_obligations` proves `FramesAgree` from eight obligations by
-induction on the run (`reaches_invariant`). A step is a step the strand owes
-after a scope exit (`OwedStepAgrees`), a row step that ends with one of the
-five controls a realized step can end with (`goto`, `scopeExit`, `call`,
-`ret`, the creation of a shared object), or any other step
-(`OtherStepsAgree`); the start is `StartAgrees`. Lean checks that the cases
-are every step: a row step's control is one of the five
-(`stepRealizes_realizable`).
+`allAgree_of_reached` proves agreement from eleven obligations by
+induction on the run (`reaches_invariant`). A step is a step of the host
+(`HostStepsAgree`), a step the strand owes after a scope exit
+(`OwedStepAgrees`), a row step that ends with one of the five controls a
+realized step of a program that starts and joins no strand can end with
+(`goto`, `scopeExit`, `call`, `ret`, the creation of a shared object), a row
+step that starts a strand (`StartStepAgrees`) or joins (`JoinStepAgrees`),
+or any other step of a strand (`OtherStepsAgree`); the start is
+`StartAgrees`. Lean checks that the cases are every step: a row step's
+control is one of those (`stepRealizes_controls`). The host's
+steps are part L6's (#494): the host produces the outcome of a strand's
+waiting host call or terminates the execution [HOST-2]. A realized run makes
+no host call, so the host produces nothing in it, and after the termination
+the invariant asks only that the machine keep its trace: item 494 proves it
+so (`hostStepsAgree`, `OwnProofs/Calls.lean`, beside part 1's
+`otherStepsAgree_of_sequential`), from the shape of the strands
+(`reached_strands`, `OwnProofs/Strands.lean`), which it extends to the
+host's steps. An execution the
+host terminates ends with its handles as they are [HOST-2], so
+`ReleasedExactlyOnce`'s end clause speaks only of a trace with no
+`hostTermination` event, an execution the root's return ended, and so does
+the fixtures' reading `Report.releasedOnce`. The section "An execution the
+host terminates" of `proof/Fixtures/OwnershipCounterexamples.lean` shows why:
+a realized run the host terminates after a creation ends with one handle
+given and none ended.
 
-A realized run has one strand. `controlMatches` admits only the five
-controls, so no step starts, joins or overlaps a context, and none reaches a
-host or atomic statement. `OtherStepsAgree` is about the steps a realized run
+A realized run of a program that starts and joins no strand has one
+strand. At its nodes `controlMatches` admits only the five controls, so no
+step starts, joins or overlaps a context, and none reaches a host or atomic
+statement. `OtherStepsAgree` is about the steps a realized run
 does not take, or a step of a strand with no frame or a row that is not
 defined, which gives no machine; F's "other strands" says nothing more until
 a work extends `controlMatches` to the controls of chapters 11 and 12. Item
 819 proves it (`otherStepsAgree`, `OwnProofs/Calls.lean`) from a fact of the
-run's shape in the shared file (`reached_shape`, `OwnProofs/Common.lean`):
-every machine a realized run reaches has one strand, in mode `run`, each of
+run's shape (`reached_shape`, `OwnProofs/Strands.lean`): every machine a
+realized run of such a program reaches has one strand, in mode `run`, each of
 whose frames is at a point of a node.
 
 The invariant is checked on runs before it is proved: `checkRun`
@@ -786,8 +804,10 @@ statements read of code:
   discharge, is; `StartAgrees` then takes it and does not read it.
 
 Five premises of `RealizesProgram` judge the program, as `programArgsApart`
-does, and are part L6's to discharge, since they are chapter 9's rules of
-calls:
+does. Each is this part's reading, over chapter 7's view, of rules of calls
+that other parts' judgments state, and follows from those judgments once #762
+reads chapter 7's and chapter 9's views from one program; each item names
+them:
 
 - `callsTyped`: each call passes one argument per parameter, of the
   parameter's mode. A reference argument forming a range
@@ -806,11 +826,17 @@ calls:
   (`evTyped`'s `.formRef`, `.formRange` and `.selectRef`, added by item 820
   for invariant conjunct 6, the owner's answer to its question
   `formation-typed`). A creation's binding is of a type that holds a handle
-  (`evTyped`'s `.share`, added by item 817) [EXEC-2].
+  (`evTyped`'s `.share`, added by item 817) [EXEC-2]. One argument per
+  parameter follows from GRAM-8 (part L2's `namesFailures`); the modes and
+  types, slot path types, the types of destinations, formations, selections and a
+  creation's binding from TYPE-5 and TYPE-8 (part L3's `checkArgs`, `callTy`
+  and its typing of a binding); an update's target from that typing with
+  OP-12 (part L5's `judgeOp12`); and a return's value and a self transfer from
+  FN-1 and FN-10 (part L6's `returnCheck` and `fn10Check`).
 - `tailArgsFromParams`: every reference argument of a self-tail call names, in
   the state before it, only places under the function's own reference
   parameters, FN-10's second condition. The transfer that follows ends the
-  storage the activation owns.
+  storage the activation owns. It follows from part L6's `fn10Check`.
 - `rowsCover` [EFF-1, EFF-2]: every access location of a node rooted at a
   reference parameter lies under an entry of that parameter, a `writes` entry
   for a write or a consumption; every entry of a callee's row, substituted
@@ -819,18 +845,21 @@ calls:
   caller's row of the same or a wider category; and an update's target lies
   under a `writes` entry. "Lies under" is judged as the removed `RowCovers`
   judged it: the entry's place is the location's known prefix of its length,
-  judged one place.
+  judged one place. The path or cover anchor must also have no referent
+  step left [REF-1], as explained in "Block F's cover". Applying part L6's
+  `eff1Check` and `eff2Check` here requires #762 to identify the resolved
+  accesses in both views.
 - `writesFromRows` [EFF-5]: each call's, self-tail call's and update's written
   paths are, as a set, the callee's `writes` entries substituted with their
   arguments' paths. `CallAliasing` reads the written paths, so this is among
-  its premises.
+  its premises. It follows from part L6's `eff5Check`.
 - `refArgsApart` [EFF-5]: at each call and update, each `writes` entry of a
   callee's parameter and each entry of another parameter, both substituted
   with their arguments' paths, are judged disjoint by `judge` in the state
   before the event, `.apart` included. Entries one argument supplies are not
   compared. `wholeArgsApart`, a comparison of whole arguments kept in the
   fixtures, refuses `fieldBeside` and `narrowRowDelegate`, which EFF-5
-  accepts.
+  accepts. It follows from part L6's `eff5Check`.
 
 A return carries a value (`Control.ret`'s `Option Owned`): REF-3 makes a
 result a value, so no code can be written that returns a reference.
@@ -2226,8 +2255,12 @@ as its last conjunct, `RowContext` holds the running frame's map
 take `RowEventsAgreeShared` with the map from `StepFrom`, and
 `rowEventsAgree_of_shared` gives `RowEventsAgree`, which the release block
 reads, at reached machines. `allAgree_of_reached` proves both invariants
-from the ten obligations of each; the release block and every `…Agrees`
-statement are unchanged. Part 5c5 has nine obligations, not seven: main
+from the eleven obligations of each, the host's steps' among them
+(`HostStepsAgree` and `HostStepsShare`, both proved in
+`OwnProofs/Calls.lean` by part L6, #494: the host produces nothing in a
+realized run, and the second invariant asks nothing once it has terminated
+the execution); the release block and every `…Agrees` statement are
+unchanged. Part 5c5 has nine obligations, not seven: main
 gained the obligations of a step that starts or joins a strand while this
 work was written (#1221), and the second invariant has one of each
 (`StartStepShares`, `JoinStepShares`).
@@ -2931,9 +2964,23 @@ The composition passes the two handle premises to the count and supplies
 that count and the row conclusions to the terminal proof. Item 814 can
 close the theorem table entry only after discharging the obligations.
 
+`Realized.CountHandles` includes the machine after host termination.
+Under EXEC-2, creation and sharing give handles. A context can move a
+handle into its exit status, while a host termination [HOST-2] leaves
+every holder in place. `handlesHeld` uses `Machine.endedByHost` to tell
+these cases apart even with recording off. `stepAt_terminate` preserves
+the count for each object, and `HandlesCountedIn.terminate` carries the
+invariant across that step for any status. In `OwnershipCounterexamples.lean`,
+`checkStatusHandle` checks the same status in both cases. The single
+handle is in the binding when the host interrupts and in the exit status
+when the entry moves it out and returns.
+
 Item 942 proves `ReleaseTrace.of_reaches` by induction from the empty trace.
 `reached_shape` gives a running strand and `stepRealizes_realizable` restricts
 row controls to a jump, scope exit, call, return or shared creation.
+Each write of an ordered return preserves the balance and free ordering.
+The only possible host step here is termination. Its event leaves counts and
+objects unchanged and appends no free. Only C2 excludes this step.
 For each object, `handlesEnded + outstanding = handlesGiven`, where
 `outstanding` reads the object table and gives zero for an absent object.
 The creation counter bound in `ReachableWellFormed` gives a fresh identity.
@@ -2966,11 +3013,20 @@ and the transfer consumes every slot in the parameter range. This argument
 also covers the entry return, which ends execution without checking the
 activation for owners.
 
+Writing the results in order preserves the reserved bindings of each
+caller after every write. The pending queue holds releases and end-of-life
+steps without receivers. The transfer in this view uses a jump, so it never queues a
+frame drop. The single running strand excludes host production. Host
+termination ends the execution, and the stack invariant applies only
+while it runs.
+
 Item 1038 proves `HandleCount.invariant_of_reached` by induction on successful
-steps. For every identity, even an absent one, the outstanding count equals
-its multiplicity in the store plus its multiplicity in the exit status.
+steps. Until host termination, the outstanding count for every identity,
+even an absent one, equals its multiplicity in the store plus its multiplicity
+in the status returned by the entry.
 The single running strand carries no result or holding and has begun no
-atomic statement. Thus `HandleCount.counted` gives `HandlesCountedIn`.
+atomic statement. Thus `HandleCount.counted` gives `HandlesCountedIn`,
+which `HandlesCountedIn.terminate` preserves for any host status.
 `counted_of_reached` applies it at every prefix. The proof retains the
 `EdgeKeepsAgreement` argument of `Realized.CountHandles` but needs no edge
 argument once it has agreement at reached machines.
@@ -2979,10 +3035,12 @@ argument once it has agreement at reached machines.
 control carries. Calls bind arguments in a fresh activation. A creation
 stores its input as the new object's state and writes one fresh handle.
 The machine guards a return against discarding handles with the activation
-or an unreceived result. A return from the entry puts its result in the
-exit status. Conjunct 7 of frame agreement rules out displacing a handle
-at a result destination. Creation uses `RowEventsAgree` for the running
-frame. Return uses block F's `SuspendedFramesAgree` after the row to
+or an unreceived result. Chapter 7's return event holds an optional source,
+so `controlMatches` bounds the result list by one. A successful write to a
+caller therefore has one destination. A return from the entry puts its
+result in the exit status. Conjunct 7 of frame agreement rules out
+displacing a handle at a result destination. Creation uses `RowEventsAgree`
+for the running frame. Return uses block F's `SuspendedFramesAgree` after the row to
 find the destination in the waiting frame of its activation. This last
 premise is outside `Realized.CountHandles`, so supplying it gives the
 count argument of `releasedExactlyOnce_of_obligations` unchanged.
@@ -3008,17 +3066,21 @@ on the absence of controls that share an existing object.
 
 In `OwnProofs/TerminalHandles.lean`, `terminalHandles` proves C2 under the
 premises of `Realized.TerminalHandles`. It uses C5 at the returning row and
-`HandlesCountedIn` at the final machine. The realized controls in
-`OwnProofs/Common.lean` allow only the entry return to end the execution.
+`HandlesCountedIn` at the final machine. Of the controls allowed in
+`OwnProofs/Common.lean`, only the entry return ends the execution.
+A host termination is a separate step. Its recorded event excludes the
+run from C2. The count in #1038 still applies after that step.
 The general machine also admits an explicit end without cleanup [EXEC-8].
 C2 requires that the returned status carry no handle.
 
 All creations in this fragment have one origin. The invariant in
 `Terminal.Safe` bounds each handle number in the store by the next creation
-number. At creation, `RowsKeepHandles` puts that same strict bound on the
-handles the new state receives. Thus a state holds handles of strictly
-earlier objects. There is no atomic holding under which a row could write
-the state. A state that remains after its object's count reaches zero
+number. At a return to a caller, `Safe.writeResults` preserves the bound
+through each write in destination order. At creation, `RowsKeepHandles`
+puts that same strict bound on the handles the new state receives. Thus a
+state holds handles of strictly earlier objects. There is no atomic
+holding under which a row could write the state. A state that remains
+after its object's count reaches zero
 still owes the end of life or the release of its root. Dead objects have
 zero count.
 
@@ -3224,7 +3286,7 @@ has the expected referent type. None checks the subscript's tag.
 In [48969566985](https://github.com/Ming-Research/Whitefoot/actions/runs/48969566985)
 on `0a161a76f`, the same three assertions passed. `callsTyped` now checks
 `stepsTyped` on every place in `Ev.places` alongside `evTyped`. The
-definition moved to `Realizes.lean` so the L6 premise and the WIN-1
+definition moved to `Realizes.lean` so the call premise and the WIN-1
 statement share it. The correctly tagged cases, the offset below a
 range and the accepted fixtures passed. The machine still got stuck
 on the two mistagged reads. The premise now excludes them from the
@@ -3431,7 +3493,7 @@ Part 1 assigns the facts as follows.
   modulo cases for offsets below capacity. The bound applies to all
   element storage and leaves the separate injectivity conditions intact.
   No extra traversal of a window is needed in `fitsTy`.
-- L6 supplies `callsTyped` for the listed paths, the implicit range step
+- `callsTyped` requires L3's typing of the listed paths, the implicit range step
   of `formRange` and the last slot of `pop`. `stepsTyped_of_callsTyped`, `slot_path_typed`
   and `slot_base_typed` give the root, prefix and storage checks.
   Each slot base has an element type [OP-4, TYPE-12]. An index or slice
@@ -3449,7 +3511,7 @@ Part 1 assigns the facts as follows.
   Item 942 also rules out duplicate parameters in `namesFormed`.
   The fixture checks both exclusions independently.
 - [48979498698](https://github.com/Ming-Research/Whitefoot/actions/runs/48979498698)
-  on `6fdabd7d2` exposed two gaps in that L6 premise. In `pageRead`,
+  on `6fdabd7d2` exposed two gaps in that typing premise. In `pageRead`,
   selecting page zero twice passed `stepsTyped`. The first selection
   kept the storage type in `stepTy` but gave `selStep` a list of places.
   An index reached the initialized slot. A second page selection failed
@@ -3472,7 +3534,7 @@ Part 1 assigns the facts as follows.
   the whole storage. A Range reference to the page allowed an element read
   and a slice of length one.
   `TypeCells.rangeElem?` excludes types supporting window parts, pages
-  or segments from holding selected elements [TYPE-7, REF-4]. L6 uses
+  or segments from holding selected elements [TYPE-7, REF-4]. L4 uses
   this in `tyAgrees` for formations and arguments even when `stepTy`
   retains the destination's type. L2 checks the actual argument in
   `argsMatch` because a cover alone allowed a page in place of its
@@ -3540,13 +3602,13 @@ checked on the selected elements ensures that dropping `lo` leaves
 at least `hi - lo` elements. A page takes its extent from the length
 word of the descriptor of that same selected base.
 
-The following proof strategies remain to be verified in the other parts.
-
-- For object walks, `reached_shape` in `OwnProofs/Common.lean` restricts
-  the induction to the running strand and its pending steps. Use
-  `CreationsWalkTheirType` when a creation appends to `walks`. The
-  comparison at the initial value alone would give no equality of walks
-  on a later value.
+For object walks, `WalkOrder.lean` uses `reached_strands` from
+`OwnProofs/Strands.lean`. Every strand runs rows or waits at a join, so the
+host cannot produce a waiting call's result. Host termination preserves
+`walks`, as do pending steps and each write in a return's `writePairs`.
+Only creation appends a walk. `CreationsWalkTheirType` identifies the
+entire function because agreement at the initial value alone would
+give no equality on a later value.
 
 ## Block E's proofs, left to two items
 
@@ -4487,14 +4549,15 @@ testable on its own, as in `Fixtures/OwnershipCounterexamples.lean`.
 
 `WaitingView` fixes the waiting activation, its row
 selections, live bindings, valid references with their targets and bases,
-and the saved destination with its return condition. If every new write
-is covered by some old write, all four checks carry over. By
+and the protected destinations in the callee's ordered list `Frame.dests`.
+`updateMatches` requires an OP-12 update to have exactly one destination.
+If every new write is covered by some old write, all four checks carry over. By
 `ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
 descendant has the same root and inherits coverage. If it were a strict
 prefix of a target, its ancestor would be one too (`machineRel` in
 `Interface/Relations.lean`). Coverage of a range base also propagates
 back to the ancestor, even for an empty range. `ov_apart_of_covers`
-preserves separation from the fixed destination. `WaitingView.allows_of_cover`
+preserves separation from each fixed destination. `WaitingView.allows_of_cover`
 handles one write. `WritesNarrow.keeps` and `WritesNarrow.apart` lift
 the four checks and strict separation respectively to lists. Establishing
 that a particular step narrows the writes still belongs to #1144.

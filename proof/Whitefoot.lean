@@ -20,6 +20,7 @@ import Whitefoot.Front
 import Whitefoot.Render
 import Whitefoot.Delivery
 import Whitefoot.Constructs
+import Whitefoot.Forward
 import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
@@ -309,6 +310,17 @@ import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Compose
+import Whitefoot.Interfaces
+import Whitefoot.Boundary
+import Whitefoot.RelLink
+import Whitefoot.Graph
+import Whitefoot.Effects
+import Whitefoot.Calls
+import Whitefoot.Match
+import Whitefoot.Judge
+import Whitefoot.Host
+import Whitefoot.Realize
+import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -380,7 +392,9 @@ block or part of a block, under `OwnProofs/`; part L5 the operation table of
 chapter 8, its rows as functions of L1's values, their result facts read in
 L7's relations, and the judgments of operations, subscripts, conditions,
 measures and window operations, with the proofs of its statements under
-`OpProof/`; part L7 the relation language of chapter 10,
+`OpProof/`; part L6 chapter 9's calls, effect rows, recursion and tail
+calls, forwarding and host execution events, with the host call layer of
+appendix B; part L7 the relation language of chapter 10,
 read on L1's values and places, with what other chapters give it collected
 in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`,
 `RelFrames.lean` and `RelProofs.lean`, and `RelRead` reading it off L2's
