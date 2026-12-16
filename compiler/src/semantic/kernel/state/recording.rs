@@ -109,6 +109,7 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
+    wait_restoration: bool,
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -124,6 +125,17 @@ thread_local! {
 pub(crate) struct Recording(Sink);
 
 impl Recording {
+    pub(crate) fn wait_restoration(names: &[&str]) -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            keep: names.iter().map(|name| (*name).to_owned()).collect(),
+            keep_all: names.is_empty(),
+            wait_restoration: true,
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also keeps the forms of the functions named `names`.
     pub(crate) fn keeping(names: &[&str]) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
@@ -188,14 +200,37 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let (keep, with_sources) = {
+    let (keep, with_sources, waits) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources)
+        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources, recorded.wait_restoration)
     };
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
     };
+    if waits {
+        if keep {
+            let mut kept = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+            match crate::semantic::analysis_form::build_for_wait_restoration(function, inputs) {
+                Ok(form) => {
+                    let (contracts, names) = source_inputs(function, &form, inputs);
+                    kept.kept.push(KeptForm {
+                        function: function.clone(), form, callees: inputs.callees.to_vec(),
+                        nominals: types.nominals.to_vec(), elements: types.elements.to_vec(),
+                        constants: inputs.constants.to_vec(), contracts, names,
+                    });
+                }
+                Err(failure) => {
+                    let outcome = Err(StateFailure(format!("{failure:?}")));
+                    kept.records.push(StateRecord {
+                        function: function.name.clone(), outcome: outcome.clone(),
+                        derivation: outcome.map(|()| unreachable!("an analysis failure")), sources: Vec::new(),
+                    });
+                }
+            }
+        }
+        return;
+    }
     let outcome = exercise(form, function.id, inputs.callees, types);
     let derivation = derivation_of(form, function, inputs.callees, types);
     let (contracts, names) = if keep || with_sources {

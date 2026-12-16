@@ -432,6 +432,12 @@ impl<'c> Walk<'c> {
             }
             IrAnalysisInstruction::Hold { new_content, .. } => {
                 invariant::boundary::hold(self, state, *new_content);
+                #[cfg(test)]
+                if self.atomic_guard_facts {
+                    let after = Point { index: point.index + 1, ..point };
+                    let facts = invariant::boundary::held_entry_facts(self, state, after, *new_content)?;
+                    Self::publish(state, derivation, point, after, facts)?;
+                }
                 Ok(())
             }
             #[cfg(test)]

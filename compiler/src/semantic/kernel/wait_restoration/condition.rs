@@ -130,6 +130,14 @@ fn parameters(state: &mut State<'_>, predicate: &Predicate) -> Result<Vec<ValueI
 }
 
 impl Predicate {
+    pub(super) fn matches_guard(&self, observed: &Self, state: &mut State<'_>, atomic: &Atomic) -> Result<bool, StateFailure> {
+        if parameter_types(self) != parameter_types(observed) { return Ok(false) }
+        let parameters = parameters(state, self)?;
+        let entry = Point { index: atomic.hold.index + 1, ..atomic.hold };
+        Ok(self.at_hold(state, atomic, entry, &parameters, true)?
+            == observed.at_hold(state, atomic, entry, &parameters, true)?)
+    }
+
     fn fact(
         &self, state: &mut State<'_>, parameters: &[ValueId],
         mut read: impl FnMut(&mut State<'_>, &[Step]) -> Result<ValueId, StateFailure>,
@@ -158,6 +166,18 @@ impl Predicate {
             state.value_at(point, atomic.root, path)?.ok_or_else(|| StateFailure("held state is unavailable at this point".to_owned()))
         }, holds)
     }
+}
+
+fn parameter_types(predicate: &Predicate) -> Vec<IntegerType> {
+    let mut types = Vec::new();
+    if let Predicate::Compare { left, right, .. } = predicate {
+        for operand in [left, right] {
+            if let Operand::Waiter { index, ty } = operand && *index == types.len() {
+                types.push(*ty);
+            }
+        }
+    }
+    types
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

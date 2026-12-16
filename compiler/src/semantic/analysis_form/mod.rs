@@ -176,6 +176,23 @@ pub(crate) fn build(
     builder.finish()
 }
 
+/// The prototype's private analysis retains the locked object as storage
+/// independently of the local reference. It is never used for acceptance
+/// or passed to lowering.
+#[cfg(test)]
+pub(crate) fn build_for_wait_restoration(
+    function: &CheckedFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<IrFunction, SemanticCompilerFailure> {
+    let failure = SemanticCompilerFailure::AnalysisFormBuild { function: function.id.0 };
+    let body = function.body.as_deref().ok_or(failure)?;
+    let mut builder = Builder::new(function, inputs, failure);
+    builder.retain_atomic_state = true;
+    builder.entry()?;
+    builder.statements(body)?;
+    builder.finish()
+}
+
 /// The content each root holds at the current point, by root id.
 type State = Vec<Option<IrValueId>>;
 
@@ -238,6 +255,8 @@ struct Builder<'a> {
     /// reference variable and united at joins [REF-1]. A path with none here
     /// names any of its variable's origins.
     targets: HashMap<IrValueId, Vec<IrRootId>>,
+    #[cfg(test)]
+    retain_atomic_state: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -267,6 +286,8 @@ impl<'a> Builder<'a> {
             postconditions,
             entry_records: 0,
             targets: HashMap::new(),
+            #[cfg(test)]
+            retain_atomic_state: false,
         }
     }
 
