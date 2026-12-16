@@ -143,17 +143,28 @@ private def qualifiedApplication (binder : String) (suffix : List TyW) : Program
   let caller := { unitDecl "caller" apps 780 [callStmt "take" [w] 800] with rawArgSites := [(0, rawSite)] }
   constructed [work, takeDecl, .decl caller, mainWith []]
 
+private def parameterizedReceiver (receiver : String) : Program :=
+  let sig := { unitSig with params := [{ name := "x", ty := tyN "X" }] }
+  let work := .decl (ifaceView "Work" [{ name := "run", sig, site := cat 20 30 }]
+    (cat 10 19) [{ name := "X" }])
+  let intro (b : String) : Generic := { name := "Work", kind := "interface", group := some (here "Work"), binders := [b] }
+  let w : TyW := .fnArg ⟨.here, ["Work", "run"]⟩ 0 1 :: tyN "T"
+  let caller := { unitDecl "caller" [intro "T", intro "U"] 780 [callStmt "take" [tyN receiver, w] 800]
+    with rawArgSites := [(0, rawSite)] }
+  constructed [work, unitGeneric "take" [intro "V"] 100, .decl caller, mainWith []]
+
 private def invalidBinding (name : String) : Program :=
   let a := .decl (bindingView "A" "I" [] [{ member := "bogus", fn := here "f", site := cat 66 72 },
     { member := "m", fn := here "f", site := cat 74 96 }] (cat 50 65))
   constructed [iface, a, takeDecl, unitGeneric "f" [] 140, rawIn ⟨.here, ["A", name]⟩ u8Args [], mainWith []]
 
-private def callsRequested (p : Program) (owner : String) : List Kernel.L3.Argument :=
+private def callsRequested (p : Program) (owner target : String) : List Kernel.L3.Argument :=
   match (p.view constructedFile).decls.find? (·.name == owner) with
   | none => []
   | some d =>
     let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
-    d.writtenCalls.flatMap fun (i, c) => Kernel.L3.Discovery.targets Kernel.L3.FullArguments.read sc i c
+    d.writtenCalls.flatMap fun (i, c) =>
+      if c.callee == here target then Kernel.L3.Discovery.targets Kernel.L3.FullArguments.read sc i c else []
 
 private inductive Expected where
   | accept
@@ -192,6 +203,9 @@ private def examples : List (String × Program × Expected) :=
    ("fn Work<U>::run", qualifiedApplication "U" [], .accept),
    ("fn Work<T>::run::<u8>", qualifiedApplication "T" u8Args,
     .reject .semantic "FN-3" 9 rawSite ["Work<T>::run", "u8"]),
+   ("matching instantiated member signatures", parameterizedReceiver "T", .accept),
+   ("mismatching instantiated member signatures", parameterizedReceiver "U",
+    .reject .semantic "FN-4" 1 rawSite ["Work<T>::run", "parameter 0"]),
    ("binding member cycle", forwardingCycle, .reject .semantic "FN-3" 7 (cat 50 65) ["B", "A"]),
    ("fn Work::run", qualifiedFormal [], .accept),
    ("fn p, fn Work::run", qualifiedFormal [] true, .accept),
@@ -231,8 +245,8 @@ private def verify : IO Unit := do
   let formal := typedCalls (qualifiedFormal []) "recurse" "recurse"
   let second := typedCalls (qualifiedFormal [] true) "recurse" "recurse"
   let takeRef : DeclRef := .decl Kernel.bundleModule "take"
-  let requested := (callsRequested (forwardedMember false []) "caller", callsRequested (forwardedMember true []) "main",
-    callsRequested (formalReceiver false) "caller")
+  let requested := (callsRequested (forwardedMember false []) "caller" "take",
+    callsRequested (forwardedMember true []) "main" "take", callsRequested (formalReceiver false) "caller" "take")
   let memberRequest : List Kernel.L3.Argument → Bool
     | [.function take [.function helper [.int 8 false]]] => take == takeRef && helper == helperRef
     | _ => false
@@ -242,7 +256,7 @@ private def verify : IO Unit := do
   let qualifiedSelection := ["T", "U"].zipIdx |>.all fun (binder, j) =>
     let p := qualifiedApplication binder []
     typedCalls p "caller" "take" == [.func (here "take") [] [.formal j]] &&
-      match callsRequested p "caller" with
+      match callsRequested p "caller" "take" with
       | [.function take [.fnParam k]] => take == takeRef && k == j
       | _ => false
   let badTables := ["bogus", "m"].map fun name => Kernel.moduleStaged fixtureParams l3Fixture (invalidBinding name) Kernel.bundleModule
