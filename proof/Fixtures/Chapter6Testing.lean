@@ -1043,4 +1043,169 @@ def keyedOnce (p : Program) (n : String) (xs : List Kernel.L3.Argument) : Bool :
 #guard Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "boxed"]]⟩ !=
   Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "plain"]]⟩
 
+/-! ### Nesting at depth, by position, through bindings and on cycles
+
+MOD-17 (spec/next/kernel-spec.md:651-652) calls each function-kind actual an
+instance names, and FN-2 makes a function actual a full instance at every
+depth; the closure holds only what a body reaches, so a function actual that
+is never called is not in it. FN-3 (lines 1133, 1137) expands a binding's
+name in any written list, a binding entry's list included, and an interface
+application to the introduction's forwarded list. FN-6 (lines 1185-1186)
+makes every function argument an edge with its complete list, and rejects an
+argument on a cycle that is neither forwarded at its position nor closed. -/
+
+/-- `main` calls `outer::<fn mid::<fn inner::<fn boxed>>>()`: two levels of
+nesting. -/
+def deepNested : Program :=
+  nestedProgram [applyDef "inner" 100, applyDef "outer" 120, applyDef "mid" 200]
+    (callW (here "outer") (mainAt 403 419) []
+      [[.fnArg (here "mid") 1, .fnArg (here "inner") 1, .fnArg (here "boxed") 0]])
+
+/-- `pick<fn skip, fn work>`, whose body returns `work()` and never calls
+`skip`; `main` calls `outer::<fn pick::<fn skip, fn work>>()`. -/
+def pickNested (skip work : String) : Program :=
+  nestedProgram [applyDef "outer" 120, applyDef "pick" 220 [u8Formal "skip"]]
+    (callW (here "outer") (mainAt 403 419) []
+      [[.fnArg (here "pick") 2, .fnArg (here skip) 0, .fnArg (here work) 0]])
+
+/-- `fwdb<fn a, fn b>`, whose body returns `outer::<fn inner::<fn b>>()`;
+`main` calls `fwdb::<fn first, fn second>()`. -/
+def forwardedSecond (first second : String) : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     returnsCall "fwdb" [u8Formal "a", u8Formal "b"]
+       (callW (here "outer") (mainAt 243 248) [] [[.fnArg (here "inner") 1, .fnArg (here "b") 0]]) 240]
+    (callW (here "fwdb") (mainAt 403 419) [] [[.fnArg (here first) 0], [.fnArg (here second) 0]])
+
+/-- `both`, whose body is `let first = outer::<fn inner::<fn plain>>();
+return outer::<fn inner::<fn boxed>>();`: two instances of `outer` that
+differ only in a nested function actual; `main` calls `both()`. -/
+def bothNested : Program :=
+  nestedProgram
+    [applyDef "inner" 100, applyDef "outer" 120,
+     fnDef "both" rootMain 260 261
+       [letCall "first" (callW (here "outer") (mainAt 263 270) []
+          [[.fnArg (here "inner") 1, .fnArg (here "plain") 0]]) (mainAt 262 271),
+        stmt (.ret [.call (callW (here "outer") (mainAt 273 280) []
+          [[.fnArg (here "inner") 1, .fnArg (here "boxed") 0]])]) (mainAt 272 281)]]
+    (callW (here "both") (mainAt 403 419))
+
+/-- `const n: u64`, a const parameter. -/
+def nU64 : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+
+/-- `inner6<T, const n: u64, fn work>` and `fwd6<T, const n: u64, fn w>`,
+whose body returns `outer::<fn inner6::<T, n, fn w>>()`; `main` calls
+`fwd6::<u8, 3, fn boxed>()`. -/
+def constNested : Program :=
+  nestedProgram
+    [applyDef "inner6" 100 [{ name := "T" }, nU64], applyDef "outer" 120,
+     returnsCall "fwd6" [{ name := "T" }, nU64, u8Formal "w"]
+       (callW (here "outer") (mainAt 303 308) []
+         [[.fnArg (here "inner6") 3, .name (here "T") 0, .const { left := .name "n" }, .fnArg (here "w") 0]]) 300]
+    (callW (here "fwd6") (mainAt 403 419) [] [tyP "u8", cTerm (.num 3), [.fnArg (here "boxed") 0]])
+
+/-- `interface I`'s introduction in a generic list. -/
+def iGroup : Generic := { name := "I", kind := "interface", group := some (here "I") }
+
+/-- `interface I { fn run() -> result: u8 pure; }`. -/
+def runIface : DeclView := ifaceView "I" [{ name := "run", sig := u8FnSig, site := mainAt 52 58 }] (mainAt 50 51)
+
+/-- `outer2<interface I>`, whose body returns `I::run()`. -/
+def outer2Def : DeclView := returnsCall "outer2" [iGroup] (callW (here "I") (mainAt 143 150) (member := some "run")) 140
+
+/-- `binding B : I { run = inner::<fn boxed>; }` and
+`binding C : I { run = outer2::<B>; }`, whose entry names a binding;
+`main` calls `outer2::<C>()`. -/
+def chainedEntries : Program :=
+  let runB : BindEntry := { member := "run", fn := here "inner", targs := [[.fnArg (here "boxed") 0]], site := mainAt 62 80 }
+  let runC : BindEntry := { member := "run", fn := here "outer2", targs := [tyN "B"], site := mainAt 84 98 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [runB] (mainAt 60 61), bindingView "C" "I" [] [runC] (mainAt 82 83),
+     applyDef "inner" 100, outer2Def]
+    (callW (here "outer2") (mainAt 403 419) [] [tyN "C"])
+
+/-- `binding B : I { run = boxed; }` and `fwdI<interface I>`, whose body
+returns `outer::<fn outer2::<I>>()`, forwarding its introduction inside a
+function actual; `main` calls `fwdI::<B>()`. -/
+def forwardedGroup : Program :=
+  let run : BindEntry := { member := "run", fn := here "boxed", site := mainAt 62 80 }
+  nestedProgram
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "outer" 120, outer2Def,
+     returnsCall "fwdI" [iGroup]
+       (callW (here "outer") (mainAt 343 348) [] [[.fnArg (here "outer2") 1, .name (here "I") 0]]) 340]
+    (callW (here "fwdI") (mainAt 403 419) [] [tyN "B"])
+
+/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, each returning `work()`, and
+`f<fn w>`, whose body returns `h::<fn k::<fn f::<arg>>>()`: `f` names itself
+only inside a nested function actual; `main` calls `f::<fn plain>()`. -/
+def nestedRecursion (arg : TyW) : Program :=
+  nestedProgram
+    [applyDef "h" 200, applyDef "k" 220, applyDef "g" 240,
+     returnsCall "f" [u8Formal "w"]
+       (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+/-- The same with `f` one level up: `h::<fn f::<fn g::<fn w>>>()`. -/
+def directRecursion : Program :=
+  nestedProgram
+    [applyDef "h" 200, applyDef "g" 240,
+     returnsCall "f" [u8Formal "w"]
+       (callW (here "h") (mainAt 263 268) []
+         [[.fnArg (here "f") 1, .fnArg (here "g") 1, .fnArg (here "w") 0]]) 260]
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+/-- The type and const actuals of each instance of `n` in `main`'s closure. -/
+def tysOf (p : Program) (n : String) : List (List TyRef) :=
+  ((closureOfMain p).filter (·.fn == .decl rootMod n)).map (·.tys)
+
+-- Two levels of nesting: `mid`'s own function actual `inner` carries its own,
+-- `boxed`, which `inner`'s instance calls.
+#guard (heapPath "deep" deepNested ["main", "outer", "mid", "inner", "boxed"]).agrees
+-- A nested actual's function actuals keep their positions: `pick` calls its
+-- second, so `boxed` second is reached, and `boxed` first is never called and
+-- is in no closure, so the `no_heap` entry is accepted.
+#guard (heapPath "pick" (pickNested "plain" "boxed") ["main", "outer", "pick", "boxed"]).agrees
+#guard runProbe (pickNested "boxed" "plain") == .accept
+#guard (closureOfMain (pickNested "boxed" "plain")).all (·.fn != .decl rootMod "boxed")
+-- A formal inside a nested actual is the writer's, at its own position:
+-- `fwdb`'s second actual reaches `inner`, its first none.
+#guard (heapPath "second" (forwardedSecond "plain" "boxed") ["main", "fwdb", "outer", "inner", "boxed"]).agrees
+#guard runProbe (forwardedSecond "boxed" "plain") == .accept
+#guard (closureOfMain (forwardedSecond "boxed" "plain")).all (·.fn != .decl rootMod "boxed")
+-- Two instances of `outer` that differ only in a nested actual are two
+-- instances: the one reached second still reaches `boxed`.
+#guard (heapPath "both" bothNested ["main", "both", "outer", "inner", "boxed"]).agrees
+-- A forwarded type and const parameter inside a nested actual take the
+-- writer's actuals, `u8` then 3, in the instance `inner6` is called at.
+#guard (heapPath "const" constNested ["main", "fwd6", "outer", "inner6", "boxed"]).agrees
+#guard tysOf constNested "inner6" == tysOf constNested "fwd6" && (tysOf constNested "fwd6").length == 1
+-- A binding entry whose list names another binding expands it: `C`'s
+-- `outer2::<B>` calls `B`'s `inner::<fn boxed>`.
+#guard (heapPath "chained" chainedEntries ["main", "outer2", "outer2", "inner", "boxed"]).agrees
+-- An interface application forwarded inside a function actual supplies the
+-- writer's function parameters: `fwdI::<B>` reaches `B`'s `boxed`.
+#guard (heapPath "group" forwardedGroup ["main", "fwdI", "outer", "outer2", "boxed"]).agrees
+-- FN-6: `f` reaches `f` through the nested function argument
+-- `fn f::<fn g::<fn w>>`, an edge whose argument `fn g::<fn w>` is neither
+-- `f`'s parameter forwarded nor closed, so `f` would have a new instance at
+-- each depth.
+#guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0]) "FN-6"
+-- The same argument one level up is rejected; forwarding `w` at its position,
+-- or a closed actual, keeps the instances finite and is admitted.
+#guard rejectsBy directRecursion "FN-6"
+#guard runProbe (nestedRecursion [.fnArg (here "w") 0]) == .accept
+#guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
+
+-- The keys at depth are `Kernel.L3.encoding`'s.
+#guard keyedOnce deepNested "outer" [fnArgument "mid" [fnArgument "inner" [fnArgument "boxed"]]] &&
+  keyedOnce deepNested "mid" [fnArgument "inner" [fnArgument "boxed"]]
+#guard keyedOnce constNested "inner6" [.int 8 false, .constant (.lit 3), fnArgument "boxed"]
+#guard (closureOfMain bothNested).filter (·.fn == fnOf "outer") ==
+  [Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "plain"]]⟩,
+   Kernel.L3.encoding.pack ⟨fnOf "outer", [fnArgument "inner" [fnArgument "boxed"]]⟩]
+-- `C`'s instance of `outer2` carries `B`'s entry inside its own.
+#guard (closureOfMain chainedEntries).filter (·.fn == fnOf "outer2") ==
+  [Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "outer2" [fnArgument "inner" [fnArgument "boxed"]]]⟩,
+   Kernel.L3.encoding.pack ⟨fnOf "outer2", [fnArgument "inner" [fnArgument "boxed"]]⟩]
+
 end Kernel.Modules.Fixtures.Chapter6Testing
