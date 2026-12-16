@@ -581,38 +581,66 @@ end Composition
 
 section ExecutionExamples
 
-private def noWait : Outcomes Nat := fun _ _ => none
 private def resolvedWait : Outcomes Nat := fun _ s => some s
 
-private def countdown : Book Unit Nat (Nat × Tuple 1) where
-  body := fun _ => .branch (fun n => decide (0 < n)) (.call () (· - 1)) .done
-  rank := fun _ n => (0, n, ())
+private abbrev Counter := Fin (2 ^ (8 : Nat))
+
+private def counterDomain : Fin 1 → IntegerDomain := fun _ => ⟨8, 0⟩
+
+private def counterRead (n : Counter) : Fin 1 → Int := fun i => (counterDomain i).read n
+
+-- Adding 256 makes the measure exceed the width of its operand.
+private def counterMeasure : Expr 1 := .binary (· + ·) (.constant 256) (.read 0)
+
+private def counterRank (n : Counter) : Nat × Tuple 1 :=
+  (0, tupleCoordinates counterDomain (counterRead n) [counterMeasure])
+
+private def decrement (n : Counter) : Counter :=
+  ⟨n.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) n.isLt⟩
+
+private theorem decrementRank (n : Counter) (positive : 0 < n.val) :
+    componentOrder 1 (counterRank (decrement n)) (counterRank n) := by
+  have strict : counterMeasure.eval (counterRead (decrement n)) <
+      counterMeasure.eval (counterRead n) := by
+    change (256 : Int) + (↑(n.val - 1) - 0) < 256 + (↑n.val - 0)
+    omega
+  have less : ExprLex (counterRead n) (counterRead (decrement n)) [counterMeasure] :=
+    .first strict
+  exact less.componentRanked counterDomain (fun i =>
+    (counterDomain i).read_mem_values (decrement n))
+
+private def counterNoWait : Outcomes Counter := fun _ _ => none
+
+private def countdown : Book Unit Counter (Nat × Tuple 1) where
+  body := fun _ => .branch (fun n => decide (0 < n.val)) (.call () decrement) .done
+  rank := fun _ => counterRank
   waits := fun _ => false
   marked := fun _ => false
   pre := fun _ _ => True
   post := fun _ _ n => n = 0
 
 private theorem countdownChecked :
-    CheckedBook countdown (componentOrder 1) noWait true := by
+    CheckedBook countdown (componentOrder 1) counterNoWait true := by
   intro f start _ _ _
   apply Checked.branch
   · refine .call rfl (by simp [countdown]) ?_ (fun _ _ _ h => h)
     intro n hn
-    have positive : 0 < n := of_decide_eq_true hn.2
-    have decreases : n - 1 < start := by
-      have same : n = start := hn.1
-      omega
-    exact ⟨True.intro, Prod.Lex.right _ (Prod.Lex.left _ _ decreases)⟩
+    have positive : 0 < n.val := of_decide_eq_true hn.2
+    have same : n = start := hn.1
+    rw [← same]
+    exact ⟨True.intro, decrementRank n positive⟩
   · apply Checked.done
     intro n hn
-    have zero : ¬ 0 < n := of_decide_eq_false hn.2
+    have zero : ¬ 0 < n.val := of_decide_eq_false hn.2
     change n = 0
+    apply Fin.ext
+    change n.val = 0
     omega
 
-example (n : Nat) : ∃ t, Finishes countdown.body noWait (.call () id) n t ∧ t = 0 :=
+example (n : Counter) : ∃ t, Finishes countdown.body counterNoWait (.call () id) n t ∧ t = 0 :=
   (A (componentOrder_wf 1) countdownChecked rfl (by trivial)).1
 
-private def noFunctions : Book Empty Nat (Nat × Tuple 1) where
+private def noFunctions : Book Empty Counter (Nat × Tuple 1) where
   body := Empty.elim
   rank := Empty.elim
   waits := Empty.elim
@@ -620,42 +648,44 @@ private def noFunctions : Book Empty Nat (Nat × Tuple 1) where
   pre := Empty.elim
   post := Empty.elim
 
-private def countLoop : Cmd Empty Nat := .loop (fun n => decide (0 < n)) (.update (· - 1))
+private def countLoop : Cmd Empty Counter := .loop (fun n => decide (0 < n.val)) (.update decrement)
 
 private theorem countLoopChecked :
-    Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+    Checked noFunctions (componentOrder 1) counterNoWait (0, 0, ()) false
       countLoop (fun _ => True) (· = 0) := by
-  apply Checked.loop (fun n => (0, n, ()))
+  apply Checked.loop counterRank
   · intro before
     apply Checked.update
     intro n hn
-    have positive : 0 < n := of_decide_eq_true hn.2.1
+    have positive : 0 < n.val := of_decide_eq_true hn.2.1
     rw [← hn.2.2]
-    exact ⟨True.intro, Prod.Lex.right _ (Prod.Lex.left _ _ (by omega))⟩
+    exact ⟨True.intro, decrementRank n positive⟩
   · intro n _ test
-    have zero : ¬ 0 < n := of_decide_eq_false test
+    have zero : ¬ 0 < n.val := of_decide_eq_false test
+    apply Fin.ext
+    change n.val = 0
     omega
 
-example (n : Nat) : ∃ t, Finishes noFunctions.body noWait countLoop n t ∧ t = 0 :=
+example (n : Counter) : ∃ t, Finishes noFunctions.body counterNoWait countLoop n t ∧ t = 0 :=
   (B (componentOrder_wf 1) (fun f => f.elim) countLoopChecked (by trivial)).1
 
 /-- Two trips through an enclosing counted region. The same inner loop
 begins again with a fresh state after the first run has exhausted its rank. -/
-private def twoTrips : Cmd Empty Nat :=
+private def twoTrips : Cmd Empty Counter :=
   .seq countLoop (.seq (.update (fun _ => 3)) countLoop)
 
-example : Finishes noFunctions.body noWait twoTrips 2 0 := by
-  have checked : Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+example : Finishes noFunctions.body counterNoWait twoTrips 2 0 := by
+  have checked : Checked noFunctions (componentOrder 1) counterNoWait (0, 0, ()) false
       twoTrips (fun _ => True) (· = 0) :=
     .seq countLoopChecked (.seq (.update (fun _ _ => True.intro)) countLoopChecked)
   obtain ⟨t, path, rfl⟩ :=
     (B (componentOrder_wf 1) (fun f => f.elim) checked (s := 2) True.intro).1
   exact path
 
-private def spinTrace (i : Nat) : Config Empty Nat :=
+private def spinTrace (i : Nat) : Config Empty Counter :=
   (if i % 2 == 0 then spin else .seq .done spin, 0)
 
-example : ¬ Checked noFunctions (componentOrder 1) noWait (0, 0, ()) false
+example : ¬ Checked noFunctions (componentOrder 1) counterNoWait (0, 0, ()) false
     spin (fun _ => True) (fun _ => True) := by
   intro checked
   apply (B (componentOrder_wf 1) (fun f => f.elim) checked (s := 0) True.intro).2
@@ -691,8 +721,8 @@ private theorem awaitingChecked :
 example (n : Nat) : ∃ t, Finishes awaiting.body resolvedWait (.call () id) n t ∧ n = t :=
   (A (componentOrder_wf 1) awaitingChecked rfl (by trivial)).1
 
-example : advance noFunctions.body noWait (.await .host, 0) = none := by rfl
-example : advance noFunctions.body resolvedWait (.await .join, 2) = some (.done, 2) := by rfl
+example : advance noFunctions.body counterNoWait (.await .host, 0) = none := by rfl
+example : advance awaiting.body resolvedWait (.await .join, 2) = some (.done, 2) := by rfl
 
 end ExecutionExamples
 

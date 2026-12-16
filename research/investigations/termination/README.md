@@ -217,9 +217,10 @@ that the candidate refuses because one edge forwards unchanged.
 ## Arguments and scope
 
 **A.** Assume that every wait this call and its transitive work needs
-is satisfied, each required computation is scheduled, primitives do
-finite ordinary work, and external resources remain available. The
-entry and all its synchronous and spawned callees are unmarked. Their
+resolves to its continuation, each required computation is scheduled,
+primitives do finite ordinary work, resources remain available and no
+context ends the process. The entry and all its synchronous and
+spawned callees are unmarked. Their
 ordinary loops decrease, and every recursive transfer decreases in its
 component. All outgoing calls to different components decrease in the
 acyclic component order. By well-founded induction on those orders,
@@ -247,16 +248,22 @@ and the applicable WAIT-2 premises. For R5 the first context keeps
 stepping in the loop and never releases the object. A competing
 unguarded statement cannot take effect while that hold persists.
 
-**C.** Take a program without any marked function. From a point of an
-active strand, either it reaches a legal wait, or the remaining prefix
-of ordinary work falls under the induction for A and B and finishes.
-Include a suspended caller's join as a wait and treat a permitted
-overlap member as its own strand, as draft WAIT-2 does. The model of
-finite regions excludes an infinite *own-step* segment with no legal
-wait or completion. To turn this into a claim about global turns,
-enabled strands must receive their steps. A schedule that stutters
-forever while a strand is ready is a counterexample to that stronger
-claim without a scheduling premise. The main Lean model separates
+**C.** Take a program without any marked function, under A's premises
+on ordinary work and available resources. For this argument, stop each
+strand at its next legal wait or completion. The induction for A and B
+applies to the preceding ordinary work and needs no host outcome for
+that prefix. Under [draft WAIT-2](../../../spec/next/kernel-spec.md),
+beginning an atomic statement, a waiting host call or a join counts
+even if the operation completes immediately. Apply the argument to
+each permitted overlap member as its own strand, with its caller's
+join as a wait. After resumption, the same argument applies from the
+next point. This gives the local execution premise of WAIT-2. Its
+scheduling guarantee then gives the next step to a ready strand, one
+with a produced host outcome, or one whose join target has completed.
+It also gives eventual effect to a begun unguarded statement or one
+whose guard stays true. A schedule that stutters forever while a
+strand is ready shows why the scheduling guarantee is needed. The main
+Lean model separates
 `ReachesWaits`, `Fair` and `StarvationFree` in
 [Interpreter.lean](../../../proof/Whitefoot/Interpreter.lean).
 The local termination argument does not establish unconditional fairness
@@ -334,6 +341,9 @@ which example executes.
 | R6 | [Fresh child](examples/fresh-child.wf), zero arguments returns zero after eight transfers, one grows until the cap | Reject the structural measure at the recursive transfer into the new child. |
 | R7 | [Unmeasured](examples/unmeasured.wf), zero arguments calls `ordinary_return` and returns zero | Reject a marker on `ordinary_return` with no marking cause. |
 | Marked spin | [Unmeasured](examples/unmeasured.wf), one argument reaches the same loop as R1 | Accept the loop with `spin_forever` marked and its call chain marked. |
+| Acyclic callback | [Callback graph](examples/callback/modules.wfg), `apply` forwards to a client that returns | Accept under rule 2 because the edge is outside a cycle. |
+| Callback cycle with forwarding | [Recursive client](examples/callback/client-recursive.wf.in), `apply` forwards unchanged and the client decrements before it calls `apply` again. The entry returns zero. | Reject under rule 2 at the measured transfer from `apply` to the client. |
+| Callback cycle with decrease | Both graph versions run `apply_smaller` and `visit_smaller`. The entry returns zero. | Accept under rule 2 because both transfers decrease. |
 
 The controls and finite cases ran in [native CI](https://github.com/Ming-Research/Whitefoot/actions/runs/49781237114)
 on `dce44ef15b85e7a5a2c818831603bdc5c5d7eb07` through
@@ -353,8 +363,14 @@ workflow. Under a hosted probe with the current compiler available,
 compile a single-file entry by passing its source path and `-o OUTPUT`.
 For the callback pair use `--graph PATH/modules.wfg --entry callback -o OUTPUT`.
 In a scratch copy of that graph, replace only `client.wf` with
-`client-recursive.wf.in` and repeat. The diverging modes need a process
-deadline and the fresh-child mode needs the address-space ceiling given
-above. For the standalone model run the Lean version pinned in
+`client-recursive.wf.in` and repeat. In each copy, run the library-only
+compiler check with `--graph PATH/modules.wfg --check-module pkg::library`.
+Set `WF_DRIVERS=1` for the R5 and R6 runs. For R5 run the `spin` mode
+under a 200 ms process deadline. For R6 run both the zero-argument
+control and the `grow` mode through `prlimit --as=1342177280 --core=0 --`,
+with a two-second deadline on `grow`. Require the finite controls to
+return zero and the capped `grow` invocation to exit unsuccessfully
+with the exact standard-error record `{"resource":"heap"}` followed
+by a newline. For the standalone model run the Lean version pinned in
 `proof/lean-toolchain` on `Model.lean` in hosted CI. It imports only
 Lean's standard library.
