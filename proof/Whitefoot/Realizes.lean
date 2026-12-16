@@ -1555,8 +1555,11 @@ or, with none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`),
 and every other step reads the store `now` the accesses before it leave, a
 reference parameter's root the target the store `entry` the step starts from
 holds, as `accessMatches` does.
-Each step owes a formation's bound (`formationStep`): a subscript below, and a
-range's end at most, the `len` of what it steps from in `now` [OP-4]. A step
+Each step owes what a formation checks (`formationStep`) in `now`: a subscript
+below, and a range's end at most, the `len` of what it steps from [OP-4], and
+the shape conditions of `Sel.stepShaped` there: a slot selected by length
+under a descriptor whose `len` is at most its `cap`, a range's ends in order, a
+positive page size, and a segment's extent ordered within the element total. A step
 written below a reference variable carried around a loop lies in its cover's
 suffix, which no `Loc.boundedAt` reads, and a ring's slot map takes a
 subscript past its length to the slot of one below it.

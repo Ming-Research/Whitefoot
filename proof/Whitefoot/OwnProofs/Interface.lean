@@ -260,7 +260,8 @@ abbrev TargetMap := Nat × String → Option Sel
 
 /-- What the steps `suf` select from selection `sel` in a store, each taken
 as a formation takes it (`formationStep`): a subscript below, and a range's
-end at most, the `len` it steps from [OP-4]. -/
+end at most, the `len` it steps from [OP-4], and the shape conditions of
+`Sel.stepShaped` at the selection it steps from. -/
 def stepsFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) (sel : Sel) (suf : List (StepR Ty)) :
     Option Sel :=
   suf.foldl (fun acc s => acc.bind fun x => formationStep tc val store x s) (some sel)
@@ -1281,8 +1282,12 @@ def EdgeKeepsSharing : Prop :=
 suffixes is sound. Where the judgment answers that the first's suffix `s` may
 not be a proper prefix of, may not be a prefix of or equal to, or does not
 overlap the second's `s'`, and both suffixes step, each step bounded
-(`stepsFrom`), from one well-formed selection `sel` through storage of [WIN-1]'s shape
-(`shapedFrom`), in a store whose ranges are
+(`stepsFrom`), from one well-formed selection `sel`, each step meeting the
+shape conditions at the selection it steps from (`shapedFrom`,
+`Sel.stepShaped`): a slot selected by length under a descriptor whose `len`
+is at most its `cap`, other slots possibly vacant, a range's ends in order, a
+positive page size, and a segment's extent ordered within the element total;
+in a store whose ranges are
 well formed and the cells are lawful, using answers from the entry store
 under the same valuation, no place the first selects is a proper
 prefix of, a prefix of or equal to, or overlaps a place the second selects,

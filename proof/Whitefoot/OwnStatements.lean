@@ -167,8 +167,11 @@ end
 says two resolved places are disjoint, no machine place the one selects
 overlaps one the other selects: for places whose subscripts and ranges are
 within their bases' `len` in the machine's store, under the run's values of
-their captured symbols (`boundsHold`), through storage of [WIN-1]'s shape
-(`shapedAlong`), in a store whose references the frame
+their captured symbols (`boundsHold`), with each step meeting the shape
+conditions at the selection it steps from (`shapedAlong`, `Sel.stepShaped`):
+a slot selected by length under a descriptor whose `len` is at most its `cap`,
+other slots possibly vacant, a range's ends in order, a positive page size,
+and a segment's extent ordered within the element total; in a store whose references the frame
 agrees with (`heldWellFormed`, a conjunct of the frame invariant); the cells
 are lawful (`LawfulCells`, which `RealizesProgram` holds). A subscript past
 `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
