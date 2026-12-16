@@ -357,6 +357,11 @@ def ConstArgumentSources : Prop :=
     (∀ slot ∈ d.constSlots sc, ∀ bad ∈ slot.faults, bad ∈ errors) ∧
     L3.ConstCoverage sc errors
 
+/-- #1379 proves the declaration inputs to part 2 of the instance checks
+from the module verdict of the same program. -/
+def ConstApplicationSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
+
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
 def HeapProjection : Prop :=

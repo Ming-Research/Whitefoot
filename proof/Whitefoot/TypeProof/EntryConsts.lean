@@ -398,9 +398,7 @@ end L3
 open L3
 
 /-- Project the definition and nominal clauses for the shared composition. -/
-theorem entryConstChecks_of
-    (sources : ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ConstApplications pr l3 p)
-    (verdicts : ModuleVerdictSources)
+theorem entryConstChecks_of (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
     (once : InventoryConditionsGiveOnce) (written : ∀ e : EntryCase, WrittenValues e.pr e.l3 e.p) :
     EntryConstChecks := by
   intro e i reach
