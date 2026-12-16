@@ -1093,9 +1093,9 @@ open L3.PartTypes
 instance. Substitution adds only paths inside the actual arguments. -/
 theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
     PartTypesFromFields := by
-  intro pr l3 p formed finite t concrete
+  intro pr l3 p formed finite t applied
   apply L3.Cover.finiteSet
-  refine all_parts formed.1 ?_ concrete.1
+  refine all_parts formed.1 ?_ applied
   intro m name us ds arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
   refine ⟨root, ok, projected_cover formed.1.1 (projected_finite finite) ?_ ?_ gen, eq⟩

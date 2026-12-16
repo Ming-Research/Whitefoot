@@ -336,7 +336,7 @@ supply, so its row names piece 11 as a whole.
 | 13a to 13f | after #1061 | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields`, and the join of `InstancesFinite` and `PartTypesFinite` | 2, 3, 10, 12, L13 |
 | 14.1 #1062 | `Closure.lean` | Walk correction, `check_accept_walks_end` and `acceptedClosureEnds_of_parts` for `AcceptedClosureEnds` | 11 (`TypedViewSources`), 13 (`InstancesFinite`), 14.2–14.5 |
 | 14.2 #1263 | `Closure.lean` | `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
-| 14.3 #1264 | `Closure.lean` | `HeapWalkDecides` and `RootWalksDecide` for the parts walk and heap use, including completion on failed instances | 2, 3, 9, 11, 13 |
+| 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4 #1265 | `Closure.lean` | `EntryChecksExact` supplies the schedule and proves `VisitsAt` for coverage, reports and success | 9, 11, 13, 14.2 |
 | 14.5 #1266 | `Closure.lean` | `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (`TypedViewsEntryFree`, #1268), 15 |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
@@ -559,7 +559,7 @@ effect, the existing draft judgments apply without an extra condition.
 parameters, results and values evaluated, bound or released into the view
 (`valueTypes`), the types `ValueType` holds of (`L3.valueType_iff`, #1059),
 and #1271 relates them to the instances (`ViewOf`). For each such concrete
-type `t`, piece 14.3 must show that a decided heap test used by `usesHeapOnOwn`
+type `t`, piece 14.3 shows that a decided heap test used by `usesHeapOnOwn`
 returns `some true` on its encoding exactly when there is a type `u` with
 `OwnedPart inv t u` and heap storage of its own according to `rowOf inv u`.
 #1043 instantiates both results at the actual operations. The L13 proofs
@@ -836,13 +836,23 @@ from piece 13, which needs no selection premise. Part 14.4 supplies
 `CheckedAt` on each reachable key independently of scheduling so the
 join can use it even without an eventual completion bound.
 
-`WalksParts` states correctness for decided answers,
-completion at the owned-part count and stability with more fuel.
-`HeapWalkDecides` also needs stability for a decided use on a failed
-instance. In `TypeProof/Sources.lean`, `SuccessfulRoots` supplies
-`Concrete` only under `EntrySuccess`. `PartTypesFinite` alone therefore
-does not cover a failing entry. `RootWalksDecide` requires eventual
-answers on every reachable root independently of instance success.
+`WalksParts` states correctness for decided answers, completion at the
+owned-part count and stability with more fuel. In `PartsWalk.lean` (#1264)
+the processed prefix and the queue together list each discovered reference
+once. If fuel runs out, the queue still holds a reference, so every cover
+of the reachable references is longer than the processed prefix.
+`constReadback` and `HeapProjection` relate the reference steps in both
+directions to owned parts. Mapping the finite list of parts to references
+therefore gives a sufficient bound.
+
+`heapWalkDecides_of` proves stability even on failed instances. One
+allocating operation or one positive walk suffices for a positive answer.
+A negative answer requires every walk to have finished. For agreement
+with MOD-17, `SuccessfulRoots` supplies `Concrete` under `EntrySuccess`.
+For completion, `rootWalksDecide_of` instead uses `ScopeTypes` at the
+definition in the bound unit and substitutes the closed arguments from
+`ViewOf`. Every reachable root is then `Applied` and scoped at zero,
+which suffices for `PartTypesFinite` and readback even on a failing entry.
 
 `acceptedClosureEnds_of_parts` fixes the completed list of callers,
 takes bounds on that list's schedule and type roots and combines them
@@ -1216,8 +1226,8 @@ fields alone, which never leave the unit.
 | 13b | `WrittenUsesFinite` | `ExpandedArguments`, `LookupByRoleOnly` | not taken: with no unit module there is no scope | 600 to 1000 lines |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | not taken: with no unit module `Generated` and `FieldGenerated` are empty | 1500 to 2000 lines |
 | 13d | `CallsCovered` | None. `subst_kind` proves kind preservation directly from substitution. | taken: an entry is reachable without it while `Generated` is empty | 498 lines in `Calls.lean` |
-| 13e | `PartTypesFromFields` | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
-| 13f | joins `InstancesFinite` and `PartTypesFinite` | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
+| 13e | `PartTypesFromFields` for every `Applied` type | `ExpandedArguments`, `LookupByRoleOnly` | No bound unit needed. An empty unit leaves only the fixed rows in `Inventory.ofProgram`. | 1103 lines in `PartTypes.lean` plus shared lemmas in `Finite.lean` and `Subst.lean` |
+| 13f #1273 | joins `InstancesFinite` and `PartTypesFinite`, the latter for every `Applied` type | 13a to 13e, `typedUnitOk`, `successors_of_view` | from `InstancesFinite` by `typedUnitOk` | 300 to 500 lines |
 
 **The target of a prelude lookup (#1274).** With `("Some", .enumVariant)`
 in `prelExtra`, the old second disjunct of `LookupExtendsResolve` held
@@ -1244,8 +1254,10 @@ For a program nominal with formal arguments, the projections of
 immediate children. The fixed prelude and host fields lead to arguments
 or leaves. After substitution a path can continue at a parameter inside
 its actual argument, whose parts are finite by structural induction.
-Only the root is required to be `Concrete`. The proof works with
-`Applied` for the induction and allows unevaluated const operations in parts.
+The induction uses only `Applied` and allows unevaluated const operations
+in parts. Part 14.3 (#1264) extends both 13e and 13f to this same domain
+at the root, so the join in #1273 passes the `Applied` premise straight
+through to 13e.
 
 **A second target for a field name.** In `groupFieldScope` in
 `proof/Fixtures/Chapter6.lean`, the record aliases `Box` to the interface
