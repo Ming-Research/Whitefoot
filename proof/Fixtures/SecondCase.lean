@@ -114,6 +114,40 @@ private def changeCount : List (Act secondCaseStateSetting) :=
 #guard (countCall true false changeCount).isNone
 #guard (countCall true true changeCount).isSome
 
+-- The argument is a read through a local reference. An empty list of
+-- rejections is meaningful only if the call reached the symbolic code.
+private def indirectCount (n : Nat) : Option Tree := do
+  let lines := secondCaseLines.flatMap fun l =>
+    if l.startsWith "  fill(" then
+      ["  let n = " ++ toString n ++ "_u64;", "  let p = &n;",
+       "  fill(values: &values, count: p^, base: 3_u64);"]
+    else [l]
+  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
+  return tree
+
+#guard (indirectCount 4).isSome && (indirectCount 5).isSome
+#eval [4, 5].map fun n => (indirectCount n).map fun tree =>
+  let c := secondCaseSymOf (readSource tree)
+  let calls := c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p _ info _ => some (p.fn, info.site, info.callee)
+    | _ => none
+  (n, calls, (callRejections c secondCaseDerives).map (·.site))
+#guard (indirectCount 4).any fun tree =>
+  let c := secondCaseSymOf (readSource tree)
+  (c.order.any fun q =>
+    match SymCode.into c q with
+    | .continuation p _ info _ =>
+      p.fn == "main" && p.pos == [3] && info.callee == "fill" && info.site == "[3].0 call"
+    | _ => false) && (callRejections c secondCaseDerives).isEmpty
+#guard (indirectCount 5).any fun tree =>
+  match callRejections (secondCaseSymOf (readSource tree)) secondCaseDerives with
+  | [⟨"[3].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
+  | _ => false
+#guard (indirectCount 5).any fun tree =>
+  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
+  !(secondCaseChecks tree (secondCasePrIn states)).accepts
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
@@ -139,6 +173,28 @@ private def unreadableContractTree : Option Tree := do
 /-! ## Chapter 7's reading -/
 
 open OwnFixture SecondCaseBody
+
+-- REF-1 keeps the upper endpoint of [0,3) when i changes to 1.
+-- The lower endpoint of [1,4) is a new occurrence of the same binding.
+private def endpointState : State secondCaseStateSetting :=
+  let ty := MT.owned (.int 64 false)
+  ({} : State secondCaseStateSetting).applyAll
+    [.lit "three" (.int 64 false 3) ty, .declare "i" "i" "three" "v0",
+     .read "old" "i" [], .lit "one" (.int 64 false 1) ty,
+     .write "i" [] (.value "one") "v1", .read "new" "i" []]
+
+private def endpointAnswers : Query String → Bool :=
+  let b : Body String :=
+    { syms := [(1, "i"), (2, "i")],
+      nodes := [cNode [.formRange "left" (cWhole "values") 0 1] [1],
+                cNode [.assign (cWhole "i") (.leaf (.lit (cU64 1)))] [2],
+                cNode [.formRange "right" (cWhole "values") 2 3] []] }
+  prOfStates secondCaseDerives [b] (fun _ _ => some endpointState) 0 2
+
+#guard endpointState.canon "old" == "three" && endpointState.canon "new" == "one"
+#guard endpointAnswers (.le 2 2)
+#guard !endpointAnswers (.le 1 2)
+#guard !rangesApart endpointAnswers 0 1 2 3
 
 /-- The subscript bounds [OP-4] in the written form read by
 `NoHoleObserved` and the resolved form on the reference parameter. -/
