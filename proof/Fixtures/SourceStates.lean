@@ -191,7 +191,7 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .write _ _ _ | .slots .. => "write"
     | .cond _ _ _ => "write through a reference"
     | .joined _ _ => "join"
-    | .header _ _ => "header"
+    | .header .. => "header"
   | _ => "none"
 
 /-- The kinds `kindOf` names, in a report's order. -/
