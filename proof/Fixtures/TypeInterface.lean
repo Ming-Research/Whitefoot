@@ -1176,8 +1176,8 @@ private def runChild (s : Site) : Staged :=
 #guard type8ReportsAt (constChild "Pair" 2 (tyP "u8")) []
 #guard type8ReportsAt (constChild "T" 1 (tyP "u8")) []
 
--- The raw function argument's child is checked at the raw argument.
--- Its sibling starts at token four of the const parameter type.
+-- The raw function's span is the fallback for its child. Its sibling
+-- starts at token four of the const parameter type.
 private def rawConst (child sibling : TyW) (precise : Bool := false) : NameScope :=
   let helper := unitFnAt "helper" 2 [{ name := "A" }]
   let box := { tag with header := { generics :=
@@ -1201,6 +1201,24 @@ private def rawConst (child sibling : TyW) (precise : Bool := false) : NameScope
   type8ReportsAt (rawConst run run)
     [(.semantic, plainRej "TYPE-8" (cat 42 62) ["Run<u8>", "type argument"]),
      (.semantic, plainRej "TYPE-8" (cat 64 71) ["Run<u8>", "type argument"])]
+
+-- A parameter and a body call surround two const roots in rawTokens.
+-- The inner callback takes ordinal 2. Its sibling reverts to ordinal 1
+-- and is reported with that callback before the nested one.
+#guard
+  let run := tyN "Run" [tyP "u8"]
+  let raw := WTok.fnArg (here "helper") 1 :: run
+  let nested := WTok.fnArg (here "outer") 2 :: (raw ++ run)
+  let d := fnView "f" {
+    params := [{ name := "x", ty := tyN "Tag" [raw] }]
+    generics := [{ name := "n", kind := "const", ty := tyN "Tag" [nested] },
+      { name := "m", kind := "const", ty := tyN "Tag" [raw] }] }
+    [unitCallAt "take" [raw] 90] (cat 10 100)
+  let d := { d with rawArgSites := [(0, cat 15 22), (1, cat 30 60), (2, cat 35 46),
+    (3, cat 70 80), (4, cat 91 94)] }
+  let p := constructed [.decl tag, .decl d]
+  type8ReportsAt (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d)
+    ([cat 15 22, cat 30 60, cat 35 46, cat 70 80, cat 91 94].map runChild)
 
 end ArgumentOrigins
 

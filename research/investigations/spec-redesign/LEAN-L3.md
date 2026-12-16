@@ -1384,9 +1384,17 @@ compiler verdict or reachability from source.
   They use the declaration site. With distinct spans at `11a21262d`,
   [run 49789227379](https://github.com/Ming-Research/Whitefoot/actions/runs/49789227379/job/153392201689)
   failed both the outer and inner position check and the raw argument
-  and sibling check. `writtenType8Faults` now uses `signatureType8Faults`
-  at the const formal's ordinal after the header and application roots.
-  That walk skips the children checked at each raw function argument.
+  and sibling check. The initial fix used `signatureType8Faults` at the
+  const formal's ordinal after the header and application roots.
+  That walk skipped the children checked at each raw function argument.
+  At `f6970d275`, [run 49833336280](https://github.com/Ming-Research/Whitefoot/actions/runs/49833336280/job/153547020201)
+  failed four guards. A complete `Run<u8>` at 44–51 disappeared both
+  under a short `Pair` and under a type parameter whose projection
+  drops its arguments. In two more guards the raw function's span
+  42–62 hid its child's span 51–58. `constType8Faults` checks a prefix
+  at each type token independently. It uses the innermost raw function
+  as a fallback for missing sites, and replaces just the const
+  parameters' interval of raw reports in the original ordinal order.
 
 #### Which statement needs which evidence
 
@@ -1476,6 +1484,15 @@ statements.
   `SourceFormat.shape` and `SourceRecord.genericHeader` for its header.
   Test the premise on both bindings. The general proof that the
   resulting arguments are in scope belongs to item 5.
+* **Forwarded scope.** The same [review probes](https://github.com/Ming-Research/Whitefoot/actions/runs/49833336280/job/153547020201)
+  built `BindingScope.Forwarding`. A parameter with a group path to
+  `I<T>` can still have an empty kind in a hand-built record. Both
+  versions pass the sufficient argument checks. With an empty kind,
+  `forwards` produces index 1 in a one-parameter header. With an
+  interface introduction it produces index 0. For a member's scope,
+  `UseBindings.member` now requires the selected introduction to have
+  kind `interface`. `introduction_kind` derives this from the generic's
+  grammar and the successful group lookup.
 * **Head role.** In `boxProgram`, the first token of root 0 writes
   the interface name of `binding B : Box`. Read separately as a type,
   it expands to a nominal that fails `fitsNominal`. The record has
@@ -1533,7 +1550,7 @@ in the unit and an empty TYPE-6 inventory report.
 | `BindingCycleChecks` | Both directions of `BindingChecks`, using the unexpanded graph even when no expansion exists. |
 | `ApplicationReportChecks` | Local reports, their inclusion in module reports and the supplier of each selected nominal mismatch. No source format or successful parent is needed for a local judgment. |
 | `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give `ExpansionWitnesses`. `WrittenExpansions.list` joins the recovered written arguments of one list for #1383. Recovering the items of a particular nested const application remains separate. |
-| `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Scope conclusions also take `ClosedBindings` for the lists they read. Full callable checks use signature availability, while field projection uses `Projectable`. |
+| `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Scope conclusions also take `ClosedBindings` for the lists they read and the introduction kind for a forwarded member. Full callable checks use signature availability, while field projection uses `Projectable`. |
 
 `applicationChecks_of` takes one witness per binding or initializer and
 applies the kind and scope result to that same list. The five other inputs
@@ -1562,7 +1579,12 @@ kind mismatch and trace each use to its supplier.
 `SelectedUse` fixes the occurrence before `Selection.report` requests a
 supplier. `Picks.unique`, `SuppliesNominal.in_args` and
 `SuppliesNominal.written_eq` let `BindingScope` invert the two paths to
-equal results. `BindingHop.step` recovers the graph edge. The
+equal results. `BindingHop.step` recovers the graph edge for a token
+inside the binding application or an entry. In the review probes the
+extra field of `Use` reads `Left` while its only successor is `Both`.
+Requiring an edge for the field made its `BindingHop` impossible at
+`f6970d275`. The field now traces to the report at `Left` without an
+edge, and the step from `Both` to `Left` still gives `BindingStep`. The
 `EntryOrigin` example follows a forwarded signature through an entry to
 the argument of the selected function.
 
