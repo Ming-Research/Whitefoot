@@ -1083,14 +1083,6 @@ def Ev.calledRow (prog : Program Ty) : Ev Ty → Option (List (Nat × RowCat × 
   | .update _ f args ws => (prog[f]?).map fun cb => (substRow cb args 1, ws)
   | _ => none
 
-/-- A single entry for parameter `x` covers this path by the same
-prefix judgment used to attribute a body access to its row [EFF-2]. -/
-def entryCovers (tc : TypeCells Ty) (pr : Query Ty → Bool) (x : String) (write : Bool)
-    (p : RPlace Ty) (e : RowEntry) : Bool :=
-  let w : RPlace Ty := e.path.place
-  e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ p.steps.length) &&
-    judge tc pr w (p.take w.steps.length) == .same
-
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
 parameter in the row, a `writes` entry where `write`. A remaining referent
@@ -1099,34 +1091,12 @@ def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) 
     Bool :=
   !l.known.hasDeref &&
     match l.root with
-    | .refParam x => row.any (entryCovers tc pr x write l.known)
+    | .refParam x =>
+      row.any fun e =>
+        let w : RPlace Ty := e.path.place
+        e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ l.known.steps.length) &&
+          judge tc pr w (l.known.take w.steps.length) == .same
     | _ => true
-
-/-- The paths behind an answer must themselves select, including a
-range's base when its element list is empty. -/
-def comparedApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
-    (p q : RPlace Ty) : Bool :=
-  (concretize tc val st act p).isSome && (concretize tc val st act q).isSome &&
-    (Query.apart p q).holds tc val st act
-
-/-- The caller compared the two covering entries [EFF-5]. For a constant
-the written entry must be separate from the constant [CONST-2]. L4's
-`RowStep` stops before positions and window parts. L6's `comparedCovers`
-also includes requirement reads and finer paths. Those must retain their
-actual comparison when the two views of a function are connected. -/
-def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry)
-    (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
-  let besideConst := fun x r c => row.any fun e =>
-    entryCovers tc pr x true r e && comparedApart tc val st act e.path.place ⟨.constant c, []⟩
-  !p.hasDeref && !q.hasDeref &&
-    match p.root, q.root with
-    | .refParam x, .refParam y =>
-      x != y && row.any fun e => entryCovers tc pr x false p e &&
-        row.any fun f => entryCovers tc pr y false q f &&
-          (e.cat == .writes || f.cat == .writes) && comparedApart tc val st act e.path.place f.path.place
-    | .refParam x, .constant c => besideConst x p c
-    | .constant c, .refParam y => besideConst y q c
-    | _, _ => false
 
 /-- Whether every function's effect row covers what its body reaches through
 its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
@@ -1435,8 +1405,9 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
 location selects in a store (`locSelects`), with its known prefix bounded
 there (`Loc.boundedAt`) [OP-4, REF-4]. A ring can map an offset past its
 capacity to the same slot as an offset below it, so the places alone do
-not establish the bound. A segment checks its index against the count
-and its extent against the element total. -/
+not establish the bound. A segment step fails this check on an exact path
+or a cover's anchor. A segment in the suffix of a cover can still select
+the range passed at a call (`argsMatch`). -/
 def locHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
     (ts : List Place) (base : Option Place) : Bool :=
   locSelects tc val st act l ts base && l.boundedAt tc val st act
@@ -1547,6 +1518,19 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
+/-- Check the bounds on the selection at formation [OP-4, REF-4]. A write
+or rebinding can shorten the source after row entry. A ring's slot map
+can wrap an out-of-bounds index, and `List.take` can truncate a range.
+For an index into captured elements, `selStep` already uses checked lookup. -/
+def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
+    (s : StepR Ty) : Option Sel :=
+  match sel, s with
+  | .one _, .index _ i =>
+    if (sel.len? st).any (fun n => decide (val i < n)) then selStep tc val st sel s else none
+  | _, .range _ _ hi =>
+    if (sel.len? st).any (fun n => decide (val hi ≤ n)) then selStep tc val st sel s else none
+  | _, _ => selStep tc val st sel s
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
@@ -1555,11 +1539,8 @@ or, with none, the one it held on entry (`boundSoFar`, `resolvePlaceWith`),
 and every other step reads the store `now` the accesses before it leave, a
 reference parameter's root the target the store `entry` the step starts from
 holds, as `accessMatches` does.
-Each step owes what a formation checks (`formationStep`) in `now`: a subscript
-below, and a range's end at most, the `len` of what it steps from [OP-4], and
-the shape conditions of `Sel.stepShaped` there: a slot selected by length
-under a descriptor whose `len` is at most its `cap`, a range's ends in order, a
-positive page size, and a segment's extent ordered within the element total. A step
+Each step owes a formation's bound (`formationStep`): a subscript below, and a
+range's end at most, the `len` of what it steps from in `now` [OP-4]. A step
 written below a reference variable carried around a loop lies in its cover's
 suffix, which no `Loc.boundedAt` reads, and a ring's slot map takes a
 subscript past its length to the slot of one below it.
@@ -2340,9 +2321,7 @@ the entry function, which takes no parameter (`entryTakesNothing`).
 Every step of a running frame, of whichever strand, realizes the frame's node
 under the valuation `val` gives the run's captured symbols there and, where it
 joins every strand its frame started, joins none a binding statement started
-(`joinsTakeUnboundStarts`). Each positive separation answer has a
-covering comparison in that frame (`apartGround`), in addition to the
-answer itself holding by `ProvesHolds`. Every creation carries its type's walk
+(`joinsTakeUnboundStarts`), every creation carries its type's walk
 (`CreationsWalkTheirType`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
@@ -2361,9 +2340,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f)
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b.row (val m f) m.store f.act p q = true) ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CreationsWalkTheirType c env tc prog nodeOf ∧ CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the

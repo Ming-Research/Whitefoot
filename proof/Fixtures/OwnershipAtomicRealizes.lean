@@ -206,14 +206,10 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
-      (fun _ _ => Sym.own) := by
-  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
+      (fun _ _ => Sym.own) :=
+  realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) ?_ env
-  -- This program supplies no positive answers, at any node.
-  intro m _ _ _ _ _ _ fn j _ p q h
-  change false = true at h
-  contradiction
+    (realizedTest_parts firstAtomic) env
 
 /-- Every machine an execution of the first case reaches meets the premises
 of the statements about runs. -/

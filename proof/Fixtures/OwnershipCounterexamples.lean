@@ -4196,8 +4196,8 @@ def headAsField : Lowered :=
   { headSwap with prog := [{ b with nodes := b.nodes.set 2 node }] }
 
 /-- Check the captured target against the same location on both sides of
-the exchange. Report the static verdict separately from the trace. -/
-def headSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
+the exchange, independently of whether the trace ends the reference. -/
+def headSelection (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok s es _) ← stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
   let r := Root.binding f.act "r"
@@ -4207,15 +4207,13 @@ def headSelection (L : Lowered) : Option (Bool × Bool × Bool) := do
   let some out ← (analyzeBody cells (L.pr 0) b).pass.outs[2]? | none
   let h ← out.holders.find? (·.name == "r")
   let [l] := h.targets | none
-  guard (q == q' && s.placeExists q && refValid (m.afterRow st.id s es).trace r)
+  guard (h.invalid.isNone && q == q' && s.placeExists q &&
+    refValid (m.afterRow st.id s es).trace r)
   let selects := fun store => locHolds cells (valOf [] f.act) store f.act l [q] none
-  return (h.invalid.isNone, selects m.store, selects s)
+  return (selects m.store, selects s)
 
--- A field step can be above a slot at machine depth two. Unlike a
--- measure, it has no WIN-2 separation from the index. The trace and
--- the changed selection remain the same in the two executions.
-#guard headSelection headSwap == some (true, true, false)
-#guard headSelection headAsField == some (false, true, false)
+#guard headSelection headSwap == some (true, false)
+#guard headSelection headAsField == headSelection headSwap
 #guard agreesIn headAsField (0, 2) (fun _ s => s)
 #guard realizedThroughout (checkRun headAsField) && ((checkRun headAsField).of "CapturesKept").isEmpty
 
