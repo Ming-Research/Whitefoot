@@ -51,7 +51,7 @@
 # "-" marks a stage that does not run on that host.
 # Windows values retain their existing rule: 1.25 times the recorded maximum,
 # rounded up to 5 s, with a 10 s floor, or an owner-set value. AGENTS.md "Checks"
-# states how to judge an overrun; budget raises need the owner's decision.
+# states how to diagnose overruns and decide budget changes.
 # Windows raises keep the 10 s increment for the stage and its group, if any.
 # A stage run as `run-check.pl --row ROW LABEL ...` is held to the cells of the
 # row ROW and not those of its LABEL, which then needs no row of its own; its

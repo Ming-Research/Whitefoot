@@ -69,12 +69,14 @@ A budget overrun is recorded without changing a stage's status; the verdict fail
 - rejected: an agent proposed declaring the gate, sanitizers and I/O workflows to the engine so it reads their latest run on main; the owner rejected it, because it could not be shown that a red main would not hold other works there, which would let an occasional overrun block merges.
 
 ### decision overruns-are-judged-from-the-change
-An overrun is judged from the change: a cause found is fixed or its raise goes to the owner, an unclear one is re-run once, and one the change plainly cannot explain is reported as runner variance.
+The architect judges overruns from the change, fixes causes where possible, decides warranted raises, reruns once when unclear and reports runner variance when the change cannot explain it.
+- replaced: Requiring the owner to decide budget raises was on main; the owner changed it, because the architect is authorized to handle slow checks, timeouts and budget recomputation under the existing rules.
 - rejected: an agent proposed treating every overrun as a cause to fix or a raise for the owner; the owner rejected it, because clippy's threefold spread on identical source would bring the owner runner noise that the change itself shows to be noise.
 - rejected: an agent proposed shortening repeated schedules or removing normative cases because they are slow; the owner rejected it, because that removes the behavior evidence the gate is meant to keep.
 
 ### decision windows-raises-add-ten-seconds
-A Windows budget raise the owner approves adds 10 s to the stage over its budget and to the group stage that contains it, if any.
+A Windows budget raise adds 10 s to the stage over its budget and to the group stage that contains it, if any.
+- replaced: Requiring the owner's approval for Windows raises was on main; the owner changed it, because Windows raises follow the same delegated process as other raises (decision overruns-are-judged-from-the-change).
 - replaced: Recomputing one and a quarter times the slowest run at each raise was on main; the owner changed it, because a fixed step keeps every raise small and alike, while the recomputed margin grows with every slower run it absorbs.
 
 ### decision fast-builds-are-incremental

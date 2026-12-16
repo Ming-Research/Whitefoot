@@ -86,15 +86,17 @@ Source: [specification and test integrity](../AGENTS.md#specification-and-test-i
   group names alone do not establish matching test selection.
 - [ ] **T8 — Time budgets.** A new labeled CI stage has a row in
   `.github/time-budgets.txt` for each host it runs on. Linux CPU-class values
-  follow 1.1 times the maximum of at least the 20 most recent runs, plus that
+  follow 1.1 times the maximum of the most recent 20 to 50 runs, plus that
   maximum's distance above their median, rounded up to 5 s, with a
   10 s floor; models with fewer runs have no column unless the owner
   adds one. Unknown models use the stage's largest Linux value with a recorded
   note. macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-  are report-only; a missing row on any host fails the verdict, and other Linux
+  are report-only. A missing row on any host fails the verdict, and other Linux
   and Windows overruns fail it only on main, in a push and in the nightly run
-  (the check before a merge lists them and passes). A raised budget has the owner's decision; a change that
-  makes a stage much faster lowers its budget.
+  (the check before a merge lists them and passes). Check that the architect
+  justified each raise with evidence and followed the budget rules in
+  [Checks](../AGENTS.md#checks). A change that makes a stage much faster lowers
+  its budget.
   An overrun reported as runner variance names what the change adds to that
   stage and why it cannot account for the time. A stage kept within its budget
   by removing coverage is a weakened check.
