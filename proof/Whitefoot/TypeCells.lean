@@ -72,10 +72,6 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
-  /-- A map owns its keyed slots. An Entries reference reaches the slots of
-  the map it was formed from without owning them. -/
-  keyed : Ty → Bool := fun _ => false
-  entryView : Ty → Option Ty := fun _ => none
 
 -- spec WIN-1 a625e3ddc04d3723
 /-- The model's layout of a storage value: `len` is a runtime number stored

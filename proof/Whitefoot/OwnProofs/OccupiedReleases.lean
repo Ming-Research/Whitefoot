@@ -298,7 +298,6 @@ private theorem siblings_below [DecidableEq Ty] {x : String} {pre ss : List (Ste
     | nil => simp [movePathMatches] at hm
     | cons i is =>
       cases v <;> try solve | cases is <;> simp [Owned.setAt] at hs
-      case keyed => cases n <;> simp [fitsF] at hf
       rename_i heap tag ps
       cases n with
       | zero => simp [fitsF] at hf
