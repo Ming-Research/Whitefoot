@@ -160,8 +160,8 @@ theorem batch_valid (h : Valid q) (xs : Visits) :
     change Valid (batch (insert q v) xs) ∧ _
     refine ⟨done, ⟨ys ++ zs, ?_⟩, fun k => ?_⟩
     · exact rest.trans (by rw [step, List.append_assoc])
-    · exact (found k).trans (by simpa only [List.append_assoc, List.singleton_append] using
-        lookup_append (first k) xs)
+    · refine (found k).trans ?_
+      simpa only [List.append_assoc, List.singleton_append] using lookup_append (first k) xs
 
 private theorem batch_mem (h : Valid q) (xs : Visits) (mem : v ∈ (batch q xs).items) :
     v ∈ q.items ++ xs :=
@@ -229,8 +229,7 @@ theorem walk (step : Preserves ops P) (fuel : Nat) (h : Invariant ops s P c q) :
       have none : q.items[c]? = none := Option.isNone_iff_eq_none.mp done
       exact Nat.le_antisymm h.bound (List.getElem?_eq_none_iff.mp none)
     · intro unfinished
-      refine ⟨rfl, Nat.lt_of_not_ge fun le => ?_⟩
-      simp [drain, List.getElem?_eq_none le] at unfinished
+      exact ⟨rfl, by simpa [drain] using unfinished⟩
   | succ n ih =>
     cases get : q.items[c]? with
     | none =>
@@ -314,7 +313,7 @@ theorem inspected (checks : Modules.InstanceChecks NominalDemand) (typed p : Mod
     have lt : k < vs.length := by simpa using hk
     simp only [Modules.inspectVisits, Modules.indexed, List.getElem_map, List.getElem_zip,
       List.getElem_range, EntryChange.arrayMapGet, slot xs vs.length k lt,
-      Option.map_some, Option.getD_some, List.map_map, Function.comp_apply]
+      Option.map_some, Option.getD_some, List.map_map]
     apply List.map_congr_left
     intro v mem
     have eq : v.1 = k := beq_iff_eq.mp (List.mem_filter.mp mem).2
@@ -341,7 +340,8 @@ theorem inspected_first {p : Modules.Program} {xs : Visits}
   | none =>
     exact lookup_none.mpr (fun mem => lookup_none.mp eq (keys.mem_iff.mp mem))
   | some v =>
-    have found : key v = k := of_decide_eq_true (List.find?_some eq)
+    have test := List.find?_some eq
+    have found : key v = k := of_decide_eq_true test
     have mem : restore p v ∈ xs :=
       perm.mem_iff.mpr (List.mem_map.mpr ⟨v, List.mem_of_find?_eq_some eq, rfl⟩)
     subst k
@@ -563,8 +563,7 @@ theorem correct {fuel : Nat} (enum : Enumerates ops e)
     obtain ⟨ks, _, cover⟩ := finite_keys finite
     have done := a.ends ks cover
     refine ⟨ks.length, fun more le => ?_⟩
-    rw [stable_schedule done more le]
-    exact done
+    exact (congrArg Prod.snd (stable_schedule done more le)).trans done
   · intro done
     change (run ops rows e vs fuel).2 = true at done
     refine ⟨stable_schedule done, ?_⟩
