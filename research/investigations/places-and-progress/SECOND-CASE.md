@@ -301,6 +301,28 @@ and with either, the rows' subscript and `array_filled`. That is an item of
 its own. Part 1 writes the statement and records that it has no instance
 until then. Part 4 waits for that item as well as #1224.
 
+## Part 1: the probe of the lowered transcription
+
+Written before the probe ran. The transcription is
+`proof/Whitefoot/SecondCaseBodies.lean`, and its lowering with the value
+patches is in `proof/Fixtures/SecondCase.lean`. One `proof` check runs:
+- `accepted` under the facts list and under part L8's answers;
+- `checkRun` of the lowered code under `secondCaseCells`: its findings and
+  its final status;
+- the comparison of each function's analysis under the two tables and the
+  two `pr`s.
+
+The criterion:
+- **Go on:** no finding, and status 0.
+- **Fix and run again:** a finding caused by a binder name, a patch
+  function or a missing fact.
+- **Stop and return to the owner with the numbers:** the analysis or
+  `stepRealizes` refuses the aggregate form of an operation, or a patched
+  value does not fit its type. The option is then an operation source in
+  chapter 7's `Src`.
+
+The same run shows each control failing with its expected value flipped.
+
 ## The split
 
 1. **The program, its readings, the interfaces and the statements.**

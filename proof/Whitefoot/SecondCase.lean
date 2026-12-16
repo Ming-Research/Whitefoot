@@ -76,6 +76,37 @@ def secondCaseTree : Tree := .node "program" (CTree.toTreeList secondCaseItems)
 /-- The program as the views, the rows and part L8's symbolic code read it. -/
 def secondCaseSource : Source := readSource secondCaseTree
 
+/-! ## Two variants, which the statements and fixtures compare it with -/
+
+/-- The program without `fill`'s requirement: its contract block left out,
+every statement where it was. -/
+def secondCaseUnboundLines : List String :=
+  secondCaseLines.take 3 ++
+    ["fn fill(values: &Array<u64, 4>, count: u64, base: u64) -> result: unit writes(values) {"] ++
+    secondCaseLines.drop 6
+
+/-- The items of the variant's derivation tree, as a literal. -/
+def secondCaseUnboundItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes secondCaseUnboundLines))
+
+/-- The variant without `fill`'s requirement, as its readings read it. -/
+def secondCaseUnboundSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseUnboundItems))
+
+/-- The program with `main` passing `fill` the count 5, which its
+requirement refuses: `fill`'s fifth subscript is past the array's end. -/
+def secondCaseOverLines : List String :=
+  secondCaseLines.map fun l =>
+    if l == "  fill(values: &values, count: 4_u64, base: 3_u64);" then "  fill(values: &values, count: 5_u64, base: 3_u64);"
+    else l
+
+/-- The items of the variant's derivation tree, as a literal. -/
+def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes secondCaseOverLines))
+
+/-- The variant passing the count 5, as its readings read it. -/
+def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
+
+/-- The variant's code: the construct table's rows over its source. -/
+def secondCaseOverCode : SourceCodeK := { source := secondCaseOverSource, params := secondCaseParams }
+
 /-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
 elements of the integer type `T`, each `v` [OP-13]. It stands in for the
 prelude's row until the prelude is modeled (#766); the provisional rows of

@@ -161,57 +161,57 @@ def secondCaseDerives : State secondCaseStateSetting → Obligation → Bool :=
 /-- The type a type's tokens name: `Array<T, N>` of an integer type at a
 literal length; a name an alias of the source stands for, a host type by
 its path; or a type the first case's reading names. -/
-def secondCaseTyOf (ts : List String) : Option Ty :=
+def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
   match ts with
   | ["Array", "<", e, ",", n, ">"] =>
     match firstCaseTyOf [e], n.toNat? with
     | some t, some k => some (arrayTy t k)
     | _, _ => none
   | [n] =>
-    match secondCaseSource.aliases.lookup n with
+    match src.aliases.lookup n with
     | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] []) else none
     | none => firstCaseTyOf [n]
   | ts => firstCaseTyOf ts
 
 /-- The type the first `type` node among a node's children names. -/
-def secondCaseTypeAmong (kids : List Tree) : Option Ty :=
+def secondCaseTypeAmong (src : Source) (kids : List Tree) : Option Ty :=
   (kids.find? fun k => k.prod == "type" || k.prod == "rtype").bind fun k =>
     let n := if k.prod == "rtype" then (k.kids.find? (·.prod == "type")).getD k else k
-    secondCaseTyOf (n.tokens.map (·.text))
+    secondCaseTyOf src (n.tokens.map (·.text))
 
 /-- The declaration node of a function of the program. -/
-def secondCaseDecl (name : String) : Option Tree :=
-  secondCaseSource.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
+def secondCaseDecl (src : Source) (name : String) : Option Tree :=
+  src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
 
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
-def secondCaseParamTys (name : String) : List (String × MT × Bool) :=
-  match (secondCaseDecl name).bind fun (d : Tree) => d.kids.find? (·.prod == "param_list") with
+def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
+  match (secondCaseDecl src name).bind fun (d : Tree) => d.kids.find? (·.prod == "param_list") with
   | some pl =>
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        (secondCaseTypeAmong rest).map fun t =>
+        (secondCaseTypeAmong src rest).map fun t =>
           if hasLeaf rest "&" then (x.text, MT.ref (.one t), true) else (x.text, MT.owned t, false)
       | _ => none
   | none => []
 
 /-- A function's result: its binder and type. -/
-def secondCaseResult (name : String) : Option (String × Ty) :=
-  (secondCaseDecl name).bind fun d =>
+def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
+  (secondCaseDecl src name).bind fun d =>
     ((d.kids.filter (·.prod == "result_binding")).filterMap fun r =>
       match r.kids with
-      | .leaf x :: rest => (secondCaseTypeAmong rest).map (x.text, ·)
+      | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
 /-- A function's contract as part L7's reader reads its `contract_block`
 (`RelRead.contractBlock`), over its parameters and result binder; the empty
 contract where it writes none. The program's requirement has no measure, so
 no read is made a measure (`Stated.measures`). -/
-def secondCaseContract (name : String) : Contract :=
-  let params := ((secondCaseSource.fn? name).map (·.params)).getD []
-  let result := ((secondCaseResult name).map (·.1)).getD ""
-  match (secondCaseDecl name).bind fun (d : Tree) => d.kids.find? (·.prod == "contract_block") with
+def secondCaseContract (src : Source) (name : String) : Contract :=
+  let params := ((src.fn? name).map (·.params)).getD []
+  let result := ((secondCaseResult src name).map (·.1)).getD ""
+  match (secondCaseDecl src name).bind fun (d : Tree) => d.kids.find? (·.prod == "contract_block") with
   | some n =>
     match RelRead.contractBlock n with
     | some b => b.contract params result
@@ -222,13 +222,13 @@ def secondCaseContract (name : String) : Contract :=
 callee resolves to: the source's functions with their contracts, and
 `std::process::exit_status`, `fn exit_status(code: u8) -> result: ExitStatus
 pure` in appendix B [HOST-1]. -/
-def secondCaseDeclared (name : String) : Option (DeclaredFn secondCaseStateSetting) :=
+def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secondCaseStateSetting) :=
   if name == "std::process::exit_status" then
     some { params := ["code"], contract := { params := ["code"], result := "result", requires := [], ensures := [] },
            resultTy := MT.owned exitStatusTy }
   else
-    match secondCaseSource.fn? name, secondCaseResult name with
-    | some f, some (_, t) => some { params := f.params, contract := secondCaseContract name, resultTy := MT.owned t }
+    match src.fn? name, secondCaseResult src name with
+    | some f, some (_, t) => some { params := f.params, contract := secondCaseContract src name, resultTy := MT.owned t }
     | _, _ => none
 
 /-- The type of a place, given the bindings in scope by source name: its
@@ -267,15 +267,15 @@ def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   | _ => none
 
 /-- The type of an expression, given the bindings in scope by source name. -/
-def secondCaseExprTyIn (env : List (String × MT)) (e : Tree) : Option MT :=
+def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else secondCaseAtomTy env a
   | [.node "atom" ak] => secondCaseAtomTy env (.node "atom" ak)
   | [.node "truth_apply" _] => some (MT.owned Ty.bool)
   | [.node "call" ck] =>
-    match resolveCall secondCaseParams secondCaseSource (.node "call" ck) with
-    | .function g => (secondCaseResult g).map fun (_, t) => MT.owned t
+    match resolveCall secondCaseParams src (.node "call" ck) with
+    | .function g => (secondCaseResult src g).map fun (_, t) => MT.owned t
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>
@@ -284,7 +284,7 @@ def secondCaseExprTyIn (env : List (String × MT)) (e : Tree) : Option MT :=
         | _, _ => none
       | _ => none
     | .operation row =>
-      match secondCaseDeclared row with
+      match secondCaseDeclared src row with
       | some d => some d.resultTy
       | none =>
         match (callArgs ck).mapM (fun (_, a) => (secondCaseAtomTy env a).bind MT.ownedTy?),
@@ -297,8 +297,8 @@ def secondCaseExprTyIn (env : List (String × MT)) (e : Tree) : Option MT :=
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, and a counted
 loop's binder and captures the lower endpoint's. -/
-def secondCaseBindings (f : SourceFn) : List (String × MT) :=
-  let params := (secondCaseParamTys f.name).map fun (x, t, _) => (x, t)
+def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
+  let params := (secondCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
@@ -308,7 +308,7 @@ def secondCaseBindings (f : SourceFn) : List (String × MT) :=
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
-          match secondCaseExprTyIn env e with
+          match secondCaseExprTyIn src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
@@ -325,26 +325,29 @@ def secondCaseBindings (f : SourceFn) : List (String × MT) :=
     | none => acc
 
 /-- The type of an expression at a position of a function. -/
-def secondCaseExprTy (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
-  let tys := secondCaseBindings f
-  secondCaseExprTyIn ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
+def secondCaseExprTy (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+  let tys := secondCaseBindings src f
+  secondCaseExprTyIn src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
-/-- What the program's symbolic code reads of typing and of its
-declarations. -/
-def secondCaseStateParams : SourceStateParams secondCaseStateSetting where
-  entry f := some { fn := f.name, params := secondCaseParamTys f.name, contract := secondCaseContract f.name,
+/-- What the symbolic code of the program, or of a variant of its source,
+reads of typing and of its declarations. -/
+def secondCaseStateParams (src : Source) : SourceStateParams secondCaseStateSetting where
+  entry f := some { fn := f.name, params := secondCaseParamTys src f.name, contract := secondCaseContract src f.name,
                     ctx := {} }
-  declared := secondCaseDeclared
+  declared := secondCaseDeclared src
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy
+  exprTy := secondCaseExprTy src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
 
-/-- The program's symbolic code: part L8's code of its source under the
-rows' parameters. -/
-def secondCaseSym : SrcCode secondCaseStateSetting :=
-  srcCode secondCaseParams secondCaseStateParams secondCaseSource
+/-- Part L8's symbolic code of a source under the rows' parameters: the
+program's, or a variant's the fixtures and statements compare it with. -/
+def secondCaseSymOf (src : Source) : SrcCode secondCaseStateSetting :=
+  srcCode secondCaseParams (secondCaseStateParams src) src
+
+/-- The program's symbolic code. -/
+def secondCaseSym : SrcCode secondCaseStateSetting := secondCaseSymOf secondCaseSource
 
 end Kernel
