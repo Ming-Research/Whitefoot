@@ -136,8 +136,53 @@ private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
     (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
     (stepBy firstCaseCode firstCaseEnv n [0]).isSome
 
--- A comparison for merging states must at least recognize this waiting machine.
-#guard guardPair.any fun (m, _) => m.sameB m
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+
+-- The key deliberately identifies the two records. Only the restored
+-- representatives can be used to decide which steps are possible.
+#guard guardPair.any fun (m, n) =>
+  m.sameKeyB m && m.sameKeyB n && guardValue (restore m) [0] == some false &&
+    guardValue (restore n) [0] == some false &&
+    (stepBy firstCaseCode firstCaseEnv (restore n) [0]).isNone &&
+    !(m.sameKeyB { n with trace := #[] })
+
+-- Restoring from the wrong code changes the reachable machine itself.
+#guard guardPair.any fun (m, _) =>
+  let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
+    Owned.handles
+  guardValue m [0] == some false && guardValue wrong [0] == some true
+
+-- A release walk matters both on the object and in the queue. Distinguish
+-- the functions by their result on a handle, keeping its location fixed.
+#guard guardPair.any fun (m, _) =>
+  let o : ObjId := ([], 0)
+  let p : Place := ⟨.state o, []⟩
+  let sample := fun (w : Owned → List ObjId) => w (.handle o)
+  let queued := fun (w : Owned → List ObjId) (q : Place) (id : ObjId) =>
+    { m with walks := [(id, w)], strands := [{ id := [], frames := [], pending := [.release q w] }] }
+  let values := fun (a : Machine SourcePt) =>
+    match a.walk? o, a.strand? [] with
+    | some w, some st =>
+      match st.pending with
+      | [.release _ r] => some (sample w, sample r)
+      | _ => none
+    | _, _ => none
+  let a := queued Owned.handles p o
+  let b := queued (fun _ => []) p o
+  a.sameKeyB b && values b == some ([], []) && values (restore b) == some ([o], [o]) &&
+    !(a.sameKeyB (queued Owned.handles p ([], 1))) &&
+    !(a.sameKeyB (queued Owned.handles (Place.binding ([], 0) "cell") o))
+
+-- There is no header location without a frame, and a join may carry a
+-- combining function that the code's header and release walk cannot recover.
+#guard guardPair.any fun (m, _) =>
+  match m.strand? [0] with
+  | none => false
+  | some st =>
+    let a := m.setStrand { st with frames := [] }
+    let cell : Cell := { cell := pendingPlace, family := .op .unit (fun x _ => x) }
+    let b := m.setStrand { st with mode := .joining [] [cell] (sp "main" []) }
+    !(a.sameKeyB a) && !(b.sameKeyB b)
 
 /-- Whether some machine of an execution has the state of the object the
 started context's atomic statement names holding 1, a later one 2, and a

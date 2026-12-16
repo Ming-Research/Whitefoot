@@ -2,7 +2,7 @@ import Whitefoot.SourceSites
 import Whitefoot.OwnProofs.Store
 
 /-!
-# Starts and accumulated cells in code with overlap sites from a source
+# Controls of source rows and overlap sites
 
 The two premises of part L12 that concern the whole code quantify over
 stores a walk from the entry need never see. We prove them on the rows.
@@ -136,13 +136,14 @@ theorem of_withExprs {es : List Tree} {k : List Held → Row P} (hk : ∀ hs, Ro
 
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
     {pos : SPos} {ph : Nat} {target : Option Arrival}
-    (go : ∀ n, Q (.goto n)) (leave : ∀ ends rel n, Q (.scopeExit ends rel n)) :
+    (go : ∀ n, Q (.goto n))
+    (leave : ∀ ends pt gone n, Q (.scopeExit ends (prm.release pt act gone) n)) :
     RowFinishes Q (edge mk prm info f act pos ph target) := by
   unfold edge
   repeat' first
     | exact .outside _
     | exact .finish _ (go _)
-    | exact .finish _ (leave _ _ _)
+    | exact .finish _ (leave _ _ _ _)
     | dsimp only
     | split
 
@@ -172,13 +173,36 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
         | none => simp [ownedAll, ht] at ok
         | some vs' => exact ih ht a ha
 
+/-- Besides the start and overlap properties, record where each function
+carried by a control came from, before considering any particular program. -/
+def Control.FromSource (prm : Params) (src : Source) (info : PosLookup)
+    (pt : SourcePt) (act : ActId) : Control P → Prop
+  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
+  | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
+  | .scopeExit _ rel _ => ∃ q gone, rel = prm.release q act gone
+  | ctl => ctl.Plain
+
+private theorem header_eq {info : PosLookup} {prm : Params} {src : Source} {pt : SourcePt}
+    {f : SourceFn} {pi : PosInfo} {x : String} {target : Tree} {ro : Bool} {act : ActId}
+    (fn : src.fn? pt.fn = some f) (pos : info f pt.pos = some pi)
+    (targets : atomicTargets pi.stmt = [(x, target)]) (access : prm.readOnlyTarget src pt 0 = some ro) :
+    atomicHeader prm src pt act pi x ro = atomicHeaderBy info prm src pt act := by
+  simp only [atomicHeaderBy, fn, pos, targets, access]
+
+private theorem creation_source {prm : Params} {src : Source} {e : Tree} {k : ObjKind}
+    {w : Owned → List ObjId} {args : List Tree}
+    (ho : objectOf prm src e = some (.create k w, args)) :
+    ∃ path, prm.callee src path = .object (.create k w) := by
+  unfold objectOf resolveCall at ho
+  repeat' split at ho
+  all_goals first
+    | (cases ho; done)
+    | (cases ho; exact ⟨_, by assumption⟩)
+
 set_option maxHeartbeats 4000000 in
-/-- The construct rows can start a call only through the check in
-`startTo`. They produce no overlap control. This holds for any choice of
-point representation and position lookup. -/
-theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
-    RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
+    RowFinishes (Control.FromSource prm src info pt act) (sourceRowWith mk prm src info pt act) := by
   simp only [sourceRowWith]
   -- Follow just the row constructors, leaving the data they carry alone.
   -- At a start, splitting the test of ownedAll gives its success equation.
@@ -188,7 +212,10 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     | exact .outside _
     | exact .finish _ True.intro
     | (apply RowFinishes.finish; apply ownedAll_some; assumption)
-    | exact RowFinishes.of_edge (fun _ => True.intro) (fun _ _ _ => True.intro)
+    | exact RowFinishes.of_edge (fun _ => True.intro) (fun _ q gone _ => ⟨q, gone, rfl⟩)
+    | (apply RowFinishes.finish; exact Exists.intro _ (Exists.intro _ rfl))
+    | (apply RowFinishes.finish; apply header_eq <;> assumption)
+    | (apply RowFinishes.finish; apply creation_source <;> assumption)
     | apply RowFinishes.of_writeAll
     | apply RowFinishes.write
     | (apply RowFinishes.consume; intro)
@@ -200,6 +227,16 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Para
     | (apply RowFinishes.of_withExprs; intro)
     | dsimp only
     | split
+
+/-- The construct rows can start a call only through the check in
+`startTo`. They produce no overlap control. This holds for any choice of
+point representation and position lookup. -/
+theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
+  apply (sourceRowWith_fromSource mk prm src info pt act).mono
+  intro ctl h
+  cases ctl <;> first | exact h | exact True.intro
 
 theorem siteMembers_finishes (prm : Params) (src : Source) (f : SourceFn) (act : ActId)
     (next : Option SourcePt) (ps : List SPos) (ms : List (SourcePt × List (String × Held))) :
