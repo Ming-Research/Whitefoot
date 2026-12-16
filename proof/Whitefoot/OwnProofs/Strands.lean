@@ -699,6 +699,27 @@ theorem controlMatches_joinOne {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 :
       exact ⟨x, rfl, h2.1⟩
     all_goals simp [hl] at h2
 
+/-- A return `controlMatches` admits carries as many values as its node's
+return event, so at most one. -/
+theorem controlMatches_ret_length {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty}
+    {evs : List (Ev Ty)} {store : Store} {act : ActId} {r : List Owned}
+    (h : controlMatches cx fn prog nodeOf val st0 evs store act (Control.ret r : Control P) = true) :
+    r.length ≤ 1 := by
+  unfold controlMatches at h
+  generalize nodeReleases cx st0 evs = rr at h
+  obtain ⟨rels, ends⟩ := rr
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨_, h2⟩ := h
+  cases hl : evs.getLast? with
+  | none => simp [hl] at h2
+  | some e =>
+    cases e
+    case ret s _ =>
+      simp only [hl, beq_iff_eq] at h2
+      rw [h2]
+      cases s <;> simp
+    all_goals simp [hl] at h2
+
 /-- A start's event that binds `name` starts a function whose result type is
 the type `name` is declared with, own-mode [WAIT-3]. -/
 theorem start_typed {fn f : Nat} {b : Body Ty} {eargs : List (Leaf Ty)} {name : String}
@@ -763,57 +784,49 @@ theorem scopeExit_strands {es : List Root} {rs : List (Place × (Owned → List 
     | (cases h; done)
     | (cases h; exact ⟨_, by first | rfl | (simp only [setStrand_strands, Machine.emit_strands] <;> rfl)⟩)
 
-theorem call_strands {entry resume : P} {args : List (String × Held)} {dest : Option Place}
-    (h : applyControl env m1 st f callers (.call entry args dest resume) accs eff = .next m₂ e) :
+theorem call_strands {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands { st with frames :=
-      { point := entry, act := (f.origin, (m1.counts f.origin).acts), dest := dest, origin := f.origin } ::
+      { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := dests, origin := f.origin } ::
         { f with point := resume } :: callers } := by
   simp only [applyControl] at h
   cases h
   (rw [setStrand_strands, setCounts_strands, Machine.emit_strands]) <;> rfl
 
-theorem ret_strands {r : Option Owned}
+/-- A return keeps the strands, finishes the strand with its result where
+the strand's result goes to a binding, or resumes the caller below. A result
+the finished strand holds is the first value returned. -/
+theorem ret_strands {r : List Owned}
     (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
     m₂.strands = m1.strands ∨
-      (callers = [] ∧ m₂.strands = setL m1.strands
-        { st with completed := true, frames := [], result := if st.resultTo.isSome then r.map Held.owned else none }) ∨
+      (callers = [] ∧ ∃ res : Option Held, (∀ hv, res = some hv → ∃ v, hv = .owned v ∧ r.head? = some v) ∧
+        m₂.strands = setL m1.strands { st with completed := true, frames := [], result := res }) ∨
       ∃ g rest, callers = g :: rest ∧ m₂.strands = setL m1.strands { st with frames := g :: rest } := by
   cases callers with
   | nil =>
     simp only [applyControl] at h
-    split at h
-    · cases h
-    split at h
-    · cases h
-      left
-      simp only [Machine.emit_strands]
-    split at h
-    · cases h
-    split at h
-    · cases h
-    cases h
-    exact .inr (.inl ⟨rfl, rfl⟩)
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; left; simp only [Machine.emit_strands]; done)
+      | (cases h
+         refine .inr (.inl ⟨rfl, _, ?_, setStrand_strands _ _⟩)
+         intro hv hx
+         first
+           | (cases hx; done)
+           | (cases hh : r.head? with
+               | none => rw [hh] at hx; cases hx
+               | some v => rw [hh] at hx; cases hx; exact ⟨v, rfl, rfl⟩))
   | cons g rest =>
     simp only [applyControl] at h
-    split at h
-    · cases h
-    split at h
-    · cases h
-      left
-      simp only [Machine.emit_strands]
-    split at h
-    · cases h
-    split at h
-    · cases h
-    refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
-    split at h
-    · split at h
-      · cases h
-        have hs := lifecycleWrite_strands ‹lifecycleWrite _ _ _ _ _ = .ok _›
-        simp only [setStrand_strands, hs, Machine.emit_strands]
-      · cases h
-    · cases h
-      simp only [setStrand_strands, Machine.emit_strands]
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; left; simp only [Machine.emit_strands]; done)
+      | (cases h
+         refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
+         have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
+         simp only [setStrand_strands, hs, Machine.emit_strands])
 
 theorem ctlCreate_strands {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -1007,6 +1020,24 @@ theorem StrandsShape.of_strands {m m' : Machine P} (h : m'.strands = m.strands)
   rw [h]
   exact hs
 
+omit [DecidableEq Ty] in
+/-- The host produces no outcome at a machine of the shape: a production needs
+a strand waiting on the host, and every strand of the shape runs rows or waits
+at a join or at an atomic statement. -/
+theorem StrandsShape.no_production {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    {s : StrandId} (hsh : StrandsShape tc prog nodeOf m)
+    (hstep : stepAt c env m (.host s) = some m') : False := by
+  simp only [stepAt] at hstep
+  split at hstep
+  · unfold produceStep at hstep
+    cases hs : m.strand? s with
+    | none => simp [hs] at hstep
+    | some st =>
+      have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+      rcases (hsh.2.2 st hmem).mode with hm | ⟨_, _, _, _, _, hm, _⟩ | ⟨_, _, _, _, _, _, _, hm, _⟩
+      all_goals simp [hs, hm] at hstep
+  · cases hstep
+
 theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val) :
     StrandsShape tc prog nodeOf (Machine.start c : Machine P) := by
@@ -1074,6 +1105,14 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         cases hss
         unfold StrandsShape
         rw [setStrand_strands, endOfLife_strands hr]
+        exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
+    | drop act =>
+      simp only [pendingStep] at hss
+      split at hss
+      · cases hss
+      · cases hss
+        unfold StrandsShape
+        simp only [setStrand_strands, Machine.emit_strands]
         exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames hshape.mode kids
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
@@ -1148,7 +1187,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             obtain ⟨ps, h2⟩ := scopeExit_strands hss
             unfold StrandsShape; rw [h2, hM1s]
             exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
-          | call entry args dest resume =>
+          | call entry args dests resume =>
             obtain ⟨hen, k, hres⟩ := stays
             obtain ⟨a1, a2, a3⟩ := here resume k hres
             have h2 := call_strands hss
@@ -1165,30 +1204,34 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               · exact a3 g hg i hi
           | ret r =>
             have hrf := retFits_of_leaves hleaves
-            rcases ret_strands hss with h2 | ⟨hcn, h2⟩ | ⟨g, rest, hcn, h2⟩
+            have hlen := controlMatches_ret_length hcm
+            rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨g, rest, hcn, h2⟩
             · unfold StrandsShape; rw [h2, hM1s]; exact hsh'
             · subst hcn
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.finish hst hmem rfl rfl rfl rfl rfl rfl hmode ?_
               intro t ht
               refine ⟨(fun h => by simp at h), ?_⟩
-              intro hv hres
+              intro hv hhv
               obtain ⟨fn', b', hl, hb', hbr⟩ := ht.1 hcomp
               rw [hfr, lastFn_single hfn] at hl
               cases hl
               rw [hb] at hb'
               cases hb'
-              have hres' : (if st.resultTo.isSome then r.map Held.owned else none) = some hv := hres
-              split at hres'
-              · cases r with
-                | none => cases hres'
-                | some v =>
-                  cases hres'
-                  refine ⟨v, rfl, ?_⟩
-                  unfold retFits at hrf
-                  simp only [hbr] at hrf
-                  exact hrf
-              · cases hres'
+              obtain ⟨v, rfl, hhd⟩ := hres hv hhv
+              refine ⟨v, rfl, ?_⟩
+              have hr : r = [v] := by
+                cases r with
+                | nil => cases hhd
+                | cons a as =>
+                  cases hhd
+                  cases as with
+                  | nil => rfl
+                  | cons _ _ => simp at hlen
+              subst hr
+              unfold retFits at hrf
+              simp only [hbr] at hrf
+              exact hrf
             · subst hcn
               unfold StrandsShape; rw [h2, hM1s]
               refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
@@ -1394,13 +1437,24 @@ end Strands
 
 open Strands in
 /-- Every machine a realized run reaches has the shape of its strands
-(`StrandsShape`): the start has it, and a step of any strand keeps it. -/
+(`StrandsShape`): the start has it, a step of any strand keeps it, the host
+produces no outcome at it (`StrandsShape.no_production`), and the host's
+termination keeps the strands. -/
 theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) : StrandsShape tc prog nodeOf m :=
-  reaches_invariant _ (start_shape hreal) (fun _ _ _ hrm hsh hstep => step_shape hreal hrm hsh hstep) hr
+    (hr : Reaches c env (Machine.start c) m) : StrandsShape tc prog nodeOf m := by
+  refine reaches_invariant _ (start_shape hreal) ?_ hr
+  intro m₁ m₂ src hrm hsh hstep
+  cases src with
+  | strand s =>
+    have hs : stepBy c env m₁ s = some m₂ := hstep
+    exact step_shape hreal hrm hsh hs
+  | host s => exact (StrandsShape.no_production hsh hstep).elim
+  | terminate =>
+    obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
+    exact StrandsShape.of_strands hs hsh
 
 open Strands in
 /-- Every machine a realized run of a sequential program

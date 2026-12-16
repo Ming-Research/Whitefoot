@@ -90,7 +90,7 @@ theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den
   split at run
   · cases run
   · rename_i store evs control row
-    have src := facts.faithful.stayLocal.1 m st f fs store evs control d.taken
+    have src := facts.faithful.stayLocal.1 m st f fs store evs control (d.taken mode)
       (List.mem_of_find?_eq_some d.get) mode pending frames row
     have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
@@ -102,6 +102,6 @@ theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den
       ⟨d, frames, pending, q, ops, d.contextOfWait facts mode pending frames row, ?_⟩ run
     intro entries cells next eq take
     subst control
-    exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.run, d.after⟩
+    exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩
 
 end Kernel.Lineage

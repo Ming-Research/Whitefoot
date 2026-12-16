@@ -32,7 +32,8 @@ self transfer passes (`crossedEntry`, `swappedEntry`), the clause on what a
 self transfer passes its parameters (`crossedTransfer`), the clause on the
 bindings an event writes with a value (`unformedNodes`), and the premises on
 effect rows (`writeThroughCall`, `unlistedWrites`, `passedOnRead`,
-`paramUnderParamRead`).
+`paramUnderParamRead`). One section (`terminatedAfterShare`) reaches its
+machine by the host's termination, a step `checkRun` does not take.
 
 The sections of block E (#818) run the transcribed lowering with no patch.
 Where a clause of `stepRealizes` refused that faithful lowering (`resliced`),
@@ -51,8 +52,8 @@ namespace OwnCounter
 
 open Kernel OwnFixture
 
-/-- The conjuncts of `RealizesProgram` part L6 does not discharge: the
-judgment, the nodes' form and the consumed arguments' apartness. -/
+/-- Check the judgment, the nodes' form and the consumed arguments'
+apartness in `RealizesProgram`. -/
 def judgedPremisesHold (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : Bool :=
   accepted cells L.pr L.prog && programFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog
 
@@ -742,11 +743,14 @@ def misfitThroughParam : Lowered :=
 /-! ## A return with no value where its node returns one
 
 `ConsumedNotReused`. The callee's node returns a `Token`; its row returns no
-value. The caller's destination `t` is then live on entry to the node after
+value. On a machine whose return of no value leaves the caller's destination
+empty, the caller's destination `t` is then live on entry to the node after
 the call and holds no value, and the consumption of it there is not defined,
 which realizes that node. A return now carries a value exactly where its node
 returns one (`controlMatches`), so the callee's step does not make its node's
-control. -/
+control. The machine also hands back one value for each of the caller's
+destinations and does not define a return of fewer [FN-1] (`whyResults`), so
+this run stops at the callee's return and never reads `t`. -/
 
 /-- `t = make()`, then `return move t`, where `make`'s row returns nothing. -/
 def retNone : Lowered :=
@@ -758,12 +762,14 @@ def retNone : Lowered :=
     { result := some "Token", nodes := [nd [.ret (some (.agg false 0 [lit (u 7)])) none] []] }],
     patch := [((1, 0), patchRow (fun _ v => v) fun c =>
       match c with
-      | .ret _ => .ret none
+      | .ret _ => .ret []
       | c => c)] }
 
 #guard premisesHold retNone
 #eval expectEq "retNone's first unrealized step" (firstUnrealized retNone) (some "function 1 node 0")
-#guard !((checkRun retNone).of "ConsumedNotReused").isEmpty
+#guard (match stepStrand retNone {} (checkRun retNone).machine [] with
+        | .stop (.stuck why) => why == whyResults
+        | _ => false)
 
 /-- The program of `retNone`, the callee's row returning a `u64` where its
 result type is `Token`: the return carries a value, as its node's does, and the
@@ -772,7 +778,7 @@ def retMisfit : Lowered :=
   { retNone with
     patch := [((1, 0), patchRow (fun _ v => v) fun c =>
       match c with
-      | .ret _ => .ret (some (u 7))
+      | .ret _ => .ret [u 7]
       | c => c)] }
 
 #guard premisesHold retMisfit
@@ -1205,7 +1211,7 @@ some reference argument of the call, and the run is clean (`acceptedRuns`). -/
 
 /-! ## Calls whose rows are not what their bodies and callers do
 
-Checks of the row premises part L6 discharges. In `writeThroughCall`, `main`
+Checks of the row premises over chapter 7's view. In `writeThroughCall`, `main`
 calls `f(&w, &w[1])`, whose row writes `p^` and reads `r^`, and whose nodes
 answer that the two are apart, as the row does; `f` passes `&p^` to `g`, which
 assigns a window of length 1 through it, then reads `r^`: the written entry
@@ -2376,6 +2382,83 @@ def twoCovers : Lowered :=
 #guard releasedAt twoCovers (0, 2) ==
   [Place.binding ([], 0) (coverName 0 0), Place.binding ([], 0) (coverName 1 0)]
 
+/-! ## An execution the host terminates
+
+`ReleasedExactlyOnce`, its end clause. The entry shares an object into `a`,
+whose scope exit would end the handle. Before that exit the host terminates
+the execution with a status that holds no handle [HOST-2]: the realized run
+reaches the termination, since `terminateStep` takes it once as many host
+effects as the inputs name have taken effect, whatever the strands hold. The
+execution has ended with one handle given and none ended, so the clause as
+first written, which spoke of every ended execution, is false here. The
+clause now speaks of an execution the root context's return ended, a trace
+with no `hostTermination` event, and so does its reading `Report.releasedOnce`.
+`checkRun` steps strands only, so the run is taken to the scope exit's point
+and then given the host's step. -/
+
+/-- `a = share(0)`, then the scope exit that ends `a`'s handle and a return. -/
+def sharedThenEnds : Lowered :=
+  { prog := [{
+      locals := [("a", "Shared", .own)],
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.scopeExit [["a"]]] [2],
+        nd [retStatus 0] []] }] }
+
+/-- Inputs under which the host terminates the execution, with status 0, once
+no host effect has taken effect. -/
+def terminatesAtOnce : Env := { inputs := { termination := some (0, .owned (status 0)) } }
+
+/-- The run of `sharedThenEnds` up to its scope exit, then the host's
+termination. -/
+def terminatedAfterShare : Option Report :=
+  let m := (checkRunUntil sharedThenEnds (· == (0, 1))).machine
+  (Kernel.stepAt sharedThenEnds terminatesAtOnce m .terminate).map fun m' => ⟨m', []⟩
+
+#guard premisesHold sharedThenEnds
+#guard (checkRun sharedThenEnds).releasedOnce
+#guard match terminatedAfterShare with
+  | some r =>
+    r.machine.ended.isSome && r.machine.trace.toList.any (fun e => e.kind matches .hostTermination _) &&
+      !r.machine.objects.isEmpty &&
+      (r.machine.objects.map (·.1)).all fun o =>
+        handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
+  | none => false
+#guard (terminatedAfterShare.map (·.releasedOnce)) == some true
+
+/-- The entry moves the one handle into its return value. The host can
+instead terminate just before that move with the same status [HOST-2].
+In either case creation gave one handle and nothing ended it [EXEC-2]. -/
+def sharedThenReturns : Lowered :=
+  { prog := [{
+      locals := [("a", "Shared", .own)], result := some "Shared",
+      nodes := [
+        nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.ret (some (.leaf (mv (B "a")))) none] []] }] }
+
+#guard premisesHold sharedThenReturns
+
+/-- Check the live object's count against its holders, also when the machine
+keeps no event trace. Only the return consumes the binding. -/
+def checkStatusHandle (record byHost : Bool) : IO Unit := do
+  let o : ObjId := ([], 0)
+  let h := Held.owned (.handle o)
+  let env : Env := { inputs := { termination := if byHost then some (0, h) else none } }
+  let some m := Kernel.stepAt sharedThenReturns env (Machine.start sharedThenReturns record) (.strand [])
+    | throw (IO.userError "creation did not step")
+  let some n := Kernel.stepAt sharedThenReturns env m (if byHost then .terminate else .strand [])
+    | throw (IO.userError "execution did not end")
+  expectEq "end status" (n.ended == some h) true
+  let expectedBinding := if byHost then some h else none
+  expectEq "handle in a" (n.store.root? (.binding ([], 0) "a") == expectedBinding) true
+  expectEq "live object's count" ((n.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
+  expectEq "handles held at the end" (handlesHeld n o) 1
+
+#eval checkStatusHandle true false
+#eval checkStatusHandle false false
+#eval checkStatusHandle true true
+#eval checkStatusHandle false true
+
 /-! ## The value of a captured symbol at a node that reads no symbol
 
 `FramesAgree`. `r = &a[1]` is formed at node 1 and read at node 3, and node 2
@@ -3341,7 +3424,7 @@ def createKeepsCallers : Bool :=
     | _ :: callers =>
       f.point == (1, 0) && !callers.isEmpty &&
         (stackChecks createBelowCaller [] (checkRunUntil createBelowCaller (· == (1, 1))).machine st.frames
-          callers f.dest.toList [] (some f)).isEmpty
+          callers f.dests [] (some f)).isEmpty
     | [] => false
   | none => false
 
@@ -3680,7 +3763,7 @@ def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × B
   let y : Place := ⟨.constant "Y", []⟩
   let r := Root.binding oneAct "r"
   let st : Store := { roots := [(r, .ref y), (.constant "Y", .owned (u 1)), extra], acts := [oneAct] }
-  let trace : History := #[⟨[], .refBind r [y] none, []⟩]
+  let trace : History := #[⟨[], .refBind r [y] none, [], false⟩]
   let agrees := frameAgrees cells ringVal st trace (fun _ => none) b oneAct [] []
   return (agrees (← R.outAt 0 h), agrees (← R.stateAt 0 h))
 
@@ -4573,7 +4656,7 @@ def undeclaredOnReturn : Lowered :=
 #guard agreesIn undeclaredOnReturn (0, 0) (fun _ s => s)
 #guard realizedThroughout (checkRun undeclaredOnReturn)
 #guard (match stepAt undeclaredOnReturn (0, 0), undeclaredOnReturn.prog[0]? with
-  | some (_, f, .ok store _ (.ret none)), some b =>
+  | some (_, f, .ok store _ (.ret [])), some b =>
     match (analyzeBody cells (undeclaredOnReturn.pr 0) b).pass.outs[0]?, store.root? (.binding f.act "x") with
     | some (some o), some v => o.live.contains "x" && v.releaseWork && !ownersLive store b f.act [] [] o
     | _, _ => false
@@ -4611,14 +4694,14 @@ def updateAccessChecks : Option (List Bool × List Bool) := do
   let expected := nodeAccesses c st node.evs
   let [_, second] := expected | none
   guard (a.kind == .consume && a.updateTarget && b.kind == .consume && !b.updateTarget &&
-    a.place != b.place && ctl.pendingDest == some a.place)
-  let check := fun (x y : Bool) (dest : Option Place) =>
-    accessesMatch cells (valOf [] f.act) m.store (stepStoreBefore updateRuns.low m) f.act dest
+    a.place != b.place && ctl.pendingDest == [a.place])
+  let check := fun (x y : Bool) (dests : List Place) =>
+    accessesMatch cells (valOf [] f.act) m.store (stepStoreBefore updateRuns.low m) f.act dests
       [{ a with updateTarget := x }, { b with updateTarget := y }] expected
   let ordinary := fun (mark : Bool) => (stepStoreBefore updateRuns.low m 1).any fun now =>
-    accessMatches cells (valOf [] f.act) m.store now f.act (some b.place) { b with updateTarget := mark } second
+    accessMatches cells (valOf [] f.act) m.store now f.act [b.place] { b with updateTarget := mark } second
   return ([check true false ctl.pendingDest, check false false ctl.pendingDest,
-    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false (some b.place)],
+    check true true ctl.pendingDest, check false true ctl.pendingDest, check true false [b.place]],
     [ordinary false, ordinary true])
 
 #eval expectEq "update marks (row, ordinary access without and with mark)"
@@ -4685,7 +4768,7 @@ def updateAfterInit : Lowered :=
 
 /-! ## The clause for waiting frames
 
-The clause reads the saved destination and the references the frames
+The clause reads the saved destinations and the references the frames
 hold (`waitsHeld`). The caller has no prepared references. Each
 place a `writes` entry of the frame above selects, below its entry targets
 and its argument temporaries, is a place of the waiting frame's own
@@ -4828,7 +4911,7 @@ def typedWaitChecks (L : Lowered) (m : Machine Pt) : List String :=
         | none => some s!"no state: {here}"
       | none => some s!"no body: {here}"
     let waits := (st.frames.zip (st.frames.drop 1)).filterMap fun (above, g) =>
-      if waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act above.point.1 above.act above.dest then none
+      if waitsHeld cells L.prog L.pr m.store g.point.1 g.point.2 g.act above.point.1 above.act above.dests then none
       else some s!"waits: function {g.point.1} node {g.point.2}"
     typed ++ waits
 
@@ -5043,7 +5126,7 @@ def unresolvedWrite : Lowered :=
       (RowEvent.accesses evs).any (fun a => a.writes && a.place == x) &&
       (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 7
   | _, _ => false)
-#eval expectEq "unresolvedWrite's missed L6 premises" (premisesMissed unresolvedWrite) ["rowsCover"]
+#eval expectEq "unresolvedWrite's missed row premises" (premisesMissed unresolvedWrite) ["rowsCover"]
 
 /-! ## A write through a loop-carried reference [REF-1, REF-2]
 
@@ -6086,7 +6169,7 @@ def operandResult (sharing : Bool) : Bool :=
   premisesHold good && holeAtFrame bad (slotsSub 100) &&
     (match stepAt bad (0, 2) with | some (_, _, .stuck _) => true | _ => false) &&
     match stepAt good (0, 2) with
-    | some (_, _, .ok _ _ (.ret (some v))) => !sharing && natOf (.owned v) == 1
+    | some (_, _, .ok _ _ (.ret [v])) => !sharing && natOf (.owned v) == 1
     | some (_, _, .ok _ _ (.create .shared _ v _ _)) => sharing && natOf (.owned v) == 1
     | _ => false
 
