@@ -284,13 +284,13 @@ def rootEvent (k : EvKind) (e : Event) : Bool := e.strand == [] && e.kind == k
 
 /-! ## A join between adjacent calls [WAIT-3] -/
 
-def joinBetweenCalls : String := textOf (giveBackLines ++ [
+def joinBetweenCalls (earlier later : List String) : String := textOf (giveBackLines ++ [
   "fn observe(value: u8) -> result: unit pure { return unit; }",
   "fn main() -> status: std::process::ExitStatus pure waits {",
   "  let before = 1_u8;",
-  "  let pending = spawn give_back(x: 3_u8);",
+  "  let pending = spawn give_back(x: 3_u8);"] ++ earlier ++ [
   "  observe(value: before);",
-  "  observe(value: pending);",
+  "  observe(value: pending);"] ++ later ++ [
   "  return std::process::exit_status(code: 19_u8);",
   "}"])
 
@@ -304,13 +304,25 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
     problem (eventsInOrder (traceOf (some o)) steps) s!"{label}: expected a join between the argument reads"
 
 #eval expectNone "WAIT-3 join between adjacent calls" <|
-  match codeFor joinBetweenCalls Fixture.params with
+  match codeFor (joinBetweenCalls [] []) Fixture.params with
   | none => ["the text derives no tree"]
   | some base =>
     let code := siteCodeOf base
     checkJoinBetweenCalls "ordinary source code" (Kernel.run base {} 100) ++
       checkJoinBetweenCalls "site choice declined" (Kernel.run code {} 100) ++
       checkJoinBetweenCalls "site choice taken" (Kernel.run code overlapTaken 100)
+
+#eval expectNone "WAIT-3 join between two runs of calls" <|
+  match codeFor (joinBetweenCalls ["  observe(value: 2_u8);"] ["  observe(value: 4_u8);"]) Fixture.params with
+  | none => ["the text derives no tree"]
+  | some base =>
+    let splitSites : List Site := [{ fn := "main", first := [2], count := 2 },
+      { fn := "main", first := [4], count := 2 }]
+    let split : SiteCode := ⟨base, splitSites⟩
+    let derived := siteCodeOf base
+    checkJoinBetweenCalls "split sites, choice declined" (Kernel.run split {} 100) ++
+      checkJoinBetweenCalls "split sites, choice taken" (Kernel.run split overlapTaken 100) ++
+      problem (derived.sites == splitSites) s!"expected two sites, got {reprStr derived.sites}"
 
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
