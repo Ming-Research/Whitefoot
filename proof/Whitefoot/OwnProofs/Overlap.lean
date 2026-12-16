@@ -124,7 +124,8 @@ theorem contentWriteKeepsValidity : ContentWriteKeepsValidity := by
       rw [hroot]
       exact depthsUnknown_self t.root
     have hl : ¬ levelsOf w.steps < levelsOf t.steps := Nat.not_lt.mpr (levelsOf_prefix hpre)
-    simp [mayProperPrefix, hd, hl, List.isPrefixOf_iff_prefix, hpre]
+    have hp : t.steps.isPrefixOf w.steps = true := List.isPrefixOf_iff_prefix.mpr hpre
+    simp [mayProperPrefix, hd, hl, hp]
   · intro w t h
     simp only [Place.covers, Bool.and_eq_true] at h
     have hlen : t.path.length ≤ w.path.length := (List.isPrefixOf_iff_prefix.mp h.2).length_le
@@ -1385,6 +1386,7 @@ theorem ov_segment_lt (hL : LawfulCells tc) {q : Place} {v : Owned} {t : Ty} {n 
   intro k hk
   exact Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 (eq ▸ hb)
 
+omit [DecidableEq Ty] in
 /-- Each selected segment contributes its own extent bound. -/
 theorem ov_segment_facts {q : Place} {t : Ty} {i : Sym}
     (ho : OkO tc val st (some (.one q)) (.segment t i)) :
@@ -2212,10 +2214,12 @@ theorem ov_leLen {i : Sym} {b : RPlace Ty} (h : (Query.leLen i b).holds tc val s
   | none => simp [hl] at h
   | some n => exact ⟨n, rfl, by simpa [hl] using h⟩
 
+omit [DecidableEq Ty] in
 theorem ov_lenShaped {t : Ty} {q : Place} (h : (Sel.one q).lenShaped tc st t = true)
     {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) : n ≤ c := by
   simpa [Sel.lenShaped, hd] using (Bool.and_eq_true_iff.mp h).2
 
+omit [DecidableEq Ty] in
 /-- Each step using length as the slot limit tests the capacity. -/
 theorem ov_step_capacity {o : Option Sel} {s : StepR Ty}
     (h : (o.all fun z => z.stepShaped tc val st s) = true) (hl : ovLenSlot s = true)
