@@ -253,16 +253,16 @@ private def bufferTyped : Program := bufferProgram.typed fixtureParams l3Fixture
 private def bufferChecks (ns : List Nat) :=
   let sc := NameScope.of fixtureParams l3Fixture bufferProgram bundleModule constructedFile bufferScope.d
   let visits : List NominalDemand := ns.map fun n => ⟨sc, [.constant (.lit n)], cat 40 50⟩
-  entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture bufferProgram
+  entryChecks (fun _ _ _ _ _ => (#[[], visits], true)) fixtureParams l3Fixture bufferProgram
 
 private def checkedBuffers (ns : List Nat) : List Ty :=
-  let run := runEntry fixtureParams (bufferChecks ns) bufferTyped (.decl bundleModule "main")
+  let run := runEntry fixtureParams probeFuel (bufferChecks ns) bufferTyped (.decl bundleModule "main")
   (visitKeys (inspectedNominals run)).filterMap typePart
 
 private def bufferReports (ns : List Nat) : List Rejection :=
   match boundUnit bufferTyped, namedEntries bufferTyped with
   | .ok u, [e] =>
-    (entryConditions fixtureParams (bufferChecks ns) fixtureSupplied bufferTyped u e).map Prod.snd
+    (entryConditions fixtureParams probeFuel (bufferChecks ns) fixtureSupplied bufferTyped u e).map Prod.snd
   | _, _ => [rej "missing entry" default []]
 
 #guard checkedBuffers [] == [] && (bufferReports []).isEmpty
@@ -291,20 +291,20 @@ private def oneEntry (n : Nat) : Program :=
 private def twoEntries (n : Nat) :=
   withEntries (oneEntry n) [entryOf "other" ["main"] true, chosenEntry]
 
-private def chooseRequest (n : Nat) : NominalVisits := fun pr l3 p _ =>
+private def chooseRequest (n : Nat) : NominalVisits := fun pr l3 _ p _ =>
   let sc := NameScope.of pr l3 p rootMod constructedFile bufferScope.d
   let site := if (namedEntries p).length > 1 then cat 60 70 else cat 40 50
-  #[[⟨sc, [.constant (.lit n)], site⟩]]
+  (#[[⟨sc, [.constant (.lit n)], site⟩]], true)
 
 private def entryProbe (program : Nat → Program) (n : Nat) : Option (Site × List Rejection) :=
   let p := program n
   let typed := p.typed fixtureParams l3Fixture
   let checks := entryChecks (chooseRequest n) fixtureParams l3Fixture p
-  let run := runEntry fixtureParams checks typed (entryFunction typed.ownRoot chosenEntry)
+  let run := runEntry fixtureParams probeFuel checks typed (entryFunction typed.ownRoot chosenEntry)
   match boundUnit typed, inspectedNominals run with
   | .ok u, [(0, d)] =>
     if namedEntries d.scope.p != namedEntries p then none
-    else some (d.request, (entryConditions fixtureParams checks fixtureSupplied typed u chosenEntry).map Prod.snd)
+    else some (d.request, (entryConditions fixtureParams probeFuel checks fixtureSupplied typed u chosenEntry).map Prod.snd)
   | _, _ => none
 
 #guard (namedEntries (oneEntry 1)).length == 1 && (namedEntries (twoEntries 1)).length == 2
@@ -328,17 +328,17 @@ private def fieldProbe (boxed : Bool) : Option (List Ty × List (Stage × Reject
   let body := [stmt (.letE "xs" (.call call)) (cat 35 81), exitWith "0" (cat 82 99)]
   let p := constructed [.decl d, .decl (mainView body (cat 23 34))]
   let typed := p.typed fixtureParams l3Fixture
-  let visit : NominalVisits := fun pr l3 src _ =>
+  let visit : NominalVisits := fun pr l3 _ src _ =>
     let sc := NameScope.of pr l3 src bundleModule constructedFile d
     let a := Argument.nominal (.prelude "Paged") [.int 64 false]
     let arg := if boxed then Argument.nominal (.prelude "Box") [a] else a
-    #[[⟨sc, [arg], cat 40 80⟩]]
+    (#[[⟨sc, [arg], cat 40 80⟩]], true)
   let checks := entryChecks visit fixtureParams l3Fixture p
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    let run := runEntry fixtureParams checks typed (entryFunction typed.ownRoot e)
+    let run := runEntry fixtureParams probeFuel checks typed (entryFunction typed.ownRoot e)
     some ((visitKeys (inspectedNominals run)).filterMap typePart,
-      entryConditions fixtureParams checks fixtureSupplied typed u e)
+      entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e)
   | _, _ => none
 
 #guard
@@ -568,10 +568,10 @@ private def missingConsts : List Staged :=
   let typed := p.typed fixtureParams l3Fixture
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
   let visits : List NominalDemand := [⟨sc, [.constant (.lit 0)], cat 40 50⟩]
-  let checks := entryChecks (fun _ _ _ _ => #[[], visits]) fixtureParams l3Fixture p
+  let checks := entryChecks (fun _ _ _ _ _ => (#[[], visits], true)) fixtureParams l3Fixture p
   match boundUnit typed, namedEntries typed with
   | .ok u, [e] =>
-    (entryConditions fixtureParams checks fixtureSupplied typed u e).map
+    (entryConditions fixtureParams probeFuel checks fixtureSupplied typed u e).map
       (fun (_, r) => (r.rule, r.site, r.payload.reverse.take 4)) ==
       [("CONST-1", cat 16 23, [reprStr (cat 80 90), (DeclRef.decl bundleModule "main").text,
         reprStr (cat 40 50), (DeclRef.decl bundleModule "make").text])]
