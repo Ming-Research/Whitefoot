@@ -24,11 +24,11 @@ section Calls
 
 variable (p : Program) (es : List EntryDecl)
 
-theorem ownRootEq : (withEntries p es).ownRoot = p.ownRoot := by
-  simp only [Program.ownRoot, mainEq]
+theorem ownRootEq : (withEntries p es).ownRoot = p.ownRoot :=
+  (sameData p es).ownRootEq
 
 theorem implRecordsEq (m : ModId) : (withEntries p es).implRecords m = p.implRecords m := by
-  simp only [Program.implRecords, (sameData p es).recordsOfEq, Program.isBundleModule, mainEq]
+  simp only [Program.implRecords, (sameData p es).recordsOfEq, (sameData p es).bundleModuleEq]
 
 theorem definitionOfEq (r : DeclRef) :
     Modules.definitionOf (withEntries p es) r = Modules.definitionOf p r := by

@@ -227,16 +227,21 @@ def EntriesIndependent : Prop :=
     entryConditions pr fuel left supplied p u e = entryConditions pr fuel right supplied q u e ∧
     composes pr fuel sel others left supplied p u e = composes pr fuel sel others right supplied q u e
 
+/-- The home module of a resolved target, including a variant's enum. -/
+def Target.inUnit (ms : List ModId) : Target → Prop
+  | .module m | .decl (.decl m _) _ | .variant (.decl m _) _ _ => m ∈ ms
+  | _ => True
+
 -- spec PROG-1 22906eca39a893e7
-/-- PROG-1, line 1: every name a module's record writes that resolves to a
-declaration of a module it may name resolves to one of the program's
-modules: its own, a bound package's or a selected standard library
-module. -/
+/-- A declaration use resolves in the bound unit. A name alone can use
+any alias of the record. An alias header is judged as an alias: the
+complete path of a module alias can also spell a call in another role. -/
 def ClosedWorld : Prop :=
-  ∀ (pr : Params) (p : Program) (u : BoundUnit) (m : ModId) (f : FileId) (dom : Domain) (q : Path)
-    (n : ModId) (name : String) (d : DeclView),
-    boundUnit p = .ok u → m ∈ u.modules → f ∈ p.recordsOf m → q ∈ (p.view f).paths →
-    resolvePath pr p m f dom q = some (.decl (.decl n name) d) → p.mayName m n = true → n ∈ u.modules
+  ∀ (pr : Params) (p : Program) (u : BoundUnit) (m : ModId) (f : FileId),
+    boundUnit p = .ok u → m ∈ u.modules → f ∈ p.recordsOf m →
+    (∀ a ∈ (p.view f).aliases, ∀ t, aliasTarget p m f a = .target t → t.inUnit u.modules) ∧
+    (∀ dom (q : Path) (t : Target), (q.root = Root.here ∨ q ∈ (p.view f).references) →
+      resolvePath pr p m f dom q = some t → t.inUnit u.modules)
 
 /-- Two graph records alike but for the order of each row's dependencies. -/
 def SameUpToDepOrder (g g' : GraphRecord) : Prop :=
