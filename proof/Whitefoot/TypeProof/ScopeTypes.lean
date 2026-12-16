@@ -762,7 +762,11 @@ private theorem matchArms {i scope e arms}
   split
   · rename_i t
     have ht : domain cx.sc cx.inv t := good
-    refine returnsAfter fun _ => loop noLocals ?_
+    repeat' first
+      | with_reducible apply loop (P := Valid cx.sc cx.inv) noLocals
+      | with_reducible refine returnsBind (loop (P := Valid cx.sc cx.inv) noLocals ?_) (fun _ h => returnsPure h)
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | dsimp only
     intro a _ prior ok
     dsimp only
     cases a.head with
@@ -854,8 +858,8 @@ private theorem body (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3
         fun _ valid => returnsPure ⟨rfl, rfl, ok.append (listed valid)⟩
     all_goals repeat' first
       | with_reducible refine returnsYield ?_
-      | with_reducible refine returnsBind
-          (expression (cx := cx) decls rows ok (expressions _ List.mem_cons_self)) (fun m valid => ?_)
+      | with_reducible refine returnsBind (expression (cx := cx) decls rows ok
+            (expressions _ List.mem_cons_self)) (fun m valid => ?_)
       | with_reducible refine returnsAfter (fun _ => ?_)
       | with_reducible refine returnsPure ?_
       | exact And.intro rfl ⟨rfl, ok⟩
@@ -876,7 +880,10 @@ private theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call 
     | _ => []
   have eq : s.calls = s.exprs.flatMap calls := by
     unfold Modules.StmtW.calls Modules.StmtW.exprs
-    cases s.kind <;> simp [calls]
+    cases s.kind <;> simp [calls] <;> first
+      | rfl
+      | (congr 1; funext x; cases x <;> rfl)
+      | (split <;> rfl)
   rw [eq, List.mem_flatMap]
   constructor
   · rintro ⟨e, he, get⟩

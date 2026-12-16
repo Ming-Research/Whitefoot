@@ -394,6 +394,15 @@ private theorem constParamEq (s : String) :
     constParamTy (inScope es sc) s = constParamTy sc s := by
   simp only [constParamTy, scDecl, paramsEq]
 
+private theorem namedConstEq (m : ModId) (n : String) :
+    namedConstTy (inScope es sc) m n = namedConstTy sc m n := by
+  simp only [namedConstTy, constantScope, L3.inventoryScope, scPr, scL3, scProgram, inventoryEq]
+  cases (inventory sc.p m).find? (fun (_, d) => d.name == n && d.kind == .constDecl) with
+  | none => rfl
+  | some x =>
+    obtain ⟨f, d⟩ := x
+    exact congrArg some (tyOrUnitEq es (NameScope.of sc.pr sc.l3 sc.p m f d) none d.constTy)
+
 private theorem bindersEq : fnBinders (inScope es sc) = fnBinders sc := by
   simp only [fnBinders, scDecl, paramsEq]
 
@@ -446,7 +455,7 @@ private theorem elabEq (pt : Point) (site : Site) (t : TyW) :
 
 private theorem placeEq (pt : Point) (pl : PlaceW) (writing : Bool) :
     placeTy (inContext es cx) pt pl writing = placeTy cx pt pl writing := by
-  simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, tyOrUnitEq, cxInv, noteEq,
+  simp only [placeTy, cxScope, lookupEq, constParamEq, localEq, namedConstEq, cxInv, noteEq,
     scModule, ↓boolBranch]
 
 private theorem atomEq (pt : Point) (a : AtomW) :
@@ -533,10 +542,10 @@ private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List Ar
   simp only [matchTy, exprEq, cxInv, cxScope, lookupEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
-    (bare : List TyW) (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
-    destrTy (inContext es cx) i block site q bare binds rest src =
-    destrTy cx i block site q bare binds rest src := by
-  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, writtenArgsEq, noteEq]
+    (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
+    destrTy (inContext es cx) i block site q binds rest src =
+    destrTy cx i block site q binds rest src := by
+  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, noteEq]
 
 private theorem headerEq : headerTy (inScope es sc) = headerTy sc := by
   simp only [headerTy, scDecl, paramEq]
