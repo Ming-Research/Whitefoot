@@ -110,6 +110,13 @@ struct GuardMatch {
     unrepresented: Option<&'static str>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum GuardCheck {
+    Declared(usize),
+    Rejected(&'static str),
+    Undetermined(&'static str),
+}
+
 /// The initial and returning arrivals at a counted header differ even when
 /// the compiler represents them with one header and one exhaustion edge.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -118,16 +125,20 @@ struct Arrival { block: IrBlockId, backedge: bool }
 struct Counted { first_test: Outcome, backedges: HashSet<EdgeId> }
 
 pub(super) fn judge(form: &KeptForm, protocol: &Protocol) -> Result<Vec<Finding>, StateFailure> {
+    judge_with_guards(form, protocol).map(|(findings, _)| findings)
+}
+
+pub(super) fn judge_with_guards(form: &KeptForm, protocol: &Protocol) -> Result<(Vec<Finding>, HashMap<IrNodeId, GuardCheck>), StateFailure> {
     let sites = wait_sites(&form.form, &form.function).map_err(|error| StateFailure(format!("{error:?}")))?;
     let mut flow = Flow {
         form, protocol, state: prepared_state(form)?, sites, atomics: Vec::new(), findings: Vec::new(),
         created: HashMap::new(), transferred: HashSet::new(), counted: HashMap::new(),
     };
-    flow.prepare()?;
+    let guards = flow.prepare()?;
     flow.walk()?;
     flow.findings.sort();
     flow.findings.dedup();
-    Ok(flow.findings)
+    Ok((flow.findings, guards))
 }
 
 struct Flow<'a> {
@@ -143,7 +154,7 @@ struct Flow<'a> {
 }
 
 impl Flow<'_> {
-    fn prepare(&mut self) -> Result<(), StateFailure> {
+    fn prepare(&mut self) -> Result<HashMap<IrNodeId, GuardCheck>, StateFailure> {
         let mut guards = HashMap::<IrNodeId, GuardMatch>::new();
         for atomic in atomics(&mut self.state, &self.sites)? {
             let node = self.form.form.analysis.regions[atomic.region.index()].node
@@ -177,16 +188,24 @@ impl Flow<'_> {
             }
             self.atomics.push(BlockProofs { atomic, handle, conditions });
         }
+        let mut checked_guards = HashMap::new();
         for (guard, matches) in guards {
-            if let Some(reason) = matches.forbidden {
-                self.issue(guard, Disposition::Rejected, reason);
+            let selected = self.protocol.guards.get(&(self.form.function.id, guard)).copied();
+            let check = if let Some(reason) = matches.forbidden {
+                GuardCheck::Rejected(reason)
             } else if !matches.expressible {
-                self.issue(guard, Disposition::Undetermined, matches.unrepresented.expect("a guard has a representation result"));
-            } else if !self.protocol.guards.contains_key(&(self.form.function.id, guard)) {
-                self.issue(guard, Disposition::Undetermined, "guard has no selected test condition");
-            } else if !matches.matched {
-                self.issue(guard, Disposition::Rejected, "guard does not match its selected condition");
+                GuardCheck::Undetermined(matches.unrepresented.expect("a guard has a representation result"))
+            } else if let Some(condition) = selected {
+                if matches.matched { GuardCheck::Declared(condition) } else { GuardCheck::Rejected("guard does not match its selected condition") }
+            } else {
+                GuardCheck::Undetermined("guard has no selected test condition")
+            };
+            match check {
+                GuardCheck::Declared(_) => {}
+                GuardCheck::Rejected(reason) => self.issue(guard, Disposition::Rejected, reason),
+                GuardCheck::Undetermined(reason) => self.issue(guard, Disposition::Undetermined, reason),
             }
+            checked_guards.insert(guard, check);
         }
         let form = &self.form.form;
         let bindings = form.blocks.iter().flat_map(|block| &block.instructions).filter_map(|instruction| {
@@ -228,7 +247,7 @@ impl Flow<'_> {
             let first_test = derive::judge(&mut self.state, loop_.entry, &enters)?.outcome;
             self.counted.insert(loop_.header, Counted { first_test, backedges: self.state.back_edges(loop_.header).into_iter().collect() });
         }
-        Ok(())
+        Ok(checked_guards)
     }
 
     fn walk(&mut self) -> Result<(), StateFailure> {

@@ -121,9 +121,16 @@ struct Recorded {
 #[derive(Clone)]
 pub(crate) struct WaitSummary {
     pub(crate) function: FunctionId,
-    pub(crate) guards: usize,
+    pub(crate) guards: Vec<WaitGuard>,
     pub(crate) has_start: bool,
     pub(crate) callees: Vec<FunctionId>,
+}
+
+#[derive(Clone)]
+pub(crate) struct WaitGuard {
+    pub(crate) callable: String,
+    pub(crate) path: crate::NodePath,
+    pub(crate) location: Option<(String, u64)>,
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -251,7 +258,10 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     if waits {
         let mut shared_work = false;
         if census {
-            let summary = wait_summary(function, form);
+            let mut summary = wait_summary(function, form);
+            for guard in &mut summary.guards {
+                guard.location = (inputs.names.location)(&guard.path);
+            }
             shared_work = form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
                 match instruction {
                     IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. } | IrAnalysisInstruction::Await { .. }) => true,
@@ -335,11 +345,15 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
 }
 
 pub(crate) fn wait_summary(function: &CheckedFunction, form: &IrFunction) -> WaitSummary {
-    let mut summary = WaitSummary { function: function.id, guards: 0, has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new() };
+    let mut summary = WaitSummary { function: function.id, guards: Vec::new(), has_start: !function.waiting.context_starts.is_empty(), callees: Vec::new() };
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => summary.guards += 1,
+                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. }) => {
+                    summary.guards.push(WaitGuard {
+                        callable: function.name.clone(), path: form.analysis.nodes[origin.node.index()].clone(), location: None,
+                    });
+                }
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
                     let start = form.analysis.regions[origin.statement.index()].node.is_some_and(|node| {
                         function.waiting.context_starts.contains(&form.analysis.nodes[node.index()])

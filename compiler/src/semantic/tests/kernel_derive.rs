@@ -200,7 +200,12 @@ fn wait_restoration_reads_the_checked_bound_join_locations() {
         assert_eq!(start.region, join.region);
         assert_eq!(join.block, exit.block);
         if statement == Some(2) {
-            assert!(join.index < exit.index);
+            let body = &kept.form.blocks[join.block.index()];
+            let read = body.instructions.iter().zip(&body.origins).position(|(instruction, origin)| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Read { .. }))
+                    && kept.names.nodes[origin.node.index()].as_deref() == Some("pending")
+            }).expect("the first use reads pending");
+            assert_eq!(join.index, read, "join before the first read of pending");
         } else {
             let body = &kept.form.blocks[join.block.index()];
             assert_eq!(join.index, exit.index);

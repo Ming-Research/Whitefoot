@@ -98,6 +98,7 @@ fn wait_restoration_census() {
     report.flush().expect("the report header is written");
     let mut totals = BTreeMap::new();
     let mut annotated_totals = BTreeMap::new();
+    let mut guard_totals = BTreeMap::new();
     for batch in inputs.chunks(32) {
         for record in crate::in_parallel(batch, run_input) {
             let draft_stopped = record.draft.is_some();
@@ -110,12 +111,22 @@ fn wait_restoration_census() {
             for (kind, findings) in [("rejected", record.assessment.rejected), ("undetermined", record.assessment.undetermined), ("condition", record.assessment.annotations)] {
                 for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
             }
+            assert_eq!(record.assessment.guard_coverage.len(), record.assessment.guards, "{} baseline guard coverage", record.input.id);
+            for (status, location) in record.assessment.guard_coverage {
+                *guard_totals.entry(("baseline", status)).or_insert(0_usize) += 1;
+                row(&mut report, "guard-coverage", &record.input, status, &location);
+            }
             if let Some(annotated) = record.annotated {
                 let verdict = Verdict::of(draft_stopped, &annotated);
                 *annotated_totals.entry(verdict).or_insert(0_usize) += 1;
                 row(&mut report, "annotated-result", &record.input, &format!("{verdict:?}"), "signature annotation trial");
                 for (kind, findings) in [("annotated-rejected", annotated.rejected), ("annotated-undetermined", annotated.undetermined), ("signature", annotated.signatures)] {
                     for finding in findings { row(&mut report, kind, &record.input, "", &finding); }
+                }
+                assert_eq!(annotated.guard_coverage.len(), annotated.guards, "{} annotated guard coverage", record.input.id);
+                for (status, location) in annotated.guard_coverage {
+                    *guard_totals.entry(("annotated", status)).or_insert(0_usize) += 1;
+                    row(&mut report, "annotated-guard-coverage", &record.input, status, &location);
                 }
             }
         }
@@ -127,6 +138,7 @@ fn wait_restoration_census() {
     let annotated = [Verdict::Accepted, Verdict::Rejected, Verdict::Undetermined].map(|status| annotated_totals.get(&status).copied().unwrap_or(0));
     assert_eq!(annotated.iter().sum::<usize>(), inputs.iter().filter(|input| !signature_annotations(input).is_empty()).count());
     println!("WAIT CENSUS {corpus} annotated accepted={} rejected={} undetermined={}", annotated[0], annotated[1], annotated[2]);
+    for ((trial, status), count) in guard_totals { println!("WAIT CENSUS {corpus} guard coverage {trial} {status}={count}"); }
 }
 
 fn conformance_inputs(conformance: &Path, inputs: &mut Vec<Input>) {
@@ -205,11 +217,14 @@ fn run_input(input: &Input) -> Report {
             report.active = report.active.or(record.active);
             report.draft = report.draft.or(record.draft);
             report.assessment.guards += record.assessment.guards;
+            report.assessment.guard_coverage.extend(record.assessment.guard_coverage);
             report.assessment.rejected.extend(record.assessment.rejected);
             report.assessment.undetermined.extend(record.assessment.undetermined);
             report.assessment.annotations.extend(record.assessment.annotations);
             if let Some(annotated) = record.annotated {
                 let merged = report.annotated.get_or_insert_with(Assessment::default);
+                merged.guards += annotated.guards;
+                merged.guard_coverage.extend(annotated.guard_coverage);
                 merged.rejected.extend(annotated.rejected);
                 merged.undetermined.extend(annotated.undetermined);
                 merged.signatures.extend(annotated.signatures);

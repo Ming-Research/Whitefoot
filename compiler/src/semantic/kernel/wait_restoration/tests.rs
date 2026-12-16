@@ -1,4 +1,4 @@
-use crate::ir::{IrAnalysisInstruction, IrInstruction};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrNodeId};
 use crate::lowering::wait_sites;
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -26,6 +26,10 @@ fn select_guards(form: &KeptForm, protocol: &mut Protocol, condition: usize) {
             }
         }
     }
+}
+
+fn source_line(form: &KeptForm, node: IrNodeId) -> u64 {
+    form.locations[node.index()].as_ref().expect("source location for the finding").1
 }
 
 #[test]
@@ -85,15 +89,20 @@ fn obligations_reach_the_first_cases_join_on_the_paths_that_still_owe_them() {
     let empty = FIRST.replace("0_u64..1_u64", "0_u64..0_u64");
     for (source, expected) in [
         (FIRST, None),
-        (early.as_str(), Some("bound context join")),
-        (empty.as_str(), Some("activation exits while restoration is owed")),
+        (early.as_str(), Some(("bound context join", 15))),
+        (empty.as_str(), Some(("activation exits while restoration is owed", 19))),
     ] {
         let forms = forms(source, &["main"]);
         let [form] = forms.as_slice() else { panic!("one starting function") };
         let findings = judge(form, &protocol).expect("the program's obligations are judged");
         match expected {
-            Some(reason) => assert!(findings.iter().any(|finding| finding.disposition == Disposition::Rejected
-                && finding.reason == reason && finding.condition == Some(0) && finding.origin.is_some()), "{findings:?}"),
+            Some((reason, line)) => {
+                let finding = findings.iter().find(|finding| finding.disposition == Disposition::Rejected && finding.reason == reason)
+                    .unwrap_or_else(|| panic!("missing {reason} in {findings:?}"));
+                assert_eq!(source_line(form, finding.site), line);
+                assert_eq!(finding.condition, Some(0));
+                assert_eq!(source_line(form, finding.origin.expect("the original debt")), 11);
+            }
             None => assert!(findings.is_empty(), "{findings:?}"),
         }
     }
@@ -119,6 +128,42 @@ fn a_guard_must_match_a_condition_declared_for_its_state() {
         assert_eq!(findings.iter().any(|finding| {
             finding.disposition == Disposition::Rejected && finding.reason == "guard does not match its selected condition"
         }), rejects, "{findings:?}");
+    }
+}
+
+#[test]
+fn each_condition_is_checked_at_construction_and_atomic_exit() {
+    let source = r#"fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u64>(value: 2_u64);
+  atomic value = &cell when value^ != 0_u64 {
+    set value^ = 2_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let bad_creation = source.replace("value: 2_u64", "value: 1_u64");
+    let bad_exit = source.replace("set value^ = 2_u64;", "set value^ = 1_u64;");
+    let mut other = integer_condition(Written::NotEqual, 1);
+    other.name = "avoids_one".to_owned();
+    let mut protocol = Protocol { conditions: vec![integer_condition(Written::NotEqual, 0), other], ..Protocol::default() };
+    for (source, expected) in [
+        (source, None),
+        (bad_creation.as_str(), Some(("guarded wait", 3, 2))),
+        (bad_exit.as_str(), Some(("activation exits while restoration is owed", 6, 3))),
+    ] {
+        let forms = forms(source, &["main"]);
+        let [form] = forms.as_slice() else { panic!("one function forms") };
+        select_guards(form, &mut protocol, 0);
+        let findings = judge(form, &protocol).expect("both type conditions are checked");
+        if let Some((reason, line, origin)) = expected {
+            assert!(findings.iter().all(|finding| finding.condition == Some(1)), "{findings:?}");
+            let finding = findings.iter().find(|finding| finding.reason == reason && finding.disposition == Disposition::Rejected)
+                .unwrap_or_else(|| panic!("missing {reason} in {findings:?}"));
+            assert_eq!(source_line(form, finding.site), line);
+            assert_eq!(source_line(form, finding.origin.expect("the original debt")), origin);
+        } else {
+            assert!(findings.is_empty(), "{findings:?}");
+        }
     }
 }
 
@@ -221,9 +266,37 @@ fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
     let forms = forms(source, &[]);
     let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
     assert!(assessment.rejected.iter().any(|finding| {
-        finding.contains("\tmain\t") && finding.contains("bound context join")
-            && finding.contains("wait_restoration.wf:21")
+        let fields = finding.split('\t').collect::<Vec<_>>();
+        matches!(fields.as_slice(), ["wait_restoration.wf:24", "main", _, "bound context join", condition, "wait_restoration.wf:21", ..]
+            if condition.contains("left: State([Measure(Length)]), op: Greater, right: Integer(0)"))
     }), "{:?}", assessment.rejected);
+}
+
+#[test]
+fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
+    let source = include_str!("../../../../../tests/conformance/cases/share1-pos-frozen-read-in-guard.wf");
+    let scalar = source.replace("root: Frozen<u8>;", "root: u8;")
+        .replace("  let root = frozen_new::<u8>(value: 7_u8);\n", "")
+        .replace("root: move root", "root: 7_u8")
+        .replace("registry^.root.inner", "registry^.root");
+    let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
+    crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
+        .expect("the scalar rewrite also passes the draft front end");
+    for (source, rejects) in [(source, true), (scalar.as_str(), false)] {
+        let forms = forms(source, &[]);
+        let assessment = super::assess(&forms, forms.iter().map(|form| wait_summary(&form.function, &form.form)));
+        assert_eq!(assessment.annotations.len(), 1);
+        assert!(assessment.undetermined.is_empty(), "{:?}", assessment.undetermined);
+        if rejects {
+            assert!(assessment.rejected.iter().any(|finding| {
+                let fields = finding.split('\t').collect::<Vec<_>>();
+                matches!(fields.as_slice(), ["wait_restoration.wf:10", "main", _, "guarded wait", condition, "wait_restoration.wf:8", ..]
+                    if condition.contains("left: State([Field(0), Deref]), op: Equal, right: Integer(7)"))
+            }), "{:?}", assessment.rejected);
+        } else {
+            assert!(assessment.rejected.is_empty(), "{:?}", assessment.rejected);
+        }
+    }
 }
 
 #[test]
@@ -457,6 +530,9 @@ fn an_activation_joins_whole_starts_before_the_caller_can_restore() {
         if rejects {
             let finding = findings.iter().find(|finding| finding.reason == "activation exit join").expect("a whole-statement start joins at return");
             assert_eq!(form.names.nodes[finding.site.index()].as_deref(), Some("return unit;"));
+            assert_eq!(source_line(form, finding.site), 13);
+            assert_eq!(finding.condition, Some(0));
+            assert_eq!(source_line(form, finding.origin.expect("the original debt")), 10);
         } else {
             assert!(findings.is_empty(), "{findings:?}");
         }
