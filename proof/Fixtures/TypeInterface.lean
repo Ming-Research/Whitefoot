@@ -1132,6 +1132,34 @@ private def missingBindingType (consumer : Option DeclView) : Bool :=
   let p := bindingTypeFixture (tyP "u8") (some s)
   (bindingTypeReports p).contains (.resolution, "TYPE-5", cat 45 62)
 
+private def bindingFunctionReports (entry : Bool) (callee : String) (arg : TyW) : List (Stage × String × Site) :=
+  let pick := fnView "pick" { generics := [{ name := "T" }] } [] (cat 13 20)
+  if entry then
+    let i := ifaceView "I" [{ name := "run", site := cat 7 10, sig := {} }] (cat 2 12)
+    let b := { bindingView "B" "I" []
+      [{ member := "run", fn := here callee, site := cat 40 62, targs := [arg] }] (cat 31 64) with
+      argumentSites := [((1, 1), { argument := cat 51 58 })] }
+    bindingTypeReports (constructed [.decl i, .decl pick, .decl b])
+  else
+    let i := ifaceView "I" [] (cat 2 12) [{ name := "T" }]
+    let holder : DeclView := {
+      kind := .struct, name := "Holder", site := cat 21 29,
+      header := { generics := [{ name := "choose", kind := "fn", fnSig := some {} }] } }
+    let actual : TyW := .fnArg (here callee) 1 :: arg
+    let b := { bindingView "B" "I" [tyN "Holder" [actual]] [] (cat 31 64) with
+      rawArgSites := [(0, cat 42 59)]
+      argumentSites := [((0, 3), { argument := cat 51 58 })] }
+    bindingTypeReports (constructed [.decl i, .decl pick, .decl holder, .decl b])
+
+-- `run = pick::<Missing>` and `I<Holder<fn pick::<Missing>>>` report the
+-- type name at its written occurrence.
+#guard bindingFunctionReports true "pick" (tyN "Missing") == [(.resolution, "TYPE-5", cat 51 58)]
+#guard bindingFunctionReports false "pick" (tyN "Missing") == [(.resolution, "TYPE-5", cat 51 58)]
+
+#guard bindingFunctionReports true "absent" (tyP "u8") == [(.resolution, "FN-3", cat 40 62)]
+#guard bindingFunctionReports false "absent" (tyP "u8") == [(.resolution, "FN-3", cat 42 59)]
+#guard bindingFunctionReports false "pick" [.const { left := .num 1 }] == [(.semantic, "FN-3", cat 42 59)]
+
 -- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
 -- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
 private def entryUse (args : List TyW) (shape : List Staged) : Bool :=
