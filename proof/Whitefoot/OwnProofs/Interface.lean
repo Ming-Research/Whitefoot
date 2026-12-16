@@ -1621,12 +1621,13 @@ temporary or the binding of an atomic statement. -/
 def RowContext.sourceRecords (d : RowContext C P Ty) : Prop :=
   (∀ pre (e : Ev Ty) post, d.node.evs = pre ++ e :: post →
     ∀ (i : Nat) name, e.boundRefs[i]? = some name →
-      ∃ (x : RowAccess d) ts base, x.sourceAt pre e i name ts base) ∧
+      ∃ (x : RowAccess d) (ts : List Place) (base : Option Place), x.sourceAt pre e i name ts base) ∧
   (∀ (x : RowAccess d) r ts base, .refBind r ts base ∈ x.added →
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) r ts base = true ∨
     atomicBindMatches d.f.act d.node.evs r ts base = true ∨
-    ∃ pre (e : Ev Ty) post (i : Nat) name, d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
+    ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (i : Nat) (name : String),
+      d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
       r = .binding d.f.act name ∧ x.sourceAt pre e i name ts base)
 
 end
