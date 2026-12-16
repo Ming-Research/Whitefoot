@@ -54,7 +54,7 @@
 # a test binary that was built and did not run to its result as a testsuite
 # with no testcase and an error; and a step of a job's own that failed beside
 # its tests as a testsuite of the job's name with an error naming the step.
-# The proof job puts its stage seconds and budgets beside its JUnit XML.
+# The proof job puts its stage seconds, budgets and runner report beside its JUnit XML.
 # libtest times each test but cannot stop just one test.
 #
 # The engine gives the run a time for all the tests it names

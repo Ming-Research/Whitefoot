@@ -217,9 +217,9 @@ jobs:
 
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as the two files of CSV the engine reads beside the
-      # results (.github/junit.py stages). Their unit is this job's name, so no
-      # two jobs give one stage the same key. The job `Test results` puts them
-      # in the artifact `test-results`.
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
       - name: Write the stage seconds
         id: stages
         if: ${{ !cancelled() && inputs.call }}

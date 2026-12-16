@@ -68,6 +68,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     A record with no stage file gives no row, and no budget row means no
     budgets file.
 
+    A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
+    `cpu,architecture,vcpus,image,version` and one row for its runner. A
+    failure to record the machine is reported without affecting the timings.
+
   junit.py --self-test
 
     The script's own tests.
@@ -432,7 +436,7 @@ def stage_rows(records, require_records):
 
 
 def write_stages(command, job, unit, out_dir, records, require_records=False):
-    """Write the seconds and the budgets of a job's stages beside each other in `out_dir`."""
+    """Write the timing files and return their directory if there are stage rows."""
     rows = stage_rows(records, require_records)
     for name in (command, job):
         if name in ("", ".", "..") or re.search(r'[\\/:*?"<>|]', name):
@@ -457,6 +461,59 @@ def write_stages(command, job, unit, out_dir, records, require_records=False):
                 out.writerow([command, label, unit, budget])
     elif os.path.exists(budget_path):
         os.unlink(budget_path)
+    return directory if rows else None
+
+
+def runner_cpu():
+    if sys.platform == "linux":
+        with open("/proc/cpuinfo", encoding="utf-8") as handle:
+            info = handle.read()
+        models = re.findall(r"^model name[ \t]*:[ \t]*(.*)$", info, re.MULTILINE)
+        vcpus = len(re.findall(r"^processor[ \t]*:", info, re.MULTILINE))
+    elif sys.platform == "darwin":
+        cpu, count = subprocess.check_output(
+            ["sysctl", "-n", "machdep.cpu.brand_string", "hw.logicalcpu"],
+            encoding="utf-8", timeout=10).splitlines()
+        models = [cpu]
+        vcpus = int(count)
+    elif sys.platform == "win32":
+        *models, count = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference = 'Stop'; "
+             "$processors = Get-CimInstance Win32_Processor; "
+             "$processors.Name; "
+             "($processors | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum"],
+            encoding="utf-8", timeout=10).splitlines()
+        vcpus = int(count)
+    else:
+        raise ValueError(f"no CPU probe for {sys.platform}")
+
+    models = {model.strip() for model in models}
+    if len(models) != 1:
+        raise ValueError("expected one CPU model")
+    cpu = models.pop()
+    if not cpu or re.search(r"[\x00-\x1f\x7f-\x9f]", cpu):
+        raise ValueError("invalid CPU model")
+    if vcpus <= 0:
+        raise ValueError("expected a positive number of logical processors")
+    return cpu, vcpus
+
+
+def write_machine(directory):
+    fields = {}
+    for name in ("RUNNER_ARCH", "ImageOS", "ImageVersion"):
+        value = os.environ.get(name, "").strip()
+        if not value or re.search(r"[\s\x00-\x1f\x7f-\x9f]", value):
+            raise ValueError(f"{name} is missing or invalid")
+        fields[name] = value
+    cpu, vcpus = runner_cpu()
+    with tempfile.TemporaryDirectory(dir=directory) as scratch:
+        path = os.path.join(scratch, "machine.csv")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            out = csv.writer(handle, lineterminator="\n")
+            out.writerow(["cpu", "architecture", "vcpus", "image", "version"])
+            out.writerow([cpu, fields["RUNNER_ARCH"], vcpus, fields["ImageOS"], fields["ImageVersion"]])
+        os.replace(path, os.path.join(directory, "machine.csv"))
 
 
 def main(argv):
@@ -484,10 +541,16 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "stages":
         try:
-            write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record, args.require_records)
+            directory = write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record,
+                                     args.require_records)
         except (OSError, ValueError) as error:
             print(f"stage timing collection failed: {error}", file=sys.stderr)
             return 1
+        if directory and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            try:
+                write_machine(directory)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"stage timing machine unavailable for {args.job}: {error}", file=sys.stderr)
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)

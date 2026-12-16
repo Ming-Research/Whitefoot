@@ -58,7 +58,7 @@
 # commit's fork point from main, and has a concurrency group of its own.
 # Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
 # can distinguish them from its own. Each group job writes JUnit XML for its
-# tests and steps, plus timing and budget CSVs (.github/junit.py).
+# tests and steps, plus timing and budget CSVs and each job's runner report (.github/junit.py).
 # `Gate on both platforms` merges those files into `test-results` for the
 # engine. Its verdict requires this run's matrix to be green and the merged
 # artifact to contain both timing CSVs for every group job.

@@ -265,9 +265,9 @@ jobs:
 
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as the two files of CSV the engine reads beside the
-      # results (.github/junit.py stages). Their unit is this job's name, so no
-      # two jobs give one stage the same key. The job `Test results` puts them
-      # in the artifact `test-results`.
+      # results (.github/junit.py stages), with this runner's machine.csv.
+      # Their unit distinguishes this job's stages. The job `Test results`
+      # puts them in the artifact `test-results`.
       - name: Write the stage seconds
         id: stages
         if: ${{ !cancelled() && inputs.call }}
@@ -713,10 +713,9 @@ jobs:
           perl .github/run-check.pl --budget-verdict "$@"
 
       # Only in a run the engine asked for: the seconds and the budget of each
-      # stage of this job, as on the Linux job. The records are the three the
-      # verdict above reads; the Python that writes the files is the runner's
-      # own, which reads the Windows form of their paths. Both chain records
-      # are required when the job succeeded.
+      # stage of this job and its runner report, as on the Linux job. The runner's
+      # Python reads the Windows paths of the three records used in the verdict.
+      # Both chain records are required when the job succeeded.
       - name: Write the stage seconds
         id: stages
         if: ${{ !cancelled() && inputs.call }}
