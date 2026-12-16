@@ -1587,6 +1587,8 @@ expressions in that build.
 | [`f6a2a3e20`](https://github.com/Ming-Research/Whitefoot/actions/runs/49809267233/job/153461657133) | 3 failures | `SharedParents` finds 2, 4 and 8 copies of one path at three successive joins. Formation and the final pair of endpoint names already pass. |
 | [`811786943`](https://github.com/Ming-Research/Whitefoot/actions/runs/49812899718/job/153474395812) | Proof job passed | Each join now has one table entry. The three path checks each find one sequence, of two, three and four range steps respectively. |
 | [`cebe0f6b3`](https://github.com/Ming-Research/Whitefoot/actions/runs/49828186672/job/153528751151) | 4 failures | In `NestedSlices`, the deepest path fails agreement on the first back edge. All three paths fail to keep their own cover across two back edges. |
+| [`b7d6ccea2`](https://github.com/Ming-Research/Whitefoot/actions/runs/49832816392/job/153545119506) | 6 guard failures before the build timed out (exit 124) | The same four guards failed. Two more check the number of enabled choices and rejection of inner inputs from another outer path with identical slots. |
+| [`3ad867c94`](https://github.com/Ming-Research/Whitefoot/actions/runs/49832814842/job/153545112242) | Proof job passed | With the same fixture, all three paths keep their own cover across both back edges. Only the chosen position and its cover are enabled, and the substituted inputs fail agreement. |
 
 **Ordinary references** (item 510 conditions 12, 49 and 64). With no
 join, the same entering operands and the same placements, the old
