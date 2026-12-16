@@ -49,6 +49,26 @@ passed both existing qualified-member cases. The active manifest expects
 in `fn2-pos-qualified-member-specialization-2`. Both names refer to the
 in-scope interface introduction. This run exercised the active manifest.
 
+## Lean model results
+
+The [strengthened baseline on `1b158b44b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782186079/job/153367971990)
+failed the callable fixture. Both forwarding paths lost the typed call
+and the edge to the selected second member, and the qualified interface
+formal was missing from the typed call.
+
+The [proof check on `06618990`](https://github.com/Ming-Research/Whitefoot/actions/runs/49789755543/job/153394017375)
+passed the same assertions. The new direct-call reports mark the callee
+and carry the written list in order, including when it expands to zero.
+The raw-argument and binding-entry reports carry the written target and
+suffix at their own sites. The fixture also checks the selected
+`helper::<u8>` and its edge argument in both forwarding paths, the
+interface formal at a nonzero position, the two refinement failures, and
+the member-forwarding cycle.
+
+The [joint proof trial on `215c6b73`](https://github.com/Ming-Research/Whitefoot/actions/runs/49790340766/job/153395998889)
+checked this work with #1379 at `4436fc115`. The trial used one argument
+renderer and one callee-span helper for both sets of diagnostics.
+
 ## Draft front-end verdicts
 
 The draft adapter compared rule and half-open byte span for rejections.
