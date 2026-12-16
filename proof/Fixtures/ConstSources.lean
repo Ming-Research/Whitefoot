@@ -616,10 +616,9 @@ private def supplier := Kernel.L3.SupplierProbe.externalResults fixtureParams l3
 private def withoutSig : Program := program (callW (here "apply") (cat 50 65) [] [symbolic])
 
 private def withHeader : Kernel.L3Params :=
-  { l3Fixture with prelSig := fun n => if n == "apply" then
-      some { generics := [{ name := "k", kind := "const", ty := tyP "u64" }],
-             results := unitSigW.results, row := unitSigW.row }
-    else l3Fixture.prelSig n }
+  let sig : Sig := { generics := [{ name := "k", kind := "const", ty := tyP "u64" }],
+                     results := unitSigW.results, row := unitSigW.row }
+  { l3Fixture with prelSig := fun n => if n == "apply" then some sig else l3Fixture.prelSig n }
 
 #guard source withoutSig
 #guard VerdictInputs.clean callableOnly withHeader withoutSig
@@ -629,6 +628,42 @@ private def withHeader : Kernel.L3Params :=
   a.receiver.isNone && (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption == some (.param 0)
 #guard Kernel.L3.SupplierProbe.externalResults callableOnly l3Fixture withoutSig
 #guard !VerdictInputs.clean callableOnly l3Fixture withoutSig
+
+private def groupedPair (forward : Bool) : Program :=
+  let iface := ifaceView "G" [] (cat 10 13) pair.header.generics
+  let introG : Generic :=
+    { kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }
+  let bound := bindingView "B" "G" [tyP "u8", [.const { left := .num 1 }]] [] (cat 14 19)
+  let item := if forward then tyN "G" [tyN "U", [.const { left := .name "m" }]] else tyN "B"
+  program { (makePair false) with bare := [item] } [introG] [iface, bound]
+
+#guard source (groupedPair true)
+#guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair true)
+#guard positions (groupedPair true) == [(1, some Kernel.Ty.u64, some (.param 1))]
+#guard source (groupedPair false)
+#guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
+#guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
+
+private def ordered (p : Program) : Bool :=
+  p.unitModules.any fun m => (Kernel.moduleDecls p m).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+    d.writtenCalls.any fun (i, c) =>
+      (Kernel.expandArgs sc (some i) c.site c.bare).1.any
+        (Kernel.kindsAgree (Kernel.nominalParams sc c.callee (some i)))
+
+#guard ordered (program (makePair false))
+#guard !ordered (program (makePair true))
+#guard ordered (groupedPair true)
+#guard ordered (groupedPair false)
+
+private def allTypes (p : Program) : Bool :=
+  p.unitModules.any fun m => (Kernel.moduleDecls p m).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+    d.writtenCalls.any fun (i, c) =>
+      (c.targs.mapM fun w => (Kernel.elabTy sc (some i) c.site w).toOption).isSome
+
+#guard allTypes (program (convert false))
+#guard !allTypes (program (convert true))
 
 end CallHeads
 end Kernel.Modules.Fixtures.ConstSources
