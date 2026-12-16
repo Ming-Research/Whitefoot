@@ -391,6 +391,7 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Chapter6Statements
 import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
+import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
@@ -403,6 +404,8 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
