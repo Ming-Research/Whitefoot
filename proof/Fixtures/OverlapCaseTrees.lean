@@ -88,8 +88,8 @@ pairs of independent steps and of repeated reads to compare, and
 #guard exchangesHold overlapCaseCode overlapTaken 20
 #guard independentPairs overlapCaseCode overlapTaken.unordered 20 != 0
 #guard repeatPairs overlapCaseCode overlapTaken.unordered 20 != 0
-#guard readBackHolds overlapCaseCode {} 14
-#guard readBackHolds overlapCaseCode overlapTaken 14
+#guard readBackHolds overlapCaseCode {} overlapCaseWalkSteps
+#guard readBackHolds overlapCaseCode overlapTaken overlapCaseWalkSteps
 
 /-! ## The premises of the simulation statements
 
@@ -122,11 +122,10 @@ completed. -/
 #guard inOrderMatched overlapCaseCode (endsIn true)
 #guard inOrderMatched overlapCaseCode (endsIn false)
 
--- The control whose later call's argument reads what the earlier call
--- writes, with the site forced on it: the forms hold, since the two trees
--- compare one code under its two choices and both evaluate the arguments at
--- the site's row, while the result is not the source's (finding 1; #1231).
-#guard piecesHold (OverlapCaseProbe.forced operandReadSource).judges
+-- The later member now reads what its sibling writes. Every final
+-- races (checked independently in OverlapCase.lean), leaving no final
+-- that satisfies takenFaithfulB.
+#guard !piecesHold (OverlapCaseProbe.forced operandReadSource).judges
   (sitesFor (OverlapCaseProbe.forced operandReadSource)) (OverlapCaseProbe.forced operandReadSource)
   (endsIn true)
 -- The control whose calls write one binding, forced: its finals race, so
