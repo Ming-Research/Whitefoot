@@ -790,17 +790,25 @@ condition 8 for that header.
 
 #1245 checked a different failure on the model after #1210. The
 `Fixtures/TypeInterface.lean` record for `interface I<T> {}` and
-`binding B : I<Missing> {}` gives two resolution-stage TYPE-5 reports.
-Adding `struct S { value: Option<B>; }` gives a third. The run of
-`94b4d2ec7` printed each producer's result. `applicationFaults` locates
-`Missing` at fixture bytes 24–31. `bindingFaults` locates it at the
-interface application, bytes 22–32. Typing `S` locates it at the whole
-binding, bytes 10–32, which the fixture's selector reports first. In the
-last path, `bindingItems` elaborates in the binding's scope at its
-declaration site and passes that lookup rejection through `elabTy` to
-`TCtx.elab`. The regression expects one resolution-stage TYPE-5 at
-bytes 24–31 with or without the field declaration.
+`binding B : I<Missing> {}` gave two resolution-stage TYPE-5 reports.
+Adding `struct S { value: Option<B>; }` gave a third. The run of
+`94b4d2ec7` printed each producer's result. `applicationFaults` located
+`Missing` at fixture bytes 24–31. `bindingFaults` located it at the
+interface application, bytes 22–32. Typing `S` located it at the whole
+binding, bytes 10–32, which the fixture's selector reported first. In the
+last path, `bindingItems` elaborated in the binding's scope at its
+declaration site and passed that lookup rejection through `elabTy` to
+`TCtx.elab`.
 ([proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49769089588))
+
+The two guards requiring a single TYPE-5 at `Missing` failed on
+`9dc3b5ef1` and passed on `ace43ff54`. The latter makes a failed binding
+expansion supply no list or rejection to the use, and makes `bindingFaults`
+leave argument lookup reports to the written-occurrence checks. Both
+runs exercised the controls for expanding a valid binding to `Option<u8>`
+and for reporting a missing type written directly in a field.
+([before](https://github.com/Ming-Research/Whitefoot/actions/runs/49770789417),
+[after](https://github.com/Ming-Research/Whitefoot/actions/runs/49771222732))
 
 ### Segment readback (#1068)
 
