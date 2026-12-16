@@ -318,11 +318,10 @@ def checkJoinBetweenCalls (label : String) (o : Outcome SourcePt) : List String 
   | some base =>
     let splitSites : List Site := [{ fn := "main", first := [2], count := 2 },
       { fn := "main", first := [4], count := 2 }]
-    let split : SiteCode := ⟨base, splitSites⟩
-    let derived := siteCodeOf base
-    checkJoinBetweenCalls "split sites, choice declined" (Kernel.run split {} 100) ++
-      checkJoinBetweenCalls "split sites, choice taken" (Kernel.run split overlapTaken 100) ++
-      problem (derived.sites == splitSites) s!"expected two sites, got {reprStr derived.sites}"
+    let code := siteCodeOf base
+    checkJoinBetweenCalls "site choice declined" (Kernel.run code {} 100) ++
+      checkJoinBetweenCalls "site choice taken" (Kernel.run code overlapTaken 100) ++
+      problem (code.sites == splitSites) s!"expected two sites, got {reprStr code.sites}"
 
 /-! ## Joins of starting calls written as whole statements [WAIT-3]
 
