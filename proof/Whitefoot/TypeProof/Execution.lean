@@ -25,7 +25,11 @@ theorem inputsReady_iff (ρ : List CArg) (a : CArg) :
     a.inputsReady ρ = true ↔ ConstInputs ρ a := by
   induction a with
   | lit _ | named _ =>
-    exact ⟨fun _ _ h => by cases h, fun _ => rfl⟩
+    constructor
+    · intro _ _ h
+      cases h
+    · intro _
+      rfl
   | param k =>
     constructor
     · intro ready j h
