@@ -952,16 +952,20 @@ def resolved (sc : NameScope) (q : Modules.Path) : Option Modules.Target :=
   | some n => Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n
   | none => Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q
 
-theorem single_nominal {sc : NameScope} {u : NameUse} {n : String} {x : Found}
-    (dom : u.domain = .nominal) (hs : u.path.single? = some n)
+theorem single_nonlabel {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : (u.domain == .label) = false) (hs : u.path.single? = some n)
     (get : lookup sc u = .ok x) : sc.candidates u = [x] := by
   unfold lookup at get
-  simp only [hs, dom, show (NameDomain.nominal == .label) = false by rfl,
-    Bool.false_eq_true, ↓reduceIte] at get
+  simp only [hs, dom, Bool.false_eq_true, ↓reduceIte] at get
   split at get
   · cases get
     assumption
   · split at get <;> cases get
+
+theorem single_nominal {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : u.domain = .nominal) (hs : u.path.single? = some n)
+    (get : lookup sc u = .ok x) : sc.candidates u = [x] :=
+  single_nonlabel (by rw [dom] <;> rfl) hs get
 
 theorem target_source {sc : NameScope} {u : NameUse}
     (dom : u.domain = .nominal) {dst : Modules.Target} {c : DeclClass}

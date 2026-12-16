@@ -261,24 +261,21 @@ private theorem list_values (h : Evaluates inv ((CValue.list vs).renameIdents re
   obtain ⟨_,he⟩ := map_ok ok
   exact list_children he
 
-/-- A construction gives a nominal identity. A construction without a
-member additionally reads a declaration with the fields-owned row. -/
-def Constructed (inv : Inventory) (t : Ty) (member : Option String) : Prop :=
-  ∃ id ts cs, t = .named id ts cs ∧ (member = none →
-    ∃ decl us ds, inv.find? id = some decl ∧ (rowOf inv (.named id us ds)).parts = .fieldsOwned)
+/-- Successful evaluation forces the constructor's written head to
+elaborate to a named type, even inside a renamed list or field. -/
+def Nominal (t : Ty) : Prop := ∃ id ts cs, t = .named id ts cs
 
 private theorem same_head {t : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (eq : ¬ (t != Ty.named id ts cs) = true) : ∃ us ds, t = .named id us ds := by
+    (eq : ¬ (t != Ty.named id ts cs) = true) : Nominal t := by
   have beq : Ty.beq t (.named id ts cs) = true := by
     change ¬ (!Ty.beq t (.named id ts cs)) = true at eq
     simpa using eq
   cases t <;> simp only [Ty.beq, Bool.false_eq_true, Bool.and_eq_true] at beq
-  rw [eq_of_beq beq.1.1]
-  exact ⟨_,_,rfl⟩
+  exact ⟨_,_,_,rfl⟩
 
 private theorem construct_values {ty : Ty} {member : Option String} {fields : List String}
     (h : Evaluates inv ((CValue.construct ty member fields vs).renameIdents rename)) :
-    Constructed inv ty member ∧ Children inv vs rename := by
+    Nominal ty ∧ Children inv vs rename := by
   obtain ⟨e,t,x,ok⟩ := h
   simp only [CValue.renameIdents, evalCV] at ok
   split at ok <;> try contradiction
@@ -286,15 +283,11 @@ private theorem construct_values {ty : Ty} {member : Option String} {fields : Li
   split at ok <;> try contradiction
   · split at ok <;> try contradiction
     obtain ⟨_,he⟩ := map_ok ok
-    refine ⟨?_,field_children he⟩
-    obtain ⟨us,ds,eq⟩ := same_head same
-    exact ⟨_,us,ds,eq,fun _ => ⟨_,_,_,by assumption,by assumption⟩⟩
+    exact ⟨same_head same, field_children he⟩
   · split at ok <;> try contradiction
     split at ok <;> try contradiction
     obtain ⟨_,he⟩ := map_ok ok
-    refine ⟨?_,field_children he⟩
-    obtain ⟨us,ds,eq⟩ := same_head same
-    exact ⟨_,us,ds,eq,by intro h; contradiction⟩
+    exact ⟨same_head same, field_children he⟩
 
 /-! ## Reading one prefix and its list of children
 
@@ -312,7 +305,7 @@ private def Reads (sc : NameScope) (inv : Inventory) (c : CallW) (fuel : Nat) : 
   ∀ (n : Nat) (ts : List CVTok), values (n+1) ts = true → ts.length ≤ fuel →
     ∃ v rest, cvalueOf sc ts fuel = some (v,rest) ∧ values n rest = true ∧ rest.length < ts.length ∧
       ∀ rename, Evaluates inv (v.renameIdents rename) → Occurs c ts →
-        Occurs c rest ∨ Constructed inv (Head sc c) c.member
+        Occurs c rest ∨ Nominal (Head sc c)
 
 private theorem read_children {α : Type} {c : CallW} {fuel : Nat} (read : Reads sc inv c fuel)
     (args : List α) (n : Nat) (ts : List CVTok) (acc : List CValue)
@@ -321,7 +314,7 @@ private theorem read_children {α : Type} {c : CallW} {fuel : Nat} (read : Reads
         a.bind fun (xs, r) => (cvalueOf sc r fuel).map fun (v, r') => (xs ++ [v], r')) (some (acc,ts))
         = some (acc ++ vs,rest) ∧ values n rest = true ∧ rest.length ≤ ts.length ∧
       ∀ rename, Children inv vs rename → Occurs c ts →
-        Occurs c rest ∨ Constructed inv (Head sc c) c.member := by
+        Occurs c rest ∨ Nominal (Head sc c) := by
   induction args generalizing ts acc with
   | nil =>
     exact ⟨[],ts,by simp,shape,Nat.le_refl _,fun _ _ o => .inl o⟩
@@ -386,9 +379,8 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
 theorem initializer_value {c : CallW} (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m)
     (hd : shape d = true) (occ : ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue) :
-    Constructed (Inventory.ofProgram pr l3 p)
-      (elabTy! (NameScope.of pr l3 p m f d) none (.name c.callee c.bare.length :: c.bare.flatten))
-      c.member := by
+    Nominal (elabTy! (NameScope.of pr l3 p m f d) none
+      (.name c.callee c.bare.length :: c.bare.flatten)) := by
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
   have init := hd.2.2.2.2.1
   split at init

@@ -333,7 +333,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1268 | `EntryViews.lean`, `EntryCongruence.lean` | Part 3: `typedViewsEntryFree` proves `TypedViewsEntryFree`, typing's view, inventory and bound unit under a changed entry list | None |
 | 11 #1269 | `ModuleVerdicts.lean` | Part 4a, `L3.SourceFormat`, `L3.RawModulesPass`, prelude and qualified lookup corrections, `L3.selectedEntryHeader` and `moduleVerdictSources_of_parts` | `InventorySources` (10) and the statements of 4b–4d |
 | 11 report transfer | `ModuleReports.lean` | Part 4b, `ModuleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
-| 11 argument resolution | `ModuleResolution.lean` | Part 4c, `ModuleResolutionSources`, the two resolution facts given the original reports | Inventory and lookup statements of 10 |
+| 11 argument resolution | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
 | 11 #1270 | `ScopeTypes.lean` | Part 5: `ScopeTypeSources` | 2, 5, 6, 9, 10, `ModuleVerdictSources`, `ModuleReportSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, the encoder and `ViewOf` | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources`; part 1's `TypingFillsView` and `L3.valueType_iff` as merged lemmas |
@@ -1382,7 +1382,15 @@ Neither witness establishes that a source file can produce the view.
 With the interface and spelling conditions in place,
 [proof at b4244130e](https://github.com/Ming-Research/Whitefoot/actions/runs/49711666865/job/153133453518)
 passed both controls and excluded both records from the source premise.
-The raw module checks still accepted them.
+The raw module checks still accepted them at that revision.
+After #1262, `bundleSeeds` also selects the child through the binding.
+In [the build at e37584262](https://github.com/Ming-Research/Whitefoot/actions/runs/49718389966/job/153155683481)
+the guard at line 594 confirmed that formation reports the missing
+`module.wfm`, and the former success guard failed at line 597.
+The fixture checks the selection, the input error, the missing scope
+and the restored file separately. The interface condition lets the
+binding proof recover the exact declaration from its module's records
+without relying on how the bundle selected that module.
 
 **A prelude variant with no owner.** A third
 [probe at e866df151](https://github.com/Ming-Research/Whitefoot/blob/e866df1510b1acc3e36eae32411c1c8bde79803b/proof/Fixtures/VerdictInputs.lean#L629-L694)
@@ -1408,6 +1416,27 @@ use hand-built records and the failing case varies a toolchain table.
   `resolveCallee` returns `none` without emitting a report when the
   owner search fails. In this branch `initializerArgumentFaults` in
   `Chapter6.lean` returns just the emitted reports.
+
+At e37584262 the guards at lines 668 and 695 exposed both paths to a
+spurious variant, through the classes of an existing prelude target
+and through independent candidates. Lines 715 and 716 showed the
+effect on acceptance and the report list. Both paths now check the
+same `Prelude.variantOwner` as `resolveCallee`. The extra class leaves
+the ordinary TYPE-6 report intact. The fixed `True` variant still
+resolves to its owner `Bool`. The host identity and CONST-2 behavior
+stay separate from this lookup correction.
+
+**Proof of part 4c.** `InitializerValues.lean` uses inventory uniqueness
+to identify the evaluated local item. The prefix reader tracks the
+unread values and recovers a named head for every constructor through
+identifier renaming, list elements and fields. `ModuleResolution.lean`
+compares that head's target with the callee lookup at each recorded
+site. MOD-5 and MOD-10 rule out silent qualified misses. The original
+argument reports rule out the other misses. The same path facts cover
+type arguments, function actuals and binding entries, and a binding
+also recovers the scope of its interface. The resulting implication
+takes only `InventoryConditionsGiveOnce` from piece 10. The unconditional
+row remains open until that premise is proved.
 
 ### From a derived source to module records (#1330)
 

@@ -98,7 +98,7 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
 
 ### decision lean-prelude-classes-follow-the-declarations
-L3 checks advertised prelude types against the fixed declarations and the reference kind Run, and takes extra classes only for constructors and built-in bounds.
+L3 checks advertised prelude types against the fixed declarations and the reference kind Run, and takes extra classes only for constructors and built-in bounds. An extra prelude variant participates in lookup only when a fixed prelude enum declares it.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision lean-entry-walks-report-unfinished

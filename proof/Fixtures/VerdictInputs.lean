@@ -555,8 +555,8 @@ def sourceRecords (p : Program) : Bool :=
   unfilled p && p.records.all fun (f, r) =>
     r.decls.all fun d => paths f r d && shape d
 
--- A module alias selects the parent. The binding names its child, whose
--- interface view is present even when the host lists no file for it.
+-- The alias names the parent. The binding also selects its child, whose
+-- interface view can be present even when the host lists no file for it.
 def childName : Path := ⟨.ident "lib", ["vector", "Shape"]⟩
 
 def childBinding (onDisk : Bool) : Program :=
@@ -584,7 +584,7 @@ def childTarget (p : Program) : Bool :=
   judgedClean (childBinding true) && childTarget (childBinding true)
 #guard
   let p := childBinding false
-  !p.unitModules.contains vectorMod && (p.recordsOf vectorMod).isEmpty &&
+  (bundleSeeds p [mvFile]).contains vectorMod.path && (p.recordsOf vectorMod).isEmpty &&
     (moduleStaged fixtureParams l3Fixture p bundleModule).isEmpty &&
     match groupTarget (NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord childName))
         none (vsite 20 45) childName with
@@ -594,7 +594,7 @@ def childTarget (p : Program) : Bool :=
 #guard match boundUnit (childBinding false) with
   | .input why => why == s!"module {vectorMod.text} has no module.wfm"
   | _ => false
-#guard sourceRecords (childBinding false) && judgedClean (childBinding false) &&
+#guard sourceRecords (childBinding false) && !judgedClean (childBinding false) &&
   !interfaceRecorded (childBinding false) vectorMod
 
 -- A hand-built const name can coincide with the key of an imported
@@ -710,7 +710,8 @@ def instantProgram : Program :=
   | _ => false
 #guard instantProgram.unitModules.contains rootMod &&
   instantProgram.unitModules.all fun m =>
-    (moduleStaged fixtureParams extraVariant instantProgram m).isEmpty &&
+    (moduleStaged fixtureParams extraVariant instantProgram m ==
+      moduleStaged fixtureParams l3Fixture instantProgram m) &&
     (type6Inventory fixtureParams extraVariant instantProgram m).isEmpty
 #guard !clean fixtureParams extraVariant instantProgram
 #guard reports fixtureParams extraVariant instantProgram == reports fixtureParams l3Fixture instantProgram
