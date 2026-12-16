@@ -23,6 +23,9 @@ jobs:
           key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build callable judgments
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-build lake build +Whitefoot.Chapter6
       - name: Build callable fixtures and affected proofs
         working-directory: proof
         run: >-

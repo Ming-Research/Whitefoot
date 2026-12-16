@@ -711,17 +711,59 @@ def FnArgTarget.ordinaryRef : FnArgTarget → Option DeclRef
   | .prelude n => some (.prel n)
   | _ => none
 
-theorem fnArgTarget_member_group {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
-    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
-    fnArgGroup sc q pt site = some (.binding r b) := by
-  simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-  repeat' first | contradiction | (split at h <;> dsimp only at h)
-  all_goals cases h <;> first | assumption | rfl
+theorem fnArgTarget_origin {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {target : FnArgTarget} (h : fnArgTarget sc q pt site = .ok target) :
+    match target with
+    | .member r b _ => fnArgGroup sc q pt site = some (.binding r b)
+    | .formal _ => True
+    | _ => fnTarget sc q pt site = target.ordinaryRef := by
+  unfold fnArgTarget at h
+  dsimp only at h
+  simp only [List.isEmpty_nil, ↓reduceIte] at h
+  split at h
+  · rename_i r b hg
+    cases hi : bindingInterface sc r b with
+    | none => simp [hi] at h
+    | some i =>
+      by_cases table : (b.entries.map (·.member) == i.members.map (·.name)) = true
+      · cases hm : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+        | none => simp [hi, table, hm] at h
+        | some j =>
+          simp only [hi, table, ↓reduceIte, hm, Except.ok.injEq] at h
+          subst target
+          exact hg
+      · simp [hi, table] at h
+  · rename_i r i _
+    generalize (match introductions sc r with | [g] => some g | _ => none) = intro at h
+    cases intro with
+    | none => simp at h
+    | some intro =>
+      obtain ⟨gi, _⟩ := intro
+      cases hm : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+      | none => simp [hm] at h
+      | some j =>
+        simp only [hm] at h
+        split at h
+        · cases h; trivial
+        · cases h
+  · unfold ordinaryFnArgTarget at h
+    split at h
+    · rename_i hl
+      cases h
+      simp [fnTarget, hl, FnArgTarget.ordinaryRef]
+    · rename_i hl
+      cases h
+      simp [fnTarget, hl, FnArgTarget.ordinaryRef]
+    · split at h
+      · cases h; trivial
+      · cases h
+    · cases h
+    · cases h
 
 theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
     ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
-  have hg := fnArgTarget_member_group h
+  have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin h
   by_cases short : q.comps.length < 2
   · simp [fnArgGroup, short] at hg
   · exact ⟨short, by simpa [fnArgGroup, short] using hg⟩
@@ -729,9 +771,8 @@ theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Poin
 theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)
     (hr : target.ordinaryRef = some r) : fnTarget sc q pt site = some r := by
-  simp only [fnArgTarget, List.isEmpty_nil, ↓reduceIte, ordinaryFnArgTarget] at h
-  repeat' first | contradiction | (split at h <;> dsimp only at h)
-  all_goals cases h <;> simp_all [FnArgTarget.ordinaryRef, fnTarget]
+  have ht := fnArgTarget_origin h
+  cases target <;> first | exact ht.trans hr | cases hr
 
 /-- An interface application's forwarded list [FN-3]: the binders of the
 introduction it names, in order, then that introduction's function
