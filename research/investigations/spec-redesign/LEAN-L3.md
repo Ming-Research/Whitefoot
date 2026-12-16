@@ -2698,6 +2698,33 @@ the expanded kinds. It is a spelling check on the use
 [TYPE-5]. The two expanded lists still describe the same instance
 [FN-3].
 
+#### Joint check with #1386
+
+At `04d3fc73dc5cc6ac141ddac67b04bf02d419665a`,
+[proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49787782565/job/153387244325)
+and [static](https://github.com/Ming-Research/Whitefoot/actions/runs/49787782565/job/153387244709)
+both passed in run 49787782565. The draft differs from `809a1288d`
+only by omitting the proposed TYPE-5 payload requirement. The proof
+build checked the matching coverage marks and compiled the guards in
+`ConstSources`, `VerdictInputs` and `TypeInterface`.
+
+* All six source counterexamples above were rejected. The two valid
+  groups in the `Pair<B>()` comparison gave opposite verdicts at the
+  construction. The three empty-list cases matched the table in both
+  expressions and initializers.
+* Missing and ambiguous members gave only conditions 1 and 2 respectively
+  at their callee spans, with or without `::<u8>`. A missing type inside
+  that list still took precedence. The selected member and the function
+  parameter each gave condition 3 for a further written list.
+* Both spellings of the public `Pair` selected the same header and
+  agreed on the module verdict after changing the private field type.
+  Both spellings of `Signal::Ready` produced the same enum value. Failed
+  constructions retained the dependency on `seed` through renaming.
+
+The theorem table and standard axiom check passed. The build checked
+the conditional composition below and its use by `entryConstChecks_of`.
+The three inputs and `ConstApplicationSources` remain open.
+
 #### The four parts and their shared statements
 
 The split selected for #1379 leaves the executable corrections, regression

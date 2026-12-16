@@ -773,8 +773,8 @@ theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)
   exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse c.callee none default) = true
     from role) .typeName List.mem_cons_self
 
-/-- The same token at two sites can give two different reports.
-Only the successful lookup result is independent of the span. -/
+/-- The lookup result is independent of the span. A failed lookup
+gets its diagnostic site when `missRejection` builds the report. -/
 private theorem typeCallee_site (sc : NameScope) (c : CallW) :
     typeCallee sc none c.callee c.member c.site =
       typeCallee sc none c.callee c.member sc.d.site := by
