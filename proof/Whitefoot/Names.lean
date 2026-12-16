@@ -325,10 +325,6 @@ def Region.coversHeader : Region → Bool
   | .module | .record | .generic => true
   | _ => false
 
-/-- A point where a name is written: the declaration's header (`none`) or
-statement `j` of its body. -/
-abbrev Point := Option Nat
-
 def Region.covers (stmts : List StmtW) (r : Region) : Point → Bool
   | none => r.coversHeader
   | some j => r.coversStmt stmts j

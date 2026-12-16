@@ -15,49 +15,6 @@ L2's construct rows (#490) take as a parameter, and the callee half of its
 
 namespace Kernel.Modules
 
-/-- The module a lowercase alias of record `f` binds, when it binds one its
-module may name: such an alias is a module prefix of the record. -/
-def aliasModule (p : Program) (m : ModId) (f : FileId) (n : String) : Option ModId :=
-  match (p.view f).aliases.find? (fun a => a.name == n && !a.upper) with
-  | none => none
-  | some a =>
-    match aliasTarget p m f a with
-    | .target (.module x) => some x
-    | _ => none
-
-/-- What a module prefix names. -/
-inductive PrefixResult where
-  | module (n : ModId)
-  /-- Rooted at an IDENT that is neither a bound name nor a module alias. -/
-  | unbound (root : String)
-  | unregistered (n : ModId)
-
-/-- The registered module a package and the components below its root name. -/
-def registeredOr (p : Program) (x : ModId) : PrefixResult :=
-  if p.isRegistered x then .module x else .unregistered x
-
--- spec MOD-5 c550ae363ec80a87
-/-- The module a qualified path's prefix names in record `f` of module `m`:
-`pkg` with the components the registered module of `m`'s package, `std` the
-standard library's, a name `m`'s package's graph binds the bound package's,
-and a module alias of the record the module it binds extended by the
-components. -/
-def prefixModule (p : Program) (m : ModId) (f : FileId) (root : Root) (comps : List String) :
-    PrefixResult :=
-  match root with
-  | .ident n =>
-    (match aliasModule p m f n with
-     | some a => registeredOr p ⟨a.pkg, a.path ++ comps⟩
-     | none =>
-       match p.boundPackage m.pkg n with
-       | some d => registeredOr p ⟨d, comps⟩
-       | none => .unbound n)
-  | .here => .unbound ""
-  | r =>
-    match p.rootPackage m.pkg r with
-    | some d => registeredOr p ⟨d, comps⟩
-    | none => .unbound ""
-
 /-- What a name written alone names in record `f`: an alias of the record,
 whose every use resolves to its target's own identity [MOD-4], a declaration
 the record sees, or a prelude declaration. -/
@@ -190,9 +147,9 @@ def mod5 (p : Program) (m : ModId) : List Rejection :=
 def mod10StdPrefix (p : Program) (m : ModId) : List Rejection :=
   if m.pkg != p.stdRoot then []
   else (p.recordsOf m).flatMap fun f =>
-    ((p.view f).paths.filter (·.root == .std)).map fun q =>
-      rej "MOD-10" ((((p.view f).uses.find? (fun u => u.kind.path? == some q)).map (·.site)).getD default)
-        [q.text, "a std prefix in a standard library record"]
+    let occurrences := (p.view f).pathSites.filter (·.1.root == .std)
+    (dedup occurrences).map fun (q, s) =>
+      rej "MOD-10" s [q.text, "a std prefix in a standard library record"]
 
 /-! ## Qualified paths in value positions -/
 
