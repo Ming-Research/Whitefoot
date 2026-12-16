@@ -114,6 +114,31 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 #guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
 #guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
 
+private def invertTest : Test → Test
+  | .read p k => .read p fun v => invertTest (k v)
+  | .result b => .result (!b)
+  | .outside why => .outside why
+
+private def invertGuard (h : Atomic) : Atomic :=
+  { h with test := fun vs => invertTest (h.test vs) }
+
+/-- The first schedule at zero and a copy differing only in the child's guard. -/
+private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
+  let (before, m) ← childStepAfter waitsAtZeroSchedule
+  guard (waitsAtZero? firstCaseEnv before m)
+  let st ← m.strand? [0]
+  let .atomic o h seen next := st.mode | none
+  return (m, m.setStrand { st with mode := .atomic o (invertGuard h) seen next })
+
+-- With the same store and observations, inverting the guard lets the child step.
+#guard guardPair.any fun (m, n) =>
+  guardValue m [0] == some false && guardValue n [0] == some true &&
+    (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
+    (stepBy firstCaseCode firstCaseEnv n [0]).isSome
+
+-- A comparison for merging states must at least recognize this waiting machine.
+#guard guardPair.any fun (m, _) => m.sameB m
+
 /-- Whether some machine of an execution has the state of the object the
 started context's atomic statement names holding 1, a later one 2, and a
 still later machine ends the execution: the values `FirstCaseProgress` reads
