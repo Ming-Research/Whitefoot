@@ -17,11 +17,19 @@ An execution on several drivers is one the language permits on one; contexts tha
 - rejected: an agent proposed refusing a program whose guard may never become true; the owner rejected it, because whether a guard holds depends on what other contexts do at run time, and no surveyed language proves deadlock freedom for guarded waits.
 
 ### decision a-spawn-joins-at-a-fixed-point
-A spawn stands as an expression statement or a `let` right-hand side, takes only value parameters, and joins when its activation leaves or, for a `let`, at the first later statement naming it.
+A `spawn` takes only value parameters and joins at activation exit or, for a `let`, before the first later executable statement naming the binding or able to leave its block, else at block end.
 - rejected: an agent proposed unstructured tasks with join handles, or a gather primitive; the owner rejected it, because a handle needs a new type and a rule for consuming it, while joining when the activation leaves needs neither.
 - rejected: an agent proposed joining a bound spawn at its use inside a statement; the owner rejected it, because later code would then have a joined and an unjoined path to merge.
 - rejected: an agent proposed reference parameters for a call run as a context; the owner rejected it, because a reference cannot outlive its statement [REF-3], and such a call does.
 - rejected: an agent proposed a spawn of a callee that does not wait, run in order; the owner rejected it, because such a callee cannot interleave with anything, so the word would have two meanings.
+
+### decision spawned-relations-hold-from-the-join
+A bound spawn delivers its result and guarantees over launch values on normal completion of its join, an earlier proof read fails at that read, and an unbound spawn delivers no guarantees.
+- rejected: an agent proposed giving the starter only the result's type even after the join; the owner rejected it, because using the result as an index or divisor could then require testing a guarantee that the callee already proved.
+
+### decision local-proofs-follow-executable-joins
+Local proofs place no wait and run in source order after the joins at the next executable statement or block end, before checking the statement or releasing the block's values.
+- rejected: an agent proposed an explicit join; the owner rejected it, because proofs can use the joins already required by executable code without a new statement or a change to the schedule.
 
 ### decision permission-is-apart-from-scheduling
 Whether overlap is permitted is judged apart from whether the compiler or runtime actually overlaps it, and acceptance never depends on that choice.
