@@ -1537,6 +1537,16 @@ The unconditional proofs remain at `38187372c`. The scalar counterexample
 still proves the whole premise, and the arithmetic requests now share
 one reduction of the written edges.
 
+[Run 49806334960](https://github.com/Ming-Research/Whitefoot/actions/runs/49806334960/job/153451317818)
+at `f0bf221a4` passed, including the heap fixture (4.8 s). The scalar,
+arithmetic, metadata and shared-file fixtures took 11, 17, 10 and 44 s
+respectively. The AMD EPYC 7763 runner had no source record for the
+restored build. The wide build took 867.38 s against 235 s, including
+118 s for `SyntaxProof.Select` and 106 s for `FirstCaseWalk`. The
+executable judgments took 64.45 s against 45 s. The runs used different
+processors and cache inputs. They show the change in the cost of the
+individual fixtures but do not isolate a change in overall build time.
+
 ### Typing under a change of entries (#1268)
 
 A source bundle starts at `main` (PROG-3). It has no graph whose entries

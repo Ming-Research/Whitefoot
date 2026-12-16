@@ -3,6 +3,7 @@ import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.Typing
+import Whitefoot.TypeProof.ViewResolution
 
 /-! # The calls and value types of a reachable instance
 
@@ -936,14 +937,151 @@ inductive Template (sc : NameScope) (nt : Nat) : Argument → Modules.Callee →
   | direct {q r} (xs) (found : Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r) :
       Template sc nt (.function r xs) (.func q (argumentRefs nt xs) (functionRefs nt xs))
 
+private def Tracks (sc : NameScope) (nt : Nat) (s : Site) (target : Argument → Prop)
+    (view : Option Modules.Callee) : Prop :=
+  (∀ a, target a → ∃ ce, view = some ce ∧ Template sc nt a ce) ∧
+  ∀ ce, view = some ce → ∀ caller dst site,
+    Modules.stepOf sc.pr sc.p sc.m sc.f caller ⟨ce, s⟩ = some (.inst dst site) →
+    ∃ a, target a ∧ Template sc nt a ce
+
 /-- Each actual call has a template. Conversely, a template contributing
 an instance must come from a target at this very occurrence. -/
 def Templates (sc : NameScope) (k : Nat) (c : Modules.CallW) : Prop :=
   let nt := (typeBinders sc.d.header.generics).length
-  (∀ a, TargetOf sc k c a → ∃ ce, calleeView sc nt k c = some ce ∧ Template sc nt a ce) ∧
-  ∀ ce, calleeView sc nt k c = some ce → ∀ caller dst site,
-    Modules.stepOf sc.pr sc.p sc.m sc.f caller ⟨ce, c.site⟩ = some (.inst dst site) →
-    ∃ a, TargetOf sc k c a ∧ Template sc nt a ce
+  Tracks sc nt c.site (TargetOf sc k c) (calleeView sc nt k c)
+
+section Resolution
+variable {nt k : Nat} {c : Modules.CallW}
+
+/-- Resolve every expanded list to the recorded projections. The reverse
+direction only needs existence when the reader produced a template. -/
+def ReadsCall (sc : NameScope) (nt k : Nat) (c : Modules.CallW) : Prop :=
+  (∀ xs, Expands sc (some k) c.site c.targs xs →
+    functionView sc nt k c = some (.func c.callee (argumentRefs nt xs) (functionRefs nt xs))) ∧
+  ∀ ce, functionView sc nt k c = some ce → ∃ xs, Expands sc (some k) c.site c.targs xs
+
+private theorem direct_template (read : ReadsCall sc nt k c)
+    (path : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee = some r) :
+    Tracks sc nt c.site
+      (fun a => ∃ xs, Expands sc (some k) c.site c.targs xs ∧ a = .function r xs)
+      (functionView sc nt k c) := by
+  constructor
+  · rintro _ ⟨xs, exp, rfl⟩
+    exact ⟨_, read.1 xs exp, .direct xs path⟩
+  · intro ce view _ _ _ _
+    obtain ⟨xs, exp⟩ := read.2 ce view
+    cases Option.some.inj (view.symm.trans (read.1 xs exp))
+    exact ⟨_, ⟨xs, exp, rfl⟩, .direct xs path⟩
+
+private theorem no_template : Tracks sc nt s (fun _ => False) none :=
+  ⟨fun _ h => h.elim, fun _ h => by cases h⟩
+
+private theorem operation_template (op : Modules.OpKind) (ty : TyRef) :
+    Tracks sc nt s (fun _ => False) (some (.op op ty)) := by
+  refine ⟨fun _ h => h.elim, ?_⟩
+  rintro _ eq _ _ _ step
+  cases eq
+  cases step
+
+private theorem unresolved_template
+    (miss : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee = none) :
+    Tracks sc nt c.site (fun _ => False) (functionView sc nt k c) := by
+  refine ⟨fun _ h => h.elim, ?_⟩
+  intro ce view _ _ _ step
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp view
+  cases eq
+  simp only [Modules.stepOf, miss, Option.map_none] at step
+
+/-- These conditions distinguish a successful first lookup from an
+arbitrary matching occurrence in the declarative target relation. -/
+def SlotAt (sc : NameScope) (name : String) : Prop :=
+  ∀ j : Nat, (fnBinders sc)[j]? = some name ↔
+    (fnBinders sc).findIdx? (· == name) = some j
+
+def MemberAt (iface : Modules.DeclView) (name : String) : Prop :=
+  ∀ (j : Nat) mem, (iface.members[j]? = some mem ∧ mem.name = name) ↔
+    (Modules.indexed iface.members).find? (·.2.name == name) = some (j, mem)
+
+private theorem formal_template {name : String} (slot : SlotAt sc name) :
+    Tracks sc nt s (fun a => ∃ j : Nat, (fnBinders sc)[j]? = some name ∧ a = .fnParam j)
+      (((fnBinders sc).findIdx? (· == name)).map Modules.Callee.formal) := by
+  constructor
+  · rintro _ ⟨j, get, rfl⟩
+    exact ⟨_, Option.map_eq_some_iff.mpr ⟨j, (slot j).mp get, rfl⟩, .formal j⟩
+  · intro ce view _ _ _ _
+    obtain ⟨j, get, rfl⟩ := Option.map_eq_some_iff.mp view
+    exact ⟨_, ⟨j, (slot j).mpr get, rfl⟩, .formal j⟩
+
+private theorem member_template {iface : Modules.DeclView} {name : String}
+    (member : MemberAt iface name)
+    (slots : ∀ gi g, memberApp sc r c = .ok (gi, g) → ∀ (j : Nat) mem,
+      iface.members[j]? = some mem → mem.name = name → SlotAt sc s!"#{gi}.{j} {mem.name}") :
+    Tracks sc nt c.site (fun a => ∃ gi g, memberApp sc r c = .ok (gi, g) ∧
+      ∃ j l : Nat, ∃ mem, iface.members[j]? = some mem ∧ mem.name = name ∧
+        (fnBinders sc)[l]? = some s!"#{gi}.{j} {mem.name}" ∧ a = .fnParam l)
+      (match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == name) with
+       | .ok (gi, _), some (j, mem) =>
+         ((fnBinders sc).findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Modules.Callee.formal
+       | _, _ => none) := by
+  constructor
+  · rintro _ ⟨gi, g, app, j, l, mem, get, eq, slot, rfl⟩
+    have pos := (slots gi g app j mem get eq l).mp slot
+    rw [app, (member j mem).mp ⟨get, eq⟩]
+    exact ⟨_, Option.map_eq_some_iff.mpr ⟨l, pos, rfl⟩, .formal l⟩
+  · intro ce view _ _ _ _
+    split at view
+    next gi g j mem app found =>
+      obtain ⟨get, eq⟩ := (member j mem).mpr found
+      obtain ⟨l, pos, rfl⟩ := Option.map_eq_some_iff.mp view
+      have slot := (slots gi g app j mem get eq l).mpr pos
+      exact ⟨_, ⟨gi, g, app, j, l, mem, get, eq, slot, rfl⟩, .formal l⟩
+    · contradiction
+
+theorem templates_of (read : ReadsCall sc (typeBinders sc.d.header.generics).length k c)
+    (formal : ∀ g, (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 = some (.formal g) →
+      SlotAt sc g.name)
+    (members : ∀ r iface name,
+      (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 = some (.member r iface name) →
+      MemberAt iface name ∧ ∀ gi g, memberApp sc r c = .ok (gi, g) → ∀ (j : Nat) mem,
+        iface.members[j]? = some mem → mem.name = name → SlotAt sc s!"#{gi}.{j} {mem.name}") :
+    Templates sc k c := by
+  have path := direct_path sc (some k) c
+  change Tracks sc (typeBinders sc.d.header.generics).length c.site
+    (fun a => TargetOf sc k c a) (calleeView sc (typeBinders sc.d.header.generics).length k c)
+  simp only [TargetOf, resolveCallee, TCtx.of, calleeView]
+  cases found : (Id.run ((resolveCalleeIn sc (some k) c).run {})).1 with
+  | none =>
+    split
+    · exact no_template
+    · rename_i miss
+      cases hit : Modules.resolveFn sc.pr sc.p sc.m sc.f c.callee with
+      | none => exact unresolved_template hit
+      | some => simp [hit] at miss
+  | some result =>
+    rw [found] at path
+    cases result with
+    | construct => exact no_template
+    | op => exact operation_template _ _
+    | formal g => exact formal_template (formal g found)
+    | member r iface name =>
+      obtain ⟨member, slots⟩ := members r iface name found
+      exact member_template member slots
+    | source => exact direct_template read path
+    | prelude n =>
+      cases ex : sc.l3.exchange n with
+      | true =>
+        simp only [true_or, true_and, ↓reduceIte]
+        exact direct_template read path
+      | false =>
+        cases op : sc.l3.opKind n with
+        | none =>
+          simp only [Bool.false_eq_true, ↓reduceIte, or_true, true_and]
+          exact direct_template read path
+        | some kind =>
+          simp only [Bool.false_eq_true, ↓reduceIte, reduceCtorEq, or_false, false_and]
+          exact operation_template _ _
+
+end Resolution
 
 private theorem template_step (ea : ExpandedArguments) (formed : Formed pr l3 p)
     (source : SourceFormat p) (body : Defined pr l3 p i.fn sc)
