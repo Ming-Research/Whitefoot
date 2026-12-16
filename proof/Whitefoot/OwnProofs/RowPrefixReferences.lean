@@ -1,6 +1,5 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.RangeLength
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.SuffixOverlap
 
