@@ -1095,34 +1095,42 @@ private def unpublished (members : List MemberView) (extra : List TyW) (shape : 
 #guard unpublished [{ name := "run", site := cat 10 12, sig := {} }] []
   [(.semantic, condRej "FN-3" 5 (cat 20 29) ["run"])]
 
-private def reportSites (reports : List Staged) : List (Stage × String × Site) :=
-  reports.map fun (stage, r) => (stage, r.rule, r.site)
+private def bindingTypeField (ty : TyW) : DeclView := {
+  kind := .struct, name := "S", site := cat 34 64,
+  fields := [{ name := "value", ty, site := cat 45 62 }] }
+
+private def bindingTypeFixture (arg : TyW) (consumer : Option DeclView) : Program :=
+  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
+  let b := { bindingView "B" "I" [arg] [] (cat 10 32) with
+    argumentSites := [((0, 0), { argument := cat 22 32 }), ((0, 1), { argument := cat 24 31 })] }
+  constructed ([.decl i, .decl b] ++ consumer.toList.map ItemView.decl)
+
+private def bindingTypeReports (p : Program) : List (Stage × String × Site) :=
+  (moduleStaged fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
 
 -- TYPE-5 condition 1 locates the missing type at its written occurrence.
 -- Under DIAG-4, `struct S { value: Option<B>; }` adds no rejection for
 -- the missing type in `binding B : I<Missing> {}`.
-#eval show IO Unit from do
-  let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
-  let b := { bindingView "B" "I" [tyN "Missing"] [] (cat 10 32) with
-    argumentSites := [((0, 0), { argument := cat 22 32 }), ((0, 1), { argument := cat 24 31 })] }
-  let s : DeclView := {
-    kind := .struct, name := "S", site := cat 34 64,
-    fields := [{ name := "value", ty := tyN "Option" [tyN "B"], site := cat 45 62 }] }
-  let p := constructed [.decl i, .decl b, .decl s]
-  let reports := moduleStaged fixtureParams l3Fixture p bundleModule
-  let expected := [(Stage.resolution, "TYPE-5", cat 24 31)]
-  let bindingOnly := reportSites (moduleStaged fixtureParams l3Fixture (constructed [.decl i, .decl b]) bundleModule)
-  let withUse := reportSites reports
-  unless bindingOnly == expected && withUse == expected do
-    let scope (d : DeclView) := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-    let inv := Inventory.ofProgram fixtureParams l3Fixture p
-    let selected := (selectFor p reports).map fun r => (r.rule, r.site)
-    let applications := reportSites (applicationFaults (scope b) b)
-    let binding := reportSites (bindingFaults (scope b) b)
-    let field := reportSites (typeDecl (scope s) inv).1
-    throw <| IO.userError (s!"Expected {reprStr expected}\n" ++
-      s!"Binding alone: {reprStr bindingOnly}\nWith use: {reprStr withUse}\nSelected: {reprStr selected}\n" ++
-      s!"Binding applications: {reprStr applications}\nBinding check: {reprStr binding}\nField typing: {reprStr field}")
+private def missingBindingType (consumer : Option DeclView) : Bool :=
+  bindingTypeReports (bindingTypeFixture (tyN "Missing") consumer) ==
+    [(.resolution, "TYPE-5", cat 24 31)]
+
+#guard missingBindingType none
+#guard missingBindingType (some (bindingTypeField (tyN "Option" [tyN "B"])))
+
+-- A complete binding supplies its type, and checking the field still
+-- reports a missing type written there.
+#guard
+  let ty := tyN "Option" [tyN "B"]
+  let s := bindingTypeField ty
+  let p := bindingTypeFixture (tyP "u8") (some s)
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile s
+  (elabTy sc none s.site ty).toOption == some (Ty.option Ty.u8)
+
+#guard
+  let s := bindingTypeField (tyN "Missing")
+  let p := bindingTypeFixture (tyP "u8") (some s)
+  (bindingTypeReports p).contains (.resolution, "TYPE-5", cat 45 62)
 
 -- DIAG-4 at a binding entry: `run = pick::<Tag<A<2>>>` owes A's FN-3
 -- condition 3 alone, and no FN-2 for the argument pick then seems to lack.
