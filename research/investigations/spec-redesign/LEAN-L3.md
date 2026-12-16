@@ -1441,6 +1441,45 @@ also recovers the scope of its interface. The resulting implication
 takes only `InventoryConditionsGiveOnce` from piece 10. The unconditional
 row remains open until that premise is proved.
 
+**A source variant alias after lookup.** MOD-4 preserves the target's
+identity. The case `tests/conformance/cases/mod4-pos-aliases/main.wf`
+uses `Pos()` for a variant alias. To isolate the same spelling in a
+const initializer, `signalProgram` in `Fixtures/VerdictInputs.lean`
+keeps the ordinary const name `selected`, its type `Signal`, the enum
+and the alias header fixed. Only the initializer changes.
+
+The [probe on main 0df66baad](https://github.com/Ming-Research/Whitefoot/actions/runs/49726520782/job/153182257836)
+and the [same probe with #1328](https://github.com/Ming-Research/Whitefoot/actions/runs/49726524703/job/153182270390)
+each recorded one initializer call per alias case. The direct
+`Signal::Ready()` resolved to the program enum `Signal` and variant
+`Ready` and passed the module check in both builds.
+
+| Probe | Main with the fixture only | With #1328 |
+| --- | --- | --- |
+| `Chosen()` under ordinary parameters | One source candidate, no callee, CONST-2 | Same |
+| `Chosen()` with a fictitious prelude variant | Extra candidate, no callee, TYPE-6 and CONST-2 | One source candidate, no callee, CONST-2 |
+| `Box` with a repeated struct constructor and a fictitious variant | More than the real constructor | Only the real constructor |
+
+The outstanding positive checks from
+[the paired test](https://github.com/Ming-Research/Whitefoot/blob/00d4a937959c9d2802129f9413f81c2a48ac5671/proof/Fixtures/VerdictInputs.lean#L127-L136)
+can be repeated in the fixture with the shared extra parameters.
+
+```lean
+#guard constructsReady l3Fixture true
+#guard constructsReady extraVariant true
+#guard clean fixtureParams l3Fixture (signalProgram true)
+```
+
+`aliasTarget` retains the source enum and variant. The bare constructor
+branch of `resolveCallee` in `Typing.lean` falls through to `none` for
+a source `.variant` target. Independently, `cvalueOf` in `Chapter6.lean`
+elaborates `Chosen` as a type name and keeps the absent member. A variant
+alias supplies neither a nominal type nor an explicit member token.
+Repairing that path needs the owning type and variant in both readers.
+CONST-2 already rejects this input, so it cannot witness an accepted
+module with an unresolved initializer. The part 4c implication leaves
+this pre-existing rejection open.
+
 ### From a derived source to module records (#1330)
 
 At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,

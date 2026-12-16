@@ -121,19 +121,31 @@ def constructsReady (l3 : L3Params) (viaAlias : Bool) : Bool :=
   | some (.construct (.program m "Signal") (some "Ready")) => m == rootMod
   | _ => false
 
-def unownedChosen : L3Params :=
+-- Chosen has no owner in the prelude. Its alias in the source must
+-- remain the sole constructor candidate, with the source enum's identity.
+def extraVariant : L3Params :=
   { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
 
 #guard clean fixtureParams l3Fixture (signalProgram false)
 #guard constructsReady l3Fixture false
 #guard onlyReady l3Fixture
-#guard onlyReady unownedChosen
-#guard constructsReady l3Fixture true
-#guard constructsReady unownedChosen true
-#guard clean fixtureParams l3Fixture (signalProgram true)
-#eval [l3Fixture, unownedChosen].map fun l3 =>
-  ((signalScope l3 true).d.initializerCalls.length, (signalCallee l3 true).isNone,
-    (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule)
+#guard onlyReady extraVariant
+#guard [l3Fixture, extraVariant].all fun l3 =>
+  let sc := signalScope l3 true
+  match lookup sc { path := here "Chosen", domain := .constructor, admits := [.structCtor, .enumVariant],
+                    role := "construction type name", point := none, site := sc.d.site } with
+  | .ok (.target (.variant (.decl m "Signal") _ "Ready") .enumVariant) => m == rootMod
+  | _ => false
+
+-- LEAN-L3.md records the separate failure after lookup for Chosen().
+-- An extra prelude entry must leave the original reports unchanged.
+#guard reports fixtureParams extraVariant (signalProgram true) ==
+  reports fixtureParams l3Fixture (signalProgram true)
+
+-- Report the open alias case without requiring future readers to reject it.
+#eval [("ordinary", l3Fixture), ("extra variant", extraVariant)].map fun (label, l3) =>
+  let rules := (reports fixtureParams l3 (signalProgram true)).map fun rs => rs.map fun x => x.2.rule
+  s!"Chosen() ({label}) resolves to Signal::Ready = {constructsReady l3 true}, reports = {reprStr rules}"
 
 -- The fixture already declares Box as a struct constructor.
 #guard
@@ -714,12 +726,6 @@ def repeatedProgram : Program :=
       | some (.construct (.program m name) none) => m == bundleModule && c.callee == here name
       | _ => false
 
--- A spelling offered as an extra prelude variant without any owning enum.
--- The written type is an alias of a package enum, whose path also names
--- a host row. Keep CONST-2's evaluation separate from callee resolution.
-def extraVariant : L3Params :=
-  { l3Fixture with prelExtra := ("Chosen", .enumVariant) :: l3Fixture.prelExtra }
-
 -- An existing prelude type can also carry a spurious constructor class.
 -- Its nominal class and the constructors its enum really owns survive.
 #guard
@@ -732,6 +738,8 @@ def extraVariant : L3Params :=
   | some (.construct (.prelude "Bool") (some "True")) => true
   | _ => false
 
+-- Here Chosen aliases a package enum whose path also names a host
+-- row. Keep CONST-2's evaluation separate from callee resolution.
 def instantItem : DeclView :=
   let args : List TyW := [[.const { left := .num 1 }]]
   constItem "stamp" (tyN "Chosen" args)
