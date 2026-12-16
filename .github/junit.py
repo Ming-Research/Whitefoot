@@ -49,7 +49,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py stages --command NAME --unit UNIT --out-dir DIR --record FILE...
+  junit.py stages --command NAME --unit UNIT --out-dir DIR --record FILE... [--require-records]
 
     The seconds each stage of one job took and the budget it was held to, as the
     two files of CSV the engine reads from the same artifact: `<NAME>-<UNIT>.seconds.csv`
@@ -62,8 +62,11 @@ JUnit; this script reads what libtest and cargo print and writes it.
     on machines of different budgets. Each FILE is a record of overruns
     (WHITEFOOT_TIME_BUDGET_RECORD of .github/run-check.pl); the stages are
     read from `FILE.stages`, which run-check.pl writes one line a stage in:
-    label, seconds and budget in seconds, apart by tabs. A record with no such
-    file gives no row, and no budget row means no budgets file.
+    label, seconds and budget in seconds, apart by tabs. After a successful
+    job, --require-records requires a nonempty stage file with budgets for
+    every FILE. After a failed job, the available stage data is still written.
+    A record with no stage file gives no row, and no budget row means no
+    budgets file.
 
   junit.py --self-test
 
@@ -397,31 +400,37 @@ def write(path, suites):
         handle.write("</testsuites>\n")
 
 
-def stage_rows(records):
+def stage_rows(records, require_records):
     """The stages the records name, each (label, seconds, budget), the budget a text, empty for none."""
     rows = []
     for record in records:
+        path = record + ".stages"
         try:
-            with open(record + ".stages", encoding="utf-8") as handle:
+            with open(path, encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
+            if require_records:
+                raise
             continue
+        first = len(rows)
         for line in lines:
             if not line.strip():
                 continue
             fields = line.split("\t")
             if len(fields) != 3 or not fields[0]:
-                raise ValueError("%s.stages: not a stage line: %r" % (record, line))
+                raise ValueError("%s: not a stage line: %r" % (path, line))
             float(fields[1])
             if fields[2]:
                 float(fields[2])
             rows.append(tuple(fields))
+        if require_records and (len(rows) == first or any(not budget for _, _, budget in rows[first:])):
+            raise ValueError(f"{path}: expected at least one stage and a budget for each stage")
     return rows
 
 
-def write_stages(command, unit, out_dir, records):
+def write_stages(command, unit, out_dir, records, require_records=False):
     """Write the seconds and the budgets of a job's stages beside each other in `out_dir`."""
-    rows = stage_rows(records)
+    rows = stage_rows(records, require_records)
     os.makedirs(out_dir, exist_ok=True)
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", command + "-" + unit).strip("_")
     budgets = {}
@@ -452,6 +461,7 @@ def main(argv):
     stages.add_argument("--unit", required=True)
     stages.add_argument("--out-dir", required=True)
     stages.add_argument("--record", action="append", default=[], required=True)
+    stages.add_argument("--require-records", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -466,7 +476,11 @@ def main(argv):
     job.add_argument("--budget-out", type=int)
     args = parser.parse_args(argv)
     if args.command == "stages":
-        write_stages(args.stage_command, args.unit, args.out_dir, args.record)
+        try:
+            write_stages(args.stage_command, args.unit, args.out_dir, args.record, args.require_records)
+        except (OSError, ValueError) as error:
+            print(f"stage timing collection failed: {error}", file=sys.stderr)
+            return 1
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -668,7 +682,8 @@ class Tests(unittest.TestCase):
             heads = [step[0].strip() for step in steps]
             # The jobs that run budgeted stages take the files the stage jobs
             # wrote (`stages-*`) into the artifact they upload.
-            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4"]
+            stage_files = [] if name == "design-readiness.yml" else ["- uses: actions/download-artifact@v4",
+                                                                    "- name: Check the stage files"]
             self.assertEqual(heads, ["- name: Name the results"] + stage_files + ["- uses: actions/upload-artifact@v4"],
                              name + " has steps other than the named one, the stage files and the upload")
             runs[name] = step_run(steps[0])
@@ -791,7 +806,7 @@ class Tests(unittest.TestCase):
                 with open(os.path.join(path, name), "w", encoding="utf-8") as handle:
                     handle.write("stage CSV\n")
 
-            self.assertEqual(run("").returncode, 0)
+            self.assertEqual(run("io-hosts-completion-linux_=0 io-hosts-completion-windows_=0").returncode, 0)
             artifact("io-hosts-completion-linux_ubuntu-24.04.seconds.csv")
             artifact("io-hosts-completion-linux_ubuntu-24.04.budgets.csv")
             expected = "io-hosts-completion-windows_=1"
@@ -804,6 +819,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(run(expected).returncode, 0)
             self.assertEqual(run("io-hosts-=2").returncode, 0)
             self.assertEqual(run("io-hosts-=3").returncode, 1)
+            self.assertIn("missing expected job count", run("io-hosts-=").stderr)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET

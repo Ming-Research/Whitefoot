@@ -269,16 +269,18 @@ jobs:
       # two jobs give one stage the same key. The job `Test results` puts them
       # in the artifact `test-results`.
       - name: Write the stage seconds
+        id: stages
         if: ${{ !cancelled() && inputs.call }}
         run: |
           python3 -B .github/junit.py stages --command io-hosts --unit 'completion-linux (ubuntu-24.04)' \
-            --out-dir "$RUNNER_TEMP/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.call }}
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: stages-io-hosts-completion-linux
           path: ${{ runner.temp }}/stages
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   completion-windows:
     name: completion-windows (windows-latest)
@@ -722,22 +724,23 @@ jobs:
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as on the Linux job. The records are the three the
       # verdict above reads; the Python that writes the files is the runner's
-      # own, which reads the Windows form of their paths, and a failure here
-      # leaves the results without the seconds and fails nothing else.
+      # own, which reads the Windows form of their paths. Both chain records
+      # are required when the job succeeded.
       - name: Write the stage seconds
+        id: stages
         if: ${{ !cancelled() && inputs.call }}
-        continue-on-error: true
         shell: bash
         run: |
           record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
           python -B .github/junit.py stages --command io-hosts --unit 'completion-windows (windows-latest)' \
-            --out-dir "$RUNNER_TEMP/stages" --record "$record" --record "$record.native" --record "$record.programs"
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$record" --record "$record.native" --record "$record.programs"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.call }}
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: stages-io-hosts-completion-windows
           path: ${{ runner.temp }}/stages
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
@@ -773,16 +776,36 @@ jobs:
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
           PY
-      # The stage seconds and budgets that the stage jobs wrote, which the
-      # engine reads from the same artifact. A job that wrote none leaves
-      # nothing here, and the results stand without them.
       - uses: actions/download-artifact@v4
-        continue-on-error: true
+        if: ${{ needs.completion-linux.result != 'skipped' || needs.completion-windows.result != 'skipped' }}
         with:
           pattern: stages-*
           merge-multiple: true
           path: ${{ runner.temp }}/junit
+      # The download action can succeed without a match. Check for one pair
+      # from each successful stage job. Failed jobs can contribute partial data.
+      - name: Check the stage files
+        env:
+          EXPECTED_STAGE_PAIRS: >
+            io-hosts-completion-linux_=${{ needs.completion-linux.result == 'success' && '1' || '0' }}
+            io-hosts-completion-windows_=${{ needs.completion-windows.result == 'success' && '1' || '0' }}
+        run: |
+          python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          for requirement in os.environ["EXPECTED_STAGE_PAIRS"].split():
+              prefix, count = requirement.split("=")
+              if not count.isdecimal():
+                  raise SystemExit(f"stage timing collection failed for {prefix}: missing expected job count")
+              complete = sum(seconds.with_name(seconds.name.removesuffix(".seconds.csv") + ".budgets.csv").is_file()
+                             for seconds in directory.glob(prefix + "*.seconds.csv"))
+              if complete < int(count):
+                  raise SystemExit(f"stage timing collection failed for {prefix}: expected {count} CSV pairs, found {complete}")
+          PY
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error

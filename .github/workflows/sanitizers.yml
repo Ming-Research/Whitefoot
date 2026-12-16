@@ -168,6 +168,8 @@ jobs:
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      stage-jobs: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
       matrix:
@@ -253,14 +255,15 @@ jobs:
           UNIT: ${{ matrix.sanitizer }} ${{ matrix.part }}
         run: |
           python3 -B .github/junit.py stages --command sanitizers --unit "$UNIT" \
-            --out-dir "$RUNNER_TEMP/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && inputs.call }}
+        if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
           path: ${{ runner.temp }}/stages
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
@@ -296,16 +299,35 @@ jobs:
           with open(path, "w", encoding="utf-8") as handle:
               handle.write("\n".join(out) + "\n")
           PY
-      # The stage seconds and budgets that the stage jobs wrote, which the
-      # engine reads from the same artifact. A job that wrote none leaves
-      # nothing here, and the results stand without them.
       - uses: actions/download-artifact@v4
-        continue-on-error: true
+        if: ${{ needs.sanitized.result != 'skipped' }}
         with:
           pattern: stages-*
           merge-multiple: true
           path: ${{ runner.temp }}/junit
+      # The download action can succeed without a match. Check for one pair
+      # from each successful stage job. Failed jobs can contribute partial data.
+      - name: Check the stage files
+        env:
+          EXPECTED_STAGE_PAIRS: >
+            sanitizers-=${{ needs.sanitized.result != 'success' && '0' || needs.sanitized.outputs.stage-jobs }}
+        run: |
+          python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          directory = Path(os.environ["RUNNER_TEMP"]) / "junit"
+          for requirement in os.environ["EXPECTED_STAGE_PAIRS"].split():
+              prefix, count = requirement.split("=")
+              if not count.isdecimal():
+                  raise SystemExit(f"stage timing collection failed for {prefix}: missing expected job count")
+              complete = sum(seconds.with_name(seconds.name.removesuffix(".seconds.csv") + ".budgets.csv").is_file()
+                             for seconds in directory.glob(prefix + "*.seconds.csv"))
+              if complete < int(count):
+                  raise SystemExit(f"stage timing collection failed for {prefix}: expected {count} CSV pairs, found {complete}")
+          PY
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
+          if-no-files-found: error

@@ -398,9 +398,8 @@ jobs:
           cat "$GITHUB_STEP_SUMMARY"
 
       # Include the overruns and unknown Linux CPU notes in the summary; the
-      # verdict fails only on a missing budget or an unreadable table, and the
-      # engine judges the overruns before a merge. The stages themselves kept
-      # their own statuses.
+      # verdict fails on table and timing collection faults, and the engine
+      # judges the overruns before a merge. The stages kept their statuses.
       - name: Hold every stage to its time budget
         id: budget
         if: always()
@@ -438,14 +437,15 @@ jobs:
           # files the engine reads beside the results. Their unit is the
           # job's name, which tells apart the machines whose budgets differ.
           python3 -B .github/junit.py stages --command gate --unit "$STAGE ($STAGE_OS)" \
-            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+            --out-dir "$RUNNER_TEMP/junit" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && inputs.call }}
         with:
           name: junit-${{ matrix.name }}-${{ matrix.os }}
           path: ${{ runner.temp }}/junit
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # The merge precondition, read from the revision's own check runs rather
   # than from this run's matrix: every group green on the checked platforms.
@@ -498,11 +498,11 @@ jobs:
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh
           sh "$script"
       # The results of every group job, in the one artifact the engine reads.
-      # Where no job kept results there is nothing to put together, and the
-      # engine says the run uploaded none.
+      # A failed group may have left partial results. A merge failure on a
+      # successful matrix is a collection fault.
       - uses: actions/upload-artifact/merge@v4
         if: ${{ inputs.call }}
-        continue-on-error: true
+        continue-on-error: ${{ needs.gate.result != 'success' }}
         with:
           name: test-results
           pattern: junit-*
