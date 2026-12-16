@@ -119,6 +119,36 @@ private def wrapArgument (xs : List Argument) : Bool :=
 #guard !wrapArgument [.fnParam 0, .unit]
 #guard !wrapArgument [.unit, .fnParam 1]
 
+namespace NestedActual
+
+private def wrapper : DeclView := {
+  kind := .struct, name := "Wrap", site := cat 2 10,
+  header := { generics := [{ name := "act", kind := "fn", fnSig := some {} }] } }
+
+private def caller := fnView "f"
+  { generics := ["a", "b"].map fun n => { name := n, kind := "fn", fnSig := some {} } }
+  [] (cat 11 20)
+
+private def scope := NameScope.of fixtureParams l3Fixture
+  (bundleProgram constructedFile { items := [.decl wrapper, .decl caller] }) bundleModule constructedFile caller
+
+private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
+private def wrapId := DeclId.ofRef (.decl bundleModule "Wrap")
+
+-- Both applications project to the same type. The written argument
+-- still selects the second function parameter inside the nominal.
+#guard ["a", "b"].all fun n =>
+  (elabTy scope none caller.site (written n)).toOption == some (.named wrapId [] [])
+
+set_option maxRecDepth 4096 in
+example (read : FullReader) (h : ReadsArguments read) :
+    read scope none caller.site [written "b"] = some [.nominal wrapId [.fnParam 1]] :=
+  (h.exactly _ _ _ _ _).mpr
+    (.nominal _ _ _ (here "Wrap") 1 [.fnArg (here "b") 0] [[.fnArg (here "b") 0]]
+      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 1 rfl))
+
+end NestedActual
+
 -- Both sides of a function formal's signature contribute edges.
 -- Strip only the reference wrapper, retaining the nominal and its arguments.
 private def signatureWords : List TyW :=
