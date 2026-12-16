@@ -1291,7 +1291,7 @@ Three of the statements are false of the model as it stands.
   model (same run, line 75). `Fixtures/Modules.lean` relies on this:
   `fnDef` and `mainDef` write the calls and types of conformance cases into
   views with no statements.
-- `ViewOf`'s last conjunct: `typesOf` reads the typed view's `types`.
+- In the type equivalence of `ViewOf`, `typesOf` reads the typed view's `types`.
   `typedDecl` fills that list from results, bound locals and literal
   suffixes. `ValueType`, through `TypeRoot`, also holds an owned result
   the body evaluates without binding it. For `one();`, `one`'s `u64` was
@@ -1377,7 +1377,7 @@ repairs. It writes the body of every function of `Fixtures/Modules.lean`,
 statements transcribed from its case, so no fixture writes a view's calls or
 types. It also fills the typed view's types from `valueTypes`, the owned
 types of parameters, results and every value a statement evaluates, the
-types `ValueType` holds of (`L3.valueType_iff`); `ViewOf`'s last conjunct
+types `ValueType` holds of (`L3.valueType_iff`). The type equivalence in `ViewOf`
 then holds of an unbound result too.
 
 ### Typing under a change of entries (#1268)
@@ -2425,12 +2425,23 @@ equality of token lists. The comparison proves that the primitive heads
 `u8` with arities 0 and 1 both decode to the same type, without claiming
 that the typed view emits the second spelling.
 
-The selected connection requires `enc.pack i = encoding.pack i`
-in `ViewOf` at each reachable `i`. It is reflexive for the concrete
-encoder. It leaves `EncodingFaithful` for arbitrary inputs, the erased
+`ViewOf` now requires `enc.pack i = encoding.pack i` at each reachable
+`i`. The producer of `ViewSources` (#1271) can discharge this clause by
+reflexivity for the concrete encoder and still has to establish the rest
+of the view. `ViewOf.agree` transports the requesting instance across
+views. The laws for arbitrary inputs in `EncodingFaithful`, the erased
 identity of nominals, the call and type equivalences, and the schedule
-and report statements intact. The producer of `ViewSources` must still
-establish the entire view for every program in its domain.
+and report statements stay intact.
+
+`TypeProof/EntryVisits.lean` seeds one queue in row order. A cursor
+advances past one retained request at a time. The proof reconstructs
+the direct requests followed by the field requests of the processed
+prefix. Looking up a key in that stream selects the same full request
+as looking it up in the queue. `EntryVisits.first_at` carries this
+fact through grouping by row and restoration of the program to the
+actual inspections. Grouping can change the order between rows.
+The erased image of `Needed` bounds the number of steps. Only the
+eventual completion argument uses its finiteness.
 
 ## Cost of visiting instances
 

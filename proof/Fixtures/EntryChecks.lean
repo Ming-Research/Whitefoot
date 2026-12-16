@@ -532,14 +532,6 @@ private def actualVisits : NominalVisits :=
 
 private def trace (ds : Visits) := ds.map fun (k, d) => (k, d.term, d.request)
 
--- Check which representative the reversed traversal actually retained.
-#guard
-  let vs := closure fixtureParams probeFuel (withHolder.typed fixtureParams l3Fixture)
-    (.decl bundleModule "main")
-  let s := actualVisits fixtureParams l3Fixture 1 (withEntries withHolder []) vs
-  let raw := (indexed s.1.toList).flatMap fun (k, ds) => ds.map (k, ·)
-  s.2 && decide (trace raw = [(2, .nominal holderId [.function (.decl bundleModule "b") []], cat 205 215)])
-
 -- Both g rows request the same erased key. Keeping row 2 would still
 -- cover that key once, but would change both the requester and callback.
 #guard
