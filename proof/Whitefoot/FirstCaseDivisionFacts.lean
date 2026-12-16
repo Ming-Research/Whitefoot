@@ -701,7 +701,7 @@ theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseState
     rw [hs] at h
     have hacc : (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts = true :=
       Option.some.inj h
-    exact ⟨d, rfl, Verdict.eq_accept_of_accepts hacc,
+    exact ⟨d, hs, Verdict.eq_accept_of_accepts hacc,
       deriveSoundAt_of_covered (n := .canonical) cov guardedDivision_guardFacts guardedDivision_site
         firstCaseParams_div hred .u64 d.derive d.hasFact⟩
 
