@@ -1345,6 +1345,35 @@ singleton success and suppresses a role error when no accessible
 selected-domain target remains. On failure, check the exact classes and
 all reports at the use before the selector runs.
 
+### Binding scopes and initializer resolution (#1328)
+
+Do the source conditions above suffice for part 4c?
+[The two guards at 28e2c7ba4](https://github.com/Ming-Research/Whitefoot/blob/28e2c7ba44627461b767471e743a8febc9ac0897/proof/Fixtures/VerdictInputs.lean#L535-L610)
+failed at lines 576 and 610 in
+[the proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/49709840858/job/153127427000)
+(exit 1). Both records passed the source checks and the whole typed
+module check. The adjacent controls passed. These are hand-built views.
+Neither witness establishes that a source file can produce the view.
+
+* `childBinding false` aliases `std::collections` as `lib` and binds
+  `lib::vector::Shape`. The bundle selects the parent and leaves out
+  the child. The group lookup finds the child's public interface in
+  the record map, but the child's file list is empty. The original
+  module has no staged reports. Adding the file to the host list
+  alone gives the binding its scope. Compare `lookupIn` in
+  `Modules/Inventory.lean` with `declSource` in `Declarations.lean`.
+  MOD-2 identifies a registered module's interface with a record of
+  that module. Whether a bundle selects the child is a separate question.
+* `variantProgram importedKey` uses a variant alias as the head of a
+  construction. The callee reader returns none. The local const's
+  spelling equals the imported key in the visible environment. With
+  just that spelling changed to `local`, CONST-2 reports the bad value.
+  `constProgramWith` in `Chapter6.lean` spells foreign keys using
+  `DeclRef.text`, which contains `::`. Both `evalConsts` in `Constants.lean`
+  and `firstFaultItem` in `Judgments.lean` use the presence of a name
+  in the environment to skip an item. A CONST-2 declaration's IDENT
+  cannot contain a colon.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
