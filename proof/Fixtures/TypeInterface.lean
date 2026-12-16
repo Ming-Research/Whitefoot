@@ -1117,22 +1117,9 @@ private def entryGroupUse (args : List TyW) (shape : List Staged) : Bool :=
 #guard entryGroupUse [[.const { left := .num 2 }]] appliedBinding
 #guard entryGroupUse [] []
 
-private def entryDiagnosticSites (reports : List Staged) : List (Stage × String × Site) :=
-  reports.map fun (stage, r) => (stage, r.rule, r.site)
-
 private def entryReports (callee : String) (targs : List TyW) : List (Stage × String × Site) :=
   let (p, _) := entryUse callee targs [(1, { argument := cat 52 59 }), (2, { argument := cat 61 68 })]
-  entryDiagnosticSites (moduleStaged fixtureParams l3Fixture p bundleModule)
-
-#eval
-  let (p, d) := entryUse "pick" [tyN "Missing"] [(1, { argument := cat 52 59 })]
-  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  (entryDiagnosticSites (d.entries.flatMap (entryArgumentFaults sc)),
-    entryDiagnosticSites (applicationFaults sc d),
-    entryReports "pick" [tyN "Missing"],
-    entryReports "pick" [tyP "u8"],
-    entryReports "absent" [tyP "u8"],
-    entryReports "pick" [tyN "Missing", tyN "Missing"])
+  (moduleStaged fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
 
 -- The binding has no consumer. The report belongs at the type name, and
 -- two separate uses of the same spelling each keep their own report.
