@@ -33,14 +33,15 @@ private def iface : RecordView :=
   { items := [.decl {
       kind := .func, name := "g", header := sig, isPublic := true, doc := true
       site := ⟨lib.interfaceFile, 0, 26⟩ }] }
-private def sharedProgram (items : List ItemView) : Program :=
+private def sharedInput (main api : RecordView) (items : List ItemView) : Program :=
   { host := {
       dirs := [lib.pkg, lib.dir]
       files := [(lib.pkg, "modules.wfg"), lib.interfaceFile, file] }
     main := .bundle [constructedFile, file]
     stdRoot := lib.pkg
     graphs := [(lib.pkg, { rows := [row lib.path []] })]
-    records := [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] }
+    records := [(constructedFile, main), (file, { items }), (lib.interfaceFile, api)] }
+private def sharedProgram := sharedInput callerRecord iface
 private def source := sharedProgram [localStruct, .decl body]
 private def unit : BoundUnit :=
   { walk := { order := [[]] }, modules := [bundleModule, lib], own := [bundleModule],
@@ -53,12 +54,12 @@ private def reports (p : Program) := tagged
 #guard unitModulesOf (boundUnit typed) == unit.modules
 #guard clean l3Fixture source unit
 
-private theorem files (items : List ItemView) (n : ModId) :
-    SourceRecord.interfaceRecorded (sharedProgram items) n = true := by
+private theorem files (main api : RecordView) (items : List ItemView) (n : ModId) :
+    SourceRecord.interfaceRecorded (sharedInput main api items) n = true := by
   by_cases same : n.interfaceFile = lib.interfaceFile
   · have dir : n.dir = lib.dir := congrArg Prod.fst same
-    have external : (sharedProgram items).isBundleModule n = false := by
-      cases h : (sharedProgram items).isBundleModule n with
+    have external : (sharedInput main api items).isBundleModule n = false := by
+      cases h : (sharedInput main api items).isBundleModule n with
       | false => rfl
       | true =>
         change (n == bundleModule) = true at h
@@ -70,12 +71,12 @@ private theorem files (items : List ItemView) (n : ModId) :
     right
     rw [Program.recordsOf, external, dir, same]
     rfl
-  · have empty : ((sharedProgram items).view n.interfaceFile).decls = [] := by
+  · have empty : ((sharedInput main api items).view n.interfaceFile).decls = [] := by
       have ne : n.interfaceFile ≠ constructedFile := fun h =>
         (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd h)
       have nf : n.interfaceFile ≠ file := fun h =>
         (by decide : "module.wfm" ≠ "g.wf") (congrArg Prod.snd h)
-      simp only [Program.view, sharedProgram, List.lookup_cons, beq_eq_false_iff_ne.mpr ne,
+      simp only [Program.view, sharedInput, List.lookup_cons, beq_eq_false_iff_ne.mpr ne,
         beq_eq_false_iff_ne.mpr nf, beq_eq_false_iff_ne.mpr same] <;> rfl
     simp [SourceRecord.interfaceRecorded, empty]
 
@@ -87,7 +88,7 @@ private theorem format (items : List ItemView)
     (raw : ({ items } : RecordView).untyped = { items })
     (checked : checkedRecords (sharedProgram items) = true) :
     SourceFormat (sharedProgram items) := by
-  apply SourceRecord.program_format (files items)
+  apply SourceRecord.program_format (files callerRecord iface items)
   intro f r mem
   constructor
   · change (f, r) ∈ [(constructedFile, callerRecord), (file, { items }), (lib.interfaceFile, iface)] at mem
@@ -275,6 +276,92 @@ private def withHeap (m : ModId) : Program :=
 
 #guard (prog5 fixtureParams (withHeap bundleModule) bundleModule).map (·.site) == [loc 113 123]
 #guard (prog5 fixtureParams (withHeap lib) bundleModule).isEmpty
+
+/-! ### A prelude function passed across a module boundary
+
+Only the library declares I. The supplier gives frozen_new a generic
+list that refers to I. The call passes the function without arguments.
+There is no call to the supplied function and no external result. -/
+namespace PreludeActual
+
+private def send := fnView "main" sig
+  [stmt (.call (callW target (cat 12 23) [] [[.fnArg (here "frozen_new") 0]])) (cat 12 24),
+   returnUnit (cat 26 37)] (cat 0 10)
+private def sender : RecordView := { callerRecord with items := [.decl send] }
+private def takesFn : Sig :=
+  { sig with generics := [{ name := "work", kind := "fn", fnSig := some unitSig }] }
+private def receive := fnView "g" takesFn [returnUnit (loc 77 89)] (loc 32 43)
+private def published : RecordView :=
+  { items := [
+    .decl { kind := .func, name := "g", header := takesFn, isPublic := true, doc := true
+            site := ⟨lib.interfaceFile, 0, 26⟩ },
+    .decl { kind := .interface, name := "I", site := ⟨lib.interfaceFile, 28, 51⟩
+            members := [{ name := "run", sig := unitSig, site := ⟨lib.interfaceFile, 32, 48⟩ }] }] }
+private def input := sharedInput sender published [.decl receive]
+private def supplied (row : Option Sig) : L3Params :=
+  { l3Fixture with prelSig := fun name =>
+      if name == "frozen_new" then row else l3Fixture.prelSig name }
+private def grouped := supplied (some { sig with generics := [iGroup] })
+private def concrete := supplied (some sig)
+private def instanceG : L3.Instance := ⟨.decl lib "g", [.function (.prel "frozen_new") []]⟩
+private def receiver (l3 : L3Params) := NameScope.of fixtureParams l3 input lib file receive
+private def complete (l3 : L3Params) := fullList (receiver l3) [] instanceG.args
+
+private theorem inputFormat : SourceFormat input := by
+  apply SourceRecord.program_format (files sender published [.decl receive])
+  intro f r mem
+  constructor
+  · change (f, r) ∈ [(constructedFile, sender), (file, { items := [.decl receive] }),
+      (lib.interfaceFile, published)] at mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+    rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> rfl
+  · have checked : checkedRecords input = true := by decide +kernel
+    intro d hd
+    unfold checkedRecords at checked
+    exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp checked _ mem) d hd)
+
+set_option maxHeartbeats 4000000 in
+set_option maxRecDepth 4096 in
+example : clean grouped input unit = true ↔ ∃ sel, ModulesPass fixtureParams grouped sel input unit :=
+  clean_iff inputFormat (by
+    cbv
+    all_goals simp only [resolveFnsAt] <;> cbv)
+
+set_option maxHeartbeats 2000000 in
+private theorem enters : Entry fixtureParams grouped input entry := by
+  refine ⟨{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default },
+    ⟨List.mem_cons_self, rfl, ?_⟩, rfl, ?_⟩
+  · exact ⟨constructedFile, send, rfl, rfl⟩
+  · intro m hm
+    have modules : input.unitModules = [bundleModule, lib] := by cbv
+    rw [modules] at hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl <;> cbv
+
+set_option maxHeartbeats 2000000 in
+private theorem reaches : Reachable fixtureParams grouped input entry instanceG := by
+  refine .next _ instanceG _ ⟨cat 12 23, (Discovery.mem_edges FullArguments.reads).mp ?_⟩ (.refl _)
+  have edge : Discovery.edges FullArguments.read fixtureParams grouped input (root entry) =
+      [(cat 12 23, instanceG)] := by cbv
+  rw [edge]
+  exact List.mem_cons_self
+
+example (enc : Encoding) (view : ViewOf enc fixtureParams grouped input) : complete grouped = true := by
+  have defn : Defined fixtureParams grouped input instanceG.fn (receiver grouped) :=
+    ⟨lib, file, receive, rfl, rfl⟩
+  exact ((view entry enters instanceG reaches).2.1 _ (.inl defn)).2
+
+#guard clean concrete input unit && complete concrete
+#guard clean grouped input unit
+#guard fullList (NameScope.of fixtureParams grouped input bundleModule constructedFile send) []
+  instanceG.args
+#guard functionHeader (receiver grouped) (.prel "frozen_new") == some [.fn]
+#guard complete grouped
+
+-- A missing signature must not validate an unsaturated callback either.
+#guard !clean (supplied none) input unit || complete (supplied none)
+
+end PreludeActual
 
 end Shared
 
