@@ -176,7 +176,7 @@ private def sameSite : Program :=
               callStmt "g" [[.fnArg (here "b") 0]] 800]]
 
 private def callbackKey (name : String) : Inst :=
-  ⟨g, [], [⟨.decl bundleModule name, []⟩]⟩
+  ⟨g, [], [⟨.decl bundleModule name, [], []⟩]⟩
 
 private def callback (name : String) : Kernel.L3.Instance :=
   ⟨g, [.function (.decl bundleModule name) []]⟩
@@ -198,8 +198,15 @@ private def exchange (key : Inst) : Inst :=
 
 private def exchanged (enc : Encoding) : Encoding := ⟨fun i => exchange (enc.pack i)⟩
 
--- Swapping these keys preserves every law of the encoder.
-example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (exchanged enc) := by
+-- The exchange still preserves all the other laws. It must now also
+-- preserve the actual callback's key in every closed instance (#1281).
+example (enc : Encoding) (faithful : EncodingFaithful enc) :
+    EncodingFaithful (exchanged enc) ↔
+      ∀ i : Kernel.L3.Instance, closedArgs i.args = true →
+        ((exchanged enc).pack i).fns = (fnActualsOf i.args).map (exchanged enc).pack := by
+  constructor
+  · exact fun h => h.2.2.2.2.2.1
+  intro callbacks
   have twice (k : Inst) : exchange (exchange k) = k := by
     by_cases ha : k = callbackKey "a"
     · subst k
@@ -217,9 +224,10 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (e
     · subst k
       exact ⟨rfl, rfl⟩
     exact ⟨rfl, rfl⟩
-  obtain ⟨roots, names, keys, unique, expand, read⟩ := faithful
-  unfold exchanged
-  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, ?_⟩
+  obtain ⟨roots, names, keys, unique, expand, _, read⟩ := faithful
+  unfold exchanged at callbacks ⊢
+  refine ⟨?_, fun i => (keep (enc.pack i)).1.trans (names i), ?_, unique, expand, callbacks, ?_⟩
+  all_goals clear callbacks
   · intro r
     change exchange (enc.pack (root r)) = _
     rw [roots]
@@ -234,6 +242,19 @@ example (enc : Encoding) (faithful : EncodingFaithful enc) : EncodingFaithful (e
     dsimp only
     rw [(keep (enc.pack i)).2]
     exact read inv i decl closed applied
+
+-- For g::<fn a> the function argument is the root a. The exchange
+-- would supply the root b, even though the two calls share one site.
+private theorem exchangeFails (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a") :
+    ¬ EncodingFaithful (exchanged enc) := by
+  intro faithful
+  have h := faithful.2.2.2.2.2.1 (callback "a") rfl
+  change (exchange (enc.pack (callback "a"))).fns =
+    [(exchanged enc).pack (Kernel.L3.root (.decl bundleModule "a"))] at h
+  rw [a, faithful.1] at h
+  exact (by decide : (callbackKey "b").fns ≠ (callbackKey "a").fns) h
+
+example : ¬ EncodingFaithful (exchanged encoding) := exchangeFails encoding rfl
 
 -- Both interpretations have a witness for the first key. No single
 -- full instance can witness that key under both interpretations.
@@ -251,8 +272,7 @@ example (enc : Encoding) (a : enc.pack (callback "a") = callbackKey "a")
     rw [h] at he
     exact (by decide : callbackKey "b" ≠ callbackKey "a") he
 
--- A single view suffices to verify the executable paths, even when
--- another view would assign different witnesses to the same rows.
+-- A single faithful view suffices to verify all the executable paths.
 example (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (enc : Encoding)
     (faithful : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
     (paths : ∀ (k : Nat) key parent, vs[k]? = some (key, parent) →

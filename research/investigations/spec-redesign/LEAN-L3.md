@@ -1182,11 +1182,19 @@ a separate question.
 In `Fixtures/Chapter6Testing.lean`, `sharedWork` counts completed binding
 expansions, projected members and substituted actuals. Each count must
 increase by one per level. The lists used for lookup can take linear
-work per lookup. The guard counts constructions, not elapsed time.
+work per lookup. The guard makes no timing claim.
 `sharedEdges` checks the edges and their arities. `pairTargets` inspects
 both calls before closure deduplication and replaces D's second C with A
 to check order. `distinctMembers` checks that two members selecting
 `inner` with different arguments retain the second one's path to `boxed`.
+
+With the two-member control added, the same edge counts were the only
+failure in [run 49727455475](https://github.com/Ming-Research/Whitefoot/actions/runs/49727455475/job/153185301956).
+After sharing in `9342ea757`, `Fixtures.Chapter6Testing` passed, including
+counts 1, 2, 3 and 4 at each of the three construction steps and only
+one edge to `plain` at each level. The [build](https://github.com/Ming-Research/Whitefoot/actions/runs/49727456850/job/153185305973)
+then failed in `Fixtures.EntryChecks` on the old callback key and
+exchange law described below.
 
 ### Typing's statements (#1059)
 
@@ -2052,9 +2060,14 @@ an already completed walk cannot assume that premise.
 
    In `Fixtures/EntryChecks.lean`, `sameSite` calls `g` twice at
    one site with callbacks `a` and `b`. Both leaves have the same types
-   and no calls. Exchanging their keys preserves `EncodingFaithful` and
-   the observed set of calls at that site. A single full instance cannot
-   pack to the first key under both assignments. The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
+   and no calls. Exchanging their keys preserves the observed set of
+   calls at that site and preserved the encoder laws before #1281.
+   A single full instance cannot pack to the first key under both
+   assignments. With #1281, `EncodingFaithful` also fixes the callback's
+   key. In `g::<fn a>` it must be the root key of `a`. The fixture still
+   checks every earlier law and proves that exchanging the concrete
+   keys violates the new one (`exchangeFails`).
+   The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/49704841097/job/153110821459)
    rejected a single view for recovery on `4bdc8f6cd`. For each actual
    inspection, `VisitSources` keeps the index and full request fixed
    across views. Each view supplies its own requester there. Part 7
