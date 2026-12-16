@@ -377,8 +377,8 @@ Ownership is modeled as a finite tree with a checked relation to its
 selected parts. Its correspondence to every Whitefoot storage operation,
 the modular evidence interface, and C and D are paper arguments.
 
-The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49787952060)
-on `6161702cddb94f44fea4886fe75c8f8ad69cf06b` checked the model with
+The [Lean CI run](https://github.com/Ming-Research/Whitefoot/actions/runs/49789383086)
+on `f19402740f62db26e7b35d94c056b73275086181` checked the model with
 `perl ../.github/run-check.pl proof-build lean TerminationProbe.lean` from
 `proof/`, using Lean 4.35.0 and a byte-identical copy of the research model.
 Lean reported only `propext` and `Quot.sound` for the five printed results.
@@ -392,10 +392,16 @@ decrease, accepting an ungrounded mark, letting a mark excuse a failed
 written measure, or accepting the shifted callback measure. The positive
 controls cover a resolved host wait and join, a false guard followed by
 success, and two entries of the same inner loop with fresh ranks.
+The recursive reset example starts at 31, sets its counter to 32, then
+self-calls with 31. Its small-step trace returns to the same activation
+entry, and inversion of `Checked.call` yields the impossible entry
+comparison `31 < 31`. The same edge checks for an activation that enters
+at 32. Changing only that control's entry to 31 made Lean exit 1 at the
+strict comparison.
 In the [earlier reference probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49787697656),
 the same regression failed because the model kept reading the old child
-after the in-place content write. The current model passes both write
-cases with the reference formed before either write.
+after the in-place content write. A [subsequent run](https://github.com/Ming-Research/Whitefoot/actions/runs/49787952060)
+passed both write cases with the reference formed before either write.
 
 ## Runnable examples
 
