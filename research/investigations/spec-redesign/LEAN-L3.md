@@ -2484,14 +2484,28 @@ an inadmissible written argument at the call. OP-10 disallows written
 arguments on direct exchange even if a signature is supplied. Raw
 function arguments and binding entries still use their explicit headers.
 
-The draft selection for #1386 (argument-rejections, option 1,
-`809a1288d`) settles O4772. TYPE-5 condition 6 reports the expected
-and actual expanded kind sequences at the construction. FN-5 condition
-3 reports the callee and additional written arguments at the callee.
-The qualifier in `G<U>::pick` still selects the introduction.
+The approved judgment for #1386 (argument-rejections, option 1) checks
+the count and each corresponding kind after FN-3 expansion. TYPE-5
+condition 6 rejects a mismatch at the construction in the semantic
+stage. For example, `Pair<n, u8>()` supplies a const and then a type
+where the declaration expects a type and then a const. The counts
+agree. Check both ordered lists before projection, independently of
+the diagnostic text. The additional requirement in `809a1288d` to
+print both lists in the payload remains a proposal. The planned joint
+revision covers the ordered comparison without requiring that rendering.
+
+FN-5 condition 3 rejects further generic arguments on a call through
+a function parameter or a bound interface member in the semantic
+stage. Under GRAM-5 the complete callee in `G<U>::pick::<n>()` is
+`G<U>::pick`. The qualifier `G<U>` selects the introduction. The payload
+gives the condition, that callee and the additional written argument
+`n`. The same call without `::<n>` remains a control.
+
 The [pre-change proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/49776084848/job/153346950377)
 at `9de19529f` failed the diagnostic guards, including the separate
-span for `pick` and both `tagShape` payloads. It also failed the
+span for `pick` and both `tagShape` payloads. Those two payload guards
+tested the proposed rendering. Their failure alone says nothing about
+whether the initializer was rejected. The run also failed the
 prelude and source alias value checks and the initializer enumeration
 checks. The [preceding run](https://github.com/Ming-Research/Whitefoot/actions/runs/49773856198/job/153339224558)
 at `192bb1c15` had the same six original failures and the three
