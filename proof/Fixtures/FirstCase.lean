@@ -174,6 +174,26 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
     !(a.sameKeyB (queued Owned.handles p ([], 1))) &&
     !(a.sameKeyB (queued Owned.handles (Place.binding ([], 0) "cell") o))
 
+-- Both walks can change, but the object order, each release position
+-- and the receiver between the two releases must still match.
+#guard guardPair.any fun (m, _) =>
+  let a : ObjId := ([], 0)
+  let b : ObjId := ([], 1)
+  let p : Place := ⟨.state a, []⟩
+  let q : Place := ⟨.state b, []⟩
+  let build := fun (w : Owned → List ObjId) (ids : List ObjId) (r s : Place) (recv : Option Place) =>
+    let pending : List Pending := [.release r w, .endOfLife a recv, .release s w, .drop ([], 0)]
+    { m with walks := ids.map (fun o => (o, w)), strands := [{ id := [], frames := [], pending }] }
+  let empty := fun (_ : Owned) => ([] : List ObjId)
+  let x := build Owned.handles [a, b] p q (some q)
+  let y := build empty [a, b] p q (some q)
+  x.sameB y && y.sameB x &&
+    !(x.sameKeyB (build empty [b, a] p q (some q))) &&
+    !(x.sameKeyB (build empty [a] p q (some q))) &&
+    !(x.sameKeyB (build empty [a, b] q p (some q))) &&
+    !(x.sameKeyB (build empty [a, b] p p (some q))) &&
+    !(x.sameKeyB (build empty [a, b] p q none))
+
 -- A tail transfer's final drop and a waiting call's outcome are data.
 #guard guardPair.any fun (m, _) =>
   let outstanding := fun (act : ActId) (v : Option Held) =>
