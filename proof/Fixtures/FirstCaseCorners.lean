@@ -453,6 +453,43 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
     check "assignment at the block tail" [] (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
+#eval expectNone "scope exit after a block-tail binding" <|
+  let cellName := binderName "cell" [1, 0, 0]
+  let lastName := binderName "last" [1, 0, 3]
+  let cell := Place.binding ([], 0) cellName
+  let last := Place.binding ([], 0) lastName
+  let first : ObjId := ([], 0)
+  let fresh : ObjId := ([], 1)
+  let consume := fun p => EvKind.access { kind := .consume, place := p }
+  let check := fun (label rhs : String) (effects : List EvKind) (ends : List EvKind) (next : ObjId) =>
+    let src := textOf [
+      "fn echo(value: u8) -> result: u8 pure { return value; }",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let turn = 0_u8;",
+      "  loop {",
+      "    let cell = shared_new::<u8>(value: turn);",
+      "    if turn == 1_u8 { break; }",
+      "    set turn = 1_u8;",
+      s!"    let last = {rhs};",
+      "  }",
+      "  return std::process::exit_status(code: turn);",
+      "}"]
+    let owners := if ends.isEmpty then [("main", cellName)] else [("main", cellName), ("main", lastName)]
+    let expected := [EvKind.create first] ++ effects ++
+      [.access { kind := .write, place := last }, .scopeEnd [last.root, cell.root]] ++ ends ++
+      [consume cell, .handleEnd first, .endOfLife first false,
+       .create next, .scopeEnd [cell.root], consume cell, .handleEnd next, .endOfLife next false]
+    let o := runText src (releasing owners)
+    let events := (traceOf o).filter fun e => e.strand == [] && expected.contains e.kind
+    problem (endsWith o 1) s!"{label}: {shown o}" ++
+      problem (events.map (·.kind) == expected)
+        s!"{label}: expected the result write and ordered releases before the next iteration"
+  check "function call" "echo(value: turn)" [] [] fresh ++
+    check "object creation" "shared_new::<u8>(value: turn)" [.create fresh]
+      [consume last, .handleEnd fresh, .endOfLife fresh false] ([], 2) ++
+    check "handle share" "shared_share::<u8>(shared: &cell)" [.share first]
+      [consume last, .handleEnd first] fresh
+
 /-! A bound spawn joins at the block end after the last pair of calls.
 Both local handles must survive until then, including the one read by
 `shared_share`. -/
