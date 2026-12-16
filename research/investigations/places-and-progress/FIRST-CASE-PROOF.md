@@ -588,11 +588,70 @@ of the rest, which the fallback keeps. The fallback needs, besides, the
 frame lemma's argument for the machines between arrivals. It fails the
 criterion too.
 
-## What the facts wait for
+## The route after measurement 4: a closure over distinct states
 
-Nothing that is not on main. What is still unknown is how the occurrence of
-`/` that OP-17 judges is read from the division variant's state, since part
-L5 judges an occurrence (`Occurrence`, with `derive` and `hasFact`) and no
-function yet reads one from a state of part L8; and, measurement 4 having
-failed its criterion, by which route the facts walk's check is made within
-the budgets.
+The question `facts_route` put measurement 4's numbers to the owner, and the
+architect answered it for the owner: check each distinct state once and
+prove that every execution's state is among them, with no budget raised.
+What is still unknown besides is how the occurrence of `/` that OP-17 judges
+is read from the division variant's state, since part L5 judges an
+occurrence (`Occurrence`, with `derive` and `hasFact`) and no function yet
+reads one from a state of part L8.
+
+Measurement 1's 48 "States" are pairs of step counts, not machines compared
+whole. Main's closure (`WalkClosure.lean`) cannot gather the first case's
+machines as it is, read from the code on the branch at `7410e636c`:
+
+- `Machine.sameB` (lines 65-70) requires empty `walks`, and the first case's
+  `shared_new` adds one (`Objects.lean:138`, `FirstCase.lean:150`);
+  `Mode.sameB` (lines 42-46) declines every atomic statement, whose header's
+  test is a function (`Step.lean:51-54`).
+- `Machine.forget` (`Forget.lean:27-28`) zeroes step counts, which
+  `stepArrivals` reads to tell which strand stepped.
+- The arrival records are functions (`Arrivals.lean:120-127`).
+
+A comparison that skips the header and the walks proves two machines equal
+only where both carry the header and walks the code gives. Main's soundness
+argument reads only the returned set (`closedUnder_reaches`, lines 230-244):
+it finds a member equal to the real successor and checks that member's
+steps. A member found by a comparison that skips functions is not known to
+be reachable, so an invariant over reachable machines says nothing of it.
+The closure therefore compares machines after normalizing them: each
+atomic statement's header replaced by the one the code gives at its strand's
+head frame, each walk by the code's walk. Two normalized machines that
+compare alike are equal, whatever their origin; the invariant needed is
+that normalizing a reachable machine changes nothing.
+
+What on main already serves it:
+
+- The atomic header the source rows give is built from the source, the
+  point and the activation only; the reads before it do not enter it
+  (`Rows.lean:1462-1482`).
+- `RowFinishes` (`OwnProofs/Store.lean:147`) and `sourceRowWith_finishes`
+  (`SourceRowsProof.lean:179`) prove a property of every control any source
+  row can finish with, by one tactic over the row builders.
+- `StepWalk` (`ConcurrencyProof/StepWalk.lean`) is the one walk over every
+  kind of step that invariants instantiate. Its `create` obligation takes
+  any walk and its `set` obligation any new record, so an invariant over the
+  walks and headers needs those obligations told what the row's control
+  carried.
+
+## Measurement 5: how many distinct states the closure would check
+
+Written before the run.
+
+**Question.** Over every interleaving of the first case and of the guarded
+division variant, how many distinct keys do the nodes reach, a key being the
+machine with its trace reduced to its external history and its step counts
+kept, the arrival records read as a list, and the witnesses? How many
+distinct transitions, a key and a strand with a step, leave them?
+
+**Comparison.** A native probe walks each tree as measurement 1 does and
+carries the facts walk's records and witnesses along each path. It compares
+machines by every field but the atomic headers' tests and the walks, which
+the code fixes (to be proved), and it counts nodes, keys and transitions in
+each program.
+
+**Criterion.** The closure is built only if the keys are at most 10% of the
+nodes in each program; otherwise the numbers go to the owner. The
+transitions are recorded for measurement 6 and decide nothing.
